@@ -244,6 +244,7 @@ import { useAgentToast } from "./agents/useAgentToast";
 import { agentOutcomeIn, agentRefOn } from "./agents/agentOutcome";
 import { useAgentList } from "./agents/useAgentList";
 import {
+  backendRow,
   commandRow,
   peeksOnPress,
   pressTreeSession,
@@ -356,6 +357,7 @@ import { useAgentsOn } from "./useAgentsOn";
 import { ConversationPane } from "./ConversationPane";
 import { useLauncher } from "./useLauncher";
 import { useProfiles } from "./useProfiles";
+import { useInstalledBackends } from "./useInstalledBackends";
 import { launchTarget } from "./launchTarget";
 import { useLiveSessions } from "./useLiveSessions";
 import { useNewSession } from "./useNewSession";
@@ -1136,6 +1138,7 @@ export function App(): JSX.Element {
   /** The profile being edited, or a seeded draft from "save as profile". Null
    * when the dialog is closed. */
   const [editing, setEditing] = useState<Profile | ProfileDraft | null>(null);
+  const profileBackends = useInstalledBackends(LOCAL_HOST_KEY, editing !== null);
   const [saveProblems, setSaveProblems] = useState<string[]>([]);
   /**
    * A remote project page's Save as profile: a draft for that host's own
@@ -3798,6 +3801,7 @@ export function App(): JSX.Element {
         peeks: peeksOnPress(LOCAL_HOST_KEY, sessions, session.id, peekScope),
         ...agentRow(session),
         ...commandRow(session),
+        ...backendRow(session, state),
       };
     };
 
@@ -3891,6 +3895,7 @@ export function App(): JSX.Element {
         peeks: peeksOnPress(host.id, hosted, session.id, peekScope),
         ...agentRow(session),
         ...commandRow(session),
+        ...backendRow(session, there?.indicator ?? null),
       };
     };
     for (const { session, row } of treeEntries(
@@ -7214,6 +7219,7 @@ export function App(): JSX.Element {
             initialAgent={newSession.initialAgent}
             resumable={newSession.resumable}
             agents={newSession.agents}
+            readNotTaken={newSession.readNotTaken}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}
@@ -7266,6 +7272,7 @@ export function App(): JSX.Element {
             initialPath={newTab.folder}
             resumable={newSession.resumable}
             agents={newSession.agents}
+            readNotTaken={newSession.readNotTaken}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}
@@ -7330,6 +7337,7 @@ export function App(): JSX.Element {
         {editing !== null && (
           <ProfileEditor
             initial={editing}
+            backends={profileBackends}
             projects={discovery?.projects ?? []}
             predict={predictProfile}
             problems={saveProblems}

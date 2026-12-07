@@ -136,7 +136,7 @@ describe('launchAgentsFromHost', () => {
     ])
     expect(agents.folder).toBe(listing.folder)
     expect(agents.agents[0]?.hash).toBe(listing.agents[0]!.hash)
-    expect(agents.backends).toEqual([{ id: 'claude-code', name: 'Claude Code' }])
+    expect(agents.backends).toEqual([{ id: 'claude-code', name: 'Claude Code', models: [], efforts: [], auto: false }])
 
     const written = launchAgentsFromHost(
       { ...listing, agents: [summary('default'), ...listing.agents.slice(1)] },
@@ -147,5 +147,32 @@ describe('launchAgentsFromHost', () => {
 
   it('counts as agent backends only those that do more than run a command line', () => {
     expect(installedBackends([descriptor('shell', 'Shell', ['run'])])).toEqual([])
+  })
+
+  it('carries each backend’s models, effort levels and Auto from its descriptor, in the host’s order', () => {
+    const other = { ...descriptor('other-agent', 'Other Agent', ['run', 'resume']), models: ['small'], efforts: ['low' as const] }
+    const claude = {
+      ...descriptor('claude-code', 'Claude Code', ['run', 'resume']),
+      models: ['opus', 'sonnet'],
+      efforts: ['low' as const, 'max' as const],
+      auto: true
+    }
+    expect(installedBackends([other, claude])).toEqual([
+      { id: 'other-agent', name: 'Other Agent', models: ['small'], efforts: ['low'], auto: false },
+      { id: 'claude-code', name: 'Claude Code', models: ['opus', 'sonnet'], efforts: ['low', 'max'], auto: true }
+    ])
+  })
+
+  it('carries an agent file’s command line, and none for an agent on an agent backend', () => {
+    const watcher = summary('watcher', { backends: ['shell'] })
+    watcher.fields.command = 'npm run watch'
+    const listed = launchAgentsFromHost(
+      { agents: [watcher, summary('lead')], bad: [], folder: '', readOnly: null, shipped: [] } as unknown as P.AgentsListing,
+      [descriptor('claude-code', 'Claude Code', ['run', 'resume'])]
+    )
+    expect(listed.agents.map((agent) => [agent.name, agent.command])).toEqual([
+      ['watcher', 'npm run watch'],
+      ['lead', null]
+    ])
   })
 })

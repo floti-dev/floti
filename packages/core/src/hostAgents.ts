@@ -88,7 +88,38 @@ export interface AgentFix {
   login: string
 }
 
-/** Each backend Floti knows, by its id (`CLAUDE_CODE_BACKEND` in the desktop). */
+/** The backend id the host knows Claude Code by: the launcher's default. */
+export const CLAUDE_CODE_BACKEND = 'claude-code'
+
+/**
+ * The host's plain backend, which runs a command line as a plain tab: a
+ * command child, and an agent file with a command line. It has no status,
+ * tools, rules or history of its own.
+ */
+export const PLAIN_BACKEND = 'shell'
+
+/**
+ * What a session's row, the sessions list and History call the backend that
+ * ran it, where no descriptor is at hand: the agent's name Floti knows, a
+ * plain tab for the plain backend, else the host's id for it.
+ */
+export function backendName(id: string): string {
+  if (id === PLAIN_BACKEND) return PLAIN_TAB_NAME
+  return AGENT_FIXES[id]?.name ?? id
+}
+
+/** What a row calls the plain backend. */
+const PLAIN_TAB_NAME = 'Plain tab'
+
+/**
+ * Whether `shown`, a backend as `backendName` names it, is the host's id for
+ * a backend Floti has no name for: machine data, which a row sets in mono.
+ */
+export function isBackendId(shown: string): boolean {
+  return shown !== PLAIN_TAB_NAME && !Object.values(AGENT_FIXES).some((fix) => fix.name === shown)
+}
+
+/** Each backend Floti knows, by its id (`CLAUDE_CODE_BACKEND`). */
 export const AGENT_FIXES: Readonly<Record<string, AgentFix>> = {
   'claude-code': {
     name: 'Claude Code',

@@ -2283,6 +2283,19 @@ export type Message = { "type": "hello" } & Hello | { "type": "welcome" } & Welc
 export type Millis = number;
 
 /**
+ * A launch a launcher is about to make, as far as what it composes in.
+ */
+export type NotTakenRequest = { 
+/**
+ * The backend it would run on.
+ */
+backend: BackendId, 
+/**
+ * The saved profile whose overlays it would compose in, or null for none.
+ */
+profileId: number | null, };
+
+/**
  * What an error notice is about. Each one goes when its cause does, as well
  * as on a dismissal or when the parent ends.
  */
@@ -2833,6 +2846,12 @@ sessionAgents?: boolean | null,
  */
 remoteControl?: boolean | null, 
 /**
+ * The agent backend its sessions run on (protocol 4.4); null for the
+ * launcher's default, Claude Code. A host before 4.4 sends none, which
+ * reads as null.
+ */
+backend?: BackendId | null, 
+/**
  * ISO 8601.
  */
 createdAt: string, 
@@ -2873,7 +2892,13 @@ sessionAgents?: boolean | null,
  * profile's `remoteControl` says. A client before protocol 2.1 sends
  * none, which is off.
  */
-remoteControl?: boolean | null, };
+remoteControl?: boolean | null, 
+/**
+ * The agent backend its sessions run on, as a saved profile's `backend`
+ * says. A client before protocol 4.4 sends none, which is the
+ * launcher's default.
+ */
+backend?: BackendId | null, };
 
 /**
  * Names one profile.
@@ -4520,6 +4545,7 @@ export interface RequestChannels {
   "session:focus": { request: SessionFocusRequest; response: null; capability: null };
   "session:launch": { request: LaunchSessionRequest; response: LaunchedSession; capability: null };
   "session:list": { request: null; response: Array<SessionRecord>; capability: null };
+  "session:notTaken": { request: NotTakenRequest; response: Array<WorkspacePart>; capability: null };
   "session:remove": { request: RemoveSessionsRequest; response: RemovedSessions; capability: null };
   "session:rename": { request: RenameSessionRequest; response: SessionRecord; capability: null };
   "session:resize": { request: SessionResizeRequest; response: null; capability: "terminal" };
@@ -4716,6 +4742,7 @@ export const CHANNELS = [
   { name: "session:focus", kind: "request", capability: null },
   { name: "session:launch", kind: "request", capability: null },
   { name: "session:list", kind: "request", capability: null },
+  { name: "session:notTaken", kind: "request", capability: null },
   { name: "session:notify", kind: "event", capability: null },
   { name: "session:remove", kind: "request", capability: null },
   { name: "session:rename", kind: "request", capability: null },

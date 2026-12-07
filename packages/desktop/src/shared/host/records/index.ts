@@ -58,6 +58,7 @@ export function sessionFromHost(record: P.SessionRecord): SessionRecord {
     profileId: record.profileId,
     argv: record.argv,
     claudeSessionId: record.conversationId,
+    backend: record.backend,
     status: record.status,
     startedAt: record.startedAt,
     endedAt: record.endedAt,
@@ -133,6 +134,8 @@ export function profileFromHost(profile: P.Profile): Profile {
     ...(profile.sessionAgents === false ? { sessionAgents: false } : {}),
     // Only the on choice is a value; null and absent are off.
     ...(profile.remoteControl === true ? { remoteControl: true } : {}),
+    // Absent from a host before protocol 4.4, which runs every profile on Claude Code.
+    ...(profile.backend == null ? {} : { backend: profile.backend }),
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt
   }

@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use floti_protocol::BackendId;
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::{
     EffortLevel, ProfileDocument, ProfileDraft, SaveProfileRequest,
@@ -58,6 +59,7 @@ impl World {
             pinned_order: None,
             session_agents: None,
             remote_control: None,
+            backend: None,
         }
     }
 
@@ -91,6 +93,35 @@ fn a_profile_is_stored_and_read_back_with_every_field() {
     assert_eq!(profile_draft(&created), world.draft());
     let read = store::read(world.conn(), created.id).unwrap().unwrap();
     assert_eq!(profile_draft(&read), world.draft());
+}
+
+#[test]
+fn a_profile_keeps_its_backend_through_a_save_and_an_update_and_none_is_the_default() {
+    let world = World::new();
+    let other = store::create(
+        world.conn(),
+        &ProfileDraft {
+            backend: Some(BackendId::new("other-agent")),
+            ..world.draft()
+        },
+    )
+    .unwrap();
+    assert_eq!(other.backend, Some(BackendId::new("other-agent")));
+    let read = store::read(world.conn(), other.id).unwrap().unwrap();
+    assert_eq!(read.backend, Some(BackendId::new("other-agent")));
+
+    // A blank backend is none, which runs on the launcher's default.
+    let cleared = store::update(
+        world.conn(),
+        other.id,
+        &ProfileDraft {
+            backend: Some(BackendId::new("  ")),
+            ..world.draft()
+        },
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(cleared.backend, None);
 }
 
 #[test]

@@ -12,7 +12,7 @@ use super::folder::{
     FolderDefinitions, agents_folder, prepare_agents_folder, prepare_agents_folder_with,
     read_agents_folder,
 };
-use super::parse::parse_definition;
+use super::parse::{parse_agent, parse_definition};
 use super::seed::{SHIPPED_AGENTS, seed_agents};
 use super::*;
 use crate::agent::PlainCommandBackend;
@@ -54,9 +54,6 @@ fn a_file_with_every_field_reads_as_that_agent_and_its_body_is_the_instructions(
          can_start: true\n\
          allowed_tools: Read, Bash(git log --format=a,b:*)\n\
          disallowed_tools:\n  - Edit\n  - Write\n\
-         command: acme\n\
-         submit: enter\n\
-         stop: ctrl-c\n\
          ---\n\
          \n\
          Read the code first.\n\n\
@@ -84,11 +81,32 @@ fn a_file_with_every_field_reads_as_that_agent_and_its_body_is_the_instructions(
         ["Read", "Bash(git log --format=a,b:*)"]
     );
     assert_eq!(agent.disallowed_tools, ["Edit", "Write"]);
+    assert_eq!(agent.instructions, "Read the code first.\n\nThen report.");
+}
+
+#[test]
+fn a_command_line_keeps_its_submit_and_stop_keys_and_refuses_a_profile_beside_it() {
     // Kept for a plain command line: its submit and stop words are keys.
+    let agent = good(
+        "acme",
+        "---\ncommand: acme\nsubmit: enter\nstop: ctrl-c\n---\n",
+    );
     assert_eq!(agent.command.as_deref(), Some("acme"));
     assert_eq!(agent.submit.as_deref(), Some("enter"));
     assert_eq!(agent.stop.as_deref(), Some("ctrl-c"));
-    assert_eq!(agent.instructions, "Read the code first.\n\nThen report.");
+    assert_eq!(agent.profile, None);
+
+    // A plain tab takes no profile, so a profile line beside a command line
+    // is refused when the file is read, on the profile's own line, and the
+    // refusal a start gives names the file.
+    let problems = parse_agent("acme", "---\ncommand: acme\nprofile: Acme\n---\n")
+        .expect_err("a command line with a profile is refused");
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].field.as_deref(), Some("profile"));
+    assert_eq!(problems[0].line, Some(3));
+    assert!(problems[0].message.contains("takes no profile"));
+    let refusal = BadDefinition::new("acme.md", problems).refusal();
+    assert!(refusal.contains("acme.md") && refusal.contains("takes no profile"));
 }
 
 #[test]

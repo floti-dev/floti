@@ -1,19 +1,22 @@
 //! A client on 4.3 still reads what a host on 4.4 sends, and that host still
 //! reads what the client sends: protocol 4.4 adds four workspace parts, each
 //! one agent's own (`.claude/skills`, `.codex`, `.pi` and `.agents/plugins`),
-//! and a backend's models, effort levels and whether it has Auto to
-//! `BackendDescriptor`, and changes nothing else. `WorkspacePart` takes no
-//! name it does not know, so a host leaves the new parts out of what it sends
-//! a connection that agreed 4.3: the welcome's backends and a launch's
-//! `notTaken`. The three new descriptor fields are optional: a 4.3 client
-//! skips them, and a 4.4 client reads a 4.3 host's descriptor as offering no
-//! model, no effort and no Auto.
+//! a backend's models, effort levels and whether it has Auto to
+//! `BackendDescriptor`, a backend to `Profile` and `ProfileDraft`, and
+//! `session:notTaken`, which a launcher asks before a launch, and changes
+//! nothing else. `WorkspacePart` takes no name it does not know, so a host
+//! leaves the new parts out of what it sends a connection that agreed 4.3:
+//! the welcome's backends and a launch's `notTaken`. The three new descriptor
+//! fields and the profile's backend are optional: a 4.3 client skips them, a
+//! 4.4 client reads a 4.3 host's descriptor as offering no model, no effort
+//! and no Auto, and a 4.4 host reads a 4.3 client's profile as running on
+//! the launcher's default.
 
 use floti_protocol::backend::{BackendFeature, WorkspaceSupport};
 use floti_protocol::channel::{from_payload, to_payload};
 use floti_protocol::channels::common::{SessionRecord, SessionStatus};
 use floti_protocol::channels::sessions::{
-    EffortLevel, LaunchedSession, RestoreSessionsResult, RestoredSession,
+    EffortLevel, LaunchedSession, Profile, ProfileDraft, RestoreSessionsResult, RestoredSession,
 };
 use floti_protocol::message::{ClientInfo, ClientKind, Hello};
 use floti_protocol::record::{Change, Difference, Part, differences, records, records_dir};
@@ -61,28 +64,46 @@ fn names(record: &Value, name: &str) -> Vec<String> {
 }
 
 #[test]
-fn protocol_4_4_adds_each_agents_own_workspace_parts_and_a_backends_choices_and_nothing_else() {
+fn protocol_4_4_adds_each_agents_own_workspace_parts_a_backends_choices_and_a_profiles_backend_and_nothing_else()
+ {
     assert!(PROTOCOL_VERSION >= V4_4);
     let found = differences(&record_text(V4_3), &record_text(V4_4)).unwrap();
+    let difference = |part, name: &str, change| Difference {
+        part,
+        name: name.to_owned(),
+        change,
+    };
     assert_eq!(
         found,
         vec![
-            Difference {
-                part: Part::Type,
-                name: "BackendDescriptor".to_owned(),
-                change: Change::Changed,
-            },
-            Difference {
-                part: Part::Type,
-                name: "WorkspacePart".to_owned(),
-                change: Change::Changed,
-            },
+            difference(Part::Channel, "session:notTaken", Change::Added),
+            difference(Part::Type, "BackendDescriptor", Change::Changed),
+            difference(Part::Type, "NotTakenRequest", Change::Added),
+            difference(Part::Type, "Profile", Change::Changed),
+            difference(Part::Type, "ProfileDraft", Change::Changed),
+            difference(Part::Type, "WorkspacePart", Change::Changed),
         ]
     );
+    // A profile changes only by an optional backend.
+    let (before, after) = (record_of(V4_3), record_of(V4_4));
+    for name in ["Profile", "ProfileDraft"] {
+        let mut changed = after["types"][name].clone();
+        changed["properties"]
+            .as_object_mut()
+            .unwrap()
+            .remove("backend")
+            .unwrap_or_else(|| panic!("4.4 adds {name}.backend"));
+        if let Some(required) = changed.get("required").and_then(Value::as_array) {
+            assert!(
+                !required.iter().any(|each| each == "backend"),
+                "{name}.backend is optional"
+            );
+        }
+        assert_eq!(before["types"][name], changed, "{name}");
+    }
 
     // A descriptor changes only by its workspace's default, which lists every
     // part it cannot take (the new ones too), and by three optional fields.
-    let (before, after) = (record_of(V4_3), record_of(V4_4));
     let without_default = |record: &Value| {
         let mut descriptor = record["types"]["BackendDescriptor"].clone();
         descriptor["properties"]["workspace"]
@@ -390,4 +411,62 @@ fn session() -> SessionRecord {
         permission_mode: None,
         launched_as: None,
     }
+}
+
+#[test]
+fn a_4_3_client_and_a_4_4_host_read_each_others_profiles() {
+    // A 4.3 client's draft names no backend: the launcher's default.
+    let draft = json!({
+        "name": "API work",
+        "root": "C:/work/api",
+        "overlays": [],
+        "access": [],
+        "model": null,
+        "effort": null,
+        "permissionMode": null,
+        "agent": null,
+        "mcp": [],
+        "openingPrompt": null,
+        "pinnedOrder": null,
+    });
+    let read: ProfileDraft = from_payload(&to_payload(&draft).unwrap()).unwrap();
+    assert_eq!(read.backend, None);
+
+    // A 4.4 host's profile with a backend still reads as a 4.3 one: the
+    // record of 4.3 has no field it would trip on, and serde skips it.
+    let profile = Profile {
+        id: 4,
+        name: "API work".into(),
+        root: "C:/work/api".into(),
+        overlays: vec![],
+        access: vec![],
+        model: None,
+        effort: None,
+        permission_mode: None,
+        agent: None,
+        mcp: vec![],
+        opening_prompt: None,
+        pinned_order: None,
+        session_agents: None,
+        remote_control: None,
+        backend: Some(BackendId::new("other-agent")),
+        created_at: "2026-12-07T09:00:00Z".into(),
+        updated_at: "2026-12-07T09:00:00Z".into(),
+    };
+    let sent: Value = from_payload(&to_payload(&profile).unwrap()).unwrap();
+    assert_eq!(sent["backend"], json!("other-agent"));
+    let without: Value = {
+        let mut older = sent.clone();
+        older.as_object_mut().unwrap().remove("backend");
+        older
+    };
+    let read: Profile = from_payload(&to_payload(&without).unwrap()).unwrap();
+    assert_eq!(read.backend, None);
+    let known_at_4_3 = record_of(V4_3)["types"]["Profile"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect::<Vec<_>>();
+    assert!(!known_at_4_3.iter().any(|key| key == "backend"));
 }

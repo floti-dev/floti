@@ -234,7 +234,12 @@ describe('NewTabMenu: session', () => {
   })
 
   it('starts on Enter from the folder, and carries the profile’s mode', async () => {
-    const { props } = renderMenu({ initialPath: dev.path })
+    // Claude Code's descriptor has Auto, which the dev profile's mode is.
+    const claude = { id: 'claude-code', name: 'Claude Code', models: [], efforts: [], auto: true }
+    const { props } = renderMenu({
+      initialPath: dev.path,
+      agents: { agents: [], bad: [], backends: [claude], folder: '', readOnly: null, shipped: [] }
+    })
     const popover = await chooseSession()
     within(popover).getByRole('combobox', { name: 'Folder' }).focus()
     await userEvent.keyboard('{Enter}')
@@ -245,7 +250,7 @@ describe('NewTabMenu: session', () => {
       resume: null,
       beside: false,
       agent: null,
-      backend: null,
+      backend: 'claude-code',
       chosen: { model: null, effort: null }
     })
   })
@@ -362,6 +367,7 @@ function launchAgent(name: string, patch: Partial<LaunchAgent> = {}): LaunchAgen
     worktree: false,
     canStart: false,
     cannotRun: null,
+    command: null,
     ...patch
   }
 }
@@ -381,7 +387,7 @@ const AGENTS: LaunchAgents = {
     researchLead
   ],
   bad: [{ name: 'deploy-check', file: 'deploy-check.md', problem: 'permission must be plan', problems: [], hash: null }],
-  backends: [{ id: 'claude-code', name: 'Claude Code' }],
+  backends: [{ id: 'claude-code', name: 'Claude Code', models: ['opus', 'sonnet', 'haiku', 'fable'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], auto: true }],
   folder: '',
   readOnly: null,
   shipped: []

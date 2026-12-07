@@ -29,6 +29,7 @@ const STREAM: ChannelKind = ChannelKind::Stream;
 const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("session:start", REQUEST, None),
     ("session:launch", REQUEST, None),
+    ("session:notTaken", REQUEST, None),
     ("session:restorable", REQUEST, None),
     ("session:restore", REQUEST, None),
     ("session:close", REQUEST, None),
@@ -275,6 +276,7 @@ fn profile() -> Profile {
         pinned_order: Some(0),
         session_agents: Some(false),
         remote_control: Some(true),
+        backend: Some(BackendId::claude_code()),
         created_at: "2026-10-01T09:00:00Z".into(),
         updated_at: "2026-10-02T09:00:00Z".into(),
     }
@@ -507,6 +509,16 @@ fn session_requests_and_answers_round_trip_over_cbor() {
             rows: 24,
         },
         launched(),
+    );
+    exchange::<SessionNotTaken>(
+        NotTakenRequest {
+            backend: BackendId::new("shell"),
+            profile_id: Some(4),
+        },
+        vec![
+            crate::WorkspacePart::Skills,
+            crate::WorkspacePart::Workflows,
+        ],
     );
     exchange::<SessionRestorable>(
         (),
@@ -891,6 +903,7 @@ fn profile_channels_round_trip_over_cbor_and_the_dialogs_stay_in_the_client() {
                 pinned_order: None,
                 session_agents: Some(false),
                 remote_control: Some(true),
+                backend: None,
             },
         },
         SaveProfileResult {

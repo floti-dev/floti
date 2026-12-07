@@ -13,7 +13,17 @@ import {
 import { cn } from '../lib/cn'
 import { shortcutLabel } from '../lib/platform'
 import { homePath, launchSentence, profileFor, profilesInOrder, rankProjects } from '../lib/launcher'
-import { agentOptions, resolveLaunch, runnableAgent, worktreePlan, type AgentField } from '../lib/launchAgent'
+import {
+  agentOptions,
+  notTakenNote,
+  plainTabNote,
+  type ReadNotTaken,
+  useNotTaken,
+  resolveLaunch,
+  runnableAgent,
+  worktreePlan,
+  type AgentField
+} from '../lib/launchAgent'
 import { usePopup, type PopupAnchor } from '../lib/popup'
 import { PROJECT_KIND_ICON } from '../lib/projectIcons'
 import { formatAge } from '../lib/time'
@@ -59,6 +69,8 @@ export interface NewSessionPopoverProps {
   agents?: LaunchAgents | null | undefined
   /** The agent it opens with picked: a pane's + menu's Agent session. */
   initialAgent?: string | null | undefined
+  /** What a launch on a backend with a profile would not take (`session:notTaken`); absent says nothing. */
+  readNotTaken?: ReadNotTaken | undefined
 }
 
 /**
@@ -131,7 +143,8 @@ export function NewSessionPopover({
   onDismiss,
   hostName,
   agents = null,
-  initialAgent = null
+  initialAgent = null,
+  readNotTaken
 }: NewSessionPopoverProps): JSX.Element {
   const ids = useId()
   const popupRef = useRef<HTMLDivElement>(null)
@@ -177,6 +190,9 @@ export function NewSessionPopover({
     touched: chosenProfile === null ? {} : { profile: chosenProfile }
   })
   const { profile, mode, model, effort } = launch
+  const notTaken = useNotTaken(readNotTaken, launch.command === null ? launch.backend : null, profile?.id ?? null)
+  const backendShown = launch.backends.find((each) => each.id === launch.backend)?.name ?? launch.backend
+  const notTakenLine = backendShown === null ? null : notTakenNote(backendShown, notTaken)
   const place_ = hostName ?? 'This PC'
   const plan = selected === null ? null : worktreePlan(agent, selected, selected.name, homePath(selected.path, home))
   const refused = plan?.kind === 'refused' ? plan.reason : null
@@ -271,7 +287,8 @@ export function NewSessionPopover({
           effort,
           agent,
           rules: 'named',
-          worktree: plan?.kind === 'made' ? plan : null
+          worktree: plan?.kind === 'made' ? plan : null,
+          command: launch.command
         })
   const KindIcon = selected === null ? null : PROJECT_KIND_ICON[selected.kind]
 
@@ -342,29 +359,43 @@ export function NewSessionPopover({
             className="mb-2.5"
           />
 
-          <label htmlFor={`${ids}-profile`} className={cn(CAPS, 'mb-[5px] block')}>
-            Profile
-          </label>
-          <Picker
-            id={`${ids}-profile`}
-            icon={<LayersIcon width={13} height={13} className="text-fg-muted" />}
-            value={profile === null ? '' : String(profile.id)}
-            onChange={(value) => setChosenProfile({ id: value === '' ? null : Number(value) })}
-            className="mb-2.5"
-          >
-            <option value="">No profile</option>
-            {sortedProfiles.map((candidate) => (
-              <option key={candidate.id} value={String(candidate.id)}>
-                {candidate.name}
-              </option>
-            ))}
-          </Picker>
+          {launch.command === null && (
+            <>
+              <label htmlFor={`${ids}-profile`} className={cn(CAPS, 'mb-[5px] block')}>
+                Profile
+              </label>
+              <Picker
+                id={`${ids}-profile`}
+                icon={<LayersIcon width={13} height={13} className="text-fg-muted" />}
+                value={profile === null ? '' : String(profile.id)}
+                onChange={(value) => setChosenProfile({ id: value === '' ? null : Number(value) })}
+                className="mb-2.5"
+              >
+                <option value="">No profile</option>
+                {sortedProfiles.map((candidate) => (
+                  <option key={candidate.id} value={String(candidate.id)}>
+                    {candidate.name}
+                  </option>
+                ))}
+              </Picker>
+            </>
+          )}
 
           <div className="mb-3 flex flex-col gap-2">
             {sentence !== null && <LaunchSentence parts={sentence} />}
             {refused !== null && (
               <p data-launch-refused role="alert" className="text-[11.5px] leading-[1.55] text-danger">
                 {refused}
+              </p>
+            )}
+            {notTakenLine !== null && (
+              <p data-not-taken className="-mt-1 text-[10.5px] leading-[1.5] text-warn">
+                {notTakenLine}
+              </p>
+            )}
+            {launch.command !== null && agent !== null && (
+              <p data-plain-tab className="-mt-1 text-[10.5px] leading-[1.5] text-fg-subtle">
+                {plainTabNote(agent.name)}
               </p>
             )}
             {note !== null && refused === null && (

@@ -110,6 +110,25 @@ describe('History with nothing typed', () => {
     expect(options()[0]?.querySelector('[data-agent-tag="researcher"]')).not.toBeNull()
   })
 
+  it('names the backend that recorded a conversation on its row unless it is Claude Code, and in its preview always', () => {
+    renderPalette({
+      recent: answer([
+        historySession({ sessionId: 'a', backend: 'shell' }),
+        historySession({ sessionId: 'b', backend: 'claude-code' }),
+        historySession({ sessionId: 'c', backend: 'other-agent' })
+      ])
+    })
+    const plain = options()[0]?.querySelector('[data-history-backend]')
+    expect(plain?.textContent).toBe('Plain tab')
+    expect(plain?.className).not.toContain('font-mono')
+    expect(options()[1]?.querySelector('[data-history-backend]')).toBeNull()
+    // A backend Floti has no name for is named by its id, in mono.
+    const unknown = options()[2]?.querySelector('[data-history-backend]')
+    expect(unknown?.textContent).toBe('other-agent')
+    expect(unknown?.className).toContain('font-mono')
+    expect(preview()).toContain('Plain tab')
+  })
+
   it('shows a session running now, Enter shows it, and Ctrl+Enter does nothing for it', () => {
     const props = renderPalette({
       recent: answer([historySession({ sessionId: 'LIVE' })]),

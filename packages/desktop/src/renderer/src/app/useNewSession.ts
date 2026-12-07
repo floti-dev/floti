@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { LOCAL_HOST_KEY, type HistorySession, type LaunchAgents } from '@floti/core/types'
+import { LOCAL_HOST_KEY, type HistorySession, type LaunchAgents, type WorkspacePart } from '@floti/core/types'
 import type { LaunchedSession, LaunchSessionRequest } from '../../../shared/ipc'
 import { bridgeFor } from './bridge'
 import { readable } from './errors'
@@ -63,6 +63,8 @@ export interface NewSessionState {
     paneSize: HTMLElement | null,
     host?: string
   ) => Promise<LaunchedSession | null>
+  /** What a launch on `backend` with a profile would not take, asked of the launcher's host. */
+  readNotTaken: (backend: string, profileId: number | null) => Promise<readonly WorkspacePart[]>
 }
 
 /** Conversations read per folder: the launcher shows three, and a spare costs nothing. */
@@ -199,6 +201,17 @@ export function useNewSession(): NewSessionState {
     []
   )
 
+  /**
+   * What a launch on `backend` with a profile would not take of its projects,
+   * asked of the host the launcher is on. A host before protocol 4.4 rejects,
+   * which the launcher reads as nothing to say.
+   */
+  const readNotTaken = useCallback(
+    (backend: string, profileId: number | null) =>
+      bridgeFor(hostRef.current).invoke('session:notTaken', { backend, profileId }),
+    []
+  )
+
   return {
     open,
     initialPath,
@@ -217,6 +230,7 @@ export function useNewSession(): NewSessionState {
     dismissError: useCallback(() => setError(null), []),
     warning,
     dismissWarning: useCallback(() => setWarning(null), []),
-    launch
+    launch,
+    readNotTaken
   }
 }

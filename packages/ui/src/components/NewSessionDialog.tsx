@@ -1,7 +1,6 @@
 import type { JSX, KeyboardEvent } from 'react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
-  EFFORT_LEVELS,
   historyTitle,
   liveSessionsIn,
   type EffortLevel,
@@ -17,7 +16,6 @@ import { hasPrimaryModifier, isMac, shortcutLabel } from '../lib/platform'
 import {
   homePath,
   launchSentence,
-  PERMISSION_CHOICES,
   profileFor,
   profilesInOrder,
   rankProjects,
@@ -26,7 +24,10 @@ import {
 import {
   agentOptions,
   agentValuesNote,
-  MODEL_CHOICES,
+  notTakenNote,
+  type ReadNotTaken,
+  useNotTaken,
+  plainTabNote,
   resolveLaunch,
   runnableAgent,
   worktreePlan,
@@ -106,6 +107,12 @@ export interface NewSessionDialogProps {
    * they could not be, which offers No agent alone.
    */
   agents?: LaunchAgents | null | undefined
+  /**
+   * What a launch on `backend` with profile `profileId` would not take of the
+   * profile's projects (`session:notTaken`), asked again whenever either
+   * changes. Absent, or rejecting, says nothing.
+   */
+  readNotTaken?: ReadNotTaken | undefined
 }
 
 /** A host the launcher can start a session on. */
@@ -187,7 +194,8 @@ export function NewSessionDialog({
   hosts,
   host,
   onHostChange,
-  agents = null
+  agents = null,
+  readNotTaken
 }: NewSessionDialogProps): JSX.Element {
   const ids = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -292,7 +300,10 @@ export function NewSessionDialog({
   const refused = plan?.kind === 'refused' ? plan.reason : null
   const note = agent === null ? null : agentValuesNote(agent.name, launch.fromAgent)
   const options = agentOptions(agents, hostName)
-  const modelChoices = model !== null && !MODEL_CHOICES.some((each) => each === model) ? [...MODEL_CHOICES, model] : MODEL_CHOICES
+  const plain = launch.command !== null
+  const backendShown = launch.backends.find((each) => each.id === launch.backend)?.name ?? launch.backend
+  const notTaken = useNotTaken(readNotTaken, plain || resume !== null ? null : launch.backend, profile?.id ?? null)
+  const notTakenLine = backendShown === null ? null : notTakenNote(backendShown, notTaken)
 
   const start = (beside: boolean): void => {
     if (busy || selected === null || refused !== null) return
@@ -358,7 +369,8 @@ export function NewSessionDialog({
           effort,
           agent,
           rules: 'flags',
-          worktree: plan?.kind === 'made' ? plan : null
+          worktree: plan?.kind === 'made' ? plan : null,
+          command: launch.command
         })
 
   return (
@@ -486,23 +498,29 @@ export function NewSessionDialog({
             onChange={setChosenAgent}
             className="w-[190px]"
           />
-          <label htmlFor={`${ids}-profile`} className="ml-2.5 text-[12px] text-fg-subtle">
-            Profile
-          </label>
-          <Picker
-            id={`${ids}-profile`}
-            icon={<LayersIcon width={13} height={13} className="text-fg-muted" />}
-            value={profile === null ? '' : String(profile.id)}
-            onChange={(value) => setTouched((was) => ({ ...was, profile: { id: value === '' ? null : Number(value) } }))}
-            className="w-[170px]"
-          >
-            <option value="">No profile</option>
-            {sortedProfiles.map((candidate) => (
-              <option key={candidate.id} value={String(candidate.id)}>
-                {candidate.name}
-              </option>
-            ))}
-          </Picker>
+          {!plain && (
+            <>
+              <label htmlFor={`${ids}-profile`} className="ml-2.5 text-[12px] text-fg-subtle">
+                Profile
+              </label>
+              <Picker
+                id={`${ids}-profile`}
+                icon={<LayersIcon width={13} height={13} className="text-fg-muted" />}
+                value={profile === null ? '' : String(profile.id)}
+                onChange={(value) =>
+                  setTouched((was) => ({ ...was, profile: { id: value === '' ? null : Number(value) } }))
+                }
+                className="w-[170px]"
+              >
+                <option value="">No profile</option>
+                {sortedProfiles.map((candidate) => (
+                  <option key={candidate.id} value={String(candidate.id)}>
+                    {candidate.name}
+                  </option>
+                ))}
+              </Picker>
+            </>
+          )}
           {launch.backends.length > 1 && (
             <>
               <label htmlFor={`${ids}-backend`} className="ml-2.5 text-[12px] text-fg-subtle">
@@ -528,6 +546,11 @@ export function NewSessionDialog({
             {hostName} has no agent called {dropped}, so Agent is back to No agent.
           </p>
         )}
+        {plain ? (
+          <p data-plain-tab className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-subtle">
+            {plainTabNote(agent?.name ?? 'It')}
+          </p>
+        ) : (
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={`${ids}-model`} className="w-[52px] text-[12px] text-fg-subtle">
             Model
@@ -539,7 +562,7 @@ export function NewSessionDialog({
             className="w-[118px]"
           >
             <option value="">Default</option>
-            {modelChoices.map((choice) => (
+            {launch.models.map((choice) => (
               <option key={choice} value={choice}>
                 {choice}
               </option>
@@ -557,7 +580,7 @@ export function NewSessionDialog({
             className="w-[110px]"
           >
             <option value="">Default</option>
-            {EFFORT_LEVELS.map((level) => (
+            {launch.efforts.map((level) => (
               <option key={level} value={level}>
                 {level}
               </option>
@@ -575,16 +598,22 @@ export function NewSessionDialog({
             className="w-[128px]"
           >
             <option value="">Default</option>
-            {PERMISSION_CHOICES.map((choice) => (
+            {launch.modes.map((choice) => (
               <option key={choice.mode} value={choice.mode}>
                 {choice.label}
               </option>
             ))}
           </Picker>
         </div>
+        )}
         {note !== null && (
           <p data-agent-note className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-subtle">
             {note}
+          </p>
+        )}
+        {notTakenLine !== null && (
+          <p data-not-taken className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-warn">
+            {notTakenLine}
           </p>
         )}
 
@@ -744,4 +773,3 @@ function ResumeOption({
     </div>
   )
 }
-

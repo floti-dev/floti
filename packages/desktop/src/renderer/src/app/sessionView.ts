@@ -3,6 +3,7 @@ import {
   commandState,
   endedHeaderText,
   isCommandChild,
+  PLAIN_BACKEND,
   type SessionActivityState,
   type SessionRecord
 } from '@floti/core/types'
@@ -29,6 +30,21 @@ export function indicatorOf(session: SessionRecord, activity: SessionActivitySta
   // An agent the host ended (Stop, End, its parent ending) did not fail, whatever code the system gave its end.
   if (session.status !== 'running') return session.exitCode && session.stopped !== true ? 'failed' : 'ended'
   return activity?.activity ?? 'running'
+}
+
+/**
+ * A plain tab: a command line run as a session of its own on the host's plain
+ * backend (an agent file with a command line), not a command child. It has no
+ * conversation, so it paints only what its program reports (OSC 7501), and
+ * says it is a plain tab where its program reports nothing.
+ */
+export function isPlainTab(session: Pick<SessionRecord, 'backend' | 'command'>): boolean {
+  return session.backend === PLAIN_BACKEND && !isCommandChild(session)
+}
+
+/** The states a plain tab is in when its program reports nothing: it runs, or it ended. */
+export function unreported(indicator: TabIndicator | null): boolean {
+  return indicator === null || indicator === 'running' || indicator === 'ended' || indicator === 'failed'
 }
 
 /**
@@ -301,13 +317,22 @@ export function agentRow(
  * parent, carries its agent tag after its title instead (`startedAsAgent`).
  */
 export function childTab(
-  session: Pick<SessionRecord, 'status' | 'exitCode' | 'command' | 'parentName' | 'parentId' | 'agent'>,
+  session: Pick<
+    SessionRecord,
+    'status' | 'exitCode' | 'stopped' | 'command' | 'parentName' | 'parentId' | 'agent' | 'backend'
+  >,
   indicator: TabIndicator
 ): Pick<Tab, 'indicator' | 'command' | 'stateWord' | 'badge' | 'startedBy' | 'agent'> {
   const parent = typeof session.parentName === 'string' && session.parentName !== '' ? session.parentName : undefined
   const marks = isCommandChild(session)
     ? { indicator: commandState(session), command: true, stateWord: commandWord(session) }
-    : { indicator }
+    : isPlainTab(session) && unreported(indicator)
+      ? {
+          indicator,
+          command: true,
+          stateWord: indicator === 'running' ? 'plain tab' : commandWord(session)
+        }
+      : { indicator }
   if (parent !== undefined) return { ...marks, badge: parent, startedBy: parent }
   const agent = startedAsAgent(session)
   return agent === undefined ? marks : { ...marks, agent }

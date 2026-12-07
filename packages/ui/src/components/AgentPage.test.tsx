@@ -1,3 +1,4 @@
+import type { InstalledBackend } from '@floti/core/types'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type JSX } from 'react'
@@ -20,7 +21,7 @@ const TEXT = [
   ''
 ].join('\n')
 
-const CLAUDE = { id: 'claude-code', name: 'Claude Code' }
+const CLAUDE: InstalledBackend = { id: 'claude-code', name: 'Claude Code', models: ['opus', 'sonnet', 'haiku', 'fable'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], auto: true }
 
 beforeAll(() => {
   // The editor measures itself; the test DOM has nothing to measure.
@@ -208,7 +209,7 @@ describe('AgentPage', () => {
   })
 
   it('marks only the model or effort cell of the backend a problem names, and every cell for the whole field', () => {
-    const two = [CLAUDE, { id: 'codex', name: 'Codex' }]
+    const two = [CLAUDE, { id: 'codex', name: 'Codex', models: [], efforts: [], auto: false }]
     const draft = TEXT.replace('backend: claude-code', 'backend: claude-code, codex')
     const { rerender } = render(
       <AgentPage
@@ -307,7 +308,8 @@ const LISTING: LaunchAgents = {
       disallowedTools: [],
       worktree: false,
       canStart: true,
-      cannotRun: null
+      cannotRun: null,
+      command: null
     }
   ],
   bad: [

@@ -88,8 +88,8 @@ pub fn create(conn: &Connection, draft: &ProfileDraft) -> Result<Profile> {
         &format!(
             "INSERT INTO profiles (name, root, overlays, access, model, effort, \
              permission_mode, agent, mcp, opening_prompt, pinned_order, session_agents, \
-             remote_control) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13) \
+             remote_control, backend) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
              RETURNING {PROFILE_COLUMNS}"
         ),
         params![
@@ -106,6 +106,7 @@ pub fn create(conn: &Connection, draft: &ProfileDraft) -> Result<Profile> {
             draft.pinned_order,
             values.session_agents,
             values.remote_control,
+            values.backend,
         ],
         profile_row,
     )
@@ -124,8 +125,8 @@ pub fn update(conn: &Connection, id: u64, draft: &ProfileDraft) -> Result<Option
             "UPDATE profiles SET name = ?1, root = ?2, overlays = ?3, access = ?4, \
              model = ?5, effort = ?6, permission_mode = ?7, agent = ?8, mcp = ?9, \
              opening_prompt = ?10, pinned_order = ?11, session_agents = ?12, \
-             remote_control = ?13, updated_at = ({NOW}) \
-             WHERE id = ?14 RETURNING {PROFILE_COLUMNS}"
+             remote_control = ?13, backend = ?14, updated_at = ({NOW}) \
+             WHERE id = ?15 RETURNING {PROFILE_COLUMNS}"
         ),
         params![
             values.name,
@@ -141,6 +142,7 @@ pub fn update(conn: &Connection, id: u64, draft: &ProfileDraft) -> Result<Option
             draft.pinned_order,
             values.session_agents,
             values.remote_control,
+            values.backend,
             id,
         ],
         profile_row,
@@ -196,6 +198,8 @@ struct Values {
     /// one choice a profile makes is to turn it on, so a draft that says off
     /// is stored as off.
     remote_control: Option<bool>,
+    /// Null runs on the launcher's default.
+    backend: Option<String>,
 }
 
 impl Values {
@@ -210,6 +214,11 @@ impl Values {
             permission_mode: draft.permission_mode.map(protocol_name),
             session_agents: draft.session_agents.filter(|on| !on),
             remote_control: draft.remote_control.filter(|on| *on),
+            backend: draft
+                .backend
+                .as_ref()
+                .map(|id| id.as_str().trim().to_owned())
+                .filter(|id| !id.is_empty()),
         }
     }
 }

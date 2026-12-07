@@ -270,5 +270,11 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
       "INSERT OR IGNORE INTO `browser_history` (`url`, `title`, `visits`, `last_visit`)\nSELECT `recent`.`value`, '', 1, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) - `recent`.`key`\nFROM `app_settings`, json_each(`app_settings`.`value`) AS `recent`\nWHERE `app_settings`.`key` = 'browserRecentUrls' AND json_valid(`app_settings`.`value`) AND json_type(`app_settings`.`value`) = 'array'\nAND `recent`.`type` = 'text' AND (`recent`.`value` LIKE 'http://%' OR `recent`.`value` LIKE 'https://%');",
       "DELETE FROM `app_settings` WHERE `key` = 'browserRecentUrls';"
     ]
+  },
+  {
+    "tag": "0035_profile_backend",
+    "statements": [
+      "ALTER TABLE `profiles` ADD `backend` text;"
+    ]
   }
 ]

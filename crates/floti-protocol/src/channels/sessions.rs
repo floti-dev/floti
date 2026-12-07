@@ -68,6 +68,7 @@ pub fn declare(catalogue: &mut Catalogue) {
     catalogue
         .request::<SessionStart>()
         .request::<SessionLaunch>()
+        .request::<SessionNotTaken>()
         .request::<SessionRestorable>()
         .request::<SessionRestore>()
         .request::<SessionClose>()
@@ -110,6 +111,13 @@ request_channel! {
     /// The new-session launcher's one call: a folder, a profile, a permission
     /// mode, or a conversation to reopen.
     SessionLaunch = "session:launch", LaunchSessionRequest => LaunchedSession
+}
+
+request_channel! {
+    /// The parts of a workspace a launch would not give its session (protocol
+    /// 4.4): what `session:launch`'s `notTaken` names, asked before the
+    /// launch so the launcher can say it. A client before 4.4 never asks.
+    SessionNotTaken = "session:notTaken", NotTakenRequest => Vec<WorkspacePart>
 }
 
 request_channel! {
@@ -346,6 +354,17 @@ pub struct LaunchSessionRequest {
     pub chosen: Option<LaunchChoices>,
     pub cols: u16,
     pub rows: u16,
+}
+
+/// A launch a launcher is about to make, as far as what it composes in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct NotTakenRequest {
+    /// The backend it would run on.
+    pub backend: BackendId,
+    /// The saved profile whose overlays it would compose in, or null for none.
+    #[ts(type = "number | null")]
+    pub profile_id: Option<u64>,
 }
 
 /// The model and effort a launcher chose for a session, each null for the

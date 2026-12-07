@@ -316,8 +316,12 @@ impl Hosted {
     }
 
     /// The installed backends `agent` can run on for a start no parent's
-    /// mode holds back, in the agent's order: what a client lists.
+    /// mode holds back, in the agent's order: what a client lists. An agent
+    /// file with a command line runs as a plain tab, on the plain backend.
     pub(crate) fn agent_runs_on(&self, agent: &AgentDefinition) -> Vec<String> {
+        if agent.command_line().is_some() {
+            return vec![commands::PLAIN_BACKEND.to_owned()];
+        }
         self.agent_entry(agent, None).backends
     }
 
@@ -1402,6 +1406,9 @@ impl Hosted {
     ) -> AgentEntry {
         // As a start chooses its backend: for the mode the agent names.
         let mode = child_mode(agent.permission, caller_mode, None);
+        // A command line takes no task, so no session can start it as a
+        // child: it is a person's, from a launcher.
+        let command = agent.command_line().is_some();
         AgentEntry {
             name: agent.name.clone(),
             description: agent.description.clone(),
@@ -1410,6 +1417,7 @@ impl Hosted {
             backends: agent
                 .backends_on(&self.backends)
                 .into_iter()
+                .filter(|_| !command)
                 .filter(|backend| agent.refusal_on(backend.as_ref(), mode).is_none())
                 .map(|backend| backend_id_text(backend.id()))
                 .collect(),
@@ -1427,6 +1435,12 @@ impl Hosted {
         asked: Option<&str>,
         mode: Option<PermissionMode>,
     ) -> Result<Arc<dyn AgentBackend>, String> {
+        if agent.command_line().is_some() {
+            return Err(format!(
+                "The agent {} is a command line, which runs as a plain tab a person starts from the launcher and takes no task.",
+                agent.name
+            ));
+        }
         let allowed = agent.backends_on(&self.backends);
         let installed: Vec<String> = allowed
             .iter()

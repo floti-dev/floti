@@ -1,7 +1,6 @@
 import type { BackendDescriptor, Welcome } from './protocol'
 
-/** The backend id the host knows Claude Code by. */
-export const CLAUDE_CODE_BACKEND = 'claude-code'
+export { CLAUDE_CODE_BACKEND } from '@floti/core/types'
 
 /**
  * A descriptor as a host may send it: one before protocol 4.4 has no models,

@@ -137,6 +137,7 @@ mod tests {
             pinned_order: None,
             session_agents: None,
             remote_control: None,
+            backend: None,
             created_at: String::new(),
             updated_at: String::new(),
         }

@@ -5,17 +5,18 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 // the filesystem through `launch/` and `store/`, and a value import of it from
 // the renderer bundle fails at rollup.
 import {
-  EFFORT_LEVELS,
-  PERMISSION_MODES,
+  CLAUDE_CODE_BACKEND,
   type EffectiveEntry,
   type EffectiveMcpServer,
   type EffortLevel,
+  type InstalledBackend,
   type PermissionMode,
   type Profile,
   type ProfileDraft,
   type Project
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { modeChoices } from '../lib/launchAgent'
 import { Checkbox } from './Checkbox'
 import { CaretIcon, CloseIcon, FlotiMarkIcon } from './icons'
 import { Overlay } from './Overlay'
@@ -38,6 +39,13 @@ export interface ProfilePrediction {
 export interface ProfileEditorProps {
   /** The profile being edited, or a draft to seed a new one. */
   initial: Profile | ProfileDraft
+  /**
+   * The agent backends its host has installed, in the host's order: what the
+   * Backend picker offers, and whose models, effort levels and modes the
+   * other pickers offer. Null or absent, while they are read or where the
+   * host cannot say, offers Default and the five modes only.
+   */
+  backends?: readonly InstalledBackend[] | null | undefined
   /** Discovered projects, for the overlay and access pickers. */
   projects: Project[]
   /**
@@ -76,7 +84,6 @@ type Answer = { key: string } & (
   | { ok: false; message: string }
 )
 
-const MODELS = ['opus', 'sonnet', 'haiku', 'fable'] as const
 
 /**
  * The profile form.
@@ -100,6 +107,13 @@ const MODELS = ['opus', 'sonnet', 'haiku', 'fable'] as const
  * resolves as `<overlay>:<agent>`, a prefix the shim builder chooses, so it is
  * not a name anybody could have typed correctly by guessing.
  *
+ * **The backend decides what the other pickers offer.** Model, Effort and
+ * Permission mode list what the chosen backend's descriptor takes (Default is
+ * the launcher's Claude Code; with no descriptor they offer Default and the
+ * five modes only), and Subagent and MCP, which only Claude Code
+ * reads, show for Claude Code alone; a value they hold is kept while hidden.
+ * A saved value the backend does not list is kept and shown as such.
+ *
  * The two fields still differ in what they *do*, and the form now says so
  * rather than looking alike. `agent` becomes `--agent` on the argv. `mcp` does
  * not reach the argv at all - it is persisted and exported and nothing more -
@@ -109,6 +123,7 @@ const MODELS = ['opus', 'sonnet', 'haiku', 'fable'] as const
  */
 export function ProfileEditor({
   initial,
+  backends,
   projects,
   predict,
   problems = [],
@@ -125,6 +140,7 @@ export function ProfileEditor({
   const [effort, setEffort] = useState(initial.effort ?? '')
   const [permissionMode, setPermissionMode] = useState(initial.permissionMode ?? '')
   const [agent, setAgent] = useState(initial.agent ?? '')
+  const [backend, setBackend] = useState(initial.backend ?? '')
   const [mcp, setMcp] = useState<string[]>(initial.mcp)
   const [openingPrompt, setOpeningPrompt] = useState(initial.openingPrompt ?? '')
   // On unless the profile turns it off; only the off choice is ever stored.
@@ -263,6 +279,22 @@ export function ProfileEditor({
     return [...chosen, ...matching]
   }, [projects, filter, overlays, access])
 
+  // What the chosen backend offers. Default is Claude Code, the launcher's
+  // own. While the host's backends are read, or when it cannot say, there is
+  // no descriptor, and the pickers offer Default and the five modes only.
+  const offered = backends ?? []
+  const chosen = backend === '' ? CLAUDE_CODE_BACKEND : backend
+  const descriptor = offered.find((each) => each.id === chosen) ?? null
+  const backendUnlisted = offered.length > 0 && backend !== '' && !offered.some((each) => each.id === backend)
+  const claude = chosen === CLAUDE_CODE_BACKEND
+  // A saved value the backend does not list stays the select's value, or
+  // opening the form would move the profile off it.
+  const withSaved = <T extends string>(listed: readonly T[], saved: string): readonly string[] =>
+    saved !== '' && !listed.includes(saved as T) ? [...listed, saved] : listed
+  const models = withSaved(descriptor?.models ?? [], model)
+  const efforts = withSaved(descriptor?.efforts ?? [], effort)
+  const modes = withSavedMode(modeChoices(descriptor), permissionMode)
+
   const submit = (): void => {
     onSave({
       name: name.trim(),
@@ -273,6 +305,7 @@ export function ProfileEditor({
       effort: (effort as EffortLevel) || null,
       permissionMode: (permissionMode as PermissionMode) || null,
       agent: agent.trim() || null,
+      backend: backend || null,
       mcp,
       openingPrompt: openingPrompt.trim() || null,
       pinnedOrder: 'pinnedOrder' in initial ? initial.pinnedOrder : null,
@@ -423,10 +456,23 @@ export function ProfileEditor({
         </fieldset>
 
         <div className="mt-4 grid gap-[14px] sm:grid-cols-2">
+          {offered.length > 1 || backendUnlisted ? (
+            <Field label="Backend" hint="The agent its sessions run on. Default is Claude Code.">
+              <Select value={backend} onChange={setBackend} label="Backend">
+                <option value="">Default</option>
+                {backendUnlisted && <option value={backend}>{`${backend} - not installed`}</option>}
+                {offered.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
           <Field label="Model">
             <Select value={model} onChange={setModel} label="Model">
               <option value="">Default</option>
-              {MODELS.map((option) => (
+              {models.map((option) => (
                 <option key={option} value={option}>
                   {option}
                 </option>
@@ -436,7 +482,7 @@ export function ProfileEditor({
           <Field label="Effort">
             <Select value={effort} onChange={setEffort} label="Effort">
               <option value="">Default</option>
-              {EFFORT_LEVELS.map((option) => (
+              {efforts.map((option) => (
                 <option key={option} value={option}>
                   {option}
                 </option>
@@ -446,54 +492,56 @@ export function ProfileEditor({
           <Field label="Permission mode">
             <Select value={permissionMode} onChange={setPermissionMode} label="Permission mode">
               <option value="">Default</option>
-              {PERMISSION_MODES.map((option) => (
-                <option key={option} value={option}>
-                  {option}
+              {modes.map((option) => (
+                <option key={option.mode} value={option.mode}>
+                  {option.label}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field
-            label="Subagent"
-            hint={
-              <>
-                Placed on the session&rsquo;s argv as <code className={codeClass}>--agent</code>,
-                so it starts as that subagent.
-                {agentNote !== null && (
-                  <span className={cn('mt-[3px] block', agentNote.tone)}>{agentNote.text}</span>
+          {claude && (
+            <Field
+              label="Subagent"
+              hint={
+                <>
+                  Placed on the session&rsquo;s argv as <code className={codeClass}>--agent</code>,
+                  so it starts as that subagent.
+                  {agentNote !== null && (
+                    <span className={cn('mt-[3px] block', agentNote.tone)}>{agentNote.text}</span>
+                  )}
+                  {settled && agentUnlisted && (
+                    <span data-agent-unresolved={agent} className="mt-[3px] block text-warn">
+                      Nothing at this root resolves <span className="font-mono">{agent}</span>. It
+                      is still saved.
+                    </span>
+                  )}
+                  {/* Not alongside the warning above, which already says the
+                      list has nothing for this name in it. */}
+                  {settled && !agentUnlisted && predictedAgents.length === 0 && (
+                    <span className="mt-[3px] block">
+                      No subagents resolve here - neither this root nor the composed projects
+                      define one.
+                    </span>
+                  )}
+                </>
+              }
+            >
+              <Select value={agent} onChange={setAgent} label="Subagent">
+                <option value="">Default</option>
+                {/* A saved name the prediction does not carry still has to be
+                    the select's value, or the control would silently move the
+                    profile off it the moment anybody opened the form. */}
+                {agentUnlisted && (
+                  <option value={agent}>{settled ? `${agent} - unresolved` : agent}</option>
                 )}
-                {settled && agentUnlisted && (
-                  <span data-agent-unresolved={agent} className="mt-[3px] block text-warn">
-                    Nothing at this root resolves <span className="font-mono">{agent}</span>. It
-                    is still saved.
-                  </span>
-                )}
-                {/* Not alongside the warning above, which already says the
-                    list has nothing for this name in it. */}
-                {settled && !agentUnlisted && predictedAgents.length === 0 && (
-                  <span className="mt-[3px] block">
-                    No subagents resolve here - neither this root nor the composed projects
-                    define one.
-                  </span>
-                )}
-              </>
-            }
-          >
-            <Select value={agent} onChange={setAgent} label="Subagent">
-              <option value="">Default</option>
-              {/* A saved name the prediction does not carry still has to be
-                  the select's value, or the control would silently move the
-                  profile off it the moment anybody opened the form. */}
-              {agentUnlisted && (
-                <option value={agent}>{settled ? `${agent} - unresolved` : agent}</option>
-              )}
-              {predictedAgents.map((entry) => (
-                <option key={entry.invocation} value={entry.invocation}>
-                  {entry.invocation}
-                </option>
-              ))}
-            </Select>
-          </Field>
+                {predictedAgents.map((entry) => (
+                  <option key={entry.invocation} value={entry.invocation}>
+                    {entry.invocation}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
         </div>
 
         <div className="mt-[14px]">
@@ -557,65 +605,67 @@ export function ProfileEditor({
             that, so the honest thing to show was a list of names that would
             not be used - not a box implying they would.
             ---------------------------------------------------------------- */}
-        <fieldset className="mt-4 min-w-0">
-          <legend className={labelClass}>MCP servers</legend>
-          <p className="mt-1.5 mb-2 text-[11px] leading-[1.55] text-fg-muted">
-            Saved with the profile and carried by its YAML export.{' '}
-            <strong className="font-medium text-fg">Not applied at launch</strong> - a session
-            loads whatever is configured for its root, which the agent&rsquo;s own commands
-            manage (<code className="font-mono">/mcp</code> for Claude Code), not this list.
-          </p>
+        {claude && (
+          <fieldset className="mt-4 min-w-0">
+            <legend className={labelClass}>MCP servers</legend>
+            <p className="mt-1.5 mb-2 text-[11px] leading-[1.55] text-fg-muted">
+              Saved with the profile and carried by its YAML export.{' '}
+              <strong className="font-medium text-fg">Not applied at launch</strong> - a session
+              loads whatever is configured for its root, which the agent&rsquo;s own commands
+              manage (<code className="font-mono">/mcp</code> for Claude Code), not this list.
+            </p>
 
-          <div className="overflow-hidden rounded-raised border border-border">
-            {serversUnlisted.length + predictedServers.length === 0 ? (
-              <p
-                data-mcp-empty
-                className="px-3 py-5 text-center text-[11.5px] text-fg-subtle"
-              >
-                {settled
-                  ? 'No MCP servers are configured for this root.'
-                  : (serverNote?.text ?? '')}
-              </p>
-            ) : (
-              <div className="max-h-40 overflow-y-auto">
-                {serversUnlisted.map((server) => (
-                  <ServerRow
-                    key={server}
-                    name={server}
-                    checked
-                    onToggle={() => toggleServer(server)}
-                  >
-                    {settled && (
-                      <span
-                        data-mcp-unresolved={server}
-                        className="shrink-0 rounded-sm border border-warn/40 px-1 text-[8.5px] tracking-[.05em] text-warn uppercase"
-                      >
-                        unresolved
+            <div className="overflow-hidden rounded-raised border border-border">
+              {serversUnlisted.length + predictedServers.length === 0 ? (
+                <p
+                  data-mcp-empty
+                  className="px-3 py-5 text-center text-[11.5px] text-fg-subtle"
+                >
+                  {settled
+                    ? 'No MCP servers are configured for this root.'
+                    : (serverNote?.text ?? '')}
+                </p>
+              ) : (
+                <div className="max-h-40 overflow-y-auto">
+                  {serversUnlisted.map((server) => (
+                    <ServerRow
+                      key={server}
+                      name={server}
+                      checked
+                      onToggle={() => toggleServer(server)}
+                    >
+                      {settled && (
+                        <span
+                          data-mcp-unresolved={server}
+                          className="shrink-0 rounded-sm border border-warn/40 px-1 text-[8.5px] tracking-[.05em] text-warn uppercase"
+                        >
+                          unresolved
+                        </span>
+                      )}
+                    </ServerRow>
+                  ))}
+                  {predictedServers.map((server) => (
+                    <ServerRow
+                      key={`${server.scope}:${server.name}`}
+                      name={server.name}
+                      checked={mcp.includes(server.name)}
+                      onToggle={() => toggleServer(server.name)}
+                    >
+                      <span className="shrink-0 rounded-full bg-accent-soft px-[7px] py-px text-[8.5px] tracking-[.05em] text-accent-text uppercase">
+                        {server.scope}
                       </span>
-                    )}
-                  </ServerRow>
-                ))}
-                {predictedServers.map((server) => (
-                  <ServerRow
-                    key={`${server.scope}:${server.name}`}
-                    name={server.name}
-                    checked={mcp.includes(server.name)}
-                    onToggle={() => toggleServer(server.name)}
-                  >
-                    <span className="shrink-0 rounded-full bg-accent-soft px-[7px] py-px text-[8.5px] tracking-[.05em] text-accent-text uppercase">
-                      {server.scope}
-                    </span>
-                  </ServerRow>
-                ))}
-              </div>
+                    </ServerRow>
+                  ))}
+                </div>
+              )}
+            </div>
+            {/* Only where the box has rows in it - the empty box carries the
+                same sentence itself, and two of them is one too many. */}
+            {serverNote !== null && serversUnlisted.length + predictedServers.length > 0 && (
+              <p className={cn('mt-[5px] text-[10px]', serverNote.tone)}>{serverNote.text}</p>
             )}
-          </div>
-          {/* Only where the box has rows in it - the empty box carries the
-              same sentence itself, and two of them is one too many. */}
-          {serverNote !== null && serversUnlisted.length + predictedServers.length > 0 && (
-            <p className={cn('mt-[5px] text-[10px]', serverNote.tone)}>{serverNote.text}</p>
-          )}
-        </fieldset>
+          </fieldset>
+        )}
       </div>
 
       <footer className="mx-[22px] flex shrink-0 items-center gap-2 border-t border-border py-3.5">
@@ -776,3 +826,12 @@ function Select({
  * A real `<input type="checkbox">` under an overlaid tick rather than a styled
  * button: it keeps the label association, the space key, and `el.checked`.
  */
+
+/** The modes a backend offers, with a saved one it lacks kept after them under its own name. */
+function withSavedMode(
+  offered: readonly { mode: PermissionMode; label: string }[],
+  saved: string
+): readonly { mode: PermissionMode; label: string }[] {
+  if (saved === '' || offered.some((choice) => choice.mode === saved)) return offered
+  return [...offered, { mode: saved as PermissionMode, label: `${saved} - not offered` }]
+}

@@ -136,6 +136,11 @@ describe('what a session’s agent called it, as the window reads it', () => {
     ...patch
   })
 
+  it('carries the backend that recorded a conversation, and that ran a session', () => {
+    expect(historySessionFromHost(conversation({ backend: 'other-agent' })).backend).toBe('other-agent')
+    expect(sessionFromHost(hostSession({ backend: 'shell' })).backend).toBe('shell')
+  })
+
   it('carries the title a conversation’s agent gave it in History beside the derived one', () => {
     expect(historySessionFromHost(conversation({ agentTitle: 'Login form' }))).toMatchObject({
       title: 'fix the login form',
@@ -374,6 +379,12 @@ describe('how a session the window held running ended, by the host’s word', ()
 })
 
 describe('a host profile, as the window reads it', () => {
+  it('keeps the backend it runs on, and has none where the host names none', () => {
+    expect(profileFromHost(hostProfile({ backend: 'other-agent' })).backend).toBe('other-agent')
+    expect(profileFromHost(hostProfile())).not.toHaveProperty('backend')
+    expect(profileFromHost(hostProfile({ backend: null }))).not.toHaveProperty('backend')
+  })
+
   it('keeps the choice to turn the session agents off', () => {
     expect(profileFromHost(hostProfile({ sessionAgents: false })).sessionAgents).toBe(false)
   })

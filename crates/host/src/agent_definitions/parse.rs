@@ -232,6 +232,18 @@ pub fn read_agent_file(name: &str, source: &str) -> AgentFileReading {
             });
         }
     }
+    // A command line runs as a plain tab, which takes no profile: refused
+    // here rather than dropped at launch, so the file says what is wrong.
+    if agent.command_line().is_some() && agent.profile.is_some() {
+        problems.push(DefinitionProblem {
+            field: Some("profile".to_owned()),
+            line: line_of(&values, "profile"),
+            message:
+                "a command line runs as a plain tab and takes no profile: remove its profile line"
+                    .to_owned(),
+            backend: None,
+        });
+    }
     AgentFileReading {
         agent: if problems.is_empty() {
             Ok(agent)

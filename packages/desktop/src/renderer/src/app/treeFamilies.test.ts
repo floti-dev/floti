@@ -18,7 +18,7 @@ import {
   type SavedPaneLayout
 } from '@floti/core/types'
 import type { TreeSession } from '@floti/ui'
-import { commandRow, commandWord, peeksOnPress, pressTreeSession, treeEntries } from './treeFamilies'
+import { backendRow, commandRow, commandWord, peeksOnPress, pressTreeSession, treeEntries } from './treeFamilies'
 
 /**
  * What the Sessions tree is given for sessions that started sessions: a child's
@@ -50,6 +50,29 @@ const rowOf = (listed: Listed): TreeSession => ({
 })
 
 const ids = (rows: readonly TreeSession[] | undefined): string[] => (rows ?? []).map((row) => row.id)
+
+describe('backendRow', () => {
+  const record = (extra: Record<string, unknown>) => ({ status: 'running', exitCode: null, ...extra })
+
+  it('says a plain tab is one while its program reports nothing, and how it ended once it has', () => {
+    expect(backendRow(record({ backend: 'shell' }), 'running')).toEqual({ plain: true, note: 'plain tab' })
+    expect(backendRow(record({ backend: 'shell', status: 'exited', exitCode: 2 }), 'failed')).toEqual({
+      plain: true,
+      note: 'exited 2'
+    })
+  })
+
+  it('keeps what a plain tab’s program reports, and names it a plain tab beside it', () => {
+    expect(backendRow(record({ backend: 'shell' }), 'busy')).toEqual({ backend: 'Plain tab' })
+  })
+
+  it('names any backend but Claude Code, and nothing for a command child or a record that does not say', () => {
+    expect(backendRow(record({ backend: 'other-agent' }), 'idle')).toEqual({ backend: 'other-agent' })
+    expect(backendRow(record({ backend: 'claude-code' }), 'idle')).toBeNull()
+    expect(backendRow(record({ backend: 'shell', command: 'pnpm test' }), 'running')).toBeNull()
+    expect(backendRow(record({}), 'idle')).toBeNull()
+  })
+})
 
 describe('commandRow', () => {
   const record = (extra: Partial<Listed>): Listed =>

@@ -29,12 +29,19 @@ export function launchRequestToHost(req: LaunchSessionRequest): P.LaunchSessionR
 
 /**
  * What a host's backends are to a launcher: its agent backends, the ones
- * that do more than run a command line, in its order.
+ * that do more than run a command line, in its order, each with the models,
+ * effort levels and Auto its descriptor offers.
  */
 export function installedBackends(backends: readonly P.BackendDescriptor[]): InstalledBackend[] {
   return backends
     .filter((backend) => backend.features.some((feature) => feature !== 'run'))
-    .map((backend) => ({ id: backend.id, name: backend.name }))
+    .map((backend) => ({
+      id: backend.id,
+      name: backend.name,
+      models: [...backend.models],
+      efforts: [...backend.efforts],
+      auto: backend.auto
+    }))
 }
 
 /** The name of the agent a start without one gets. */
@@ -79,7 +86,8 @@ function launchAgentFromHost(agent: P.AgentSummary): LaunchAgent {
     disallowedTools: fields.disallowedTools,
     worktree: agent.worktree,
     canStart: agent.canStart,
-    cannotRun: agent.cannotRun
+    cannotRun: agent.cannotRun,
+    command: fields.command
   }
 }
 

@@ -325,6 +325,11 @@ export interface SessionRecord {
   /** The agent the session was started as (`reviewer`, `worker`), or null for one started as none. */
   agent?: string | null
   /**
+   * The backend running it, by the host's id (`claude-code`, `shell` for a
+   * plain tab). Absent from a record made before the window heard it.
+   */
+  backend?: string
+  /**
    * The command line a command child runs, as its parent gave it after `--`.
    * Absent for every other session. Its exit code is `exitCode`, once it has
    * exited.
@@ -872,6 +877,8 @@ export interface HistorySession {
    * composes again from its file as it is then; absent for none.
    */
   agent?: string
+  /** The backend that recorded it, by the host's id, and that a resume runs; absent where the host did not say. */
+  backend?: string
   /**
    * The permission mode its newest session ran with, which a resume as its
    * agent keeps; absent for none.
@@ -1170,6 +1177,12 @@ export interface LaunchAgent {
   canStart: boolean
   /** Why none of the host's backends can run it, as the host's sentence; null when one can. */
   cannotRun: string | null
+  /**
+   * The command line it runs when it is one: such an agent starts as a plain
+   * tab, with no tools, rules, history or workspace parts. Null for an agent
+   * that runs on an agent backend.
+   */
+  command: string | null
 }
 
 /** An agent file a host could not load, with every problem joined. */
@@ -1226,11 +1239,35 @@ export interface AgentChangeResult {
   conflict: { onDiskHash: string | null; onDiskText: string | null } | null
 }
 
-/** One agent backend a host has installed: an id to send and a name to show. */
+/**
+ * One agent backend a host has installed, as its descriptor says: an id to
+ * send, a name to show, and the choices a launch on it offers.
+ */
 export interface InstalledBackend {
   id: string
   name: string
+  /** The models a launch can name, in the order a picker lists them; empty offers Default alone. */
+  models: string[]
+  /** The effort levels it takes, lowest first; empty offers Default alone. */
+  efforts: EffortLevel[]
+  /** Whether it has Auto, its own judge deciding each action no rule names. */
+  auto: boolean
 }
+
+/**
+ * A part of a workspace a backend may take or not (`WorkspacePart` in
+ * floti-protocol): the portable instructions and skills, and each agent's own.
+ */
+export type WorkspacePart =
+  | 'instructions'
+  | 'skills'
+  | 'commands'
+  | 'subagents'
+  | 'workflows'
+  | 'claudeSkills'
+  | 'codex'
+  | 'pi'
+  | 'agentsPlugins'
 
 /** What a launcher reads of a host's agents when it opens. */
 export interface LaunchAgents {
@@ -1291,6 +1328,11 @@ export interface Profile {
    * names, and gives their children Remote Control too. Null or absent is off.
    */
   remoteControl?: boolean | null
+  /**
+   * The agent backend its sessions run on, by the host's id (`claude-code`).
+   * Null or absent is the launcher's default, Claude Code.
+   */
+  backend?: string | null
   createdAt: string
   updatedAt: string
 }

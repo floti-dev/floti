@@ -36,13 +36,14 @@ use floti_protocol::BackendId;
 
 use super::{CHILD_SIZE, lock, rows, settings, unique_child_name};
 use crate::agent::{AgentBackend, Composition, PlainCommandBackend};
+use crate::agent_definitions::AgentDefinition;
 use crate::platform::command_shell::{CommandShell, Native};
 use crate::platform::folders::UserEnv;
 use crate::server::hosted::{Hosted, Plan};
 use crate::session::{ParentLink, SessionId, SessionOrigin, TermSize, find_shell};
 
 /// The plain backend's id: what a plain terminal and a command child record.
-const PLAIN_BACKEND: &str = "shell";
+pub(super) const PLAIN_BACKEND: &str = "shell";
 
 /// What `floti agent run` asked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -169,16 +170,39 @@ impl Hosted {
 
     /// The plain backend running `line` through the user's shell.
     fn shell_running(&self, line: &str) -> Arc<dyn AgentBackend> {
-        let env = UserEnv::from_process();
-        let vars: Vec<(OsString, OsString)> = std::env::vars_os().collect();
-        let shell = Native.run_line(&env, &|file| find_shell(&vars, file), line);
-        Arc::new(PlainCommandBackend::new(
-            BackendId::new(PLAIN_BACKEND),
-            "Shell",
-            shell.program,
-            shell.args,
-        ))
+        Arc::new(shell_command(line))
     }
+
+    /// The plain tab a person's launch of `agent`, an agent file with a
+    /// command line, runs on: its command line through the user's shell, as
+    /// a command child's is, taking turns with the keys its `submit` and
+    /// `stop` lines name.
+    ///
+    /// # Errors
+    ///
+    /// A sentence naming a key word that is not a key.
+    pub(in crate::server::hosted) fn command_agent_backend(
+        agent: &AgentDefinition,
+        line: &str,
+    ) -> Result<Arc<dyn AgentBackend>, String> {
+        let backend = shell_command(line)
+            .with_input_words(agent.submit.as_deref(), agent.stop.as_deref())
+            .map_err(|problem| format!("The agent {} cannot start: {problem}", agent.name))?;
+        Ok(Arc::new(backend))
+    }
+}
+
+/// The plain backend running `line` through the user's shell.
+fn shell_command(line: &str) -> PlainCommandBackend {
+    let env = UserEnv::from_process();
+    let vars: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    let shell = Native.run_line(&env, &|file| find_shell(&vars, file), line);
+    PlainCommandBackend::new(
+        BackendId::new(PLAIN_BACKEND),
+        "Shell",
+        shell.program,
+        shell.args,
+    )
 }
 
 /// Whether `running` command children are as many as a parent may run; the

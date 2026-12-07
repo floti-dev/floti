@@ -6050,6 +6050,28 @@
       "format": "double",
       "type": "number"
     },
+    "NotTakenRequest": {
+      "description": "A launch a launcher is about to make, as far as what it composes in.",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/BackendId",
+          "description": "The backend it would run on."
+        },
+        "profileId": {
+          "description": "The saved profile whose overlays it would compose in, or null for none.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "backend"
+      ],
+      "type": "object"
+    },
     "NoticeCause": {
       "description": "What an error notice is about. Each one goes when its cause does, as well\nas on a dismissal or when the parent ends.",
       "oneOf": [
@@ -7843,6 +7865,18 @@
             "null"
           ]
         },
+        "backend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackendId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The agent backend its sessions run on (protocol 4.4); null for the\nlauncher's default, Claude Code. A host before 4.4 sends none, which\nreads as null."
+        },
         "createdAt": {
           "description": "ISO 8601.",
           "type": "string"
@@ -7991,6 +8025,18 @@
             "string",
             "null"
           ]
+        },
+        "backend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackendId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The agent backend its sessions run on, as a saved profile's `backend`\nsays. A client before protocol 4.4 sends none, which is the\nlauncher's default."
         },
         "effort": {
           "anyOf": [
@@ -13142,6 +13188,20 @@
       "response": {
         "items": {
           "$ref": "#/$defs/SessionRecord"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "session:notTaken",
+      "request": {
+        "$ref": "#/$defs/NotTakenRequest"
+      },
+      "response": {
+        "items": {
+          "$ref": "#/$defs/WorkspacePart"
         },
         "type": "array"
       }

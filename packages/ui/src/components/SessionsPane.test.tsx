@@ -521,6 +521,54 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
   });
 });
 
+describe("SessionsPane backends", () => {
+  it("names the backend a session of another computer runs on, and nothing for Claude Code", () => {
+    renderPane({
+      remoteHosts: [
+        {
+          id: "h-build",
+          name: "build-box",
+          connected: true,
+          sessions: [
+            {
+              key: "h-build:7",
+              name: "deploy",
+              backend: "shell",
+              cwd: "/srv/infra",
+              state: "running",
+            },
+            {
+              key: "h-build:8",
+              name: "review",
+              backend: "claude-code",
+              cwd: "/srv/infra",
+              state: "idle",
+            },
+            {
+              key: "h-build:9",
+              name: "port",
+              backend: "other-agent",
+              cwd: "/srv/infra",
+              state: "idle",
+            },
+          ],
+        },
+      ],
+    });
+    const build = screen.getByRole("region", { name: "build-box" });
+    const named = Array.from(build.querySelectorAll("[data-session-backend]"));
+    expect(named.map((each) => each.textContent)).toEqual([
+      "Plain tab",
+      "other-agent",
+    ]);
+    // A backend Floti has no name for is named by its id, in mono.
+    expect(named.map((each) => each.className.includes("font-mono"))).toEqual([
+      false,
+      true,
+    ]);
+  });
+});
+
 describe("SessionsPane sessions not open here", () => {
   it("lists a session running in the host with no tab on this device as not open here, once, with Open and End", async () => {
     const onEndSession = vi.fn();

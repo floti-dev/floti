@@ -1,4 +1,6 @@
 import {
+  backendName,
+  CLAUDE_CODE_BACKEND,
   commandState,
   isChild,
   isCommandChild,
@@ -8,7 +10,8 @@ import {
   type FamilyPress,
   type FamilyRow,
   type FamilyRoomOf,
-  type PaneLayout
+  type PaneLayout,
+  PLAIN_BACKEND
 } from '@floti/core/types'
 import type { TreeSession } from '@floti/ui'
 
@@ -27,6 +30,36 @@ export function commandRow(session: {
 }): Pick<TreeSession, 'state' | 'command' | 'note'> | null {
   if (!isCommandChild(session)) return null
   return { state: commandState(session), command: true, note: commandWord(session) }
+}
+
+/**
+ * What a session's row in the Sessions tree adds for the backend that runs
+ * it, given the state its row paints. A plain tab, a command line run as a
+ * session of its own on the plain backend, has no status of an agent's:
+ * while its program reports nothing (OSC 7501) it wears the terminal glyph
+ * and says it is a plain tab, and while it reports, it is named as one beside
+ * what it reports. Any other backend is named on the row, except Claude Code,
+ * the launcher's default, which every row would otherwise repeat.
+ */
+export function backendRow(
+  session: {
+    status: string
+    exitCode?: number | null
+    stopped?: boolean
+    command?: string | null
+    backend?: string
+  },
+  state: TreeSession['state']
+): Partial<Pick<TreeSession, 'plain' | 'note' | 'backend'>> | null {
+  const backend = session.backend
+  if (backend === undefined || isCommandChild(session)) return null
+  if (backend === PLAIN_BACKEND) {
+    if (state !== null && state !== 'running' && state !== 'ended' && state !== 'failed') {
+      return { backend: backendName(backend) }
+    }
+    return { plain: true, note: state === 'running' ? 'plain tab' : commandWord(session) }
+  }
+  return backend === CLAUDE_CODE_BACKEND ? null : { backend: backendName(backend) }
 }
 
 /**

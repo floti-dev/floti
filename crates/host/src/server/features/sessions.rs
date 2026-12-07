@@ -51,9 +51,9 @@ use floti_protocol::channels::sessions::{
     PtermTerminal, RemovedSessions, SessionActivate, SessionActivityChanged, SessionActivityState,
     SessionClose, SessionConfirm, SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest,
     SessionConfirmed, SessionEndings, SessionExit, SessionFocus, SessionLaunch, SessionList,
-    SessionNotify, SessionRemove, SessionRename, SessionResize, SessionRestorable, SessionRestore,
-    SessionSize, SessionSizeResult, SessionStart, SessionStreamOpen, SessionTerminal,
-    SessionsOverview, SessionsOverviewChanged,
+    SessionNotTaken, SessionNotify, SessionRemove, SessionRename, SessionResize, SessionRestorable,
+    SessionRestore, SessionSize, SessionSizeResult, SessionStart, SessionStreamOpen,
+    SessionTerminal, SessionsOverview, SessionsOverviewChanged,
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 
@@ -414,6 +414,14 @@ impl Feature for Sessions {
                 let launched = hosted.launch(client, request);
                 self.moved();
                 launched.map(|launched| launched.known_at(protocol))
+            })
+            .handle::<SessionNotTaken>(move |request| {
+                hosted.not_taken(&request).map(|parts| {
+                    parts
+                        .into_iter()
+                        .filter(|part| part.known_at(protocol))
+                        .collect()
+                })
             })
             .handle::<ProfileLaunch>(move |request| {
                 let launched = hosted.launch_profile(client, request);

@@ -58,6 +58,11 @@ export const profiles = sqliteTable(
      * children Remote Control too.
      */
     remoteControl: integer('remote_control', { mode: 'boolean' }),
+    /**
+     * The agent backend its sessions run on, by the host's id
+     * (`claude-code`). Null is the launcher's default, Claude Code.
+     */
+    backend: text('backend'),
     createdAt: text('created_at').notNull().default(now),
     updatedAt: text('updated_at').notNull().default(now)
   },
