@@ -17,6 +17,7 @@ mod bridge;
 mod carry;
 mod console;
 mod content;
+mod contract;
 mod detached;
 mod discovery;
 mod end_session;

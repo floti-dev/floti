@@ -1,0 +1,77 @@
+//! The contract every full backend passes: one set of scenarios, run once per
+//! backend, with the backend as its one parameter.
+//!
+//! A scenario drives a host whose one backend is the backend under test, on
+//! that backend's fake CLI (`test/fake-agents/<backend id>.mjs`), never the
+//! real agent, and asserts in Floti's terms what the contract says every
+//! backend does: rules in each of the five modes, status through a blocked
+//! prompt, the conversation id and a resume, each of Floti's tool families
+//! called, a child given a task and stopped, and a workspace's instructions
+//! and skills ([`scenarios`]).
+//!
+//! What differs by backend is only how its fake shows what it was given and
+//! did: its adapter ([`subjects`]) reads the fake's run log into one shape
+//! ([`subject::Run`]). A backend joins the suite with an adapter and a fake
+//! CLI, and one line below: no scenario of its own.
+//!
+//! A scenario whose part of the contract a backend's descriptor or hook
+//! binding says it does not have yet is skipped for it, saying so on
+//! standard error; it is never skipped by the backend's name.
+//!
+//! One backend's part runs alone by naming it:
+//! `--test it -E 'test(contract::other_agent::)'`.
+
+mod http;
+mod scenarios;
+mod subject;
+mod subjects;
+mod world;
+
+/// The suite for one backend: a test module named `$name` running every
+/// scenario against `$subject`.
+macro_rules! contract_suite {
+    ($name:ident, $subject:ty) => {
+        mod $name {
+            use super::scenarios;
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn rules_decide_each_kind_of_action_in_each_of_the_five_modes() {
+                scenarios::rules_in_each_mode::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn status_is_idle_working_and_blocked_on_a_prompt_from_the_agents_own_signals() {
+                scenarios::status_through_a_blocked_prompt::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn the_conversation_id_is_known_from_the_first_turn_and_a_resume_reopens_it_in_its_folder()
+             {
+                scenarios::conversation_and_resume::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn every_floti_tool_family_answers_the_agent_under_its_own_name() {
+                scenarios::every_tool_family::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn a_parent_gives_a_child_a_task_and_a_turn_interrupts_it_and_stops_it() {
+                scenarios::child_given_a_task_and_stopped::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn each_instruction_file_comes_once_then_the_agents_body_then_flotis_guide() {
+                scenarios::workspace_instructions::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn the_workspaces_and_the_projects_skills_are_usable_by_name() {
+                scenarios::workspace_skills::<$subject>().await;
+            }
+        }
+    };
+}
+
+contract_suite!(claude_code, super::subjects::ClaudeCode);
+contract_suite!(other_agent, super::subjects::OtherAgentSubject);

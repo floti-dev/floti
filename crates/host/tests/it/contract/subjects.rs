@@ -1,0 +1,280 @@
+//! Each backend under test, with the adapter that reads its fake's run logs.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use floti_host::agent::AgentBackend;
+use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
+use floti_host::platform::process_tree::Native as NativeTree;
+use floti_host::testkit::{OtherAgent, OtherAgentRecord, TestDirs};
+use serde_json::Value;
+
+use super::subject::{Acted, Run, Subject, ToolCalled, fake_script, resolved};
+
+// ---------------------------------------------------------------------------
+// Claude Code, on the fake `claude`
+// ---------------------------------------------------------------------------
+
+/// Claude Code, running `test/fake-agents/claude-code.mjs` under Node with a
+/// config folder of the test's own.
+pub struct ClaudeCode {
+    /// `CLAUDE_CONFIG_DIR` for its runs.
+    config: PathBuf,
+}
+
+impl Subject for ClaudeCode {
+    const ID: &'static str = "claude-code";
+
+    fn new(dirs: &TestDirs) -> Self {
+        Self {
+            config: resolved(&dirs.folder("claude config")),
+        }
+    }
+
+    fn backend(&self) -> Arc<dyn AgentBackend> {
+        let settings = ClaudeCodeSettings {
+            search_first: Vec::new(),
+            program: floti_host::testkit::node().into(),
+            leading_args: vec![fake_script("claude-code.mjs").into_os_string()],
+            config_dir: self.config.clone(),
+            pass_config_dir: true,
+            api_key_set: false,
+        };
+        Arc::new(ClaudeCodeBackend::new(settings, Arc::new(NativeTree)))
+    }
+
+    fn runs(&self) -> Vec<Run> {
+        let Ok(entries) = std::fs::read_dir(self.config.join("fake-agent")) else {
+            return Vec::new();
+        };
+        let mut runs: Vec<Run> = entries
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+            .filter_map(|entry| serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok())
+            .map(|log: Value| claude_run(&log))
+            .collect();
+        runs.sort_by_key(|run| run.pid);
+        runs
+    }
+
+    /// Its transcript, wherever under `projects` its folder put it, holds
+    /// the fake's answer to `line`, which it writes last.
+    fn kept(&self, conversation: &str, line: &str) -> bool {
+        let Ok(folders) = std::fs::read_dir(self.config.join("projects")) else {
+            return false;
+        };
+        folders.flatten().any(|folder| {
+            std::fs::read_to_string(folder.path().join(format!("{conversation}.jsonl")))
+                .is_ok_and(|transcript| transcript.contains(&format!("You said: {line}")))
+        })
+    }
+}
+
+/// A run of the fake `claude`: its instructions are the files its own walk
+/// loads then what it is told to append, and its skills are the plugin
+/// folders it is pointed at, each `skills/<name>` a link to a real skill.
+fn claude_run(log: &Value) -> Run {
+    let mut instructions = String::new();
+    for file in strings(&log["instructionFiles"]) {
+        instructions.push_str(&std::fs::read_to_string(&file).unwrap_or_default());
+        instructions.push('\n');
+    }
+    instructions.push_str(log["composedInstructions"].as_str().unwrap_or_default());
+    let skill_folders: Vec<PathBuf> = strings(&log["argv"])
+        .windows(2)
+        .filter(|pair| pair[0] == "--plugin-dir")
+        .map(|pair| PathBuf::from(&pair[1]))
+        .collect();
+    let mut skills = BTreeMap::new();
+    for plugin in &skill_folders {
+        let Ok(entries) = std::fs::read_dir(plugin.join("skills")) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let file = entry.path().join("SKILL.md");
+            if file.is_file() {
+                skills.insert(
+                    entry.file_name().to_string_lossy().into_owned(),
+                    resolved(&file),
+                );
+            }
+        }
+    }
+    let servers = log["mcpServers"]
+        .as_object()
+        .map(|servers| {
+            servers
+                .iter()
+                .filter_map(|(name, server)| {
+                    let url = server["url"].as_str()?.to_owned();
+                    let token = server["headers"]["Authorization"]
+                        .as_str()?
+                        .strip_prefix("Bearer ")?
+                        .to_owned();
+                    Some((name.clone(), (url, token)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let tool_calls = log["mcpCalls"]
+        .as_array()
+        .map(|calls| {
+            calls
+                .iter()
+                .map(|call| ToolCalled {
+                    server: call["server"].as_str().unwrap_or_default().to_owned(),
+                    tool: call["tool"].as_str().unwrap_or_default().to_owned(),
+                    is_error: call["isError"].as_bool(),
+                    text: call["text"].as_str().map(str::to_owned),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Run {
+        pid: u32::try_from(log["pid"].as_u64().expect("a pid")).expect("a pid"),
+        conversation: log["sessionId"].as_str().unwrap_or_default().to_owned(),
+        cwd: PathBuf::from(log["cwd"].as_str().unwrap_or_default()),
+        resumed: log["resumed"].as_bool().unwrap_or(false),
+        opening_prompt: log["openingPrompt"].as_str().map(str::to_owned),
+        received: strings(&log["received"]),
+        prompts: strings(&log["prompts"]),
+        pastes: log["pastes"]
+            .as_array()
+            .map(|pastes| {
+                pastes
+                    .iter()
+                    .map(|paste| {
+                        (
+                            paste["text"].as_str().unwrap_or_default().to_owned(),
+                            paste["withSubmit"].as_bool().unwrap_or(false),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        submit_keys: strings(&log["submitKeys"]),
+        interrupts: log["interrupts"].as_u64().unwrap_or(0),
+        listening: log["listening"].as_bool().unwrap_or(false),
+        instructions,
+        skills,
+        skill_folders,
+        servers,
+        tool_calls,
+        actions: Vec::new(),
+        launch_dir: None,
+        hook_events: Vec::new(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The other agent, on its own fake
+// ---------------------------------------------------------------------------
+
+/// The other agent (`test/fake-agents/other-agent.mjs`), whose rules and
+/// status come from `floti hook`.
+pub struct OtherAgentSubject {
+    agent: OtherAgent,
+}
+
+impl Subject for OtherAgentSubject {
+    const ID: &'static str = "other-agent";
+
+    fn new(dirs: &TestDirs) -> Self {
+        Self {
+            agent: OtherAgent::new(dirs),
+        }
+    }
+
+    fn backend(&self) -> Arc<dyn AgentBackend> {
+        Arc::new(self.agent.backend())
+    }
+
+    fn runs(&self) -> Vec<Run> {
+        self.agent.records().iter().map(other_run).collect()
+    }
+
+    /// It records its conversation when it starts.
+    fn kept(&self, conversation: &str, _line: &str) -> bool {
+        self.agent
+            .home()
+            .join("conversations")
+            .join(format!("{conversation}.json"))
+            .is_file()
+    }
+}
+
+/// A run of the other fake: its instructions are its instructions file, and
+/// its skills the skill index in it, "- `<name>`: <description> (<path of
+/// its SKILL.md>)".
+fn other_run(record: &OtherAgentRecord) -> Run {
+    let instructions = record.instructions.clone().unwrap_or_default();
+    let skills = instructions
+        .lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("- `")?;
+            let (name, rest) = rest.split_once('`')?;
+            let path = rest.rsplit_once(" (")?.1.strip_suffix(')')?;
+            Some((name.to_owned(), resolved(Path::new(path))))
+        })
+        .collect();
+    Run {
+        pid: record.pid,
+        conversation: record.conversation.clone(),
+        cwd: PathBuf::from(&record.cwd),
+        resumed: record.resumed,
+        opening_prompt: record.opening_prompt.clone(),
+        received: record.received.clone(),
+        prompts: record.prompts.clone(),
+        pastes: record
+            .pastes
+            .iter()
+            .map(|paste| (paste.text.clone(), paste.with_submit))
+            .collect(),
+        submit_keys: record.submit_keys.clone(),
+        interrupts: u64::from(record.interrupts),
+        listening: record.listening,
+        instructions,
+        skills,
+        skill_folders: Vec::new(),
+        servers: record
+            .mcp_servers
+            .iter()
+            .map(|(name, server)| (name.clone(), (server.url.clone(), server.bearer.clone())))
+            .collect(),
+        tool_calls: record
+            .mcp_calls
+            .iter()
+            .map(|call| ToolCalled {
+                server: call.server.clone(),
+                tool: call.tool.clone(),
+                is_error: call.is_error,
+                text: call.text.clone(),
+            })
+            .collect(),
+        actions: record
+            .actions
+            .iter()
+            .map(|acted| Acted {
+                kind: acted.kind.clone(),
+                target: acted.target.clone(),
+                answer: acted.answer.clone(),
+                outcome: acted.outcome.clone(),
+            })
+            .collect(),
+        launch_dir: record.launch_dir.as_deref().map(PathBuf::from),
+        hook_events: record.hooks.iter().map(|ran| ran.event.clone()).collect(),
+    }
+}
+
+fn strings(value: &Value) -> Vec<String> {
+    value
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}

@@ -1,8 +1,9 @@
-//! A workspace's layers reaching every full backend through the host: the
-//! portable layer (instructions and `.agents/skills`) the same way on each,
-//! and each agent's own parts to that agent alone. Driven against the fake
-//! `claude` (`test/fake-agents/claude-code.mjs`) and the other fake
-//! (`test/fake-agents/other-agent.mjs`), never a real agent.
+//! A workspace's layers reaching every full backend through the host: each
+//! agent's own parts to that agent alone, and what a client of an older
+//! protocol is told of them. The portable layer (instructions and
+//! `.agents/skills`), the same way on each, is the contract's (`contract`).
+//! Driven against the fake `claude` (`test/fake-agents/claude-code.mjs`) and
+//! the other fake (`test/fake-agents/other-agent.mjs`), never a real agent.
 //!
 //! Every scenario takes the backend as a parameter and runs once for each of
 //! [`BACKENDS`]; what differs by backend is only how its fake shows what it
@@ -39,10 +40,6 @@ const BACKENDS: [&str; 2] = [CLAUDE, OTHER];
 /// The Floti agent every scenario runs as, with a body on both backends.
 const AGENT: &str = "briefed";
 const BODY: &str = "Answer in one line.";
-
-/// The heading of the section Floti adds for a session given floti-sessions:
-/// the last part of what every launch is given.
-const FLOTI_GUIDE: &str = "# This session's title";
 
 /// The parts a workspace can hold that are some agent's own, which `backend`
 /// does not take: every other agent's.
@@ -309,98 +306,6 @@ impl Given {
 // ---------------------------------------------------------------------------
 // Scenarios
 // ---------------------------------------------------------------------------
-
-#[tokio::test(flavor = "multi_thread")]
-async fn every_backend_is_given_each_instruction_file_once_then_the_agents_body_then_flotis_guide()
-{
-    for backend in BACKENDS {
-        let world = World::new();
-        let host = world.host();
-        // A workspace with a repository under it, and a project of its own
-        // elsewhere composed in beside it.
-        let workspace = world.folder("my workspace");
-        write(&workspace.join("CLAUDE.md"), "# workspace claude rules\n");
-        write(&workspace.join("AGENTS.md"), "# workspace agents rules\n");
-        let repo = world.folder("my workspace/repos/acme app");
-        write(&repo.join("AGENTS.md"), "# repo agents rules\n");
-        write(&repo.join("CLAUDE.md"), "# repo claude rules\n");
-        let elsewhere = world.folder("shared tools");
-        write(&elsewhere.join("AGENTS.md"), "# tools agents rules\n");
-        let before = [&workspace, &elsewhere].map(|folder| tree_state(folder));
-
-        let (_launched, given) = world
-            .launch(backend, &repo, &[workspace.clone(), elsewhere.clone()])
-            .await;
-        let text = &given.instructions;
-        let at = |part: &str| {
-            assert_eq!(
-                text.matches(part).count(),
-                1,
-                "{backend} is given {part} once: {text}"
-            );
-            text.find(part).unwrap()
-        };
-        let workspace_rules = at("# workspace claude rules").max(at("# workspace agents rules"));
-        let tools = at("# tools agents rules");
-        let repo_rules = at("# repo claude rules").min(at("# repo agents rules"));
-        let body = at(BODY);
-        let guide = at(FLOTI_GUIDE);
-        assert!(
-            workspace_rules < repo_rules && tools < body && repo_rules < body && body < guide,
-            "{backend}'s instructions out of order: {text}"
-        );
-        assert_eq!(
-            before,
-            [&workspace, &elsewhere].map(|folder| tree_state(folder))
-        );
-        host.stop(HostStopReason::Stop).await;
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn every_backend_can_use_the_workspaces_and_the_projects_shared_skills_by_name() {
-    for backend in BACKENDS {
-        let world = World::new();
-        let host = world.host();
-        let workspace = world.folder("my workspace");
-        let plan = skill(&workspace, ".agents", "plan", "Plan a change first.");
-        let repo = world.folder("my workspace/repos/acme app");
-        let ship = skill(&repo, ".agents", "ship", "Ship what is done.");
-        let before = tree_state(&workspace);
-
-        let (launched, given) = world
-            .launch(backend, &repo, std::slice::from_ref(&workspace))
-            .await;
-        let expected = BTreeMap::from([
-            ("plan".to_owned(), resolved(&plan)),
-            ("ship".to_owned(), resolved(&ship)),
-        ]);
-        assert_eq!(given.skills, expected, "{backend}: {given:?}");
-        match backend {
-            // As folders: each skill a link to the real one, in a folder of
-            // the launch's own.
-            CLAUDE => {
-                assert_eq!(given.folders.len(), 2, "{given:?}");
-                for folder in &given.folders {
-                    assert!(folder.starts_with(resolved(&world.dirs.data)), "{folder:?}");
-                    let skills = folder.join("skills");
-                    assert!(is_link(&skills), "{} is a link", skills.display());
-                }
-            }
-            // As the index, with what each skill is for.
-            _ => {
-                assert!(
-                    given.instructions.contains("Plan a change first."),
-                    "{given:?}"
-                );
-                assert!(given.folders.is_empty());
-            }
-        }
-        assert!(launched.not_taken.is_empty(), "{launched:?}");
-        assert_eq!(tree_state(&workspace), before);
-        host.stop(HostStopReason::Stop).await;
-    }
-}
 
 #[tokio::test(flavor = "multi_thread")]
 async fn each_agents_own_parts_reach_that_agent_alone_and_every_other_launch_names_them_and_starts()

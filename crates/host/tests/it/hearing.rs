@@ -501,8 +501,7 @@ impl World {
         .await
     }
 
-    /// Makes the fake `claude` child `child` busy until `release` ends its
-    /// turn, and returns once the host has seen it busy, with the watch that
+    /// Makes the child `child` busy until `release` ends its turn, and returns once the host has seen it busy, with the watch that
     /// saw it.
     async fn hold_busy(&self, child: &Agent) -> Watch {
         let mut watch = Watch::open(self).await;
@@ -592,6 +591,9 @@ struct Run {
     /// Each line submitted while a turn of its own was running.
     queued: Vec<String>,
     shell: Vec<ShellRun>,
+    /// The rules its launch wrote for `floti hook`, in Floti's grammar:
+    /// allowed, then denied. `None` for an agent whose argv carries its rules.
+    rules: Option<(Vec<String>, Vec<String>)>,
 }
 
 impl Run {
@@ -629,6 +631,7 @@ impl Run {
                 .unwrap_or_default(),
             queued: strings(&log["queued"]),
             shell: serde_json::from_value(log["shell"].clone()).unwrap_or_default(),
+            rules: None,
         }
     }
 
@@ -650,15 +653,16 @@ impl Run {
                 .collect(),
             queued: record.queued.clone(),
             shell: record.shell.clone(),
+            rules: record.rules(),
         }
     }
 
-    /// The tools and commands its argv lets it use without asking.
+    /// The tools and commands its launch lets it use without asking.
     fn allowed(&self) -> Vec<String> {
-        let mut allowed = values_after(&self.argv, "--allowedTools");
-        allowed.extend(every_value_of(&self.argv, "--allow-tool"));
-        allowed.extend(every_value_of(&self.argv, "--allow-shell"));
-        allowed
+        match &self.rules {
+            Some((allowed, _)) => allowed.clone(),
+            None => values_after(&self.argv, "--allowedTools"),
+        }
     }
 
     /// The instructions it composed, which a run with none panics on.
@@ -964,14 +968,6 @@ fn values_after(argv: &[String], flag: &str) -> Vec<String> {
         .skip(1)
         .take_while(|arg| !arg.starts_with("--"))
         .cloned()
-        .collect()
-}
-
-/// The argument after each occurrence of `flag`.
-fn every_value_of(argv: &[String], flag: &str) -> Vec<String> {
-    argv.windows(2)
-        .filter(|pair| pair[0] == flag)
-        .map(|pair| pair[1].clone())
         .collect()
 }
 
@@ -1545,7 +1541,7 @@ async fn s2_a_session_with_no_parent_has_no_agents_report_and_a_child_has_it_all
     let folder = world.project("no-report");
     for (backend, rule) in [
         (CLAUDE, "mcp__floti-agents__agents_report"),
-        (OTHER, "floti-agents.agents_report"),
+        (OTHER, "tool(floti-agents/agents_report)"),
     ] {
         let person = world.session(backend, &folder, "person").await;
         let names = person.tool_names().await;
@@ -2405,9 +2401,9 @@ async fn s14_typing_into_the_parent_ends_a_held_wait_at_once_and_loses_no_news()
         .await
         .done();
     let worker = world.child_of(&parent, "worker").await;
+    world.hold_busy(&worker).await;
 
-    // A wait for all holds while the child works (an agent with no status is
-    // taken to be working). The child tells its parent something, and then a
+    // A wait for all holds while the child works. The child tells its parent something, and then a
     // person types: the wait answers with what is unheard. A line typed
     // before the wait started would not end it, so a person keeps typing
     // until it answers.
@@ -2596,6 +2592,7 @@ async fn s4_a_cancelled_task_leaves_its_news_for_the_next_wait_and_another_sessi
         .await
         .done();
     let worker = world.child_of(&parent, "worker").await;
+    world.hold_busy(&worker).await;
     let stranger = world.session(CLAUDE, &folder, "stranger").await;
 
     let id = parent
@@ -2751,6 +2748,7 @@ async fn s6_an_agent_that_declares_no_tasks_is_answered_at_once_and_never_with_a
         .await
         .done();
     let worker = world.child_of(&parent, "worker").await;
+    world.hold_busy(&worker).await;
     worker.report("note", "kept").await.done();
 
     // Unseen news is given at once, a wait with none is told to ask again,
@@ -4235,8 +4233,12 @@ async fn s12_where_a_wait_cannot_hold_a_send_with_wait_answers_at_once_with_that
         answered.text().starts_with("Sent to target."),
         "{answered:?}"
     );
-    assert!(answered.text().contains("Nothing new yet."), "{answered:?}");
-    assert_eq!(Heard(answered.done()).ended(), "nothingNew");
+    // Whether the target is told as still working depends on whether the
+    // host has seen the turn the send gave it begin yet; either way nothing
+    // of its is new.
+    let heard = Heard(answered.done());
+    assert_eq!(heard.ended(), "nothingNew");
+    assert!(heard.events().is_empty(), "{heard:?}");
     world.took(&target, "go").await;
 
     // With the target's news unseen it comes with the send, and only it.
@@ -4262,8 +4264,19 @@ async fn s12_where_a_wait_cannot_hold_a_send_with_wait_answers_at_once_with_that
         .await;
     assert_eq!(ran.code, Some(0), "{ran:?}");
     let answer: Value = serde_json::from_str(ran.stdout.trim()).expect("JSON");
-    assert_eq!(answer["sent"], "target", "{answer}");
-    assert_eq!(answer["news"][0]["text"], "from the shell", "{answer}");
+    // Typed now, or queued behind the turn `more` gave it.
+    let to = answer["sent"]
+        .as_str()
+        .or_else(|| answer["queued"].as_str());
+    assert_eq!(to, Some("target"), "{answer}");
+    assert!(
+        answer["news"]
+            .as_array()
+            .expect("news")
+            .iter()
+            .any(|news| news["text"] == "from the shell"),
+        "{answer}"
+    );
     host.stop(HostStopReason::Stop).await;
 }
 

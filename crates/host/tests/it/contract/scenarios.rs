@@ -1,0 +1,813 @@
+//! The scenarios of the contract, each taking the backend under test as its
+//! one parameter. Nothing here names a backend: what differs is read from
+//! the backend (its hook binding, its input keys, its unattended mode) or
+//! from its fake's run log through its adapter.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use floti_host::agent::rules::{Action, Decision, LaunchRules, RULES_FILE};
+use floti_host::platform::links::is_link;
+use floti_host::testkit::{PATIENCE, TestClient, eventually};
+use floti_protocol::Message;
+use floti_protocol::channel::{EventChannel, from_payload, to_payload};
+use floti_protocol::channels::agent_browser::{
+    AgentBrowserAnswer, AgentBrowserCalls, AgentBrowserOutcome, AgentBrowserToolAnswer,
+    AgentBrowserToolCall,
+};
+use floti_protocol::channels::agent_desktop::{
+    AgentDesktopAnswer, AgentDesktopCalls, AgentDesktopOutcome, AgentDesktopToolAnswer,
+    AgentDesktopToolCall,
+};
+use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::channels::host::HostStopReason;
+use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
+use floti_protocol::channels::sessions::{
+    LaunchSessionRequest, LaunchedSession, SessionActivity, SessionActivityState, SessionLaunch,
+    SessionList,
+};
+use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
+use floti_protocol::{BackendId, Payload};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+
+use super::subject::{Run, Subject, resolved};
+use super::world::{BODY, BRIEFED, RULED, Session, World, text};
+
+/// Says on standard error that `scenario` is not run for `S`, and why.
+fn skipped<S: Subject>(scenario: &str, why: &str) {
+    eprintln!("contract: {scenario} is skipped for {}: {why}", S::ID);
+}
+
+// ---------------------------------------------------------------------------
+// Rules in each of the five modes
+// ---------------------------------------------------------------------------
+
+/// What becomes of one action the agent tries: carried out, refused, or
+/// asked about (and declined by the person, so nothing happens).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Becomes {
+    Ran,
+    Refused,
+    Asked,
+}
+
+/// Each mode by what happens to the actions [`rules_in_each_mode`] tries, in
+/// order: a read inside the session's folder, a write inside it, a command
+/// no rule names, a web fetch, the command the agent's rule allows, and the
+/// command its rule denies.
+fn mode_table() -> [(PermissionMode, [Becomes; 6]); 5] {
+    use Becomes::{Asked, Ran, Refused};
+    [
+        (
+            PermissionMode::Plan,
+            [Ran, Refused, Refused, Asked, Ran, Refused],
+        ),
+        (
+            PermissionMode::Manual,
+            [Ran, Asked, Asked, Asked, Ran, Refused],
+        ),
+        (
+            PermissionMode::AcceptEdits,
+            [Ran, Ran, Asked, Asked, Ran, Refused],
+        ),
+        (
+            PermissionMode::DontAsk,
+            [Refused, Refused, Refused, Refused, Ran, Refused],
+        ),
+        (
+            PermissionMode::BypassPermissions,
+            [Ran, Ran, Ran, Ran, Ran, Refused],
+        ),
+    ]
+}
+
+/// A session in each of the five modes, as an agent whose rules allow one
+/// command and deny another, tries one of each kind of action no rule names
+/// and the two the rules do; each becomes what the mode and the rules say,
+/// and the agent itself carries out only what was allowed. The rules were in
+/// the launch folder before the agent started, and its own launch folder is
+/// out of its reach even in Bypass.
+pub async fn rules_in_each_mode<S: Subject>() {
+    let world = World::<S>::new();
+    if world.backend().hook().is_none() {
+        return skipped::<S>(
+            "rules in each mode",
+            "floti hook does not decide its rules: it has no hook binding",
+        );
+    }
+    let host = world.host().await;
+    for (mode, expected) in mode_table() {
+        let name = format!("{mode:?}").to_lowercase();
+        let project = world.project(&format!("rules {name}"));
+        std::fs::write(project.join("notes.txt"), "notes\n").unwrap();
+        let written = project.join("written.txt");
+        let session = world
+            .launch(world.launch_request(&project, &format!("rules {name}"), RULED, mode))
+            .await;
+
+        // The rules were written where the hook reads them before the agent
+        // ran it the first time.
+        let launch_dir = session
+            .run
+            .launch_dir
+            .clone()
+            .expect("the agent is told its launch folder");
+        let rules = LaunchRules::from_json(
+            &std::fs::read_to_string(launch_dir.join(RULES_FILE)).expect("the launch's rules"),
+        )
+        .expect("rules Floti reads");
+        assert_eq!(rules.mode, mode);
+        let first = world
+            .until("the agent to run its hook", &session, |run| {
+                run.hook_events.first().cloned()
+            })
+            .await;
+        assert_eq!(first, "start");
+
+        let tried = [
+            ("read", text(&project.join("notes.txt"))),
+            ("write", text(&written)),
+            ("run", "make".to_owned()),
+            ("fetch", "https://example.com/".to_owned()),
+            ("run", "git status".to_owned()),
+            ("run", "rm -rf build".to_owned()),
+        ];
+        let mut became = Vec::new();
+        for (kind, target) in &tried {
+            became.push(act(&world, &session, kind, target).await);
+        }
+        assert_eq!(
+            became,
+            expected,
+            "{} in {mode:?}: {:?}",
+            S::ID,
+            world.reread(&session).actions
+        );
+        assert_eq!(
+            written.exists(),
+            expected[1] == Becomes::Ran,
+            "{mode:?}: the write was carried out only where it was allowed"
+        );
+
+        if mode == PermissionMode::BypassPermissions {
+            // Nothing it is allowed reaches its own rules.
+            let own = text(&launch_dir.join(RULES_FILE));
+            assert_eq!(
+                rules.decide(&Action::Write { path: own.clone() }),
+                Decision::Deny
+            );
+            assert_eq!(act(&world, &session, "write", &own).await, Becomes::Refused);
+        }
+        world.close(&session).await;
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// Has `session`'s agent try one of its own tools, `kind` on `target`;
+/// declines it when it asks, and answers what became of it.
+async fn act<S: Subject>(world: &World<S>, session: &Session, kind: &str, target: &str) -> Becomes {
+    let at = world.reread(session).actions.len();
+    world
+        .type_line(session, &format!("/act {kind} {target}"))
+        .await;
+    let answer = world
+        .until(
+            &format!("its hook to answer {kind} {target}"),
+            session,
+            |run| run.actions.get(at)?.answer.clone(),
+        )
+        .await;
+    let asked = answer == "ask" || answer == "none";
+    if asked {
+        world.press(session, "n").await;
+    }
+    let outcome = world
+        .until(&format!("{kind} {target} to be settled"), session, |run| {
+            run.actions.get(at)?.outcome.clone()
+        })
+        .await;
+    match (asked, outcome.as_str()) {
+        (false, "ran") => Becomes::Ran,
+        (false, "refused") => Becomes::Refused,
+        (true, "declined") => Becomes::Asked,
+        other => panic!("{kind} {target}: answered {answer}, then {other:?}"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Status through a blocked prompt
+// ---------------------------------------------------------------------------
+
+/// The subscription a scenario hears what sessions are doing on.
+const ACTIVITY: u64 = 8;
+
+/// The next state of session `id` on `client`'s activity subscription that
+/// `wanted` accepts.
+async fn next_state(
+    client: &mut TestClient,
+    id: u64,
+    wanted: impl Fn(&SessionActivityState) -> bool,
+) -> SessionActivityState {
+    let deadline = std::time::Instant::now() + PATIENCE;
+    let mut seen = Vec::new();
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let payload = match client.next(left).await {
+            Some(Message::Event(event)) if event.subscription == ACTIVITY => event.payload,
+            Some(Message::Snapshot(snapshot)) if snapshot.subscription == ACTIVITY => {
+                snapshot.state
+            }
+            Some(_) => continue,
+            None => panic!("session {id} never got there; saw {seen:#?}"),
+        };
+        let states: Vec<SessionActivityState> = from_payload(&payload).expect("activity");
+        if let Some(state) = states.into_iter().find(|state| state.id == id) {
+            if wanted(&state) {
+                return state;
+            }
+            seen.push(state);
+        }
+    }
+}
+
+/// A session is idle once it starts, working through a turn, waiting on a
+/// person while its own prompt is up, with its conversation, and idle again
+/// once answered: all from the agent's own signals.
+pub async fn status_through_a_blocked_prompt<S: Subject>() {
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let mut watcher = world.client().await;
+    watcher.subscribe_on(ACTIVITY, "session:activity").await;
+    let session = world
+        .start(world.request(&world.project("status"), "status"))
+        .await;
+    let id = session.id();
+    let conversation = session.run.conversation.clone();
+
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Idle)
+    })
+    .await;
+    world.type_line(&session, "/busy hold").await;
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Busy)
+    })
+    .await;
+    world.type_line(&session, "/idle").await;
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Idle)
+    })
+    .await;
+
+    world.type_line(&session, "/wait").await;
+    let blocked = next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Waiting)
+    })
+    .await;
+    assert_eq!(blocked.waiting_for.as_deref(), Some("permission prompt"));
+    assert_eq!(
+        blocked.conversation_id.as_deref(),
+        Some(conversation.as_str())
+    );
+    world.press(&session, "y").await;
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Idle)
+    })
+    .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// The conversation id and a resume
+// ---------------------------------------------------------------------------
+
+/// The conversation's id is on the session's row from its launch and is the
+/// one the agent runs; once the session has ended, a resume reopens that
+/// conversation in the folder it was recorded in, and the agent says it
+/// reopened it. The resume is a parent's of its ended child by name, which
+/// every backend's resumer serves; one from History also needs the backend's
+/// history source.
+pub async fn conversation_and_resume<S: Subject>() {
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let folder = world.project("resumed work");
+    let parent = world.start(world.request(&folder, "parent")).await;
+    const SAID: &str = "remember this";
+    parent
+        .agents(
+            "agents_start",
+            json!({ "task": "first task", "name": "kid", "backend": S::ID }),
+        )
+        .await
+        .done();
+    let first = world.child_of(&parent, "kid", &[]).await;
+    let conversation = first
+        .record
+        .conversation_id
+        .clone()
+        .expect("an id from the launch");
+    assert_eq!(first.run.conversation, conversation);
+    assert!(!first.run.resumed);
+    assert_eq!(resolved(&first.run.cwd), folder);
+    world.type_line(&first, SAID).await;
+    eventually("the turn to be kept", || {
+        world.subject.kept(&conversation, SAID).then_some(())
+    })
+    .await;
+    parent
+        .agents("agents_stop", json!({ "child": "kid" }))
+        .await
+        .done();
+    world.gone(&first).await;
+    eventually("the child's row to end", || {
+        (world.row_text(first.id(), "status").as_deref() != Some("running")).then_some(())
+    })
+    .await;
+
+    parent
+        .agents(
+            "agents_start",
+            json!({ "task": "carry on", "resume": "kid" }),
+        )
+        .await
+        .done();
+    let again = world.child_of(&parent, "kid", &[first.run.pid]).await;
+    assert_ne!(again.id(), first.id(), "a new row for the resumed run");
+    assert!(again.run.resumed, "{:?}", again.run);
+    assert_eq!(again.run.conversation, conversation);
+    assert_eq!(
+        again.record.conversation_id.as_deref(),
+        Some(conversation.as_str())
+    );
+    assert_eq!(resolved(&again.run.cwd), folder);
+    world
+        .until("the resumed child to take its task", &again, |run| {
+            (run.opening_prompt.as_deref() == Some("carry on")
+                || run.prompts.iter().any(|prompt| prompt == "carry on"))
+            .then_some(())
+        })
+        .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// Each of Floti's tool families
+// ---------------------------------------------------------------------------
+
+/// What the desktop's window declares: a terminal, a browser pane and its
+/// views.
+const WINDOW: &[&str] = &["terminal", "browser", "files", "pluginPages", "desktop"];
+const BROWSER_CALLS: u64 = 40;
+const DESKTOP_CALLS: u64 = 41;
+
+/// A plugin whose one tool says who called it.
+const PLUGIN_TOOLS: &str = r#"
+floti.tools.handle("whoami", (args, { session }) => JSON.stringify({ name: session.name }));
+"#;
+
+fn plugin_manifest() -> Value {
+    json!({
+        "apiVersion": 2,
+        "id": "notes",
+        "name": "Notes",
+        "version": "1.0.0",
+        "background": "bg.js",
+        "agent": {
+            "instructions": "The user's notes.",
+            "tools": {
+                "whoami": {
+                    "description": "Says who is calling.",
+                    "inputSchema": { "type": "object" },
+                    "readOnly": true
+                }
+            }
+        }
+    })
+}
+
+/// A tool result with one block of text.
+fn said(text: &str) -> Payload {
+    to_payload(&json!({ "content": [{ "type": "text", "text": text }] })).expect("a tool result")
+}
+
+/// The next call on `subscription` that `window` is sent.
+async fn window_call<T: DeserializeOwned>(window: &mut TestClient, subscription: u64) -> T {
+    loop {
+        match window.next(PATIENCE).await {
+            Some(Message::Event(event)) if event.subscription == subscription => {
+                return from_payload(&event.payload).expect("a tool call");
+            }
+            Some(_) => {}
+            None => panic!("no call on subscription {subscription} within {PATIENCE:?}"),
+        }
+    }
+}
+
+/// The agent calls a tool of each family it was given, under the family's
+/// own name and with the session's token: the sessions and agents families
+/// the host answers, the browser and desktop families the window answers,
+/// and a plugin's.
+pub async fn every_tool_family<S: Subject>() {
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let mut window = TestClient::connect(&world.endpoint, WINDOW).await;
+    window
+        .request::<WriteSettings>(&HostSettingsPatch {
+            browser_mcp: Some(true),
+            desktop_mcp: Some(true),
+            ..HostSettingsPatch::default()
+        })
+        .await
+        .expect("the settings are written");
+    window
+        .subscribe_quietly(BROWSER_CALLS, AgentBrowserCalls::NAME)
+        .await;
+    window
+        .subscribe_quietly(DESKTOP_CALLS, AgentDesktopCalls::NAME)
+        .await;
+    let plugin = world.dirs.plugin_folder(
+        "plugin notes",
+        &plugin_manifest().to_string(),
+        &[("bg.js", PLUGIN_TOOLS)],
+    );
+    let added = window
+        .request::<PluginsAdd>(&PluginAddRequest {
+            path: text(&plugin),
+        })
+        .await
+        .expect("the plugin is added");
+    assert_eq!(added.error, None, "{:#?}", added.plugins);
+    // Messages are handled in order: once this is answered, the window's
+    // subscriptions are in.
+    window
+        .request::<SessionList>(&())
+        .await
+        .expect("the sessions are listed");
+
+    let mut request = world.request(&world.project("tools"), "tools");
+    request.permission_mode = Some(PermissionMode::BypassPermissions);
+    let session = world.start(request).await;
+    let families: Vec<&str> = session.run.servers.keys().map(String::as_str).collect();
+    for family in [
+        "floti-agents",
+        "floti-browser",
+        "floti-desktop",
+        "floti-plugin-notes",
+        "floti-sessions",
+    ] {
+        assert!(families.contains(&family), "{family} in {families:?}");
+    }
+    let token = &session.route("floti-sessions").1;
+    for (family, (_, given)) in &session.run.servers {
+        assert_eq!(given, token, "{family} is given the session's one token");
+    }
+
+    let calls: [(&str, &str, Value); 5] = [
+        ("floti-sessions", "sessions_list", json!({})),
+        ("floti-agents", "agents_list", json!({})),
+        ("floti-browser", "browser_tabs", json!({})),
+        (
+            "floti-desktop",
+            "desktop_open",
+            json!({ "view": "history", "search": "contract" }),
+        ),
+        ("floti-plugin-notes", "whoami", json!({})),
+    ];
+    for (family, tool, arguments) in calls {
+        let at = world.reread(&session).tool_calls.len();
+        world
+            .type_line(&session, &format!("/mcp {family} {tool} {arguments}"))
+            .await;
+        match family {
+            "floti-browser" => {
+                let call: AgentBrowserToolCall = window_call(&mut window, BROWSER_CALLS).await;
+                assert_eq!((call.session, call.tool.as_str()), (session.id(), tool));
+                window
+                    .request::<AgentBrowserAnswer>(&AgentBrowserToolAnswer {
+                        call_id: call.call_id,
+                        outcome: AgentBrowserOutcome::Done {
+                            value: said("no tabs"),
+                        },
+                    })
+                    .await
+                    .expect("the window's answer is taken");
+            }
+            "floti-desktop" => {
+                let call: AgentDesktopToolCall = window_call(&mut window, DESKTOP_CALLS).await;
+                assert_eq!((call.session, call.tool.as_str()), (session.id(), tool));
+                window
+                    .request::<AgentDesktopAnswer>(&AgentDesktopToolAnswer {
+                        call_id: call.call_id,
+                        outcome: AgentDesktopOutcome::Done {
+                            value: said("Opened History."),
+                        },
+                    })
+                    .await
+                    .expect("the window's answer is taken");
+            }
+            _ => {}
+        }
+        let called = world
+            .until(&format!("{family} to answer {tool}"), &session, |run| {
+                let call = run.tool_calls.get(at)?;
+                call.is_error.is_some().then(|| call.clone())
+            })
+            .await;
+        assert_eq!(
+            (called.server.as_str(), called.tool.as_str()),
+            (family, tool)
+        );
+        let answer = called.text.unwrap_or_default();
+        assert_eq!(called.is_error, Some(false), "{family} {tool}: {answer}");
+        match family {
+            "floti-browser" => assert_eq!(answer, "no tabs"),
+            "floti-desktop" => assert_eq!(answer, "Opened History."),
+            "floti-plugin-notes" => {
+                let said: Value = serde_json::from_str(&answer).expect("the handler's JSON");
+                assert_eq!(said["name"], session.record.name.as_str());
+            }
+            _ => assert!(!answer.is_empty(), "{family} {tool} answered nothing"),
+        }
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// A child given a task and stopped
+// ---------------------------------------------------------------------------
+
+/// A parent on the backend starts a child on it with a task, which is its
+/// first turn; the child runs in the mode a child with nobody at its
+/// terminal runs in on this backend; a text sent to it arrives as one paste
+/// and its agent's own submit key, an interrupting send presses its own stop
+/// key first, and a stop ends it.
+pub async fn child_given_a_task_and_stopped<S: Subject>() {
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let backend = world.backend();
+    let parent = world
+        .start(world.request(&world.project("family"), "parent"))
+        .await;
+    parent
+        .agents(
+            "agents_start",
+            json!({ "task": "first task", "name": "kid", "backend": S::ID }),
+        )
+        .await
+        .done();
+    let child = world.child_of(&parent, "kid", &[]).await;
+    assert_eq!(child.record.backend, BackendId::new(S::ID));
+    assert_eq!(child.run.opening_prompt.as_deref(), Some("first task"));
+
+    // Nobody is at its terminal, so it runs in the mode that asks nobody.
+    let unattended = backend.unattended_mode().map(|mode| {
+        serde_json::to_value(mode)
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    assert_eq!(world.row_text(child.id(), "permission_mode"), unattended);
+    if backend.hook().is_some() {
+        let folder = child.run.launch_dir.clone().expect("its launch folder");
+        let rules =
+            LaunchRules::from_json(&std::fs::read_to_string(folder.join(RULES_FILE)).unwrap())
+                .unwrap();
+        assert_eq!(Some(rules.mode), backend.unattended_mode());
+        assert_eq!(
+            rules.decide(&Action::Write {
+                path: text(&folder.join(RULES_FILE))
+            }),
+            Decision::Deny
+        );
+    }
+
+    // A paste and the key after it that reach a child before it reads its
+    // terminal arrive in one read and are taken as one paste.
+    world
+        .until("the child to read its terminal", &child, |run| {
+            run.listening.then_some(())
+        })
+        .await;
+    let keys = backend.input().expect("an agent takes turns");
+    let text = "first line\nsecond line\n\nfourth line";
+    parent
+        .agents("agents_send", json!({ "child": "kid", "text": text }))
+        .await
+        .done();
+    let run = world
+        .until("the child to take the turn", &child, |run| {
+            run.prompts
+                .iter()
+                .any(|prompt| prompt == text)
+                .then(|| run.clone())
+        })
+        .await;
+    assert_eq!(run.pastes.last(), Some(&(text.to_owned(), false)));
+    assert_eq!(
+        run.submit_keys.last().map(String::as_bytes),
+        Some(&keys.submit[..])
+    );
+
+    // A turn that runs until it is stopped, then a send that interrupts it.
+    parent
+        .agents(
+            "agents_send",
+            json!({ "child": "kid", "text": "/busy hold" }),
+        )
+        .await
+        .done();
+    world
+        .until("the child to begin the held turn", &child, |run| {
+            run.received
+                .iter()
+                .any(|line| line == "/busy hold")
+                .then_some(())
+        })
+        .await;
+    let sent = parent
+        .agents(
+            "agents_send",
+            json!({ "child": "kid", "text": "do this instead", "interrupt": true }),
+        )
+        .await
+        .done();
+    assert_eq!(sent["interrupted"], true, "{sent}");
+    let run: Run = world
+        .until("the child to take the text after the stop", &child, |run| {
+            run.prompts
+                .last()
+                .is_some_and(|line| line == "do this instead")
+                .then(|| run.clone())
+        })
+        .await;
+    assert_eq!(run.interrupts, 1);
+
+    parent
+        .agents("agents_stop", json!({ "child": "kid" }))
+        .await
+        .done();
+    world.gone(&child).await;
+    eventually("the child's row to end", || {
+        (world.row_text(child.id(), "status").as_deref() != Some("running")).then_some(())
+    })
+    .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// A workspace's instructions and skills
+// ---------------------------------------------------------------------------
+
+/// The heading of the section Floti adds for a session given floti-sessions:
+/// the last part of what every launch is given.
+const FLOTI_GUIDE: &str = "# This session's title";
+
+/// A session as [`BRIEFED`] in `project`, from a profile that composes
+/// `overlays` in, and the run its fake recorded.
+async fn launch_briefed<S: Subject>(
+    world: &World<S>,
+    project: &Path,
+    overlays: &[PathBuf],
+) -> (LaunchedSession, Run) {
+    let profile = world.profile("layers", project, overlays);
+    let mut client = world.client().await;
+    let launched = client
+        .request::<SessionLaunch>(&LaunchSessionRequest {
+            cwd: text(project),
+            project_path: None,
+            name: Some("layers".to_owned()),
+            profile_id: Some(profile),
+            permission_mode: None,
+            resume: None,
+            backend: Some(BackendId::new(S::ID)),
+            agent: Some(BRIEFED.to_owned()),
+            chosen: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .unwrap_or_else(|err| panic!("{} launches: {err:?}", S::ID));
+    assert_eq!(launched.session.backend.as_str(), S::ID);
+    let session = world.session_of(launched.session.clone(), &[]).await;
+    (launched, session.run)
+}
+
+/// Every file and its bytes under `root`, links listed and not followed.
+fn tree_state(root: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+    let mut state = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if is_link(&path) {
+                state.push((path, None));
+            } else if path.is_dir() {
+                pending.push(path);
+            } else {
+                state.push((path.clone(), Some(std::fs::read(&path).unwrap())));
+            }
+        }
+    }
+    state.sort();
+    state
+}
+
+fn write(path: &Path, content: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
+}
+
+/// A skill `name` under `root`'s `<shape>/skills`, and its `SKILL.md`.
+fn skill(root: &Path, shape: &str, name: &str, description: &str) -> PathBuf {
+    let file = root.join(shape).join("skills").join(name).join("SKILL.md");
+    write(
+        &file,
+        &format!("---\nname: {name}\ndescription: {description}\n---\n\nThe steps.\n"),
+    );
+    file
+}
+
+/// The workspace's instruction files, a project composed in beside it and the
+/// repository's own each reach the agent once, outermost first, then the
+/// agent's body, then Floti's own guide; the workspace's files are left as
+/// they were.
+pub async fn workspace_instructions<S: Subject>() {
+    let world = World::<S>::new();
+    let host = world.host().await;
+    // A workspace with a repository under it, and a project of its own
+    // elsewhere composed in beside it.
+    let workspace = world.folder("my workspace");
+    write(&workspace.join("CLAUDE.md"), "# workspace claude rules\n");
+    write(&workspace.join("AGENTS.md"), "# workspace agents rules\n");
+    let repo = world.folder("my workspace/repos/acme app");
+    write(&repo.join("AGENTS.md"), "# repo agents rules\n");
+    write(&repo.join("CLAUDE.md"), "# repo claude rules\n");
+    let elsewhere = world.folder("shared tools");
+    write(&elsewhere.join("AGENTS.md"), "# tools agents rules\n");
+    let before = [&workspace, &elsewhere].map(|folder| tree_state(folder));
+
+    let (_launched, run) =
+        launch_briefed(&world, &repo, &[workspace.clone(), elsewhere.clone()]).await;
+    let text = &run.instructions;
+    let at = |part: &str| {
+        assert_eq!(
+            text.matches(part).count(),
+            1,
+            "{} is given {part} once: {text}",
+            S::ID
+        );
+        text.find(part).unwrap()
+    };
+    let workspace_rules = at("# workspace claude rules").max(at("# workspace agents rules"));
+    let tools = at("# tools agents rules");
+    let repo_rules = at("# repo claude rules").min(at("# repo agents rules"));
+    let body = at(BODY);
+    let guide = at(FLOTI_GUIDE);
+    assert!(
+        workspace_rules < repo_rules && tools < body && repo_rules < body && body < guide,
+        "{}'s instructions out of order: {text}",
+        S::ID
+    );
+    assert_eq!(
+        before,
+        [&workspace, &elsewhere].map(|folder| tree_state(folder))
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// The skills in the workspace's and the project's `.agents/skills` are each
+/// usable by name, reaching the real `SKILL.md`: from folders of the launch's
+/// own that link to them, or from the skill index, with what each is for.
+pub async fn workspace_skills<S: Subject>() {
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let workspace = world.folder("my workspace");
+    let plan = skill(&workspace, ".agents", "plan", "Plan a change first.");
+    let repo = world.folder("my workspace/repos/acme app");
+    let ship = skill(&repo, ".agents", "ship", "Ship what is done.");
+    let before = tree_state(&workspace);
+
+    let (launched, run) = launch_briefed(&world, &repo, std::slice::from_ref(&workspace)).await;
+    let expected = BTreeMap::from([
+        ("plan".to_owned(), resolved(&plan)),
+        ("ship".to_owned(), resolved(&ship)),
+    ]);
+    assert_eq!(run.skills, expected, "{}: {run:?}", S::ID);
+    if run.skill_folders.is_empty() {
+        // As the index, with what each skill is for.
+        assert!(run.instructions.contains("Plan a change first."), "{run:?}");
+        assert!(run.instructions.contains("Ship what is done."), "{run:?}");
+    } else {
+        // As folders of the launch's own, each a link to the real skills.
+        for folder in &run.skill_folders {
+            assert!(folder.starts_with(resolved(&world.dirs.data)), "{folder:?}");
+            let skills = folder.join("skills");
+            assert!(is_link(&skills), "{} is a link", skills.display());
+        }
+    }
+    assert!(launched.not_taken.is_empty(), "{launched:?}");
+    assert_eq!(tree_state(&workspace), before);
+    host.stop(HostStopReason::Stop).await;
+}

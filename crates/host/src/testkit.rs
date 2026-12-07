@@ -68,11 +68,9 @@ use serde::Deserialize;
 use tempfile::TempDir;
 
 use crate::Result;
-use crate::agent::hook::FlotiFormat;
 use crate::agent::{
-    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, EventFormat, HookBinding,
-    HookCommand, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Registration, ResumeRequest,
-    Resumer, StatusOrigin,
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Launch, LaunchFolder,
+    LaunchRequest, LaunchSpec, Registration, ResumeRequest, Resumer,
 };
 use crate::platform::folders::{Folders, UserEnv};
 use crate::platform::socket::{Endpoint, LocalSocket, Native as NativeSocket};
@@ -801,7 +799,6 @@ impl FakeAgent {
             agent: self.clone(),
             args: args.into_iter().map(Into::into).collect(),
             agent_tools: false,
-            hook: false,
         }
     }
 
@@ -870,8 +867,6 @@ pub struct FakeAgentBackend {
     args: Vec<OsString>,
     /// Whether it takes agent tools, as [`Self::with_agent_tools`] says.
     agent_tools: bool,
-    /// Whether `floti hook` decides its rules, as [`Self::with_hook`] says.
-    hook: bool,
 }
 
 impl FakeAgentBackend {
@@ -884,16 +879,6 @@ impl FakeAgentBackend {
     #[must_use]
     pub fn with_agent_tools(mut self) -> Self {
         self.agent_tools = true;
-        self
-    }
-
-    /// This backend, with its rules decided by `floti hook` in Floti's own
-    /// format and its status read from the hook's record. The hook is given
-    /// as `--fake-hook=<the command line>`, which the fake records and does
-    /// not run: a test runs it as the agent would.
-    #[must_use]
-    pub fn with_hook(mut self) -> Self {
-        self.hook = true;
         self
     }
 
@@ -980,34 +965,9 @@ impl AgentTools for FakeAgentBackend {
     }
 }
 
-impl HookBinding for FakeAgentBackend {
-    fn format(&self) -> &'static dyn EventFormat {
-        &FlotiFormat
-    }
-
-    fn give(&self, hook: &HookCommand, _folder: &LaunchFolder) -> Result<Registration> {
-        Ok(Registration {
-            args: vec![format!("--fake-hook={}", hook.shell_line()).into()],
-            env: Vec::new(),
-        })
-    }
-}
-
 impl AgentBackend for FakeAgentBackend {
     fn id(&self) -> &BackendId {
         &self.id
-    }
-
-    fn hook(&self) -> Option<&dyn HookBinding> {
-        if self.hook { Some(self) } else { None }
-    }
-
-    fn status_origin(&self) -> StatusOrigin {
-        if self.hook {
-            StatusOrigin::Hook
-        } else {
-            StatusOrigin::Reports
-        }
     }
 
     fn name(&self) -> &str {

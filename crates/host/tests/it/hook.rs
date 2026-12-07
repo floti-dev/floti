@@ -1,26 +1,22 @@
 //! `floti hook`, the built binary, against a launch folder: each decision,
 //! each status it writes and each way it fails closed, in Floti's own event
 //! format, which stands in for an agent's, and in Claude Code's. Then a host
-//! whose backend's rules the hook decides: the rules are in the launch folder
-//! before the agent starts and on no command line, and the record the hook
-//! writes is the session's status and conversation.
+//! whose backend's status the hook reports: the record names the session's
+//! conversation, and one whose agent has gone says nothing.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
+use floti_host::agent::AgentBackend;
 use floti_host::agent::launch_folder::{HookState, HookStatus, STATUS_FILE, read_status};
-use floti_host::agent::rules::{
-    Action, Decision, LaunchRules, RULES_FILE, RuleSet, SessionFolders,
-};
-use floti_host::agent::{AgentBackend, ToolRules};
-use floti_host::fake_agent;
+use floti_host::agent::rules::{LaunchRules, RULES_FILE, RuleSet, SessionFolders};
 use floti_host::platform::path_style::{Native as NativePaths, PathSpelling};
 use floti_host::server::HostConfig;
 use floti_host::session::{BlockedKind, LAUNCH_DIR_ENV};
 use floti_host::testkit::{
-    PATIENCE, RunningHost, TestClient, TestDirs, eventually, path_without_claude,
+    OtherAgent, PATIENCE, RunningHost, TestClient, TestDirs, eventually, path_without_claude,
 };
 use floti_protocol::Message;
 use floti_protocol::channel::from_payload;
@@ -299,7 +295,9 @@ fn it_reads_and_answers_claude_codes_events_as_claude_code_sent_them() {
     assert_eq!(read_status(&folder).unwrap().state, HookState::Idle);
 }
 
-// A host whose backend's rules the hook decides.
+// A host whose backend's status the hook reports. That the rules are in
+// the launch folder before the agent starts, and the status through a
+// blocked prompt, are the contract's (`contract`), for every backend.
 
 /// The next event or snapshot on `subscription` that `wanted` accepts.
 async fn next_on<T: DeserializeOwned + std::fmt::Debug>(
@@ -328,90 +326,51 @@ async fn next_on<T: DeserializeOwned + std::fmt::Debug>(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_host_writes_the_rules_before_the_agent_starts_and_reads_the_hooks_record_as_its_status()
-{
+async fn the_hooks_record_names_the_sessions_conversation_in_the_listing_and_a_dead_agents_says_nothing()
+ {
     let dirs = TestDirs::new();
-    let agent = fake_agent!(&dirs);
+    let agent = OtherAgent::new(&dirs);
     let endpoint = dirs.endpoint();
-    let backend = agent.backend(Vec::<String>::new()).with_hook();
     let host = RunningHost::start(HostConfig {
         run: Default::default(),
         folders: dirs.folders(),
         endpoint: endpoint.clone(),
-        backends: vec![Arc::new(backend) as Arc<dyn AgentBackend>],
+        backends: vec![Arc::new(agent.backend()) as Arc<dyn AgentBackend>],
         inherited_env: std::env::vars_os()
             .filter(|(name, _)| !name.eq_ignore_ascii_case(LAUNCH_DIR_ENV))
             .collect(),
     });
     let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
     client.subscribe_on(8, "session:activity").await;
-    let project = dirs.folder("a project");
     let session = client
         .request::<SessionStart>(&StartSessionRequest {
-            cwd: project.to_str().unwrap().to_owned(),
+            cwd: dirs.folder("a project").to_str().unwrap().to_owned(),
             cols: 80,
             rows: 24,
-            permission_mode: Some(PermissionMode::DontAsk),
             ..StartSessionRequest::default()
         })
         .await
         .unwrap();
     let id = session.id;
 
-    // The agent was started with its launch folder named, the rules already
-    // in it, and no rule on its command line.
+    // The agent ran its hook as it started: the session is idle, from the
+    // hook's record.
+    next_on(&mut client, 8, |states: &Vec<SessionActivityState>| {
+        states
+            .iter()
+            .any(|state| state.id == id && state.activity == Some(SessionActivity::Idle))
+    })
+    .await;
     let record = eventually("the agent recording its start", || {
         agent.records().into_iter().next()
     })
     .await;
-    let pid = record.pid;
     let folder = PathBuf::from(
         record
-            .env
-            .get(LAUNCH_DIR_ENV)
-            .expect("the launch folder is named to the agent"),
-    );
-    let rules =
-        LaunchRules::from_json(&std::fs::read_to_string(folder.join(RULES_FILE)).unwrap()).unwrap();
-    assert_eq!(rules.mode, PermissionMode::DontAsk);
-    assert_eq!(rules.folders.working(), project.to_str().unwrap());
-    // Nothing the agent is allowed reaches its own launch folder.
-    assert_eq!(
-        rules.decide(&Action::Write {
-            path: folder.join(RULES_FILE).to_str().unwrap().to_owned()
-        }),
-        Decision::Deny
-    );
-    let hook_arg = record
-        .argv
-        .iter()
-        .find_map(|arg| arg.strip_prefix("--fake-hook="))
-        .expect("the hook was given");
-    assert!(hook_arg.ends_with(" hook floti"), "{hook_arg}");
-    assert!(
-        record
-            .argv
-            .iter()
-            .all(|arg| !arg.contains("dontAsk") && !arg.contains("rules.json")),
-        "{:?}",
-        record.argv
+            .launch_dir
+            .expect("the agent is told its launch folder"),
     );
 
-    // What the hook writes, run as the agent runs it, is the session's
-    // status and conversation.
-    let blocked = json!({"event": "blocked", "blocked": "permission",
-                         "conversation": "c-hooked", "pid": pid});
-    hook("floti", Some(&folder), blocked.to_string().as_bytes());
-    let states: Vec<SessionActivityState> =
-        next_on(&mut client, 8, |states: &Vec<SessionActivityState>| {
-            states
-                .iter()
-                .any(|state| state.id == id && state.activity == Some(SessionActivity::Waiting))
-        })
-        .await;
-    let state = states.iter().find(|state| state.id == id).unwrap();
-    assert_eq!(state.waiting_for.as_deref(), Some("permission prompt"));
-    assert_eq!(state.conversation_id.as_deref(), Some("c-hooked"));
     // The listing the same pass made, as a client subscribing now is given it.
     let overview: SessionsOverview = match client.subscribe_on(9, "sessions:overview").await {
         Message::Snapshot(snapshot) => from_payload(&snapshot.state).unwrap(),
@@ -423,16 +382,10 @@ async fn a_host_writes_the_rules_before_the_agent_starts_and_reads_the_hooks_rec
         .find(|listed| listed.host_session_id == Some(id))
         .unwrap();
     assert!(listed.registered);
-    assert_eq!(listed.conversation_id.as_deref(), Some("c-hooked"));
-
-    let turn_end = json!({"event": "turn-end", "conversation": "c-hooked", "pid": pid});
-    hook("floti", Some(&folder), turn_end.to_string().as_bytes());
-    next_on(&mut client, 8, |states: &Vec<SessionActivityState>| {
-        states
-            .iter()
-            .any(|state| state.id == id && state.activity == Some(SessionActivity::Idle))
-    })
-    .await;
+    assert_eq!(
+        listed.conversation_id.as_deref(),
+        Some(record.conversation.as_str())
+    );
 
     // A record whose agent has gone says nothing.
     let mut gone = Command::new(env!("CARGO_BIN_EXE_floti"))
@@ -444,7 +397,7 @@ async fn a_host_writes_the_rules_before_the_agent_starts_and_reads_the_hooks_rec
     gone.wait().unwrap();
     let stale = HookStatus {
         state: HookState::Working,
-        conversation_id: Some("c-hooked".into()),
+        conversation_id: Some(record.conversation.clone()),
         agent_pid: Some(gone_pid),
         at_ms: 1,
     };
@@ -457,47 +410,4 @@ async fn a_host_writes_the_rules_before_the_agent_starts_and_reads_the_hooks_rec
     .await;
 
     host.stop(HostStopReason::Stop).await;
-}
-
-#[test]
-fn a_backend_whose_rules_the_hook_decides_takes_every_rule_floti_reads_and_runs_children_in_dont_ask()
- {
-    let dirs = TestDirs::new();
-    let agent = fake_agent!(&dirs);
-    let hooked = agent.backend(Vec::<String>::new()).with_hook();
-    let rules = |mode: Option<PermissionMode>, allowed: &[&str], disallowed: &[&str]| ToolRules {
-        permission_mode: mode,
-        allowed_tools: allowed.iter().map(|rule| (*rule).to_owned()).collect(),
-        disallowed_tools: disallowed.iter().map(|rule| (*rule).to_owned()).collect(),
-    };
-    for mode in [
-        None,
-        Some(PermissionMode::Manual),
-        Some(PermissionMode::DontAsk),
-        Some(PermissionMode::BypassPermissions),
-    ] {
-        hooked
-            .check_rules(&rules(
-                mode,
-                &["Bash(git status:*)", "read(**)"],
-                &["write(.env*)", "mcp__floti-agents__agents_stop"],
-            ))
-            .unwrap_or_else(|err| panic!("{mode:?}: {err}"));
-    }
-    // Auto is the agent's own judge, which this one has none of.
-    let refused = hooked
-        .check_rules(&rules(Some(PermissionMode::Auto), &[], &[]))
-        .unwrap_err()
-        .to_string();
-    assert!(refused.contains("fake-agent"), "{refused}");
-    let refused = hooked
-        .check_rules(&rules(None, &[], &["frobnicate(x)"]))
-        .unwrap_err()
-        .to_string();
-    assert!(refused.contains("frobnicate(x)"), "{refused}");
-
-    // A child that names no mode runs on its rules, refusing the rest.
-    assert_eq!(hooked.unattended_mode(), Some(PermissionMode::DontAsk));
-    // Without the hook the backend has no mode of its own to run one in.
-    assert_eq!(agent.backend(Vec::<String>::new()).unattended_mode(), None);
 }

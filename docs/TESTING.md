@@ -642,53 +642,119 @@ what it did.
 ### Other agent (`other-agent.mjs`)
 
 A second agent shaped unlike Claude Code, for tests that must not assume one
-agent: a parent on one backend starting children on another, and rules one
-agent can enforce and the other cannot. Its backend id is `other-agent`; the
-host's testkit runs it as `OtherAgentBackend` (`OtherAgent::new(&dirs)`), and
-reads its run logs as `OtherAgentRecord`. Its home is `OTHER_AGENT_HOME`, or
-`~/.other-agent`, and it writes `<home>/fake-agent/<pid>.json` in the shared
-run-log shape, with `conversation`, `resumed`, `title`, `model`, `mode`,
-`allowedTools` and `allowedShell` of its own.
+agent: a parent on one backend starting children on another, and an agent
+whose rules and status come from `floti hook`, as a real agent with hooks runs
+it. Its backend id is `other-agent`; the host's testkit runs it as
+`OtherAgentBackend` (`OtherAgent::new(&dirs)`), and reads its run logs as
+`OtherAgentRecord`. Its home is `OTHER_AGENT_HOME`, or `~/.other-agent`, and
+it writes `<home>/fake-agent/<pid>.json` in the shared run-log shape, with
+`conversation`, `resumed`, `title`, `model`, `launchDir`, `hooks`, `actions`,
+`mcpCalls` and `answers` of its own.
 
 - The opening prompt is the last positional argument, with no `--` before it
-  (a prompt that starts with a dash needs one). `--allow-tool` and
-  `--allow-shell` repeat, one value each, so the prompt after them stays a
-  prompt (`repeat` in `parseArgv`).
+  (a prompt that starts with a dash needs one).
 - Agent tools come from `--tools-config <file>`, a JSON `{ "servers": [{
-  "name", "url", "bearer" }] }`: a list, with the token as `bearer`. A tool is
-  allowed as `<server>.<tool>` or by one of its own names (`read`, `write`,
-  `edit`, `find`, `search`, `shell`); a command with `--allow-shell`.
+  "name", "url", "bearer" }] }`: a list, with the token as `bearer`.
+- Its rules and status come from `--hooks-config <file>`, a JSON `{ "command",
+  "args" }` the host writes (`floti hook floti`). It runs that command at each
+  point a real agent runs its hooks, with the event in Floti's own format on
+  standard input and the environment it was started with (so the hook finds
+  `FLOTI_LAUNCH_DIR`): `start` once it is up, `prompt` and `turn-end` around
+  each turn, `blocked` while its own prompt waits on a person, and `tool` and
+  `after-tool` around each of its own tools. Each run is logged in `hooks`
+  with the answer. It has no permission flag of its own: the launch's mode and
+  rules are in the launch folder's `rules.json`, which `floti hook` reads, so
+  its adapter takes every rule Floti's grammar reads and every mode but Auto,
+  and a child with no mode runs in Don't ask.
 - `--model <name>` and `--instructions-file <file>` are how it takes an
   agent's model and body: it reads the file and logs its text as
-  `instructions` (`OtherAgentRecord::instructions`). It has no effort setting,
-  so its adapter refuses an agent's effort for it, and the body is never typed
-  to it.
-- `--mode plan|ask|edit|yolo` is its only permission flag. It has no flag that
-  disallows a tool, so its adapter refuses an agent's `disallowed_tools`, a mode
-  it has no name for, and an allowed tool it has no equivalent for.
+  `instructions` (`OtherAgentRecord::instructions`). It takes skills as an
+  index in the same file. It has no effort setting, so its adapter refuses an
+  agent's effort for it, and the body is never typed to it.
 - `--conversation <id>` names a new conversation and `--continue <id>` reopens
-  one, in the folder it was recorded in. It writes no status record.
+  one, in the folder it was recorded in.
 - It declares MCP tools, and neither moves a long call to the background nor
   supports MCP tasks.
 
-At its prompt: `/exit` ends it with 0 and `/crash [code]` with the code given (3 when none; `/crash -1073741819` ends 0xC0000005 on Windows), `/shell <command>` runs
-a shell command as Claude Code's fake does, `/report <state> [text]` writes its
-program status (OSC 7501: `working`, `idle`, `done` with a message, `blocked`
-with a kind such as `question` or `auth`, or `error` with a message) and
-answers `reported <state>`, and anything else is a prompt it records and
-answers. It exits once the test process that owns it is gone, as every fake
-does.
+At its prompt: `/exit` ends it with 0 and `/crash [code]` with the code given
+(3 when none; `/crash -1073741819` ends 0xC0000005 on Windows); `/busy <ms>`
+and `/busy hold` run a turn as Claude Code's fake does, until `/idle` for a
+held one; `/wait` waits on its own permission prompt until `y` or `n`;
+`/act read|write|run|fetch <target>` uses one of its own tools, asking its
+hook first: it carries out what the hook allows (only a write changes
+anything, the file it names; a read, run or fetch is recorded, and nothing
+reaches the network), refuses what it denies, and asks at its own prompt (`y`
+or `n`) when the hook asks or answers nothing, logging each in `actions` with
+the hook's answer and what became of it (`ran`, `refused`, `allowed`,
+`declined`); `/mcp <server> <tool> [json]` calls a tool of a server its tools
+config named, after its hook, and logs the call and the answer in `mcpCalls`;
+`/shell <command>` is the person's own shell escape, as Claude Code's `!` is,
+and runs without asking; `/report <state> [text]` writes its program status
+(OSC 7501: `working`, `idle`, `done` with a message, `blocked` with a kind
+such as `question` or `auth`, or `error` with a message) and answers
+`reported <state>`; `/flood <n>` writes `n` lines; anything else is a prompt
+it records and answers. It exits once the test process that owns it is gone,
+as every fake does.
 
 A backend with the same fake and no MCP tools is `OtherAgentBackend::BARE_ID`
 (`OtherAgent::backend_without_tools`): it is given no agent tools, whatever the
-host would offer, so what it tells its parent is only its program's status.
-`backend_that_cannot_start` names a program that is not installed, for a launch
-that fails. `crates/host/tests/it/hearing.rs` drives all of these: a child reports
-and a parent waits on its children, over HTTP with the URL and token each
-session was given, and from a session's own shell with the real `floti`.
+host would offer, so what it tells its parent is only its program's status,
+from its OSC 7501 reports. `backend_that_cannot_start` names a program that is
+not installed, for a launch that fails. `crates/host/tests/it/hearing.rs`
+drives all of these: a child reports and a parent waits on its children, over
+HTTP with the URL and token each session was given, and from a session's own
+shell with the real `floti`.
 
 A new backend gets its fake here, written to the same pattern, before its
 backend code: the backend's tests drive the fake, never the real CLI.
+
+## The backend contract
+
+`crates/host/tests/it/contract` is the set of scenarios every full backend
+passes, run once per backend with the backend as its one parameter. Each
+drives a host whose one backend is the backend under test, on its fake, and
+asserts in Floti's terms:
+
+- **rules in each of the five modes**: in Plan, Ask, Accept edits, Don't ask
+  and Bypass, a read and a write inside the session's folder, a command and a
+  web fetch no rule names, and a command the agent's rules allow and one they
+  deny, each carried out, refused or asked about as the mode and rules say;
+  the rules are in the launch folder before the agent starts, and its own
+  launch folder is out of its reach even in Bypass;
+- **status through a blocked prompt**: idle, working, waiting on a person with
+  the conversation's id, and idle again, from the agent's own signals;
+- **the conversation id and a resume**: the id is the session's from its
+  launch, and a parent's resume of its ended child by name reopens that
+  conversation in the folder it was recorded in (a resume from History also
+  needs the backend's history source, which the other fake does not have);
+- **each tool family called**: floti-sessions, floti-agents, floti-browser and
+  floti-desktop (each answered by a window) and a plugin's tools, each under
+  its own name with the session's token;
+- **a child given a task and stopped**: the task is its first turn, it runs in
+  the mode a child with nobody at its terminal runs in, a send arrives as one
+  paste and the agent's own submit key, an interrupting send presses its stop
+  key first, and a stop ends it;
+- **a workspace's instructions and skills**: each instruction file once,
+  outermost first, then the agent's body, then Floti's guide; each skill
+  usable by name.
+
+What differs by backend is only how its fake shows what it was given and did:
+its adapter in `contract/subjects.rs` implements `Subject`, reading the fake's
+run log into one `Run`. A backend joins with its fake CLI, its adapter, and
+one `contract_suite!(<module>, <adapter>)` line in `contract/mod.rs`; it
+writes no scenario of its own. A scenario a backend cannot pass yet is skipped
+for it by what its descriptor or hook binding says it has (a backend with no
+hook binding skips the rules scenario), never by its name, and says so on
+standard error.
+
+One backend's part runs alone by naming it:
+
+```
+cargo nextest run -p floti-host --test it -E 'test(contract::other_agent::)'
+```
+
+and one scenario on every backend by naming the scenario, such as
+`-E 'test(contract::) and test(/the_five_modes/)'`.
 
 ## The fake transports
 
