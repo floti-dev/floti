@@ -589,6 +589,25 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   which lists an overlay's `.agents/skills` and every `AGENTS.md` a launch
   loads. A skill folder in both skills folders counts and lists once, from
   `.claude/skills`, as a launch takes it. None of them writes into the folder.
+- A workspace has two layers (`agent/workspace.rs`). The portable one,
+  instructions (`CLAUDE.md`, `AGENTS.md`) and skills (`.agents/skills`),
+  reaches every full backend, from the workspace's overlays and from the
+  session's own folder. Everything else is one agent's own and reaches that
+  agent alone, untouched: Claude Code's `.claude` (skills, commands,
+  subagents, workflows), Codex's `.codex`, Pi's `.pi`, Antigravity's
+  `.agents/plugins`. A launch on any other backend names those parts in
+  `notTaken` and still starts.
+- Each adapter says how it takes the portable layer
+  (`AgentBackend::portable`): skills as a folder its agent is pointed at, or
+  as the skill index (each skill's name, description and `SKILL.md` path)
+  composed into its instructions. The composed instructions are the same for
+  every backend (`launch_instructions`): every instruction file of the
+  overlays and the session's folder that the agent does not read itself
+  (`WorkspaceSupport.instructionFiles`, from its working folder up), each
+  once; then the skill index, for an agent that takes skills as text; then
+  the Floti agent's body; then Floti's own sections. Claude Code reads both
+  files itself and takes skills as plugin folders, the session's own
+  `.agents/skills` in one of their own, which Claude Code does not read.
 
 ## Processes and ports
 

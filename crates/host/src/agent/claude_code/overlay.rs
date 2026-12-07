@@ -1,5 +1,4 @@
-//! A workspace project as a plugin folder `--plugin-dir` accepts, and its
-//! instructions composed into one `--append-system-prompt-file`.
+//! A workspace project as a plugin folder `--plugin-dir` accepts.
 //!
 //! A plugin is a folder with a manifest and convention folders beside it,
 //! which is what a `.claude/` folder almost is. So each overlay is a folder in
@@ -16,15 +15,22 @@
 //! ```
 //!
 //! A workspace with skills in both shapes gets a real `skills/` folder holding
-//! a link per skill, `.claude`'s winning a name both have. `hooks/` is never
+//! a link per skill, `.claude`'s winning a name both have.
+//!
+//! Claude Code reads the session's own folder's `.claude` itself, but not its
+//! `.agents/skills`, so those get a plugin folder of their own holding only
+//! skills: each one not also in `.claude/skills`, which Claude Code already
+//! loads by that name. `hooks/` is never
 //! composed: a hook's commands are written against its own repository's
 //! folder, and an overlay's session runs somewhere else. A link that cannot be
 //! made (a filesystem without links) falls back to a copy.
 
 use std::path::{Path, PathBuf};
 
-use crate::agent::workspace::{Skills, WorkspaceProject, is_same_or_ancestor};
-use crate::agent::{AgentInstructions, LaunchFolder};
+use crate::agent::LaunchFolder;
+use crate::agent::workspace::{
+    LayerProject, Skills, WorkspaceProject, is_same_or_ancestor, project_names, skill_folders,
+};
 use crate::platform::links::{FolderLinks, Native as Links};
 use crate::{Error, Result};
 
@@ -41,57 +47,47 @@ pub(super) struct Overlay {
     pub dir: PathBuf,
 }
 
-/// The plugin name for a project: its folder's name, lowercased and reduced
-/// to what a namespace can use, or `overlay` when nothing is left.
-pub fn overlay_plugin_name(project: &Path) -> String {
-    let base = project
-        .file_name()
-        .map(|name| name.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let mut clean = String::new();
-    for c in base.chars() {
-        let keep = c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-');
-        let c = if keep { c } else { '-' };
-        if c == '-' && clean.ends_with('-') {
-            continue;
-        }
-        clean.push(c);
+/// What a launch composes as plugin folders.
+pub(super) struct Built {
+    /// One per workspace project, in the order given.
+    pub overlays: Vec<Overlay>,
+    /// The session's own folder's `.agents/skills`, when it has any Claude
+    /// Code does not already load and is not one of the overlays.
+    pub project_skills: Option<Overlay>,
+}
+
+impl Built {
+    /// Every plugin folder, the overlays' first.
+    pub fn all(&self) -> impl Iterator<Item = &Overlay> {
+        self.overlays.iter().chain(&self.project_skills)
     }
-    let clean = clean.trim_matches(|c| matches!(c, '-' | '.' | '_'));
-    if clean.is_empty() {
-        "overlay".to_owned()
-    } else {
-        clean.to_owned()
+
+    /// The overlays as the portable layer names them.
+    pub fn layer_projects(&self) -> Vec<LayerProject> {
+        self.overlays
+            .iter()
+            .map(|overlay| LayerProject {
+                name: overlay.name.clone(),
+                project: overlay.project.clone(),
+            })
+            .collect()
     }
 }
 
-/// Plugin names for one launch's overlays, made distinct: two projects can
-/// share a folder name, and the CLI namespaces skills by plugin name.
-pub fn overlay_plugin_names(projects: &[PathBuf]) -> Vec<String> {
-    let mut taken = std::collections::HashSet::new();
-    projects
-        .iter()
-        .map(|project| {
-            let base = overlay_plugin_name(project);
-            let mut name = base.clone();
-            let mut n = 2;
-            while !taken.insert(name.clone()) {
-                name = format!("{base}-{n}");
-                n += 1;
-            }
-            name
-        })
-        .collect()
-}
-
-/// Builds an overlay for each project in `folder`, with the warnings worth
-/// saying.
+/// Builds an overlay for each project in `folder`, and one for the skills of
+/// the session's own folder `cwd`, with the warnings worth saying.
 pub(super) fn build_overlays(
     projects: &[PathBuf],
+    cwd: &Path,
     folder: &LaunchFolder,
     warnings: &mut Vec<String>,
-) -> Result<Vec<Overlay>> {
-    let names = overlay_plugin_names(projects);
+) -> Result<Built> {
+    // The session's own folder is named last, so it never takes a name an
+    // overlay had before it was composed.
+    let mut named = projects.to_vec();
+    named.push(cwd.to_path_buf());
+    let mut names = project_names(&named);
+    let project_name = names.pop().expect("the session's own folder is named");
     let mut overlays = Vec::new();
     for (project, name) in projects.iter().zip(names) {
         let project = WorkspaceProject::read(project);
@@ -102,16 +98,87 @@ pub(super) fn build_overlays(
             ));
         }
         for skill in &project.shadowed_skills {
-            warnings.push(format!(
-                "The skill {skill} is in both .claude/skills and .agents/skills of {}; the one in .claude/skills is used.",
-                project.path.display()
-            ));
+            warnings.push(shadowed(skill, &project.path));
         }
         let dir = folder.path().join(OVERLAYS_DIR).join(&name);
         build_one(&project, &name, &dir)?;
         overlays.push(Overlay { name, project, dir });
     }
-    Ok(overlays)
+    let overlaid = overlays
+        .iter()
+        .any(|overlay| same_folder(&overlay.project.path, cwd));
+    let project_skills = if overlaid {
+        None
+    } else {
+        build_project_skills(cwd, &project_name, folder, warnings)?
+    };
+    Ok(Built {
+        overlays,
+        project_skills,
+    })
+}
+
+fn same_folder(a: &Path, b: &Path) -> bool {
+    is_same_or_ancestor(a, b) && is_same_or_ancestor(b, a)
+}
+
+fn shadowed(skill: &str, project: &Path) -> String {
+    format!(
+        "The skill {skill} is in both .claude/skills and .agents/skills of {}; the one in .claude/skills is used.",
+        project.display()
+    )
+}
+
+/// A plugin folder holding the skills of `cwd`'s `.agents/skills` that Claude
+/// Code does not load itself: every one, unless `.claude/skills` has a skill
+/// of the same name. `None` when no skill is left.
+fn build_project_skills(
+    cwd: &Path,
+    name: &str,
+    folder: &LaunchFolder,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Overlay>> {
+    let read = WorkspaceProject::read(cwd);
+    let Some(shared) = read.shared_skills.clone() else {
+        return Ok(None);
+    };
+    let skills = match &read.claude_skills {
+        None => Skills::Folder(shared),
+        Some(claude) => {
+            let own = skill_folders(claude);
+            let mut each = skill_folders(&shared);
+            each.retain(|skill, _| {
+                let loaded = own.contains_key(skill);
+                if loaded {
+                    warnings.push(shadowed(skill, &read.path));
+                }
+                !loaded
+            });
+            if each.is_empty() {
+                return Ok(None);
+            }
+            Skills::Each(each)
+        }
+    };
+    // Only the skills: Claude Code reads the folder's instructions and its
+    // `.claude` itself.
+    let project = WorkspaceProject {
+        claude_md: None,
+        agents_md: None,
+        skills,
+        commands: None,
+        subagents: None,
+        workflows: None,
+        shadowed_skills: Vec::new(),
+        ..read
+    };
+    let dir = folder.path().join(OVERLAYS_DIR).join(name);
+    build_one(&project, name, &dir)?;
+    Ok(Some(Overlay {
+        name: name.to_owned(),
+        project,
+        dir,
+    }))
 }
 
 fn build_one(project: &WorkspaceProject, name: &str, dir: &Path) -> Result<()> {
@@ -180,68 +247,4 @@ fn copy_folder(from: &Path, to: &Path) -> Result<()> {
         }
     }
     Ok(())
-}
-
-/// `project` (the composed project instructions, when there are any) with a
-/// headed section for an agent's body after them. An agent with no body adds
-/// nothing, and an agent with a body makes instructions where there were none.
-pub(super) fn with_agent_section(
-    project: Option<String>,
-    agent: Option<&AgentInstructions>,
-) -> Option<String> {
-    let Some(agent) = agent.filter(|agent| !agent.body.trim().is_empty()) else {
-        return project;
-    };
-    let section = format!("# Agent: {}\n\n{}\n", agent.agent, agent.body.trim());
-    Some(match project {
-        Some(project) => format!("{}\n\n{section}", project.trim_end()),
-        None => section,
-    })
-}
-
-/// The composed project instructions for `overlays`, or `None` when there is
-/// nothing to compose.
-///
-/// An overlay that is the working folder or above it is left out: Claude
-/// Code loads every `CLAUDE.md`, and with the launch's settings every
-/// `AGENTS.md`, from its working folder up, so composing it would give the
-/// session the same instructions twice.
-pub(super) fn compose_instructions(overlays: &[Overlay], cwd: &Path) -> Option<String> {
-    let mut parts = Vec::new();
-    let mut any_agents_md = false;
-    for overlay in overlays {
-        if is_same_or_ancestor(&overlay.project.path, cwd) {
-            continue;
-        }
-        for file in overlay.project.instruction_files() {
-            let Ok(content) = std::fs::read_to_string(file) else {
-                continue;
-            };
-            let path = overlay.project.path.display();
-            let is_agents_md = overlay.project.agents_md.as_ref() == Some(file);
-            any_agents_md |= is_agents_md;
-            let heading = if is_agents_md {
-                format!("## Project instructions: {path} (AGENTS.md)")
-            } else {
-                format!("## Project instructions: {path}")
-            };
-            parts.push(format!(
-                "{heading}\n\nThese apply to work in `{path}`, composed into this session as the `{}` overlay.\n\n{}",
-                overlay.name,
-                content.trim()
-            ));
-        }
-    }
-    if parts.is_empty() {
-        return None;
-    }
-    let files = if any_agents_md {
-        "instruction files"
-    } else {
-        "CLAUDE.md files"
-    };
-    Some(format!(
-        "# Composed project instructions\n\nThe following {files} belong to projects composed into this session as overlays. The session's working directory is not theirs, so each block says which project it governs.\n\n{}\n",
-        parts.join("\n\n---\n\n")
-    ))
 }
