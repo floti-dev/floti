@@ -679,6 +679,12 @@ impl Session {
         self.pid
     }
 
+    /// The launch's own folder, where `floti hook` writes the session's
+    /// status, when it has one.
+    pub fn launch_folder(&self) -> Option<&std::path::Path> {
+        self.launch_folder.as_deref()
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }

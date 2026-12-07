@@ -74,7 +74,13 @@ use serde_json::json;
 const LOG_VAR: &str = "FLOTI_FAKE_AGENT_LOG";
 
 /// Variables whose values are recorded; the rest are recorded by name only.
-const RECORDED_VALUES: &[&str] = &["TERM", "COLORTERM", "FORCE_HYPERLINK", "NO_COLOR"];
+const RECORDED_VALUES: &[&str] = &[
+    "TERM",
+    "COLORTERM",
+    "FORCE_HYPERLINK",
+    "NO_COLOR",
+    "FLOTI_LAUNCH_DIR",
+];
 
 const DEFAULT_CHILD_MS: u64 = 600_000;
 

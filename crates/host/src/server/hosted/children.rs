@@ -361,6 +361,18 @@ impl Hosted {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = agents;
     }
 
+    /// The floti executable the sessions that start from now on run
+    /// `floti hook` and `floti agent` with, or `None` when the host cannot
+    /// tell where it is.
+    pub(super) fn floti_program(&self) -> Option<PathBuf> {
+        self.children
+            .floti_dir
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|dir| dir.join(format!("floti{}", std::env::consts::EXE_SUFFIX)))
+    }
+
     /// Puts `exe`'s folder on the PATH of the sessions that start from now
     /// on.
     pub(crate) fn use_floti(&self, exe: &std::path::Path) {

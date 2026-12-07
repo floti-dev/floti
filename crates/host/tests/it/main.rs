@@ -28,6 +28,7 @@ mod forwards;
 mod hearing;
 mod highlighting;
 mod history;
+mod hook;
 mod host;
 mod host_plugin_tools;
 mod install_self;

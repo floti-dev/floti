@@ -12,6 +12,7 @@
 mod argv;
 mod config;
 mod history;
+pub mod hook;
 mod overlay;
 mod prompts;
 mod sign_in;

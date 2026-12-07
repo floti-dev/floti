@@ -154,7 +154,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   adds no ssh option, never skips a host-key check, reads or writes nothing
   under `~/.ssh` and holds no SSH secret.
 - Do not use `@anthropic-ai/claude-agent-sdk`.
-- Floti renders nothing for a live session and answers no permission prompt.
+- Floti renders nothing for a live session and draws no prompt. Its hook
+  applies the launch's rules before the agent asks: it allows, refuses, or
+  leaves the question to the agent's own prompt.
   The host reads one thing in a session's output, OSC 7501 status reports,
   draws no conclusion from screen text, passes every byte on untouched and
   puts nothing between the user and the TUI. No agent runs in an RPC or JSON
@@ -291,8 +293,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   Floti; the agent's own commands (`/config`, `/mcp`, `/hooks`, `/agents`)
   edit it. What a launch needs is a per-launch file under the data directory,
   never a write into the agent's config.
-- Session state comes from each backend's own signals, read only, then from
-  OSC 7501 reports. Anything that cannot be interpreted degrades to the plain
+- Session state comes from each backend's own signals, read only: its
+  records, Floti's hook run by the agent, or the OSC 7501 reports its program
+  writes. Anything that cannot be interpreted degrades to the plain
   tab.
 - `renderer/src/terminal.ts` and `crates/host/src/session/env.rs` are tuned
   for TUI fidelity (SPEC 8.3), and `ptyEnv` (`main/pty.ts`) is kept to match.
