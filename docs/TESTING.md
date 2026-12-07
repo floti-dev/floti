@@ -608,11 +608,14 @@ config dir is `CLAUDE_CONFIG_DIR`, or `~/.claude`.
   at SessionStart, UserPromptSubmit, PreToolUse, PostToolUse,
   PermissionRequest and Stop. A PreToolUse answer of allow, ask or deny (or
   exit 2) decides the tool, the most restrictive of several winning; a deny
-  rule of the settings or flags still refuses, Plan refuses a write, and no
-  answer leaves it to the mode. Each run is logged in `hooks`, and
-  `FLOTI_LAUNCH_DIR` as `launchDir`. `/act read|write|run|fetch <target>`
-  calls Read, Write, Bash or WebFetch through all of it, logged in `actions`
-  with the hook's answer and the outcome, and an ask waits as `/wait` does.
+  rule of the settings or flags still refuses (a path rule read in Claude
+  Code's forms: `//` absolute, `~/`, `/` and `./` from the working folder, a
+  bare name in any folder below it), Plan refuses a write, and no answer
+  leaves it to the mode, whose Plan lets a command run. Each run is logged in
+  `hooks`, and `FLOTI_LAUNCH_DIR` as `launchDir`.
+  `/act read|write|run|fetch <target>` calls Read, Write, Bash or WebFetch
+  through all of it, logged in `actions` with the hook's answer, the outcome
+  and whether it asked, and an ask waits as `/wait` does.
 - Instructions: `<config dir>/CLAUDE.md`, then each folder from the root down
   to the working directory. In each, `CLAUDE.md` is loaded; `AGENTS.md` only
   where no `CLAUDE.md` was found in that folder or above it, unless settings
@@ -732,6 +735,9 @@ asserts in Floti's terms:
   and Bypass, a read and a write inside the session's folder, a command and a
   web fetch no rule names, and a command the agent's rules allow and one they
   deny, each carried out, refused or asked about as the mode and rules say;
+  for an agent whose own modes stand for Floti's (Claude Code), the hook
+  answers only the two the rules name and the agent's own mode decides the
+  rest, which the scenario checks against what the hook proof record shows;
   the rules are in the launch folder before the agent starts, and its own
   launch folder is out of its reach even in Bypass;
 - **status through a blocked prompt**: idle, working, waiting on a person with

@@ -582,7 +582,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   launch folder, which no other rule or mode overrides, so the agent cannot
   rewrite its rules or its status. Before a tool the hook answers allow,
   ask or deny in the agent's format, or nothing for Defer (Auto, no rule named) and for the
-  agent's own bookkeeping tools, which never reach the matcher. It writes
+  agent's own bookkeeping tools, which never reach the matcher. An agent
+  whose own modes stand for Floti's (`EventFormat::modes_are_its_own`, Claude
+  Code's) runs in the same mode of its own, so for it the hook answers only
+  the rules, the launch folder's deny included, and gives no answer to what
+  they do not name, in every mode as in Auto; the mode table decides the
+  rest only for an agent with no modes of its own. It writes
   `status.json` (state, blocked kind, conversation id, agent pid, time)
   through a temporary file and a rename. Rules it cannot read, events it
   does not understand and a panic of its own are answered ask, or deny in
@@ -596,13 +601,16 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   PostToolUse, PostToolUseFailure, PermissionRequest, Notification, Stop and
   StopFailure, as one bash-safe command line (Claude Code runs hooks through
   Git Bash on Windows); nothing is written under `~/.claude`. Its modes are
-  Claude Code's own (manual is `default`), and a launch that names no mode
-  runs in Auto, where the hook defers whatever no rule names to Claude Code's
-  own settings and judge, as a launch without the hook did. No allow rule is
-  on the command line. Each deny rule is also passed in `--disallowedTools`
-  where Claude Code's spelling refuses exactly as much (`deny_backstop`), so
-  a hook that cannot run (Claude Code takes a hook that fails to start as a
-  non-blocking error) still leaves the deny rules held. A deny rule in the
+  Claude Code's own (manual is `default`), and it is launched in the one
+  Floti names, so its own mode, its user's own rules and its read-only
+  command allowance decide what Floti's rules leave unnamed, as before the
+  hook. A launch that names no mode passes no `--permission-mode` and its
+  rules say Auto. No allow rule is on the command line. Each deny rule, and
+  the launch folder's own, is also passed in `--disallowedTools` in Claude
+  Code's spelling (`deny_backstop`: a write as `Edit`, `Write` and
+  `NotebookEdit` each, a path in Claude Code's form, `//` for an absolute
+  one), so a hook that cannot run (Claude Code takes a hook that fails to
+  start as a non-blocking error) still leaves the deny rules held. A deny rule in the
   user's own Claude Code settings beats a hook allow, and Plan refuses
   writes whatever the hook says. Status still comes from Claude Code's
   session records.

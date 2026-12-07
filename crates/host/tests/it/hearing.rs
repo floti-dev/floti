@@ -3620,9 +3620,19 @@ async fn s22_a_start_with_wait_returns_the_new_childs_name_and_its_next_news_and
     assert_eq!(body["name"], "fresh");
     let heard = Heard(body);
     assert_eq!(heard.events(), ["fresh:report"], "{heard:?}");
-    // The other child's news stays for the next wait.
+    // The other child's news stays for the next wait: its report, and the
+    // end of its first turn when that has come by now.
     let rest = parent.hear(json!({})).await;
-    assert_eq!(rest.events(), ["old:report"], "{rest:?}");
+    let events = rest.events();
+    assert_eq!(
+        events.first().map(String::as_str),
+        Some("old:report"),
+        "{rest:?}"
+    );
+    assert!(
+        events[1..].iter().all(|event| event == "old:turn_ended"),
+        "{rest:?}"
+    );
     assert_eq!(rest.news()[0]["text"], "old news");
 
     // From the shell, the same: the command prints the name and the news.

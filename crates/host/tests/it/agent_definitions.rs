@@ -670,6 +670,19 @@ fn strings(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// What a Claude Code launch's `--disallowedTools` backs its deny rules up
+/// with, less the deny of its own launch folder that every launch has.
+fn backstop(argv: &[String]) -> Vec<String> {
+    let own = value_of(argv, "--settings")
+        .and_then(|file| std::path::Path::new(file).parent()?.file_name())
+        .map(|name| format!("/{}/**)", name.to_string_lossy()))
+        .expect("a launch folder");
+    values_after(argv, "--disallowedTools")
+        .into_iter()
+        .filter(|rule| !rule.ends_with(&own))
+        .collect()
+}
+
 /// The arguments after `flag` up to the next flag.
 fn values_after(argv: &[String], flag: &str) -> Vec<String> {
     argv.iter()
@@ -1692,10 +1705,7 @@ disallowed_tools: frobnicate(x)
     let denied = world.child_of(&parent, "denied").await;
     assert_eq!(denied.run.disallowed(), ["write(**)", "write(**)"]);
     // Claude Code also refuses them itself, for a hook that cannot run.
-    assert_eq!(
-        values_after(&denied.run.argv, "--disallowedTools"),
-        ["Edit", "Write"]
-    );
+    assert_eq!(backstop(&denied.run.argv), ["Edit", "Write"]);
 
     // The other backend's rules are the hook's: the deny is in them.
     parent
@@ -2116,7 +2126,7 @@ async fn s16_agents_available_is_allowed_up_front_with_the_other_tools_and_a_den
     assert_eq!(denied.run.disallowed(), [rule]);
     assert!(denied.run.allowed().iter().any(|got| got == rule));
     assert_eq!(
-        values_after(&denied.run.argv, "--disallowedTools"),
+        backstop(&denied.run.argv),
         ["mcp__floti-agents__agents_available"]
     );
 
@@ -4052,6 +4062,35 @@ async fn a_resume_from_history_keeps_the_mode_the_session_ran_with_and_not_the_a
             .is_some_and(|told| told.contains("Plan it.")),
         "its body is still the file's"
     );
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_launching_claude_code_in_no_mode_leaves_it_its_own_and_its_rules_say_auto() {
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("no mode");
+    let plain = world
+        .launch(launch_request(&folder, None))
+        .await
+        .expect("the session starts");
+    // No mode on the command line: Claude Code runs in the user's own
+    // default, as it did before the hook.
+    assert!(
+        !plain.run.argv.iter().any(|arg| arg == "--permission-mode"),
+        "{:?}",
+        plain.run.argv
+    );
+    // And the hook's rules say Auto, so it leaves what no rule names to
+    // that mode.
+    let settings = value_of(&plain.run.argv, "--settings").expect("the launch's settings file");
+    let launch_dir = Path::new(settings).parent().expect("the launch folder");
+    let rules = floti_host::agent::rules::LaunchRules::from_json(
+        &std::fs::read_to_string(launch_dir.join(floti_host::agent::rules::RULES_FILE))
+            .expect("the launch's rules"),
+    )
+    .expect("rules Floti reads");
+    assert_eq!(rules.mode, PermissionMode::Auto);
     host.stop(HostStopReason::Stop).await;
 }
 

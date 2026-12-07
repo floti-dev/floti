@@ -164,6 +164,15 @@ pub trait EventFormat: Send + Sync {
     /// `answer` as the agent reads it.
     fn reply(&self, answer: Answer) -> Reply;
 
+    /// Whether the agent's own modes stand for Floti's: launched in the same
+    /// mode, it decides every action no rule of the launch names, so the
+    /// hook answers only the rules and gives no answer to the rest. A format
+    /// whose agent has no modes of its own leaves the rest to the mode table
+    /// of [`crate::agent::rules`].
+    fn modes_are_its_own(&self) -> bool {
+        false
+    }
+
     /// The mode the agent says it runs in, read from `input` alone, or
     /// `None` when its events do not say or this one does not read. The hook
     /// fails closed by it when the launch's rules cannot be read.
@@ -258,7 +267,14 @@ pub fn handle(
     };
     let answer = match &event.point {
         Point::BeforeTool(ToolCall::Action(action)) => match rules() {
-            Rules::Read(rules) => answer_for(rules.mode, rules.decide(action)),
+            Rules::Read(rules) => {
+                let decision = if format.modes_are_its_own() {
+                    rules.decide_by_rules(action)
+                } else {
+                    rules.decide(action)
+                };
+                answer_for(rules.mode, decision)
+            }
             Rules::Unreadable { mode } => fail_closed(mode, format.mode_named(input)),
         },
         _ => Answer::None,

@@ -90,7 +90,7 @@
 //                Carried out, a write writes the file and the rest reach
 //                nothing; refused, it answers `Refused.`; asked, it holds at
 //                its prompt as `/wait` does and y carries it out. Each is
-//                logged in `actions` as `{ kind, target, answer, outcome }`,
+//                logged in `actions` as `{ kind, target, answer, outcome, asked }`,
 //                the outcome `ran`, `refused`, `allowed` or `declined`.
 //   /busy <ms>   report status "busy" for that long, or until Escape
 //   /busy hold   report status "busy" until `/idle` is typed or Escape is
@@ -764,7 +764,54 @@ function ruleNames(rule, tool, input) {
       return false
     }
   }
+  if ((tool === 'Read' || edits.includes(tool)) && typeof input.file_path === 'string') {
+    return pathRuleNames(argument, input.file_path)
+  }
   return false
+}
+
+/** `path` in the POSIX form Claude Code matches path rules in: `C:\a` is `/c/a`. */
+function posixPath(path) {
+  const slashed = path.replace(/\\/g, '/')
+  const drive = /^([A-Za-z]):\/?(.*)$/.exec(slashed)
+  return drive === null ? slashed : `/${drive[1].toLowerCase()}/${drive[2]}`
+}
+
+/**
+ * Whether the path rule `argument` names `path`, read as Claude Code reads
+ * one: `//` begins an absolute path, `~/` the home folder, `/` the project
+ * root (the working folder here), `./` the working folder, and a pattern
+ * with no slash matches a file of that name in any folder below it.
+ */
+function pathRuleNames(argument, path) {
+  const target = posixPath(resolve(cwd, path))
+  const here = posixPath(cwd)
+  const pattern = argument.startsWith('//')
+    ? argument.slice(1)
+    : argument.startsWith('~/')
+      ? `${posixPath(homedir())}/${argument.slice(2)}`
+      : argument.startsWith('/')
+        ? `${here}${argument}`
+        : argument.startsWith('./')
+          ? `${here}/${argument.slice(2)}`
+          : argument.includes('/')
+            ? `${here}/${argument}`
+            : `${here}/**/${argument}`
+  const source = pattern
+    .split(/(\*\*\/|\*\*|\*|\?)/)
+    .map((part) =>
+      part === '**/'
+        ? '(?:.*/)?'
+        : part === '**'
+          ? '.*'
+          : part === '*'
+            ? '[^/]*'
+            : part === '?'
+              ? '[^/]'
+              : part.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    )
+    .join('')
+  return new RegExp(`^${source}$`).test(target)
 }
 
 /** Whether `path` is the working folder or inside it. */
@@ -1435,7 +1482,7 @@ function run(line) {
  * (`decideTool`): carried out, a write writes the file, and a read, a run
  * and a fetch are recorded and reach nothing; refused, it answers
  * `Refused.`; asked, its prompt holds as `/wait`'s does and y carries it
- * out. Each is logged in `actions` as `{ kind, target, answer, outcome }`.
+ * out. Each is logged in `actions` as `{ kind, target, answer, outcome, asked }`.
  */
 function act(rest) {
   const space = rest.indexOf(' ')
@@ -1450,7 +1497,7 @@ function act(rest) {
   const call = calls[kind]
   if (call === undefined || target === '') return answer('usage: /act read|write|run|fetch <target>')
   const [tool, input] = call
-  const entry = { kind, target, answer: null, outcome: null }
+  const entry = { kind, target, answer: null, outcome: null, asked: false }
   log.actions.push(entry)
   working += 1
   setStatus('busy')
@@ -1471,6 +1518,8 @@ function act(rest) {
   }
   const decided = decideTool(tool, input, entry)
   if (decided !== 'ask') return finish(decided)
+  entry.asked = true
+  saveLog()
   asking = true
   pendingQuestion = (yes) => finish(yes ? 'allowed' : 'declined')
   setStatus('waiting', 'permission prompt')

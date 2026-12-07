@@ -414,6 +414,11 @@ fn a_launch_runs_in_its_folder_with_the_flags_today_passes_and_the_prompt_last()
             text(folder.path().join("settings.json")),
             "--session-id".into(),
             id.clone(),
+            "--disallowedTools".into(),
+        ]
+        .into_iter()
+        .chain(own_folder_denies(&folder))
+        .chain([
             "--model".into(),
             "opus".into(),
             "--effort".into(),
@@ -422,7 +427,8 @@ fn a_launch_runs_in_its_folder_with_the_flags_today_passes_and_the_prompt_last()
             "reviewer".into(),
             "--".into(),
             "review this".into(),
-        ]
+        ])
+        .collect::<Vec<String>>()
     );
     assert_eq!(launch.spec.cwd, project);
 
@@ -458,7 +464,12 @@ fn a_choice_left_empty_passes_no_flag() {
             text(folder.path().join("settings.json")),
             "--session-id".into(),
             id,
+            // The launch folder's own deny, which every launch has.
+            "--disallowedTools".into(),
         ]
+        .into_iter()
+        .chain(own_folder_denies(&folder))
+        .collect::<Vec<String>>()
     );
 }
 
@@ -479,7 +490,7 @@ fn the_prompt_arrives_as_the_prompt_after_every_variadic_list() {
             .join("SKILL.md"),
         "plan",
     );
-    let (launch, _folder) = world.launch(&LaunchRequest {
+    let (launch, folder) = world.launch(&LaunchRequest {
         folder: project,
         name: "variadic".into(),
         prompt: Some("/recap".into()),
@@ -492,7 +503,13 @@ fn the_prompt_arrives_as_the_prompt_after_every_variadic_list() {
     });
     let args = world.args(&launch);
     let at = args.iter().position(|arg| arg == "--mcp-config").unwrap();
-    assert_eq!(&args[at + 2..], ["--", "/recap"]);
+    let denied = [
+        vec!["--disallowedTools".to_owned()],
+        own_folder_denies(&folder).to_vec(),
+    ]
+    .concat();
+    assert_eq!(args[at + 2..at + 6], denied);
+    assert_eq!(&args[at + 6..], ["--", "/recap"]);
 
     let (output, log) = world.run(&launch, "/exit\n");
     succeeded(&output);
@@ -681,14 +698,16 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
     let args = world.args(&launch);
     // Nothing is allowed by a flag: what is allowed is the hook's to decide.
     assert!(!args.contains(&"--allowedTools".to_owned()), "{args:?}");
+    let own = own_folder_denies(&folder);
     let denied = args
         .iter()
         .position(|arg| arg == "--disallowedTools")
         .unwrap();
-    assert_eq!(
-        args[denied + 1..denied + 4],
-        ["Bash(rm:*)", "WebFetch", "--model"]
-    );
+    // The agent's deny rules, then the launch folder's own, which every
+    // launch's rules end with.
+    assert_eq!(args[denied + 1..denied + 3], ["Bash(rm:*)", "WebFetch"]);
+    assert_eq!(args[denied + 3..denied + 6], own);
+    assert_eq!(args[denied + 6], "--model");
     for flag in ["--disallowedTools", "--permission-mode"] {
         assert_eq!(args.iter().filter(|arg| *arg == flag).count(), 1, "{flag}");
     }
@@ -718,7 +737,14 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
     let (output, log) = world.run(&launch, "/exit\n");
     succeeded(&output);
     assert!(strings(&log, "allowedTools").is_empty());
-    assert_eq!(strings(&log, "disallowedTools"), ["Bash(rm:*)", "WebFetch"]);
+    assert_eq!(
+        strings(&log, "disallowedTools"),
+        [
+            vec!["Bash(rm:*)".to_owned(), "WebFetch".to_owned()],
+            own.to_vec()
+        ]
+        .concat()
+    );
     assert!(
         strings(&log, "argv")
             .windows(2)
@@ -726,8 +752,8 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
     );
     assert_eq!(log["openingPrompt"], "go");
 
-    // Only allow rules: no flag at all.
-    let (plain, _folder) = world.launch(&LaunchRequest {
+    // Only allow rules: no allow flag, and the launch folder's deny alone.
+    let (plain, folder) = world.launch(&LaunchRequest {
         folder: world.folder("work"),
         name: "plain".into(),
         composition: Composition {
@@ -737,13 +763,54 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
         ..LaunchRequest::default()
     });
     let args = world.args(&plain);
-    for flag in ["--allowedTools", "--disallowedTools", "--mcp-config"] {
+    for flag in ["--allowedTools", "--mcp-config"] {
         assert!(!args.contains(&flag.to_owned()), "{flag} in {args:?}");
     }
+    let denied = args
+        .iter()
+        .position(|arg| arg == "--disallowedTools")
+        .unwrap();
+    assert_eq!(args[denied + 1..denied + 4], own_folder_denies(&folder));
+}
+
+/// The deny of every write into `folder`, the launch folder, as Claude
+/// Code's own rules spell it for the backstop.
+fn own_folder_denies(folder: &LaunchFolder) -> [String; 3] {
+    let own = claude_path(&folder.path().to_string_lossy());
+    ["Edit", "Write", "NotebookEdit"].map(|tool| format!("{tool}({own}/**)"))
 }
 
 #[test]
-fn a_deny_rule_backs_the_hook_up_in_claude_codes_spelling_only_where_it_refuses_no_more() {
+fn the_launch_folders_own_deny_holds_in_claude_code_without_the_hook() {
+    let world = World::new();
+    let (launch, folder) = world.launch(&LaunchRequest {
+        folder: world.folder("work"),
+        name: "no hook".into(),
+        ..LaunchRequest::default()
+    });
+    let rules = folder.path().join("rules.json");
+    let notes = world.folder("work").join("notes.md");
+    // No hook runs here: Claude Code's own deny rules alone refuse a write
+    // into its launch folder, and nothing else.
+    let (output, log) = world.run(
+        &launch,
+        // The second asks, in Claude Code's default mode, and is declined.
+        &format!(
+            "/act write {}\n/act write {}\nn/exit\n",
+            text(&rules),
+            text(&notes)
+        ),
+    );
+    succeeded(&output);
+    let actions = log["actions"].as_array().unwrap();
+    assert_eq!(actions[0]["answer"], "none", "{log}");
+    assert_eq!(actions[0]["outcome"], "refused", "{log}");
+    assert!(!rules.exists());
+    assert_eq!(actions[1]["outcome"], "declined", "{log}");
+}
+
+#[test]
+fn a_deny_rule_backs_the_hook_up_in_claude_codes_own_spelling_where_it_can_say_it() {
     for (rule, flags) in [
         // Claude Code's own spelling passes as written.
         ("Bash(rm:*)", &["Bash(rm:*)"][..]),
@@ -754,7 +821,18 @@ fn a_deny_rule_backs_the_hook_up_in_claude_codes_spelling_only_where_it_refuses_
         ),
         // Floti's grammar, where the two mean the same.
         ("read(**)", &["Read"][..]),
-        ("write(**)", &["Edit"][..]),
+        ("write(**)", &["Edit", "Write", "NotebookEdit"][..]),
+        // A path, in Claude Code's own form for it.
+        (
+            "write(./**)",
+            &["Edit(./**)", "Write(./**)", "NotebookEdit(./**)"][..],
+        ),
+        ("read(~/.ssh/**)", &["Read(~/.ssh/**)"][..]),
+        ("read(/etc/passwd)", &["Read(//etc/passwd)"][..]),
+        (
+            "write(*.env)",
+            &["Edit(*.env)", "Write(*.env)", "NotebookEdit(*.env)"][..],
+        ),
         ("command(*)", &["Bash"][..]),
         ("command(git push *)", &["Bash(git push:*)"][..]),
         ("command(git push)", &["Bash(git push)"][..]),
@@ -773,8 +851,6 @@ fn a_deny_rule_backs_the_hook_up_in_claude_codes_spelling_only_where_it_refuses_
         ("tool(TodoWrite)", &["TodoWrite"][..]),
         // Where Claude Code's rules would refuse more, or cannot say it,
         // the hook alone refuses it.
-        ("write(./**)", &[][..]),
-        ("read(~/.ssh/**)", &[][..]),
         ("command(git * --force)", &[][..]),
         ("web(*.example.com)", &[][..]),
         ("tool(*)", &[][..]),
@@ -783,6 +859,9 @@ fn a_deny_rule_backs_the_hook_up_in_claude_codes_spelling_only_where_it_refuses_
     ] {
         assert_eq!(deny_backstop(rule), flags, "{rule}");
     }
+    // A Windows path, in the form Claude Code matches it in.
+    assert_eq!(claude_path(r"C:\work\my app\**"), "//c/work/my app/**");
+    assert_eq!(claude_path("/srv/app/**"), "//srv/app/**");
 }
 
 #[test]
@@ -1022,9 +1101,12 @@ fn a_conversation_resumes_in_the_folder_its_transcript_recorded() {
             text(launch_folder.path().join("settings.json")),
             "--mcp-config".into(),
             text(launch_folder.path().join("mcp.json")),
-            "--permission-mode".into(),
-            "plan".into(),
+            "--disallowedTools".into(),
         ]
+        .into_iter()
+        .chain(own_folder_denies(&launch_folder))
+        .chain(["--permission-mode".into(), "plan".into()])
+        .collect::<Vec<String>>()
     );
     assert_eq!(launch.spec.cwd, recorded);
     assert_eq!(launch.spec.conversation_id.as_deref(), Some(id));
@@ -1939,8 +2021,12 @@ fn the_shipped_lead_with_no_parent_is_composed_with_its_body_and_talks_to_its_us
         !composed.contains("# Started by another session"),
         "{composed}"
     );
-    // `write(**)`, backed up as Claude Code's own `Edit`.
-    assert_eq!(strings(&log, "disallowedTools"), ["Edit"]);
+    // `write(**)`, backed up as Claude Code's own rule on each tool that
+    // writes a file, beside the launch folder's own deny.
+    assert_eq!(
+        strings(&log, "disallowedTools")[..3],
+        ["Edit", "Write", "NotebookEdit"]
+    );
 }
 
 #[test]
@@ -3229,6 +3315,10 @@ fn a_launch_with_the_agents_family_allows_start_send_wait_read_and_stop_each_on_
     assert_eq!(decided("floti agent send x hello"), Decision::Deny);
     assert_eq!(
         values_after(&args, "--disallowedTools"),
-        ["Bash(floti agent send:*)"]
+        [
+            vec!["Bash(floti agent send:*)".to_owned()],
+            own_folder_denies(&folder).to_vec()
+        ]
+        .concat()
     );
 }

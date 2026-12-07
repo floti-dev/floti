@@ -172,6 +172,7 @@ fn claude_run(log: &Value) -> Run {
                         target: acted["target"].as_str().unwrap_or_default().to_owned(),
                         answer: acted["answer"].as_str().map(str::to_owned),
                         outcome: acted["outcome"].as_str().map(str::to_owned),
+                        asked: acted["asked"].as_bool().unwrap_or(false),
                     })
                     .collect()
             })
@@ -298,6 +299,8 @@ fn other_run(record: &OtherAgentRecord) -> Run {
                 target: acted.target.clone(),
                 answer: acted.answer.clone(),
                 outcome: acted.outcome.clone(),
+                // It asks only at its hook's ask: it has no mode of its own.
+                asked: acted.answer.as_deref() == Some("ask"),
             })
             .collect(),
         launch_dir: record.launch_dir.as_deref().map(PathBuf::from),

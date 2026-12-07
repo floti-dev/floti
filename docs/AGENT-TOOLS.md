@@ -53,9 +53,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (`FLOTI_LAUNCH_DIR` names the folder). The same folder holds `status.json`,
   the hook's record of the session's state, and for Claude Code the
   `settings.json` passed in `--settings` that runs the hook. No allow rule is
-  on a command line; a deny rule is also passed as the agent's own deny flag
-  where its spelling refuses exactly as much, so a hook that cannot start
-  still leaves it held.
+  on a command line; a deny rule, and the launch folder's own, is also
+  passed as the agent's own deny flag where its spelling can say it, so a
+  hook that cannot start still leaves it held.
 - A session's row keeps what its launch was granted (`agent_tools`: the
   port, the token's SHA-256 and the families), never the token. A host that
   takes back sessions from the keeper binds that port again and accepts each

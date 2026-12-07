@@ -344,6 +344,58 @@ fn claude_codes_answers_are_its_permission_decisions_and_no_answer_is_no_output(
 }
 
 #[test]
+fn claude_code_in_any_mode_is_answered_only_by_floti_rules_and_decides_the_rest_in_its_own() {
+    use PermissionMode::{AcceptEdits, Auto, BypassPermissions, DontAsk, Manual, Plan};
+    assert!(ClaudeCodeFormat.modes_are_its_own());
+    assert!(!FlotiFormat.modes_are_its_own());
+    let answered = |mode, tool: &str, input: Value| {
+        let outcome = claude(&pre_tool(tool, input), rules(mode, RULES), &no_env);
+        if outcome.reply == Reply::silent() {
+            return String::new();
+        }
+        let output: Value = serde_json::from_slice(&outcome.reply.stdout).unwrap();
+        output["hookSpecificOutput"]["permissionDecision"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let bash = |line: &str| json!({ "command": line });
+    for mode in [Plan, Manual, AcceptEdits, DontAsk, BypassPermissions, Auto] {
+        // What no rule names gets no answer: Claude Code, in the same mode,
+        // decides it as it did before the hook.
+        assert_eq!(answered(mode, "Bash", bash("make")), "", "{mode:?} make");
+        assert_eq!(
+            answered(
+                mode,
+                "Write",
+                json!({ "file_path": "w.txt", "content": "x" })
+            ),
+            "",
+            "{mode:?} write"
+        );
+        assert_eq!(
+            answered(
+                mode,
+                "WebFetch",
+                json!({ "url": "https://example.com/", "prompt": "x" })
+            ),
+            "",
+            "{mode:?} fetch"
+        );
+        // What the rules name is answered by them.
+        assert_eq!(
+            answered(mode, "Bash", bash("git status")),
+            "allow",
+            "{mode:?}"
+        );
+        assert_eq!(answered(mode, "Bash", bash("rm -rf x")), "deny", "{mode:?}");
+        // An ask rule is refused in Don't ask, where nothing may prompt.
+        let ask = if mode == DontAsk { "deny" } else { "ask" };
+        assert_eq!(answered(mode, "Bash", bash("git push")), ask, "{mode:?}");
+    }
+}
+
+#[test]
 fn claude_codes_tools_map_to_floti_actions_and_its_bookkeeping_to_none() {
     let action = |tool: &str, input: Value| match claude_event(&pre_tool(tool, input)).point {
         Point::BeforeTool(call) => call,

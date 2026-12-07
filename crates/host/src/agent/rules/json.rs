@@ -89,6 +89,14 @@ impl LaunchRules {
     pub fn decide(&self, action: &Action) -> Decision {
         decide(&self.rules, self.mode, &self.folders, action)
     }
+
+    /// What becomes of `action` under these rules alone, whatever the mode:
+    /// what they name is decided as [`Self::decide`] decides it, and what
+    /// they do not is [`Decision::Defer`], left to an agent running in the
+    /// same mode of its own, as Auto leaves it to the agent's judge.
+    pub fn decide_by_rules(&self, action: &Action) -> Decision {
+        decide(&self.rules, PermissionMode::Auto, &self.folders, action)
+    }
 }
 
 #[cfg(test)]

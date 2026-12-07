@@ -915,6 +915,19 @@ fn strings(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// What a Claude Code launch's `--disallowedTools` backs its deny rules up
+/// with, less the deny of its own launch folder that every launch has.
+fn backstop(argv: &[String]) -> Vec<String> {
+    let own = value_of(argv, "--settings")
+        .and_then(|file| std::path::Path::new(file).parent()?.file_name())
+        .map(|name| format!("/{}/**)", name.to_string_lossy()))
+        .expect("a launch folder");
+    values_after(argv, "--disallowedTools")
+        .into_iter()
+        .filter(|rule| !rule.ends_with(&own))
+        .collect()
+}
+
 /// The arguments after `flag` up to the next flag.
 fn values_after(argv: &[String], flag: &str) -> Vec<String> {
     argv.iter()
@@ -2614,10 +2627,7 @@ async fn s26_the_seven_tools_and_the_five_commands_are_allowed_up_front_never_ru
     assert_eq!(careful.run.disallowed(), ["command(floti agent stop *)"]);
     // Claude Code is also given it as its own deny rule, for a hook that
     // cannot run.
-    assert_eq!(
-        values_after(&careful.run.argv, "--disallowedTools"),
-        ["Bash(floti agent stop:*)"]
-    );
+    assert_eq!(backstop(&careful.run.argv), ["Bash(floti agent stop:*)"]);
     host.stop(HostStopReason::Stop).await;
 }
 
