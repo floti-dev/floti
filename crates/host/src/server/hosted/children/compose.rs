@@ -226,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn the_other_agent_gets_its_own_model_and_cannot_be_given_the_effort_or_a_disallow_rule() {
+    fn the_other_agent_gets_its_own_model_and_its_hooks_rules_and_cannot_be_given_the_effort() {
         let dirs = TestDirs::new();
         let other = OtherAgent::new(&dirs).backend();
         assert_eq!(other.id(), &BackendId::new("other-agent"));
@@ -235,10 +235,22 @@ mod tests {
         assert_eq!(composition.model.as_deref(), Some("small"));
         assert!(composition.instructions.is_some());
 
+        // Its rules are its hook's, which reads every rule Floti can.
+        let tuned = agent_composition(&agent(TUNED), &other, None, None).unwrap();
+        assert_eq!(tuned.disallowed_tools, ["Edit"]);
+        let unreadable = agent(
+            "---
+disallowed_tools: frobnicate(x)
+---
+",
+        );
         let refused =
-            agent_composition(&agent(TUNED), &other, None, None).expect_err("it cannot run it");
-        assert!(refused.contains("disallowed_tools rule Edit"), "{refused}");
-        assert!(refused.contains("other-agent"), "{refused}");
+            agent_composition(&unreadable, &other, None, None).expect_err("it cannot run it");
+        assert!(
+            refused.contains("disallowed_tools rule frobnicate(x)")
+                && refused.contains("other-agent"),
+            "{refused}"
+        );
         let efforty = agent("---\neffort:\n  other-agent: high\n---\n");
         let refused = agent_composition(&efforty, &other, None, None).expect_err("no effort");
         assert!(

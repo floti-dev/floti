@@ -547,10 +547,10 @@ impl Hosted {
         if noticed {
             desk.notices_moved();
         }
-        if moved {
-            desk.bump();
-        }
+        // A turn a message gave that was spent is a child a wait may no
+        // longer count as working.
         if moved || spent {
+            desk.bump();
             desk.queue_moment();
         }
     }

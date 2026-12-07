@@ -452,6 +452,9 @@ struct Run {
     /// The tool servers it loaded, by name: URL and bearer token.
     servers: BTreeMap<String, (String, String)>,
     received: Vec<String>,
+    /// The rules its launch wrote for `floti hook`, in Floti's grammar:
+    /// allowed, then denied. `None` for an agent whose argv carries its rules.
+    rules: Option<(Vec<String>, Vec<String>)>,
 }
 
 impl Run {
@@ -479,6 +482,7 @@ impl Run {
             instructions: log["composedInstructions"].as_str().map(str::to_owned),
             servers,
             received: strings(&log["received"]),
+            rules: None,
         }
     }
 
@@ -494,20 +498,24 @@ impl Run {
                 .map(|(name, server)| (name.clone(), (server.url.clone(), server.bearer.clone())))
                 .collect(),
             received: record.received.clone(),
+            rules: record.rules(),
         }
     }
 
-    /// The tools and commands its argv lets it use without asking.
+    /// The tools and commands its launch lets it use without asking.
     fn allowed(&self) -> Vec<String> {
-        let mut allowed = values_after(&self.argv, "--allowedTools");
-        allowed.extend(every_value_of(&self.argv, "--allow-tool"));
-        allowed.extend(every_value_of(&self.argv, "--allow-shell"));
-        allowed
+        match &self.rules {
+            Some((allowed, _)) => allowed.clone(),
+            None => values_after(&self.argv, "--allowedTools"),
+        }
     }
 
-    /// The tools its argv never lets it use.
+    /// The tools its launch never lets it use.
     fn disallowed(&self) -> Vec<String> {
-        values_after(&self.argv, "--disallowedTools")
+        match &self.rules {
+            Some((_, denied)) => denied.clone(),
+            None => values_after(&self.argv, "--disallowedTools"),
+        }
     }
 
     fn model(&self) -> Option<&str> {
@@ -667,14 +675,6 @@ fn values_after(argv: &[String], flag: &str) -> Vec<String> {
         .skip(1)
         .take_while(|arg| !arg.starts_with("--"))
         .cloned()
-        .collect()
-}
-
-/// The argument after each occurrence of `flag`.
-fn every_value_of(argv: &[String], flag: &str) -> Vec<String> {
-    argv.windows(2)
-        .filter(|pair| pair[0] == flag)
-        .map(|pair| pair[1].clone())
         .collect()
 }
 
@@ -1626,40 +1626,56 @@ async fn s10_allowed_tools_become_each_backends_own_allow_form_beside_the_famili
         .done();
     let on_other = world.child_of(&parent, "on-other").await;
     let allowed = on_other.run.allowed();
-    for rule in ["read", "git status", "floti-agents.agents_start"] {
+    for rule in [
+        "read(**)",
+        "command(git status *)",
+        "tool(floti-agents/agents_start)",
+    ] {
         assert!(
             allowed.iter().any(|got| got == rule),
             "{rule} in {allowed:?}"
         );
     }
     assert_eq!(
-        on_other
-            .run
-            .argv
+        allowed
             .iter()
-            .filter(|arg| *arg == "--allow-shell")
+            .filter(|rule| rule.starts_with("command("))
             .count(),
         // The agent's `git status`, floti agent start, send, wait, read and
         // stop, and floti session title.
-        7
+        7,
+        "{allowed:?}"
     );
     host.stop(HostStopReason::Stop).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn s10_disallowed_tools_are_passed_to_claude_and_refuse_a_backend_that_cannot_enforce_them() {
+async fn s10_disallowed_tools_become_each_backends_own_deny_and_a_rule_no_backend_reads_is_refused()
+{
     let world = World::new();
     world.agent(
         "locked-down",
-        "---\nbackend: claude-code\ndisallowed_tools: Edit, Write\n---\n",
+        "---
+backend: claude-code
+disallowed_tools: Edit, Write
+---
+",
     );
     world.agent(
         "either-way",
-        "---\nbackend: other-agent, claude-code\ndisallowed_tools: Bash(rm:*)\n---\n",
+        "---
+backend: other-agent, claude-code
+disallowed_tools: Bash(rm:*)
+---
+",
     );
     world.agent(
-        "other-only",
-        "---\nbackend: other-agent\ndisallowed_tools: Edit\n---\n",
+        "unreadable",
+        "---
+backend: other-agent
+disallowed_tools: frobnicate(x)
+---
+",
     );
     let host = world.host().await;
     let parent = world
@@ -1674,39 +1690,38 @@ async fn s10_disallowed_tools_are_passed_to_claude_and_refuse_a_backend_that_can
     let denied = world.child_of(&parent, "denied").await;
     assert_eq!(denied.run.disallowed(), ["Edit", "Write"]);
 
-    // The other backend has no flag that disallows a tool: refused, naming it
-    // and the rule, with nothing started.
+    // The other backend's rules are the hook's: the deny is in them.
+    parent
+        .start(json!({ "task": "go", "agent": "either-way", "backend": OTHER, "name": "hooked" }))
+        .await
+        .done();
+    let hooked = world.child_of(&parent, "hooked").await;
+    let disallowed = hooked.run.disallowed();
+    assert!(
+        disallowed.iter().any(|rule| rule == "command(rm *)"),
+        "{disallowed:?}"
+    );
+
+    // A rule the hook cannot read: refused, naming it and the backend, with
+    // nothing started.
     let refused = parent
-        .start(json!({ "task": "go", "agent": "other-only" }))
+        .start(json!({ "task": "go", "agent": "unreadable" }))
         .await;
     let sentence = refused.refused();
     assert!(
-        sentence.contains(OTHER) && sentence.contains("disallowed_tools rule Edit"),
+        sentence.contains(OTHER) && sentence.contains("disallowed_tools rule frobnicate(x)"),
         "{sentence}"
     );
-    let refused = parent
-        .start(json!({ "task": "go", "agent": "either-way", "backend": OTHER }))
-        .await;
-    assert!(
-        refused
-            .refused()
-            .contains("disallowed_tools rule Bash(rm:*)"),
-        "{refused:?}"
+    assert_eq!(
+        world.run_count(),
+        runs + 2,
+        "only the enforceable ones started"
     );
-    assert_eq!(world.run_count(), runs + 1, "only the allowed one started");
 
-    // With no backend asked for, the first that can enforce it runs it, and
-    // the listing shows only that one.
+    // The listing shows each backend that can enforce an agent's rules.
     let agents = parent.agent_entries().await;
-    assert_eq!(backends_of(&agents["either-way"]), [CLAUDE]);
-    assert!(backends_of(&agents["other-only"]).is_empty());
-    parent
-        .start(json!({ "task": "go", "agent": "either-way", "name": "picked" }))
-        .await
-        .done();
-    let picked = world.child_of(&parent, "picked").await;
-    assert_eq!(picked.record.backend, BackendId::new(CLAUDE));
-    assert_eq!(picked.run.disallowed(), ["Bash(rm:*)"]);
+    assert_eq!(backends_of(&agents["either-way"]), [OTHER, CLAUDE]);
+    assert!(backends_of(&agents["unreadable"]).is_empty());
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -2056,7 +2071,7 @@ async fn s16_agents_available_is_allowed_up_front_with_the_other_tools_and_a_den
 
     for (backend, rule) in [
         (CLAUDE, "mcp__floti-agents__agents_available"),
-        (OTHER, "floti-agents.agents_available"),
+        (OTHER, "tool(floti-agents/agents_available)"),
     ] {
         let parent = world
             .session(backend, &folder, &format!("parent {backend}"))

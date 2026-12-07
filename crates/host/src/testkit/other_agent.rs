@@ -1,33 +1,37 @@
 //! A second fake agent, shaped unlike Claude Code, and the backend that runs
-//! it: the stand-in for any agent the host must not assume is Claude Code.
+//! it: the stand-in for any agent the host must not assume is Claude Code,
+//! and the second backend the contract suite runs every scenario against.
 //!
 //! The fake CLI is `test/fake-agents/other-agent.mjs`, run under Node. Its
 //! opening prompt is a positional argument, its agent tools come from its own
-//! config flag, it reopens a conversation with `--continue`, and it has no flag
-//! that disallows a tool. Its backend, `other-agent`, has MCP tools, moves no
-//! long call to the background and supports no MCP tasks, and it enforces what
-//! its flags can: an agent's allowed tools and the permission modes it has a
-//! name for. A rule it cannot enforce, such as a disallowed tool, is refused.
-//! It takes a workspace's portable layer as text alone: instructions and the
-//! skill index in its instructions file, and no agent's own folder.
+//! config flag and it reopens a conversation with `--continue`. It has no
+//! permission flags: its rules are decided by `floti hook`, in Floti's own
+//! event format, which it runs from a hooks file in the launch folder at
+//! every point a real agent's hooks run, as Codex and Antigravity are bound.
+//! Its status comes from the hook's record. Its backend, `other-agent`, has
+//! MCP tools, moves no long call to the background and supports no MCP
+//! tasks, and has no Auto of its own. It takes a workspace's portable layer
+//! as text alone: instructions and the skill index in its instructions file,
+//! and no agent's own folder.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::{BackendId, WorkspacePart, WorkspaceSupport};
 use serde::Deserialize;
 
 use super::{TestDirs, unique_name};
+use crate::Result;
+use crate::agent::hook::FlotiFormat;
+use crate::agent::rules::{Effect, LaunchRules, RULES_FILE};
 use crate::agent::workspace::{PortableLayer, launch_instructions};
 use crate::agent::{
-    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, Launch,
-    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration,
-    ResumeRequest, Resumer, ToolRule,
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
+    HookBinding, HookCommand, Launch, LaunchFolder, LaunchRequest, LaunchSpec, PortableDelivery,
+    Registration, ResumeRequest, Resumer, StatusOrigin,
 };
-use crate::{Error, Result};
 
 /// The variable naming the folder the fake keeps its conversations and run
 /// logs in.
@@ -39,6 +43,10 @@ pub const INPUT_PAUSE: Duration = Duration::from_millis(50);
 
 /// The models its adapter lists.
 pub const OTHER_AGENT_MODELS: [&str; 2] = ["small", "large"];
+
+/// The file in a launch folder naming the hook program, as its
+/// `--hooks-config` takes it.
+pub const HOOKS_FILE: &str = "hooks.json";
 
 /// One server the fake loaded from its tools config.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -68,6 +76,40 @@ pub struct Pasted {
     pub with_submit: bool,
 }
 
+/// One run of its hook: the event, and what the hook answered (`allow`,
+/// `ask`, `deny`, or `none` for no answer).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct HookRun {
+    pub event: String,
+    pub answer: String,
+}
+
+/// One of its own tools, typed as `/act <kind> <target>`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Acted {
+    /// `read`, `write`, `run` or `fetch`.
+    pub kind: String,
+    pub target: String,
+    /// What its hook answered.
+    pub answer: Option<String>,
+    /// `ran`, `refused`, `allowed` (by a person) or `declined`; `None` while
+    /// it is asked.
+    pub outcome: Option<String>,
+}
+
+/// One call of an agent tool, typed as `/mcp <server> <tool> [json]`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpCalled {
+    pub server: String,
+    pub tool: String,
+    /// What its hook answered.
+    pub answer: Option<String>,
+    /// `None` until it is answered.
+    pub is_error: Option<bool>,
+    pub text: Option<String>,
+}
+
 /// What one run of the fake recorded.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -85,12 +127,18 @@ pub struct OtherAgentRecord {
     /// What its `--instructions-file` held, when it was given one.
     #[serde(default)]
     pub instructions: Option<String>,
-    /// Its `--mode`, as the CLI names it.
-    pub mode: Option<String>,
-    /// Each `--allow-tool`, in order.
-    pub allowed_tools: Vec<String>,
-    /// Each `--allow-shell`, in order.
-    pub allowed_shell: Vec<String>,
+    /// The launch folder it was told of (`FLOTI_LAUNCH_DIR`).
+    #[serde(default)]
+    pub launch_dir: Option<String>,
+    /// Every run of its hook, in order.
+    #[serde(default)]
+    pub hooks: Vec<HookRun>,
+    /// Every one of its own tools it was asked to use, in order.
+    #[serde(default)]
+    pub actions: Vec<Acted>,
+    /// Every agent tool it called, in order.
+    #[serde(default)]
+    pub mcp_calls: Vec<McpCalled>,
     /// The servers its tools config named, by name.
     pub mcp_servers: BTreeMap<String, OtherAgentServer>,
     /// The prompt it started with.
@@ -116,12 +164,38 @@ pub struct OtherAgentRecord {
     /// How many times its stop key ended a turn.
     #[serde(default)]
     pub interrupts: u32,
+    /// Each y or n pressed at its own prompt, in order.
+    #[serde(default)]
+    pub answers: Vec<String>,
     /// Whether it reads its terminal yet: until then what is typed waits in
     /// the terminal and a paste and the key after it arrive in one read.
     #[serde(default)]
     pub listening: bool,
     /// `None` while it runs.
     pub exit_code: Option<i32>,
+}
+
+impl OtherAgentRecord {
+    /// The rules its launch wrote for `floti hook`, each in Floti's grammar:
+    /// what it may do without asking, then what it may never do, less the
+    /// deny every launch has on its own launch folder. `None` for a run that
+    /// was given no hook.
+    pub fn rules(&self) -> Option<(Vec<String>, Vec<String>)> {
+        let folder = Path::new(self.launch_dir.as_deref()?);
+        let text = std::fs::read_to_string(folder.join(RULES_FILE)).ok()?;
+        let rules = LaunchRules::from_json(&text).expect("rules Floti reads");
+        let own = folder.file_name()?.to_string_lossy().into_owned();
+        let spelled = |effect| -> Vec<String> {
+            rules
+                .rules
+                .rules(effect)
+                .iter()
+                .map(ToString::to_string)
+                .filter(|rule| !(rule.starts_with("write(") && rule.contains(&own)))
+                .collect()
+        };
+        Some((spelled(Effect::Allow), spelled(Effect::Deny)))
+    }
 }
 
 /// The other fake agent CLI, keeping its state in a folder of a test's tree.
@@ -169,8 +243,8 @@ impl OtherAgent {
 
     /// A backend that runs this agent as one with no MCP tools: it is given no
     /// agent tools, whatever the host would offer, and reports what it does
-    /// only through its program's own status (OSC 7501). It still takes a
-    /// prompt, instructions and `--allow-*` rules, so it can be a child.
+    /// only through its program's own status (OSC 7501). Its rules are still
+    /// decided by `floti hook`, so it can be a child.
     pub fn backend_without_tools(&self) -> OtherAgentBackend {
         OtherAgentBackend {
             id: BackendId::new(OtherAgentBackend::BARE_ID),
@@ -250,7 +324,8 @@ fn script_path() -> PathBuf {
 pub struct OtherAgentBackend {
     id: BackendId,
     agent: OtherAgent,
-    /// Whether it takes MCP tools. The variant that does not has none.
+    /// Whether it takes MCP tools. The variant that does not has none, and
+    /// reports its status only through its program's own reports.
     tools: bool,
     /// Whether its program is there to run. The variant that cannot start
     /// names one that is not.
@@ -284,7 +359,8 @@ impl OtherAgentBackend {
         prompt: Option<&str>,
         folder: &LaunchFolder,
     ) -> Result<Launch> {
-        // The one thing it can never do is start with an agent's rule dropped.
+        // A rule Floti's grammar does not read is refused before anything is
+        // written; the rest are the hook's to decide, from the launch folder.
         self.check_rules(&composition.tool_lists())?;
         let (program, mut args) = self.command();
         args.extend(conversation_args);
@@ -306,13 +382,12 @@ impl OtherAgentBackend {
             let file = folder.write("instructions.md", text)?;
             args.extend(["--instructions-file".into(), file.into_os_string()]);
         }
-        if let Some(mode) = composition.permission_mode {
-            args.extend(self.arguments(mode));
-        }
         let tools = self.register(&composition.agent_tools, folder)?;
         args.extend(tools.args);
-        for rule in &composition.allowed_tools {
-            args.extend(self.allow_arguments(rule)?);
+        // The variant with no tools tells its status by its program's own
+        // reports; the other's comes from its hook alone.
+        if !self.tools {
+            args.push("--status-reports".into());
         }
         if let Some(prompt) = prompt.map(str::trim).filter(|prompt| !prompt.is_empty()) {
             // A prompt that starts with a dash would be read as an option.
@@ -337,73 +412,13 @@ impl OtherAgentBackend {
         launch.not_taken = layer.not_taken(&self.workspace());
         Ok(launch)
     }
-
-    /// The flags that let one tool or command run without asking, for the
-    /// agent's `rule` as Claude Code spells it.
-    fn allow_arguments(&self, rule: &str) -> Result<Vec<OsString>> {
-        match allow_of(rule) {
-            Some(Allow::Tool(tool)) => Ok(vec!["--allow-tool".into(), tool.into()]),
-            Some(Allow::Shell(command)) => Ok(vec!["--allow-shell".into(), command.into()]),
-            None => Err(Error::backend(
-                &self.id,
-                format!("enforce the {}", ToolRule::AllowedTool(rule.to_owned())),
-            )),
-        }
-    }
-}
-
-/// What an allow rule lets the agent do.
-enum Allow {
-    /// One of its tools, by its own name or `<server>.<tool>`.
-    Tool(String),
-    /// A shell command and any arguments after it.
-    Shell(String),
-}
-
-/// The agent's own allowance for `rule`, written as Claude Code spells it:
-/// `mcp__<server>__<tool>` is `<server>.<tool>`, `Bash(<command>:*)` is a
-/// shell command, and its six built-in tools have names of their own. Any
-/// other rule has no equivalent.
-fn allow_of(rule: &str) -> Option<Allow> {
-    if let Some(rest) = rule.strip_prefix("mcp__") {
-        let (server, tool) = rest.split_once("__")?;
-        return (!server.is_empty() && !tool.is_empty())
-            .then(|| Allow::Tool(format!("{server}.{tool}")));
-    }
-    if let Some(command) = rule
-        .strip_prefix("Bash(")
-        .and_then(|rest| rest.strip_suffix(":*)"))
-    {
-        return (!command.trim().is_empty()).then(|| Allow::Shell(command.to_owned()));
-    }
-    let tool = match rule {
-        "Read" => "read",
-        "Write" => "write",
-        "Edit" => "edit",
-        "Glob" => "find",
-        "Grep" => "search",
-        "Bash" => "shell",
-        _ => return None,
-    };
-    Some(Allow::Tool(tool.to_owned()))
-}
-
-/// Its `--mode` for `mode`, or `None` for a mode it has no name for.
-fn mode_of(mode: PermissionMode) -> Option<&'static str> {
-    match mode {
-        PermissionMode::Plan => Some("plan"),
-        PermissionMode::Manual => Some("ask"),
-        PermissionMode::AcceptEdits => Some("edit"),
-        PermissionMode::BypassPermissions => Some("yolo"),
-        PermissionMode::Auto | PermissionMode::DontAsk => None,
-    }
 }
 
 impl AgentTools for OtherAgentBackend {
     /// One tools config in the launch's own folder, a list of servers each
-    /// with its bearer token, passed with `--tools-config`; then one
-    /// `--allow-tool` for each tool a family allows and one `--allow-shell`
-    /// for each command. No families, nothing at all.
+    /// with its bearer token, passed with `--tools-config`. What a family
+    /// allows up front is a rule the hook decides, never a flag. No families,
+    /// nothing at all.
     fn register(&self, servers: &[AgentToolServer], folder: &LaunchFolder) -> Result<Registration> {
         if servers.is_empty() {
             return Ok(Registration::default());
@@ -422,48 +437,48 @@ impl AgentTools for OtherAgentBackend {
             "tools.json",
             serde_json::to_vec_pretty(&document).expect("json"),
         )?;
-        let mut args: Vec<OsString> = vec!["--tools-config".into(), file.into_os_string()];
-        for server in servers {
-            for tool in &server.allowed_tools {
-                args.extend([
-                    "--allow-tool".into(),
-                    self.tool_rule(&server.name, tool).into(),
-                ]);
-            }
-            for command in &server.allowed_commands {
-                args.extend(["--allow-shell".into(), self.command_rule(command).into()]);
-            }
-        }
         Ok(Registration {
-            args,
+            args: vec!["--tools-config".into(), file.into_os_string()],
             env: Vec::new(),
         })
     }
 
+    /// Its rules are Floti's, so a tool is allowed as Floti's grammar
+    /// spells it.
     fn tool_rule(&self, server: &str, tool: &str) -> String {
-        format!("{server}.{tool}")
+        format!("tool({server}/{tool})")
     }
 
     fn command_rule(&self, command: &str) -> String {
-        command.to_owned()
+        format!("command({command} *)")
     }
 }
 
-impl Permissions for OtherAgentBackend {
-    fn arguments(&self, mode: PermissionMode) -> Vec<OsString> {
-        mode_of(mode)
-            .map(|name| vec!["--mode".into(), name.into()])
-            .unwrap_or_default()
+impl HookBinding for OtherAgentBackend {
+    fn format(&self) -> &'static dyn EventFormat {
+        &FlotiFormat
     }
 
-    /// A mode it has a name for and an allowed tool it has an equivalent
-    /// for. It has no way to disallow a tool.
-    fn can_enforce(&self, rule: &ToolRule) -> bool {
-        match rule {
-            ToolRule::PermissionMode(mode) => mode_of(*mode).is_some(),
-            ToolRule::AllowedTool(rule) => allow_of(rule).is_some(),
-            ToolRule::DisallowedTool(_) => false,
-        }
+    /// A hooks file in the launch folder naming `floti` and its arguments,
+    /// passed with `--hooks-config`: the agent runs the program itself, with
+    /// no shell between, so nothing in its path needs quoting.
+    fn give(&self, hook: &HookCommand, folder: &LaunchFolder) -> Result<Registration> {
+        let document = serde_json::json!({
+            "command": hook.program,
+            "args": hook
+                .args()
+                .iter()
+                .map(|arg| arg.to_string_lossy().into_owned())
+                .collect::<Vec<_>>(),
+        });
+        let file = folder.write(
+            HOOKS_FILE,
+            serde_json::to_vec_pretty(&document).expect("json"),
+        )?;
+        Ok(Registration {
+            args: vec!["--hooks-config".into(), file.into_os_string()],
+            env: Vec::new(),
+        })
     }
 }
 
@@ -504,8 +519,18 @@ impl AgentBackend for OtherAgentBackend {
         self.tools.then_some(self as &dyn AgentTools)
     }
 
-    fn permissions(&self) -> Option<&dyn Permissions> {
+    fn hook(&self) -> Option<&dyn HookBinding> {
         Some(self)
+    }
+
+    /// The hook's record, except for the variant with no tools, which
+    /// reports itself through its program's own status.
+    fn status_origin(&self) -> StatusOrigin {
+        if self.tools {
+            StatusOrigin::Hook
+        } else {
+            StatusOrigin::Reports
+        }
     }
 
     /// Instructions and skills both as text in its `--instructions-file`: it
@@ -546,7 +571,10 @@ impl Resumer for OtherAgentBackend {
     /// tools and rules, and the prompt as the next turn when there is one.
     fn resume(&self, request: &ResumeRequest, folder: &LaunchFolder) -> Result<Launch> {
         if request.conversation_id.trim().is_empty() {
-            return Err(Error::backend(&self.id, "resume a conversation with no id"));
+            return Err(crate::Error::backend(
+                &self.id,
+                "resume a conversation with no id",
+            ));
         }
         self.spec(
             &request.folder,
@@ -565,9 +593,10 @@ mod tests {
     use std::process::{Child, Command, Stdio};
 
     use floti_protocol::BackendFeature;
+    use floti_protocol::channels::common::PermissionMode;
 
     use super::*;
-    use crate::agent::{AgentInstructions, ToolSupport};
+    use crate::agent::{AgentInstructions, ToolRules, ToolSupport};
     use crate::testkit::PATIENCE;
 
     struct World {
@@ -621,6 +650,7 @@ mod tests {
             let mut command = Command::new(&spec.program);
             command.args(&spec.args).current_dir(&spec.cwd);
             command.env_remove("FAKE_AGENT_VERSION");
+            command.env_remove(crate::session::LAUNCH_DIR_ENV);
             command.envs(spec.env.iter().map(|(name, value)| (name, value)));
             command
         }
@@ -659,8 +689,16 @@ mod tests {
         }
     }
 
+    fn rules(mode: Option<PermissionMode>, allowed: &[&str], disallowed: &[&str]) -> ToolRules {
+        ToolRules {
+            permission_mode: mode,
+            allowed_tools: allowed.iter().map(|rule| (*rule).to_owned()).collect(),
+            disallowed_tools: disallowed.iter().map(|rule| (*rule).to_owned()).collect(),
+        }
+    }
+
     #[test]
-    fn it_has_mcp_tools_and_moves_no_call_to_the_background_and_has_no_mcp_tasks() {
+    fn it_has_mcp_tools_and_status_from_its_hook_and_moves_no_call_to_the_background() {
         let world = World::new();
         assert_eq!(world.backend.id().as_str(), OtherAgentBackend::ID);
         assert_eq!(
@@ -672,10 +710,12 @@ mod tests {
                 mcp_tools: true,
             }
         );
+        assert_eq!(world.backend.status_origin(), StatusOrigin::Hook);
         let descriptor = world.backend.capabilities();
         for feature in [
             BackendFeature::Run,
             BackendFeature::Resume,
+            BackendFeature::Status,
             BackendFeature::AgentTools,
         ] {
             assert_eq!(
@@ -684,6 +724,11 @@ mod tests {
                 "{feature:?}"
             );
         }
+        // Rules from the hook, status from its program's own reports.
+        let bare = world.agent.backend_without_tools();
+        assert!(bare.hook().is_some());
+        assert_eq!(bare.status_origin(), StatusOrigin::Reports);
+        assert!(bare.agent_tools().is_none());
     }
 
     #[test]
@@ -721,14 +766,16 @@ mod tests {
     }
 
     #[test]
-    fn agent_tools_come_from_its_own_config_flag_and_their_allowances_are_its_own() {
+    fn agent_tools_come_from_its_own_config_flag_and_nothing_is_allowed_by_a_flag() {
         let world = World::new();
         let mut agents = server("floti-agents");
         agents.allowed_tools = vec!["agents_start".into(), "agents_stop".into()];
         agents.allowed_commands = vec!["floti agent start".into(), "floti agent stop".into()];
         let (launch, folder) = world.launch(&LaunchRequest {
             composition: Composition {
-                agent_tools: vec![server("floti-sessions"), agents],
+                agent_tools: vec![server("floti-sessions"), agents.clone()],
+                permission_mode: Some(PermissionMode::Plan),
+                allowed_tools: vec!["Read".into()],
                 ..Composition::default()
             },
             prompt: Some("go".into()),
@@ -740,38 +787,37 @@ mod tests {
             args[at + 1],
             folder.path().join("tools.json").display().to_string()
         );
-        assert_eq!(
-            args[at + 2..],
-            [
-                "--allow-tool",
-                "floti-agents.agents_start",
-                "--allow-tool",
-                "floti-agents.agents_stop",
-                "--allow-shell",
-                "floti agent start",
-                "--allow-shell",
-                "floti agent stop",
-                "go",
-            ]
-        );
-        // Not Claude Code's flags, names or file shape.
-        for claude in ["--mcp-config", "--allowedTools", "--disallowedTools"] {
-            assert!(
-                !args.iter().any(|arg| arg == claude),
-                "{claude} in {args:?}"
-            );
+        // The prompt comes straight after: no mode and no allowance is a flag.
+        assert_eq!(args[at + 2..], ["go"]);
+        for flag in [
+            "--mode",
+            "--allow-tool",
+            "--allow-shell",
+            "--mcp-config",
+            "--allowedTools",
+            "--disallowedTools",
+            "--permission-mode",
+        ] {
+            assert!(!args.iter().any(|arg| arg == flag), "{flag} in {args:?}");
         }
-        assert!(
-            !args
-                .iter()
-                .any(|arg| arg.starts_with("mcp__") || arg.starts_with("Bash("))
-        );
         let file: serde_json::Value =
             serde_json::from_slice(&std::fs::read(folder.path().join("tools.json")).unwrap())
                 .unwrap();
         assert_eq!(file["servers"][1]["name"], "floti-agents");
         assert_eq!(file["servers"][1]["bearer"], "secret-token");
         assert!(file.get("mcpServers").is_none());
+
+        // What a family allows up front it spells in Floti's grammar, each
+        // tool and command on its own.
+        assert_eq!(
+            agents.allow_rules(&world.backend),
+            [
+                "tool(floti-agents/agents_start)",
+                "tool(floti-agents/agents_stop)",
+                "command(floti agent start *)",
+                "command(floti agent stop *)",
+            ]
+        );
 
         // No families, no file and no flag.
         let (bare, folder) = world.launch(&request(world.dirs.folder("work")));
@@ -780,173 +826,81 @@ mod tests {
     }
 
     #[test]
-    fn a_launch_with_the_agents_family_allows_start_send_wait_read_and_stop_each_on_its_own_and_never_run_or_a_wildcard()
-     {
-        use crate::server::floti_agents::allowances::{each_value_of, launch_server, too_broad};
-
+    fn floti_hook_is_given_in_a_hooks_file_in_the_launch_folder_and_run_with_no_shell() {
         let world = World::new();
-        let (launch, _folder) = world.launch(&LaunchRequest {
-            composition: Composition {
-                agent_tools: vec![launch_server()],
-                ..Composition::default()
-            },
-            ..request(world.dirs.folder("work"))
-        });
-        let args = world.args(&launch);
-        let broad = too_broad(&args);
-        assert!(
-            broad.is_empty(),
-            "this launch allows more of floti agent than the five commands named on their own: {broad:?}"
-        );
+        let folder = world.launch_folder();
+        let program = world.dirs.folder("floti's folder").join("floti.exe");
+        let binding = world.backend.hook().expect("its rules are the hook's");
+        assert_eq!(binding.format().name(), "floti");
+        let given = binding
+            .give(&HookCommand::new(&program, binding.format()), &folder)
+            .unwrap();
+        let file = folder.path().join(HOOKS_FILE);
         assert_eq!(
-            each_value_of(&args, "--allow-shell"),
+            given.args,
             [
-                "floti agent start",
-                "floti agent send",
-                "floti agent wait",
-                "floti agent read",
-                "floti agent stop",
+                OsString::from("--hooks-config"),
+                file.clone().into_os_string()
             ]
         );
-        assert!(
-            each_value_of(&args, "--allow-tool").contains(&"floti-agents.agents_send".to_owned())
-        );
+        assert!(given.env.is_empty());
+        let document: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(document["command"], program.to_str().unwrap());
+        assert_eq!(document["args"], serde_json::json!(["hook", "floti"]));
+    }
 
-        // A deny rule of the user's is one this agent cannot enforce, so a
-        // launch that carries one is refused rather than left to the allow
-        // rules.
+    #[test]
+    fn it_takes_every_rule_floti_reads_and_every_mode_but_auto_and_runs_children_in_dont_ask() {
+        let world = World::new();
+        for mode in [
+            None,
+            Some(PermissionMode::Plan),
+            Some(PermissionMode::Manual),
+            Some(PermissionMode::AcceptEdits),
+            Some(PermissionMode::DontAsk),
+            Some(PermissionMode::BypassPermissions),
+        ] {
+            world
+                .backend
+                .check_rules(&rules(
+                    mode,
+                    &["Bash(git status:*)", "read(**)", "WebFetch"],
+                    &[
+                        "write(.env*)",
+                        "Bash(rm:*)",
+                        "mcp__floti-agents__agents_stop",
+                    ],
+                ))
+                .unwrap_or_else(|err| panic!("{mode:?}: {err}"));
+        }
+        // Auto is the agent's own judge, which this one has none of.
+        assert!(!world.backend.has_auto());
+        assert_eq!(
+            world
+                .backend
+                .check_rules(&rules(Some(PermissionMode::Auto), &[], &[]))
+                .unwrap_err()
+                .to_string(),
+            "other-agent cannot enforce the permission mode auto"
+        );
+        // A rule Floti's grammar does not read is refused by name, before
+        // anything is written.
+        assert_eq!(
+            world
+                .backend
+                .check_rules(&rules(None, &[], &["frobnicate(x)"]))
+                .unwrap_err()
+                .to_string(),
+            "other-agent cannot enforce the disallowed_tools rule frobnicate(x)"
+        );
         let folder = world.launch_folder();
         let refused = world
             .backend
             .launch(
                 &LaunchRequest {
                     composition: Composition {
-                        agent_tools: vec![launch_server()],
-                        disallowed_tools: vec!["Bash(floti agent send:*)".into()],
-                        ..Composition::default()
-                    },
-                    ..request(world.dirs.folder("work"))
-                },
-                &folder,
-            )
-            .unwrap_err();
-        assert_eq!(
-            refused.to_string(),
-            "other-agent cannot enforce the disallowed_tools rule Bash(floti agent send:*)"
-        );
-    }
-
-    #[test]
-    fn an_agents_rules_become_its_own_flags() {
-        let world = World::new();
-        let (launch, _folder) = world.launch(&LaunchRequest {
-            composition: Composition {
-                permission_mode: Some(PermissionMode::Plan),
-                allowed_tools: vec![
-                    "Read".into(),
-                    "Bash(git status:*)".into(),
-                    "mcp__floti-sessions__sessions_list".into(),
-                ],
-                ..Composition::default()
-            },
-            ..request(world.dirs.folder("work"))
-        });
-        let args = world.args(&launch);
-        let at = args.iter().position(|arg| arg == "--mode").unwrap();
-        assert_eq!(args[at + 1], "plan");
-        assert_eq!(
-            args[at + 2..],
-            [
-                "--allow-tool",
-                "read",
-                "--allow-shell",
-                "git status",
-                "--allow-tool",
-                "floti-sessions.sessions_list",
-            ]
-        );
-
-        let permissions = world.backend.permissions().unwrap();
-        for (mode, name) in [
-            (PermissionMode::Plan, Some("plan")),
-            (PermissionMode::Manual, Some("ask")),
-            (PermissionMode::AcceptEdits, Some("edit")),
-            (PermissionMode::BypassPermissions, Some("yolo")),
-            (PermissionMode::Auto, None),
-            (PermissionMode::DontAsk, None),
-        ] {
-            let expected: Vec<OsString> =
-                name.map_or(Vec::new(), |name| vec!["--mode".into(), name.into()]);
-            assert_eq!(permissions.arguments(mode), expected, "{mode:?}");
-        }
-        // With no auto mode, a child whose agent names none keeps its default.
-        assert_eq!(world.backend.unattended_mode(), None);
-    }
-
-    #[test]
-    fn a_rule_it_cannot_enforce_is_refused_naming_the_rule_and_the_backend() {
-        use crate::agent::ToolRules;
-        let world = World::new();
-        let refused = |rules: ToolRules| {
-            world
-                .backend
-                .check_rules(&rules)
-                .expect_err("the rule is refused")
-                .to_string()
-        };
-
-        // It cannot disallow a single tool.
-        assert_eq!(
-            refused(ToolRules {
-                disallowed_tools: vec!["Bash(rm:*)".into()],
-                ..ToolRules::default()
-            }),
-            "other-agent cannot enforce the disallowed_tools rule Bash(rm:*)"
-        );
-        // Nor take a mode it has no name for.
-        assert_eq!(
-            refused(ToolRules {
-                permission_mode: Some(PermissionMode::DontAsk),
-                ..ToolRules::default()
-            }),
-            "other-agent cannot enforce the permission mode don't ask"
-        );
-        // Nor allow a tool it has no equivalent for.
-        assert_eq!(
-            refused(ToolRules {
-                allowed_tools: vec!["Read".into(), "WebFetch".into()],
-                ..ToolRules::default()
-            }),
-            "other-agent cannot enforce the allowed_tools rule WebFetch"
-        );
-        // The first rule it cannot enforce is the one named.
-        assert_eq!(
-            refused(ToolRules {
-                permission_mode: Some(PermissionMode::Auto),
-                disallowed_tools: vec!["Edit".into()],
-                ..ToolRules::default()
-            }),
-            "other-agent cannot enforce the permission mode auto"
-        );
-        // What it can enforce is not refused.
-        world
-            .backend
-            .check_rules(&ToolRules {
-                permission_mode: Some(PermissionMode::Manual),
-                allowed_tools: vec!["Read".into(), "Bash(git diff:*)".into()],
-                disallowed_tools: Vec::new(),
-            })
-            .unwrap();
-
-        // A launch that carries a disallowed tool is refused too, and
-        // leaves nothing written.
-        let folder = world.launch_folder();
-        let err = world
-            .backend
-            .launch(
-                &LaunchRequest {
-                    composition: Composition {
-                        disallowed_tools: vec!["Bash(rm:*)".into()],
+                        allowed_tools: vec!["frobnicate(x)".into()],
                         agent_tools: vec![server("floti-sessions")],
                         ..Composition::default()
                     },
@@ -956,10 +910,16 @@ mod tests {
             )
             .unwrap_err();
         assert_eq!(
-            err.to_string(),
-            "other-agent cannot enforce the disallowed_tools rule Bash(rm:*)"
+            refused.to_string(),
+            "other-agent cannot enforce the allowed_tools rule frobnicate(x)"
         );
         assert!(!folder.path().join("tools.json").exists());
+
+        // A child that names no mode runs on its rules, refusing the rest.
+        assert_eq!(
+            world.backend.unattended_mode(),
+            Some(PermissionMode::DontAsk)
+        );
     }
 
     #[test]
@@ -967,14 +927,11 @@ mod tests {
         let world = World::new();
         let mut agents = server("floti-agents");
         agents.allowed_tools = vec!["agents_start".into()];
-        agents.allowed_commands = vec!["floti agent start".into()];
         let work = world.dirs.folder("work");
         let (launch, _folder) = world.launch(&LaunchRequest {
             composition: Composition {
                 agent_tools: vec![agents],
-                permission_mode: Some(PermissionMode::Manual),
                 model: Some("small".into()),
-                allowed_tools: vec!["Read".into()],
                 ..Composition::default()
             },
             prompt: Some("check the build".into()),
@@ -994,11 +951,8 @@ mod tests {
         let record = world.agent.record(pid).expect("the run is recorded");
         assert_eq!(record.opening_prompt.as_deref(), Some("check the build"));
         assert_eq!(record.received, ["what now", "/exit"]);
-        assert_eq!(record.mode.as_deref(), Some("ask"));
         assert_eq!(record.model.as_deref(), Some("small"));
         assert_eq!(record.title.as_deref(), Some("child"));
-        assert_eq!(record.allowed_tools, ["floti-agents.agents_start", "read"]);
-        assert_eq!(record.allowed_shell, ["floti agent start"]);
         assert_eq!(
             record.mcp_servers["floti-agents"],
             OtherAgentServer {
@@ -1010,8 +964,46 @@ mod tests {
             Some(record.conversation.as_str()),
             launch.spec.conversation_id.as_deref()
         );
+        // Given no hook, it runs none and is told of no launch folder.
+        assert!(record.hooks.is_empty(), "{:?}", record.hooks);
+        assert_eq!(record.launch_dir, None);
         assert_eq!(record.exit_code, Some(0));
         assert_eq!(world.agent.records().len(), 1);
+    }
+
+    #[test]
+    fn with_no_hook_to_decide_it_asks_before_each_of_its_tools_and_does_only_what_a_person_allows()
+    {
+        let world = World::new();
+        let work = world.dirs.folder("work");
+        let (launch, _folder) = world.launch(&request(work.clone()));
+        let (output, pid) = world.run(
+            &launch.spec,
+            "/act write allowed.txt\ny/act write declined.txt\nn/exit\n",
+        );
+        assert!(output.status.success());
+        let record = world.agent.record(pid).unwrap();
+        let outcomes: Vec<(&str, Option<&str>, Option<&str>)> = record
+            .actions
+            .iter()
+            .map(|acted| {
+                (
+                    acted.target.as_str(),
+                    acted.answer.as_deref(),
+                    acted.outcome.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            outcomes,
+            [
+                ("allowed.txt", Some("none"), Some("allowed")),
+                ("declined.txt", Some("none"), Some("declined")),
+            ]
+        );
+        assert!(work.join("allowed.txt").is_file());
+        assert!(!work.join("declined.txt").exists());
+        assert_eq!(record.answers, ["y", "n"]);
     }
 
     #[test]

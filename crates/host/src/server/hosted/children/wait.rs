@@ -5,9 +5,10 @@
 //! once when there is some, else holds for the next event. *All* holds until
 //! none of the children it names (all of the caller's when it names none) is
 //! working, then answers with their unseen news; a child with a message
-//! waiting in its queue is still working. *After delivery*, which a send whose
-//! text was queued waits with, holds until news follows a delivered message
-//! (or the child ends), and answers with all of it. A name that is not one of the
+//! waiting in its queue, or with the turn a message gave it not yet seen to
+//! end, is still working. *After delivery*, which a send whose text was
+//! queued waits with, holds until news follows a delivered message (or the
+//! child ends), and answers with all of it. A name that is not one of the
 //! caller's children is not found, before anything waits.
 //!
 //! **A call that does not hold answers at once** with what is unseen and who
@@ -295,14 +296,15 @@ impl Hosted {
         let working = children
             .iter()
             .filter(|child| in_scope(&child.name))
-            .filter(|child| child.running && self.sessions.get(child.id).is_some())
-            .filter(|child| {
+            .filter_map(|child| {
+                let session = self.sessions.get(child.id).filter(|_| child.running)?;
                 send::still_working(
                     self.children.news.activity_of(child.id),
                     queued.contains(&child.id),
+                    session.given_a_turn(),
                 )
+                .then(|| child.name.clone())
             })
-            .map(|child| child.name.clone())
             .collect();
         Ok(Snapshot {
             news,

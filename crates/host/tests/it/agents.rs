@@ -16,7 +16,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
-use floti_host::agent::rules::{Action, Decision, LaunchRules, RULES_FILE};
 use floti_host::agent::{AgentBackend, PlainCommandBackend};
 use floti_host::agent_cli::{
     self, Command as Subcommand, ReadScreen as ReadCommand, Run as RunCommand,
@@ -27,7 +26,6 @@ use floti_host::platform::links::{FolderLinks, Native as NativeLinks};
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
-use floti_host::session::LAUNCH_DIR_ENV;
 use floti_host::testkit::{
     GitRepo, OtherAgent, OtherAgentRecord, PATIENCE, RunningHost, ShellRun, TestClient, TestDirs,
     link_folder,
@@ -43,10 +41,10 @@ use floti_protocol::channels::host::{
 };
 use floti_protocol::channels::sessions::{
     CloseSessionRequest, HistoryRefresh, HistoryResume, RemoveSessionsRequest,
-    RestoreSessionsRequest, ResumeSessionRequest, SessionClose, SessionConfirmAnswer,
-    SessionConfirmRequest, SessionConfirmed, SessionExit, SessionFocus, SessionFocusRequest,
-    SessionList, SessionRemove, SessionRestore, SessionStart, SessionToRestore,
-    StartSessionRequest,
+    RestoreSessionsRequest, ResumeSessionRequest, SessionActivity, SessionActivityState,
+    SessionClose, SessionConfirmAnswer, SessionConfirmRequest, SessionConfirmed, SessionExit,
+    SessionFocus, SessionFocusRequest, SessionList, SessionRemove, SessionRestore, SessionStart,
+    SessionToRestore, StartSessionRequest,
 };
 use floti_protocol::channels::workspace::{
     HostSettings, HostSettingsPatch, SettingsChanged, WriteSettings,
@@ -77,13 +75,11 @@ fn agents() -> Vec<AgentDefinition> {
         "reviewer",
         [BackendId::new("missing-agent"), BackendId::new(OTHER)],
     );
-    // Rules the other fake cannot enforce.
+    // A rule no backend's rules can read, and a mode the other fake lacks.
     let mut locked = AgentDefinition::new("locked", [BackendId::new(OTHER)]);
-    locked.disallowed_tools = vec!["Bash(rm:*)".to_owned()];
+    locked.disallowed_tools = vec!["frobnicate(x)".to_owned()];
     let mut automatic = AgentDefinition::new("automatic", [BackendId::new(OTHER)]);
     automatic.permission = Some(PermissionMode::Auto);
-    let mut reader = AgentDefinition::new("reader", [BackendId::new(OTHER)]);
-    reader.allowed_tools = vec!["WebFetch".to_owned()];
     // A rule the user denies, which stays denied beside what is allowed.
     let mut careful = AgentDefinition::new("careful", [BackendId::new(CLAUDE)]);
     careful.disallowed_tools = vec!["Bash(floti agent stop:*)".to_owned()];
@@ -91,9 +87,7 @@ fn agents() -> Vec<AgentDefinition> {
     let mut briefed =
         AgentDefinition::new("briefed", [BackendId::new(CLAUDE), BackendId::new(OTHER)]);
     briefed.instructions = "Answer in one line.".to_owned();
-    vec![
-        builder, reviewer, locked, automatic, reader, careful, briefed,
-    ]
+    vec![builder, reviewer, locked, automatic, careful, briefed]
 }
 
 // ---------------------------------------------------------------------------
@@ -657,6 +651,9 @@ struct Run {
     interrupts: u64,
     /// Whether it reads its terminal yet.
     listening: bool,
+    /// The rules its launch wrote for `floti hook`, in Floti's grammar:
+    /// allowed, then denied. `None` for an agent whose argv carries its rules.
+    rules: Option<(Vec<String>, Vec<String>)>,
 }
 
 impl Run {
@@ -706,6 +703,7 @@ impl Run {
             queued: strings(&log["queued"]),
             interrupts: log["interrupts"].as_u64().unwrap_or(0),
             listening: log["listening"].as_bool().unwrap_or(false),
+            rules: None,
         }
     }
 
@@ -734,20 +732,24 @@ impl Run {
             queued: record.queued.clone(),
             interrupts: u64::from(record.interrupts),
             listening: record.listening,
+            rules: record.rules(),
         }
     }
 
-    /// The tools and commands its argv lets it use without asking.
+    /// The tools and commands its launch lets it use without asking.
     fn allowed(&self) -> Vec<String> {
-        let mut allowed = values_after(&self.argv, "--allowedTools");
-        allowed.extend(every_value_of(&self.argv, "--allow-tool"));
-        allowed.extend(every_value_of(&self.argv, "--allow-shell"));
-        allowed
+        match &self.rules {
+            Some((allowed, _)) => allowed.clone(),
+            None => values_after(&self.argv, "--allowedTools"),
+        }
     }
 
-    /// The tools its argv never lets it use.
+    /// The tools its launch never lets it use.
     fn disallowed(&self) -> Vec<String> {
-        values_after(&self.argv, "--disallowedTools")
+        match &self.rules {
+            Some((_, denied)) => denied.clone(),
+            None => values_after(&self.argv, "--disallowedTools"),
+        }
     }
 
     /// The tool servers it was given, sorted.
@@ -918,14 +920,6 @@ fn values_after(argv: &[String], flag: &str) -> Vec<String> {
         .skip(1)
         .take_while(|arg| !arg.starts_with("--"))
         .cloned()
-        .collect()
-}
-
-/// The argument after each occurrence of `flag`.
-fn every_value_of(argv: &[String], flag: &str) -> Vec<String> {
-    argv.windows(2)
-        .filter(|pair| pair[0] == flag)
-        .map(|pair| pair[1].clone())
         .collect()
 }
 
@@ -2491,20 +2485,10 @@ async fn s24_a_rule_the_chosen_backend_cannot_enforce_refuses_the_start_naming_t
     let sentence = refused.refused();
     assert!(sentence.contains(OTHER), "{sentence}");
     assert!(
-        sentence.contains("disallowed_tools rule Bash(rm:*)"),
+        sentence.contains("disallowed_tools rule frobnicate(x)"),
         "{sentence}"
     );
     assert!(sentence.contains("no agent was started"), "{sentence}");
-
-    let refused = parent
-        .start(json!({ "task": "read", "agent": "reader" }))
-        .await;
-    let sentence = refused.refused();
-    assert!(sentence.contains(OTHER), "{sentence}");
-    assert!(
-        sentence.contains("allowed_tools rule WebFetch"),
-        "{sentence}"
-    );
 
     // The mode the agent asks for, under a parent that holds it to nothing,
     // is the rule: in auto or in no mode alike.
@@ -2561,18 +2545,18 @@ fn family_rules(backend: &str, child: bool) -> Vec<String> {
         ]
     } else {
         [
-            "floti-agents.agents_start",
-            "floti-agents.agents_send",
-            "floti-agents.agents_list",
-            "floti-agents.agents_stop",
-            "floti-agents.agents_available",
-            "floti-agents.agents_wait",
-            "floti-agents.agents_read",
-            "floti agent start",
-            "floti agent send",
-            "floti agent wait",
-            "floti agent read",
-            "floti agent stop",
+            "tool(floti-agents/agents_start)",
+            "tool(floti-agents/agents_send)",
+            "tool(floti-agents/agents_list)",
+            "tool(floti-agents/agents_stop)",
+            "tool(floti-agents/agents_available)",
+            "tool(floti-agents/agents_wait)",
+            "tool(floti-agents/agents_read)",
+            "command(floti agent start *)",
+            "command(floti agent send *)",
+            "command(floti agent wait *)",
+            "command(floti agent read *)",
+            "command(floti agent stop *)",
         ]
     }
     .map(str::to_owned)
@@ -2581,7 +2565,7 @@ fn family_rules(backend: &str, child: bool) -> Vec<String> {
         rules.push(if backend == CLAUDE {
             "mcp__floti-agents__agents_report".to_owned()
         } else {
-            "floti-agents.agents_report".to_owned()
+            "tool(floti-agents/agents_report)".to_owned()
         });
     }
     rules
@@ -3031,44 +3015,6 @@ async fn s25_a_claude_code_parent_starts_lists_and_stops_children_on_both_backen
 #[tokio::test(flavor = "multi_thread")]
 async fn s25_an_other_agent_parent_starts_lists_and_stops_children_on_both_backends() {
     across_both_backends(OTHER, CLAUDE).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_child_whose_rules_the_hook_decides_runs_in_dont_ask_when_nothing_names_a_mode() {
-    let world = World::new();
-    let fake = floti_host::fake_agent!(&world.dirs);
-    let hooked: Arc<dyn AgentBackend> = Arc::new(fake.backend(Vec::<String>::new()).with_hook());
-    let host = world.host_with(vec![hooked]).await;
-    let parent = world
-        .session(CLAUDE, &world.project("hooked"), "parent")
-        .await;
-    parent
-        .start(json!({ "task": "work", "name": "hooked", "backend": "fake-agent" }))
-        .await
-        .done();
-
-    // Neither its agent nor its profile names a mode, and the backend has no
-    // judge of its own: it runs on its rules in Don't ask, so nothing it
-    // does waits on a prompt nobody answers.
-    let run = eventually("the child to start", async || {
-        fake.records().into_iter().next()
-    })
-    .await;
-    let folder = PathBuf::from(
-        run.env
-            .get(LAUNCH_DIR_ENV)
-            .expect("the child is told its launch folder"),
-    );
-    let rules =
-        LaunchRules::from_json(&std::fs::read_to_string(folder.join(RULES_FILE)).unwrap()).unwrap();
-    assert_eq!(rules.mode, PermissionMode::DontAsk);
-    assert_eq!(
-        rules.decide(&Action::Write {
-            path: folder.join(RULES_FILE).to_str().unwrap().to_owned()
-        }),
-        Decision::Deny
-    );
-    host.stop(HostStopReason::Stop).await;
 }
 
 // ---------------------------------------------------------------------------
@@ -3941,6 +3887,25 @@ impl World {
 
     /// Has `parent` give its child `name` a turn that runs until `/idle`. A
     /// person typing it would be a person typing, which a send refuses after.
+    /// Waits until the host's own activity reader has seen `child` busy.
+    async fn until_busy(&self, child: &Agent) {
+        const ACTIVITY: u64 = 8;
+        let mut client = self.client().await;
+        let mut latest: Vec<SessionActivityState> =
+            match client.subscribe_on(ACTIVITY, "session:activity").await {
+                Message::Snapshot(snapshot) => from_payload(&snapshot.state).expect("the activity"),
+                other => panic!("no snapshot of the activity: {other:?}"),
+            };
+        while !latest
+            .iter()
+            .any(|state| state.id == child.id() && state.activity == Some(SessionActivity::Busy))
+        {
+            latest = client
+                .event_on::<Vec<SessionActivityState>>(ACTIVITY, "the child busy", |_| true)
+                .await;
+        }
+    }
+
     async fn give_a_held_turn(&self, parent: &Agent, child: &Agent, name: &str) {
         parent.send(name, "/busy hold").await.done();
         eventually("the child to begin the held turn", async || {
@@ -3954,48 +3919,42 @@ impl World {
     }
 }
 
+/// What the tool does for every backend is the contract's (`contract`);
+/// `floti agent send` from a parent's shell is the same send.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_text_sent_to_an_idle_child_arrives_as_one_paste_then_the_submit_key_and_is_taken_as_one_turn()
+async fn floti_agent_send_to_an_idle_child_arrives_as_one_paste_then_the_submit_key_and_is_taken_as_one_turn()
  {
     let world = World::new();
     let host = world.host().await;
-    let text = "first line\nsecond line\n\nfourth line";
-    for backend in [CLAUDE, OTHER] {
-        // By the tool, and by `floti agent send`.
-        for by_command in [false, true] {
-            let name = format!("{backend}-{}", if by_command { "command" } else { "tool" });
-            let (parent, child) = world.family(backend, &name).await;
-            if by_command {
-                let (url, token) = parent.route();
-                let outcome =
-                    subcommand(Subcommand::Send(cli_send(&name, text, false)), url, token).await;
-                assert_eq!(outcome.code, 0, "{backend}: {outcome:?}");
-            } else {
-                parent.send(&name, text).await.done();
-            }
-            let run = eventually("the child to take the turn", async || {
-                let run = world.reread(&child);
-                run.prompts
-                    .iter()
-                    .any(|prompt| prompt == text)
-                    .then_some(run)
-            })
-            .await;
-            // One paste, whole, with its newlines; the submit key came apart
-            // from it, and is the adapter's own.
-            assert_eq!(
-                run.pastes,
-                [(text.to_owned(), false)],
-                "{backend} by_command={by_command}"
-            );
-            assert_eq!(
-                run.submit_keys.last().map(String::as_str),
-                Some(submit_key(backend)),
-                "{backend}"
-            );
-            assert_eq!(run.interrupts, 0);
-        }
-    }
+    let text = "first line
+second line
+
+fourth line";
+    let (parent, child) = world.family(CLAUDE, "by-command").await;
+    let (url, token) = parent.route();
+    let outcome = subcommand(
+        Subcommand::Send(cli_send("by-command", text, false)),
+        url,
+        token,
+    )
+    .await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    let run = eventually("the child to take the turn", async || {
+        let run = world.reread(&child);
+        run.prompts
+            .iter()
+            .any(|prompt| prompt == text)
+            .then_some(run)
+    })
+    .await;
+    // One paste, whole, with its newlines; the submit key came apart from
+    // it, and is the adapter's own.
+    assert_eq!(run.pastes, [(text.to_owned(), false)]);
+    assert_eq!(
+        run.submit_keys.last().map(String::as_str),
+        Some(submit_key(CLAUDE))
+    );
+    assert_eq!(run.interrupts, 0);
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -4294,17 +4253,9 @@ async fn a_text_sent_to_a_working_child_is_queued_untyped_and_is_its_next_turn_o
         let (parent, child) = world.family(backend, &name).await;
         world.give_a_held_turn(&parent, &child, &name).await;
         if backend == OTHER {
-            // Only its own report tells this agent's turns: the host has
-            // heard the turn begin before the send comes.
-            eventually("the host to hear the child's turn begin", async || {
-                let listed = parent.list().await.done();
-                listed["children"]
-                    .as_array()?
-                    .iter()
-                    .any(|listed| listed["name"] == name.as_str() && listed["state"] == "working")
-                    .then_some(())
-            })
-            .await;
+            // Only its hook tells this agent's turns: the host has heard the
+            // turn begin before the send comes.
+            world.until_busy(&child).await;
         }
 
         let sent = parent.send(&name, "next task\nin two lines").await.done();
@@ -4338,56 +4289,40 @@ async fn a_text_sent_to_a_working_child_is_queued_untyped_and_is_its_next_turn_o
     host.stop(HostStopReason::Stop).await;
 }
 
+/// What the tool does for every backend is the contract's (`contract`);
+/// `floti agent send --interrupt` from a parent's shell is the same send.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_send_that_interrupts_presses_the_stop_key_first_and_the_child_takes_the_text_as_its_next_turn()
+async fn floti_agent_send_that_interrupts_presses_the_stop_key_first_and_the_child_takes_the_text_as_its_next_turn()
  {
     let world = World::new();
     let host = world.host().await;
-    for backend in [CLAUDE, OTHER] {
-        for by_command in [false, true] {
-            let name = format!(
-                "stop-{backend}-{}",
-                if by_command { "command" } else { "tool" }
-            );
-            let (parent, child) = world.family(backend, &name).await;
-            world.give_a_held_turn(&parent, &child, &name).await;
-
-            if by_command {
-                let (url, token) = parent.route();
-                let outcome = subcommand(
-                    Subcommand::Send(cli_send(&name, "do this instead", true)),
-                    url,
-                    token,
-                )
-                .await;
-                assert_eq!(outcome.code, 0, "{backend}: {outcome:?}");
-            } else {
-                let sent = parent
-                    .call(
-                        "agents_send",
-                        json!({ "child": name, "text": "do this instead", "interrupt": true }),
-                    )
-                    .await
-                    .done();
-                assert_eq!(sent["interrupted"], true, "{backend}: {sent}");
-            }
-            let run = eventually("the child to take the text after the stop", async || {
-                let run = world.reread(&child);
-                run.prompts
-                    .last()
-                    .is_some_and(|line| line == "do this instead")
-                    .then_some(run)
-            })
-            .await;
-            assert_eq!(run.interrupts, 1, "{backend} by_command={by_command}");
-            // The turn was ended before the text came, so nothing was queued.
-            assert!(
-                !run.queued.iter().any(|line| line == "do this instead"),
-                "{backend}: {:?}",
-                run.queued
-            );
-        }
-    }
+    let (parent, child) = world.family(CLAUDE, "stop-by-command").await;
+    world
+        .give_a_held_turn(&parent, &child, "stop-by-command")
+        .await;
+    let (url, token) = parent.route();
+    let outcome = subcommand(
+        Subcommand::Send(cli_send("stop-by-command", "do this instead", true)),
+        url,
+        token,
+    )
+    .await;
+    assert_eq!(outcome.code, 0, "{outcome:?}");
+    let run = eventually("the child to take the text after the stop", async || {
+        let run = world.reread(&child);
+        run.prompts
+            .last()
+            .is_some_and(|line| line == "do this instead")
+            .then_some(run)
+    })
+    .await;
+    assert_eq!(run.interrupts, 1);
+    // The turn was ended before the text came, so nothing was queued.
+    assert!(
+        !run.queued.iter().any(|line| line == "do this instead"),
+        "{:?}",
+        run.queued
+    );
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -5960,7 +5895,10 @@ async fn a_session_titles_itself_by_its_tool_and_from_its_shell_and_reaches_no_o
                 "Bash(floti session title:*)",
             ]
         } else {
-            ["floti-sessions.session_title", "floti session title"]
+            [
+                "tool(floti-sessions/session_title)",
+                "command(floti session title *)",
+            ]
         };
         let allowed = alpha.run.allowed();
         for rule in rules {
