@@ -248,21 +248,40 @@ impl SessionFolders {
         &self.home
     }
 
-    /// Where `path` lands, or `None` when it cannot be placed: a drive-
-    /// relative path on another drive, a device path, a NUL.
+    /// Where `path` lands, relative paths taken from the working folder, or
+    /// `None` when it cannot be placed: see [`Self::resolve_from`].
     pub(super) fn resolve(&self, path: &str) -> Option<Absolute> {
-        let (start, rest) = start(self.style, path)?;
-        let base = self.base(start)?;
-        push_names(self.style, base, rest)
+        self.resolve_from(path, Some(&self.resolved_working))
     }
 
-    /// Whether `path` lands in the same place whatever folder it is
-    /// resolved from: it starts at a root or at `~`.
-    pub(super) fn is_anchored(&self, path: &str) -> bool {
-        matches!(
-            start(self.style, path),
-            Some((Start::Root(_) | Start::Home, _))
-        )
+    /// Where `path` lands, relative paths taken from `folder`, or `None`
+    /// when it cannot be placed: a relative path with no folder to take it
+    /// from, a drive-relative path on another drive, a device path, a NUL,
+    /// or on Windows a short name (`PROGRA~1`), which may stand for any long
+    /// name.
+    pub(super) fn resolve_from(&self, path: &str, folder: Option<&Absolute>) -> Option<Absolute> {
+        let (start, rest) = start(self.style, path)?;
+        if self.style == PathStyle::Windows
+            && rest
+                .split(|c| self.style.is_separator(c))
+                .any(is_short_name)
+        {
+            return None;
+        }
+        let base = match start {
+            Start::Root(root) => Absolute {
+                root,
+                names: Vec::new(),
+            },
+            Start::Home => self.resolved_home.clone(),
+            Start::RootOfWorking => Absolute {
+                root: folder?.root.clone(),
+                names: Vec::new(),
+            },
+            Start::DriveRelative(drive) => folder.filter(|f| f.root == drive)?.clone(),
+            Start::Relative => folder?.clone(),
+        };
+        push_names(self.style, base, rest)
     }
 
     /// Whether `path` is inside the working folder or another of the
@@ -320,6 +339,13 @@ impl SessionFolders {
         let segments = names_as_segments(&base);
         glob_segments(self.style, base.root, segments, rest)
     }
+}
+
+/// A Windows 8.3 short name: a `~` followed by a digit.
+fn is_short_name(name: &str) -> bool {
+    name.split('~')
+        .skip(1)
+        .any(|after| after.starts_with(|c: char| c.is_ascii_digit()))
 }
 
 fn absolute_folder(style: PathStyle, path: &str) -> Option<Absolute> {
@@ -583,6 +609,27 @@ mod tests {
         assert!(f.resolve(r"\\server").is_none());
         assert!(f.resolve(r"C:\x\...").is_none());
         assert!(f.resolve("a\0b").is_none());
+        assert!(f.resolve(r"~\SSH~1\id_rsa").is_none(), "a short name");
+        assert!(f.resolve(r"C:\PROGRA~1\x").is_none());
+        assert!(f.resolve(r"src\a~1b").is_none());
+        assert!(f.resolve(r"src\~\a~x").is_some(), "no digit after ~");
+        assert!(
+            f.resolve_from("x", None).is_none(),
+            "relative with no folder"
+        );
+        assert!(f.resolve_from(r"C:\x", None).is_some());
+        assert!(f.resolve_from(r"~\x", None).is_some());
+        let cwd = f.resolve(r"D:\Shared Notes").unwrap();
+        assert_eq!(
+            f.resolve_from(r"a\b", Some(&cwd)),
+            f.resolve(r"D:\Shared Notes\a\b")
+        );
+        assert_eq!(f.resolve_from(r"\x", Some(&cwd)), f.resolve(r"D:\x"));
+        assert_eq!(
+            f.resolve_from("D:x", Some(&cwd)),
+            f.resolve(r"D:\Shared Notes\x")
+        );
+        assert!(f.resolve_from("C:x", Some(&cwd)).is_none());
     }
 
     #[test]
@@ -596,6 +643,11 @@ mod tests {
         assert_eq!(lands(&f, "/../../etc"), "/|etc");
         // Case and backslashes are part of a name on POSIX.
         assert_eq!(lands(&f, "/Etc/a\\b"), "/|Etc|a\\b");
+        assert_eq!(
+            lands(&f, "/x/PROGRA~1"),
+            "/|x|PROGRA~1",
+            "no short names on POSIX"
+        );
     }
 
     #[test]

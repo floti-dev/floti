@@ -42,8 +42,17 @@ fn write(path: &str) -> Action {
     Action::Write { path: path.into() }
 }
 
+/// A POSIX line run in the working folder.
 fn command(line: &str) -> Action {
-    Action::Command { line: line.into() }
+    command_in(Shell::Posix, Some("."), line)
+}
+
+fn command_in(shell: Shell, cwd: Option<&str>, line: &str) -> Action {
+    Action::Command {
+        line: line.into(),
+        shell,
+        cwd: cwd.map(String::from),
+    }
 }
 
 fn fetch(url: &str) -> Action {
@@ -168,9 +177,9 @@ fn every_mode_gives_the_tables_answer_for_an_unnamed_action() {
     #[rustfmt::skip]
     let table: [(PermissionMode, [Decision; 10]); 6] = [
         //                 read  read  write write write cmd   fetch search served own
-        (Plan,              [Allow, Allow, Deny,  Deny,  Deny,  Deny,  Ask,  Ask,  Ask,  Ask]),
-        (Manual,            [Allow, Allow, Ask,   Ask,   Ask,   Ask,   Ask,  Ask,  Ask,  Ask]),
-        (AcceptEdits,       [Allow, Allow, Allow, Allow, Ask,   Ask,   Ask,  Ask,  Ask,  Ask]),
+        (Plan,              [Allow, Ask,   Deny,  Deny,  Deny,  Deny,  Ask,  Ask,  Ask,  Ask]),
+        (Manual,            [Allow, Ask,   Ask,   Ask,   Ask,   Ask,   Ask,  Ask,  Ask,  Ask]),
+        (AcceptEdits,       [Allow, Ask,   Allow, Allow, Ask,   Ask,   Ask,  Ask,  Ask,  Ask]),
         (DontAsk,           [Deny,  Deny,  Deny,  Deny,  Deny,  Deny,  Deny, Deny, Deny, Deny]),
         (BypassPermissions, [Allow, Allow, Allow, Allow, Allow, Allow, Allow, Allow, Allow, Allow]),
         (Auto,              [Defer, Defer, Defer, Defer, Defer, Defer, Defer, Defer, Defer, Defer]),
@@ -277,10 +286,10 @@ fn a_line_that_cannot_be_split_is_never_allowed() {
     for line in lines {
         for mode in MODES {
             let decision = decide(&allow_all, mode, &posix(), &command(line));
-            let want = if matches!(mode, DontAsk | Plan) {
-                Deny
-            } else {
-                Ask
+            let want = match mode {
+                DontAsk | Plan => Deny,
+                Auto => Defer,
+                _ => Ask,
             };
             assert_eq!(decision, want, "{line:?} in {mode:?}");
         }
@@ -392,7 +401,10 @@ fn redirections_are_reads_and_writes_of_their_files() {
 fn powershell_lines_are_matched_part_by_part() {
     let set =
         "allow: command(Get-ChildItem *), command(Select-String *)\ndeny: command(Remove-Item *)";
-    let line = |text: &str| decide(&rules(set), Manual, &windows(), &command(text));
+    let line = |text: &str| {
+        let action = command_in(Shell::PowerShell, Some("."), text);
+        decide(&rules(set), Manual, &windows(), &action)
+    };
     assert_eq!(line("Get-ChildItem -Recurse | Select-String TODO"), Allow);
     assert_eq!(line("Get-ChildItem; Remove-Item x"), Deny);
     assert_eq!(
@@ -403,6 +415,298 @@ fn powershell_lines_are_matched_part_by_part() {
     assert_eq!(line("Get-ChildItem $(Remove-Item x)"), Deny);
     assert_eq!(line("Get-ChildItem > $null"), Allow);
     assert_eq!(line("Get-ChildItem | % { Remove-Item $_ }"), Ask);
+    assert_eq!(
+        line(r"C:\tools\Remove-Item.exe x"),
+        Deny,
+        "a backslash is no escape"
+    );
+}
+
+#[test]
+fn a_line_is_read_by_the_shell_that_runs_it() {
+    let set = "allow: command(echo *)\ndeny: command(rm *), command(Remove-Item *), command(del *)";
+    let decide = |shell, line: &str| {
+        decide(
+            &rules(set),
+            BypassPermissions,
+            &windows(),
+            &command_in(shell, Some("."), line),
+        )
+    };
+    let manual_set = |shell, line: &str| {
+        let action = command_in(shell, Some("."), line);
+        super::decide(
+            &rules("allow: command(echo *)"),
+            Manual,
+            &windows(),
+            &action,
+        )
+    };
+    // The reviewer's lines: PowerShell or cmd would run more than one echo.
+    for shell in [Shell::PowerShell, Shell::Cmd] {
+        for line in [
+            r#"echo "a\" ; Remove-Item -Recurse x ; echo \"""#,
+            "echo '\u{2018} ; Remove-Item x ; \u{2018}'",
+            "git status\rRemove-Item x",
+            "echo a`; Remove-Item x",
+        ] {
+            assert_eq!(manual_set(shell, line), Ask, "{shell:?}: {line:?}");
+        }
+    }
+    assert_eq!(
+        decide(Shell::PowerShell, "rm\u{00A0}-rf x"),
+        Ask,
+        "never allowed"
+    );
+    assert_eq!(
+        manual_set(Shell::Cmd, "echo 'a & del x'"),
+        Ask,
+        "cmd has no single quotes"
+    );
+    assert_eq!(decide(Shell::Cmd, "echo 'a & del x'"), Deny);
+    assert_eq!(
+        decide(Shell::Cmd, "echo a #& del x"),
+        Deny,
+        "cmd has no comments"
+    );
+    assert_eq!(manual_set(Shell::Posix, "echo 'a & del x'"), Allow);
+    assert_eq!(
+        manual_set(Shell::Posix, r#"echo "a\" ; rm x""#),
+        Allow,
+        "POSIX escapes the quote"
+    );
+}
+
+#[test]
+fn appended_and_subscripted_assignments_do_not_hide_the_command() {
+    let set = "deny: command(rm *)";
+    for line in ["A+=1 rm -rf x", "A[0]=1 rm x", "A=1 B+=2 rm x"] {
+        for mode in [BypassPermissions, Auto] {
+            assert_eq!(
+                decide(&rules(set), mode, &posix(), &command(line)),
+                Deny,
+                "{line} in {mode:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn deny_rules_see_through_wrappers_and_shell_scripts() {
+    let set = "allow: command(*)\ndeny: command(rm *), command(Remove-Item *), command(del *)";
+    let bypass = |shell, line: &str| {
+        decide(
+            &rules(set),
+            BypassPermissions,
+            &posix(),
+            &command_in(shell, Some("."), line),
+        )
+    };
+    for line in [
+        "env rm x",
+        "env -i A=1 rm x",
+        "command rm x",
+        "exec rm x",
+        "nohup rm x &",
+        "timeout 5 rm x",
+        "nice -n 10 rm x",
+        "time rm x",
+        "sudo -u root rm -rf /",
+        "find . -print0 | xargs -0 rm",
+        "sudo env nice rm x",
+        "bash -c 'rm -rf x'",
+        "sh -lc \"ls; rm x\"",
+        "sudo bash -c 'echo hi && rm x'",
+        "bash -c \"bash -c 'rm x'\"",
+        "pwsh -NoProfile -Command Remove-Item -Recurse x",
+        "powershell.exe -c 'Remove-Item x'",
+        "cmd /c del x",
+        "cmd.exe /d /c \"dir & del x\"",
+    ] {
+        assert_eq!(bypass(Shell::Posix, line), Deny, "{line}");
+    }
+    assert_eq!(
+        bypass(Shell::PowerShell, "pwsh -Command Remove-Item x"),
+        Deny
+    );
+    assert_eq!(bypass(Shell::Cmd, "cmd /c del x"), Deny);
+    // Harmless scripts and wrapped commands are left to the allow rules.
+    assert_eq!(bypass(Shell::Posix, "bash -c 'ls -la'"), Allow);
+    assert_eq!(bypass(Shell::Posix, "sudo ls"), Allow);
+    assert_eq!(bypass(Shell::Posix, "git rm x"), Allow, "git is no wrapper");
+    // Allow rules name only the command as written.
+    let allow_sudo = rules("allow: command(sudo *)");
+    assert_eq!(
+        decide(&allow_sudo, Manual, &posix(), &command("sudo rm x")),
+        Allow
+    );
+    let ask_rm = rules("allow: command(sudo *)\nask: command(rm *)");
+    assert_eq!(
+        decide(&ask_rm, Manual, &posix(), &command("sudo rm x")),
+        Ask
+    );
+}
+
+#[test]
+fn a_script_that_is_not_a_literal_cannot_be_read() {
+    let set = rules("allow: command(*)\ndeny: command(rm *)");
+    for line in [
+        "bash -c \"$CMD\"",
+        "sh -c $(cat x)",
+        "pwsh -EncodedCommand AAAA",
+        "bash -c",
+    ] {
+        for mode in MODES {
+            let decision = decide(&set, mode, &posix(), &command(line));
+            assert_ne!(decision, Allow, "{line} in {mode:?}");
+        }
+        assert_eq!(
+            decide(&set, BypassPermissions, &posix(), &command(line)),
+            Ask,
+            "{line}"
+        );
+    }
+    let quiet = rules("allow: command(*)");
+    assert_eq!(
+        decide(&quiet, Auto, &posix(), &command("bash -c \"$CMD\"")),
+        Defer
+    );
+}
+
+#[test]
+fn in_auto_an_unreadable_line_is_denied_only_when_a_deny_rule_might_name_it() {
+    let set = rules("deny: command(rm *), command(git push *)");
+    let auto = |line: &str| decide(&set, Auto, &posix(), &command(line));
+    assert_eq!(auto("(cd x; rm -rf y)"), Deny);
+    assert_eq!(auto("{ /bin/rm x; }"), Deny);
+    assert_eq!(auto("if true; then git push; fi"), Deny);
+    assert_eq!(auto("(cd x; ls)"), Defer);
+    assert_eq!(auto("echo 'unclosed"), Defer);
+    assert_eq!(auto("bash -c \"$CMD\""), Defer, "no denied program in it");
+    assert_eq!(auto("bash -c \"rm $X\""), Deny);
+    let every = rules("deny: command(* --force)");
+    assert_eq!(
+        decide(&every, Auto, &posix(), &command("(ls)")),
+        Deny,
+        "a wildcard might name anything"
+    );
+    let none = RuleSet::default();
+    assert_eq!(decide(&none, Auto, &posix(), &command("(rm x)")), Defer);
+}
+
+#[test]
+fn a_redirect_is_placed_from_the_folder_the_line_runs_in() {
+    let set = rules("allow: command(echo *)\ndeny: write(~/.bashrc)");
+    let f = posix();
+    let accept = |cwd: Option<&str>, line: &str| {
+        decide(&set, AcceptEdits, &f, &command_in(Shell::Posix, cwd, line))
+    };
+    assert_eq!(accept(Some("/home/some one"), "echo x > .bashrc"), Deny);
+    assert_eq!(accept(Some("~"), "echo x > .bashrc"), Deny);
+    assert_eq!(
+        accept(Some("/home/some one/my app"), "echo x > n.txt"),
+        Allow
+    );
+    assert_eq!(
+        accept(Some("src"), "echo x > n.txt"),
+        Allow,
+        "relative to the working folder"
+    );
+    assert_eq!(
+        accept(Some("/tmp"), "echo x > n.txt"),
+        Ask,
+        "outside the folders"
+    );
+    assert_eq!(
+        accept(None, "echo x > .bashrc"),
+        Deny,
+        "it might be ~/.bashrc"
+    );
+    assert_eq!(accept(None, "echo x > n.txt"), Deny, "so might this");
+    assert_eq!(
+        accept(None, "echo x > \"/home/some one/my app/n.txt\""),
+        Allow
+    );
+    let echo = rules("allow: command(echo *)");
+    let unplaced = decide(
+        &echo,
+        AcceptEdits,
+        &f,
+        &command_in(Shell::Posix, None, "echo x > n.txt"),
+    );
+    assert_eq!(unplaced, Ask, "no folder to place it from");
+    let w = windows();
+    let action = command_in(Shell::PowerShell, Some(r"D:\Shared Notes"), "echo x > n.md");
+    assert_eq!(decide(&echo, AcceptEdits, &w, &action), Allow);
+    let action = command_in(Shell::Cmd, Some(r"C:\PROGRA~1"), "echo x > n.md");
+    assert_eq!(
+        decide(&echo, AcceptEdits, &w, &action),
+        Ask,
+        "a short name cannot be placed"
+    );
+}
+
+#[test]
+fn reads_outside_the_folders_ask_and_reads_inside_proceed() {
+    let none = RuleSet::default();
+    let f = posix();
+    for mode in [Plan, Manual, AcceptEdits] {
+        assert_eq!(
+            decide(&none, mode, &f, &read("src/a.rs")),
+            Allow,
+            "{mode:?}"
+        );
+        assert_eq!(
+            decide(&none, mode, &f, &read("/srv/shared notes/x")),
+            Allow,
+            "{mode:?}"
+        );
+        assert_eq!(
+            decide(&none, mode, &f, &read("/etc/passwd")),
+            Ask,
+            "{mode:?}"
+        );
+        assert_eq!(
+            decide(&none, mode, &f, &read("../other/x")),
+            Ask,
+            "{mode:?}"
+        );
+        assert_eq!(decide(&none, mode, &f, &read("~/.bashrc")), Ask, "{mode:?}");
+    }
+    assert_eq!(decide(&none, DontAsk, &f, &read("/etc/passwd")), Deny);
+    assert_eq!(
+        decide(&none, BypassPermissions, &f, &read("/etc/passwd")),
+        Allow
+    );
+    assert_eq!(decide(&none, Auto, &f, &read("/etc/passwd")), Defer);
+    let w = windows();
+    assert_eq!(
+        decide(&none, Manual, &w, &read(r"C:\PROGRA~1\x")),
+        Ask,
+        "cannot be placed"
+    );
+    let set = rules("allow: read(/etc/**)");
+    assert_eq!(decide(&set, Manual, &f, &read("/etc/passwd")), Allow);
+}
+
+#[test]
+fn short_names_cannot_step_around_a_path_rule() {
+    let set = rules(
+        r"allow: read(**)
+deny: read(~\.ssh\**), write(C:\Windows\**)",
+    );
+    let w = windows();
+    assert_eq!(decide(&set, Manual, &w, &read(r"~\SSH~1\id_rsa")), Deny);
+    assert_eq!(
+        decide(&set, Manual, &w, &read(r"C:\Users\SOMEON~1\.ssh\id_rsa")),
+        Deny
+    );
+    assert_eq!(
+        decide(&set, BypassPermissions, &w, &write(r"C:\WINDOW~1\x")),
+        Deny
+    );
+    let allow = rules(r"allow: write(src\**)");
+    assert_eq!(decide(&allow, Manual, &w, &write(r"SRC~1\x")), Ask);
 }
 
 #[test]
@@ -531,6 +835,22 @@ fn web_rules_match_hosts_searches_and_fetches() {
         "*. needs a subdomain"
     );
     assert_eq!(decide(&fetch("https://docs.rs.evil.example/")), Deny);
+    assert_eq!(
+        decide(&fetch("https://docs.rs./serde")),
+        Allow,
+        "a trailing dot is the same host"
+    );
+    let deny = |url: &str| {
+        super::decide(
+            &rules("deny: web(evil.example)"),
+            BypassPermissions,
+            &posix(),
+            &fetch(url),
+        )
+    };
+    assert_eq!(deny("https://evil.example./x"), Deny);
+    assert_eq!(deny("https://EVIL.example.:443/x"), Deny);
+    assert_eq!(deny("https://good.example./x"), Allow);
     assert_eq!(decide(&Action::Web(WebAction::Search)), Allow);
     assert_eq!(
         decide(&fetch("not a url")),

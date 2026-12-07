@@ -9,14 +9,32 @@
 //! Redirections to and from files become reads and writes of those files.
 //!
 //! It refuses subshells, groups and brace expansions (`(`, a `{` other than
-//! `{}`, and a keyword where a command would start), arithmetic (`$((`), here-documents and here-strings,
-//! process substitution, `$'...'` and `$"..."` quoting, unterminated quotes
-//! and an operator with no command on one side. PowerShell lines meet the
-//! same reading: `;`, `|`, `&&` and `||` split them, and what is PowerShell's
-//! own (script blocks, `@(...)`, its backtick escapes) is refused or left
-//! inexact, never read as something narrower than it is.
+//! `{}`, and a keyword where a command would start), arithmetic (`$((`),
+//! here-documents and here-strings, process substitution, `$'...'` and
+//! `$"..."` quoting, unterminated quotes and an operator with no command on
+//! one side.
+//!
+//! A line is read for the [`Shell`] that runs it. PowerShell and cmd quote
+//! differently from a POSIX shell, so for them a backslash is an ordinary
+//! character, and whatever their quoting would read differently is refused
+//! rather than read: a backslash before a quote, a backtick, a curly quote,
+//! a carriage return not before a line feed and whitespace outside ASCII;
+//! for cmd also `%`, `^` and `!`, and for PowerShell `--%`. PowerShell reads
+//! `''` inside single quotes and `""` inside double quotes as one quote;
+//! cmd has no single quotes and no comments.
 
 use super::path::glob_match;
+
+/// The shell a command line is run by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Shell {
+    /// sh, bash, zsh and their kin.
+    Posix,
+    /// Windows PowerShell or PowerShell 7.
+    PowerShell,
+    /// Windows' cmd.exe.
+    Cmd,
+}
 
 /// One word of a command, unquoted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,8 +47,28 @@ pub(super) struct Word {
     /// Whether `text` is exactly what the shell passes: no variable,
     /// substitution or unquoted wildcard in it.
     pub exact: bool,
-    /// Whether it is an assignment (`NAME=value`) before a command.
+    /// Whether it is an assignment (`NAME=value`, `NAME+=value`,
+    /// `NAME[i]=value`) before a command.
     assignment: bool,
+}
+
+/// Whether a POSIX word as written assigns a variable.
+fn is_assignment(raw: &str) -> bool {
+    let name_end = raw
+        .char_indices()
+        .find(|&(at, c)| !(c == '_' || c.is_ascii_alphabetic() || (at > 0 && c.is_ascii_digit())))
+        .map_or(raw.len(), |(at, _)| at);
+    if name_end == 0 {
+        return false;
+    }
+    let mut rest = &raw[name_end..];
+    if rest.starts_with('[') {
+        let Some(close) = rest.find(']') else {
+            return false;
+        };
+        rest = &rest[close + 1..];
+    }
+    rest.starts_with('=') || rest.starts_with("+=")
 }
 
 /// A file a command's redirection reads or writes.
@@ -54,6 +92,149 @@ impl SimpleCommand {
         let skip = self.words.iter().take_while(|w| w.assignment).count();
         &self.words[skip..]
     }
+
+    /// The runs of words deny and ask rules are matched against: all the
+    /// words, the command after any assignments, and after a wrapper
+    /// (`env`, `sudo`, `xargs`, ...) every run that could be the command it
+    /// runs. Matching more runs than the wrapper uses only refuses more.
+    pub(super) fn lenient_views(&self) -> Vec<&[Word]> {
+        let command = self.command_words();
+        let mut views = vec![self.words.as_slice(), command];
+        if command
+            .first()
+            .is_some_and(|w| w.exact && WRAPPERS.contains(&program_name(&w.text).as_str()))
+        {
+            views.extend((1..command.len()).map(|k| &command[k..]));
+        }
+        views
+    }
+
+    /// The scripts this command hands to a shell: `bash -c '<script>'`,
+    /// `pwsh -Command <script>`, `cmd /c <script>`, wrapped or not. A script
+    /// that is not a literal cannot be read.
+    pub(super) fn scripts(&self) -> Result<Vec<(Shell, String)>, Unsplittable> {
+        let mut out = Vec::new();
+        for view in self.lenient_views() {
+            let Some(first) = view.first().filter(|w| w.exact) else {
+                continue;
+            };
+            let program = program_name(&first.text);
+            let script = if POSIX_SHELLS.contains(&program.as_str()) {
+                posix_script(&view[1..])?.map(|words| (Shell::Posix, words))
+            } else if program == "pwsh" || program == "powershell" {
+                powershell_script(&view[1..])?.map(|words| (Shell::PowerShell, words))
+            } else if program == "cmd" {
+                cmd_script(&view[1..]).map(|words| (Shell::Cmd, words))
+            } else {
+                None
+            };
+            if let Some((shell, words)) = script {
+                if words.iter().any(|w| !w.exact) {
+                    return Err(Unsplittable("a script given to a shell is not a literal"));
+                }
+                let text = words
+                    .iter()
+                    .map(|w| w.text.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !out.contains(&(shell, text.clone())) {
+                    out.push((shell, text));
+                }
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// Programs that run the command named in their arguments.
+const WRAPPERS: &[&str] = &[
+    "env", "command", "exec", "nohup", "timeout", "nice", "time", "sudo", "doas", "xargs", "call",
+    "start",
+];
+
+const POSIX_SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash"];
+
+/// The script word of `sh [options] -c <script>`, if `-c` is given.
+fn posix_script(args: &[Word]) -> Result<Option<&[Word]>, Unsplittable> {
+    let mut has_c = false;
+    let mut at = 0;
+    while let Some(word) = args.get(at) {
+        let text = word.text.as_str();
+        if !word.exact && (text.is_empty() || text.starts_with(['-', '+'])) {
+            return Err(Unsplittable("a shell's options are not literal"));
+        }
+        match text {
+            "-o" | "+o" | "-O" | "+O" => at += 1,
+            t if t.starts_with("--") => {}
+            t if t.len() > 1 && t.starts_with(['-', '+']) => {
+                has_c |= t.starts_with('-') && t.contains('c')
+            }
+            _ => return Ok(has_c.then(|| &args[at..=at])),
+        }
+        at += 1;
+    }
+    if has_c {
+        return Err(Unsplittable("`-c` names no script"));
+    }
+    Ok(None)
+}
+
+/// The words of `pwsh [options] -Command <words>`, or of the positional
+/// command Windows PowerShell runs. An encoded command cannot be read.
+fn powershell_script(args: &[Word]) -> Result<Option<&[Word]>, Unsplittable> {
+    const VALUED: &[&str] = &[
+        "executionpolicy",
+        "ep",
+        "windowstyle",
+        "w",
+        "workingdirectory",
+        "wd",
+        "version",
+        "v",
+        "configurationname",
+        "config",
+        "outputformat",
+        "o",
+        "of",
+        "inputformat",
+        "if",
+        "inp",
+        "psconsolefile",
+        "settingsfile",
+        "settings",
+        "custompipename",
+    ];
+    let mut at = 0;
+    while let Some(word) = args.get(at) {
+        if !word.exact {
+            return Err(Unsplittable("PowerShell's arguments are not literal"));
+        }
+        let Some(name) = word.text.strip_prefix('-').map(str::to_lowercase) else {
+            return Ok(Some(&args[at..]));
+        };
+        let name = name.trim_start_matches('-');
+        if name == "c" || name == "co" || (name.starts_with("com") && "command".starts_with(name)) {
+            return Ok(Some(&args[at + 1..]));
+        }
+        if name == "f" || (name.starts_with("fi") && "file".starts_with(name)) {
+            return Ok(None);
+        }
+        if name.starts_with("ex") || VALUED.contains(&name) {
+            at += 1;
+        } else if name.starts_with('e') {
+            return Err(Unsplittable("an encoded PowerShell command"));
+        }
+        at += 1;
+    }
+    Ok(None)
+}
+
+/// The words after `cmd ... /c` (or `/k`, `/r`).
+fn cmd_script(args: &[Word]) -> Option<&[Word]> {
+    let at = args
+        .iter()
+        .position(|w| matches!(w.text.to_lowercase().as_str(), "/c" | "/k" | "/r"))?;
+    Some(&args[at + 1..])
 }
 
 /// Why a line could not be split.
@@ -63,27 +244,36 @@ pub(super) struct Unsplittable(pub &'static str);
 /// How deep substitutions may nest before a line is refused.
 const MAX_DEPTH: usize = 16;
 
-/// Words that start a compound command in a POSIX shell or PowerShell,
-/// which the splitter does not read.
+/// Words that start a compound command in a POSIX shell, PowerShell or
+/// cmd, which the splitter does not read.
 const KEYWORDS: &[&str] = &[
     "if", "then", "else", "elif", "fi", "for", "foreach", "while", "until", "do", "done", "case",
-    "esac", "function", "filter", "select", "time", "coproc", "switch", "try", "catch", "finally",
-    "trap", "param", "[[", "]]", "{", "}", "!",
+    "esac", "function", "filter", "select", "coproc", "switch", "try", "catch", "finally", "trap",
+    "param", "goto", "rem", "[[", "]]", "{", "}", "!",
 ];
 
-/// The simple commands `line` runs, substitutions' commands included.
-pub(super) fn split(line: &str) -> Result<Vec<SimpleCommand>, Unsplittable> {
-    split_at_depth(line, 0)
+/// The simple commands `line` runs in `shell`, substitutions' commands
+/// included.
+pub(super) fn split(line: &str, shell: Shell) -> Result<Vec<SimpleCommand>, Unsplittable> {
+    split_at_depth(line, shell, 0)
 }
 
-fn split_at_depth(line: &str, depth: usize) -> Result<Vec<SimpleCommand>, Unsplittable> {
+pub(super) fn split_at_depth(
+    line: &str,
+    shell: Shell,
+    depth: usize,
+) -> Result<Vec<SimpleCommand>, Unsplittable> {
     if depth > MAX_DEPTH {
         return Err(Unsplittable("substitutions nest too deep"));
+    }
+    if shell != Shell::Posix {
+        windows_shell_check(line, shell)?;
     }
     let mut parser = Parser {
         chars: line.chars().collect(),
         pos: 0,
         depth,
+        shell,
     };
     let commands = parser.list(None)?;
     if commands.is_empty() {
@@ -92,10 +282,41 @@ fn split_at_depth(line: &str, depth: usize) -> Result<Vec<SimpleCommand>, Unspli
     Ok(commands)
 }
 
+/// What PowerShell or cmd would read differently from the reading below.
+fn windows_shell_check(line: &str, shell: Shell) -> Result<(), Unsplittable> {
+    let chars: Vec<char> = line.chars().collect();
+    for (at, &c) in chars.iter().enumerate() {
+        let next = chars.get(at + 1).copied();
+        match c {
+            '\\' if matches!(next, Some('"' | '\'')) => {
+                return Err(Unsplittable("a backslash before a quote"));
+            }
+            '`' => return Err(Unsplittable("a backtick")),
+            '\u{2018}' | '\u{2019}' | '\u{201A}' | '\u{201B}' | '\u{201C}' | '\u{201D}'
+            | '\u{201E}' | '\u{201F}' => return Err(Unsplittable("a curly quote")),
+            '\r' if next != Some('\n') => {
+                return Err(Unsplittable("a carriage return not before a line feed"));
+            }
+            c if c.is_whitespace() && !c.is_ascii() => {
+                return Err(Unsplittable("whitespace outside ASCII"));
+            }
+            '%' | '^' | '!' if shell == Shell::Cmd => {
+                return Err(Unsplittable("a cmd expansion or escape"));
+            }
+            _ => {}
+        }
+    }
+    if shell == Shell::PowerShell && line.contains("--%") {
+        return Err(Unsplittable("PowerShell's stop-parsing token"));
+    }
+    Ok(())
+}
+
 struct Parser {
     chars: Vec<char>,
     pos: usize,
     depth: usize,
+    shell: Shell,
 }
 
 /// What separates one command from the next.
@@ -177,7 +398,7 @@ impl Parser {
                 joined = separator == Separator::Join;
                 continue;
             }
-            if c == '#' {
+            if c == '#' && self.shell != Shell::Cmd {
                 self.skip_comment();
                 continue;
             }
@@ -201,6 +422,12 @@ impl Parser {
             if starts_command && KEYWORDS.contains(&word.raw.to_lowercase().as_str()) {
                 return Err(Unsplittable("a compound command"));
             }
+            // cmd ends a command's name at characters other shells keep in
+            // it (`del,x` runs `del`).
+            if starts_command && self.shell == Shell::Cmd && word.raw.contains([',', '=', '/', '+'])
+            {
+                return Err(Unsplittable("a cmd command name with a delimiter in it"));
+            }
             current.words.push(word);
             joined = false;
         }
@@ -217,7 +444,7 @@ impl Parser {
         while let Some(c) = self.peek() {
             if c == ' ' || c == '\t' || c == '\r' {
                 self.pos += 1;
-            } else if c == '\\' && self.peek_at(1) == Some('\n') {
+            } else if c == '\\' && self.peek_at(1) == Some('\n') && self.shell == Shell::Posix {
                 self.pos += 2;
             } else {
                 break;
@@ -326,31 +553,24 @@ impl Parser {
         let start = self.pos;
         let mut text = String::new();
         let mut exact = true;
-        // While the word is still `NAME` unquoted, an `=` makes it an
-        // assignment.
-        let mut name_so_far = true;
-        let mut assignment = false;
+        let posix = self.shell == Shell::Posix;
         while let Some(c) = self.peek() {
             if Some(c) == close
                 || matches!(c, ' ' | '\t' | '\r' | '\n' | ';' | '&' | '|' | '<' | '>')
             {
                 break;
             }
-            if name_so_far && !assignment {
-                let continues_name =
-                    c == '_' || c.is_ascii_alphabetic() || (!text.is_empty() && c.is_ascii_digit());
-                if c == '=' && !text.is_empty() {
-                    assignment = true;
-                } else if !continues_name {
-                    name_so_far = false;
-                }
-            }
             match c {
-                '\'' => {
+                '\'' if self.shell != Shell::Cmd => {
                     self.pos += 1;
                     loop {
                         match self.peek() {
                             None => return Err(Unsplittable("a quote is not closed")),
+                            // PowerShell: `''` is one quote inside the string.
+                            Some('\'') if !posix && self.peek_at(1) == Some('\'') => {
+                                text.push('\'');
+                                self.pos += 1;
+                            }
                             Some('\'') => break,
                             Some(c) => text.push(c),
                         }
@@ -361,6 +581,14 @@ impl Parser {
                 '"' => {
                     self.pos += 1;
                     self.double_quoted(&mut text, &mut exact, subs)?;
+                }
+                '$' if self.shell == Shell::Cmd => {
+                    text.push(c);
+                    self.pos += 1;
+                }
+                '\\' if !posix => {
+                    text.push(c);
+                    self.pos += 1;
                 }
                 '\\' => {
                     self.pos += 1;
@@ -394,6 +622,7 @@ impl Parser {
             }
         }
         let raw: String = self.chars[start..self.pos].iter().collect();
+        let assignment = posix && is_assignment(&raw);
         Ok(Word {
             text,
             raw,
@@ -408,12 +637,22 @@ impl Parser {
         exact: &mut bool,
         subs: &mut Vec<SimpleCommand>,
     ) -> Result<(), Unsplittable> {
+        let posix = self.shell == Shell::Posix;
         loop {
             match self.peek() {
                 None => return Err(Unsplittable("a quote is not closed")),
+                // PowerShell: `""` is one quote inside the string.
+                Some('"') if self.shell == Shell::PowerShell && self.peek_at(1) == Some('"') => {
+                    text.push('"');
+                    self.pos += 2;
+                }
                 Some('"') => {
                     self.pos += 1;
                     return Ok(());
+                }
+                Some(c @ ('\\' | '$')) if self.shell == Shell::Cmd || (c == '\\' && !posix) => {
+                    text.push(c);
+                    self.pos += 1;
                 }
                 Some('\\') => {
                     self.pos += 1;
@@ -514,7 +753,7 @@ impl Parser {
         }
         let inner: String = self.chars[start..self.pos].iter().collect();
         self.pos += 1;
-        subs.extend(split_at_depth(&inner, self.depth + 1)?);
+        subs.extend(split_at_depth(&inner, self.shell, self.depth + 1)?);
         *exact = false;
         Ok(())
     }
@@ -545,8 +784,8 @@ impl CommandPattern {
     /// The rule's words, read with the splitter. A rule names one simple
     /// command, with no redirection and nothing the shell would expand.
     pub(super) fn parse(subject: &str) -> Result<Self, String> {
-        let commands =
-            split(subject).map_err(|Unsplittable(why)| format!("it cannot be read: {why}"))?;
+        let commands = split(subject, Shell::Posix)
+            .map_err(|Unsplittable(why)| format!("it cannot be read: {why}"))?;
         let [command] = commands.as_slice() else {
             return Err("a command rule names one simple command".into());
         };
@@ -571,6 +810,26 @@ impl CommandPattern {
             })
             .collect::<Result<_, _>>()?;
         Ok(Self(words))
+    }
+
+    /// Whether this rule might name something in `line`, a line that could
+    /// not be split: it does when it starts with a wildcard, or when its
+    /// program appears anywhere in the line as a word, quotes and escapes
+    /// set aside.
+    pub(super) fn might_name(&self, line: &str) -> bool {
+        let program = match self.0.first() {
+            Some(PatternWord::Literal(literal)) => program_name(literal),
+            _ => return true,
+        };
+        let unquoted: String = line
+            .chars()
+            .filter(|c| !matches!(c, '\'' | '"' | '`' | '^'))
+            .collect();
+        unquoted
+            .split(|c: char| c.is_whitespace() || ";&|()<>{}$,=".contains(c))
+            .any(|token| {
+                program_name(token) == program || program_name(&token.replace('\\', "")) == program
+            })
     }
 
     /// Whether this is `*`: every command.
@@ -649,9 +908,17 @@ fn program_name(text: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Each command as its words' text, ` `-joined, with redirects after.
     fn parts(line: &str) -> Vec<String> {
-        split(line)
+        parts_in(Shell::Posix, line)
+    }
+
+    fn refused(line: &str) {
+        refused_in(Shell::Posix, line);
+    }
+
+    /// Each command as its words' text, ` `-joined, with redirects after.
+    fn parts_in(shell: Shell, line: &str) -> Vec<String> {
+        split(line, shell)
             .unwrap_or_else(|e| panic!("{line:?} did not split: {}", e.0))
             .iter()
             .map(|command| {
@@ -677,11 +944,11 @@ mod tests {
             .collect()
     }
 
-    fn refused(line: &str) {
+    fn refused_in(shell: Shell, line: &str) {
         assert!(
-            split(line).is_err(),
-            "{line:?} should not split: {:?}",
-            split(line)
+            split(line, shell).is_err(),
+            "{line:?} should not split in {shell:?}: {:?}",
+            split(line, shell)
         );
     }
 
@@ -780,29 +1047,184 @@ mod tests {
 
     #[test]
     fn powershell_lines() {
+        let ps = |line: &str| parts_in(Shell::PowerShell, line);
+        let refused = |line: &str| refused_in(Shell::PowerShell, line);
         assert_eq!(
-            parts("Get-ChildItem; Remove-Item x"),
+            ps("Get-ChildItem; Remove-Item x"),
             ["Get-ChildItem", "Remove-Item x"]
         );
         assert_eq!(
-            parts("git status | Select-String main"),
+            ps("git status | Select-String main"),
             ["git status", "Select-String main"]
         );
+        assert_eq!(ps("npm test && npm run lint"), ["npm test", "npm run lint"]);
+        assert_eq!(ps("echo $env:PATH"), ["echo ~:PATH"]);
         assert_eq!(
-            parts("npm test && npm run lint"),
-            ["npm test", "npm run lint"]
-        );
-        assert_eq!(parts("echo $env:PATH"), ["echo ~:PATH"]);
-        assert_eq!(
-            parts("Write-Output $(Remove-Item x)"),
+            ps("Write-Output $(Remove-Item x)"),
             ["Remove-Item x", "Write-Output ~"]
+        );
+        // A backslash is an ordinary character, and quotes double.
+        assert_eq!(ps(r"C:\tools\rm.exe -r C:\x"), [r"C:\tools\rm.exe -r C:\x"]);
+        assert_eq!(ps(r#"echo "C:\x" ; rm y"#), [r"echo C:\x", "rm y"]);
+        assert_eq!(
+            ps("echo 'it''s' \"say \"\"hi\"\"\""),
+            [r#"echo it's say "hi""#]
+        );
+        assert_eq!(
+            ps("Get-ChildItem\r\nRemove-Item x"),
+            ["Get-ChildItem", "Remove-Item x"]
         );
         refused("Get-ChildItem | ForEach-Object { Remove-Item $_ }");
         refused("@(1, 2) | % { $_ }");
         refused("& 'C:\\tool.exe' arg");
         refused("foreach ($f in $files) { rm $f }");
-        refused("Write-Host \"a`nb\"");
         refused("<# comment #> rm x");
+        // What PowerShell would read differently from this reading.
+        refused(r#"echo "a\" ; Remove-Item -Recurse x ; echo \"""#);
+        refused(r"echo 'a\' ; Remove-Item x");
+        refused("Write-Host \"a`nb\"");
+        refused("echo '\u{2018} ; Remove-Item x ; \u{2018}'");
+        refused("echo \"\u{201C} ; Remove-Item x ; \u{201C}\"");
+        refused("git status\rRemove-Item x");
+        refused("rm\u{00A0}-rf x");
+        refused("rm\u{2003}x");
+        refused("cmd --% /c del x");
+        // The same lines in POSIX are read as POSIX reads them.
+        assert_eq!(parts(r#"echo "a\" ; rm x""#), [r#"echo a" ; rm x"#]);
+    }
+
+    #[test]
+    fn cmd_lines() {
+        let cmd = |line: &str| parts_in(Shell::Cmd, line);
+        let refused = |line: &str| refused_in(Shell::Cmd, line);
+        assert_eq!(cmd("dir & del x"), ["dir", "del x"]);
+        assert_eq!(cmd("dir && del x || echo no"), ["dir", "del x", "echo no"]);
+        assert_eq!(cmd("type a | findstr b"), ["type a", "findstr b"]);
+        assert_eq!(cmd(r#"del "C:\my dir\x" > nul"#), [r"del C:\my dir\x >nul"]);
+        // No single quotes and no comments in cmd.
+        assert_eq!(cmd("echo 'a & del x'"), ["echo 'a", "del x'"]);
+        assert_eq!(cmd("echo a #& del x"), ["echo a #", "del x"]);
+        assert_eq!(cmd("echo $HOME"), ["echo $HOME"]);
+        refused("echo %PATH%");
+        refused("echo a ^& del x");
+        refused("echo hi!");
+        refused(r#"echo "a\" & del x"#);
+        refused("(dir) & del x");
+        refused("del,x");
+        refused("dir/s");
+        refused("if exist x del x");
+        refused("rem & del x");
+    }
+
+    #[test]
+    fn assignments_include_append_and_subscripts() {
+        for line in ["A+=1 rm -rf x", "A[0]=1 rm x", "A[$i]=1 rm x", "_a1=x rm x"] {
+            let commands = split(line, Shell::Posix).unwrap();
+            let command = commands.last().unwrap().command_words();
+            assert_eq!(command[0].text, "rm", "{line}");
+        }
+        for word in ["A+=1", "A=", "A[x]+=1", "a_b2=c"] {
+            assert!(is_assignment(word), "{word}");
+        }
+        for word in ["=1", "1A=1", "A", "A+1", "A[x", "-A=1", "'A'=1", "A-B=1"] {
+            assert!(!is_assignment(word), "{word}");
+        }
+        let commands = split("A=1 rm x", Shell::PowerShell).unwrap();
+        assert_eq!(
+            commands[0].command_words()[0].text,
+            "A=1",
+            "PowerShell has no such form"
+        );
+    }
+
+    #[test]
+    fn wrappers_show_the_command_they_run() {
+        let views = |line: &str| -> Vec<String> {
+            let commands = split(line, Shell::Posix).unwrap();
+            commands[0]
+                .lenient_views()
+                .iter()
+                .map(|view| {
+                    view.iter()
+                        .map(|w| w.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                })
+                .collect()
+        };
+        assert!(views("sudo -u root rm -rf x").contains(&"rm -rf x".to_owned()));
+        assert!(views("env -i A=1 rm x").contains(&"rm x".to_owned()));
+        assert!(views("timeout 5 nice -n 3 rm x").contains(&"rm x".to_owned()));
+        assert!(views("xargs -0 rm").contains(&"rm".to_owned()));
+        assert!(views("A=1 nohup rm x").contains(&"rm x".to_owned()));
+        assert_eq!(views("git rm x"), ["git rm x", "git rm x"], "not a wrapper");
+    }
+
+    fn scripts(shell: Shell, line: &str) -> Result<Vec<(Shell, String)>, Unsplittable> {
+        let commands = split(line, shell).unwrap();
+        commands[0].scripts()
+    }
+
+    #[test]
+    fn scripts_given_to_shells_are_read() {
+        let posix = |s: &str| Ok(vec![(Shell::Posix, s.to_owned())]);
+        let pwsh = |s: &str| Ok(vec![(Shell::PowerShell, s.to_owned())]);
+        let cmd = |s: &str| Ok(vec![(Shell::Cmd, s.to_owned())]);
+        assert_eq!(
+            scripts(Shell::Posix, "bash -c 'rm -rf x'"),
+            posix("rm -rf x")
+        );
+        assert_eq!(
+            scripts(Shell::Posix, "sh -lc \"rm x; ls\" arg0"),
+            posix("rm x; ls")
+        );
+        assert_eq!(
+            scripts(Shell::Posix, "/bin/bash -o pipefail -c 'rm x'"),
+            posix("rm x")
+        );
+        assert_eq!(scripts(Shell::Posix, "sudo bash -c 'rm x'"), posix("rm x"));
+        assert_eq!(scripts(Shell::Posix, "bash script.sh"), Ok(vec![]));
+        assert_eq!(scripts(Shell::Posix, "git commit -c x"), Ok(vec![]));
+        assert!(scripts(Shell::Posix, "bash -c \"$CMD\"").is_err());
+        assert!(scripts(Shell::Posix, "bash -c").is_err());
+        assert_eq!(
+            scripts(
+                Shell::PowerShell,
+                "pwsh -NoProfile -Command Remove-Item -Recurse x"
+            ),
+            pwsh("Remove-Item -Recurse x")
+        );
+        assert_eq!(
+            scripts(Shell::Posix, "powershell.exe -c 'Remove-Item x'"),
+            pwsh("Remove-Item x")
+        );
+        assert_eq!(
+            scripts(Shell::Posix, "powershell -ep Bypass Remove-Item x"),
+            pwsh("Remove-Item x")
+        );
+        assert_eq!(scripts(Shell::Posix, "pwsh -File x.ps1"), Ok(vec![]));
+        assert!(scripts(Shell::Posix, "pwsh -EncodedCommand AAAA").is_err());
+        assert!(scripts(Shell::Posix, "pwsh -enc AAAA").is_err());
+        assert!(scripts(Shell::PowerShell, "pwsh -Command $script").is_err());
+        assert_eq!(scripts(Shell::Posix, "cmd /c del x"), cmd("del x"));
+        assert_eq!(
+            scripts(Shell::Cmd, "cmd.exe /d /C \"del x & dir\""),
+            cmd("del x & dir")
+        );
+        assert_eq!(scripts(Shell::Cmd, "cmd"), Ok(vec![]));
+    }
+
+    #[test]
+    fn might_name_looks_for_the_program_anywhere() {
+        let might = |rule: &str, line: &str| CommandPattern::parse(rule).unwrap().might_name(line);
+        assert!(might("rm *", "(cd x; rm y)"));
+        assert!(might("rm *", "echo $(r''m y"));
+        assert!(might("rm *", "{ /bin/rm x; }"));
+        assert!(might("rm *", r"( C:\tools\RM.EXE x )"));
+        assert!(!might("rm *", "(cd x; ls y)"));
+        assert!(!might("rm *", "(rmdir x)"));
+        assert!(might("* --force", "(anything)"));
+        assert!(might("*", "(anything)"));
     }
 
     #[test]
@@ -817,16 +1239,16 @@ mod tests {
 
     #[test]
     fn assignments_come_before_the_command() {
-        let commands = split("A=1 B=\"x y\" git status").unwrap();
+        let commands = split("A=1 B=\"x y\" git status", Shell::Posix).unwrap();
         let words: Vec<_> = commands[0]
             .command_words()
             .iter()
             .map(|w| w.text.as_str())
             .collect();
         assert_eq!(words, ["git", "status"]);
-        let commands = split("git A=1").unwrap();
+        let commands = split("git A=1", Shell::Posix).unwrap();
         assert_eq!(commands[0].command_words().len(), 2);
-        let commands = split("'A'=1 x").unwrap();
+        let commands = split("'A'=1 x", Shell::Posix).unwrap();
         assert_eq!(
             commands[0].command_words().len(),
             2,
@@ -836,7 +1258,7 @@ mod tests {
 
     fn rule_matches(rule: &str, line: &str) -> bool {
         let pattern = CommandPattern::parse(rule).unwrap();
-        let commands = split(line).unwrap();
+        let commands = split(line, Shell::Posix).unwrap();
         pattern.matches(&commands.last().unwrap().words, false)
     }
 
@@ -866,8 +1288,10 @@ mod tests {
     #[test]
     fn deny_rules_match_leniently() {
         let pattern = CommandPattern::parse("rm *").unwrap();
-        let lenient = |line: &str| pattern.matches(&split(line).unwrap()[0].words, true);
-        let strict = |line: &str| pattern.matches(&split(line).unwrap()[0].words, false);
+        let lenient =
+            |line: &str| pattern.matches(&split(line, Shell::Posix).unwrap()[0].words, true);
+        let strict =
+            |line: &str| pattern.matches(&split(line, Shell::Posix).unwrap()[0].words, false);
         assert!(!strict("$RM -rf /"));
         assert!(lenient("$RM -rf /"));
         for line in [

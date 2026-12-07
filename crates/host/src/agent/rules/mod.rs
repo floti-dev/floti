@@ -9,9 +9,9 @@
 //!
 //! | mode | read | write | command | web | tool |
 //! |---|---|---|---|---|---|
-//! | Plan | allow | deny | deny | ask | ask |
-//! | Manual (Ask) | allow | ask | ask | ask | ask |
-//! | AcceptEdits | allow | allow inside the session's folders, else ask | ask | ask | ask |
+//! | Plan | allow inside the session's folders, else ask | deny | deny | ask | ask |
+//! | Manual (Ask) | allow inside, else ask | ask | ask | ask | ask |
+//! | AcceptEdits | allow inside, else ask | allow inside, else ask | ask | ask | ask |
 //! | DontAsk | deny | deny | deny | deny | deny |
 //! | BypassPermissions | allow | allow | allow | allow | allow |
 //! | Auto | defer | defer | defer | defer | defer |
@@ -21,8 +21,15 @@
 //! An action the matcher cannot read with confidence (a command line it
 //! cannot split, a path it cannot place) is never allowed by a rule, and a
 //! deny or ask rule that might name it does. A command line that cannot be
-//! split at all is asked about, or denied where the mode refuses commands or
-//! a rule denies every command, and never allowed or deferred.
+//! split at all is never allowed: in Auto it is denied when a deny rule
+//! might name it and deferred otherwise; in the other modes it is asked
+//! about, or denied where the mode refuses commands or a rule denies every
+//! command.
+//!
+//! Deny and ask rules also see through a wrapper (`env rm`, `sudo rm`,
+//! `xargs rm`) and into a literal script handed to a shell (`bash -c`,
+//! `pwsh -Command`, `cmd /c`); a script that is not a literal cannot be
+//! read. Allow rules name only the command as written.
 //!
 //! The matcher is a pure function of the rules, the mode, the session's
 //! folders and the action: it opens no file, starts no process and reads no
@@ -40,11 +47,12 @@ mod path;
 
 use floti_protocol::channels::common::PermissionMode;
 
+pub use command::Shell;
 pub use grammar::{Effect, Kind, Rule, RuleError, RuleSet, RuleSetError};
 pub use json::{LaunchRules, LaunchRulesError, RULES_FILE};
 pub use path::{FoldersError, PathStyle, SessionFolders};
 
-use command::{Redirect, SimpleCommand, Word};
+use command::{CommandPattern, Redirect, SimpleCommand, Unsplittable, Word};
 use grammar::{Subject, WebSubject};
 use path::{Absolute, glob_match};
 
@@ -60,9 +68,16 @@ pub enum Action {
     Write {
         path: String,
     },
-    /// Running a command line in the session's shell.
+    /// Running a command line.
     Command {
         line: String,
+        /// The shell that runs it, which decides how it is read.
+        shell: Shell,
+        /// The folder it runs in, as the agent gave it (absolute, or
+        /// relative to the working folder), or `None` when the agent does
+        /// not say. A relative path the line redirects to or from is placed
+        /// from it, and cannot be placed without it.
+        cwd: Option<String>,
     },
     Web(WebAction),
     /// Calling a tool: one a server serves (Floti's families, a plugin's or
@@ -100,8 +115,7 @@ impl Action {
 pub enum Decision {
     /// It proceeds without asking.
     Allow,
-    /// No answer: the agent's own judge decides. Only Auto gives it, and
-    /// only for an action no rule names.
+    /// No answer: the agent's own judge decides. Only Auto gives it.
     Defer,
     /// The agent asks the person, in its own prompt.
     Ask,
@@ -134,7 +148,16 @@ pub fn decide(
         Action::Write { path } => {
             decide_path(rules, mode, Kind::Write, folders.resolve(path), folders)
         }
-        Action::Command { line } => decide_command(rules, mode, folders, line),
+        Action::Command { line, shell, cwd } => {
+            let cwd = cwd.as_deref().and_then(|cwd| folders.resolve(cwd));
+            Line {
+                rules,
+                mode,
+                folders,
+                cwd: cwd.as_ref(),
+            }
+            .decide(line, *shell)
+        }
         Action::Web(web) => decide_web(rules, mode, web),
         Action::Tool { server, name } => {
             let named = first_effect(rules, Kind::Tool, |subject, _| match subject {
@@ -164,14 +187,14 @@ fn first_effect(
 }
 
 /// What `mode` gives an action of `kind` no rule names. `inside` is whether
-/// a write lands inside the session's folders, `None` when unknown.
+/// a path lands inside the session's folders, `None` when unknown.
 fn mode_default(mode: PermissionMode, kind: Kind, inside: Option<bool>) -> Decision {
     use Decision::{Allow, Ask, Defer, Deny};
     match (mode, kind) {
         (PermissionMode::Auto, _) => Defer,
         (PermissionMode::BypassPermissions, _) => Allow,
         (PermissionMode::DontAsk, _) => Deny,
-        (_, Kind::Read) => Allow,
+        (_, Kind::Read) if inside == Some(true) => Allow,
         (PermissionMode::Plan, Kind::Write | Kind::Command) => Deny,
         (PermissionMode::AcceptEdits, Kind::Write) if inside == Some(true) => Allow,
         _ => Ask,
@@ -202,10 +225,12 @@ fn decide_path(
 }
 
 fn decide_web(rules: &RuleSet, mode: PermissionMode, web: &WebAction) -> Decision {
+    // `host.` is the same host as `host`.
     let host = match web {
-        WebAction::Fetch { url } => url::Url::parse(url)
-            .ok()
-            .and_then(|url| url.host_str().map(str::to_lowercase)),
+        WebAction::Fetch { url } => url::Url::parse(url).ok().and_then(|url| {
+            url.host_str()
+                .map(|host| host.strip_suffix('.').unwrap_or(host).to_lowercase())
+        }),
         WebAction::Search => None,
     };
     let named = first_effect(rules, Kind::Web, |subject, lenient| {
@@ -226,66 +251,137 @@ fn decide_web(rules: &RuleSet, mode: PermissionMode, web: &WebAction) -> Decisio
     named.map_or_else(|| mode_default(mode, Kind::Web, None), Decision::from)
 }
 
-/// A command line: each part it runs decided on its own, files it
-/// redirects as reads and writes, and the line given the most restrictive
-/// of their decisions.
-fn decide_command(
-    rules: &RuleSet,
+/// How deep scripts handed to shells may nest before a line is unreadable.
+const MAX_SCRIPT_DEPTH: usize = 4;
+
+/// A command line's context.
+struct Line<'a> {
+    rules: &'a RuleSet,
     mode: PermissionMode,
-    folders: &SessionFolders,
-    line: &str,
-) -> Decision {
-    let Ok(parts) = command::split(line) else {
-        return unsplittable(rules, mode);
-    };
-    // After a `cd`, a relative path is relative to a folder the line chose.
-    let moves = parts.iter().any(changes_folder);
-    parts
-        .iter()
-        .map(|part| {
-            let command = decide_part(rules, mode, part);
-            part.redirects
-                .iter()
-                .filter_map(|redirect| match redirect {
-                    Redirect::Read(word) => Some((Kind::Read, word)),
-                    Redirect::Write(word) => (!is_sink(word)).then_some((Kind::Write, word)),
-                })
-                .map(|(kind, word)| {
-                    let path = (word.exact && !(moves && !folders.is_anchored(&word.text)))
-                        .then(|| folders.resolve(&word.text))
-                        .flatten();
-                    decide_path(rules, mode, kind, path, folders)
-                })
-                .fold(command, Decision::max)
-        })
-        .max()
-        .expect("a split line has a part")
+    folders: &'a SessionFolders,
+    cwd: Option<&'a Absolute>,
 }
 
-fn decide_part(rules: &RuleSet, mode: PermissionMode, part: &SimpleCommand) -> Decision {
-    let named = first_effect(rules, Kind::Command, |subject, lenient| {
-        let Subject::Command(pattern) = subject else {
-            return false;
+impl Line<'_> {
+    /// Each part the line runs decided on its own, the files it redirects
+    /// as reads and writes, the scripts it hands to shells for deny and ask
+    /// rules, and the line given the most restrictive of their decisions.
+    fn decide(&self, line: &str, shell: Shell) -> Decision {
+        let parts = match command::split(line, shell) {
+            Ok(parts) => parts,
+            Err(_) => return self.unsplittable(line),
         };
-        if lenient {
-            pattern.matches(&part.words, true) || pattern.matches(part.command_words(), true)
+        let inner = match self.scripts(&parts, 0) {
+            Ok(inner) => inner,
+            Err(_) => return self.unsplittable(line),
+        };
+        // After a `cd`, a relative path is relative to a folder the line chose.
+        let from = if parts.iter().any(changes_folder) {
+            None
         } else {
-            pattern.matches(&part.words, false)
+            self.cwd
+        };
+        let named_inside = inner
+            .iter()
+            .filter_map(|part| lenient_effect(self.rules, part))
+            .map(Decision::from)
+            .max();
+        parts
+            .iter()
+            .map(|part| {
+                let command = self.decide_part(part);
+                part.redirects
+                    .iter()
+                    .filter_map(|redirect| match redirect {
+                        Redirect::Read(word) => Some((Kind::Read, word)),
+                        Redirect::Write(word) => (!is_sink(word)).then_some((Kind::Write, word)),
+                    })
+                    .map(|(kind, word)| {
+                        let path = word
+                            .exact
+                            .then(|| self.folders.resolve_from(&word.text, from))
+                            .flatten();
+                        decide_path(self.rules, self.mode, kind, path, self.folders)
+                    })
+                    .fold(command, Decision::max)
+            })
+            .chain(named_inside)
+            .max()
+            .expect("a split line has a part")
+    }
+
+    fn decide_part(&self, part: &SimpleCommand) -> Decision {
+        let named = lenient_effect(self.rules, part).or_else(|| {
+            let allowed = self.rules.rules(Effect::Allow).iter().any(|rule| {
+                matches!(rule.subject(), Subject::Command(pattern) if pattern.matches(&part.words, false))
+            });
+            allowed.then_some(Effect::Allow)
+        });
+        named.map_or_else(
+            || mode_default(self.mode, Kind::Command, None),
+            Decision::from,
+        )
+    }
+
+    /// The parts of every literal script the line's parts hand to a shell,
+    /// read in that shell, scripts within them included.
+    fn scripts(
+        &self,
+        parts: &[SimpleCommand],
+        depth: usize,
+    ) -> Result<Vec<SimpleCommand>, Unsplittable> {
+        let mut out = Vec::new();
+        for part in parts {
+            for (shell, script) in part.scripts()? {
+                if depth >= MAX_SCRIPT_DEPTH {
+                    return Err(Unsplittable("scripts nest too deep"));
+                }
+                let inner = command::split(&script, shell)?;
+                out.extend(self.scripts(&inner, depth + 1)?);
+                out.extend(inner);
+            }
         }
-    });
-    named.map_or_else(|| mode_default(mode, Kind::Command, None), Decision::from)
+        Ok(out)
+    }
+
+    /// A line that cannot be split. In Auto it is denied when a deny rule
+    /// might name something in it and left to the agent's judge otherwise;
+    /// elsewhere it is denied where every command is denied or the mode
+    /// refuses commands, and asked about otherwise.
+    fn unsplittable(&self, line: &str) -> Decision {
+        let deny_patterns = || {
+            self.rules
+                .rules(Effect::Deny)
+                .iter()
+                .filter_map(|rule| match rule.subject() {
+                    Subject::Command(pattern) => Some(pattern),
+                    _ => None,
+                })
+        };
+        if self.mode == PermissionMode::Auto {
+            return if deny_patterns().any(|pattern| pattern.might_name(line)) {
+                Decision::Deny
+            } else {
+                Decision::Defer
+            };
+        }
+        if deny_patterns().any(CommandPattern::names_every_command) {
+            return Decision::Deny;
+        }
+        mode_default(self.mode, Kind::Command, None).max(Decision::Ask)
+    }
 }
 
-/// A line that cannot be split: denied where every command is denied or
-/// the mode refuses commands, and asked about otherwise.
-fn unsplittable(rules: &RuleSet, mode: PermissionMode) -> Decision {
-    let every_command_denied = rules.rules(Effect::Deny).iter().any(
-        |rule| matches!(rule.subject(), Subject::Command(pattern) if pattern.names_every_command()),
-    );
-    if every_command_denied {
-        return Decision::Deny;
-    }
-    mode_default(mode, Kind::Command, None).max(Decision::Ask)
+/// The deny or ask rule naming a part, matched leniently: by the command,
+/// and by what any wrapper in front of it runs.
+fn lenient_effect(rules: &RuleSet, part: &SimpleCommand) -> Option<Effect> {
+    let views = part.lenient_views();
+    [Effect::Deny, Effect::Ask].into_iter().find(|&effect| {
+        rules.rules(effect).iter().any(|rule| match rule.subject() {
+            Subject::Command(pattern) => views.iter().any(|view| pattern.matches(view, true)),
+            _ => false,
+        })
+    })
 }
 
 /// Whether a part changes the folder later parts run in, or might.

@@ -262,7 +262,8 @@ fn web_subject(subject: &str) -> Result<WebSubject, String> {
         "search" => WebSubject::Search,
         "fetch" => WebSubject::Fetch,
         host => {
-            let host = host.strip_prefix("domain:").unwrap_or(host).to_lowercase();
+            let host = host.strip_prefix("domain:").unwrap_or(host);
+            let host = host.strip_suffix('.').unwrap_or(host).to_lowercase();
             let fine = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '*' | '_');
             if host.is_empty() || !host.chars().all(fine) {
                 return Err(format!(
@@ -572,6 +573,7 @@ mod tests {
             "command(git status *)"
         );
         assert_eq!(shown("web(domain:Example.COM)"), "web(example.com)");
+        assert_eq!(shown("web(example.com.)"), "web(example.com)");
     }
 
     #[test]
