@@ -175,10 +175,10 @@ export interface SentenceWorktree {
  * drops it.
  *
  * A session started as an agent says so ("as the research-lead agent"), with
- * the agent's tool rules among the flags (`rules: 'flags'`, the dialog) or
- * named in words (`rules: 'named'`, the popover, which leaves them to Ctrl+N),
- * that its instructions go in after the project's with nothing typed, and
- * whether it can start agents of its own. A new worktree it starts in is named
+ * its tool rules named in words (Floti's hook applies them, so no flag carries
+ * them), that its instructions go in after the project's with nothing typed
+ * (`rules: 'flags'`, the dialog; the popover, `rules: 'named'`, leaves that to
+ * Ctrl+N), and whether it can start agents of its own. A new worktree it starts in is named
  * with its branch and the branch it is cut from. `model` and `effort` are the
  * pickers' when given, and the profile's when left out.
  *
@@ -243,19 +243,13 @@ export function launchSentence(options: {
 
   const model = options.model === undefined ? (profile?.model ?? null) : options.model
   const effort = options.effort === undefined ? (profile?.effort ?? null) : options.effort
-  const spelled = agent !== null && rules === 'flags'
   const flags = [
     ...(model ? ['--model', model] : []),
     ...(effort ? ['--effort', effort] : []),
     ...(permissionMode !== null ? ['--permission-mode', permissionMode] : []),
-    ...(spelled && agent.allowedTools.length > 0 ? ['--allowedTools', agent.allowedTools.join(',')] : []),
-    ...(spelled && agent.disallowedTools.length > 0
-      ? ['--disallowedTools', agent.disallowedTools.join(',')]
-      : []),
     ...(profile?.agent ? ['--agent', profile.agent] : [])
   ]
-  const named =
-    agent !== null && rules === 'named' && (agent.allowedTools.length > 0 || agent.disallowedTools.length > 0)
+  const named = agent !== null && (agent.allowedTools.length > 0 || agent.disallowedTools.length > 0)
   if (flags.length > 0) {
     parts.push(
       { text: profile === null && agent === null ? ' with ' : ', and ' },

@@ -750,7 +750,7 @@ fn shipped(name: &str) -> AgentDefinition {
 fn the_reviewer_reads_and_gives_one_complete_review_most_severe_first_without_editing() {
     let agent = shipped("reviewer");
     assert!(!agent.can_start && !agent.worktree);
-    assert_eq!(agent.disallowed_tools, ["Edit", "Write", "NotebookEdit"]);
+    assert_eq!(agent.disallowed_tools, ["write(**)"]);
     assert_eq!(agent.model_for(&BackendId::claude_code()), Some("opus"));
     assert_eq!(
         agent.effort_for(&BackendId::claude_code()),
@@ -774,8 +774,8 @@ fn the_reviewer_reads_and_gives_one_complete_review_most_severe_first_without_ed
 fn the_researcher_finds_out_with_sources_and_changes_no_project_file() {
     let agent = shipped("researcher");
     assert!(!agent.can_start && !agent.worktree);
-    // Write stays: a long answer goes in a file outside the project.
-    assert_eq!(agent.disallowed_tools, ["Edit", "NotebookEdit"]);
+    // Writing outside the project stays: a long answer goes in a file there.
+    assert_eq!(agent.disallowed_tools, ["write(./**)"]);
     for rule in [
         "Answer the question your task asks from the code",
         "change no file of the project",
@@ -817,7 +817,7 @@ fn the_worker_fixes_its_review_runs_only_its_checks_and_touches_only_its_item() 
 fn the_lead_plans_orders_and_briefs_the_work_sees_one_review_through_and_keeps_a_tracker() {
     let agent = shipped("lead");
     assert!(agent.can_start && !agent.worktree);
-    assert_eq!(agent.disallowed_tools, ["Edit", "Write", "NotebookEdit"]);
+    assert_eq!(agent.disallowed_tools, ["write(**)"]);
     for part in [
         "Otherwise your user is the person",
         "## Planning",
@@ -873,14 +873,13 @@ fn no_shipped_agent_asks_before_a_tool_call_names_a_plugin_or_heavy_work() {
             assert!(!lower.contains(word), "{file} names {word}");
         }
     }
-    for name in ["reviewer", "researcher"] {
+    // Neither writes into the project, by any tool or command.
+    for (name, rule) in [("reviewer", "write(**)"), ("researcher", "write(./**)")] {
         let agent = shipped(name);
-        for tool in ["Edit", "NotebookEdit"] {
-            assert!(
-                agent.disallowed_tools.iter().any(|t| t == tool),
-                "{name} disallows {tool}"
-            );
-        }
+        assert!(
+            agent.disallowed_tools.iter().any(|t| t == rule),
+            "{name} disallows {rule}"
+        );
     }
 }
 

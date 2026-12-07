@@ -92,6 +92,8 @@ pub struct Acted {
     pub answer: Option<String>,
     /// `ran`, `refused`, `allowed` (by a person) or `declined`.
     pub outcome: Option<String>,
+    /// Whether the agent asked a person, at its hook's ask or on its own.
+    pub asked: bool,
 }
 
 /// `path` with links resolved, in the form a process reports its own folder

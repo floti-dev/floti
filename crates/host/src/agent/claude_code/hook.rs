@@ -79,6 +79,14 @@ impl EventFormat for ClaudeCodeFormat {
         "claude-code"
     }
 
+    /// Claude Code is launched in the mode Floti's stands for (Manual as
+    /// `default`), so its own mode, its user's own rules and its read-only
+    /// command allowance decide what Floti's rules do not name, as they did
+    /// before the hook.
+    fn modes_are_its_own(&self) -> bool {
+        true
+    }
+
     fn read(
         &self,
         input: &[u8],

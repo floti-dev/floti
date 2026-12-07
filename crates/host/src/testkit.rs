@@ -47,7 +47,7 @@ pub use client::{PATIENCE, TestClient, eventually, names_unserved_channel};
 pub use node::node;
 pub use other_agent::{
     OTHER_AGENT_HOME_VAR, OtherAgent, OtherAgentBackend, OtherAgentRecord, OtherAgentServer,
-    Pasted, ShellRun,
+    Pasted, ShellRun, launch_rules_in,
 };
 pub use process::{
     HostCrash, HostProcess, host_key_when_made, path_without_claude, raw_connection,

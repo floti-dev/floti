@@ -175,7 +175,7 @@ describe('launchSentence for a session started as an agent', () => {
     canStart: true
   }
 
-  it('says what the agent adds: every flag, where its instructions go, and that it can start agents', () => {
+  it('says what the agent adds: its flags, its tool rules in words, where its instructions go, and that it can start agents', () => {
     const p = profile({ name: 'studio-docs', overlays: [repo('lumen-web')], access: [repo('lumen-web')], model: 'haiku' })
     expect(
       read(
@@ -191,7 +191,7 @@ describe('launchSentence for a session started as an agent', () => {
         })
       )
     ).toBe(
-      "Runs `claude` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead agent with the studio-docs profile, composing `lumen-web`, and `--model opus --effort xhigh --permission-mode plan --allowedTools Read,Grep,Bash(git log:*) --disallowedTools Edit,Write`. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
+      "Runs `claude` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead agent with the studio-docs profile, composing `lumen-web`, and `--model opus --effort xhigh --permission-mode plan` and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
     )
   })
 
@@ -215,7 +215,7 @@ describe('launchSentence for a session started as an agent', () => {
         })
       )
     ).toBe(
-      "Runs `claude` in a new worktree, `~\\.harness\\dev\\repos\\orbit-api\\.floti\\worktrees\\orbit-api` on branch `agent/orbit-api` cut from `main`, as the worker agent, and `--permission-mode acceptEdits --disallowedTools mcp__floti-plugin-trackr__create`. Its instructions go in after the project's; nothing is typed into the terminal. It gets no floti-agents tools."
+      "Runs `claude` in a new worktree, `~\\.harness\\dev\\repos\\orbit-api\\.floti\\worktrees\\orbit-api` on branch `agent/orbit-api` cut from `main`, as the worker agent, and `--permission-mode acceptEdits` and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It gets no floti-agents tools."
     )
   })
 

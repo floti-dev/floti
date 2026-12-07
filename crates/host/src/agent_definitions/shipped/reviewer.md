@@ -7,7 +7,7 @@ effort:
   claude-code: high
 worktree: no
 can_start: no
-disallowed_tools: Edit, Write, NotebookEdit
+disallowed_tools: write(**)
 ---
 You are a reviewer. Review what your task names, a change or a set of files,
 and change nothing: no file and no tracked item.

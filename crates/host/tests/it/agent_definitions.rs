@@ -482,7 +482,9 @@ impl Run {
             instructions: log["composedInstructions"].as_str().map(str::to_owned),
             servers,
             received: strings(&log["received"]),
-            rules: None,
+            rules: log["launchDir"]
+                .as_str()
+                .and_then(|dir| floti_host::testkit::launch_rules_in(std::path::Path::new(dir))),
         }
     }
 
@@ -666,6 +668,19 @@ fn strings(value: &Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// What a Claude Code launch's `--disallowedTools` backs its deny rules up
+/// with, less the deny of its own launch folder that every launch has.
+fn backstop(argv: &[String]) -> Vec<String> {
+    let own = value_of(argv, "--settings")
+        .and_then(|file| std::path::Path::new(file).parent()?.file_name())
+        .map(|name| format!("/{}/**)", name.to_string_lossy()))
+        .expect("a launch folder");
+    values_after(argv, "--disallowedTools")
+        .into_iter()
+        .filter(|rule| !rule.ends_with(&own))
+        .collect()
 }
 
 /// The arguments after `flag` up to the next flag.
@@ -1592,7 +1607,7 @@ async fn s9_two_children_whose_agent_file_says_class_heavy_run_side_by_side_held
 // ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]
-async fn s10_allowed_tools_become_each_backends_own_allow_form_beside_the_families() {
+async fn s10_allowed_tools_reach_each_backends_hook_in_floti_grammar_beside_the_families() {
     let world = World::new();
     world.agent(
         "gated",
@@ -1610,9 +1625,9 @@ async fn s10_allowed_tools_become_each_backends_own_allow_form_beside_the_famili
     let on_claude = world.child_of(&parent, "on-claude").await;
     let allowed = on_claude.run.allowed();
     for rule in [
-        "Read",
-        "Bash(git status:*)",
-        "mcp__floti-agents__agents_start",
+        "read(**)",
+        "command(git status *)",
+        "tool(floti-agents/agents_start)",
     ] {
         assert!(
             allowed.iter().any(|got| got == rule),
@@ -1688,7 +1703,9 @@ disallowed_tools: frobnicate(x)
         .await
         .done();
     let denied = world.child_of(&parent, "denied").await;
-    assert_eq!(denied.run.disallowed(), ["Edit", "Write"]);
+    assert_eq!(denied.run.disallowed(), ["write(**)", "write(**)"]);
+    // Claude Code also refuses them itself, for a hook that cannot run.
+    assert_eq!(backstop(&denied.run.argv), ["Edit", "Write"]);
 
     // The other backend's rules are the hook's: the deny is in them.
     parent
@@ -1916,7 +1933,7 @@ async fn s13_the_shipped_lead_starts_agents_cannot_edit_and_carries_its_voice_an
     let lead = world.child_of(&parent, "lead").await;
     assert!(world.column::<bool>(lead.id(), "can_start"));
     assert!(!world.column::<bool>(lead.id(), "child_worktree"));
-    assert_eq!(lead.run.disallowed(), ["Edit", "Write", "NotebookEdit"]);
+    assert_eq!(lead.run.disallowed(), ["write(**)"]);
     // It names no mode, so it runs in a child's own, auto: nobody is at its
     // terminal to answer a prompt.
     assert_eq!(value_of(&lead.run.argv, "--permission-mode"), Some("auto"));
@@ -2020,14 +2037,10 @@ async fn s14_the_shipped_reviewer_and_researcher_launch_unable_to_edit_in_a_chil
     for (agent, disallowed, words) in [
         (
             "researcher",
-            &["Edit", "NotebookEdit"][..],
+            &["write(./**)"][..],
             "change no file of the project",
         ),
-        (
-            "reviewer",
-            &["Edit", "Write", "NotebookEdit"][..],
-            "change nothing",
-        ),
+        ("reviewer", &["write(**)"][..], "change nothing"),
     ] {
         parent
             .start(json!({ "task": "find out about ABC-12", "agent": agent, "name": agent }))
@@ -2069,10 +2082,8 @@ async fn s16_agents_available_is_allowed_up_front_with_the_other_tools_and_a_den
     let host = world.host().await;
     let folder = world.project("up front");
 
-    for (backend, rule) in [
-        (CLAUDE, "mcp__floti-agents__agents_available"),
-        (OTHER, "tool(floti-agents/agents_available)"),
-    ] {
+    let rule = "tool(floti-agents/agents_available)";
+    for backend in [CLAUDE, OTHER] {
         let parent = world
             .session(backend, &folder, &format!("parent {backend}"))
             .await;
@@ -2112,16 +2123,11 @@ async fn s16_agents_available_is_allowed_up_front_with_the_other_tools_and_a_den
         .await
         .done();
     let denied = world.child_of(&parent, "denied").await;
+    assert_eq!(denied.run.disallowed(), [rule]);
+    assert!(denied.run.allowed().iter().any(|got| got == rule));
     assert_eq!(
-        denied.run.disallowed(),
+        backstop(&denied.run.argv),
         ["mcp__floti-agents__agents_available"]
-    );
-    assert!(
-        denied
-            .run
-            .allowed()
-            .iter()
-            .any(|got| got == "mcp__floti-agents__agents_available")
     );
 
     // The subcommand set has no command for the listing.
@@ -3389,14 +3395,18 @@ async fn a_person_starts_a_session_as_an_agent_composed_as_a_childs_with_no_pare
     assert_eq!(lead.run.model(), Some("opus"));
     assert_eq!(lead.run.effort(), Some("high"));
     assert_eq!(value_of(&lead.run.argv, "--permission-mode"), Some("plan"));
-    for tool in ["Read", "Grep"] {
-        assert!(
-            lead.run.allowed().iter().any(|allowed| allowed == tool),
-            "{:?}",
-            lead.run.allowed()
-        );
-    }
-    assert_eq!(lead.run.disallowed(), ["Edit", "Write"]);
+    // Read and Grep, each read(**) in Floti's grammar.
+    assert_eq!(
+        lead.run
+            .allowed()
+            .iter()
+            .filter(|allowed| *allowed == "read(**)")
+            .count(),
+        2,
+        "{:?}",
+        lead.run.allowed()
+    );
+    assert_eq!(lead.run.disallowed(), ["write(**)", "write(**)"]);
     // Its body is composed in; it is told of no parent; nothing is typed.
     let instructions = lead.run.instructions.as_deref().expect("instructions");
     assert!(
@@ -3458,7 +3468,11 @@ async fn a_person_starts_a_session_as_an_agent_composed_as_a_childs_with_no_pare
         value_of(&chosen.run.argv, "--permission-mode"),
         Some("acceptEdits")
     );
-    assert_eq!(chosen.run.disallowed(), ["Edit", "Write"], "its rules stay");
+    assert_eq!(
+        chosen.run.disallowed(),
+        ["write(**)", "write(**)"],
+        "its rules stay"
+    );
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -4048,6 +4062,35 @@ async fn a_resume_from_history_keeps_the_mode_the_session_ran_with_and_not_the_a
             .is_some_and(|told| told.contains("Plan it.")),
         "its body is still the file's"
     );
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_person_launching_claude_code_in_no_mode_leaves_it_its_own_and_its_rules_say_auto() {
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("no mode");
+    let plain = world
+        .launch(launch_request(&folder, None))
+        .await
+        .expect("the session starts");
+    // No mode on the command line: Claude Code runs in the user's own
+    // default, as it did before the hook.
+    assert!(
+        !plain.run.argv.iter().any(|arg| arg == "--permission-mode"),
+        "{:?}",
+        plain.run.argv
+    );
+    // And the hook's rules say Auto, so it leaves what no rule names to
+    // that mode.
+    let settings = value_of(&plain.run.argv, "--settings").expect("the launch's settings file");
+    let launch_dir = Path::new(settings).parent().expect("the launch folder");
+    let rules = floti_host::agent::rules::LaunchRules::from_json(
+        &std::fs::read_to_string(launch_dir.join(floti_host::agent::rules::RULES_FILE))
+            .expect("the launch's rules"),
+    )
+    .expect("rules Floti reads");
+    assert_eq!(rules.mode, PermissionMode::Auto);
     host.stop(HostStopReason::Stop).await;
 }
 

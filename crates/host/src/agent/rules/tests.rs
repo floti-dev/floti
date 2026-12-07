@@ -903,7 +903,8 @@ fn every_rule_in_use_today_reads_as_a_floti_rule() {
         .flat_map(|list| list.split(','))
         .map(|rule| rule.trim().to_owned())
         .collect();
-    assert!(in_use.contains(&"NotebookEdit".to_owned()), "{in_use:?}");
+    // The shipped agents' rules are in Floti's grammar.
+    assert!(in_use.contains(&"write(./**)".to_owned()), "{in_use:?}");
     let commands = crate::server::floti_agents::COMMANDS
         .iter()
         .copied()
@@ -925,6 +926,7 @@ fn every_rule_in_use_today_reads_as_a_floti_rule() {
             "Read",
             "Write",
             "Edit",
+            "NotebookEdit",
             "WebFetch",
             "WebSearch",
             "Bash(git status:*)",

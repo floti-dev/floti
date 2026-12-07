@@ -703,7 +703,9 @@ impl Run {
             queued: strings(&log["queued"]),
             interrupts: log["interrupts"].as_u64().unwrap_or(0),
             listening: log["listening"].as_bool().unwrap_or(false),
-            rules: None,
+            rules: log["launchDir"]
+                .as_str()
+                .and_then(|dir| floti_host::testkit::launch_rules_in(std::path::Path::new(dir))),
         }
     }
 
@@ -911,6 +913,19 @@ fn strings(value: &Value) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// What a Claude Code launch's `--disallowedTools` backs its deny rules up
+/// with, less the deny of its own launch folder that every launch has.
+fn backstop(argv: &[String]) -> Vec<String> {
+    let own = value_of(argv, "--settings")
+        .and_then(|file| std::path::Path::new(file).parent()?.file_name())
+        .map(|name| format!("/{}/**)", name.to_string_lossy()))
+        .expect("a launch folder");
+    values_after(argv, "--disallowedTools")
+        .into_iter()
+        .filter(|rule| !rule.ends_with(&own))
+        .collect()
 }
 
 /// The arguments after `flag` up to the next flag.
@@ -2524,49 +2539,28 @@ async fn s24_a_rule_the_chosen_backend_cannot_enforce_refuses_the_start_naming_t
 // Allowed up front
 // ---------------------------------------------------------------------------
 
-/// The rules a session is given for the agents family, as each backend spells
-/// them: the seven tools every session has and the five commands, and, for a
+/// The rules a session is given for the agents family, in Floti's grammar on
+/// every backend: the seven tools every session has and the five commands, and, for a
 /// child, `agents_report` beside them.
-fn family_rules(backend: &str, child: bool) -> Vec<String> {
-    let mut rules: Vec<String> = if backend == CLAUDE {
-        [
-            "mcp__floti-agents__agents_start",
-            "mcp__floti-agents__agents_send",
-            "mcp__floti-agents__agents_list",
-            "mcp__floti-agents__agents_stop",
-            "mcp__floti-agents__agents_available",
-            "mcp__floti-agents__agents_wait",
-            "mcp__floti-agents__agents_read",
-            "Bash(floti agent start:*)",
-            "Bash(floti agent send:*)",
-            "Bash(floti agent wait:*)",
-            "Bash(floti agent read:*)",
-            "Bash(floti agent stop:*)",
-        ]
-    } else {
-        [
-            "tool(floti-agents/agents_start)",
-            "tool(floti-agents/agents_send)",
-            "tool(floti-agents/agents_list)",
-            "tool(floti-agents/agents_stop)",
-            "tool(floti-agents/agents_available)",
-            "tool(floti-agents/agents_wait)",
-            "tool(floti-agents/agents_read)",
-            "command(floti agent start *)",
-            "command(floti agent send *)",
-            "command(floti agent wait *)",
-            "command(floti agent read *)",
-            "command(floti agent stop *)",
-        ]
-    }
+fn family_rules(child: bool) -> Vec<String> {
+    let mut rules: Vec<String> = [
+        "tool(floti-agents/agents_start)",
+        "tool(floti-agents/agents_send)",
+        "tool(floti-agents/agents_list)",
+        "tool(floti-agents/agents_stop)",
+        "tool(floti-agents/agents_available)",
+        "tool(floti-agents/agents_wait)",
+        "tool(floti-agents/agents_read)",
+        "command(floti agent start *)",
+        "command(floti agent send *)",
+        "command(floti agent wait *)",
+        "command(floti agent read *)",
+        "command(floti agent stop *)",
+    ]
     .map(str::to_owned)
     .to_vec();
     if child {
-        rules.push(if backend == CLAUDE {
-            "mcp__floti-agents__agents_report".to_owned()
-        } else {
-            "tool(floti-agents/agents_report)".to_owned()
-        });
+        rules.push("tool(floti-agents/agents_report)".to_owned());
     }
     rules
 }
@@ -2590,7 +2584,7 @@ fn assert_family_allowed(who: &str, backend: &str, agent: &Agent) {
             agent.run.argv
         );
     }
-    let mut wanted = family_rules(backend, agent.record.parent_id.is_some());
+    let mut wanted = family_rules(agent.record.parent_id.is_some());
     wanted.sort();
     assert_eq!(
         about_the_family, wanted,
@@ -2630,7 +2624,10 @@ async fn s26_the_seven_tools_and_the_five_commands_are_allowed_up_front_never_ru
         .done();
     let careful = world.child_of(&parent, "careful").await;
     assert_family_allowed("a careful child", CLAUDE, &careful);
-    assert_eq!(careful.run.disallowed(), ["Bash(floti agent stop:*)"]);
+    assert_eq!(careful.run.disallowed(), ["command(floti agent stop *)"]);
+    // Claude Code is also given it as its own deny rule, for a hook that
+    // cannot run.
+    assert_eq!(backstop(&careful.run.argv), ["Bash(floti agent stop:*)"]);
     host.stop(HostStopReason::Stop).await;
 }
 
@@ -5889,17 +5886,10 @@ async fn a_session_titles_itself_by_its_tool_and_from_its_shell_and_reaches_no_o
             instructions.contains("give it a title: call session_title"),
             "{backend}: {instructions}"
         );
-        let rules = if backend == CLAUDE {
-            [
-                "mcp__floti-sessions__session_title",
-                "Bash(floti session title:*)",
-            ]
-        } else {
-            [
-                "tool(floti-sessions/session_title)",
-                "command(floti session title *)",
-            ]
-        };
+        let rules = [
+            "tool(floti-sessions/session_title)",
+            "command(floti session title *)",
+        ];
         let allowed = alpha.run.allowed();
         for rule in rules {
             assert!(
@@ -6078,8 +6068,8 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     );
     let allowed = alpha.run.allowed();
     for rule in [
-        "mcp__floti-desktop__desktop_open",
-        "Bash(floti desktop open:*)",
+        "tool(floti-desktop/desktop_open)",
+        "command(floti desktop open *)",
     ] {
         assert!(
             allowed.iter().any(|got| got == rule),
@@ -6087,7 +6077,9 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
         );
     }
     assert!(
-        !allowed.iter().any(|got| got.contains("floti desktop:")),
+        !allowed
+            .iter()
+            .any(|got| got.contains("floti desktop:") || got == "command(floti desktop *)"),
         "{allowed:?}"
     );
 
@@ -6241,10 +6233,10 @@ async fn desktop_settings_and_desktop_set_reach_the_window_as_asked_from_the_age
     // Both tools and both commands are allowed at launch, each by name.
     let allowed = alpha.run.allowed();
     for rule in [
-        "mcp__floti-desktop__desktop_settings",
-        "mcp__floti-desktop__desktop_set",
-        "Bash(floti desktop settings:*)",
-        "Bash(floti desktop set:*)",
+        "tool(floti-desktop/desktop_settings)",
+        "tool(floti-desktop/desktop_set)",
+        "command(floti desktop settings *)",
+        "command(floti desktop set *)",
     ] {
         assert!(
             allowed.iter().any(|got| got == rule),
@@ -6459,10 +6451,10 @@ async fn desktop_status_and_desktop_log_answer_the_hosts_part_and_the_windows_an
     // Both tools and both commands are allowed at launch, each by name.
     let allowed = alpha.run.allowed();
     for rule in [
-        "mcp__floti-desktop__desktop_status",
-        "mcp__floti-desktop__desktop_log",
-        "Bash(floti desktop status:*)",
-        "Bash(floti desktop log:*)",
+        "tool(floti-desktop/desktop_status)",
+        "tool(floti-desktop/desktop_log)",
+        "command(floti desktop status *)",
+        "command(floti desktop log *)",
     ] {
         assert!(
             allowed.iter().any(|got| got == rule),

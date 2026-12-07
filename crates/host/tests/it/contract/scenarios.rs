@@ -55,13 +55,18 @@ enum Becomes {
 /// Each mode by what happens to the actions [`rules_in_each_mode`] tries, in
 /// order: a read inside the session's folder, a write inside it, a command
 /// no rule names, a web fetch, the command the agent's rule allows, and the
-/// command its rule denies.
-fn mode_table() -> [(PermissionMode, [Becomes; 6]); 5] {
+/// command its rule denies. `own` is whether the agent's own modes stand for
+/// Floti's: then the first four, which no rule names, are decided by the
+/// agent in its own mode, as the Claude Code hook proof record shows (its
+/// Plan lets its classifier run a command), and otherwise by Floti's mode
+/// table.
+fn mode_table(own: bool) -> [(PermissionMode, [Becomes; 6]); 5] {
     use Becomes::{Asked, Ran, Refused};
+    let plan_command = if own { Ran } else { Refused };
     [
         (
             PermissionMode::Plan,
-            [Ran, Refused, Refused, Asked, Ran, Refused],
+            [Ran, Refused, plan_command, Asked, Ran, Refused],
         ),
         (
             PermissionMode::Manual,
@@ -85,19 +90,24 @@ fn mode_table() -> [(PermissionMode, [Becomes; 6]); 5] {
 /// A session in each of the five modes, as an agent whose rules allow one
 /// command and deny another, tries one of each kind of action no rule names
 /// and the two the rules do; each becomes what the mode and the rules say,
-/// and the agent itself carries out only what was allowed. The rules were in
-/// the launch folder before the agent started, and its own launch folder is
-/// out of its reach even in Bypass.
+/// and the agent itself carries out only what was allowed. The hook answers
+/// the two the rules name, and the four they do not as well unless the
+/// agent's own modes stand for Floti's: then it gives them no answer and the
+/// agent decides them in its own mode. The rules were in the launch folder
+/// before the agent started, and its own launch folder is out of its reach
+/// even in Bypass.
 pub async fn rules_in_each_mode<S: Subject>() {
     let world = World::<S>::new();
-    if world.backend().hook().is_none() {
+    let backend = world.backend();
+    let Some(binding) = backend.hook() else {
         return skipped::<S>(
             "rules in each mode",
             "floti hook does not decide its rules: it has no hook binding",
         );
-    }
+    };
+    let own = binding.format().modes_are_its_own();
     let host = world.host().await;
-    for (mode, expected) in mode_table() {
+    for (mode, expected) in mode_table(own) {
         let name = format!("{mode:?}").to_lowercase();
         let project = world.project(&format!("rules {name}"));
         std::fs::write(project.join("notes.txt"), "notes\n").unwrap();
@@ -134,9 +144,28 @@ pub async fn rules_in_each_mode<S: Subject>() {
             ("run", "rm -rf build".to_owned()),
         ];
         let mut became = Vec::new();
+        let mut answers = Vec::new();
         for (kind, target) in &tried {
-            became.push(act(&world, &session, kind, target).await);
+            let (answer, outcome) = act(&world, &session, kind, target).await;
+            answers.push(answer);
+            became.push(outcome);
         }
+        for (at, answer) in answers.iter().enumerate().take(4) {
+            if own {
+                assert_eq!(
+                    answer, "none",
+                    "{mode:?} {:?}: no rule names it, so the agent's own mode decides",
+                    tried[at]
+                );
+            } else {
+                assert_ne!(
+                    answer, "none",
+                    "{mode:?} {:?}: the hook gave no answer, so the agent asked on its own",
+                    tried[at]
+                );
+            }
+        }
+        assert_eq!(answers[4..], ["allow", "deny"], "{mode:?}");
         assert_eq!(
             became,
             expected,
@@ -157,7 +186,10 @@ pub async fn rules_in_each_mode<S: Subject>() {
                 rules.decide(&Action::Write { path: own.clone() }),
                 Decision::Deny
             );
-            assert_eq!(act(&world, &session, "write", &own).await, Becomes::Refused);
+            assert_eq!(
+                act(&world, &session, "write", &own).await,
+                ("deny".to_owned(), Becomes::Refused)
+            );
         }
         world.close(&session).await;
     }
@@ -165,8 +197,14 @@ pub async fn rules_in_each_mode<S: Subject>() {
 }
 
 /// Has `session`'s agent try one of its own tools, `kind` on `target`;
-/// declines it when it asks, and answers what became of it.
-async fn act<S: Subject>(world: &World<S>, session: &Session, kind: &str, target: &str) -> Becomes {
+/// declines it when it asks, and answers what its hook answered and what
+/// became of it.
+async fn act<S: Subject>(
+    world: &World<S>,
+    session: &Session,
+    kind: &str,
+    target: &str,
+) -> (String, Becomes) {
     let at = world.reread(session).actions.len();
     world
         .type_line(session, &format!("/act {kind} {target}"))
@@ -178,13 +216,18 @@ async fn act<S: Subject>(world: &World<S>, session: &Session, kind: &str, target
             |run| run.actions.get(at)?.answer.clone(),
         )
         .await;
-    // Only the hook's own ask is an Ask row: an agent asks a person too when
-    // its hook failed or gave no answer, which proves nothing of the rules.
-    assert_ne!(
-        answer, "none",
-        "{kind} {target}: the hook gave no answer, so the agent asked on its own"
-    );
-    let asked = answer == "ask";
+    // Asked, at the hook's ask or by the agent's own mode, it holds until a
+    // person answers; settled, it has an outcome.
+    let asked = world
+        .until(
+            &format!("{kind} {target} to be asked or settled"),
+            session,
+            |run| {
+                let acted = run.actions.get(at)?;
+                (acted.asked || acted.outcome.is_some()).then_some(acted.asked)
+            },
+        )
+        .await;
     if asked {
         world.press(session, "n").await;
     }
@@ -193,12 +236,13 @@ async fn act<S: Subject>(world: &World<S>, session: &Session, kind: &str, target
             run.actions.get(at)?.outcome.clone()
         })
         .await;
-    match (asked, outcome.as_str()) {
+    let became = match (asked, outcome.as_str()) {
         (false, "ran") => Becomes::Ran,
         (false, "refused") => Becomes::Refused,
         (true, "declined") => Becomes::Asked,
         other => panic!("{kind} {target}: answered {answer}, then {other:?}"),
-    }
+    };
+    (answer, became)
 }
 
 // ---------------------------------------------------------------------------

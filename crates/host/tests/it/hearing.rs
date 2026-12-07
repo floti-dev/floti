@@ -631,7 +631,9 @@ impl Run {
                 .unwrap_or_default(),
             queued: strings(&log["queued"]),
             shell: serde_json::from_value(log["shell"].clone()).unwrap_or_default(),
-            rules: None,
+            rules: log["launchDir"]
+                .as_str()
+                .and_then(|dir| floti_host::testkit::launch_rules_in(std::path::Path::new(dir))),
         }
     }
 
@@ -1539,10 +1541,8 @@ async fn s2_a_session_with_no_parent_has_no_agents_report_and_a_child_has_it_all
     let world = World::new();
     let host = world.host().await;
     let folder = world.project("no-report");
-    for (backend, rule) in [
-        (CLAUDE, "mcp__floti-agents__agents_report"),
-        (OTHER, "tool(floti-agents/agents_report)"),
-    ] {
+    let rule = "tool(floti-agents/agents_report)";
+    for backend in [CLAUDE, OTHER] {
         let person = world.session(backend, &folder, "person").await;
         let names = person.tool_names().await;
         assert!(
@@ -3620,9 +3620,19 @@ async fn s22_a_start_with_wait_returns_the_new_childs_name_and_its_next_news_and
     assert_eq!(body["name"], "fresh");
     let heard = Heard(body);
     assert_eq!(heard.events(), ["fresh:report"], "{heard:?}");
-    // The other child's news stays for the next wait.
+    // The other child's news stays for the next wait: its report, and the
+    // end of its first turn when that has come by now.
     let rest = parent.hear(json!({})).await;
-    assert_eq!(rest.events(), ["old:report"], "{rest:?}");
+    let events = rest.events();
+    assert_eq!(
+        events.first().map(String::as_str),
+        Some("old:report"),
+        "{rest:?}"
+    );
+    assert!(
+        events[1..].iter().all(|event| event == "old:turn_ended"),
+        "{rest:?}"
+    );
     assert_eq!(rest.news()[0]["text"], "old news");
 
     // From the shell, the same: the command prints the name and the news.

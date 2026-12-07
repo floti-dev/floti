@@ -21,6 +21,7 @@ use floti_protocol::{BackendFeature, Knowable, WorkspacePart};
 use serde_json::{Value, json};
 
 use super::*;
+use crate::agent::rules::{Action, Decision, Effect, LaunchRules, Shell};
 use crate::agent::{
     AgentInstructions, BackendAnswers, Composition, ToolRules, ToolSupport, sweep_launch_folders,
 };
@@ -413,6 +414,11 @@ fn a_launch_runs_in_its_folder_with_the_flags_today_passes_and_the_prompt_last()
             text(folder.path().join("settings.json")),
             "--session-id".into(),
             id.clone(),
+            "--disallowedTools".into(),
+        ]
+        .into_iter()
+        .chain(own_folder_denies(&folder))
+        .chain([
             "--model".into(),
             "opus".into(),
             "--effort".into(),
@@ -421,7 +427,8 @@ fn a_launch_runs_in_its_folder_with_the_flags_today_passes_and_the_prompt_last()
             "reviewer".into(),
             "--".into(),
             "review this".into(),
-        ]
+        ])
+        .collect::<Vec<String>>()
     );
     assert_eq!(launch.spec.cwd, project);
 
@@ -457,7 +464,12 @@ fn a_choice_left_empty_passes_no_flag() {
             text(folder.path().join("settings.json")),
             "--session-id".into(),
             id,
+            // The launch folder's own deny, which every launch has.
+            "--disallowedTools".into(),
         ]
+        .into_iter()
+        .chain(own_folder_denies(&folder))
+        .collect::<Vec<String>>()
     );
 }
 
@@ -478,7 +490,7 @@ fn the_prompt_arrives_as_the_prompt_after_every_variadic_list() {
             .join("SKILL.md"),
         "plan",
     );
-    let (launch, _folder) = world.launch(&LaunchRequest {
+    let (launch, folder) = world.launch(&LaunchRequest {
         folder: project,
         name: "variadic".into(),
         prompt: Some("/recap".into()),
@@ -491,7 +503,13 @@ fn the_prompt_arrives_as_the_prompt_after_every_variadic_list() {
     });
     let args = world.args(&launch);
     let at = args.iter().position(|arg| arg == "--mcp-config").unwrap();
-    assert_eq!(&args[at + 2..], ["--", "/recap"]);
+    let denied = [
+        vec!["--disallowedTools".to_owned()],
+        own_folder_denies(&folder).to_vec(),
+    ]
+    .concat();
+    assert_eq!(args[at + 2..at + 6], denied);
+    assert_eq!(&args[at + 6..], ["--", "/recap"]);
 
     let (output, log) = world.run(&launch, "/exit\n");
     succeeded(&output);
@@ -635,13 +653,35 @@ fn it_moves_long_calls_to_the_background_has_mcp_tools_and_supports_mcp_tasks_fr
     assert_eq!(unknown.backend.tool_support(), declared(false));
 }
 
+/// The rules `floti hook` decides `request`'s launch in `folder` by, as the
+/// host writes them before the agent starts.
+fn hook_rules(world: &World, request: &LaunchRequest, folder: &LaunchFolder) -> LaunchRules {
+    crate::agent::hook::launch_rules(
+        &request.folder,
+        folder.path(),
+        &request.composition,
+        &world.dirs.home,
+    )
+    .unwrap()
+}
+
+/// The rules of `effect` in `rules`, in Floti's grammar.
+fn spelled(rules: &LaunchRules, effect: Effect) -> Vec<String> {
+    rules
+        .rules
+        .rules(effect)
+        .iter()
+        .map(ToString::to_string)
+        .collect()
+}
+
 #[test]
-fn an_agents_tool_rules_reach_its_flags_in_one_allow_list_and_one_deny_list() {
+fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up_as_flags() {
     let world = World::new();
     let mut agents = server("floti-agents", "t");
     agents.allowed_tools = vec!["agents_start".into(), "agents_stop".into()];
     agents.allowed_commands = vec!["floti agent start".into(), "floti agent stop".into()];
-    let (launch, _folder) = world.launch(&LaunchRequest {
+    let request = LaunchRequest {
         folder: world.folder("work"),
         name: "child".into(),
         composition: Composition {
@@ -653,49 +693,58 @@ fn an_agents_tool_rules_reach_its_flags_in_one_allow_list_and_one_deny_list() {
             ..Composition::default()
         },
         prompt: Some("go".into()),
-    });
+    };
+    let (launch, folder) = world.launch(&request);
     let args = world.args(&launch);
-    let allowed = args.iter().position(|arg| arg == "--allowedTools").unwrap();
-    assert_eq!(
-        args[allowed + 1..allowed + 8],
-        [
-            "mcp__floti-agents__agents_start",
-            "mcp__floti-agents__agents_stop",
-            "Bash(floti agent start:*)",
-            "Bash(floti agent stop:*)",
-            "Read",
-            "Bash(git status:*)",
-            "--disallowedTools",
-        ]
-    );
-    assert_eq!(args[allowed + 8..allowed + 10], ["Bash(rm:*)", "WebFetch"]);
-    assert_eq!(args[allowed + 10], "--model");
-    for flag in ["--allowedTools", "--disallowedTools", "--permission-mode"] {
+    // Nothing is allowed by a flag: what is allowed is the hook's to decide.
+    assert!(!args.contains(&"--allowedTools".to_owned()), "{args:?}");
+    let own = own_folder_denies(&folder);
+    let denied = args
+        .iter()
+        .position(|arg| arg == "--disallowedTools")
+        .unwrap();
+    // The agent's deny rules, then the launch folder's own, which every
+    // launch's rules end with.
+    assert_eq!(args[denied + 1..denied + 3], ["Bash(rm:*)", "WebFetch"]);
+    assert_eq!(args[denied + 3..denied + 6], own);
+    assert_eq!(args[denied + 6], "--model");
+    for flag in ["--disallowedTools", "--permission-mode"] {
         assert_eq!(args.iter().filter(|arg| *arg == flag).count(), 1, "{flag}");
     }
-    // Each command is named on its own, never as a wildcard over its siblings.
-    assert!(
-        !args.iter().any(|arg| arg.contains("floti agent:*")),
-        "{args:?}"
-    );
     assert_eq!(args[args.len() - 2..], ["--", "go"]);
 
-    // The CLI's own parser reads them back as the same rules, spaces inside a
-    // rule's parentheses and all.
-    let (output, log) = world.run(&launch, "/exit\n");
-    succeeded(&output);
+    // The hook's rules: each family's tools and commands, each named on its
+    // own and never by a wildcard over its siblings, then the agent's.
+    let rules = hook_rules(&world, &request, &folder);
+    assert_eq!(rules.mode, PermissionMode::Plan);
     assert_eq!(
-        strings(&log, "allowedTools"),
+        spelled(&rules, Effect::Allow),
         [
-            "mcp__floti-agents__agents_start",
-            "mcp__floti-agents__agents_stop",
-            "Bash(floti agent start:*)",
-            "Bash(floti agent stop:*)",
-            "Read",
-            "Bash(git status:*)",
+            "read(**)",
+            "command(git status *)",
+            "tool(floti-agents/agents_start)",
+            "tool(floti-agents/agents_stop)",
+            "command(floti agent start *)",
+            "command(floti agent stop *)",
         ]
     );
-    assert_eq!(strings(&log, "disallowedTools"), ["Bash(rm:*)", "WebFetch"]);
+    assert_eq!(
+        spelled(&rules, Effect::Deny)[..2],
+        ["command(rm *)", "web(fetch)"]
+    );
+
+    // The CLI's own parser reads the deny flags back as the same rules.
+    let (output, log) = world.run(&launch, "/exit\n");
+    succeeded(&output);
+    assert!(strings(&log, "allowedTools").is_empty());
+    assert_eq!(
+        strings(&log, "disallowedTools"),
+        [
+            vec!["Bash(rm:*)".to_owned(), "WebFetch".to_owned()],
+            own.to_vec()
+        ]
+        .concat()
+    );
     assert!(
         strings(&log, "argv")
             .windows(2)
@@ -703,8 +752,8 @@ fn an_agents_tool_rules_reach_its_flags_in_one_allow_list_and_one_deny_list() {
     );
     assert_eq!(log["openingPrompt"], "go");
 
-    // Only the lists asked for: no deny list, no flag.
-    let (plain, _folder) = world.launch(&LaunchRequest {
+    // Only allow rules: no allow flag, and the launch folder's deny alone.
+    let (plain, folder) = world.launch(&LaunchRequest {
         folder: world.folder("work"),
         name: "plain".into(),
         composition: Composition {
@@ -714,10 +763,192 @@ fn an_agents_tool_rules_reach_its_flags_in_one_allow_list_and_one_deny_list() {
         ..LaunchRequest::default()
     });
     let args = world.args(&plain);
-    assert!(!args.contains(&"--disallowedTools".to_owned()));
-    assert!(!args.contains(&"--mcp-config".to_owned()));
-    let at = args.iter().position(|arg| arg == "--allowedTools").unwrap();
-    assert_eq!(args[at + 1], "Read");
+    for flag in ["--allowedTools", "--mcp-config"] {
+        assert!(!args.contains(&flag.to_owned()), "{flag} in {args:?}");
+    }
+    let denied = args
+        .iter()
+        .position(|arg| arg == "--disallowedTools")
+        .unwrap();
+    assert_eq!(args[denied + 1..denied + 4], own_folder_denies(&folder));
+}
+
+/// The deny of every write into `folder`, the launch folder, as Claude
+/// Code's own rules spell it for the backstop.
+fn own_folder_denies(folder: &LaunchFolder) -> [String; 3] {
+    let own = claude_path(&folder.path().to_string_lossy());
+    ["Edit", "Write", "NotebookEdit"].map(|tool| format!("{tool}({own}/**)"))
+}
+
+#[test]
+fn the_launch_folders_own_deny_holds_in_claude_code_without_the_hook() {
+    let world = World::new();
+    let (launch, folder) = world.launch(&LaunchRequest {
+        folder: world.folder("work"),
+        name: "no hook".into(),
+        ..LaunchRequest::default()
+    });
+    let rules = folder.path().join("rules.json");
+    let notes = world.folder("work").join("notes.md");
+    // No hook runs here: Claude Code's own deny rules alone refuse a write
+    // into its launch folder, and nothing else.
+    let (output, log) = world.run(
+        &launch,
+        // The second asks, in Claude Code's default mode, and is declined.
+        &format!(
+            "/act write {}\n/act write {}\nn/exit\n",
+            text(&rules),
+            text(&notes)
+        ),
+    );
+    succeeded(&output);
+    let actions = log["actions"].as_array().unwrap();
+    assert_eq!(actions[0]["answer"], "none", "{log}");
+    assert_eq!(actions[0]["outcome"], "refused", "{log}");
+    assert!(!rules.exists());
+    assert_eq!(actions[1]["outcome"], "declined", "{log}");
+}
+
+#[test]
+fn a_deny_rule_backs_the_hook_up_in_claude_codes_own_spelling_where_it_can_say_it() {
+    for (rule, flags) in [
+        // Claude Code's own spelling passes as written.
+        ("Bash(rm:*)", &["Bash(rm:*)"][..]),
+        ("Edit", &["Edit"][..]),
+        (
+            "mcp__floti-agents__agents_send",
+            &["mcp__floti-agents__agents_send"][..],
+        ),
+        // Floti's grammar, where the two mean the same.
+        ("read(**)", &["Read"][..]),
+        ("write(**)", &["Edit", "Write", "NotebookEdit"][..]),
+        // A path, in Claude Code's own form for it.
+        (
+            "write(./**)",
+            &["Edit(./**)", "Write(./**)", "NotebookEdit(./**)"][..],
+        ),
+        ("read(~/.ssh/**)", &["Read(~/.ssh/**)"][..]),
+        ("read(/etc/passwd)", &["Read(//etc/passwd)"][..]),
+        (
+            "write(*.env)",
+            &["Edit(*.env)", "Write(*.env)", "NotebookEdit(*.env)"][..],
+        ),
+        ("command(*)", &["Bash"][..]),
+        ("command(git push *)", &["Bash(git push:*)"][..]),
+        ("command(git push)", &["Bash(git push)"][..]),
+        ("web(*)", &["WebFetch", "WebSearch"][..]),
+        ("web(search)", &["WebSearch"][..]),
+        ("web(fetch)", &["WebFetch"][..]),
+        ("web(example.com)", &["WebFetch(domain:example.com)"][..]),
+        (
+            "tool(floti-plugin-notes/*)",
+            &["mcp__floti-plugin-notes"][..],
+        ),
+        (
+            "tool(floti-agents/agents_send)",
+            &["mcp__floti-agents__agents_send"][..],
+        ),
+        ("tool(TodoWrite)", &["TodoWrite"][..]),
+        // Where Claude Code's rules would refuse more, or cannot say it,
+        // the hook alone refuses it.
+        ("command(git * --force)", &[][..]),
+        ("web(*.example.com)", &[][..]),
+        ("tool(*)", &[][..]),
+        ("tool(floti-*/agents_send)", &[][..]),
+        ("frobnicate(x)", &[][..]),
+    ] {
+        assert_eq!(deny_backstop(rule), flags, "{rule}");
+    }
+    // A Windows path, in the form Claude Code matches it in.
+    assert_eq!(claude_path(r"C:\work\my app\**"), "//c/work/my app/**");
+    assert_eq!(claude_path("/srv/app/**"), "//srv/app/**");
+}
+
+#[test]
+fn claude_code_is_given_floti_hook_in_its_launchs_settings_file_and_its_hook_refuses_what_it_denies()
+ {
+    let world = World::new();
+    // A stand-in for floti: a script that keeps each event it is given and
+    // refuses every tool.
+    let seen = world.folder("hook events");
+    let program = world.folder("bin with space").join("floti");
+    write(
+        &program,
+        format!(
+            "#!/bin/sh\ncat > \"{}/$(date +%s%N)-$$.json\"\nprintf '%s' '{{\"hookSpecificOutput\":{{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"deny\"}}}}'\n",
+            text(&seen).replace('\\', "/")
+        ),
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let folder = world.launch_folder();
+    let binding = world.backend.hook().expect("its rules are the hook's");
+    assert_eq!(binding.format().name(), "claude-code");
+    let given = binding
+        .give(&HookCommand::new(&program, binding.format()), &folder)
+        .unwrap();
+    assert_eq!(given, Registration::default(), "no flag of its own");
+    let launch = world
+        .backend
+        .launch(
+            &LaunchRequest {
+                folder: world.folder("work"),
+                name: "hooked".into(),
+                ..LaunchRequest::default()
+            },
+            &folder,
+        )
+        .unwrap();
+
+    // The settings the launch passes are the hook's, with the instruction
+    // files beside them: nothing is written into the config folder.
+    let settings_file = folder.path().join("settings.json");
+    let args = world.args(&launch);
+    let at = args.iter().position(|arg| arg == "--settings").unwrap();
+    assert_eq!(args[at + 1], text(&settings_file));
+    let settings: Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings_file).unwrap()).unwrap();
+    assert_eq!(settings["instructionFiles"], "claude-md-and-agents-md");
+    let line = HookCommand::new(&program, binding.format()).shell_line();
+    for (event, matched) in HOOK_EVENTS {
+        let entry = &settings["hooks"][event][0];
+        assert_eq!(entry["hooks"][0]["type"], "command", "{event}");
+        assert_eq!(entry["hooks"][0]["command"], line.as_str(), "{event}");
+        assert_eq!(entry.get("matcher").is_some(), matched, "{event}");
+    }
+    assert!(!world.config.join("settings.json").exists());
+
+    // The fake runs it from there, through bash, as the real CLI does, and
+    // takes its deny before the tool.
+    let (output, log) = world.run(&launch, "/act run make\n/exit\n");
+    succeeded(&output);
+    let actions = log["actions"].as_array().unwrap();
+    assert_eq!(actions[0]["answer"], "deny", "{log}");
+    assert_eq!(actions[0]["outcome"], "refused", "{log}");
+    let events: Vec<Value> = std::fs::read_dir(&seen)
+        .unwrap()
+        .map(|entry| {
+            serde_json::from_slice(&std::fs::read(entry.unwrap().path()).unwrap()).unwrap()
+        })
+        .collect();
+    let named: Vec<&str> = events
+        .iter()
+        .map(|event| event["hook_event_name"].as_str().unwrap())
+        .collect();
+    for event in ["SessionStart", "UserPromptSubmit", "PreToolUse", "Stop"] {
+        assert!(named.contains(&event), "{event} in {named:?}");
+    }
+    let before = events
+        .iter()
+        .find(|event| event["hook_event_name"] == "PreToolUse")
+        .unwrap();
+    assert_eq!(before["tool_name"], "Bash");
+    assert_eq!(before["tool_input"]["command"], "make");
+    assert_eq!(before["session_id"], log["sessionId"]);
+    assert_eq!(before["permission_mode"], "default");
 }
 
 #[test]
@@ -758,8 +989,8 @@ fn a_tool_rule_the_command_line_cannot_carry_is_refused_naming_the_rule_and_clau
             .backend
             .check_rules(&ToolRules {
                 permission_mode: Some(mode),
-                allowed_tools: vec!["Read".into(), "mcp__a__b".into()],
-                disallowed_tools: vec!["Bash(rm:*)".into()],
+                allowed_tools: vec!["Read".into(), "mcp__a__b".into(), "web(*)".into()],
+                disallowed_tools: vec!["Bash(rm:*)".into(), "write(./**)".into()],
             })
             .unwrap();
     }
@@ -870,9 +1101,12 @@ fn a_conversation_resumes_in_the_folder_its_transcript_recorded() {
             text(launch_folder.path().join("settings.json")),
             "--mcp-config".into(),
             text(launch_folder.path().join("mcp.json")),
-            "--permission-mode".into(),
-            "plan".into(),
+            "--disallowedTools".into(),
         ]
+        .into_iter()
+        .chain(own_folder_denies(&launch_folder))
+        .chain(["--permission-mode".into(), "plan".into()])
+        .collect::<Vec<String>>()
     );
     assert_eq!(launch.spec.cwd, recorded);
     assert_eq!(launch.spec.conversation_id.as_deref(), Some(id));
@@ -1270,13 +1504,13 @@ fn a_child_whose_agent_names_no_mode_runs_in_claude_codes_auto() {
 }
 
 #[test]
-fn a_familys_read_only_tools_are_allowed_after_the_tool_file_and_before_the_next_flag() {
+fn a_familys_read_only_tools_are_allowed_by_the_hooks_rules_and_by_no_flag() {
     let world = World::new();
     let mut notes = server("floti-plugin-notes", "t");
     notes.allowed_tools = vec!["find".into(), "get".into()];
     let mut tasks = server("floti-plugin-tasks", "t");
     tasks.allowed_tools = vec!["list".into()];
-    let (launch, folder) = world.launch(&LaunchRequest {
+    let request = LaunchRequest {
         folder: world.folder("work"),
         name: "allowed".into(),
         composition: Composition {
@@ -1285,43 +1519,28 @@ fn a_familys_read_only_tools_are_allowed_after_the_tool_file_and_before_the_next
             ..Composition::default()
         },
         prompt: Some("start here".into()),
-    });
+    };
+    let (launch, folder) = world.launch(&request);
     let args = world.args(&launch);
     let at = args.iter().position(|arg| arg == "--mcp-config").unwrap();
     assert_eq!(args[at + 1], text(folder.path().join("mcp.json")));
-    assert_eq!(
-        args[at + 2..at + 6],
-        [
-            "--allowedTools",
-            "mcp__floti-plugin-notes__find",
-            "mcp__floti-plugin-notes__get",
-            "mcp__floti-plugin-tasks__list",
-        ]
-    );
     // The next argument is a flag, and the prompt is still last behind `--`.
-    assert!(args[at + 6].starts_with("--"), "{args:?}");
+    assert!(args[at + 2].starts_with("--"), "{args:?}");
     assert_eq!(args[args.len() - 2..], ["--", "start here"]);
-    assert_eq!(
-        args.iter().filter(|arg| *arg == "--allowedTools").count(),
-        1
-    );
-    // The rule rides on the argv; the file holds servers, not permissions.
+    assert!(!args.contains(&"--allowedTools".to_owned()), "{args:?}");
+    // The file holds servers, not permissions.
     let file = std::fs::read_to_string(folder.path().join("mcp.json")).unwrap();
     for allowed in ["allowedTools", "find", "get", "list", "mcp__"] {
         assert!(!file.contains(allowed), "{allowed} in {file}");
     }
-
-    // None read-only: no flag at all.
-    let (launch, _folder) = world.launch(&LaunchRequest {
-        folder: world.folder("work"),
-        name: "none allowed".into(),
-        composition: Composition {
-            agent_tools: vec![server("floti-sessions", "t")],
-            ..Composition::default()
-        },
-        ..LaunchRequest::default()
-    });
-    assert!(!world.args(&launch).contains(&"--allowedTools".to_owned()));
+    assert_eq!(
+        spelled(&hook_rules(&world, &request, &folder), Effect::Allow),
+        [
+            "tool(floti-plugin-notes/find)",
+            "tool(floti-plugin-notes/get)",
+            "tool(floti-plugin-tasks/list)",
+        ]
+    );
 }
 
 #[test]
@@ -1802,8 +2021,10 @@ fn the_shipped_lead_with_no_parent_is_composed_with_its_body_and_talks_to_its_us
         !composed.contains("# Started by another session"),
         "{composed}"
     );
+    // `write(**)`, backed up as Claude Code's own rule on each tool that
+    // writes a file, beside the launch folder's own deny.
     assert_eq!(
-        strings(&log, "disallowedTools"),
+        strings(&log, "disallowedTools")[..3],
         ["Edit", "Write", "NotebookEdit"]
     );
 }
@@ -3043,7 +3264,7 @@ fn a_launch_with_the_agents_family_allows_start_send_wait_read_and_stop_each_on_
     use crate::server::floti_agents::allowances::{launch_server, too_broad, values_after};
 
     let world = World::new();
-    let (launch, _folder) = world.launch(&LaunchRequest {
+    let request = LaunchRequest {
         folder: world.folder("work"),
         name: "child".into(),
         composition: Composition {
@@ -3053,33 +3274,51 @@ fn a_launch_with_the_agents_family_allows_start_send_wait_read_and_stop_each_on_
             ..Composition::default()
         },
         prompt: Some("go".into()),
-    });
+    };
+    let (launch, folder) = world.launch(&request);
     let args = world.args(&launch);
-    let broad = too_broad(&args);
+    let rules = hook_rules(&world, &request, &folder);
+    let allowed = spelled(&rules, Effect::Allow);
+    let broad = too_broad(&args.iter().chain(&allowed).cloned().collect::<Vec<_>>());
     assert!(
         broad.is_empty(),
         "this launch allows more of floti agent than the five commands named on their own: {broad:?}"
     );
-    let allowed = values_after(&args, "--allowedTools");
     let commands: Vec<&String> = allowed
         .iter()
-        .filter(|rule| rule.starts_with("Bash("))
+        .filter(|rule| rule.starts_with("command("))
         .collect();
     assert_eq!(
         commands,
         [
-            "Bash(floti agent start:*)",
-            "Bash(floti agent send:*)",
-            "Bash(floti agent wait:*)",
-            "Bash(floti agent read:*)",
-            "Bash(floti agent stop:*)",
+            "command(floti agent start *)",
+            "command(floti agent send *)",
+            "command(floti agent wait *)",
+            "command(floti agent read *)",
+            "command(floti agent stop *)",
         ]
     );
-    assert!(allowed.contains(&"mcp__floti-agents__agents_send".to_owned()));
-    // The deny rule is passed beside the allow rule, and the CLI lets a deny
-    // rule win.
+    assert!(allowed.contains(&"tool(floti-agents/agents_send)".to_owned()));
+    let decided = |line: &str| {
+        rules.decide(&Action::Command {
+            line: line.to_owned(),
+            shell: Shell::Posix,
+            cwd: None,
+        })
+    };
+    assert_eq!(decided("floti agent start --name x"), Decision::Allow);
+    assert_eq!(decided("floti agent stop x"), Decision::Allow);
+    // Run is named by no rule, so the mode asks about it.
+    assert_eq!(decided("floti agent run x -- make"), Decision::Ask);
+    // The deny rule wins over the allow rule, in the hook and in the flag
+    // that backs it up, which Claude Code lets win over any allow.
+    assert_eq!(decided("floti agent send x hello"), Decision::Deny);
     assert_eq!(
         values_after(&args, "--disallowedTools"),
-        ["Bash(floti agent send:*)"]
+        [
+            vec!["Bash(floti agent send:*)".to_owned()],
+            own_folder_denies(&folder).to_vec()
+        ]
+        .concat()
     );
 }

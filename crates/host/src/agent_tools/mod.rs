@@ -88,8 +88,8 @@
 //! answers 404 at once, and one that joins it reaches the launches after.
 //!
 //! **Read-only is allowed.** A tool a family lists with `readOnlyHint` is
-//! named in its launch entry's allowed tools, which the agent is given as an
-//! allow rule, fixed at launch.
+//! named in its launch entry's allowed tools, which the agent is given as one
+//! allow rule in Floti's grammar (`tool(<family>/<tool>)`), fixed at launch.
 
 mod front;
 mod mcp;
@@ -160,8 +160,8 @@ pub trait ToolFamily: Send + Sync + 'static {
     /// (`floti agent`, which marks its requests with [`SHELL_HEADER`]). They
     /// are in no `tools/list`, a session's own tool call to one is answered
     /// as for a tool the family does not have, and none is ever allowed at
-    /// launch: the command is the session's Bash, so its own Bash rules
-    /// decide.
+    /// launch: the command runs in the session's shell, so the launch's
+    /// command rules decide.
     fn shell_tools(&self) -> Vec<String> {
         Vec::new()
     }

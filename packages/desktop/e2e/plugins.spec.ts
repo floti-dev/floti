@@ -441,9 +441,13 @@ test("a session calls the plugin's tools, its background module answers, and tur
   ])
   const tools = config.mcpServers['floti-plugin-sample']
   if (tools === undefined) throw new Error(`no plugin server among ${Object.keys(config.mcpServers).join(', ')}`)
-  // The one tool the manifest marks read-only is allowed without asking; the other asks.
-  expect(run.allowedTools.filter((tool) => tool.startsWith('mcp__floti-plugin-sample__'))).toEqual([
-    'mcp__floti-plugin-sample__list_items'
+  // The one tool the manifest marks read-only is allowed without asking, by
+  // the launch's rules that `floti hook` reads; the other asks.
+  const rules = JSON.parse(readFileSync(join(run.launchDir ?? '', 'rules.json'), 'utf8')) as {
+    rules: { allow?: string[] }
+  }
+  expect((rules.rules.allow ?? []).filter((rule) => rule.startsWith('tool(floti-plugin-sample/'))).toEqual([
+    'tool(floti-plugin-sample/list_items)'
   ])
   const token = bearerOf(tools)
   expect(await toolNames(tools.url, token)).toEqual(['list_items', 'create_item'])

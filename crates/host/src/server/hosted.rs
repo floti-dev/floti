@@ -1113,7 +1113,14 @@ impl Hosted {
         // folder, from the composition as it now stands.
         let hook_rules = backend.hook().map(|_| {
             let home = std::env::home_dir().unwrap_or_else(|| folder.clone());
-            let (working, composition) = (folder.clone(), composition.clone());
+            let (working, mut composition) = (folder.clone(), composition.clone());
+            // A launch that names no mode runs in the one the agent's own
+            // settings give it. Where the agent has a judge of its own, the
+            // hook then leaves what no rule names to the agent, as Auto
+            // does, rather than asking about it under a mode nobody chose.
+            if composition.permission_mode.is_none() && backend.has_auto() {
+                composition.permission_mode = Some(PermissionMode::Auto);
+            }
             move |launch_folder: &Path| launch_rules(&working, launch_folder, &composition, &home)
         });
         let reopened = resume.clone();
