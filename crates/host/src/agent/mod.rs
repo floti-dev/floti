@@ -34,6 +34,7 @@ pub mod guidance;
 pub mod input;
 pub mod launch_folder;
 mod plain;
+pub mod rules;
 pub mod workspace;
 
 use std::ffi::OsString;
