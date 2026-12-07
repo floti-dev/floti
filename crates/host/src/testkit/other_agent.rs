@@ -384,6 +384,11 @@ impl OtherAgentBackend {
         }
         let tools = self.register(&composition.agent_tools, folder)?;
         args.extend(tools.args);
+        // The variant with no tools tells its status by its program's own
+        // reports; the other's comes from its hook alone.
+        if !self.tools {
+            args.push("--status-reports".into());
+        }
         if let Some(prompt) = prompt.map(str::trim).filter(|prompt| !prompt.is_empty()) {
             // A prompt that starts with a dash would be read as an option.
             if prompt.starts_with('-') {

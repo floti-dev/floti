@@ -41,10 +41,10 @@ use floti_protocol::channels::host::{
 };
 use floti_protocol::channels::sessions::{
     CloseSessionRequest, HistoryRefresh, HistoryResume, RemoveSessionsRequest,
-    RestoreSessionsRequest, ResumeSessionRequest, SessionClose, SessionConfirmAnswer,
-    SessionConfirmRequest, SessionConfirmed, SessionExit, SessionFocus, SessionFocusRequest,
-    SessionList, SessionRemove, SessionRestore, SessionStart, SessionToRestore,
-    StartSessionRequest,
+    RestoreSessionsRequest, ResumeSessionRequest, SessionActivity, SessionActivityState,
+    SessionClose, SessionConfirmAnswer, SessionConfirmRequest, SessionConfirmed, SessionExit,
+    SessionFocus, SessionFocusRequest, SessionList, SessionRemove, SessionRestore, SessionStart,
+    SessionToRestore, StartSessionRequest,
 };
 use floti_protocol::channels::workspace::{
     HostSettings, HostSettingsPatch, SettingsChanged, WriteSettings,
@@ -3887,6 +3887,25 @@ impl World {
 
     /// Has `parent` give its child `name` a turn that runs until `/idle`. A
     /// person typing it would be a person typing, which a send refuses after.
+    /// Waits until the host's own activity reader has seen `child` busy.
+    async fn until_busy(&self, child: &Agent) {
+        const ACTIVITY: u64 = 8;
+        let mut client = self.client().await;
+        let mut latest: Vec<SessionActivityState> =
+            match client.subscribe_on(ACTIVITY, "session:activity").await {
+                Message::Snapshot(snapshot) => from_payload(&snapshot.state).expect("the activity"),
+                other => panic!("no snapshot of the activity: {other:?}"),
+            };
+        while !latest
+            .iter()
+            .any(|state| state.id == child.id() && state.activity == Some(SessionActivity::Busy))
+        {
+            latest = client
+                .event_on::<Vec<SessionActivityState>>(ACTIVITY, "the child busy", |_| true)
+                .await;
+        }
+    }
+
     async fn give_a_held_turn(&self, parent: &Agent, child: &Agent, name: &str) {
         parent.send(name, "/busy hold").await.done();
         eventually("the child to begin the held turn", async || {
@@ -4234,17 +4253,9 @@ async fn a_text_sent_to_a_working_child_is_queued_untyped_and_is_its_next_turn_o
         let (parent, child) = world.family(backend, &name).await;
         world.give_a_held_turn(&parent, &child, &name).await;
         if backend == OTHER {
-            // Only its own report tells this agent's turns: the host has
-            // heard the turn begin before the send comes.
-            eventually("the host to hear the child's turn begin", async || {
-                let listed = parent.list().await.done();
-                listed["children"]
-                    .as_array()?
-                    .iter()
-                    .any(|listed| listed["name"] == name.as_str() && listed["state"] == "working")
-                    .then_some(())
-            })
-            .await;
+            // Only its hook tells this agent's turns: the host has heard the
+            // turn begin before the send comes.
+            world.until_busy(&child).await;
         }
 
         let sent = parent.send(&name, "next task\nin two lines").await.done();

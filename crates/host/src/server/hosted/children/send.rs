@@ -148,7 +148,7 @@ pub(super) const UNSEEN_TURN_GRACE: Duration = Duration::from_secs(10);
 
 /// After `grace`, takes the turn a message gave as over (`lapse`, which says
 /// whether it was still in hand) and, when it was, marks the moment
-/// (`moment`), so that the queue is tried again.
+/// (`moment`), so that the queue is tried again and a wait looks again.
 async fn lapse_unseen_turn(grace: Duration, lapse: impl FnOnce() -> bool, moment: impl FnOnce()) {
     sleep(grace).await;
     if lapse() {
@@ -314,6 +314,8 @@ impl Hosted {
                 },
                 move || {
                     if let Some(hosted) = hosted.upgrade() {
+                        // A wait counting the child as working looks again.
+                        hosted.children.news.bump();
                         hosted.children.news.queue_moment();
                     }
                 },
@@ -533,11 +535,13 @@ pub(crate) async fn deliver_at_each_moment(
 
 /// Whether a child doing `activity` is still at work for a wait: anything but
 /// at rest or waiting on a person, and at rest with a message waiting in its
-/// queue (`queued`), which it is yet to be given.
-pub(super) fn still_working(activity: Option<SessionActivity>, queued: bool) -> bool {
+/// queue (`queued`), which it is yet to be given, or with the turn a message
+/// gave it in hand (`given`): one typed a moment ago may not show yet, and is
+/// work until the host sees it end or it lapses unseen.
+pub(super) fn still_working(activity: Option<SessionActivity>, queued: bool, given: bool) -> bool {
     match activity {
         Some(SessionActivity::Waiting) => false,
-        Some(SessionActivity::Idle | SessionActivity::Error) => queued,
+        Some(SessionActivity::Idle | SessionActivity::Error) => queued || given,
         _ => true,
     }
 }
@@ -656,13 +660,22 @@ mod tests {
 
     #[test]
     fn a_child_at_rest_with_a_message_queued_is_still_at_work_for_a_wait() {
-        assert!(!still_working(Some(SessionActivity::Idle), false));
-        assert!(!still_working(Some(SessionActivity::Waiting), false));
-        assert!(still_working(Some(SessionActivity::Busy), false));
-        assert!(still_working(None, false));
-        assert!(still_working(Some(SessionActivity::Idle), true));
-        assert!(still_working(Some(SessionActivity::Error), true));
+        assert!(!still_working(Some(SessionActivity::Idle), false, false));
+        assert!(!still_working(Some(SessionActivity::Waiting), false, false));
+        assert!(still_working(Some(SessionActivity::Busy), false, false));
+        assert!(still_working(None, false, false));
+        assert!(still_working(Some(SessionActivity::Idle), true, false));
+        assert!(still_working(Some(SessionActivity::Error), true, false));
         // One that needs a person is the user's, queued message or not.
-        assert!(!still_working(Some(SessionActivity::Waiting), true));
+        assert!(!still_working(Some(SessionActivity::Waiting), true, false));
+    }
+
+    #[test]
+    fn a_child_at_rest_with_the_turn_a_message_gave_in_hand_is_still_at_work_for_a_wait() {
+        // Typed a moment ago, before the host saw the turn begin.
+        assert!(still_working(Some(SessionActivity::Idle), false, true));
+        assert!(still_working(Some(SessionActivity::Error), false, true));
+        // Asking a person is theirs, turn given or not.
+        assert!(!still_working(Some(SessionActivity::Waiting), false, true));
     }
 }

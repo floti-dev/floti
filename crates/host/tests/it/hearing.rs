@@ -4233,9 +4233,13 @@ async fn s12_where_a_wait_cannot_hold_a_send_with_wait_answers_at_once_with_that
         answered.text().starts_with("Sent to target."),
         "{answered:?}"
     );
-    // Whether the target is told as still working depends on whether the
-    // host has seen the turn the send gave it begin yet; either way nothing
-    // of its is new.
+    // The turn the send just gave the target is work, whether or not the
+    // host has seen it begin.
+    assert!(answered.text().contains("Nothing new yet."), "{answered:?}");
+    assert!(
+        answered.text().contains("Still working: target."),
+        "{answered:?}"
+    );
     let heard = Heard(answered.done());
     assert_eq!(heard.ended(), "nothingNew");
     assert!(heard.events().is_empty(), "{heard:?}");
@@ -4255,6 +4259,8 @@ async fn s12_where_a_wait_cannot_hold_a_send_with_wait_answers_at_once_with_that
     assert_eq!(rest.events(), ["bystander:report"], "{rest:?}");
 
     // From the shell the same: the command prints the child and its news.
+    // Once the turn `more` gave has ended, the text is typed at once.
+    world.calm(&parent, &["target"]).await;
     target.report("done", "from the shell").await.done();
     let ran = world
         .shell(
@@ -4264,19 +4270,8 @@ async fn s12_where_a_wait_cannot_hold_a_send_with_wait_answers_at_once_with_that
         .await;
     assert_eq!(ran.code, Some(0), "{ran:?}");
     let answer: Value = serde_json::from_str(ran.stdout.trim()).expect("JSON");
-    // Typed now, or queued behind the turn `more` gave it.
-    let to = answer["sent"]
-        .as_str()
-        .or_else(|| answer["queued"].as_str());
-    assert_eq!(to, Some("target"), "{answer}");
-    assert!(
-        answer["news"]
-            .as_array()
-            .expect("news")
-            .iter()
-            .any(|news| news["text"] == "from the shell"),
-        "{answer}"
-    );
+    assert_eq!(answer["sent"], "target", "{answer}");
+    assert_eq!(answer["news"][0]["text"], "from the shell", "{answer}");
     host.stop(HostStopReason::Stop).await;
 }
 

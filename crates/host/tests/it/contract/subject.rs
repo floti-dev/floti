@@ -43,6 +43,9 @@ pub struct Run {
     pub received: Vec<String>,
     /// Each line it took as a turn, in the order the turns ran.
     pub prompts: Vec<String>,
+    /// Each line submitted while a turn of its own was running, which it
+    /// took as a turn only once that turn was over.
+    pub queued: Vec<String>,
     /// Each bracketed paste it took: the text, and whether the submit key
     /// arrived in the same read.
     pub pastes: Vec<(String, bool)>,

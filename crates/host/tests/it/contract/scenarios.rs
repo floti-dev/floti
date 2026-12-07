@@ -178,7 +178,13 @@ async fn act<S: Subject>(world: &World<S>, session: &Session, kind: &str, target
             |run| run.actions.get(at)?.answer.clone(),
         )
         .await;
-    let asked = answer == "ask" || answer == "none";
+    // Only the hook's own ask is an Ask row: an agent asks a person too when
+    // its hook failed or gave no answer, which proves nothing of the rules.
+    assert_ne!(
+        answer, "none",
+        "{kind} {target}: the hook gave no answer, so the agent asked on its own"
+    );
+    let asked = answer == "ask";
     if asked {
         world.press(session, "n").await;
     }
@@ -643,6 +649,13 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
         })
         .await;
     assert_eq!(run.interrupts, 1);
+    // The stop key came first: the text reached a child with no turn
+    // running, and was never held behind the held one.
+    assert!(
+        !run.queued.iter().any(|line| line == "do this instead"),
+        "{:?}",
+        run.queued
+    );
 
     parent
         .agents("agents_stop", json!({ "child": "kid" }))
@@ -800,7 +813,10 @@ pub async fn workspace_skills<S: Subject>() {
         assert!(run.instructions.contains("Plan a change first."), "{run:?}");
         assert!(run.instructions.contains("Ship what is done."), "{run:?}");
     } else {
-        // As folders of the launch's own, each a link to the real skills.
+        // As folders of the launch's own, one for each folder that has
+        // skills (the workspace and the repository), each a link to the
+        // real skills.
+        assert_eq!(run.skill_folders.len(), 2, "{run:?}");
         for folder in &run.skill_folders {
             assert!(folder.starts_with(resolved(&world.dirs.data)), "{folder:?}");
             let skills = folder.join("skills");

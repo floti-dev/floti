@@ -25,7 +25,10 @@
 //   is passed on. The answer before a tool is `{"answer":"allow"|"ask"|"deny"}`
 //   or nothing; nothing, a hook that fails, or an answer it cannot read is no
 //   allow, and it asks. Without the flag it runs no hook and asks before every
-//   tool. Each run is logged in `hooks` as `{ event, answer }`.
+//   tool. Each run is logged in `hooks` as `{ event, answer }`. With a hook it
+//   writes no status reports of its own (OSC 7501) as its turns move: its
+//   status is the hook's. Without one, or with `--status-reports`, it reports
+//   each move itself.
 // - `--conversation <id>` names a new conversation; `--continue <id>` reopens
 //   one, and succeeds only in the folder it was recorded in. A prompt given
 //   with `--continue` is the next turn: it is answered and logged as
@@ -59,10 +62,11 @@
 //                  /crash -1073741819 (0xC0000005 on Windows), ends the way a
 //                  crashed Windows program does
 //   /busy <ms>   run a turn for that long, or until Ctrl-X, reporting
-//                `working` and then `idle` (OSC 7501)
+//                `working` and then `idle` (its hook, or OSC 7501 without one)
 //   /busy hold   run a turn until `/idle` is typed or Ctrl-X is pressed
 //   /idle        end the oldest turn `/busy hold` began and answer `Done.`
-//   /wait        report `blocked permission` (OSC 7501 and its hook) and hold
+//   /wait        report `blocked permission` (its hook, or OSC 7501 without
+//                one) and hold
 //                at its own prompt until y or n is pressed; everything else
 //                typed, pasted or pressed is ignored until then
 //   /act <kind> <target>  one of its tools, as its model would call it, as a
@@ -130,6 +134,7 @@ const OPTION_SPEC = (() => {
   add(['--instructions-file'], 'instructionsFile', 'value')
   add(['--tools-config'], 'toolsConfig', 'value')
   add(['--hooks-config'], 'hooksConfig', 'value')
+  add(['--status-reports'], 'statusReports', 'flag')
   return { options, commands: [] }
 })()
 
@@ -164,6 +169,7 @@ if (opts.help) {
       '  --instructions-file <file>  Add the file to its instructions',
       '  --tools-config <file>       Load agent tool servers from a JSON file',
       '  --hooks-config <file>       Run the hook program a JSON file names',
+      '  --status-reports            Report its status itself, hook or not',
       '  -V, --version               Print the version',
       '  -h, --help                  Print this help',
       ''
@@ -350,7 +356,17 @@ function answer(text) {
 }
 
 /** Writes the program status a CLI with no MCP tools reports itself with (OSC 7501). */
-const reportStatus = (fields) => out(`\x1b]7501;${fields.join(':')}\x07`)
+const writeReport = (fields) => out(`\x1b]7501;${fields.join(':')}\x07`)
+
+/**
+ * Reports a turn's status as it moves. With a hook it writes nothing: an
+ * agent with hooks tells its status through them, so the status Floti shows
+ * is the hook's alone, unless `--status-reports` asks for both. `/report`
+ * still writes what it is told.
+ */
+const reportStatus = (fields) => {
+  if (hookCommand === null || opts.statusReports) writeReport(fields)
+}
 
 /** Whether a turn is in progress, so a line typed now waits for it. */
 const busy = () => runningTurns.length > 0 || toolTurn
@@ -590,7 +606,7 @@ function run(line) {
     const fields = [`state=${state ?? ''}`]
     if (state === 'blocked' && text !== '') fields.push(`kind=${text}`)
     else if (text !== '') fields.push(`msg=${Buffer.from(text, 'utf8').toString('base64')}`)
-    reportStatus(fields)
+    writeReport(fields)
     return answer(`reported ${state ?? ''}`)
   }
   if (command === '/flood') {

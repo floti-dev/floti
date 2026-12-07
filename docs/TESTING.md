@@ -662,10 +662,12 @@ it writes `<home>/fake-agent/<pid>.json` in the shared run-log shape, with
   `FLOTI_LAUNCH_DIR`): `start` once it is up, `prompt` and `turn-end` around
   each turn, `blocked` while its own prompt waits on a person, and `tool` and
   `after-tool` around each of its own tools. Each run is logged in `hooks`
-  with the answer. It has no permission flag of its own: the launch's mode and
-  rules are in the launch folder's `rules.json`, which `floti hook` reads, so
-  its adapter takes every rule Floti's grammar reads and every mode but Auto,
-  and a child with no mode runs in Don't ask.
+  with the answer, and its status is the hook's alone: it writes no status
+  reports of its own while a hook runs, unless `--status-reports` asks it to.
+  It has no permission flag of its own: the launch's mode and rules are in the
+  launch folder's `rules.json`, which `floti hook` reads, so its adapter takes
+  every rule Floti's grammar reads and every mode but Auto, and a child with no
+  mode runs in Don't ask.
 - `--model <name>` and `--instructions-file <file>` are how it takes an
   agent's model and body: it reads the file and logs its text as
   `instructions` (`OtherAgentRecord::instructions`). It takes skills as an
@@ -699,8 +701,9 @@ as every fake does.
 A backend with the same fake and no MCP tools is `OtherAgentBackend::BARE_ID`
 (`OtherAgent::backend_without_tools`): it is given no agent tools, whatever the
 host would offer, so what it tells its parent is only its program's status,
-from its OSC 7501 reports. `backend_that_cannot_start` names a program that is
-not installed, for a launch that fails. `crates/host/tests/it/hearing.rs`
+from its OSC 7501 reports (its launch passes `--status-reports`).
+`backend_that_cannot_start` names a program that is not installed, for a launch
+that fails. `crates/host/tests/it/hearing.rs`
 drives all of these: a child reports and a parent waits on its children, over
 HTTP with the URL and token each session was given, and from a session's own
 shell with the real `floti`.

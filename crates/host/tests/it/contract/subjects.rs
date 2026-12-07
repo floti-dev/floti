@@ -139,6 +139,7 @@ fn claude_run(log: &Value) -> Run {
         opening_prompt: log["openingPrompt"].as_str().map(str::to_owned),
         received: strings(&log["received"]),
         prompts: strings(&log["prompts"]),
+        queued: strings(&log["queued"]),
         pastes: log["pastes"]
             .as_array()
             .map(|pastes| {
@@ -226,6 +227,7 @@ fn other_run(record: &OtherAgentRecord) -> Run {
         opening_prompt: record.opening_prompt.clone(),
         received: record.received.clone(),
         prompts: record.prompts.clone(),
+        queued: record.queued.clone(),
         pastes: record
             .pastes
             .iter()
