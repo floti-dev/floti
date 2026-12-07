@@ -37,11 +37,10 @@ use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Conversation,
-    Delivery, ExecutableFixes, ExecutableSetup, HistorySource, Launch, LaunchFolder,
-    LaunchRequest, LaunchSpec, Permissions, PortableDelivery, PromptRecord, PromptTail,
-    Registration, ResumeRequest, Resumer,
-    SessionRef, SignIn, SignInCheck, StatusSource, TestedVersions, ToolRule, ToolSupport,
-    Transcript, Version, VersionCheck,
+    Delivery, ExecutableFixes, ExecutableSetup, HistorySource, Launch, LaunchFolder, LaunchRequest,
+    LaunchSpec, Permissions, PortableDelivery, PromptRecord, PromptTail, Registration,
+    ResumeRequest, Resumer, SessionRef, SignIn, SignInCheck, StatusSource, TestedVersions,
+    ToolRule, ToolSupport, Transcript, Version, VersionCheck,
 };
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;

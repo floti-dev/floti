@@ -10,6 +10,7 @@ use floti_protocol::channels::common::PermissionMode;
 use super::EventFormat;
 use crate::agent::Composition;
 use crate::agent::rules::{Effect, LaunchRules, PathStyle, Rule, RuleSet, SessionFolders};
+use crate::platform::path_style::{Native as NativePaths, PathSpelling};
 use crate::{Error, Result};
 
 /// The hook as one launch runs it: this floti, `hook`, and the agent's
@@ -62,10 +63,16 @@ fn posix_quote(text: &str) -> String {
     }
 }
 
-/// The rules a launch in `folder` with `composition` is decided by: its mode
-/// (Ask when it names none), its folders (`folder`, its further folders and
-/// `home`), its agent's allowed and disallowed tools, and each agent tool
-/// family's tools and commands it allows up front.
+/// The rules a launch in `folder` with `composition`, whose launch folder is
+/// `launch_folder`, is decided by: its mode (Ask when it names none), its
+/// folders (`folder`, its further folders and `home`), its agent's allowed
+/// and disallowed tools, and each agent tool family's tools and commands it
+/// allows up front.
+///
+/// Last comes a deny of every write into `launch_folder`, which holds the
+/// rules themselves and the status the host reads. Deny wins over every
+/// other rule and every mode, Bypass included, so an agent cannot loosen its
+/// own rules or speak for its session's status.
 ///
 /// # Errors
 ///
@@ -73,7 +80,12 @@ fn posix_quote(text: &str) -> String {
 /// folder that is not an absolute path this floti can write in its rules.
 /// Nothing is dropped: a launch with a rule that cannot be decided does not
 /// start.
-pub fn launch_rules(folder: &Path, composition: &Composition, home: &Path) -> Result<LaunchRules> {
+pub fn launch_rules(
+    folder: &Path,
+    launch_folder: &Path,
+    composition: &Composition,
+    home: &Path,
+) -> Result<LaunchRules> {
     let text = |path: &Path| {
         path.to_str().map(str::to_owned).ok_or_else(|| {
             Error::Refused(format!(
@@ -82,11 +94,7 @@ pub fn launch_rules(folder: &Path, composition: &Composition, home: &Path) -> Re
             ))
         })
     };
-    let style = if std::path::MAIN_SEPARATOR == '\\' {
-        PathStyle::Windows
-    } else {
-        PathStyle::Posix
-    };
+    let style = NativePaths.style();
     let additional = composition
         .extra_folders
         .iter()
@@ -127,6 +135,16 @@ pub fn launch_rules(folder: &Path, composition: &Composition, home: &Path) -> Re
     for tool in &composition.disallowed_tools {
         add(Effect::Deny, "disallowed_tools", tool)?;
     }
+    let separator = match style {
+        PathStyle::Windows => '\\',
+        PathStyle::Posix => '/',
+    };
+    let own = text(launch_folder)?;
+    add(
+        Effect::Deny,
+        "launch folder",
+        &format!("write({}{separator}**)", own.trim_end_matches(['\\', '/'])),
+    )?;
     Ok(LaunchRules {
         mode: composition
             .permission_mode

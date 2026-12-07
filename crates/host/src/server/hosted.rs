@@ -1059,7 +1059,8 @@ impl Hosted {
         // folder, from the composition as it now stands.
         let hook_rules = backend.hook().map(|_| {
             let home = std::env::home_dir().unwrap_or_else(|| folder.clone());
-            launch_rules(&folder, &composition, &home)
+            let (working, composition) = (folder.clone(), composition.clone());
+            move |launch_folder: &Path| launch_rules(&working, launch_folder, &composition, &home)
         });
         let reopened = resume.clone();
         let started = match resume {
@@ -1141,8 +1142,9 @@ impl Hosted {
     /// Composes a launch in a launch folder of its own and starts it. The
     /// folder belongs to the session from then on, which removes it when it
     /// ends; a launch that never started removes it here. A backend with a
-    /// hook binding has `hook_rules` written into the folder before the agent
-    /// starts, is given the hook, and finds the folder in `FLOTI_LAUNCH_DIR`.
+    /// hook binding has the rules `hook_rules` builds for the folder written
+    /// into it before the agent starts, is given the hook, and finds the
+    /// folder in `FLOTI_LAUNCH_DIR`.
     #[allow(clippy::too_many_arguments)]
     fn launch_in_folder(
         &self,
@@ -1151,13 +1153,12 @@ impl Hosted {
         size: TermSize,
         client: Option<ClientId>,
         origin: SessionOrigin,
-        hook_rules: Option<Result<LaunchRules>>,
+        hook_rules: Option<impl FnOnce(&Path) -> Result<LaunchRules>>,
         compose: impl FnOnce(&LaunchFolder) -> Result<Launch>,
     ) -> Result<(LaunchedSession, SessionId)> {
-        let hook_rules = hook_rules.transpose()?;
         let launch_folder = LaunchFolder::create(&self.data)?;
         let started = self
-            .give_hook(backend.as_ref(), hook_rules.as_ref(), &launch_folder)
+            .give_hook(backend.as_ref(), hook_rules, &launch_folder)
             .and_then(|given| {
                 let mut launch = compose(&launch_folder)?;
                 if let Some(given) = given {
@@ -1230,18 +1231,19 @@ impl Hosted {
         Ok((launched, session.id()))
     }
 
-    /// Writes `rules` into `folder` and asks `backend`'s hook binding what
-    /// gives the agent `floti hook`, for a backend that has one.
+    /// Writes the rules `rules` builds for `folder` into it and asks
+    /// `backend`'s hook binding what gives the agent `floti hook`, for a
+    /// backend that has one.
     fn give_hook(
         &self,
         backend: &dyn AgentBackend,
-        rules: Option<&LaunchRules>,
+        rules: Option<impl FnOnce(&Path) -> Result<LaunchRules>>,
         folder: &LaunchFolder,
     ) -> Result<Option<Registration>> {
         let (Some(binding), Some(rules)) = (backend.hook(), rules) else {
             return Ok(None);
         };
-        folder.write_rules(rules)?;
+        folder.write_rules(&rules(folder.path())?)?;
         let program = self.floti_program().ok_or_else(|| {
             Error::Refused(format!(
                 "Floti cannot tell where its own floti is, which applies {}'s rules.",

@@ -5,8 +5,9 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::agent::claude_code::hook::ClaudeCodeFormat;
-use crate::agent::rules::{PathStyle, RuleSet, SessionFolders, Shell, WebAction};
+use crate::agent::rules::{Decision, PathStyle, RuleSet, SessionFolders, Shell, WebAction};
 use crate::agent::{AgentToolServer, Composition};
+use crate::platform::path_style::{Native as NativePaths, PathSpelling};
 
 fn rules(mode: PermissionMode, text: &str) -> Rules {
     Rules::Read(Box::new(LaunchRules {
@@ -590,6 +591,129 @@ fn a_claude_code_event_it_cannot_read_is_answered_as_a_pre_tool_use_ask_or_deny(
     }
 }
 
+#[test]
+fn with_rules_it_cannot_read_a_claude_code_event_in_dont_ask_is_denied() {
+    let event = |mode: &str| {
+        let mut event = pre_tool("Bash", json!({ "command": "git status" }));
+        event["permission_mode"] = json!(mode);
+        event
+    };
+    let decision = |outcome: &Outcome| -> Value {
+        let output: Value = serde_json::from_slice(&outcome.reply.stdout).unwrap();
+        output["hookSpecificOutput"]["permissionDecision"].clone()
+    };
+    for (mode, word) in [
+        ("default", "ask"),
+        ("bypassPermissions", "ask"),
+        ("auto", "ask"),
+        ("dontAsk", "deny"),
+    ] {
+        // No rules.json, and one that names no mode it can read.
+        for rules in [
+            Rules::Unreadable { mode: None },
+            Rules::Unreadable {
+                mode: Some(PermissionMode::Manual),
+            },
+        ] {
+            let outcome = claude(&event(mode), rules, &no_env);
+            assert_eq!(decision(&outcome), word, "{mode}");
+        }
+    }
+    // An event it cannot read otherwise still says its mode.
+    let unreadable = json!({ "hook_event_name": "PreToolUse", "permission_mode": "dontAsk" });
+    let outcome = claude(&unreadable, Rules::Unreadable { mode: None }, &no_env);
+    assert_eq!(decision(&outcome), "deny");
+    assert!(outcome.problem.is_some());
+    // Rules that read decide by their own mode.
+    let outcome = claude(
+        &event("dontAsk"),
+        rules(PermissionMode::Manual, RULES),
+        &no_env,
+    );
+    assert_eq!(decision(&outcome), "allow");
+    assert_eq!(
+        ClaudeCodeFormat.mode_named(event("acceptEdits").to_string().as_bytes()),
+        Some(PermissionMode::AcceptEdits)
+    );
+    assert_eq!(ClaudeCodeFormat.mode_named(b"{"), None);
+    assert_eq!(
+        FlotiFormat.mode_named(b"{\"permission_mode\":\"dontAsk\"}"),
+        None
+    );
+}
+
+// A fault in the hook.
+
+/// A format that panics where `at` says: reading the event, or spelling an
+/// answer too.
+struct Faulty {
+    at: &'static str,
+}
+
+impl EventFormat for Faulty {
+    fn name(&self) -> &'static str {
+        "faulty"
+    }
+
+    fn read(
+        &self,
+        input: &[u8],
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Event, NotUnderstood> {
+        if self.at == "read" || self.at == "reply" {
+            panic!("a fault while reading the event");
+        }
+        FlotiFormat.read(input, env)
+    }
+
+    fn reply(&self, answer: Answer) -> Reply {
+        if self.at == "reply" {
+            panic!("a fault while answering");
+        }
+        FlotiFormat.reply(answer)
+    }
+}
+
+#[test]
+fn a_panic_in_the_hook_is_answered_ask_or_deny_in_dont_ask_and_writes_nothing() {
+    let event = command("git status").to_string();
+    let guarded = |format: &dyn EventFormat, rules: &dyn Fn() -> Rules| {
+        handle_guarded(format, event.as_bytes(), rules, &no_env, 1)
+    };
+    for (mode, word) in [
+        (PermissionMode::Manual, "ask"),
+        (PermissionMode::BypassPermissions, "ask"),
+        (PermissionMode::DontAsk, "deny"),
+    ] {
+        // The format fails reading the event.
+        let outcome = guarded(&Faulty { at: "read" }, &|| rules(mode, RULES));
+        assert_eq!(
+            printed(&outcome),
+            format!("{{\"answer\":\"{word}\"}}\n"),
+            "{mode:?}"
+        );
+        assert_eq!(outcome.reply.code, 0);
+        assert_eq!(outcome.status, None);
+    }
+    // Reading the rules fails: they would have allowed it.
+    let outcome = guarded(&FlotiFormat, &|| -> Rules {
+        panic!("a fault reading the rules")
+    });
+    assert_eq!(printed(&outcome), "{\"answer\":\"ask\"}\n");
+    assert_eq!(outcome.status, None);
+    // Nothing can be spelled at all: no output and a failing exit.
+    let outcome = guarded(&Faulty { at: "reply" }, &|| {
+        rules(PermissionMode::Manual, RULES)
+    });
+    assert_eq!(outcome.reply, Reply::failed());
+    assert_ne!(outcome.reply.code, 0);
+    // Without a fault it answers as `handle` does.
+    let outcome = guarded(&Faulty { at: "nowhere" }, &|| {
+        rules(PermissionMode::Manual, RULES)
+    });
+    assert_eq!(printed(&outcome), "{\"answer\":\"allow\"}\n");
+}
+
 // What the host composes.
 
 #[test]
@@ -617,15 +741,19 @@ fn the_hook_command_is_one_line_a_posix_shell_reads_whatever_its_path_holds() {
 }
 
 fn home() -> PathBuf {
-    if std::path::MAIN_SEPARATOR == '\\' {
-        PathBuf::from(r"C:\Users\Some One")
-    } else {
-        PathBuf::from("/home/some one")
+    match NativePaths.style() {
+        PathStyle::Windows => PathBuf::from(r"C:\Users\Some One"),
+        PathStyle::Posix => PathBuf::from("/home/some one"),
     }
 }
 
 fn work(name: &str) -> PathBuf {
     home().join(name)
+}
+
+/// A launch folder under the user's data folder, with a space in its path.
+fn launch_folder() -> PathBuf {
+    home().join("floti data").join("launches").join("launch-1")
 }
 
 #[test]
@@ -643,7 +771,7 @@ fn a_launchs_rules_come_from_its_composition_and_its_tool_families() {
         }],
         ..Composition::default()
     };
-    let rules = launch_rules(&work("my app"), &composition, &home()).unwrap();
+    let rules = launch_rules(&work("my app"), &launch_folder(), &composition, &home()).unwrap();
     assert_eq!(rules.mode, PermissionMode::AcceptEdits);
     assert_eq!(rules.folders.working(), work("my app").to_str().unwrap());
     assert_eq!(
@@ -653,8 +781,11 @@ fn a_launchs_rules_come_from_its_composition_and_its_tool_families() {
     assert_eq!(rules.folders.home(), home().to_str().unwrap());
     assert_eq!(
         rules.rules.to_string(),
-        "allow: read(**), command(git status *), tool(floti-agents/agents_list), command(floti agent start *)\n\
-         deny: command(rm *)\n"
+        format!(
+            "allow: read(**), command(git status *), tool(floti-agents/agents_list), command(floti agent start *)\n\
+             deny: command(rm *), write({})\n",
+            launch_folder().join("**").display()
+        )
     );
     let decide = |line: &str| {
         rules.decide(&Action::Command {
@@ -675,12 +806,23 @@ fn a_launchs_rules_come_from_its_composition_and_its_tool_families() {
 
 #[test]
 fn a_launch_with_no_mode_is_decided_in_ask_and_one_with_a_rule_floti_cannot_read_is_refused() {
-    let rules = launch_rules(&work("app"), &Composition::default(), &home()).unwrap();
+    let rules = launch_rules(
+        &work("app"),
+        &launch_folder(),
+        &Composition::default(),
+        &home(),
+    )
+    .unwrap();
     assert_eq!(rules.mode, PermissionMode::Manual);
-    assert!(rules.rules.is_empty());
+    assert_eq!(
+        rules.rules.to_string(),
+        format!("deny: write({})\n", launch_folder().join("**").display()),
+        "nothing but the launch folder's own guard"
+    );
 
     let refused = launch_rules(
         &work("app"),
+        &launch_folder(),
         &Composition {
             disallowed_tools: vec!["frobnicate(x)".into()],
             ..Composition::default()
@@ -693,10 +835,70 @@ fn a_launch_with_no_mode_is_decided_in_ask_and_one_with_a_rule_floti_cannot_read
         refused.contains("disallowed_tools rule frobnicate(x)"),
         "{refused}"
     );
-    let relative = launch_rules(Path::new("app"), &Composition::default(), &home())
-        .unwrap_err()
-        .to_string();
+    let relative = launch_rules(
+        Path::new("app"),
+        &launch_folder(),
+        &Composition::default(),
+        &home(),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(relative.contains("not an absolute"), "{relative}");
+}
+
+#[test]
+fn no_rule_and_no_mode_lets_an_agent_write_into_its_own_launch_folder() {
+    let own = launch_folder();
+    let inside = |name: &str| own.join(name).to_str().unwrap().to_owned();
+    for mode in [
+        PermissionMode::BypassPermissions,
+        PermissionMode::AcceptEdits,
+        PermissionMode::Auto,
+        PermissionMode::Manual,
+        PermissionMode::DontAsk,
+    ] {
+        let composition = Composition {
+            permission_mode: Some(mode),
+            // As loose as rules get.
+            allowed_tools: vec!["write(**)".into(), "command(*)".into()],
+            extra_folders: vec![own.clone()],
+            ..Composition::default()
+        };
+        let rules = launch_rules(&work("my app"), &own, &composition, &home()).unwrap();
+        for file in [RULES_FILE, "status.json", "a new file"] {
+            assert_eq!(
+                rules.decide(&Action::Write { path: inside(file) }),
+                Decision::Deny,
+                "{mode:?} {file}"
+            );
+        }
+        let redirect = rules.decide(&Action::Command {
+            line: format!("echo {{}} > '{}'", inside(RULES_FILE)),
+            shell: Shell::Posix,
+            cwd: None,
+        });
+        assert_eq!(redirect, Decision::Deny, "{mode:?}");
+        // Its own folders it writes as its rules and mode say.
+        assert_eq!(
+            rules.decide(&Action::Write {
+                path: work("my app").join("notes.md").to_str().unwrap().to_owned()
+            }),
+            Decision::Allow,
+            "{mode:?}"
+        );
+    }
+    // Reading it is not guarded.
+    let bypass = Composition {
+        permission_mode: Some(PermissionMode::BypassPermissions),
+        ..Composition::default()
+    };
+    let rules = launch_rules(&work("my app"), &own, &bypass, &home()).unwrap();
+    assert_eq!(
+        rules.decide(&Action::Read {
+            path: inside(RULES_FILE)
+        }),
+        Decision::Allow
+    );
 }
 
 #[test]

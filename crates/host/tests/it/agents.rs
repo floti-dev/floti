@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
+use floti_host::agent::rules::{Action, Decision, LaunchRules, RULES_FILE};
 use floti_host::agent::{AgentBackend, PlainCommandBackend};
 use floti_host::agent_cli::{
     self, Command as Subcommand, ReadScreen as ReadCommand, Run as RunCommand,
@@ -26,6 +27,7 @@ use floti_host::platform::links::{FolderLinks, Native as NativeLinks};
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
+use floti_host::session::LAUNCH_DIR_ENV;
 use floti_host::testkit::{
     GitRepo, OtherAgent, OtherAgentRecord, PATIENCE, RunningHost, ShellRun, TestClient, TestDirs,
     link_folder,
@@ -3029,6 +3031,44 @@ async fn s25_a_claude_code_parent_starts_lists_and_stops_children_on_both_backen
 #[tokio::test(flavor = "multi_thread")]
 async fn s25_an_other_agent_parent_starts_lists_and_stops_children_on_both_backends() {
     across_both_backends(OTHER, CLAUDE).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_child_whose_rules_the_hook_decides_runs_in_dont_ask_when_nothing_names_a_mode() {
+    let world = World::new();
+    let fake = floti_host::fake_agent!(&world.dirs);
+    let hooked: Arc<dyn AgentBackend> = Arc::new(fake.backend(Vec::<String>::new()).with_hook());
+    let host = world.host_with(vec![hooked]).await;
+    let parent = world
+        .session(CLAUDE, &world.project("hooked"), "parent")
+        .await;
+    parent
+        .start(json!({ "task": "work", "name": "hooked", "backend": "fake-agent" }))
+        .await
+        .done();
+
+    // Neither its agent nor its profile names a mode, and the backend has no
+    // judge of its own: it runs on its rules in Don't ask, so nothing it
+    // does waits on a prompt nobody answers.
+    let run = eventually("the child to start", async || {
+        fake.records().into_iter().next()
+    })
+    .await;
+    let folder = PathBuf::from(
+        run.env
+            .get(LAUNCH_DIR_ENV)
+            .expect("the child is told its launch folder"),
+    );
+    let rules =
+        LaunchRules::from_json(&std::fs::read_to_string(folder.join(RULES_FILE)).unwrap()).unwrap();
+    assert_eq!(rules.mode, PermissionMode::DontAsk);
+    assert_eq!(
+        rules.decide(&Action::Write {
+            path: folder.join(RULES_FILE).to_str().unwrap().to_owned()
+        }),
+        Decision::Deny
+    );
+    host.stop(HostStopReason::Stop).await;
 }
 
 // ---------------------------------------------------------------------------

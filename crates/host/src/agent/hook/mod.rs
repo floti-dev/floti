@@ -19,10 +19,11 @@
 //!   `status.json` in the same folder, whole or not at all, where the host
 //!   reads them for a backend whose status comes from the hook.
 //!
-//! It fails closed: rules it cannot read, or an event it does not
-//! understand, are answered ask, or deny in Don't ask, and never allow. In
-//! Don't ask nothing prompts, so every ask, an ask rule's included, is
-//! answered deny.
+//! It fails closed: rules it cannot read, an event it does not understand,
+//! or a fault of its own (a panic) are answered ask, or deny in Don't ask,
+//! and never allow. Don't ask is the mode the rules name, or, when they
+//! cannot be read, the mode the agent's event says it runs in. In Don't ask
+//! nothing prompts, so every ask, an ask rule's included, is answered deny.
 //!
 //! It runs once per tool call, so it starts nothing: no runtime, no log, no
 //! configuration beyond the launch folder, no process and no network. It
@@ -33,6 +34,7 @@ mod floti;
 mod launch;
 
 use std::io::{Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::common::PermissionMode;
@@ -127,6 +129,16 @@ impl Reply {
             code: 0,
         }
     }
+
+    /// Nothing printed, exit 2: the hook's last word when even its format
+    /// failed to spell an answer. An agent reads a failed hook as no allow,
+    /// and Claude Code reads exit 2 before a tool as a refusal of it.
+    pub fn failed() -> Self {
+        Self {
+            stdout: Vec::new(),
+            code: 2,
+        }
+    }
 }
 
 /// One agent's hook events and answers: how its events read in Floti's
@@ -151,6 +163,13 @@ pub trait EventFormat: Send + Sync {
 
     /// `answer` as the agent reads it.
     fn reply(&self, answer: Answer) -> Reply;
+
+    /// The mode the agent says it runs in, read from `input` alone, or
+    /// `None` when its events do not say or this one does not read. The hook
+    /// fails closed by it when the launch's rules cannot be read.
+    fn mode_named(&self, _input: &[u8]) -> Option<PermissionMode> {
+        None
+    }
 }
 
 /// The format `floti hook <name>` reads, or `None` for a name no format has.
@@ -224,7 +243,7 @@ pub fn handle(
         Ok(event) => event,
         Err(problem) => {
             return Outcome {
-                reply: format.reply(fail_closed(rules().mode())),
+                reply: format.reply(fail_closed(rules().mode(), format.mode_named(input))),
                 status: None,
                 problem: Some(problem),
             };
@@ -240,7 +259,7 @@ pub fn handle(
     let answer = match &event.point {
         Point::BeforeTool(ToolCall::Action(action)) => match rules() {
             Rules::Read(rules) => answer_for(rules.mode, rules.decide(action)),
-            Rules::Unreadable { mode } => fail_closed(mode),
+            Rules::Unreadable { mode } => fail_closed(mode, format.mode_named(input)),
         },
         _ => Answer::None,
     };
@@ -269,9 +288,43 @@ fn answer_for(mode: PermissionMode, decision: Decision) -> Answer {
     }
 }
 
-/// The answer when the hook cannot decide: ask, or deny in Don't ask.
-fn fail_closed(mode: Option<PermissionMode>) -> Answer {
-    if mode == Some(PermissionMode::DontAsk) {
+/// [`handle`], failing closed should it panic: the answer is then ask, or
+/// deny in Don't ask, and no status is written. A panic is a fault in the
+/// hook, and a hook that dies is no answer to an agent, which then goes on
+/// under its own mode without the launch's rules. What the fallback reads
+/// (the rules' mode, the event's) is guarded the same way, so a second fault
+/// gives [`Reply::failed`] rather than nothing.
+pub fn handle_guarded(
+    format: &dyn EventFormat,
+    input: &[u8],
+    rules: impl Fn() -> Rules,
+    env: &dyn Fn(&str) -> Option<String>,
+    now_ms: u64,
+) -> Outcome {
+    if let Ok(outcome) = catch_unwind(AssertUnwindSafe(|| {
+        handle(format, input, &rules, env, now_ms)
+    })) {
+        return outcome;
+    }
+    let reply = catch_unwind(AssertUnwindSafe(|| {
+        let mode = catch_unwind(AssertUnwindSafe(|| rules().mode()))
+            .ok()
+            .flatten();
+        format.reply(fail_closed(mode, format.mode_named(input)))
+    }))
+    .unwrap_or_else(|_| Reply::failed());
+    Outcome {
+        reply,
+        status: None,
+        problem: None,
+    }
+}
+
+/// The answer when the hook cannot decide: ask, or deny in Don't ask, which
+/// either the launch's rules (`rules`) or the agent's event (`named`) may
+/// say it is in.
+fn fail_closed(rules: Option<PermissionMode>, named: Option<PermissionMode>) -> Answer {
+    if [rules, named].contains(&Some(PermissionMode::DontAsk)) {
         Answer::Deny
     } else {
         Answer::Ask
@@ -309,7 +362,7 @@ pub fn run(args: &[String]) -> u8 {
         input.clear();
     }
     let env = |name: &str| std::env::var(name).ok();
-    let outcome = handle(
+    let outcome = handle_guarded(
         format,
         &input,
         || Rules::read(folder.as_deref()),

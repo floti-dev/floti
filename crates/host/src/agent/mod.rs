@@ -246,11 +246,19 @@ pub trait AgentBackend: Send + Sync {
     }
 
     /// The mode an agent's child runs in when neither its agent nor its
-    /// profile names one: auto, where the agent has a mode that judges each
-    /// action in place of a person, since a child has nobody to answer its
-    /// prompts; else `None`, the agent's own default.
+    /// profile names one, since a child has nobody to answer its prompts:
+    /// auto, where the agent has a mode that judges each action in place of
+    /// a person; else Don't ask, where `floti hook` decides its rules, so the
+    /// child runs on its agent's rules and what they do not allow is refused
+    /// rather than left on a prompt; else `None`, the agent's own default.
     fn unattended_mode(&self) -> Option<PermissionMode> {
-        self.has_auto().then_some(PermissionMode::Auto)
+        if self.has_auto() {
+            Some(PermissionMode::Auto)
+        } else if self.hook().is_some() {
+            Some(PermissionMode::DontAsk)
+        } else {
+            None
+        }
     }
 
     /// The models a launch can name, spelled as the agent's own model option

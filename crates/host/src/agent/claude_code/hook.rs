@@ -23,7 +23,12 @@
 //! `allow`, `ask` or `deny`. No answer is no output and exit 0, never Claude
 //! Code's own `defer`, which ends a `-p` run. The agent's process comes from
 //! `CLAUDE_PID`, which Claude Code sets on what it starts.
+//!
+//! Every event also carries `permission_mode`, the mode Claude Code runs in
+//! (`default` for Manual), by which the hook fails closed when the launch's
+//! rules cannot be read.
 
+use floti_protocol::channels::common::PermissionMode;
 use serde_json::Value;
 
 use crate::agent::hook::{Answer, Event, EventFormat, NotUnderstood, Point, Reply, ToolCall};
@@ -137,6 +142,19 @@ impl EventFormat for ClaudeCodeFormat {
             stdout: format!("{output}\n").into_bytes(),
             code: 0,
         }
+    }
+
+    fn mode_named(&self, input: &[u8]) -> Option<PermissionMode> {
+        let event: Value = serde_json::from_slice(input).ok()?;
+        Some(match event.get("permission_mode")?.as_str()? {
+            "default" | "manual" => PermissionMode::Manual,
+            "acceptEdits" => PermissionMode::AcceptEdits,
+            "plan" => PermissionMode::Plan,
+            "dontAsk" => PermissionMode::DontAsk,
+            "bypassPermissions" => PermissionMode::BypassPermissions,
+            "auto" => PermissionMode::Auto,
+            _ => return None,
+        })
     }
 }
 

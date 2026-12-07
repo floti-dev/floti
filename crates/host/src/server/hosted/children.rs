@@ -1522,8 +1522,8 @@ fn named_agent(name: &str) -> Option<String> {
 
 /// The mode a child runs in: `requested` (its agent's, else its profile's),
 /// else `unattended` (the backend's [`AgentBackend::unattended_mode`]: auto
-/// where it has one), held back by what the host knows of the mode `parent`
-/// was launched in.
+/// where it has one, Don't ask where `floti hook` decides its rules), held
+/// back by what the host knows of the mode `parent` was launched in.
 ///
 /// A child has nobody at its terminal, so a prompt it raises is never
 /// answered. Its parent's mode caps it only where the parent was launched to

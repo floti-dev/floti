@@ -10,13 +10,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use floti_host::agent::AgentBackend;
 use floti_host::agent::launch_folder::{HookState, HookStatus, STATUS_FILE, read_status};
-use floti_host::agent::rules::{LaunchRules, PathStyle, RULES_FILE, RuleSet, SessionFolders};
+use floti_host::agent::rules::{
+    Action, Decision, LaunchRules, RULES_FILE, RuleSet, SessionFolders,
+};
+use floti_host::agent::{AgentBackend, ToolRules};
 use floti_host::fake_agent;
+use floti_host::platform::path_style::{Native as NativePaths, PathSpelling};
 use floti_host::server::HostConfig;
 use floti_host::session::{BlockedKind, LAUNCH_DIR_ENV};
-use floti_host::testkit::{PATIENCE, RunningHost, TestClient, TestDirs};
+use floti_host::testkit::{
+    PATIENCE, RunningHost, TestClient, TestDirs, eventually, path_without_claude,
+};
 use floti_protocol::Message;
 use floti_protocol::channel::from_payload;
 use floti_protocol::channels::common::PermissionMode;
@@ -35,15 +40,10 @@ const RULES: &str = "allow: command(git status *), read(**)\n\
 fn launch_folder(dirs: &TestDirs, mode: PermissionMode) -> PathBuf {
     let folder = dirs.folder("launches/launch one");
     let working = dirs.folder("my app");
-    let style = if std::path::MAIN_SEPARATOR == '\\' {
-        PathStyle::Windows
-    } else {
-        PathStyle::Posix
-    };
     let rules = LaunchRules {
         mode,
         folders: SessionFolders::new(
-            style,
+            NativePaths.style(),
             working.to_str().unwrap(),
             Vec::new(),
             dirs.root().to_str().unwrap(),
@@ -61,6 +61,7 @@ fn hook(format: &str, folder: Option<&Path>, event: &[u8]) -> (String, i32) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
     command
         .args(["hook", format])
+        .env("PATH", path_without_claude())
         .env_remove(LAUNCH_DIR_ENV)
         .env_remove("CLAUDE_PID")
         .stdin(Stdio::piped())
@@ -359,17 +360,10 @@ async fn a_host_writes_the_rules_before_the_agent_starts_and_reads_the_hooks_rec
 
     // The agent was started with its launch folder named, the rules already
     // in it, and no rule on its command line.
-    let deadline = std::time::Instant::now() + PATIENCE;
-    let record = loop {
-        if let Some(record) = agent.records().into_iter().next() {
-            break record;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the agent never recorded its start"
-        );
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    };
+    let record = eventually("the agent recording its start", || {
+        agent.records().into_iter().next()
+    })
+    .await;
     let pid = record.pid;
     let folder = PathBuf::from(
         record
@@ -381,6 +375,13 @@ async fn a_host_writes_the_rules_before_the_agent_starts_and_reads_the_hooks_rec
         LaunchRules::from_json(&std::fs::read_to_string(folder.join(RULES_FILE)).unwrap()).unwrap();
     assert_eq!(rules.mode, PermissionMode::DontAsk);
     assert_eq!(rules.folders.working(), project.to_str().unwrap());
+    // Nothing the agent is allowed reaches its own launch folder.
+    assert_eq!(
+        rules.decide(&Action::Write {
+            path: folder.join(RULES_FILE).to_str().unwrap().to_owned()
+        }),
+        Decision::Deny
+    );
     let hook_arg = record
         .argv
         .iter()
@@ -456,4 +457,47 @@ async fn a_host_writes_the_rules_before_the_agent_starts_and_reads_the_hooks_rec
     .await;
 
     host.stop(HostStopReason::Stop).await;
+}
+
+#[test]
+fn a_backend_whose_rules_the_hook_decides_takes_every_rule_floti_reads_and_runs_children_in_dont_ask()
+ {
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let hooked = agent.backend(Vec::<String>::new()).with_hook();
+    let rules = |mode: Option<PermissionMode>, allowed: &[&str], disallowed: &[&str]| ToolRules {
+        permission_mode: mode,
+        allowed_tools: allowed.iter().map(|rule| (*rule).to_owned()).collect(),
+        disallowed_tools: disallowed.iter().map(|rule| (*rule).to_owned()).collect(),
+    };
+    for mode in [
+        None,
+        Some(PermissionMode::Manual),
+        Some(PermissionMode::DontAsk),
+        Some(PermissionMode::BypassPermissions),
+    ] {
+        hooked
+            .check_rules(&rules(
+                mode,
+                &["Bash(git status:*)", "read(**)"],
+                &["write(.env*)", "mcp__floti-agents__agents_stop"],
+            ))
+            .unwrap_or_else(|err| panic!("{mode:?}: {err}"));
+    }
+    // Auto is the agent's own judge, which this one has none of.
+    let refused = hooked
+        .check_rules(&rules(Some(PermissionMode::Auto), &[], &[]))
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("fake-agent"), "{refused}");
+    let refused = hooked
+        .check_rules(&rules(None, &[], &["frobnicate(x)"]))
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("frobnicate(x)"), "{refused}");
+
+    // A child that names no mode runs on its rules, refusing the rest.
+    assert_eq!(hooked.unattended_mode(), Some(PermissionMode::DontAsk));
+    // Without the hook the backend has no mode of its own to run one in.
+    assert_eq!(agent.backend(Vec::<String>::new()).unattended_mode(), None);
 }

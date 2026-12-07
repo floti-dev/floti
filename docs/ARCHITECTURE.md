@@ -578,12 +578,16 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   rules in Floti's grammar, the mode and the session's folders) into the
   launch folder before the agent starts, names the folder in
   `FLOTI_LAUNCH_DIR`, and gives the agent the hook command; none of the rules
-  is on a command line. Before a tool the hook answers allow, ask or deny in
-  the agent's format, or nothing for Defer (Auto, no rule named) and for the
+  is on a command line. The rules end with a deny of every write into the
+  launch folder, which no other rule or mode overrides, so the agent cannot
+  rewrite its rules or its status. Before a tool the hook answers allow,
+  ask or deny in the agent's format, or nothing for Defer (Auto, no rule named) and for the
   agent's own bookkeeping tools, which never reach the matcher. It writes
   `status.json` (state, blocked kind, conversation id, agent pid, time)
-  through a temporary file and a rename. Rules it cannot read and events it
-  does not understand are answered ask, or deny in Don't ask, never allow.
+  through a temporary file and a rename. Rules it cannot read, events it
+  does not understand and a panic of its own are answered ask, or deny in
+  Don't ask (the rules' mode, or the mode the agent's event names when the
+  rules cannot be read), never allow.
   It starts no process, opens no socket and reads nothing beyond the launch
   folder, since it runs once per tool call.
 - Every backend resumes in the directory history recorded; for Claude Code,

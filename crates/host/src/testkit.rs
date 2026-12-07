@@ -43,7 +43,7 @@ mod other_agent;
 pub mod owner;
 mod process;
 
-pub use client::{PATIENCE, TestClient, names_unserved_channel};
+pub use client::{PATIENCE, TestClient, eventually, names_unserved_channel};
 pub use node::node;
 pub use other_agent::{
     OTHER_AGENT_HOME_VAR, OtherAgent, OtherAgentBackend, OtherAgentRecord, OtherAgentServer,
