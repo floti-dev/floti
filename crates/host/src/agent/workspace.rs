@@ -21,7 +21,8 @@
 //! Skills are the same `SKILL.md` folders in every agent under the Agent
 //! Skills standard; where one name is a skill in both `.claude/skills` and
 //! `.agents/skills`, Claude Code is given the one in `.claude/skills` and the
-//! launch says so.
+//! launch says so, unless both are the same real folder (a link between the
+//! two shapes), which is one skill.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -56,8 +57,8 @@ pub struct WorkspaceProject {
     pub pi: Option<PathBuf>,
     /// `.agents/plugins`, Antigravity's own.
     pub agents_plugins: Option<PathBuf>,
-    /// Skill names in both `.claude/skills` and `.agents/skills`; the one in
-    /// `.claude/skills` is used.
+    /// Skill names in both `.claude/skills` and `.agents/skills` as two
+    /// different folders; the one in `.claude/skills` is used.
     pub shadowed_skills: Vec<String>,
 }
 
@@ -138,6 +139,29 @@ impl WorkspaceProject {
         self.claude_md.iter().chain(&self.agents_md)
     }
 
+    /// The skills of its `.agents/skills` that an agent loading its
+    /// `.claude/skills` by name does not already have: every one but those
+    /// `.claude/skills` has a skill of the same name for. This is what of a
+    /// session's own folder Claude Code is not given by its own walk.
+    pub fn shared_skills_beside_claude(&self) -> Skills {
+        let Some(shared) = &self.shared_skills else {
+            return Skills::None;
+        };
+        let Some(claude) = &self.claude_skills else {
+            return Skills::Folder(shared.clone());
+        };
+        let own = skill_folders(claude);
+        let each: BTreeMap<String, PathBuf> = skill_folders(shared)
+            .into_iter()
+            .filter(|(name, _)| !own.contains_key(name))
+            .collect();
+        if each.is_empty() {
+            Skills::None
+        } else {
+            Skills::Each(each)
+        }
+    }
+
     /// Each skill in `.agents/skills` with a `SKILL.md`, by folder name.
     pub fn shared_skill_entries(&self) -> Vec<SkillEntry> {
         let Some(skills) = &self.shared_skills else {
@@ -165,7 +189,9 @@ impl WorkspaceProject {
 }
 
 /// Claude Code's view of a project's skills: one folder as it is, or both
-/// folders by skill name with `.claude/skills` winning, and the names it won.
+/// folders by skill name with `.claude/skills` winning, and the names it won
+/// over a different folder. A name whose two entries are one real folder
+/// wins over nothing.
 fn merged_skills(claude: Option<&Path>, shared: Option<&Path>) -> (Skills, Vec<String>) {
     match (claude, shared) {
         (None, None) => (Skills::None, Vec::new()),
@@ -174,9 +200,12 @@ fn merged_skills(claude: Option<&Path>, shared: Option<&Path>) -> (Skills, Vec<S
             let mut each = skill_folders(shared);
             let mut shadowed = Vec::new();
             for (name, folder) in skill_folders(claude) {
-                if each.insert(name.clone(), folder).is_some() {
-                    shadowed.push(name);
+                if let Some(other) = each.get(&name)
+                    && !same_folder(other, &folder)
+                {
+                    shadowed.push(name.clone());
                 }
+                each.insert(name, folder);
             }
             (Skills::Each(each), shadowed)
         }
@@ -200,6 +229,11 @@ pub(crate) fn skill_folders(skills: &Path) -> BTreeMap<String, PathBuf> {
 /// components, so `repos/acme` is no ancestor of `repos/acme-ui`.
 pub fn is_same_or_ancestor(dir: &Path, path: &Path) -> bool {
     normal(path).starts_with(normal(dir))
+}
+
+/// Whether `a` and `b` are the same real folder, through any link.
+pub fn same_folder(a: &Path, b: &Path) -> bool {
+    normal(a) == normal(b)
 }
 
 fn normal(path: &Path) -> PathBuf {

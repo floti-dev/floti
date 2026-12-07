@@ -2834,7 +2834,8 @@ fn the_projects_own_shared_skills_reach_the_session_as_a_plugin_folder_of_skills
         name: "own skills".into(),
         ..LaunchRequest::default()
     });
-    assert_eq!(launch.overlays, ["my-project"]);
+    // The folder's own skills are not a project composed in.
+    assert!(launch.overlays.is_empty(), "{:?}", launch.overlays);
     // Claude Code reads the folder's own instructions itself.
     assert!(!launch.composed_instructions);
     assert!(
@@ -2889,6 +2890,64 @@ fn the_projects_own_shared_skills_reach_the_session_as_a_plugin_folder_of_skills
         ..LaunchRequest::default()
     });
     assert_eq!(launch.overlays, ["my-project"]);
+}
+
+#[test]
+fn a_skill_linked_between_claude_skills_and_agents_skills_is_one_skill_and_no_warning() {
+    use crate::platform::links::{FolderLinks, Native};
+
+    let world = World::new();
+    // The session's own folder links its whole `.claude/skills` to
+    // `.agents/skills`; the overlay links one skill.
+    let project = world.folder("linked project");
+    write(
+        &project
+            .join(".agents")
+            .join("skills")
+            .join("plan")
+            .join("SKILL.md"),
+        "plan",
+    );
+    std::fs::create_dir_all(project.join(".claude")).unwrap();
+    Native
+        .link_folder(
+            &project.join(".agents").join("skills"),
+            &project.join(".claude").join("skills"),
+        )
+        .unwrap();
+    let hub = world.folder("linked hub");
+    let think = hub.join(".agents").join("skills").join("think");
+    write(&think.join("SKILL.md"), "think");
+    std::fs::create_dir_all(hub.join(".claude").join("skills")).unwrap();
+    Native
+        .link_folder(&think, &hub.join(".claude").join("skills").join("think"))
+        .unwrap();
+
+    let (launch, folder) = world.launch(&LaunchRequest {
+        folder: project.clone(),
+        name: "linked".into(),
+        composition: Composition {
+            overlays: vec![hub.clone()],
+            ..Composition::default()
+        },
+        ..LaunchRequest::default()
+    });
+    assert!(
+        launch
+            .warnings
+            .iter()
+            .all(|warning| !warning.contains("is in both")),
+        "{:?}",
+        launch.warnings
+    );
+    assert_eq!(launch.overlays, ["linked-hub"]);
+    // Claude Code loads the folder's skill itself, through `.claude/skills`.
+    let overlays = folder.path().join("overlays");
+    assert!(!overlays.join("linked-project").exists());
+    assert_eq!(
+        real(&overlays.join("linked-hub").join("skills").join("think")),
+        real(&think)
+    );
 }
 
 // ---------------------------------------------------------------------------

@@ -15,6 +15,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
+use crate::version::ProtocolVersion;
+
 /// Names an agent backend, such as `claude-code`.
 ///
 /// Open-ended on purpose: a new backend on the host must not need a new
@@ -128,6 +130,15 @@ impl BackendDescriptor {
         self
     }
 
+    /// This backend as a connection speaking `protocol` is told it: its
+    /// workspace support names only the parts that version can read.
+    pub fn known_at(&self, protocol: ProtocolVersion) -> Self {
+        Self {
+            workspace: self.workspace.known_at(protocol),
+            ..self.clone()
+        }
+    }
+
     pub fn support(&self, feature: BackendFeature) -> Support {
         if self.features.contains(&feature) {
             Support::Declared
@@ -199,6 +210,25 @@ impl WorkspacePart {
     pub fn is_portable(self) -> bool {
         Self::PORTABLE.contains(&self)
     }
+
+    /// Whether a connection speaking `protocol` can read this part's name.
+    ///
+    /// `WorkspacePart` takes no unknown name, so a part a client's version
+    /// does not have would fail to decode the whole frame carrying it. The
+    /// host leaves such parts out of what it sends that client.
+    pub fn known_at(self, protocol: ProtocolVersion) -> bool {
+        match self {
+            WorkspacePart::Instructions
+            | WorkspacePart::Skills
+            | WorkspacePart::Commands
+            | WorkspacePart::Subagents
+            | WorkspacePart::Workflows => true,
+            WorkspacePart::ClaudeSkills
+            | WorkspacePart::Codex
+            | WorkspacePart::Pi
+            | WorkspacePart::AgentsPlugins => protocol >= ProtocolVersion::new(4, 4),
+        }
+    }
 }
 
 /// How a backend takes a workspace, declared before a launch so a client can
@@ -243,6 +273,23 @@ impl WorkspaceSupport {
 
     pub fn takes(&self, part: WorkspacePart) -> bool {
         self.takes.contains(&part)
+    }
+
+    /// The same support as a connection speaking `protocol` is told it: only
+    /// the parts that version can read.
+    pub fn known_at(&self, protocol: ProtocolVersion) -> Self {
+        let known = |parts: &[WorkspacePart]| {
+            parts
+                .iter()
+                .copied()
+                .filter(|part| part.known_at(protocol))
+                .collect()
+        };
+        Self {
+            instruction_files: self.instruction_files.clone(),
+            takes: known(&self.takes),
+            cannot_take: known(&self.cannot_take),
+        }
     }
 }
 

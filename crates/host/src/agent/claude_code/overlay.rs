@@ -20,7 +20,8 @@
 //! Claude Code reads the session's own folder's `.claude` itself, but not its
 //! `.agents/skills`, so those get a plugin folder of their own holding only
 //! skills: each one not also in `.claude/skills`, which Claude Code already
-//! loads by that name. `hooks/` is never
+//! loads by that name. It is the folder's own, not a project composed in, so
+//! a launch does not name it among its overlays. `hooks/` is never
 //! composed: a hook's commands are written against its own repository's
 //! folder, and an overlay's session runs somewhere else. A link that cannot be
 //! made (a filesystem without links) falls back to a copy.
@@ -28,9 +29,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::agent::LaunchFolder;
-use crate::agent::workspace::{
-    LayerProject, Skills, WorkspaceProject, is_same_or_ancestor, project_names, skill_folders,
-};
+use crate::agent::workspace::{LayerProject, Skills, WorkspaceProject, project_names, same_folder};
 use crate::platform::links::{FolderLinks, Native as Links};
 use crate::{Error, Result};
 
@@ -118,10 +117,6 @@ pub(super) fn build_overlays(
     })
 }
 
-fn same_folder(a: &Path, b: &Path) -> bool {
-    is_same_or_ancestor(a, b) && is_same_or_ancestor(b, a)
-}
-
 fn shadowed(skill: &str, project: &Path) -> String {
     format!(
         "The skill {skill} is in both .claude/skills and .agents/skills of {}; the one in .claude/skills is used.",
@@ -131,7 +126,8 @@ fn shadowed(skill: &str, project: &Path) -> String {
 
 /// A plugin folder holding the skills of `cwd`'s `.agents/skills` that Claude
 /// Code does not load itself: every one, unless `.claude/skills` has a skill
-/// of the same name. `None` when no skill is left.
+/// of the same name. `None` when no skill is left. A name in both as two
+/// different folders is said; one folder reached both ways is one skill.
 fn build_project_skills(
     cwd: &Path,
     name: &str,
@@ -139,27 +135,13 @@ fn build_project_skills(
     warnings: &mut Vec<String>,
 ) -> Result<Option<Overlay>> {
     let read = WorkspaceProject::read(cwd);
-    let Some(shared) = read.shared_skills.clone() else {
+    for skill in &read.shadowed_skills {
+        warnings.push(shadowed(skill, &read.path));
+    }
+    let skills = read.shared_skills_beside_claude();
+    if skills == Skills::None {
         return Ok(None);
-    };
-    let skills = match &read.claude_skills {
-        None => Skills::Folder(shared),
-        Some(claude) => {
-            let own = skill_folders(claude);
-            let mut each = skill_folders(&shared);
-            each.retain(|skill, _| {
-                let loaded = own.contains_key(skill);
-                if loaded {
-                    warnings.push(shadowed(skill, &read.path));
-                }
-                !loaded
-            });
-            if each.is_empty() {
-                return Ok(None);
-            }
-            Skills::Each(each)
-        }
-    };
+    }
     // Only the skills: Claude Code reads the folder's instructions and its
     // `.claude` itself.
     let project = WorkspaceProject {

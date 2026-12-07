@@ -25,7 +25,7 @@ use floti_host::testkit::{OtherAgent, PATIENCE, RunningHost, TestClient, TestDir
 use floti_protocol::channels::common::SessionStatus;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{LaunchSessionRequest, LaunchedSession, SessionLaunch};
-use floti_protocol::{BackendId, WorkspacePart};
+use floti_protocol::{BackendId, ProtocolVersion, WorkspacePart};
 use serde_json::{Value, json};
 
 const TERMINAL: &[&str] = &["terminal"];
@@ -151,8 +151,20 @@ impl World {
         project: &Path,
         overlays: &[PathBuf],
     ) -> (LaunchedSession, Given) {
-        let profile = self.profile(&format!("{backend} layers"), project, overlays);
         let mut client = self.client().await;
+        self.launch_by(&mut client, backend, project, overlays)
+            .await
+    }
+
+    /// [`Self::launch`], asked by `client`.
+    async fn launch_by(
+        &self,
+        client: &mut TestClient,
+        backend: &str,
+        project: &Path,
+        overlays: &[PathBuf],
+    ) -> (LaunchedSession, Given) {
+        let profile = self.profile(&format!("{backend} layers"), project, overlays);
         let launched = client
             .request::<SessionLaunch>(&LaunchSessionRequest {
                 cwd: text(project),
@@ -470,6 +482,54 @@ async fn each_agents_own_parts_reach_that_agent_alone_and_every_other_launch_nam
         assert_eq!(tree_state(&workspace), before, "{backend}");
         host.stop(HostStopReason::Stop).await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_on_protocol_4_3_is_told_only_the_workspace_parts_4_3_has() {
+    const V4_3: ProtocolVersion = ProtocolVersion::new(4, 3);
+    let world = World::new();
+    let host = world.host();
+    let workspace = world.folder("every agent's workspace");
+    for folder in [".claude/commands", ".codex/prompts", ".pi/extensions"] {
+        std::fs::create_dir_all(workspace.join(folder)).unwrap();
+    }
+    let repo = world.folder("work/acme app");
+
+    let mut older = TestClient::connect_at(&world.endpoint, V4_3, TERMINAL).await;
+    assert_eq!(older.welcome.protocol, V4_3);
+    for backend in &older.welcome.backends {
+        let support = &backend.workspace;
+        assert!(
+            support
+                .takes
+                .iter()
+                .chain(&support.cannot_take)
+                .all(|part| part.known_at(V4_3)),
+            "{} names a part 4.3 cannot read: {support:?}",
+            backend.id
+        );
+    }
+    let claude = older
+        .welcome
+        .backend(&BackendId::new(CLAUDE))
+        .expect("Claude Code is in the welcome");
+    assert!(claude.workspace.takes(WorkspacePart::Commands));
+
+    let (launched, _) = world
+        .launch_by(&mut older, OTHER, &repo, std::slice::from_ref(&workspace))
+        .await;
+    assert_eq!(launched.session.status, SessionStatus::Running);
+    assert_eq!(launched.not_taken, [WorkspacePart::Commands]);
+
+    // A client on this build's version is told every part.
+    let (launched, _) = world
+        .launch(CLAUDE, &repo, std::slice::from_ref(&workspace))
+        .await;
+    assert_eq!(
+        launched.not_taken,
+        [WorkspacePart::Codex, WorkspacePart::Pi]
+    );
+    host.stop(HostStopReason::Stop).await;
 }
 
 // ---------------------------------------------------------------------------

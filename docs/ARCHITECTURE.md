@@ -586,9 +586,12 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   scopes (a folder with either shape's files is a scope that exists) and their
   trees (a scope's `AGENTS.md`, kind `agents-md`, and its `.agents/skills`,
   which a template import copies to the same place), and the effective view,
-  which lists an overlay's `.agents/skills` and every `AGENTS.md` a launch
-  loads. A skill folder in both skills folders counts and lists once, from
-  `.claude/skills`, as a launch takes it. None of them writes into the folder.
+  which lists an overlay's `.agents/skills`, the working folder's own under
+  its plugin name, and every `AGENTS.md` a launch loads. A skill folder in
+  both skills folders counts and lists once, from `.claude/skills`, as a
+  launch takes it; the launch warns of it only when the two are different
+  folders, not one folder linked into both. None of them writes into the
+  folder.
 - A workspace has two layers (`agent/workspace.rs`). The portable one,
   instructions (`CLAUDE.md`, `AGENTS.md`) and skills (`.agents/skills`),
   reaches every full backend, from the workspace's overlays and from the
@@ -607,7 +610,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   once; then the skill index, for an agent that takes skills as text; then
   the Floti agent's body; then Floti's own sections. Claude Code reads both
   files itself and takes skills as plugin folders, the session's own
-  `.agents/skills` in one of their own, which Claude Code does not read.
+  `.agents/skills` in one of their own, which Claude Code does not read. That
+  one is the folder's own, not a project composed in, so a launch's
+  `overlays` (the launch notice, `session_detail`) does not name it.
+- `WorkspacePart` takes no name it does not know, so the host tells a
+  connection only the parts its agreed protocol has: the welcome's backends
+  and a launch's or restore's `notTaken` leave out a part a newer minor
+  added (`WorkspacePart::known_at`; the 4.4 parts for a 4.3 client).
 
 ## Processes and ports
 

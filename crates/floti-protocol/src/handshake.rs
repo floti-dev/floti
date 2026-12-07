@@ -29,7 +29,13 @@ impl HostIdentity {
                     protocol,
                     host_version: self.host_version.clone(),
                     capabilities: capabilities.to_vec(),
-                    backends: self.backends.clone(),
+                    // Only what the version agreed can read: a part named
+                    // by a newer minor would fail the whole welcome.
+                    backends: self
+                        .backends
+                        .iter()
+                        .map(|backend| backend.known_at(protocol))
+                        .collect(),
                     away: false,
                     device: None,
                 };

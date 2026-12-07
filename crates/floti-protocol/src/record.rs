@@ -292,7 +292,10 @@ fn section<'a>(record: &'a Value, key: &str) -> &'a Map<String, Value> {
 
 /// Whether `new` only adds to `old`: every property kept in the same shape,
 /// none newly required, every alternative and value kept, and nothing else
-/// changed.
+/// changed but a `default`. A default is what a reader of that version fills
+/// in for an absent field, never anything on the wire, so it may follow a
+/// type that grew: a default listing every value of an enum lists the new
+/// ones too.
 fn extends(old: &Value, new: &Value) -> bool {
     if old == new {
         return true;
@@ -329,6 +332,7 @@ fn extends(old: &Value, new: &Value) -> bool {
                     .iter()
                     .all(|kept| after.iter().any(|choice| extends(kept, choice)))
             }
+            "default" => true,
             _ => before == after,
         }
     })
@@ -392,6 +396,20 @@ mod tests {
             &json!({"enum": ["a", "b"]}),
             &json!({"enum": ["a"]})
         ));
+    }
+
+    #[test]
+    fn a_changed_default_only_adds_and_a_property_called_default_keeps_its_shape() {
+        let old =
+            json!({"type": "object", "properties": {"a": {"type": "array", "default": ["x"]}}});
+        let grown = json!({"type": "object", "properties": {"a": {"type": "array", "default": ["x", "y"]}}});
+        assert!(extends(&old, &grown));
+        let gone = json!({"type": "object", "properties": {"a": {"type": "array"}}});
+        assert!(extends(&old, &gone));
+
+        let named = json!({"type": "object", "properties": {"default": {"type": "string"}}});
+        let retyped = json!({"type": "object", "properties": {"default": {"type": "integer"}}});
+        assert!(!extends(&named, &retyped));
     }
 
     #[test]

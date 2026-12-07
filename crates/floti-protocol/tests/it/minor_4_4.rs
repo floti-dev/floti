@@ -1,15 +1,20 @@
 //! A client on 4.3 still reads what a host on 4.4 sends, and that host still
 //! reads what the client sends: protocol 4.4 adds four workspace parts, each
 //! one agent's own (`.claude/skills`, `.codex`, `.pi` and `.agents/plugins`),
-//! and changes nothing else.
+//! and changes nothing else. `WorkspacePart` takes no name it does not know,
+//! so a host leaves the new parts out of what it sends a connection that
+//! agreed 4.3: the welcome's backends and a launch's `notTaken`.
 
+use floti_protocol::backend::{BackendFeature, WorkspaceSupport};
 use floti_protocol::channel::{from_payload, to_payload};
 use floti_protocol::channels::common::{SessionRecord, SessionStatus};
-use floti_protocol::channels::sessions::LaunchedSession;
+use floti_protocol::channels::sessions::{LaunchedSession, RestoreSessionsResult, RestoredSession};
+use floti_protocol::message::{ClientInfo, ClientKind, Hello};
 use floti_protocol::record::{Change, Difference, Part, differences, records, records_dir};
 use floti_protocol::version::negotiate;
-use floti_protocol::{BackendId, WorkspacePart};
+use floti_protocol::{BackendDescriptor, BackendId, HostIdentity, Message, WorkspacePart};
 use floti_protocol::{PROTOCOL_VERSION, ProtocolVersion};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 const V4_3: ProtocolVersion = ProtocolVersion::new(4, 3);
@@ -55,15 +60,35 @@ fn protocol_4_4_adds_each_agents_own_workspace_parts_and_nothing_else() {
     let found = differences(&record_text(V4_3), &record_text(V4_4)).unwrap();
     assert_eq!(
         found,
-        vec![Difference {
-            part: Part::Type,
-            name: "WorkspacePart".to_owned(),
-            change: Change::Changed,
-        }]
+        vec![
+            Difference {
+                part: Part::Type,
+                name: "BackendDescriptor".to_owned(),
+                change: Change::Changed,
+            },
+            Difference {
+                part: Part::Type,
+                name: "WorkspacePart".to_owned(),
+                change: Change::Changed,
+            },
+        ]
     );
 
-    // The part names only grow: every 4.3 name is still there.
+    // A descriptor changes only by its workspace's default, which lists every
+    // part it cannot take: the new ones too.
     let (before, after) = (record_of(V4_3), record_of(V4_4));
+    let without_default = |record: &Value| {
+        let mut descriptor = record["types"]["BackendDescriptor"].clone();
+        descriptor["properties"]["workspace"]
+            .as_object_mut()
+            .unwrap()
+            .remove("default")
+            .expect("the workspace has a default");
+        descriptor
+    };
+    assert_eq!(without_default(&before), without_default(&after));
+
+    // The part names only grow: every 4.3 name is still there.
     let old = names(&before, "WorkspacePart");
     let new = names(&after, "WorkspacePart");
     let added: Vec<&String> = new.iter().filter(|name| !old.contains(name)).collect();
@@ -100,6 +125,174 @@ fn a_4_3_client_and_a_4_4_host_read_each_other() {
     .unwrap();
     let as_json: Value = from_payload(&named).unwrap();
     assert_eq!(as_json["notTaken"], json!(["codex", "agentsPlugins"]));
+}
+
+/// `WorkspacePart` as a 4.3 client has it: five names and no others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum WorkspacePartV43 {
+    Instructions,
+    Skills,
+    Commands,
+    Subagents,
+    Workflows,
+}
+
+/// What a 4.3 client reads of a welcome's backends.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WelcomeV43 {
+    protocol: ProtocolVersion,
+    backends: Vec<BackendV43>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BackendV43 {
+    id: BackendId,
+    workspace: WorkspaceSupportV43,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WorkspaceSupportV43 {
+    instruction_files: Vec<String>,
+    takes: Vec<WorkspacePartV43>,
+    cannot_take: Vec<WorkspacePartV43>,
+}
+
+/// What a 4.3 client reads of a launch's answer.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LaunchedV43 {
+    overlays: Vec<String>,
+    not_taken: Vec<WorkspacePartV43>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RestoredV43 {
+    launched: LaunchedV43,
+}
+
+#[derive(Debug, Deserialize)]
+struct RestoreResultV43 {
+    restored: Vec<RestoredV43>,
+}
+
+/// A host on 4.4 whose Claude Code takes its own `.claude` parts and names
+/// every other agent's as not taken, as the host's does.
+fn host() -> HostIdentity {
+    HostIdentity {
+        protocol: V4_4,
+        host_version: "4.4.0".into(),
+        backends: vec![
+            BackendDescriptor::new(
+                BackendId::claude_code(),
+                "Claude Code",
+                [BackendFeature::Run],
+            )
+            .with_workspace(WorkspaceSupport::taking(
+                ["CLAUDE.md", "AGENTS.md"],
+                [
+                    WorkspacePart::Instructions,
+                    WorkspacePart::Skills,
+                    WorkspacePart::ClaudeSkills,
+                    WorkspacePart::Commands,
+                    WorkspacePart::Subagents,
+                    WorkspacePart::Workflows,
+                ],
+            )),
+        ],
+    }
+}
+
+fn welcome_to(protocol: ProtocolVersion) -> Value {
+    let hello = Hello {
+        protocol,
+        client: ClientInfo {
+            name: "a client".into(),
+            kind: ClientKind::Tui,
+            device_name: None,
+        },
+        capabilities: vec!["terminal".into()],
+    };
+    match host().answer(&hello).0 {
+        Message::Welcome(welcome) => serde_json::to_value(&welcome).unwrap(),
+        other => panic!("a hello at {protocol} was not welcomed: {other:?}"),
+    }
+}
+
+#[test]
+fn a_4_3_client_reads_a_4_4_hosts_welcome_which_names_only_the_parts_4_3_knows() {
+    // What the host would send a 4.4 client is what a 4.3 one cannot read.
+    let full = welcome_to(V4_4);
+    assert_eq!(
+        full["backends"][0]["workspace"]["cannotTake"],
+        json!(["codex", "pi", "agentsPlugins"])
+    );
+    assert!(serde_json::from_value::<WelcomeV43>(full).is_err());
+
+    let welcome: WelcomeV43 =
+        serde_json::from_value(welcome_to(V4_3)).expect("a 4.3 client reads its welcome");
+    assert_eq!(welcome.protocol, V4_3);
+    let [claude] = welcome.backends.as_slice() else {
+        panic!("one backend: {:?}", welcome.backends);
+    };
+    assert_eq!(claude.id, BackendId::claude_code());
+    assert_eq!(
+        claude.workspace.instruction_files,
+        ["CLAUDE.md", "AGENTS.md"]
+    );
+    // As a 4.3 host said it: every part it knew taken, nothing it could not.
+    assert_eq!(
+        claude.workspace.takes,
+        [
+            WorkspacePartV43::Instructions,
+            WorkspacePartV43::Skills,
+            WorkspacePartV43::Commands,
+            WorkspacePartV43::Subagents,
+            WorkspacePartV43::Workflows,
+        ]
+    );
+    assert!(claude.workspace.cannot_take.is_empty());
+}
+
+#[test]
+fn a_4_3_client_reads_a_4_4_launch_and_restore_which_name_only_the_parts_4_3_knows() {
+    let launched = LaunchedSession {
+        session: session(),
+        overlays: vec!["dev".into()],
+        composed_instructions: false,
+        warnings: Vec::new(),
+        not_taken: vec![
+            WorkspacePart::Commands,
+            WorkspacePart::Codex,
+            WorkspacePart::Pi,
+            WorkspacePart::AgentsPlugins,
+        ],
+    };
+    let full = to_payload(&launched).unwrap();
+    assert!(from_payload::<LaunchedV43>(&full).is_err());
+
+    let as_4_4 = launched.clone().known_at(V4_4);
+    assert_eq!(as_4_4, launched, "a 4.4 client is told every part");
+
+    let read: LaunchedV43 = from_payload(&to_payload(&launched.clone().known_at(V4_3)).unwrap())
+        .expect("a 4.3 client reads its launch");
+    assert_eq!(read.overlays, ["dev"]);
+    assert_eq!(read.not_taken, [WorkspacePartV43::Commands]);
+
+    let restore = RestoreSessionsResult {
+        restored: vec![RestoredSession { from: 7, launched }],
+        failed: Vec::new(),
+        running: Vec::new(),
+    };
+    let read: RestoreResultV43 = from_payload(&to_payload(&restore.known_at(V4_3)).unwrap())
+        .expect("a 4.3 client reads its restore");
+    assert_eq!(
+        read.restored[0].launched.not_taken,
+        [WorkspacePartV43::Commands]
+    );
 }
 
 #[test]

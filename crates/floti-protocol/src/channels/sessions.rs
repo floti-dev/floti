@@ -40,6 +40,7 @@ use ts_rs::TS;
 use crate::backend::{BackendId, WorkspacePart};
 use crate::channel::Catalogue;
 use crate::channels::common::{EndedBy, PermissionMode, SessionRecord, SessionStatus};
+use crate::version::ProtocolVersion;
 
 mod history;
 mod notices;
@@ -374,6 +375,15 @@ pub struct LaunchedSession {
     pub not_taken: Vec<WorkspacePart>,
 }
 
+impl LaunchedSession {
+    /// This answer as a connection speaking `protocol` is told it:
+    /// `not_taken` names only the parts that version can read.
+    pub fn known_at(mut self, protocol: ProtocolVersion) -> Self {
+        self.not_taken.retain(|part| part.known_at(protocol));
+        self
+    }
+}
+
 /// A session the host's last run was hosting when it stopped without shutting
 /// down.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -511,6 +521,22 @@ pub struct RestoreSessionsResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<AlreadyRunning>>", optional)]
     pub running: Vec<AlreadyRunning>,
+}
+
+impl RestoreSessionsResult {
+    /// This answer as a connection speaking `protocol` is told it: each
+    /// launch names only the parts that version can read.
+    pub fn known_at(mut self, protocol: ProtocolVersion) -> Self {
+        self.restored = self
+            .restored
+            .into_iter()
+            .map(|restored| RestoredSession {
+                launched: restored.launched.known_at(protocol),
+                ..restored
+            })
+            .collect();
+        self
+    }
 }
 
 /// A lost session not reopened because its conversation already runs.

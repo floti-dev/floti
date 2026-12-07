@@ -349,7 +349,12 @@ impl ClaudeCodeBackend {
                 conversation_id: Some(session_id),
                 launch_folder: Some(folder.path().to_path_buf()),
             },
-            overlays: built.all().map(|overlay| overlay.name.clone()).collect(),
+            // The projects composed in: the folder's own skills are its own.
+            overlays: built
+                .overlays
+                .iter()
+                .map(|overlay| overlay.name.clone())
+                .collect(),
             composed_instructions: instructions.is_some(),
             warnings,
             not_taken: layer.not_taken(&self.workspace()),
