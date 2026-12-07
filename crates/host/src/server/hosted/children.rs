@@ -361,6 +361,18 @@ impl Hosted {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = agents;
     }
 
+    /// The floti executable the sessions that start from now on run
+    /// `floti hook` and `floti agent` with, or `None` when the host cannot
+    /// tell where it is.
+    pub(super) fn floti_program(&self) -> Option<PathBuf> {
+        self.children
+            .floti_dir
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|dir| dir.join(format!("floti{}", std::env::consts::EXE_SUFFIX)))
+    }
+
     /// Puts `exe`'s folder on the PATH of the sessions that start from now
     /// on.
     pub(crate) fn use_floti(&self, exe: &std::path::Path) {
@@ -1510,8 +1522,8 @@ fn named_agent(name: &str) -> Option<String> {
 
 /// The mode a child runs in: `requested` (its agent's, else its profile's),
 /// else `unattended` (the backend's [`AgentBackend::unattended_mode`]: auto
-/// where it has one), held back by what the host knows of the mode `parent`
-/// was launched in.
+/// where it has one, Don't ask where `floti hook` decides its rules), held
+/// back by what the host knows of the mode `parent` was launched in.
 ///
 /// A child has nobody at its terminal, so a prompt it raises is never
 /// answered. Its parent's mode caps it only where the parent was launched to

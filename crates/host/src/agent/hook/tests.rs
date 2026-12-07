@@ -1,0 +1,936 @@
+use std::path::{Path, PathBuf};
+
+use floti_protocol::channels::common::PermissionMode;
+use serde_json::{Value, json};
+
+use super::*;
+use crate::agent::claude_code::hook::ClaudeCodeFormat;
+use crate::agent::rules::{Decision, PathStyle, RuleSet, SessionFolders, Shell, WebAction};
+use crate::agent::{AgentToolServer, Composition};
+use crate::platform::path_style::{Native as NativePaths, PathSpelling};
+
+fn rules(mode: PermissionMode, text: &str) -> Rules {
+    Rules::Read(Box::new(LaunchRules {
+        mode,
+        folders: SessionFolders::new(
+            PathStyle::Posix,
+            "/work/my app",
+            Vec::new(),
+            "/home/some one",
+        )
+        .unwrap(),
+        rules: RuleSet::parse(text).unwrap(),
+    }))
+}
+
+fn no_env(_: &str) -> Option<String> {
+    None
+}
+
+/// What the hook does with `event` in Floti's format under `rules`.
+fn floti(event: &Value, rules: Rules) -> Outcome {
+    handle(
+        &FlotiFormat,
+        event.to_string().as_bytes(),
+        || rules,
+        &no_env,
+        1_000,
+    )
+}
+
+fn printed(outcome: &Outcome) -> String {
+    String::from_utf8(outcome.reply.stdout.clone()).unwrap()
+}
+
+fn command(line: &str) -> Value {
+    json!({ "event": "tool", "conversation": "c-1", "pid": 42,
+            "tool": { "kind": "command", "line": line, "shell": "posix", "cwd": "/work/my app" } })
+}
+
+const RULES: &str = "allow: command(git status *)\nask: command(git push *)\ndeny: command(rm *)";
+
+#[test]
+fn a_tool_is_answered_allow_ask_or_deny_by_the_rules_and_the_mode() {
+    use PermissionMode::{AcceptEdits, Auto, BypassPermissions, DontAsk, Manual, Plan};
+    let allow = "{\"answer\":\"allow\"}\n";
+    let ask = "{\"answer\":\"ask\"}\n";
+    let deny = "{\"answer\":\"deny\"}\n";
+    let cases = [
+        (Manual, "git status", allow),
+        (Manual, "git push origin", ask),
+        (Manual, "rm -rf x", deny),
+        (Manual, "make", ask),
+        (Plan, "make", deny),
+        (AcceptEdits, "make", ask),
+        (BypassPermissions, "make", allow),
+        (BypassPermissions, "rm x", deny),
+        (BypassPermissions, "git push", ask),
+        // Nothing prompts in Don't ask: an ask rule is refused too.
+        (DontAsk, "make", deny),
+        (DontAsk, "git push", deny),
+        (DontAsk, "git status", allow),
+        // Auto leaves what no rule names to the agent's judge: no answer.
+        (Auto, "make", ""),
+        (Auto, "rm x", deny),
+        (Auto, "git status", allow),
+        (Auto, "git push", ask),
+    ];
+    for (mode, line, answer) in cases {
+        let outcome = floti(&command(line), rules(mode, RULES));
+        assert_eq!(printed(&outcome), answer, "{mode:?} {line}");
+        assert_eq!(outcome.reply.code, 0);
+        assert_eq!(
+            outcome.status.as_ref().map(|status| &status.state),
+            Some(&HookState::Working)
+        );
+    }
+}
+
+#[test]
+fn every_kind_of_action_reaches_the_matcher() {
+    let text = "allow: read(**), web(example.com), tool(floti-agents/agents_list), tool(Mine)\n\
+                deny: write(**), web(search)";
+    let cases = [
+        (json!({"kind": "read", "path": "/anywhere"}), "allow"),
+        (json!({"kind": "write", "path": "notes.md"}), "deny"),
+        (
+            json!({"kind": "fetch", "url": "https://example.com/a"}),
+            "allow",
+        ),
+        (json!({"kind": "fetch", "url": "https://other.org/"}), "ask"),
+        (json!({"kind": "search"}), "deny"),
+        (
+            json!({"kind": "tool", "server": "floti-agents", "name": "agents_list"}),
+            "allow",
+        ),
+        (json!({"kind": "tool", "name": "Mine"}), "allow"),
+        (
+            json!({"kind": "command", "line": "dir", "shell": "cmd"}),
+            "ask",
+        ),
+        (
+            json!({"kind": "command", "line": "Get-Item x", "shell": "powershell"}),
+            "ask",
+        ),
+    ];
+    for (tool, answer) in cases {
+        let outcome = floti(
+            &json!({ "event": "tool", "tool": tool }),
+            rules(PermissionMode::Manual, text),
+        );
+        assert_eq!(
+            printed(&outcome),
+            format!("{{\"answer\":\"{answer}\"}}\n"),
+            "{tool}"
+        );
+    }
+}
+
+#[test]
+fn a_bookkeeping_tool_gets_no_answer_and_never_reaches_the_rules() {
+    let outcome = handle(
+        &FlotiFormat,
+        json!({ "event": "tool", "tool": { "kind": "bookkeeping" } })
+            .to_string()
+            .as_bytes(),
+        || panic!("the rules were read"),
+        &no_env,
+        1,
+    );
+    assert_eq!(outcome.reply, Reply::silent());
+    assert_eq!(outcome.status.unwrap().state, HookState::Working);
+}
+
+#[test]
+fn each_point_of_a_session_writes_its_status_and_only_a_tool_is_answered() {
+    let cases = [
+        (json!({"event": "start"}), Some(HookState::Idle)),
+        (json!({"event": "prompt"}), Some(HookState::Working)),
+        (json!({"event": "after-tool"}), Some(HookState::Working)),
+        (
+            json!({"event": "blocked", "blocked": "permission"}),
+            Some(HookState::Blocked(BlockedKind::Permission)),
+        ),
+        (
+            json!({"event": "blocked", "blocked": "question"}),
+            Some(HookState::Blocked(BlockedKind::Question)),
+        ),
+        (
+            json!({"event": "blocked", "blocked": "auth"}),
+            Some(HookState::Blocked(BlockedKind::Auth)),
+        ),
+        (json!({"event": "turn-end"}), Some(HookState::Idle)),
+        (
+            json!({"event": "error", "message": "out of credit"}),
+            Some(HookState::Error(Some("out of credit".into()))),
+        ),
+        (json!({"event": "error"}), Some(HookState::Error(None))),
+        (json!({"event": "other"}), None),
+    ];
+    for (mut event, state) in cases {
+        event["conversation"] = json!("c-7");
+        event["pid"] = json!(99);
+        let outcome = handle(
+            &FlotiFormat,
+            event.to_string().as_bytes(),
+            || panic!("the rules were read for {event}"),
+            &no_env,
+            1_234,
+        );
+        assert_eq!(outcome.reply, Reply::silent(), "{event}");
+        assert_eq!(
+            outcome.status,
+            state.map(|state| HookStatus {
+                state,
+                conversation_id: Some("c-7".into()),
+                agent_pid: Some(99),
+                at_ms: 1_234,
+            }),
+            "{event}"
+        );
+    }
+}
+
+#[test]
+fn rules_it_cannot_read_are_answered_ask_or_deny_in_dont_ask_and_never_allow() {
+    let unreadable = |mode| Rules::Unreadable { mode };
+    for (mode, answer) in [
+        (None, "ask"),
+        (Some(PermissionMode::BypassPermissions), "ask"),
+        (Some(PermissionMode::Auto), "ask"),
+        (Some(PermissionMode::DontAsk), "deny"),
+    ] {
+        let outcome = floti(&command("git status"), unreadable(mode));
+        assert_eq!(
+            printed(&outcome),
+            format!("{{\"answer\":\"{answer}\"}}\n"),
+            "{mode:?}"
+        );
+        assert_eq!(outcome.status.unwrap().state, HookState::Working);
+    }
+}
+
+#[test]
+fn an_event_it_does_not_understand_is_answered_ask_or_deny_in_dont_ask_and_writes_nothing() {
+    let events: [&[u8]; 6] = [
+        b"",
+        b"not json",
+        br#"{"event":"sleep"}"#,
+        br#"{"event":"tool"}"#,
+        br#"{"event":"tool","tool":{"kind":"command","shell":"posix"}}"#,
+        br#"{"event":"blocked"}"#,
+    ];
+    for event in events {
+        for (mode, answer) in [
+            (PermissionMode::Manual, "ask"),
+            (PermissionMode::BypassPermissions, "ask"),
+            (PermissionMode::DontAsk, "deny"),
+        ] {
+            let outcome = handle(&FlotiFormat, event, || rules(mode, RULES), &no_env, 1);
+            assert_eq!(
+                printed(&outcome),
+                format!("{{\"answer\":\"{answer}\"}}\n"),
+                "{}",
+                String::from_utf8_lossy(event)
+            );
+            assert_eq!(outcome.status, None);
+            assert!(outcome.problem.is_some());
+        }
+    }
+}
+
+#[test]
+fn rules_read_from_a_launch_folder_or_the_mode_alone_when_the_rest_does_not_parse() {
+    let dirs = crate::testkit::TestDirs::new();
+    let folder = dirs.folder("launch folder");
+    assert_eq!(Rules::read(None), Rules::Unreadable { mode: None });
+    assert_eq!(
+        Rules::read(Some(&folder)),
+        Rules::Unreadable { mode: None },
+        "no rules.json"
+    );
+    let Rules::Read(good) = rules(PermissionMode::DontAsk, RULES) else {
+        unreachable!()
+    };
+    std::fs::write(folder.join(RULES_FILE), good.to_json()).unwrap();
+    assert_eq!(Rules::read(Some(&folder)), Rules::Read(good.clone()));
+    let broken = good
+        .to_json()
+        .replace("command(rm *)", "frobnicate(everything)");
+    std::fs::write(folder.join(RULES_FILE), broken).unwrap();
+    assert_eq!(
+        Rules::read(Some(&folder)),
+        Rules::Unreadable {
+            mode: Some(PermissionMode::DontAsk)
+        }
+    );
+    std::fs::write(folder.join(RULES_FILE), "{\"mode\": \"dontAsk\"").unwrap();
+    assert_eq!(Rules::read(Some(&folder)), Rules::Unreadable { mode: None });
+}
+
+#[test]
+fn a_format_is_found_by_its_name() {
+    assert_eq!(format("floti").unwrap().name(), "floti");
+    assert_eq!(format("claude-code").unwrap().name(), "claude-code");
+    assert!(format("codex").is_none());
+    assert!(format("").is_none());
+}
+
+#[test]
+fn a_launch_whose_rules_the_hook_decides_enforces_every_rule_it_reads_and_every_mode_but_auto() {
+    assert!(enforces(&ToolRule::AllowedTool(
+        "Bash(git status:*)".into()
+    )));
+    assert!(enforces(&ToolRule::DisallowedTool("write(.env*)".into())));
+    assert!(!enforces(&ToolRule::AllowedTool("frobnicate(x)".into())));
+    assert!(enforces(&ToolRule::PermissionMode(PermissionMode::DontAsk)));
+    assert!(!enforces(&ToolRule::PermissionMode(PermissionMode::Auto)));
+}
+
+// Claude Code's format, with events as its 2.1.337 sent them.
+
+fn claude(event: &Value, rules: Rules, env: &dyn Fn(&str) -> Option<String>) -> Outcome {
+    handle(
+        &ClaudeCodeFormat,
+        event.to_string().as_bytes(),
+        || rules,
+        env,
+        5,
+    )
+}
+
+fn claude_event(event: &Value) -> Event {
+    ClaudeCodeFormat
+        .read(event.to_string().as_bytes(), &no_env)
+        .unwrap()
+}
+
+fn pre_tool(tool: &str, input: Value) -> Value {
+    json!({
+        "session_id": "2490018d-ac55-46bd-8089-267e5f3a8577",
+        "transcript_path": "C:\\Users\\someone\\.claude\\projects\\p\\2490018d.jsonl",
+        "cwd": "C:\\work\\my app",
+        "permission_mode": "default",
+        "effort": { "level": "medium" },
+        "hook_event_name": "PreToolUse",
+        "tool_name": tool,
+        "tool_input": input,
+        "tool_use_id": "toolu_013BEHdJRZSBThkvu2kgNirX"
+    })
+}
+
+#[test]
+fn claude_codes_answers_are_its_permission_decisions_and_no_answer_is_no_output() {
+    let decision = |answer| -> Value {
+        serde_json::from_slice(&ClaudeCodeFormat.reply(answer).stdout).unwrap()
+    };
+    for (answer, word) in [
+        (Answer::Allow, "allow"),
+        (Answer::Ask, "ask"),
+        (Answer::Deny, "deny"),
+    ] {
+        let output = decision(answer);
+        assert_eq!(output["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert_eq!(output["hookSpecificOutput"]["permissionDecision"], word);
+        assert!(
+            output["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .unwrap()
+                .starts_with("Floti")
+        );
+        assert_eq!(ClaudeCodeFormat.reply(answer).code, 0);
+    }
+    assert_eq!(ClaudeCodeFormat.reply(Answer::None), Reply::silent());
+}
+
+#[test]
+fn claude_codes_tools_map_to_floti_actions_and_its_bookkeeping_to_none() {
+    let action = |tool: &str, input: Value| match claude_event(&pre_tool(tool, input)).point {
+        Point::BeforeTool(call) => call,
+        other => panic!("{tool}: {other:?}"),
+    };
+    let cwd = Some("C:\\work\\my app".to_owned());
+    assert_eq!(
+        action(
+            "Bash",
+            json!({"command": "node mark.mjs p-manual-allow", "description": "Run it"})
+        ),
+        ToolCall::Action(Action::Command {
+            line: "node mark.mjs p-manual-allow".into(),
+            shell: Shell::Posix,
+            cwd: cwd.clone(),
+        })
+    );
+    assert_eq!(
+        action("PowerShell", json!({"command": "Get-ChildItem"})),
+        ToolCall::Action(Action::Command {
+            line: "Get-ChildItem".into(),
+            shell: Shell::PowerShell,
+            cwd: cwd.clone(),
+        })
+    );
+    assert_eq!(
+        action("Read", json!({"file_path": "C:\\work\\my app\\a.md"})),
+        ToolCall::Action(Action::Read {
+            path: "C:\\work\\my app\\a.md".into()
+        })
+    );
+    assert_eq!(
+        action("Grep", json!({"pattern": "x"})),
+        ToolCall::Action(Action::Read {
+            path: "C:\\work\\my app".into()
+        }),
+        "a search with no folder searches the working folder"
+    );
+    assert_eq!(
+        action("Glob", json!({"pattern": "*.rs", "path": "D:\\other"})),
+        ToolCall::Action(Action::Read {
+            path: "D:\\other".into()
+        })
+    );
+    for tool in ["Write", "Edit", "MultiEdit"] {
+        assert_eq!(
+            action(tool, json!({"file_path": "w.txt", "content": "x"})),
+            ToolCall::Action(Action::Write {
+                path: "w.txt".into()
+            }),
+            "{tool}"
+        );
+    }
+    assert_eq!(
+        action("NotebookEdit", json!({"notebook_path": "n.ipynb"})),
+        ToolCall::Action(Action::Write {
+            path: "n.ipynb".into()
+        })
+    );
+    assert_eq!(
+        action(
+            "WebFetch",
+            json!({"url": "https://example.com/", "prompt": "x"})
+        ),
+        ToolCall::Action(Action::Web(WebAction::Fetch {
+            url: "https://example.com/".into()
+        }))
+    );
+    assert_eq!(
+        action("WebSearch", json!({"query": "x"})),
+        ToolCall::Action(Action::Web(WebAction::Search))
+    );
+    assert_eq!(
+        action("mcp__floti-agents__agents_start", json!({})),
+        ToolCall::Action(Action::Tool {
+            server: Some("floti-agents".into()),
+            name: "agents_start".into()
+        })
+    );
+    assert_eq!(
+        action("mcp__plugin_x_y__do_it", json!({})),
+        ToolCall::Action(Action::Tool {
+            server: Some("plugin_x_y".into()),
+            name: "do_it".into()
+        })
+    );
+    assert_eq!(
+        action("SomethingNew", json!({})),
+        ToolCall::Action(Action::Tool {
+            server: None,
+            name: "SomethingNew".into()
+        })
+    );
+    for tool in [
+        "TodoWrite",
+        "Task",
+        "Agent",
+        "ExitPlanMode",
+        "AskUserQuestion",
+        "Skill",
+    ] {
+        assert_eq!(action(tool, json!({})), ToolCall::Bookkeeping, "{tool}");
+    }
+}
+
+#[test]
+fn a_claude_code_tool_call_it_cannot_read_is_not_understood() {
+    for (tool, input) in [
+        ("Bash", json!({"description": "no command"})),
+        ("Read", json!({})),
+        ("Write", json!({"content": "x"})),
+        ("WebFetch", json!({})),
+        ("mcp__nothing", json!({})),
+    ] {
+        assert!(
+            ClaudeCodeFormat
+                .read(pre_tool(tool, input).to_string().as_bytes(), &no_env)
+                .is_err(),
+            "{tool}"
+        );
+    }
+    for event in [
+        json!({"session_id": "x"}),
+        json!({"hook_event_name": "PreToolUse"}),
+    ] {
+        assert!(
+            ClaudeCodeFormat
+                .read(event.to_string().as_bytes(), &no_env)
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn claude_codes_events_say_start_working_blocked_and_turn_end() {
+    let event = |name: &str, extra: Value| {
+        let mut event = json!({
+            "session_id": "eafc6e74-0000-4000-8000-000000000000",
+            "cwd": "C:\\work\\tui",
+            "hook_event_name": name,
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            event[key] = value.clone();
+        }
+        claude_event(&event).point
+    };
+    assert_eq!(
+        event(
+            "SessionStart",
+            json!({"source": "startup", "model": "claude-haiku-5-5"})
+        ),
+        Point::Start
+    );
+    assert_eq!(
+        event("UserPromptSubmit", json!({"prompt": "hi"})),
+        Point::Prompt
+    );
+    assert_eq!(
+        event("PostToolUse", json!({"tool_name": "Bash"})),
+        Point::AfterTool
+    );
+    assert_eq!(
+        event("PostToolUseFailure", json!({"tool_name": "Bash"})),
+        Point::AfterTool
+    );
+    assert_eq!(
+        event(
+            "PermissionRequest",
+            json!({"tool_name": "Bash", "tool_input": {"command": "x"}})
+        ),
+        Point::Blocked(BlockedKind::Permission)
+    );
+    assert_eq!(
+        event(
+            "Notification",
+            json!({"message": "Claude needs your permission", "notification_type": "permission_prompt"})
+        ),
+        Point::Blocked(BlockedKind::Permission)
+    );
+    assert_eq!(
+        event(
+            "Notification",
+            json!({"notification_type": "elicitation_dialog"})
+        ),
+        Point::Blocked(BlockedKind::Question)
+    );
+    assert_eq!(
+        event("Notification", json!({"notification_type": "idle_prompt"})),
+        Point::Other
+    );
+    assert_eq!(
+        event("Stop", json!({"stop_hook_active": false})),
+        Point::TurnEnd
+    );
+    assert_eq!(
+        event("StopFailure", json!({"error": "rate limited"})),
+        Point::Failed(Some("rate limited".into()))
+    );
+    assert_eq!(
+        event("SessionEnd", json!({"reason": "prompt_input_exit"})),
+        Point::Other
+    );
+    assert_eq!(event("PreCompact", json!({})), Point::Other);
+}
+
+#[test]
+fn claude_codes_conversation_is_its_session_id_and_its_process_comes_from_claude_pid() {
+    let env = |name: &str| (name == "CLAUDE_PID").then(|| "4068".to_owned());
+    let outcome = claude(
+        &pre_tool("Bash", json!({"command": "git status"})),
+        rules(PermissionMode::Manual, RULES),
+        &env,
+    );
+    let status = outcome.status.unwrap();
+    assert_eq!(
+        status.conversation_id.as_deref(),
+        Some("2490018d-ac55-46bd-8089-267e5f3a8577")
+    );
+    assert_eq!(status.agent_pid, Some(4068));
+    let output: Value = serde_json::from_slice(&outcome.reply.stdout).unwrap();
+    assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "allow");
+
+    let event = ClaudeCodeFormat
+        .read(
+            json!({"hook_event_name": "Stop", "session_id": ""})
+                .to_string()
+                .as_bytes(),
+            &|_| Some("not a pid".into()),
+        )
+        .unwrap();
+    assert_eq!(event.conversation_id, None);
+    assert_eq!(event.agent_pid, None);
+}
+
+#[test]
+fn a_claude_code_event_it_cannot_read_is_answered_as_a_pre_tool_use_ask_or_deny() {
+    for (mode, word) in [
+        (PermissionMode::Manual, "ask"),
+        (PermissionMode::DontAsk, "deny"),
+    ] {
+        let outcome = handle(&ClaudeCodeFormat, b"{", || rules(mode, RULES), &no_env, 1);
+        let output: Value = serde_json::from_slice(&outcome.reply.stdout).unwrap();
+        assert_eq!(output["hookSpecificOutput"]["permissionDecision"], word);
+        assert_eq!(outcome.status, None);
+    }
+}
+
+#[test]
+fn with_rules_it_cannot_read_a_claude_code_event_in_dont_ask_is_denied() {
+    let event = |mode: &str| {
+        let mut event = pre_tool("Bash", json!({ "command": "git status" }));
+        event["permission_mode"] = json!(mode);
+        event
+    };
+    let decision = |outcome: &Outcome| -> Value {
+        let output: Value = serde_json::from_slice(&outcome.reply.stdout).unwrap();
+        output["hookSpecificOutput"]["permissionDecision"].clone()
+    };
+    for (mode, word) in [
+        ("default", "ask"),
+        ("bypassPermissions", "ask"),
+        ("auto", "ask"),
+        ("dontAsk", "deny"),
+    ] {
+        // No rules.json, and one that names no mode it can read.
+        for rules in [
+            Rules::Unreadable { mode: None },
+            Rules::Unreadable {
+                mode: Some(PermissionMode::Manual),
+            },
+        ] {
+            let outcome = claude(&event(mode), rules, &no_env);
+            assert_eq!(decision(&outcome), word, "{mode}");
+        }
+    }
+    // An event it cannot read otherwise still says its mode.
+    let unreadable = json!({ "hook_event_name": "PreToolUse", "permission_mode": "dontAsk" });
+    let outcome = claude(&unreadable, Rules::Unreadable { mode: None }, &no_env);
+    assert_eq!(decision(&outcome), "deny");
+    assert!(outcome.problem.is_some());
+    // Rules that read decide by their own mode.
+    let outcome = claude(
+        &event("dontAsk"),
+        rules(PermissionMode::Manual, RULES),
+        &no_env,
+    );
+    assert_eq!(decision(&outcome), "allow");
+    assert_eq!(
+        ClaudeCodeFormat.mode_named(event("acceptEdits").to_string().as_bytes()),
+        Some(PermissionMode::AcceptEdits)
+    );
+    assert_eq!(ClaudeCodeFormat.mode_named(b"{"), None);
+    assert_eq!(
+        FlotiFormat.mode_named(b"{\"permission_mode\":\"dontAsk\"}"),
+        None
+    );
+}
+
+// A fault in the hook.
+
+/// A format that panics where `at` says: reading the event, or spelling an
+/// answer too.
+struct Faulty {
+    at: &'static str,
+}
+
+impl EventFormat for Faulty {
+    fn name(&self) -> &'static str {
+        "faulty"
+    }
+
+    fn read(
+        &self,
+        input: &[u8],
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Event, NotUnderstood> {
+        if self.at == "read" || self.at == "reply" {
+            panic!("a fault while reading the event");
+        }
+        FlotiFormat.read(input, env)
+    }
+
+    fn reply(&self, answer: Answer) -> Reply {
+        if self.at == "reply" {
+            panic!("a fault while answering");
+        }
+        FlotiFormat.reply(answer)
+    }
+}
+
+#[test]
+fn a_panic_in_the_hook_is_answered_ask_or_deny_in_dont_ask_and_writes_nothing() {
+    let event = command("git status").to_string();
+    let guarded = |format: &dyn EventFormat, rules: &dyn Fn() -> Rules| {
+        handle_guarded(format, event.as_bytes(), rules, &no_env, 1)
+    };
+    for (mode, word) in [
+        (PermissionMode::Manual, "ask"),
+        (PermissionMode::BypassPermissions, "ask"),
+        (PermissionMode::DontAsk, "deny"),
+    ] {
+        // The format fails reading the event.
+        let outcome = guarded(&Faulty { at: "read" }, &|| rules(mode, RULES));
+        assert_eq!(
+            printed(&outcome),
+            format!("{{\"answer\":\"{word}\"}}\n"),
+            "{mode:?}"
+        );
+        assert_eq!(outcome.reply.code, 0);
+        assert_eq!(outcome.status, None);
+    }
+    // Reading the rules fails: they would have allowed it.
+    let outcome = guarded(&FlotiFormat, &|| -> Rules {
+        panic!("a fault reading the rules")
+    });
+    assert_eq!(printed(&outcome), "{\"answer\":\"ask\"}\n");
+    assert_eq!(outcome.status, None);
+    // Nothing can be spelled at all: no output and a failing exit.
+    let outcome = guarded(&Faulty { at: "reply" }, &|| {
+        rules(PermissionMode::Manual, RULES)
+    });
+    assert_eq!(outcome.reply, Reply::failed());
+    assert_ne!(outcome.reply.code, 0);
+    // Without a fault it answers as `handle` does.
+    let outcome = guarded(&Faulty { at: "nowhere" }, &|| {
+        rules(PermissionMode::Manual, RULES)
+    });
+    assert_eq!(printed(&outcome), "{\"answer\":\"allow\"}\n");
+}
+
+// What the host composes.
+
+#[test]
+fn the_hook_command_is_one_line_a_posix_shell_reads_whatever_its_path_holds() {
+    let hook = |program: &str| HookCommand {
+        program: PathBuf::from(program),
+        format: "claude-code",
+    };
+    assert_eq!(
+        hook(r"C:\Users\Some One\AppData\Local\floti\floti.exe").shell_line(),
+        "'C:/Users/Some One/AppData/Local/floti/floti.exe' hook claude-code"
+    );
+    assert_eq!(
+        hook("/home/someone/.local/bin/floti").shell_line(),
+        "/home/someone/.local/bin/floti hook claude-code"
+    );
+    assert_eq!(
+        hook("/opt/it's $HOME/floti").shell_line(),
+        r"'/opt/it'\''s $HOME/floti' hook claude-code"
+    );
+    assert_eq!(
+        HookCommand::new("/bin/floti", &FlotiFormat).args(),
+        ["hook", "floti"]
+    );
+}
+
+fn home() -> PathBuf {
+    match NativePaths.style() {
+        PathStyle::Windows => PathBuf::from(r"C:\Users\Some One"),
+        PathStyle::Posix => PathBuf::from("/home/some one"),
+    }
+}
+
+fn work(name: &str) -> PathBuf {
+    home().join(name)
+}
+
+/// A launch folder under the user's data folder, with a space in its path.
+fn launch_folder() -> PathBuf {
+    home().join("floti data").join("launches").join("launch-1")
+}
+
+#[test]
+fn a_launchs_rules_come_from_its_composition_and_its_tool_families() {
+    let composition = Composition {
+        extra_folders: vec![work("shared notes")],
+        permission_mode: Some(PermissionMode::AcceptEdits),
+        allowed_tools: vec!["Read".into(), "command(git status *)".into()],
+        disallowed_tools: vec!["Bash(rm:*)".into()],
+        agent_tools: vec![AgentToolServer {
+            name: "floti-agents".into(),
+            allowed_tools: vec!["agents_list".into()],
+            allowed_commands: vec!["floti agent start".into()],
+            ..AgentToolServer::default()
+        }],
+        ..Composition::default()
+    };
+    let rules = launch_rules(&work("my app"), &launch_folder(), &composition, &home()).unwrap();
+    assert_eq!(rules.mode, PermissionMode::AcceptEdits);
+    assert_eq!(rules.folders.working(), work("my app").to_str().unwrap());
+    assert_eq!(
+        rules.folders.additional(),
+        [work("shared notes").to_str().unwrap().to_owned()]
+    );
+    assert_eq!(rules.folders.home(), home().to_str().unwrap());
+    assert_eq!(
+        rules.rules.to_string(),
+        format!(
+            "allow: read(**), command(git status *), tool(floti-agents/agents_list), command(floti agent start *)\n\
+             deny: command(rm *), write({})\n",
+            launch_folder().join("**").display()
+        )
+    );
+    let decide = |line: &str| {
+        rules.decide(&Action::Command {
+            line: line.into(),
+            shell: Shell::Posix,
+            cwd: None,
+        })
+    };
+    assert_eq!(
+        decide("floti agent start --task x"),
+        crate::agent::rules::Decision::Allow
+    );
+    assert_eq!(
+        decide("floti agent stop x"),
+        crate::agent::rules::Decision::Ask
+    );
+}
+
+#[test]
+fn a_launch_with_no_mode_is_decided_in_ask_and_one_with_a_rule_floti_cannot_read_is_refused() {
+    let rules = launch_rules(
+        &work("app"),
+        &launch_folder(),
+        &Composition::default(),
+        &home(),
+    )
+    .unwrap();
+    assert_eq!(rules.mode, PermissionMode::Manual);
+    assert_eq!(
+        rules.rules.to_string(),
+        format!("deny: write({})\n", launch_folder().join("**").display()),
+        "nothing but the launch folder's own guard"
+    );
+
+    let refused = launch_rules(
+        &work("app"),
+        &launch_folder(),
+        &Composition {
+            disallowed_tools: vec!["frobnicate(x)".into()],
+            ..Composition::default()
+        },
+        &home(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(
+        refused.contains("disallowed_tools rule frobnicate(x)"),
+        "{refused}"
+    );
+    let relative = launch_rules(
+        Path::new("app"),
+        &launch_folder(),
+        &Composition::default(),
+        &home(),
+    )
+    .unwrap_err()
+    .to_string();
+    assert!(relative.contains("not an absolute"), "{relative}");
+}
+
+#[test]
+fn no_rule_and_no_mode_lets_an_agent_write_into_its_own_launch_folder() {
+    let own = launch_folder();
+    let inside = |name: &str| own.join(name).to_str().unwrap().to_owned();
+    for mode in [
+        PermissionMode::BypassPermissions,
+        PermissionMode::AcceptEdits,
+        PermissionMode::Auto,
+        PermissionMode::Manual,
+        PermissionMode::DontAsk,
+    ] {
+        let composition = Composition {
+            permission_mode: Some(mode),
+            // As loose as rules get.
+            allowed_tools: vec!["write(**)".into(), "command(*)".into()],
+            extra_folders: vec![own.clone()],
+            ..Composition::default()
+        };
+        let rules = launch_rules(&work("my app"), &own, &composition, &home()).unwrap();
+        for file in [RULES_FILE, "status.json", "a new file"] {
+            assert_eq!(
+                rules.decide(&Action::Write { path: inside(file) }),
+                Decision::Deny,
+                "{mode:?} {file}"
+            );
+        }
+        let redirect = rules.decide(&Action::Command {
+            line: format!("echo {{}} > '{}'", inside(RULES_FILE)),
+            shell: Shell::Posix,
+            cwd: None,
+        });
+        assert_eq!(redirect, Decision::Deny, "{mode:?}");
+        // Its own folders it writes as its rules and mode say.
+        assert_eq!(
+            rules.decide(&Action::Write {
+                path: work("my app").join("notes.md").to_str().unwrap().to_owned()
+            }),
+            Decision::Allow,
+            "{mode:?}"
+        );
+    }
+    // Reading it is not guarded.
+    let bypass = Composition {
+        permission_mode: Some(PermissionMode::BypassPermissions),
+        ..Composition::default()
+    };
+    let rules = launch_rules(&work("my app"), &own, &bypass, &home()).unwrap();
+    assert_eq!(
+        rules.decide(&Action::Read {
+            path: inside(RULES_FILE)
+        }),
+        Decision::Allow
+    );
+}
+
+#[test]
+fn the_hook_starts_no_process_and_reaches_no_network() {
+    // What runs in `floti hook`: its module, its formats, and the launch
+    // folder's status and rules files. The matcher it calls opens nothing.
+    let sources = [
+        ("hook/mod.rs", include_str!("mod.rs")),
+        ("hook/floti.rs", include_str!("floti.rs")),
+        (
+            "claude_code/hook.rs",
+            include_str!("../claude_code/hook.rs"),
+        ),
+        ("launch_folder.rs", include_str!("../launch_folder.rs")),
+        ("rules/mod.rs", include_str!("../rules/mod.rs")),
+        ("rules/json.rs", include_str!("../rules/json.rs")),
+    ];
+    let forbidden = [
+        "std::net",
+        "TcpStream",
+        "UdpSocket",
+        "reqwest",
+        "hyper",
+        "tokio",
+        "process::Command",
+        "Command::new",
+        "spawn(",
+        "log_line!",
+    ];
+    for (file, text) in sources {
+        for word in forbidden {
+            assert!(!text.contains(word), "{file} uses {word}");
+        }
+    }
+}

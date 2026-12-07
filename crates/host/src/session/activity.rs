@@ -1,15 +1,19 @@
 //! What the host's sessions are doing, and every live agent session on the
-//! machine, from each backend's own records, or else from the OSC 7501
-//! reports a session's program writes.
+//! machine, from the source each backend names (its own records, or the
+//! record `floti hook` writes into the session's launch folder), or else from
+//! the OSC 7501 reports a session's program writes.
 //!
 //! One pass joins each hosted session to its backend's records
 //! ([`join_record`]) and lists every record nobody claimed as a session the
-//! host does not run. A backend's own record wins wherever it says what the
-//! session is doing. A hosted session with no record, or a record with no
-//! status, takes the latest report its program wrote, as the program sent
-//! it; with neither it is still listed, with no activity: it is running, the
-//! host holds its pid, and it may simply not have registered yet. Its
-//! activity is never a stale answer: no record and no report means none.
+//! host does not run. A backend's own record, or the hook's for a backend
+//! whose status comes from the hook, wins wherever it says what the session
+//! is doing, and its conversation id is the session's. A hosted session with
+//! neither, or one that says nothing, takes the latest report its program
+//! wrote, as the program sent it; with none it is still listed, with no
+//! activity: it is running, the host holds its pid, and it may simply not
+//! have registered yet. Its activity is never a stale answer: no record and
+//! no report means none, and a hook's record whose agent has gone is not
+//! given to a pass at all.
 //!
 //! The process a session's records came from is pinned once found and
 //! followed after, so a cleared conversation, which gets a new id in the same
@@ -24,6 +28,7 @@ use floti_protocol::{BackendId, Knowable};
 use floti_protocol::channels::sessions::SessionActivity;
 
 use super::report::{ReportState, ReportedStatus};
+use crate::agent::launch_folder::{HookState, HookStatus};
 use crate::agent::{LiveRecord, RecordJoin, RecordPin, join_record};
 
 /// One hosted session, as a pass sees it.
@@ -42,6 +47,9 @@ pub struct HostedView {
     pub started_at_ms: Option<u64>,
     /// What its program last reported about itself (OSC 7501).
     pub report: Option<ReportedStatus>,
+    /// What `floti hook` last wrote into its launch folder, for a backend
+    /// whose status comes from the hook, while the agent it names runs.
+    pub hook: Option<HookStatus>,
 }
 
 /// What a session is doing, from whichever source says.
@@ -93,10 +101,38 @@ impl Status {
         }
     }
 
-    /// The record's status where it has one, or else the report's.
-    fn of(record: Option<&LiveRecord>, report: Option<&ReportedStatus>) -> Self {
+    /// What the hook's record says: working is busy, idle is idle, blocked
+    /// is waiting on its kind, and error is error, with its message.
+    fn of_hook(status: &HookStatus) -> Self {
+        let (activity, waiting_for, message) = match &status.state {
+            HookState::Working => (SessionActivity::Busy, None, None),
+            HookState::Idle => (SessionActivity::Idle, None, None),
+            HookState::Blocked(kind) => (
+                SessionActivity::Waiting,
+                Some(kind.words().to_owned()),
+                None,
+            ),
+            HookState::Error(message) => (SessionActivity::Error, None, message.clone()),
+        };
+        Self {
+            activity: Some(activity),
+            waiting_for,
+            message,
+            since_ms: Some(status.at_ms),
+        }
+    }
+
+    /// The record's status where it has one, then the hook's, or else the
+    /// report's. A backend has one source, so a session has a record or a
+    /// hook's record, never both.
+    fn of(
+        record: Option<&LiveRecord>,
+        hook: Option<&HookStatus>,
+        report: Option<&ReportedStatus>,
+    ) -> Self {
         record
             .and_then(Self::of_record)
+            .or_else(|| hook.map(Self::of_hook))
             .or_else(|| report.map(Self::of_report))
             .unwrap_or_default()
     }
@@ -163,30 +199,42 @@ impl ActivityTracker {
                 },
             );
             let Some(found) = found else {
-                let status = Status::of(None, session.report.as_ref());
+                let hook = session.hook.as_ref();
+                let status = Status::of(None, hook, session.report.as_ref());
+                // The hook's record names the conversation the agent is in,
+                // as a backend's own record does.
+                let hooked = hook.and_then(|hook| hook.conversation_id.clone());
+                if let Some(conversation) = &hooked
+                    && session.conversation_id.as_ref() != Some(conversation)
+                {
+                    moved.push((session.id, conversation.clone()));
+                }
                 states.push(SessionActivityState {
                     id: session.id,
                     activity: status.activity,
                     waiting_for: status.waiting_for.clone(),
                     message: status.message.clone(),
-                    conversation_id: None,
+                    conversation_id: hooked.clone(),
                 });
                 listed.push(LiveSession {
                     host_session_id: Some(session.id),
                     backend: session.backend.clone(),
-                    pid: session.pty_pid,
-                    registered: false,
+                    pid: hook
+                        .and_then(|hook| hook.agent_pid)
+                        .unwrap_or(session.pty_pid),
+                    registered: hook.is_some(),
                     cwd: Some(session.cwd.clone()),
                     name: Some(session.label.clone()),
                     activity: status.activity,
                     waiting_for: status.waiting_for,
                     message: status.message,
-                    // No record: only a report has a status to time from.
+                    // No backend record: the hook's or a report's status is
+                    // the one to time from.
                     status_since_ms: status.since_ms,
                     version: None,
                     entrypoint: None,
                     started_at_ms: session.started_at_ms,
-                    conversation_id: session.conversation_id.clone(),
+                    conversation_id: hooked.or_else(|| session.conversation_id.clone()),
                 });
                 continue;
             };
@@ -203,7 +251,7 @@ impl ActivityTracker {
             {
                 moved.push((session.id, conversation.clone()));
             }
-            let status = Status::of(Some(found), session.report.as_ref());
+            let status = Status::of(Some(found), None, session.report.as_ref());
             states.push(SessionActivityState {
                 id: session.id,
                 activity: status.activity,
@@ -321,6 +369,7 @@ mod tests {
             label: format!("tab {id}"),
             started_at_ms: Some(1),
             report: None,
+            hook: None,
         }
     }
 
@@ -457,6 +506,106 @@ mod tests {
         let pass = tracker.pass(&[plain(3, report)], &[], 9);
         let message = pass.states[0].message.clone().unwrap();
         assert_eq!(message, "x".repeat(MAX_MESSAGE_CHARS));
+    }
+
+    /// A hosted session of a backend whose status comes from the hook.
+    fn hooked(id: u64, state: HookState, report: Option<ReportedStatus>) -> HostedView {
+        HostedView {
+            backend: BackendId::new("other-agent"),
+            report,
+            hook: Some(HookStatus {
+                state,
+                conversation_id: Some("c-hook".into()),
+                agent_pid: Some(5120),
+                at_ms: 77,
+            }),
+            ..hosted(id, 700, "c-launched")
+        }
+    }
+
+    #[test]
+    fn the_hooks_record_says_working_idle_needs_you_or_error() {
+        use super::super::report::BlockedKind;
+        use SessionActivity::{Busy, Error, Idle, Waiting};
+        let cases = [
+            (HookState::Working, Busy, None, None),
+            (HookState::Idle, Idle, None, None),
+            (
+                HookState::Blocked(BlockedKind::Permission),
+                Waiting,
+                Some("permission prompt"),
+                None,
+            ),
+            (
+                HookState::Blocked(BlockedKind::Question),
+                Waiting,
+                Some("question"),
+                None,
+            ),
+            (
+                HookState::Blocked(BlockedKind::Auth),
+                Waiting,
+                Some("sign-in"),
+                None,
+            ),
+            (
+                HookState::Error(Some("it broke".into())),
+                Error,
+                None,
+                Some("it broke"),
+            ),
+        ];
+        for (state, activity, waiting_for, message) in cases {
+            let mut tracker = ActivityTracker::default();
+            let pass = tracker.pass(&[hooked(3, state.clone(), None)], &[], 9);
+            let found = &pass.states[0];
+            assert_eq!(found.activity, Some(activity), "{state:?}");
+            assert_eq!(found.waiting_for.as_deref(), waiting_for, "{state:?}");
+            assert_eq!(found.message.as_deref(), message, "{state:?}");
+            assert_eq!(found.conversation_id.as_deref(), Some("c-hook"));
+            let listed = &pass.overview.sessions[0];
+            assert!(listed.registered, "the hook's record registers it");
+            assert_eq!(listed.pid, 5120, "the agent's own process");
+            assert_eq!(listed.activity, Some(activity));
+            assert_eq!(listed.status_since_ms, Some(77), "the hook's time");
+            assert_eq!(listed.conversation_id.as_deref(), Some("c-hook"));
+            assert_eq!(pass.moved, [(3, "c-hook".to_owned())]);
+        }
+    }
+
+    #[test]
+    fn the_hooks_record_wins_over_a_report_which_fills_in_only_while_there_is_none() {
+        let report = reported(ReportState::Error, None, "a report");
+        let mut tracker = ActivityTracker::default();
+        let pass = tracker.pass(
+            &[hooked(3, HookState::Working, Some(report.clone()))],
+            &[],
+            9,
+        );
+        assert_eq!(pass.states[0].activity, Some(SessionActivity::Busy));
+        assert_eq!(pass.states[0].message, None);
+
+        let unhooked = HostedView {
+            hook: None,
+            ..hooked(3, HookState::Working, Some(report))
+        };
+        let pass = tracker.pass(&[unhooked], &[], 10);
+        assert_eq!(pass.states[0].activity, Some(SessionActivity::Error));
+        assert_eq!(pass.states[0].message.as_deref(), Some("a report"));
+        assert_eq!(pass.states[0].conversation_id, None);
+        let listed = &pass.overview.sessions[0];
+        assert!(!listed.registered);
+        assert_eq!(listed.pid, 700, "the pty's process");
+        assert_eq!(listed.conversation_id.as_deref(), Some("c-launched"));
+        assert!(pass.moved.is_empty());
+    }
+
+    #[test]
+    fn a_hooks_record_in_the_conversation_the_session_is_known_in_has_not_moved() {
+        let mut session = hooked(3, HookState::Idle, None);
+        session.conversation_id = Some("c-hook".into());
+        let pass = ActivityTracker::default().pass(&[session], &[], 9);
+        assert!(pass.moved.is_empty());
     }
 
     #[test]

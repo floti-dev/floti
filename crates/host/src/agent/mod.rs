@@ -28,9 +28,20 @@
 //! ([`AgentTools::command_rule`]). The keys that give an agent a turn (paste,
 //! submit, stop and the pause between) are the adapter's too
 //! ([`AgentBackend::input`], [`AgentInput`]).
+//!
+//! A backend whose rules Floti decides has a hook binding
+//! ([`AgentBackend::hook`], [`HookBinding`]): how `floti hook` is given for
+//! one launch, and the agent's event format, whose tool map says which of
+//! its tools is which kind of action and which are its own bookkeeping. The
+//! host writes such a launch's rules into its launch folder before the agent
+//! starts and names the folder in `FLOTI_LAUNCH_DIR`. Each backend names
+//! where its status comes from ([`AgentBackend::status_origin`]): its own
+//! records, the hook's record in the launch folder, or only the OSC 7501
+//! reports its program writes.
 
 pub mod claude_code;
 pub mod guidance;
+pub mod hook;
 pub mod input;
 pub mod launch_folder;
 mod plain;
@@ -51,6 +62,7 @@ use crate::platform::command_shell::ShellFamily;
 use crate::{Error, Result};
 
 pub use claude_code::ClaudeCodeBackend;
+pub use hook::{EventFormat, HookCommand};
 pub use input::AgentInput;
 pub use launch_folder::{LaunchFolder, sweep_launch_folders};
 pub use plain::PlainCommandBackend;
@@ -74,6 +86,24 @@ pub trait AgentBackend: Send + Sync {
     /// Whether a session is busy, idle or waiting, from the agent's own
     /// records.
     fn status(&self) -> Option<&dyn StatusSource> {
+        None
+    }
+
+    /// Where the session's status comes from. The default is the agent's
+    /// own records when it has a [`StatusSource`], and otherwise only the
+    /// OSC 7501 reports its program writes.
+    fn status_origin(&self) -> StatusOrigin {
+        if self.status().is_some() {
+            StatusOrigin::Records
+        } else {
+            StatusOrigin::Reports
+        }
+    }
+
+    /// How `floti hook` is given to the agent for one launch, for an agent
+    /// whose rules Floti decides; `None`, the default, for one whose rules
+    /// its own flags carry.
+    fn hook(&self) -> Option<&dyn HookBinding> {
         None
     }
 
@@ -204,9 +234,10 @@ pub trait AgentBackend: Send + Sync {
     /// `other-agent cannot enforce the disallowed_tools rule Bash(rm:*)`.
     fn check_rules(&self, rules: &ToolRules) -> Result<()> {
         for rule in rules.rules() {
-            let enforced = self
-                .permissions()
-                .is_some_and(|permissions| permissions.can_enforce(&rule));
+            let enforced = self.hook().is_some() && hook::enforces(&rule)
+                || self
+                    .permissions()
+                    .is_some_and(|permissions| permissions.can_enforce(&rule));
             if !enforced {
                 return Err(Error::backend(self.id(), format!("enforce the {rule}")));
             }
@@ -215,11 +246,19 @@ pub trait AgentBackend: Send + Sync {
     }
 
     /// The mode an agent's child runs in when neither its agent nor its
-    /// profile names one: auto, where the agent has a mode that judges each
-    /// action in place of a person, since a child has nobody to answer its
-    /// prompts; else `None`, the agent's own default.
+    /// profile names one, since a child has nobody to answer its prompts:
+    /// auto, where the agent has a mode that judges each action in place of
+    /// a person; else Don't ask, where `floti hook` decides its rules, so the
+    /// child runs on its agent's rules and what they do not allow is refused
+    /// rather than left on a prompt; else `None`, the agent's own default.
     fn unattended_mode(&self) -> Option<PermissionMode> {
-        self.has_auto().then_some(PermissionMode::Auto)
+        if self.has_auto() {
+            Some(PermissionMode::Auto)
+        } else if self.hook().is_some() {
+            Some(PermissionMode::DontAsk)
+        } else {
+            None
+        }
     }
 
     /// The models a launch can name, spelled as the agent's own model option
@@ -274,7 +313,10 @@ pub trait AgentBackend: Send + Sync {
         let parts = [
             (BackendFeature::Run, true),
             (BackendFeature::Resume, self.resumer().is_some()),
-            (BackendFeature::Status, self.status().is_some()),
+            (
+                BackendFeature::Status,
+                self.status_origin() != StatusOrigin::Reports,
+            ),
             (BackendFeature::AgentTools, self.agent_tools().is_some()),
             (BackendFeature::History, self.history().is_some()),
             // No backend reports usage: the feature stays in the protocol
@@ -293,6 +335,30 @@ pub trait AgentBackend: Send + Sync {
         .with_workspace(self.workspace())
         .with_choices(self.models(), self.efforts(), self.has_auto())
     }
+}
+
+/// Where a backend's status comes from. Whichever it is wins; the OSC 7501
+/// reports a session's program writes fill in only while it says nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatusOrigin {
+    /// The agent's own records ([`AgentBackend::status`]).
+    Records,
+    /// The record `floti hook` writes into the launch folder.
+    Hook,
+    /// Only the OSC 7501 reports its program writes.
+    Reports,
+}
+
+/// How `floti hook` binds to one agent.
+pub trait HookBinding: Send + Sync {
+    /// The agent's events and answers, with its tool map.
+    fn format(&self) -> &'static dyn EventFormat;
+
+    /// What gives `hook` to the agent for one launch: arguments and
+    /// variables, writing any file it needs into `folder` and nothing into
+    /// the agent's own config. The host has written the launch's rules into
+    /// `folder` already, and adds `FLOTI_LAUNCH_DIR` itself.
+    fn give(&self, hook: &HookCommand, folder: &LaunchFolder) -> Result<Registration>;
 }
 
 /// Reopens a conversation.

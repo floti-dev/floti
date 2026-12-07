@@ -43,16 +43,20 @@ use super::floti_agents::FAMILY;
 use super::records::{self, HostLedger, LostRow, StoppedBy};
 use super::session_tools::SESSIONS_FAMILY;
 use crate::agent::claude_code::{parse_instant, sanitize_session_name, unique_session_name};
+use crate::agent::hook::{HookCommand, launch_rules};
+use crate::agent::launch_folder::read_status;
+use crate::agent::rules::LaunchRules;
 use crate::agent::{
-    AgentBackend, Composition, Launch, LaunchFolder, LaunchRequest, LiveRecord, ResumeRequest,
+    AgentBackend, Composition, Launch, LaunchFolder, LaunchRequest, LiveRecord, Registration,
+    ResumeRequest, StatusOrigin,
 };
 use crate::agent_definitions::is_plain_command;
 use crate::agent_tools::{Grant, GrantScope, KeptGrant};
 use crate::keeper::{HeldKind, Keeper};
-use crate::platform::process_tree;
+use crate::platform::process_tree::{self, ProcessTree};
 use crate::session::{
-    ClientId, HostedView, Session, SessionHost, SessionId, SessionOrigin, StartSession, TermSize,
-    Terminals,
+    ClientId, HostedView, LAUNCH_DIR_ENV, Session, SessionHost, SessionId, SessionOrigin,
+    StartSession, TermSize, Terminals,
 };
 use crate::store::Store;
 use crate::workspace::discovery::git::read_git_branch;
@@ -1051,6 +1055,13 @@ impl Hosted {
             self.give_agent_env(&mut launch.spec.env, &servers);
             launch
         };
+        // A launch whose rules the hook decides is given them in its launch
+        // folder, from the composition as it now stands.
+        let hook_rules = backend.hook().map(|_| {
+            let home = std::env::home_dir().unwrap_or_else(|| folder.clone());
+            let (working, composition) = (folder.clone(), composition.clone());
+            move |launch_folder: &Path| launch_rules(&working, launch_folder, &composition, &home)
+        });
         let reopened = resume.clone();
         let started = match resume {
             Some(conversation_id) => {
@@ -1060,12 +1071,23 @@ impl Hosted {
                     prompt,
                     composition,
                 };
-                self.launch_in_folder(&backend, name, size, client, origin, |launch_folder| {
-                    let resumer = backend.resumer().ok_or_else(|| {
-                        Error::Refused(format!("{} cannot reopen a conversation.", backend.name()))
-                    })?;
-                    resumer.resume(&request, launch_folder).map(with_agent_env)
-                })
+                self.launch_in_folder(
+                    &backend,
+                    name,
+                    size,
+                    client,
+                    origin,
+                    hook_rules,
+                    |launch_folder| {
+                        let resumer = backend.resumer().ok_or_else(|| {
+                            Error::Refused(format!(
+                                "{} cannot reopen a conversation.",
+                                backend.name()
+                            ))
+                        })?;
+                        resumer.resume(&request, launch_folder).map(with_agent_env)
+                    },
+                )
             }
             None => {
                 let request = LaunchRequest {
@@ -1074,9 +1096,15 @@ impl Hosted {
                     prompt,
                     composition,
                 };
-                self.launch_in_folder(&backend, name, size, client, origin, |launch_folder| {
-                    backend.launch(&request, launch_folder).map(with_agent_env)
-                })
+                self.launch_in_folder(
+                    &backend,
+                    name,
+                    size,
+                    client,
+                    origin,
+                    hook_rules,
+                    |launch_folder| backend.launch(&request, launch_folder).map(with_agent_env),
+                )
             }
         };
         match (started, grant) {
@@ -1113,7 +1141,11 @@ impl Hosted {
 
     /// Composes a launch in a launch folder of its own and starts it. The
     /// folder belongs to the session from then on, which removes it when it
-    /// ends; a launch that never started removes it here.
+    /// ends; a launch that never started removes it here. A backend with a
+    /// hook binding has the rules `hook_rules` builds for the folder written
+    /// into it before the agent starts, is given the hook, and finds the
+    /// folder in `FLOTI_LAUNCH_DIR`.
+    #[allow(clippy::too_many_arguments)]
     fn launch_in_folder(
         &self,
         backend: &Arc<dyn AgentBackend>,
@@ -1121,45 +1153,60 @@ impl Hosted {
         size: TermSize,
         client: Option<ClientId>,
         origin: SessionOrigin,
+        hook_rules: Option<impl FnOnce(&Path) -> Result<LaunchRules>>,
         compose: impl FnOnce(&LaunchFolder) -> Result<Launch>,
     ) -> Result<(LaunchedSession, SessionId)> {
         let launch_folder = LaunchFolder::create(&self.data)?;
-        let started = compose(&launch_folder).and_then(|launch| {
-            let Launch {
-                spec,
-                overlays,
-                composed_instructions,
-                warnings,
-                not_taken,
-            } = launch;
-            let conversation_id = spec.conversation_id.clone();
-            // A session an agent started has no client, so no device either:
-            // a quit ends what a device started, never what an agent did.
-            let device = client
-                .and_then(|client| self.device_of(client))
-                .map(|device| device.fingerprint());
-            let session = self.sessions.start(StartSession {
-                spec,
-                name,
-                size,
-                client,
-                conversation_id,
-                backend: backend.id().clone(),
-                origin,
-                opened_by: device.clone(),
-            })?;
-            if let Some(device) = device {
-                lock(&self.devices).sessions.insert(session.id(), device);
-            }
-            self.settle();
-            Ok((
-                session,
-                overlays,
-                composed_instructions,
-                warnings,
-                not_taken,
-            ))
-        });
+        let started = self
+            .give_hook(backend.as_ref(), hook_rules, &launch_folder)
+            .and_then(|given| {
+                let mut launch = compose(&launch_folder)?;
+                if let Some(given) = given {
+                    launch.spec.args.extend(given.args);
+                    launch.spec.env.extend(given.env);
+                    launch.spec.env.push((
+                        LAUNCH_DIR_ENV.into(),
+                        launch_folder.path().as_os_str().to_owned(),
+                    ));
+                }
+                Ok(launch)
+            })
+            .and_then(|launch| {
+                let Launch {
+                    spec,
+                    overlays,
+                    composed_instructions,
+                    warnings,
+                    not_taken,
+                } = launch;
+                let conversation_id = spec.conversation_id.clone();
+                // A session an agent started has no client, so no device either:
+                // a quit ends what a device started, never what an agent did.
+                let device = client
+                    .and_then(|client| self.device_of(client))
+                    .map(|device| device.fingerprint());
+                let session = self.sessions.start(StartSession {
+                    spec,
+                    name,
+                    size,
+                    client,
+                    conversation_id,
+                    backend: backend.id().clone(),
+                    origin,
+                    opened_by: device.clone(),
+                })?;
+                if let Some(device) = device {
+                    lock(&self.devices).sessions.insert(session.id(), device);
+                }
+                self.settle();
+                Ok((
+                    session,
+                    overlays,
+                    composed_instructions,
+                    warnings,
+                    not_taken,
+                ))
+            });
         let (session, overlays, composed_instructions, warnings, not_taken) = match started {
             Ok(started) => started,
             Err(err) => {
@@ -1182,6 +1229,30 @@ impl Hosted {
         #[cfg(any(test, feature = "testkit"))]
         crate::host_log::crash_after_session_if_asked(&self.data);
         Ok((launched, session.id()))
+    }
+
+    /// Writes the rules `rules` builds for `folder` into it and asks
+    /// `backend`'s hook binding what gives the agent `floti hook`, for a
+    /// backend that has one.
+    fn give_hook(
+        &self,
+        backend: &dyn AgentBackend,
+        rules: Option<impl FnOnce(&Path) -> Result<LaunchRules>>,
+        folder: &LaunchFolder,
+    ) -> Result<Option<Registration>> {
+        let (Some(binding), Some(rules)) = (backend.hook(), rules) else {
+            return Ok(None);
+        };
+        folder.write_rules(&rules(folder.path())?)?;
+        let program = self.floti_program().ok_or_else(|| {
+            Error::Refused(format!(
+                "Floti cannot tell where its own floti is, which applies {}'s rules.",
+                backend.name()
+            ))
+        })?;
+        binding
+            .give(&HookCommand::new(program, binding.format()), folder)
+            .map(Some)
     }
 
     /// Gives session `id`'s tab `label`, made unique against the other
@@ -1306,6 +1377,17 @@ impl Hosted {
                 let conversation = records::current_conversation(&store, session.id())
                     .ok()
                     .flatten();
+                let hook = self
+                    .find_backend(&record.backend)
+                    .is_some_and(|backend| backend.status_origin() == StatusOrigin::Hook)
+                    .then(|| session.launch_folder().and_then(read_status))
+                    .flatten()
+                    // A record whose agent has gone says nothing about the
+                    // session now.
+                    .filter(|status| {
+                        let pid = status.agent_pid.unwrap_or_else(|| session.pid());
+                        process_tree::Native.is_alive(pid) != Knowable::Known(false)
+                    });
                 Some(HostedView {
                     id: record.id,
                     backend: record.backend.clone(),
@@ -1315,6 +1397,7 @@ impl Hosted {
                     label: label_of(&record),
                     cwd: record.cwd,
                     report: session.reported_status(),
+                    hook,
                 })
             })
             .collect()

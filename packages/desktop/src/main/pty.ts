@@ -28,7 +28,10 @@ const STRIPPED_ENV = [
   'CLAUDE_CODE_SESSION_ID',
   'CLAUDE_CODE_BRIDGE_SESSION_ID',
   'CLAUDE_CODE_ENTRYPOINT',
-  'CLAUDE_PID'
+  'CLAUDE_PID',
+  // A session's own launch folder, which `floti hook` writes its status into:
+  // a parent session's must never reach another program.
+  'FLOTI_LAUNCH_DIR'
 ]
 
 /**

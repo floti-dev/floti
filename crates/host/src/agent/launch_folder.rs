@@ -3,6 +3,14 @@
 //! (with the session's token), a settings file, composed instructions and
 //! overlays all go here, never into the agent's config or a repository.
 //!
+//! It is also the one thing the host and `floti hook` share. The host writes
+//! the launch's rules into it (`rules.json`, [`LaunchFolder::write_rules`])
+//! before the agent starts; the hook, which finds the folder through
+//! `FLOTI_LAUNCH_DIR`, writes the session's status and conversation id into
+//! it (`status.json`, [`HookStatus`]), where the host reads them. Both files
+//! are written whole or not at all: to a temporary file beside them, then
+//! renamed over them ([`write_whole`]), so a reader never sees half of one.
+//!
 //! The folder is removed when its session ends. One left by a crash is swept
 //! at host start, and only when every process that owns it is provably gone:
 //! a process the OS will not answer about counts as alive, and an owner that
@@ -14,8 +22,10 @@ use std::path::{Path, PathBuf};
 use floti_protocol::Knowable;
 use serde::{Deserialize, Serialize};
 
+use super::rules::{LaunchRules, RULES_FILE};
 use crate::platform::links;
 use crate::platform::process_tree::ProcessTree;
+use crate::session::BlockedKind;
 use crate::{Error, Result};
 
 /// The folder under the data folder that holds every launch's folder.
@@ -27,6 +37,13 @@ const PREFIX: &str = "launch-";
 
 /// The file in a launch folder naming the processes that own it.
 const OWNERS_FILE: &str = "owners.json";
+
+/// The file in a launch folder holding the session's status, as `floti hook`
+/// last wrote it.
+pub const STATUS_FILE: &str = "status.json";
+
+/// The status file's version. A file of another version is not read.
+const STATUS_VERSION: u32 = 1;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Owners {
@@ -72,6 +89,15 @@ impl LaunchFolder {
         Ok(path)
     }
 
+    /// Writes the launch's rules, mode and folders as `rules.json`, whole or
+    /// not at all, and answers its path.
+    pub fn write_rules(&self, rules: &LaunchRules) -> Result<PathBuf> {
+        let path = self.path.join(RULES_FILE);
+        write_whole(&path, rules.to_json().as_bytes())
+            .map_err(|source| Error::path("write", &path, source))?;
+        Ok(path)
+    }
+
     /// Records `pid`, the session's own process, as an owner too, so a
     /// session that outlives a crashed host keeps its files.
     pub fn add_owner(&self, pid: u32) -> Result<()> {
@@ -91,6 +117,156 @@ impl LaunchFolder {
         let json = serde_json::to_vec(owners).expect("owners serialise");
         self.write(OWNERS_FILE, json).map(drop)
     }
+}
+
+/// Writes `contents` to `path` whole or not at all: into a temporary file in
+/// the same folder, named for this process and a random suffix so two
+/// writers never share one, then renamed over `path`. A reader sees the old
+/// file or the new one, never part of either. The temporary file is removed
+/// when the rename fails.
+pub fn write_whole(path: &Path, contents: &[u8]) -> std::io::Result<()> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("the path names no file"))?
+        .to_string_lossy();
+    let mut suffix = [0u8; 6];
+    super::fill_random(&mut suffix);
+    let temp = path.with_file_name(format!(
+        ".{name}.{}-{}.tmp",
+        std::process::id(),
+        super::hex(&suffix)
+    ));
+    std::fs::write(&temp, contents)?;
+    std::fs::rename(&temp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temp);
+    })
+}
+
+/// What a session is doing, as `floti hook` last wrote it into the launch
+/// folder: the state the agent's latest event put it in, the conversation it
+/// is in, the agent's process when the event said, and when it was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HookStatus {
+    pub state: HookState,
+    pub conversation_id: Option<String>,
+    /// The agent's own process, when its event gave it; `None` otherwise,
+    /// and the record then belongs to the session's program as long as it
+    /// runs.
+    pub agent_pid: Option<u32>,
+    /// When it was written, in milliseconds since the epoch.
+    pub at_ms: u64,
+}
+
+/// A session's state, as the hook writes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HookState {
+    Working,
+    Idle,
+    Blocked(BlockedKind),
+    /// The turn failed, with what the agent said, when it said anything.
+    Error(Option<String>),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StatusForm {
+    version: u32,
+    state: StateName,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    blocked: Option<BlockedName>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    message: Option<String>,
+    #[serde(default)]
+    conversation_id: Option<String>,
+    #[serde(default)]
+    agent_pid: Option<u32>,
+    at_ms: u64,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum StateName {
+    Working,
+    Idle,
+    Blocked,
+    Error,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum BlockedName {
+    Permission,
+    Question,
+    Auth,
+}
+
+impl HookStatus {
+    /// The `status.json` text.
+    pub fn to_json(&self) -> String {
+        let (state, blocked, message) = match &self.state {
+            HookState::Working => (StateName::Working, None, None),
+            HookState::Idle => (StateName::Idle, None, None),
+            HookState::Blocked(kind) => (
+                StateName::Blocked,
+                Some(match kind {
+                    BlockedKind::Permission => BlockedName::Permission,
+                    BlockedKind::Question => BlockedName::Question,
+                    BlockedKind::Auth => BlockedName::Auth,
+                }),
+                None,
+            ),
+            HookState::Error(message) => (StateName::Error, None, message.clone()),
+        };
+        serde_json::to_string(&StatusForm {
+            version: STATUS_VERSION,
+            state,
+            blocked,
+            message,
+            conversation_id: self.conversation_id.clone(),
+            agent_pid: self.agent_pid,
+            at_ms: self.at_ms,
+        })
+        .expect("a status serializes")
+    }
+
+    /// A status from `status.json` text, or `None` for text that is not one
+    /// this floti reads: another version, a blocked state without its kind,
+    /// or anything that does not parse.
+    pub fn from_json(text: &str) -> Option<Self> {
+        let form: StatusForm = serde_json::from_str(text).ok()?;
+        if form.version != STATUS_VERSION {
+            return None;
+        }
+        let state = match (form.state, form.blocked) {
+            (StateName::Working, _) => HookState::Working,
+            (StateName::Idle, _) => HookState::Idle,
+            (StateName::Blocked, Some(kind)) => HookState::Blocked(match kind {
+                BlockedName::Permission => BlockedKind::Permission,
+                BlockedName::Question => BlockedKind::Question,
+                BlockedName::Auth => BlockedKind::Auth,
+            }),
+            (StateName::Blocked, None) => return None,
+            (StateName::Error, _) => HookState::Error(form.message),
+        };
+        Some(Self {
+            state,
+            conversation_id: form.conversation_id.filter(|id| !id.is_empty()),
+            agent_pid: form.agent_pid,
+            at_ms: form.at_ms,
+        })
+    }
+}
+
+/// Writes `status` into the launch folder `folder`, whole or not at all.
+pub fn write_status(folder: &Path, status: &HookStatus) -> std::io::Result<()> {
+    write_whole(&folder.join(STATUS_FILE), status.to_json().as_bytes())
+}
+
+/// The status the hook last wrote into the launch folder `folder`, or `None`
+/// when it has written none or wrote one this floti cannot read.
+pub fn read_status(folder: &Path) -> Option<HookStatus> {
+    let text = std::fs::read_to_string(folder.join(STATUS_FILE)).ok()?;
+    HookStatus::from_json(&text)
 }
 
 /// Removes the launch folder at `path`, unlinking every link in it and never
@@ -190,6 +366,100 @@ mod tests {
             read_owners(one.path()).unwrap().pids,
             vec![std::process::id(), 42]
         );
+    }
+
+    #[test]
+    fn a_whole_write_replaces_the_file_and_leaves_no_temporary_file() {
+        let dirs = TestDirs::new();
+        let folder = LaunchFolder::create(&dirs.data).unwrap();
+        let path = folder.path().join("status.json");
+        write_whole(&path, b"first").unwrap();
+        write_whole(&path, b"second").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+        let names: Vec<String> = std::fs::read_dir(folder.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.iter().all(|name| !name.ends_with(".tmp")),
+            "{names:?}"
+        );
+        // A rename that cannot happen leaves the old file and no temporary.
+        let blocked = folder.path().join("a folder");
+        std::fs::create_dir(&blocked).unwrap();
+        std::fs::write(blocked.join("inside"), "kept").unwrap();
+        assert!(write_whole(&blocked, b"over a folder").is_err());
+        assert!(blocked.is_dir());
+        let left = std::fs::read_dir(folder.path())
+            .unwrap()
+            .filter(|entry| {
+                entry
+                    .as_ref()
+                    .unwrap()
+                    .file_name()
+                    .to_string_lossy()
+                    .ends_with(".tmp")
+            })
+            .count();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn the_rules_are_written_where_the_hook_reads_them() {
+        use super::super::rules::{PathStyle, RuleSet, SessionFolders};
+        use floti_protocol::channels::common::PermissionMode;
+        let dirs = TestDirs::new();
+        let folder = LaunchFolder::create(&dirs.data).unwrap();
+        let rules = LaunchRules {
+            mode: PermissionMode::DontAsk,
+            folders: SessionFolders::new(PathStyle::Posix, "/work/my app", Vec::new(), "/home/me")
+                .unwrap(),
+            rules: RuleSet::parse("allow: command(git status *)").unwrap(),
+        };
+        let path = folder.write_rules(&rules).unwrap();
+        assert_eq!(path, folder.path().join(RULES_FILE));
+        let read = LaunchRules::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert_eq!(read, rules);
+    }
+
+    #[test]
+    fn every_status_round_trips_and_a_status_this_floti_cannot_read_is_none() {
+        let dirs = TestDirs::new();
+        let folder = LaunchFolder::create(&dirs.data).unwrap();
+        assert_eq!(read_status(folder.path()), None, "none written yet");
+        for state in [
+            HookState::Working,
+            HookState::Idle,
+            HookState::Blocked(BlockedKind::Permission),
+            HookState::Blocked(BlockedKind::Question),
+            HookState::Blocked(BlockedKind::Auth),
+            HookState::Error(Some("it broke".into())),
+            HookState::Error(None),
+        ] {
+            let status = HookStatus {
+                state,
+                conversation_id: Some("c-1".into()),
+                agent_pid: Some(4068),
+                at_ms: 1_800_000_000_000,
+            };
+            write_status(folder.path(), &status).unwrap();
+            assert_eq!(read_status(folder.path()), Some(status));
+        }
+        let status = |text: &str| HookStatus::from_json(text);
+        assert_eq!(
+            status(r#"{"version":1,"state":"idle","atMs":5}"#),
+            Some(HookStatus {
+                state: HookState::Idle,
+                conversation_id: None,
+                agent_pid: None,
+                at_ms: 5,
+            })
+        );
+        assert_eq!(status(r#"{"version":2,"state":"idle","atMs":5}"#), None);
+        assert_eq!(status(r#"{"version":1,"state":"blocked","atMs":5}"#), None);
+        assert_eq!(status(r#"{"version":1,"state":"asleep","atMs":5}"#), None);
+        assert_eq!(status(r#"{"version":1,"state":"idle""#), None);
+        assert_eq!(status(""), None);
     }
 
     #[test]

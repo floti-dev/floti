@@ -67,6 +67,11 @@
 //! put in the session's environment, and print the agent's name or the
 //! host's refusal (to standard error, with a non-zero status). `floti session
 //! title <text>` is run from a session's own shell too: it titles that session.
+//! `floti hook <format>` is what an agent runs at a session's start, before
+//! each tool, when it is blocked and when a turn ends: it reads the event in
+//! that agent's format on standard input, answers from the launch's rules in
+//! the launch folder `FLOTI_LAUNCH_DIR` names, and writes the session's
+//! status there ([`floti_host::agent::hook`]).
 //! `floti add desktop` installs the desktop app from the release of this
 //! floti's own version, checked as `floti update` checks a download, where
 //! the app is not installed and the session has a display; `floti add` with
@@ -102,10 +107,18 @@ use floti_host::keep_awake::run_keep_awake;
 use floti_host::version;
 use floti_host::{ALREADY_RUNNING_EXIT, DesktopCommand, Error, HostOptions, log_line};
 
-const USAGE: &str = "usage: floti host [--desktop <program> [--desktop-arg <arg>]...] [--after <pid>]\n       floti bridge <client folder>\n       floti bridge <client folder> [--floti <path>] [--as-written] -- <program> [<arg>...]\n       floti connect [--host-key]\n       floti keep-awake\n       floti doctor [--record]\n       floti version\n       floti setup [--linger | --no-linger] [--desktop | --no-desktop]\n       floti install-self [--force]\n       floti add [desktop]\n       floti update [--channel <name>] [--from-desktop | --floti-only]\n       floti uninstall [--purge]\n       floti update-stop [<client folder>] --ask | --stop\n       floti end-old-host <client folder>\n       floti wait-host-exit\n       floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--outlive] [--can-start] [--json]\n       floti agent stop [--keep] [--json] <name>\n       floti session title <text>\n       floti desktop open <file|folder|project|history|settings> ... [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value>... [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--json]";
+const USAGE: &str = "usage: floti host [--desktop <program> [--desktop-arg <arg>]...] [--after <pid>]\n       floti bridge <client folder>\n       floti bridge <client folder> [--floti <path>] [--as-written] -- <program> [<arg>...]\n       floti connect [--host-key]\n       floti keep-awake\n       floti doctor [--record]\n       floti version\n       floti setup [--linger | --no-linger] [--desktop | --no-desktop]\n       floti install-self [--force]\n       floti add [desktop]\n       floti update [--channel <name>] [--from-desktop | --floti-only]\n       floti uninstall [--purge]\n       floti update-stop [<client folder>] --ask | --stop\n       floti end-old-host <client folder>\n       floti wait-host-exit\n       floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--outlive] [--can-start] [--json]\n       floti agent stop [--keep] [--json] <name>\n       floti session title <text>\n       floti hook <format>\n       floti desktop open <file|folder|project|history|settings> ... [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value>... [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--json]";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
+    // First, and nothing set up for it: an agent runs it before every tool.
+    if args.first().is_some_and(|first| first == "hook") {
+        let args: Vec<String> = args[1..]
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        return ExitCode::from(floti_host::agent::hook::run(&args));
+    }
     if args.first().is_some_and(|first| first == "keeper") {
         return match &args[1..] {
             [data, runtime] if !data.is_empty() && !runtime.is_empty() => {

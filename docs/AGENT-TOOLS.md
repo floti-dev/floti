@@ -281,11 +281,13 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   one it cannot, naming the rule and the backend), then the limits read afresh
   from the settings and counted from the child rows, so they hold across a
   host restart. A child runs in its agent's mode, else its profile's, else
-  auto (where its backend has auto). A parent caps it only when the parent was
-  launched in plan or dont-ask, and bypass-permissions reaches a child only
-  when its parent was launched in it; a parent launched in no mode or in
-  manual does not hold its children to manual (`child_mode` in
-  `hosted/children.rs`). The user's deny rules still win. A child starts and
+  auto (where its backend has auto), else dont-ask where `floti hook` decides
+  its backend's rules, so it runs on its agent's rules and anything they do
+  not allow is refused rather than left on a prompt. A parent caps it only
+  when the parent was launched in plan or dont-ask, and bypass-permissions
+  reaches a child only when its parent was launched in it; a parent
+  launched in no mode or in manual does not hold its children to manual
+  (`child_mode` in `hosted/children.rs`). The user's deny rules still win. A child starts and
   works its task with nothing to answer: nobody is at its terminal, so its
   adapter launches it with nothing a person must answer before its first turn,
   without writing the agent's config (for Claude Code `--strict-mcp-config`

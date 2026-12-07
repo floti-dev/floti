@@ -26,6 +26,22 @@ use crate::server::host_public_key;
 /// `PATIENCE` in the TypeScript tests' `test/patience.ts` (docs/TESTING.md).
 pub const PATIENCE: Duration = Duration::from_secs(20);
 
+/// What `check` finds, polled until it finds something, for at most
+/// [`PATIENCE`]; past that the test fails naming `what` it waited for.
+pub async fn eventually<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        if let Some(found) = check() {
+            return found;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "{what} did not happen within {PATIENCE:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// One client connection.
 pub struct TestClient {
     connection: Connection,

@@ -9,6 +9,10 @@
 //!   host started from inside a session would hand them on, and the hosted
 //!   `claude` would decide it is a nested child and stop saving its
 //!   transcript. The Electron and Node variables leak from a dev toolchain.
+//! - `FLOTI_LAUNCH_DIR` ([`LAUNCH_DIR_ENV`]) names a session's own launch
+//!   folder to `floti hook`, and the host sets it for each launch that runs
+//!   the hook; one the host inherited, a parent session's, is removed, so a
+//!   child never writes its status into its parent's folder.
 //! - The terminal is advertised as what the client renders: `xterm-256color`
 //!   with true colour and hyperlinks, and `NO_COLOR` is dropped. Claude Code
 //!   resolves colour depth from `COLORTERM` first, and writes OSC 8 links only
@@ -18,6 +22,10 @@
 //! that way and a duplicate that differs only in case would reach the program.
 
 use std::ffi::{OsStr, OsString};
+
+/// The variable naming a session's launch folder to `floti hook`: where it
+/// reads the launch's rules and writes the session's status.
+pub const LAUNCH_DIR_ENV: &str = "FLOTI_LAUNCH_DIR";
 
 /// Variables removed from every session's environment.
 pub const STRIPPED_ENV: &[&str] = &[
@@ -34,6 +42,7 @@ pub const STRIPPED_ENV: &[&str] = &[
     "CLAUDE_CODE_ENTRYPOINT",
     "CLAUDE_PID",
     "NO_COLOR",
+    LAUNCH_DIR_ENV,
 ];
 
 /// Variables removed from every session's environment by their prefix: the
@@ -149,6 +158,20 @@ mod tests {
         assert_eq!(value(&env, "FLOTI_AGENT_TOKEN"), ["its own"]);
         assert!(value(&env, "FLOTI_AGENT_URL").is_empty());
         assert_eq!(value(&env, "FLOTI_AGENTS").len(), 1);
+    }
+
+    #[test]
+    fn a_launch_folder_the_host_inherited_never_reaches_a_session_and_its_own_does() {
+        let env = session_env(
+            pairs(&[("floti_launch_dir", "a parent's launch folder")]),
+            Vec::new(),
+        );
+        assert!(value(&env, LAUNCH_DIR_ENV).is_empty());
+        let env = session_env(
+            pairs(&[("FLOTI_LAUNCH_DIR", "a parent's launch folder")]),
+            pairs(&[(LAUNCH_DIR_ENV, "its own")]),
+        );
+        assert_eq!(value(&env, LAUNCH_DIR_ENV), ["its own"]);
     }
 
     #[test]

@@ -1,0 +1,395 @@
+//! `floti hook`: the one program that applies a launch's rules inside an
+//! agent and reports what the session is doing.
+//!
+//! The agent runs `floti hook <format>` at the points of a session its hooks
+//! offer: when it starts, before a tool runs, when it is blocked on a person
+//! and when a turn ends. The event comes on standard input in the agent's own
+//! format, which `<format>` names ([`format`]); the hook reads it into
+//! Floti's terms ([`Event`]), and:
+//!
+//! - before a tool, reads the launch's rules and mode from `rules.json` in
+//!   the launch folder `FLOTI_LAUNCH_DIR` names, decides with the matcher
+//!   ([`super::rules`]) and answers allow, ask or deny in the agent's format,
+//!   or nothing for Defer, which leaves the action to the agent's own judge.
+//!   A tool the format calls the agent's own bookkeeping (a to-do list, a
+//!   plan, a question to the person) acts on nothing outside the session: it
+//!   is given no answer and never reaches the matcher;
+//! - at every point that says what the session is doing, writes the status,
+//!   the conversation id, the agent's process and the time into
+//!   `status.json` in the same folder, whole or not at all, where the host
+//!   reads them for a backend whose status comes from the hook.
+//!
+//! It fails closed: rules it cannot read, an event it does not understand,
+//! or a fault of its own (a panic) are answered ask, or deny in Don't ask,
+//! and never allow. Don't ask is the mode the rules name, or, when they
+//! cannot be read, the mode the agent's event says it runs in. In Don't ask
+//! nothing prompts, so every ask, an ask rule's included, is answered deny.
+//!
+//! It runs once per tool call, so it starts nothing: no runtime, no log, no
+//! configuration beyond the launch folder, no process and no network. It
+//! shows no window: it is a console program the agent starts, and it uses the
+//! agent's own console.
+
+mod floti;
+mod launch;
+
+use std::io::{Read, Write};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::{Path, PathBuf};
+
+use floti_protocol::channels::common::PermissionMode;
+
+use super::launch_folder::{HookState, HookStatus, write_status};
+use super::rules::{Action, Decision, LaunchRules, RULES_FILE, Rule};
+use super::{ToolRule, claude_code};
+use crate::session::{BlockedKind, LAUNCH_DIR_ENV};
+
+pub use floti::FlotiFormat;
+pub use launch::{HookCommand, launch_rules};
+
+/// How `floti hook` is run, for its usage line.
+pub const USAGE: &str = "usage: floti hook <format>";
+
+/// One event an agent ran the hook for, in Floti's terms.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Event {
+    /// The conversation the agent says it is in.
+    pub conversation_id: Option<String>,
+    /// The agent's own process, when the event or its environment says.
+    pub agent_pid: Option<u32>,
+    pub point: Point,
+}
+
+/// Where in a session an event comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Point {
+    /// The session started, or began a new conversation: idle until its
+    /// first turn.
+    Start,
+    /// A turn began: the person submitted a prompt.
+    Prompt,
+    /// A tool is about to run.
+    BeforeTool(ToolCall),
+    /// A tool finished or failed, and the turn goes on. It also ends a
+    /// blocked state: the person answered.
+    AfterTool,
+    /// The agent waits on a person.
+    Blocked(BlockedKind),
+    /// The turn ended.
+    TurnEnd,
+    /// The turn failed, with what the agent said.
+    Failed(Option<String>),
+    /// An event that says nothing about what the session is doing.
+    Other,
+}
+
+/// A tool about to run, as the format's tool map reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToolCall {
+    /// An action the matcher decides.
+    Action(Action),
+    /// One of the agent's own bookkeeping tools, which acts on nothing
+    /// outside the session.
+    Bookkeeping,
+}
+
+/// An event the hook does not understand, saying why.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct NotUnderstood(pub String);
+
+impl NotUnderstood {
+    pub fn new(why: impl Into<String>) -> Self {
+        Self(why.into())
+    }
+}
+
+/// What the hook tells the agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    Allow,
+    Ask,
+    Deny,
+    /// No answer: the agent goes on as it would without the hook.
+    None,
+}
+
+/// An answer as the agent reads it: what the hook prints and its exit code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reply {
+    pub stdout: Vec<u8>,
+    pub code: u8,
+}
+
+impl Reply {
+    /// Nothing printed, exit 0.
+    pub fn silent() -> Self {
+        Self {
+            stdout: Vec::new(),
+            code: 0,
+        }
+    }
+
+    /// Nothing printed, exit 2: the hook's last word when even its format
+    /// failed to spell an answer. An agent reads a failed hook as no allow,
+    /// and Claude Code reads exit 2 before a tool as a refusal of it.
+    pub fn failed() -> Self {
+        Self {
+            stdout: Vec::new(),
+            code: 2,
+        }
+    }
+}
+
+/// One agent's hook events and answers: how its events read in Floti's
+/// terms, its tool map (which of its tools is which kind of action, or
+/// bookkeeping) and how it spells each answer.
+pub trait EventFormat: Send + Sync {
+    /// The name `floti hook <format>` is given.
+    fn name(&self) -> &'static str;
+
+    /// The event on the hook's input. `env` reads a variable of the hook's
+    /// own environment, which the agent passed on.
+    ///
+    /// # Errors
+    ///
+    /// [`NotUnderstood`] for input that is not an event of this format, or a
+    /// tool call whose input it cannot read.
+    fn read(
+        &self,
+        input: &[u8],
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Event, NotUnderstood>;
+
+    /// `answer` as the agent reads it.
+    fn reply(&self, answer: Answer) -> Reply;
+
+    /// The mode the agent says it runs in, read from `input` alone, or
+    /// `None` when its events do not say or this one does not read. The hook
+    /// fails closed by it when the launch's rules cannot be read.
+    fn mode_named(&self, _input: &[u8]) -> Option<PermissionMode> {
+        None
+    }
+}
+
+/// The format `floti hook <name>` reads, or `None` for a name no format has.
+pub fn format(name: &str) -> Option<&'static dyn EventFormat> {
+    let formats: [&'static dyn EventFormat; 2] =
+        [&FlotiFormat, &claude_code::hook::ClaudeCodeFormat];
+    formats.into_iter().find(|format| format.name() == name)
+}
+
+/// A launch's rules, as the hook could read them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rules {
+    Read(Box<LaunchRules>),
+    /// `rules.json` could not be read or does not parse, or no launch folder
+    /// was named. `mode` is the mode it names when that much reads.
+    Unreadable {
+        mode: Option<PermissionMode>,
+    },
+}
+
+impl Rules {
+    /// The launch's rules from the launch folder `folder`.
+    pub fn read(folder: Option<&Path>) -> Self {
+        let text = folder.and_then(|folder| std::fs::read_to_string(folder.join(RULES_FILE)).ok());
+        let Some(text) = text else {
+            return Self::Unreadable { mode: None };
+        };
+        match LaunchRules::from_json(&text) {
+            Ok(rules) => Self::Read(Box::new(rules)),
+            Err(_) => Self::Unreadable {
+                mode: mode_named_in(&text),
+            },
+        }
+    }
+
+    fn mode(&self) -> Option<PermissionMode> {
+        match self {
+            Self::Read(rules) => Some(rules.mode),
+            Self::Unreadable { mode } => *mode,
+        }
+    }
+}
+
+/// The mode a `rules.json` that does not parse names, when that much reads:
+/// it only chooses between ask and deny.
+fn mode_named_in(text: &str) -> Option<PermissionMode> {
+    let value: serde_json::Value = serde_json::from_str(text).ok()?;
+    serde_json::from_value(value.get("mode")?.clone()).ok()
+}
+
+/// What one run of the hook does: the reply it gives and the status it
+/// writes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub reply: Reply,
+    pub status: Option<HookStatus>,
+    /// Why the event was not understood, for standard error.
+    pub problem: Option<NotUnderstood>,
+}
+
+/// What the hook does with `input` in `format`, with the launch's rules read
+/// by `rules` (only when an answer needs them) at `now_ms`.
+pub fn handle(
+    format: &dyn EventFormat,
+    input: &[u8],
+    rules: impl FnOnce() -> Rules,
+    env: &dyn Fn(&str) -> Option<String>,
+    now_ms: u64,
+) -> Outcome {
+    let event = match format.read(input, env) {
+        Ok(event) => event,
+        Err(problem) => {
+            return Outcome {
+                reply: format.reply(fail_closed(rules().mode(), format.mode_named(input))),
+                status: None,
+                problem: Some(problem),
+            };
+        }
+    };
+    let state = match &event.point {
+        Point::Start | Point::TurnEnd => Some(HookState::Idle),
+        Point::Prompt | Point::BeforeTool(_) | Point::AfterTool => Some(HookState::Working),
+        Point::Blocked(kind) => Some(HookState::Blocked(*kind)),
+        Point::Failed(message) => Some(HookState::Error(message.clone())),
+        Point::Other => None,
+    };
+    let answer = match &event.point {
+        Point::BeforeTool(ToolCall::Action(action)) => match rules() {
+            Rules::Read(rules) => answer_for(rules.mode, rules.decide(action)),
+            Rules::Unreadable { mode } => fail_closed(mode, format.mode_named(input)),
+        },
+        _ => Answer::None,
+    };
+    Outcome {
+        reply: format.reply(answer),
+        status: state.map(|state| HookStatus {
+            state,
+            conversation_id: event.conversation_id,
+            agent_pid: event.agent_pid,
+            at_ms: now_ms,
+        }),
+        problem: None,
+    }
+}
+
+/// The matcher's decision as the hook answers it in `mode`.
+fn answer_for(mode: PermissionMode, decision: Decision) -> Answer {
+    match decision {
+        Decision::Allow => Answer::Allow,
+        Decision::Defer => Answer::None,
+        // An agent's prompt shows even in its own don't-ask mode, so in
+        // Don't ask an ask is refused instead.
+        Decision::Ask if mode == PermissionMode::DontAsk => Answer::Deny,
+        Decision::Ask => Answer::Ask,
+        Decision::Deny => Answer::Deny,
+    }
+}
+
+/// [`handle`], failing closed should it panic: the answer is then ask, or
+/// deny in Don't ask, and no status is written. A panic is a fault in the
+/// hook, and a hook that dies is no answer to an agent, which then goes on
+/// under its own mode without the launch's rules. What the fallback reads
+/// (the rules' mode, the event's) is guarded the same way, so a second fault
+/// gives [`Reply::failed`] rather than nothing.
+pub fn handle_guarded(
+    format: &dyn EventFormat,
+    input: &[u8],
+    rules: impl Fn() -> Rules,
+    env: &dyn Fn(&str) -> Option<String>,
+    now_ms: u64,
+) -> Outcome {
+    if let Ok(outcome) = catch_unwind(AssertUnwindSafe(|| {
+        handle(format, input, &rules, env, now_ms)
+    })) {
+        return outcome;
+    }
+    let reply = catch_unwind(AssertUnwindSafe(|| {
+        let mode = catch_unwind(AssertUnwindSafe(|| rules().mode()))
+            .ok()
+            .flatten();
+        format.reply(fail_closed(mode, format.mode_named(input)))
+    }))
+    .unwrap_or_else(|_| Reply::failed());
+    Outcome {
+        reply,
+        status: None,
+        problem: None,
+    }
+}
+
+/// The answer when the hook cannot decide: ask, or deny in Don't ask, which
+/// either the launch's rules (`rules`) or the agent's event (`named`) may
+/// say it is in.
+fn fail_closed(rules: Option<PermissionMode>, named: Option<PermissionMode>) -> Answer {
+    if [rules, named].contains(&Some(PermissionMode::DontAsk)) {
+        Answer::Deny
+    } else {
+        Answer::Ask
+    }
+}
+
+/// Whether a launch whose rules `floti hook` decides enforces `rule`: every
+/// rule Floti's grammar reads, and every mode but Auto, which is the agent's
+/// own judge.
+pub fn enforces(rule: &ToolRule) -> bool {
+    match rule {
+        ToolRule::PermissionMode(mode) => *mode != PermissionMode::Auto,
+        ToolRule::AllowedTool(text) | ToolRule::DisallowedTool(text) => Rule::parse(text).is_ok(),
+    }
+}
+
+/// `floti hook <format>`: reads the event on standard input, writes the
+/// status into the launch folder, prints the answer and answers the exit
+/// code.
+pub fn run(args: &[String]) -> u8 {
+    let [name] = args else {
+        eprintln!("{USAGE}");
+        return 1;
+    };
+    let Some(format) = format(name) else {
+        eprintln!("floti hook: no agent's events are called `{name}`.\n{USAGE}");
+        return 1;
+    };
+    let folder: Option<PathBuf> = std::env::var_os(LAUNCH_DIR_ENV)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
+    let mut input = Vec::new();
+    if std::io::stdin().lock().read_to_end(&mut input).is_err() {
+        // Half an event is no event.
+        input.clear();
+    }
+    let env = |name: &str| std::env::var(name).ok();
+    let outcome = handle_guarded(
+        format,
+        &input,
+        || Rules::read(folder.as_deref()),
+        &env,
+        now_ms(),
+    );
+    if let Some(problem) = &outcome.problem {
+        eprintln!("floti hook: {problem}");
+    }
+    // Before the answer, which is what lets the agent go on to its next
+    // event.
+    if let (Some(folder), Some(status)) = (&folder, &outcome.status) {
+        let _ = write_status(folder, status);
+    }
+    let mut stdout = std::io::stdout().lock();
+    let _ = stdout.write_all(&outcome.reply.stdout);
+    let _ = stdout.flush();
+    outcome.reply.code
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+#[cfg(test)]
+mod tests;

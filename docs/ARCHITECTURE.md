@@ -328,8 +328,9 @@ means it is not showing.
 
 ## Live sessions
 
-- Floti renders nothing for a live session and answers no permission
-  prompt. The host reads one thing in a session's output, OSC 7501 status
+- Floti renders nothing for a live session and draws no prompt: its hook
+  applies the launch's rules before the agent asks, allowing, refusing or
+  leaving the question to the agent's own prompt. The host reads one thing in a session's output, OSC 7501 status
   reports, kept as the program said them (a message cut to 200 characters),
   and draws no conclusion from
   screen text. It passes every byte on untouched and puts nothing between
@@ -561,11 +562,34 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `createTerminal`; never route a setting through `term:*`. The palette and
   contrast options are fixed. `estimateGrid` must keep measuring the way xterm
   does.
-- Session state comes from each backend's own signals, read only, then from
-  OSC 7501 reports; a session with neither shows the plain tab. For Claude
-  Code that is `~/.claude/sessions/<pid>.json`. Stale records are filtered by
-  liveness at read time, and anything that cannot be interpreted degrades to
-  the plain tab.
+- Session state comes from each backend's own signals, read only: its
+  records, or the record `floti hook` writes into the launch folder. Each
+  adapter names one source (`AgentBackend::status_origin`), which wins; OSC
+  7501 reports fill in only while it says nothing, and a session with none of
+  them shows the plain tab. For Claude Code the source is
+  `~/.claude/sessions/<pid>.json`. Stale records are filtered by liveness at
+  read time (a hook's record by the agent's pid it names), and anything that
+  cannot be interpreted degrades to the plain tab.
+- `floti hook <format>` is the one program that applies a launch's rules
+  inside an agent (`crates/host/src/agent/hook`). The agent runs it at a
+  session's start, before each tool, when it is blocked and when a turn ends,
+  with the event in its own format on standard input. For a backend with a
+  hook binding (`AgentBackend::hook`), the host writes `rules.json` (the
+  rules in Floti's grammar, the mode and the session's folders) into the
+  launch folder before the agent starts, names the folder in
+  `FLOTI_LAUNCH_DIR`, and gives the agent the hook command; none of the rules
+  is on a command line. The rules end with a deny of every write into the
+  launch folder, which no other rule or mode overrides, so the agent cannot
+  rewrite its rules or its status. Before a tool the hook answers allow,
+  ask or deny in the agent's format, or nothing for Defer (Auto, no rule named) and for the
+  agent's own bookkeeping tools, which never reach the matcher. It writes
+  `status.json` (state, blocked kind, conversation id, agent pid, time)
+  through a temporary file and a rename. Rules it cannot read, events it
+  does not understand and a panic of its own are answered ask, or deny in
+  Don't ask (the rules' mode, or the mode the agent's event names when the
+  rules cannot be read), never allow.
+  It starts no process, opens no socket and reads nothing beyond the launch
+  folder, since it runs once per tool call.
 - Every backend resumes in the directory history recorded; for Claude Code,
   `claude --resume` there. Claude Code's transcripts are found by scanning
   `projects/*` for `<uuid>.jsonl`, never by deriving a path.
