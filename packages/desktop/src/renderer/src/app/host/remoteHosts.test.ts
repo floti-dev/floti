@@ -130,13 +130,20 @@ describe("the window’s view of hosts on other computers", () => {
     expect(w.opened.sort()).toEqual(["h-build", "h-lab"]);
     const view = w.store.get();
     expect(view["h-build"]?.sessions).toEqual([
-      { key: "h-build:4", name: "deploy", cwd: "/srv/app", state: "running" },
+      {
+        key: "h-build:4",
+        name: "deploy",
+        backend: "claude-code",
+        cwd: "/srv/app",
+        state: "running",
+      },
     ]);
     // Ids repeat across hosts; the keys never do.
     expect(view["h-lab"]?.sessions).toEqual([
       {
         key: "h-lab:4",
         name: "notebook",
+        backend: "claude-code",
         cwd: "/home/me/lab",
         state: "running",
       },
@@ -177,10 +184,17 @@ describe("the window’s view of hosts on other computers", () => {
         key: "h-build:4",
         name: "deploy",
         title: "Fix the login form",
+        backend: "claude-code",
         cwd: "/srv/app",
         state: "running",
       },
-      { key: "h-build:5", name: "notes", cwd: "/srv/app", state: "running" },
+      {
+        key: "h-build:5",
+        name: "notes",
+        backend: "claude-code",
+        cwd: "/srv/app",
+        state: "running",
+      },
     ]);
 
     // The agent titles its session again: the host moves the activity, and the window lists again.
@@ -211,7 +225,13 @@ describe("the window’s view of hosts on other computers", () => {
     expect(dropped?.connection).toEqual({ state: "retrying" });
     // Still running there: kept, for the pane to dim, never shown as stopped or lost.
     expect(dropped?.sessions).toEqual([
-      { key: "h-build:4", name: "deploy", cwd: "/srv/app", state: "running" },
+      {
+        key: "h-build:4",
+        name: "deploy",
+        backend: "claude-code",
+        cwd: "/srv/app",
+        state: "running",
+      },
     ]);
     expect(dropped?.roundTripMs).toBeNull();
 

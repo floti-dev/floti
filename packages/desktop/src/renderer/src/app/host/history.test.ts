@@ -137,9 +137,13 @@ describe('history and the archive over the window’s connection to the local ho
       { search: 'release', scope: 'messages', project: null, resumableOnly: null, limit: null }
     ])
     expect(page.total).toBe(1)
-    expect(page.sessions[0]).not.toHaveProperty('backend')
     expect(page.sessions[0]).not.toHaveProperty('match')
-    expect(page.sessions[0]).toMatchObject({ sessionId: ONE, project: '/work/alpha', archive: 'archived' })
+    expect(page.sessions[0]).toMatchObject({
+      sessionId: ONE,
+      project: '/work/alpha',
+      archive: 'archived',
+      backend: CLAUDE_CODE_BACKEND
+    })
 
     expect(await w.history.prompts(ONE)).toEqual([expect.objectContaining({ text: 'plan the release' })])
     expect(w.connection.payloads('history:prompts')).toEqual([{ sessionId: ONE }])
@@ -153,8 +157,7 @@ describe('history and the archive over the window’s connection to the local ho
   it('renames through the host and names what it answered, or nothing for a conversation it does not have', async () => {
     const w = world()
     const renamed = await w.history.rename(ONE, 'Release prep')
-    expect(renamed).toMatchObject({ sessionId: ONE, label: 'Release prep' })
-    expect(renamed).not.toHaveProperty('backend')
+    expect(renamed).toMatchObject({ sessionId: ONE, label: 'Release prep', backend: CLAUDE_CODE_BACKEND })
     expect(await w.history.rename('not-a-session', 'x')).toBeNull()
     expect(w.connection.payloads('history:rename')).toEqual([
       { sessionId: ONE, name: 'Release prep' },
