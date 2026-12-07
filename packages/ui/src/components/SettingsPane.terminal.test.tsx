@@ -28,11 +28,11 @@ const TERMINAL: TerminalSettings = {
 function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProps {
   return {
     section: 'terminal',
-    status: null,
+    agents: null,
     checking: false,
     onRecheck: vi.fn(),
-    onLocateClaude: vi.fn(),
-    onClearClaudeOverride: vi.fn(),
+    onLocateAgent: vi.fn(),
+    onClearAgentOverride: vi.fn(),
     onShowWalkthrough: vi.fn(),
     roots: [],
     projectCount: 0,

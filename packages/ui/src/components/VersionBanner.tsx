@@ -1,25 +1,27 @@
 import type { JSX } from 'react'
 import { cn } from '../lib/cn'
-import type { ClaudeBannerKind } from '../lib/claudeBanner'
+import type { AgentBannerKind } from '../lib/agentBanner'
 import { CloseIcon, WarnIcon } from './icons'
 
 export interface VersionBannerProps {
-  /** Why the banner is up; only `missing` offers Locate claude. */
-  kind: ClaudeBannerKind
+  /** Why the banner is up; only `missing` offers Locate. */
+  kind: AgentBannerKind
+  /** What the host calls the agent, such as "Claude Code". */
+  name: string
   /** The version that was found, raw. */
   version: string | null
   /** The range this build was tested against. */
   range: { min: string; max: string }
-  /** Set when the CLI could not be found or run at all. */
+  /** Set when the agent's program could not be found or run at all. */
   error?: string | null | undefined
   onDismiss: () => void
   onLocate: () => void
 }
 
 /**
- * The version guard, as a strip above the tabs.
+ * The version guard for the host's default agent, as a strip above the tabs.
  *
- * A warning and not a gate (SPEC 7). Claude Code's flags are a stable public
+ * A warning and not a gate (SPEC 7). An agent's flags are a stable public
  * surface and a newer CLI is far more likely to work than not, so an app that
  * refused to run outside a tested range would break on someone else's release
  * schedule for no measured reason. What it does instead is make sure that when
@@ -32,6 +34,7 @@ export interface VersionBannerProps {
  */
 export function VersionBanner({
   kind,
+  name,
   version,
   range,
   error,
@@ -52,10 +55,10 @@ export function VersionBanner({
       <WarnIcon width={13} height={13} className="shrink-0" />
       <span className="min-w-0 flex-1 truncate">
         {kind === 'outside-range'
-          ? `claude ${version ?? ''} is outside the range Floti was tested against (${range.min} up to ${range.max}). Nothing is blocked; if a launch misbehaves, suspect this first.`
+          ? `${name} ${version ?? ''} is outside the range Floti was tested against (${range.min} up to ${range.max}). Nothing is blocked; if a launch misbehaves, suspect this first.`
           : kind === 'unanswered'
-            ? (error ?? 'The claude CLI was found but did not report its version.')
-            : (error ?? 'The claude CLI was not found. Sessions cannot launch until it is.')}
+            ? (error ?? `${name} was found but did not report its version.`)
+            : (error ?? `${name} was not found. Its sessions cannot launch until it is.`)}
       </span>
       {kind === 'missing' && (
         <button
@@ -64,7 +67,7 @@ export function VersionBanner({
           onClick={onLocate}
           className="shrink-0 rounded px-1.5 py-0.5 underline-offset-2 hover:underline"
         >
-          Locate claude…
+          Locate {name}…
         </button>
       )}
       <button

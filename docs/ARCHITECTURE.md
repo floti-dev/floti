@@ -216,11 +216,16 @@ means it is not showing.
   resumes there. Settings > General's Show the walkthrough sends
   `walkthrough:open`: main writes step 1 and opens the setup window beside
   the shell.
-- The agents step reads each backend's own check (`setup:status`), which
-  decides a sign-in from its artefacts existing and never opens one; Unknown
-  stays Unknown. A Not installed row offers its install line and Locate…,
-  which is Settings' `setup:locateClaude`: the picker, the host's check of
-  the picked file, and `claudePath` kept only when it passes. A file that
+- The agents step lists every agent the host has an adapter for, in its
+  order (Claude Code first, the default), from each backend's own check
+  (`setup:status`), which decides a sign-in from its artefacts existing and
+  never opens one; Unknown stays Unknown. A version outside a backend's
+  tested range is marked and still launches. A Not installed row offers its
+  install line where Floti knows one, and Locate…, which is Settings'
+  `setup:locateBackend` for that agent: the picker, the host's check of the
+  picked file, and the program kept in `backendPaths` only when it passes.
+  Settings > Programs and the version banner read the same answer; a host on
+  another computer answers with its own agents. A file that
   fails leaves the row Not installed with the host's sentence under it. The
   host step writes this PC's `quitSessions` and opens the
   add-a-host dialog as Settings does.
@@ -617,6 +622,11 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   connection only the parts its agreed protocol has: the welcome's backends
   and a launch's or restore's `notTaken` leave out a part a newer minor
   added (`WorkspacePart::known_at`; the 4.4 parts for a 4.3 client).
+- The welcome's backends are the host's adapters in its order (Claude Code
+  first and the default, the shell after), and each descriptor names the
+  models a launch can pick, the effort levels it takes and whether it has
+  Auto. A host before protocol 4.4 names none of the three; the desktop reads
+  that as no model offered, no effort and no Auto (`welcomeWithChoices`).
 
 ## Processes and ports
 

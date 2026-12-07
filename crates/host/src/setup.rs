@@ -36,13 +36,14 @@
 //! passes neither. It is turned on with the user's own `loginctl`, never
 //! sudo, and a refusal fails setup before anything is registered.
 //!
-//! First it checks that Claude Code is installed and its version is in the
-//! range the Claude Code backend was tested with, found and asked
-//! (`claude --version`) the backend's own way and without reading a
-//! credential ([`this_computer::claude`]). When it is not, or that could not
-//! be told, setup says so on standard output in one sentence naming what to
-//! run, and goes on with everything else: an agent missing or out of range
-//! changes neither what setup does nor its exit status.
+//! First it checks every agent the host has an adapter for, Claude Code
+//! first: that it is installed and its version is in the range its backend
+//! was tested with, found and asked (for Claude Code, `claude --version`) the
+//! backend's own way and without reading a credential
+//! ([`this_computer::agents_here`]). For each that is not, or where that
+//! could not be told, setup says so on standard output in one sentence naming
+//! what to run, and goes on with everything else: an agent missing or out of
+//! range changes neither what setup does nor its exit status.
 //!
 //! Then, when this floti is the one in the user's own folder, where the
 //! install scripts and `floti install-self` put it
@@ -121,7 +122,7 @@ use crate::platform::startup::{self, Account, HostStart, HostStartup, StartupKin
 use crate::platform::terminal_size::{Foreground, Native as NativeTerminal};
 use crate::platform::user_path::{self, UserPath};
 use crate::server::{HOST_KEY_FILE, local_endpoint};
-use crate::this_computer;
+use crate::this_computer::{self, Finding};
 pub use desktop::DesktopChoice;
 use desktop::DesktopStep;
 
@@ -276,7 +277,7 @@ pub fn run_setup(options: SetupOptions) -> u8 {
     } else {
         native_path_sentence(&env)
     };
-    for sentence in [claude_sentence(&env), path].into_iter().flatten() {
+    for sentence in agent_sentences(&env).into_iter().chain(path) {
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{sentence}").and_then(|()| out.flush());
     }
@@ -335,13 +336,16 @@ fn native_desktop(choice: DesktopChoice, signed_in: bool) {
     .run();
 }
 
-/// What setup says of Claude Code for the user `env` describes, as one
-/// sentence naming what to run, or `None` when it is installed and in the
-/// tested range.
-pub fn claude_sentence(env: &UserEnv) -> Option<String> {
-    this_computer::claude_here(env, NativeShell.family())
-        .sentence()
+/// What setup says of every agent the host has an adapter for, for the user
+/// `env` describes: one sentence naming what to run for each that is missing
+/// or outside its tested range, in the order the host lists them, and none
+/// for one that is installed and in its range.
+pub fn agent_sentences(env: &UserEnv) -> Vec<String> {
+    this_computer::agents_here(env, NativeShell.family())
+        .iter()
+        .filter_map(Finding::sentence)
         .map(|sentence| sentence.replace(['\r', '\n'], " "))
+        .collect()
 }
 
 /// What setup says of putting `floti`, this program's own path, on the

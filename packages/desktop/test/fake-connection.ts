@@ -5,7 +5,7 @@ import type {
   StreamHandlers,
   SubscriptionHandlers
 } from '../src/shared/host/client'
-import type { Capability, EventChannels, RequestChannels, StreamChannels } from '../src/shared/host/protocol'
+import type { BackendDescriptor, Capability, EventChannels, RequestChannels, StreamChannels } from '../src/shared/host/protocol'
 
 /**
  * A protocol client with no host behind it, for the adapters that sit on one:
@@ -83,7 +83,8 @@ export class FakeConnection {
     protocol: { major: number; minor: number }
     hostVersion: string
     capabilities: Capability[]
-    backends: never[]
+    /** The host's backends, in its order; none unless a test names them. */
+    backends: BackendDescriptor[]
   }
 
   /** A connection whose host accepted `capabilities`, on protocol `protocol`. */

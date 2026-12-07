@@ -286,14 +286,14 @@ pub struct HostConfig {
 impl HostConfig {
     /// The host the user's environment describes: its folders (with any
     /// `FLOTI_*_DIR` overrides), the socket in its runtime folder, and the
-    /// [`backends`] it gives.
+    /// [`host_backends`] it gives.
     pub fn from_env(env: &UserEnv) -> Result<Self> {
         let folders = folders::resolve(env)?;
         let endpoint = local_endpoint(&folders);
         Ok(Self {
             folders,
             endpoint,
-            backends: backends(env, ClaudeCodeSettings::from_env(env)),
+            backends: host_backends(env),
             inherited_env: env
                 .vars
                 .iter()
@@ -394,19 +394,56 @@ impl Default for HostRun {
     }
 }
 
-/// The backends a host runs, in order: the user's shell, run as a plain
-/// command, then Claude Code as `claude` describes it, when there is one.
-/// The shell stays the default until a client names the backend it launches
-/// with; a restore uses the backend each session's row recorded.
+/// One agent adapter the host has: the backend it makes for the user `env`
+/// describes, or `None` where it has nothing to find the agent from, such as
+/// no home folder.
+type Adapter = fn(&UserEnv) -> Option<Arc<dyn AgentBackend>>;
+
+/// Every agent adapter this host has, in the order clients list them. The
+/// first is the default a launch that names no backend gets: Claude Code.
+const ADAPTERS: &[Adapter] = &[claude_code];
+
+fn claude_code(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
+    let settings = ClaudeCodeSettings::from_env(env)?;
+    Some(Arc::new(ClaudeCodeBackend::new(
+        settings,
+        Arc::new(process_tree::Native),
+    )))
+}
+
+/// A backend for every agent adapter the host has, in [`ADAPTERS`] order,
+/// whether or not its agent is installed: setup says which are.
+pub fn agent_backends(env: &UserEnv) -> Vec<Arc<dyn AgentBackend>> {
+    ADAPTERS.iter().filter_map(|adapter| adapter(env)).collect()
+}
+
+/// The backends the host `env` describes runs: [`agent_backends`], then the
+/// user's shell as a plain command. The first is the default; a restore uses
+/// the backend each session's row recorded.
+pub fn host_backends(env: &UserEnv) -> Vec<Arc<dyn AgentBackend>> {
+    with_shell(agent_backends(env), env)
+}
+
+/// The backends a host runs with Claude Code as `claude` describes it, when
+/// there is one, then the user's shell: [`host_backends`] with Claude Code's
+/// settings given rather than found, as a test's host is made.
 pub fn backends(env: &UserEnv, claude: Option<ClaudeCodeSettings>) -> Vec<Arc<dyn AgentBackend>> {
-    let mut backends: Vec<Arc<dyn AgentBackend>> = vec![Arc::new(shell_backend(env))];
-    if let Some(settings) = claude {
-        backends.push(Arc::new(ClaudeCodeBackend::new(
-            settings,
-            Arc::new(process_tree::Native),
-        )));
-    }
-    backends
+    let agents = claude
+        .map(|settings| {
+            Arc::new(ClaudeCodeBackend::new(
+                settings,
+                Arc::new(process_tree::Native),
+            )) as Arc<dyn AgentBackend>
+        })
+        .into_iter()
+        .collect();
+    with_shell(agents, env)
+}
+
+/// `agents`, then the user's shell after them.
+fn with_shell(mut agents: Vec<Arc<dyn AgentBackend>>, env: &UserEnv) -> Vec<Arc<dyn AgentBackend>> {
+    agents.push(Arc::new(shell_backend(env)));
+    agents
 }
 
 /// The user's shell as a plain command: `%COMSPEC%` where it is set, which
@@ -923,5 +960,99 @@ mod shell_tests {
         );
         assert_eq!(shell_program(&[("ComSpec", "")]), OsString::from("/bin/sh"));
         assert_eq!(shell_program(&[]), OsString::from("/bin/sh"));
+    }
+}
+
+#[cfg(test)]
+mod registry_tests {
+    use floti_protocol::BackendId;
+    use floti_protocol::channels::sessions::EffortLevel;
+
+    use super::*;
+    use crate::agent::claude_code::{EFFORTS, MODELS};
+    use crate::testkit::TestDirs;
+
+    fn ids(backends: &[Arc<dyn AgentBackend>]) -> Vec<String> {
+        backends
+            .iter()
+            .map(|backend| backend.id().as_str().to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn the_host_lists_its_agents_claude_code_first_and_the_default_then_the_shell() {
+        let dirs = TestDirs::new();
+        let env = dirs.user_env();
+        let agents = agent_backends(&env);
+        assert_eq!(ids(&agents), [BackendId::CLAUDE_CODE]);
+        let all = host_backends(&env);
+        assert_eq!(ids(&all), [BackendId::CLAUDE_CODE, "shell"]);
+        // The first is what a launch naming no backend gets.
+        assert_eq!(all[0].id(), &BackendId::claude_code());
+    }
+
+    #[test]
+    fn with_no_home_to_find_an_agent_from_the_host_runs_the_shell_alone() {
+        let env = UserEnv {
+            home: None,
+            vars: Default::default(),
+        };
+        assert!(agent_backends(&env).is_empty());
+        assert_eq!(ids(&host_backends(&env)), ["shell"]);
+    }
+
+    #[test]
+    fn claude_codes_descriptor_lists_its_models_every_effort_and_auto_and_the_shells_none() {
+        let dirs = TestDirs::new();
+        let all = host_backends(&dirs.user_env());
+        let claude = all[0].capabilities();
+        assert_eq!(claude.models, MODELS);
+        assert_eq!(claude.efforts, EFFORTS);
+        assert_eq!(claude.efforts.first(), Some(&EffortLevel::Low));
+        assert!(claude.auto);
+        let shell = all[1].capabilities();
+        assert!(shell.models.is_empty() && shell.efforts.is_empty() && !shell.auto);
+    }
+
+    /// Every agent backend the host has names its config folder and its
+    /// credential paths, and none of its readers answers with anything a
+    /// credential path holds: a reader that opened one would carry the marker
+    /// planted in each.
+    #[test]
+    fn every_agent_names_its_config_folder_and_credentials_and_no_reader_carries_one() {
+        const MARKER: &str = "MARKER-credential-registry-41c9";
+        let dirs = TestDirs::new();
+        let env = dirs.user_env();
+        let agents = agent_backends(&env);
+        assert!(!agents.is_empty());
+        for backend in &agents {
+            let name = backend.name();
+            let executable = backend
+                .executable()
+                .unwrap_or_else(|| panic!("{name} has an executable to find"));
+            assert!(
+                executable.config_dir().is_some(),
+                "{name} names its config folder"
+            );
+            let credentials = backend.credential_paths();
+            assert!(!credentials.is_empty(), "{name} names its credential paths");
+            for path in &credentials {
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, format!("{{\"token\":\"{MARKER}\"}}")).unwrap();
+                assert!(path.is_absolute(), "{name}: {}", path.display());
+            }
+            let project = dirs.root().join("project");
+            std::fs::create_dir_all(&project).unwrap();
+            let answers = format!(
+                "{:?}{:?}{:?}{:?}",
+                backend.status().map(|status| status.registry()),
+                backend.history().map(|history| history.conversations()),
+                backend
+                    .config()
+                    .map(|config| config.config_files(Some(&project))),
+                backend.sign_in().map(|check| check.signed_in()),
+            );
+            assert!(!answers.contains(MARKER), "{name} carried a credential");
+        }
     }
 }

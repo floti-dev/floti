@@ -19,6 +19,7 @@ const READY: WalkthroughAgent = {
   version: 'claude 2.1.319',
   installed: true,
   signedIn: true,
+  untested: false,
   install: 'irm https://claude.ai/install.ps1 | iex',
   login: 'claude'
 }
@@ -98,8 +99,32 @@ describe('Step 2, Your agents', () => {
     const locate = within(line).getByRole('button', { name: 'Locate…' })
     expect([...line.querySelectorAll('button')].at(-1)).toBe(locate)
     await userEvent.click(locate)
-    expect(props.onLocate).toHaveBeenCalledTimes(1)
+    expect(props.onLocate).toHaveBeenCalledWith('claude-code')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('lists every agent, marks a version outside its tested range, and offers Locate… alone where Floti knows no install line', async () => {
+    const other: WalkthroughAgent = {
+      ...READY,
+      id: 'other-agent',
+      name: 'Other agent',
+      version: null,
+      installed: false,
+      signedIn: 'unknown',
+      install: null,
+      login: null
+    }
+    const props = renderAgents({ agents: [{ ...READY, untested: true }, other] })
+    expect([...document.querySelectorAll('[data-walkthrough-agent]')].map((node) => node.getAttribute('data-walkthrough-agent'))).toEqual([
+      'claude-code',
+      'other-agent'
+    ])
+    expect(within(row()).getByText('Untested version')).toBeTruthy()
+    const missing = document.querySelector('[data-walkthrough-agent="other-agent"]') as HTMLElement
+    expect(within(missing).getByText('Not installed')).toBeTruthy()
+    expect(missing.querySelector('[data-walkthrough-command]')).toBeNull()
+    await userEvent.click(within(missing).getByRole('button', { name: 'Locate…' }))
+    expect(props.onLocate).toHaveBeenCalledWith('other-agent')
   })
 
   it('offers no Locate… for an agent that is installed, signed out or Unknown', () => {

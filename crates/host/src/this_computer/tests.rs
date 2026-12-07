@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use super::*;
-use crate::agent::Version;
+use crate::agent::{ExecutableFixes, Version, claude_code};
 use crate::platform::startup::register::{OsCommand, Ran};
 use crate::platform::startup::{HostStart, linux, macos, windows};
 use crate::platform::user_path::Added;
@@ -15,11 +15,13 @@ const RANGE: TestedVersions = TestedVersions {
     below: Version(2, 2, 0),
 };
 
-/// A `claude` found at `found`, answering its version with `says`; what it
-/// was asked is kept.
+/// A `claude` found at `found`, answering its version with `says`, looked
+/// for in `looked_in` before `PATH` and put right with Claude Code's own
+/// lines; what it was asked is kept.
 struct FakeClaude {
     found: Option<PathBuf>,
     says: Option<&'static str>,
+    looked_in: Vec<PathBuf>,
     asked: Mutex<Vec<Option<PathBuf>>>,
 }
 
@@ -28,6 +30,7 @@ impl FakeClaude {
         Self {
             found: found.map(PathBuf::from),
             says,
+            looked_in: vec![PathBuf::from("/home/me/.local/bin")],
             asked: Mutex::new(Vec::new()),
         }
     }
@@ -51,17 +54,16 @@ impl ExecutableSetup for FakeClaude {
     }
 
     fn use_executable(&self, _chosen: Option<PathBuf>) {}
+
+    fn fixes(&self, shell: ShellFamily) -> ExecutableFixes {
+        claude_code::fixes(shell, self.looked_in.clone())
+    }
 }
 
 const INSTALLED: &str = "/home/me/.local/bin/claude";
 
 fn check(fake: &FakeClaude) -> Finding {
-    claude(
-        fake,
-        RANGE,
-        &[PathBuf::from("/home/me/.local/bin")],
-        ShellFamily::Posix,
-    )
+    agent("Claude Code", fake, Some(RANGE), ShellFamily::Posix)
 }
 
 #[test]
@@ -80,7 +82,7 @@ fn claude_in_the_tested_range_is_fine_and_is_asked_for_its_version_as_it_launche
 
 #[test]
 fn claude_not_found_is_a_problem_fixed_by_anthropics_installer_in_the_users_shell() {
-    let fake = FakeClaude::new(None, None);
+    let mut fake = FakeClaude::new(None, None);
     assert_eq!(
         check(&fake),
         Finding::Problem {
@@ -91,7 +93,8 @@ fn claude_not_found_is_a_problem_fixed_by_anthropics_installer_in_the_users_shel
         }
     );
     assert!(fake.asked.lock().unwrap().is_empty(), "nothing to ask");
-    let on_windows = claude(&fake, RANGE, &[], ShellFamily::PowerShell);
+    fake.looked_in.clear();
+    let on_windows = agent("Claude Code", &fake, Some(RANGE), ShellFamily::PowerShell);
     assert_eq!(
         on_windows,
         Finding::Problem {
@@ -146,15 +149,27 @@ fn claude_whose_answer_names_no_version_is_could_not_tell_never_a_problem() {
 }
 
 #[test]
-fn claude_here_without_a_home_folder_could_not_tell() {
+fn an_agent_with_no_tested_range_is_fine_once_it_answers_its_version() {
+    let fake = FakeClaude::new(Some(INSTALLED), Some("whatever it says"));
+    assert_eq!(
+        agent("Other agent", &fake, None, ShellFamily::Posix),
+        Finding::Fine
+    );
+    let missing = FakeClaude::new(None, None);
+    assert!(agent("Other agent", &missing, None, ShellFamily::Posix).is_problem());
+}
+
+#[test]
+fn agents_here_without_a_home_folder_could_not_tell() {
     let env = UserEnv {
         home: None,
         vars: Default::default(),
     };
-    assert!(matches!(
-        claude_here(&env, ShellFamily::Posix),
-        Finding::CouldNotTell { .. }
-    ));
+    let found = agents_here(&env, ShellFamily::Posix);
+    assert!(
+        matches!(found.as_slice(), [Finding::CouldNotTell { what, .. }] if what == "which agents are installed"),
+        "{found:?}"
+    );
 }
 
 #[test]

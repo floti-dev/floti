@@ -47,7 +47,7 @@ describe('the agents a driven dev window runs', () => {
     const real = join(root, 'elsewhere', 'claude')
     const copied = openStore({ file: join(dataDir, 'desktop.db') })
     try {
-      writeSettings(copied, { claudePath: real, updateCheck: false })
+      writeSettings(copied, { backendPaths: { 'claude-code': real }, updateCheck: false })
     } finally {
       copied.close()
     }
@@ -59,7 +59,7 @@ describe('the agents a driven dev window runs', () => {
     if (claude === undefined) throw new Error('no fake claude')
     expect(under(join(root, 'fake-agents'), claude.program)).toBe(true)
     const settings = settingsIn(dataDir)
-    expect(settings.claudePath).toBe(claude.program)
+    expect(settings.backendPaths['claude-code']).toBe(claude.program)
     expect(settings.updateCheck).toBe(false)
     expect(versionOf(claude.program, drive.claudeConfigDir)).toBe('2.1.999 (Claude Code)\n')
   })
@@ -81,7 +81,7 @@ describe('the agents a driven dev window runs', () => {
 
     const drive = prepareDriveAgents(root, dataDir, { fresh: true })
 
-    expect(settingsIn(dataDir).claudePath).toBe(drive.agents[0]?.program)
+    expect(settingsIn(dataDir).backendPaths['claude-code']).toBe(drive.agents[0]?.program)
   })
 
   it('leaves the walkthrough started in a first-run database it makes', () => {
@@ -103,7 +103,7 @@ describe('the agents a driven dev window runs', () => {
     const again = prepareDriveAgents(root, dataDir, { fresh: false })
     expect(again.claudeConfigDir).toBe(first.claudeConfigDir)
     expect(existsSync(transcript)).toBe(true)
-    expect(settingsIn(dataDir).claudePath).toBe(again.agents[0]?.program)
+    expect(settingsIn(dataDir).backendPaths['claude-code']).toBe(again.agents[0]?.program)
 
     prepareDriveAgents(root, dataDir, { fresh: true })
     expect(existsSync(transcript)).toBe(false)

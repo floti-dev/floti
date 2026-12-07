@@ -16,11 +16,11 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
   const s = DEFAULT_SETTINGS
   return {
     section: 'agents',
-    status: null,
+    agents: null,
     checking: false,
     onRecheck: vi.fn(),
-    onLocateClaude: vi.fn(),
-    onClearClaudeOverride: vi.fn(),
+    onLocateAgent: vi.fn(),
+    onClearAgentOverride: vi.fn(),
     onShowWalkthrough: vi.fn(),
     roots: [],
     projectCount: 0,

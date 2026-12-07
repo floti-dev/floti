@@ -99,7 +99,6 @@ export {
   type ConfirmSessionDialogProps
 } from './components/ConfirmSessionDialog'
 export { DeleteProfileDialog, type DeleteProfileDialogProps } from './components/DeleteProfileDialog'
-export type { SetupClaudeStatus } from './lib/claudeStatus'
 export {
   AgentsStep,
   HostStep,
@@ -154,7 +153,7 @@ export {
   type SettingsDevicesHost
 } from './components/DevicesSettings'
 export { VersionBanner, type VersionBannerProps } from './components/VersionBanner'
-export { claudeBanner, type ClaudeBannerKind } from './lib/claudeBanner'
+export { agentBanner, type AgentBannerKind } from './lib/agentBanner'
 export { OwnDataBanner, type OwnDataBannerProps } from './components/OwnDataBanner'
 export { HostLostBanner, type HostLostBannerProps } from './components/HostLostBanner'
 export { HostNotice, type HostNoticeProps, type HostNoticeState } from './components/HostNotice'

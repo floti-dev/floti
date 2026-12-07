@@ -1,3 +1,4 @@
+import { welcomeWithChoices } from './backend'
 import { FrameDecoder, encodeFrame, type FrameError } from './frame'
 import {
   DEFAULT_INITIAL_CREDIT,
@@ -460,7 +461,7 @@ class Connection implements HostConnection {
       const greeting = this.greeting
       this.greeting = null
       if (message.type === 'welcome') {
-        greeting.resolve(message)
+        greeting.resolve(welcomeWithChoices(message))
       } else if (message.type === 'refused') {
         greeting.reject(
           new HostRefusedError(message.message, { host: message.host, client: message.client, update: message.update })

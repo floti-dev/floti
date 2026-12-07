@@ -1361,6 +1361,19 @@
     "BackendDescriptor": {
       "description": "One backend the host can run, and the features it declares.",
       "properties": {
+        "auto": {
+          "default": false,
+          "description": "Whether it has Auto: a mode of its own in which the agent's own judge\ndecides each action no rule names. Auto is offered only for a backend\nthat has it. A host before protocol 4.4 sends none, which reads as no.",
+          "type": "boolean"
+        },
+        "efforts": {
+          "default": [],
+          "description": "The effort levels it takes, on Floti's ladder, lowest first. Empty is\nan agent with no effort setting, or a host before protocol 4.4, and a\nlaunch that names one is refused.",
+          "items": {
+            "$ref": "#/$defs/EffortLevel"
+          },
+          "type": "array"
+        },
         "features": {
           "description": "What it supports. A feature a newer host names and this version does\nnot know is dropped on decode, so it reads as Unknown here.",
           "items": {
@@ -1370,6 +1383,14 @@
         },
         "id": {
           "$ref": "#/$defs/BackendId"
+        },
+        "models": {
+          "default": [],
+          "description": "The models a launch can name for it, spelled as the agent's own model\noption takes them, in the order a picker lists them. Empty is an agent\nwith no model to choose, or a host before protocol 4.4: the agent's\nown default runs.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "name": {
           "description": "What to call it on screen, such as \"Claude Code\".",

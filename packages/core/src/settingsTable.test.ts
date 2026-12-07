@@ -41,6 +41,11 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
       return { good: [null, 'JetBrains Mono'], bad: [...common.slice(0, 2), '', 'a; color: red', 'a,b', 'x'.repeat(101), 4] }
     case 'program':
       return { good: [null, ABSOLUTE], bad: [...common, '', 'relative\\claude.exe', 4] }
+    case 'programs':
+      return {
+        good: [{}, { 'claude-code': ABSOLUTE }, { 'claude-code': ABSOLUTE, pi: OTHER }],
+        bad: [undefined, 'nonsense!', null, [], [ABSOLUTE], { 'claude-code': 'claude' }, { 'claude-code': '' }, { '': ABSOLUTE }, { pi: 4 }]
+      }
     case 'folders': {
       const twice = [ABSOLUTE, ABSOLUTE.toUpperCase()]
       return {
@@ -168,7 +173,7 @@ describe('the settings table', () => {
     expect(narrows('restoreWithoutAsking', true, false)).toBe(true)
     expect(narrows('restoreWithoutAsking', false, true)).toBe(false)
     // What names a program to run, and what would drop archived conversations, only the user changes.
-    for (const key of ['claudePath', 'terminalShell', 'transcriptArchiveMaxBytes'] as const) {
+    for (const key of ['backendPaths', 'terminalShell', 'transcriptArchiveMaxBytes'] as const) {
       expect(settingEntry(key).session).toBe('nothing')
       expect(settingEntry(key).why).toBeTruthy()
     }

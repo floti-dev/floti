@@ -10,7 +10,7 @@
 //! has not exited within [`PATIENCE`] is killed, so a failing test leaves no
 //! process behind.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::Duration;
@@ -30,6 +30,30 @@ use crate::server::{SOCKET_NAME, host_public_key};
 /// How often a wait on another process looks again.
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
+/// This process's `PATH` without any folder that holds a `claude`: what a
+/// `floti` a test starts is given, so its Claude Code backend never finds
+/// the real agent, whatever a test launches. A test that runs Claude Code
+/// names the fake one.
+pub fn path_without_claude() -> OsString {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let kept = std::env::split_paths(&path).filter(|folder| !holds_claude(folder));
+    std::env::join_paths(kept).unwrap_or_default()
+}
+
+/// Whether `folder` holds a program named `claude`, by any of the names a
+/// shell would run it by.
+fn holds_claude(folder: &Path) -> bool {
+    [
+        "claude",
+        "claude.exe",
+        "claude.cmd",
+        "claude.bat",
+        "claude.ps1",
+    ]
+    .iter()
+    .any(|name| folder.join(name).is_file())
+}
+
 impl TestDirs {
     /// The `floti` executable at `exe` with every folder in this tree and
     /// its home here, nothing it would read from the user's environment that
@@ -43,6 +67,7 @@ impl TestDirs {
             .env(RUNTIME_DIR_VAR, &self.runtime)
             .env("HOME", &self.home)
             .env("USERPROFILE", &self.home)
+            .env("PATH", path_without_claude())
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("SSH_CONNECTION")
             .env_remove("SSH_CLIENT")

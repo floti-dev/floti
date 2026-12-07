@@ -16,8 +16,8 @@ import type {
   WriteConfigResult
 } from '@floti/core'
 import type {
-  ClaudeAuth,
-  ClaudeStatus,
+  AgentAuth,
+  AgentSetup,
   EffectiveViewRequest,
   LaunchedProfile,
   LaunchedSession,
@@ -25,7 +25,6 @@ import type {
 } from '../../ipc'
 import type * as P from '../protocol'
 import { HOST_SETTING_KEYS, HOST_WORKSPACE_KEYS, type HostSettingKey, type HostWorkspaceKey } from '@floti/core/types'
-import { CLAUDE_CODE_BACKEND } from '../backend'
 
 export {
   historyPageFromHost,
@@ -276,9 +275,9 @@ export { HOST_SETTING_KEYS, HOST_WORKSPACE_KEYS, type HostSettingKey, type HostW
 
 /**
  * The device's settings with the host's laid over (`HOST_WORKSPACE_KEYS`), or
- * the device's own while there are none. The `claude` the host's sessions run
- * is the window's `claudePath`: the host's chosen executable for Claude Code,
- * or null where the host finds its own.
+ * the device's own while there are none. The programs the host's sessions run
+ * are the window's `backendPaths`: the executable chosen for each agent, with
+ * an agent left out found by the host.
  */
 export function settingsWithHost(own: AppSettings, host: P.HostSettings | null): AppSettings {
   if (host === null) return own
@@ -288,7 +287,7 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     pinnedProjects: host.pinnedProjects,
     firstRunCompletedAt: host.firstRunCompletedAt,
     updateCheck: host.updateCheck,
-    claudePath: host.backendPaths[CLAUDE_CODE_BACKEND] ?? null,
+    backendPaths: backendPathsFromHost(host.backendPaths),
     terminalShell: host.terminalShell,
     transcriptArchiveMaxBytes: host.transcriptArchiveMaxBytes,
     browserMcp: host.browserMcp,
@@ -303,37 +302,40 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
   }
 }
 
-/**
- * The host's executables with Claude Code's set to `claude`, or taken out so
- * the host finds its own: `backendPaths` replaces the whole map, so every
- * other backend's is kept as `host` holds it.
- */
-export function backendPathsWith(
-  host: P.HostSettings | null,
-  claude: string | null
-): P.HostSettings['backendPaths'] {
-  const others = Object.fromEntries(
-    Object.entries(host?.backendPaths ?? {}).filter(([backend]) => backend !== CLAUDE_CODE_BACKEND)
-  )
-  return claude === null ? others : { ...others, [CLAUDE_CODE_BACKEND]: claude }
+/** The host's chosen executables, each backend that has one. */
+export function backendPathsFromHost(paths: P.HostSettings['backendPaths']): Record<string, string> {
+  const chosen: Record<string, string> = {}
+  for (const [backend, path] of Object.entries(paths)) if (path !== undefined) chosen[backend] = path
+  return chosen
 }
 
 /**
- * Why a change of the `claude` was refused: without the host's settings, the
- * map it replaces would lose every other backend's executable.
+ * `paths` with `backend`'s executable set to `path`, or taken out so the
+ * host finds its own: `backendPaths` replaces the whole map, so every other
+ * backend's is kept as `paths` holds it.
  */
-export const claudeNeedsHostSettings = (why: string): string =>
-  `The claude was not changed: the host's settings could not be read, and changing it without them would drop the programs it keeps for its other agents (${why}).`
+export function backendPathsWith(
+  paths: Readonly<Record<string, string>>,
+  backend: string,
+  path: string | null
+): Record<string, string> {
+  const others = Object.fromEntries(Object.entries(paths).filter(([id]) => id !== backend))
+  return path === null ? others : { ...others, [backend]: path }
+}
+
+/**
+ * Why a change of an agent's program was refused: without the host's
+ * settings, the map it replaces would lose every other agent's program.
+ */
+export const programsNeedHostSettings = (why: string): string =>
+  `The program was not changed: the host's settings could not be read, and changing it without them would drop the programs it keeps for its other agents (${why}).`
 
 /**
  * A window's settings patch, split into what the host keeps and what the
- * device keeps. `host` is the host's settings as last heard, which a change
- * of the `claude` keeps every other backend's executable from.
+ * device keeps. `backendPaths` goes whole, as the window computed it from the
+ * host's settings (`backendPathsWith`).
  */
-export function splitSettingsPatch(
-  patch: Partial<AppSettings>,
-  host: P.HostSettings | null = null
-): {
+export function splitSettingsPatch(patch: Partial<AppSettings>): {
   host: P.HostSettingsPatch
   own: Partial<AppSettings>
 } {
@@ -343,7 +345,7 @@ export function splitSettingsPatch(
   if (patch.pinnedProjects !== undefined) kept.pinnedProjects = patch.pinnedProjects
   if (patch.firstRunCompletedAt !== undefined) kept.firstRunCompletedAt = patch.firstRunCompletedAt
   if (patch.updateCheck !== undefined) kept.updateCheck = patch.updateCheck
-  if (patch.claudePath !== undefined) kept.backendPaths = backendPathsWith(host, patch.claudePath)
+  if (patch.backendPaths !== undefined) kept.backendPaths = { ...patch.backendPaths }
   if (patch.terminalShell !== undefined) kept.terminalShell = patch.terminalShell
   if (patch.transcriptArchiveMaxBytes !== undefined) kept.transcriptArchiveMaxBytes = patch.transcriptArchiveMaxBytes
   if (patch.browserMcp !== undefined) kept.browserMcp = patch.browserMcp
@@ -394,33 +396,50 @@ export function scanStatusFromHost(status: P.ScanStatus): ScanStatus {
   return status.error === null ? { running: status.running } : { running: status.running, error: status.error }
 }
 
-const AUTH: Record<'true' | 'false', ClaudeAuth> = { true: 'authenticated', false: 'unauthenticated' }
-
-/** Why a host's answer says nothing about Claude Code: it has no such backend to ask. */
-export const NO_CLAUDE_BACKEND = 'The local host has no Claude Code backend, so whether Claude Code is installed is unknown.'
+const AUTH: Record<'true' | 'false', AgentAuth> = { true: 'authenticated', false: 'unauthenticated' }
 
 /**
- * What the host found of Claude Code, in the setup pane's words. A host with
- * no Claude Code backend did not look, so there is no status: null, which is
- * Unknown - never "not installed" - and has no tested range to give either:
- * the range is the host's backend's (`TESTED_VERSIONS`), and the desktop keeps none
- * of its own. Callers turn null into a failed read carrying `NO_CLAUDE_BACKEND`.
+ * What the host found of one agent backend, in the setup surfaces' words,
+ * under the name the host gives it. Nothing here reads a credential: `auth`
+ * is the host's answer from a sign-in artefact existing, and Unknown stays
+ * Unknown.
  */
-export function claudeStatusFromHost(status: P.BackendStatus): ClaudeStatus
-export function claudeStatusFromHost(status: P.BackendStatus | undefined): ClaudeStatus | null
-export function claudeStatusFromHost(status: P.BackendStatus | undefined): ClaudeStatus | null {
-  if (status === undefined) return null
+export function agentSetupFromHost(id: string, name: string, status: P.BackendStatus): AgentSetup {
   return {
+    id,
+    name,
+    installed: status.installed,
     path: status.path,
     source: status.source,
     version: status.version,
     semver: status.semver,
     tested: status.tested,
     testedRange: status.testedRange,
-    configDir: status.configDir ?? '',
+    configDir: status.configDir,
     configDirExists: status.configDirExists,
     auth: status.signedIn.state === 'known' ? AUTH[status.signedIn.value ? 'true' : 'false'] : 'unknown',
     authSignal: status.signInSignal,
     error: status.error
   }
+}
+
+/**
+ * Every agent a host's setup answered for, in the order its welcome lists its
+ * backends (Claude Code first, the default) and under the names it gives
+ * them; one the welcome does not name comes after, by its id. A backend with
+ * nothing to find, such as the shell, is not in the answer and is not listed.
+ * The answer is that host's own: a host on another computer lists its agents.
+ */
+export function agentSetupsFromHost(status: P.SetupStatus, backends: readonly P.BackendDescriptor[]): AgentSetup[] {
+  const answered = new Map<string, P.BackendStatus>()
+  for (const [id, each] of Object.entries(status.backends)) if (each !== undefined) answered.set(id, each)
+  const agents: AgentSetup[] = []
+  for (const backend of backends) {
+    const each = answered.get(backend.id)
+    if (each === undefined) continue
+    agents.push(agentSetupFromHost(backend.id, backend.name, each))
+    answered.delete(backend.id)
+  }
+  for (const [id, each] of answered) agents.push(agentSetupFromHost(id, id, each))
+  return agents
 }

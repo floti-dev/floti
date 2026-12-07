@@ -22,8 +22,6 @@ import { join } from 'node:path'
 import { carryHostSettingsAgain, openStore, settleWalkthrough, writeSettings, type AppSettings } from '@floti/core'
 import { FAKE_AGENTS, writeFakeAgent, type FakeBackend } from '../../../test/fake-agents/programs.mjs'
 
-/** The setting that chooses each backend's program in the desktop. */
-const PROGRAM_SETTING = { 'claude-code': 'claudePath' } as const satisfies Record<FakeBackend, keyof AppSettings>
 
 export interface DriveAgent {
   backend: FakeBackend
@@ -71,8 +69,10 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
   const backends = Object.keys(FAKE_AGENTS) as FakeBackend[]
   const agents = backends.map((backend) => ({ backend, program: writeFakeAgent(bin, backend, write) }))
 
-  const patch: Partial<AppSettings> = {}
-  for (const { backend, program } of agents) patch[PROGRAM_SETTING[backend]] = program
+  // Each backend's program, chosen in the desktop by its id.
+  const patch: Partial<AppSettings> = {
+    backendPaths: Object.fromEntries(agents.map(({ backend, program }) => [backend, program]))
+  }
   const store = openStore({ file: join(dataDir, 'desktop.db') })
   try {
     // When this open makes the database (`--fresh`), it is the device's first

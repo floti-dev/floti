@@ -2,11 +2,11 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, type AppSettings, type Walkthrough } from '@floti/core/types'
-import type { ClaudeStatus, LocalHostStep } from '../../../../shared/ipc'
+import type { AgentSetup, LocalHostStep } from '../../../../shared/ipc'
 import { bridge } from '../bridge.testkit'
 import type { LocalHostStepStore } from '../host/localHostStep'
 import { SetupWindow } from './SetupWindow'
-import { claudeAgent } from './walkthrough'
+import { agentRow } from './walkthrough'
 
 vi.mock('../bridge', () => import('../bridge.testkit'))
 
@@ -17,7 +17,10 @@ vi.mock('../bridge', () => import('../bridge.testkit'))
 
 const PATIENCE = { timeout: 2000 }
 
-const CLAUDE: ClaudeStatus = {
+const CLAUDE: AgentSetup = {
+  id: 'claude-code',
+  name: 'Claude Code',
+  installed: true,
   path: 'C:\\Users\\you\\.local\\bin\\claude.exe',
   source: 'discovered',
   version: '2.1.319 (Claude Code)',
@@ -56,7 +59,7 @@ const lastStep = (): Walkthrough | null | undefined =>
 
 beforeEach(() => {
   bridge.reset()
-  bridge.answer('setup:status', () => CLAUDE)
+  bridge.answer('setup:status', () => [CLAUDE])
   bridge.answer('app:info', () => ({ version: '3.0.0', windowsBuild: 26100, home: 'C:\\Users\\you' }) as never)
   bridge.answer('roots:suggest', () => ['C:\\Users\\you\\Projects'])
   bridge.answer('setup:complete', () => settings)
@@ -85,7 +88,9 @@ describe('the setup window', () => {
   })
 
   it('reads the agents through setup:status and names the Windows install line for one that is missing', async () => {
-    bridge.answer('setup:status', () => ({ ...CLAUDE, path: null, version: null, semver: null, auth: 'unknown' }))
+    bridge.answer('setup:status', () => [
+      { ...CLAUDE, installed: false, path: null, version: null, semver: null, auth: 'unknown' }
+    ])
     openAt({ step: 2, workspace: null })
     expect(await screen.findByText('Not installed')).toBeTruthy()
     expect(await screen.findByText('irm https://claude.ai/install.ps1 | iex')).toBeTruthy()
@@ -93,9 +98,47 @@ describe('the setup window', () => {
     expect(bridge.invocations.map((call) => call.channel)).not.toContain('files:read')
   })
 
-  describe('Locate… on a missing agent', () => {
-    const MISSING: ClaudeStatus = {
+  it('lists every agent the host has, in its order, each missing one with its own Locate…', async () => {
+    const other: AgentSetup = {
       ...CLAUDE,
+      id: 'other-agent',
+      name: 'Other agent',
+      installed: false,
+      path: null,
+      source: null,
+      version: null,
+      semver: null,
+      testedRange: { min: '', max: '' },
+      configDir: null,
+      auth: 'unknown',
+      error: 'Other agent was not found.'
+    }
+    bridge.answer('setup:status', () => [{ ...CLAUDE, tested: false, semver: '2.3.0' }, other])
+    bridge.answer('setup:locateBackend', () => ({ ...other, installed: true, path: '/opt/other', version: '1.0.0', semver: '1.0.0', source: 'setting', error: null }))
+    openAt({ step: 2, workspace: null })
+    const rows = await waitFor(() => {
+      const found = [...document.querySelectorAll('[data-walkthrough-agent]')].map((row) => row.getAttribute('data-walkthrough-agent'))
+      expect(found).toEqual(['claude-code', 'other-agent'])
+      return found
+    }, PATIENCE)
+    expect(rows).toHaveLength(2)
+    const claude = document.querySelector('[data-walkthrough-agent="claude-code"]') as HTMLElement
+    const otherRow = document.querySelector('[data-walkthrough-agent="other-agent"]') as HTMLElement
+    // Outside its tested range it still counts as installed, and says so.
+    expect(within(claude).getByText('Untested version')).toBeTruthy()
+    // No install line Floti knows for it: Locate… alone.
+    expect(within(otherRow).getByText('Not installed')).toBeTruthy()
+    expect(otherRow.querySelector('[data-walkthrough-command]')).toBeNull()
+    await userEvent.click(within(otherRow).getByRole('button', { name: 'Locate…' }))
+    expect(bridge.invoked('setup:locateBackend')).toEqual([{ backend: 'other-agent' }])
+    expect(await within(otherRow).findByText('Installed')).toBeTruthy()
+    expect(within(claude).getByText('Untested version')).toBeTruthy()
+  })
+
+  describe('Locate… on a missing agent', () => {
+    const MISSING: AgentSetup = {
+      ...CLAUDE,
+      installed: false,
       path: null,
       source: null,
       version: null,
@@ -103,18 +146,18 @@ describe('the setup window', () => {
       auth: 'unknown',
       error: 'Claude Code was not found on PATH or in the usual install folders.'
     }
-    const PICKED: ClaudeStatus = { ...CLAUDE, path: 'D:/tools dir/claude.exe', source: 'setting' }
+    const PICKED: AgentSetup = { ...CLAUDE, path: 'D:/tools dir/claude.exe', source: 'setting' }
     const row = (): HTMLElement => document.querySelector('[data-walkthrough-agent="claude-code"]') as HTMLElement
     const locate = (): Promise<void> => userEvent.click(screen.getByRole('button', { name: 'Locate…' }))
 
     async function openMissing(): Promise<void> {
-      bridge.answer('setup:status', () => MISSING)
+      bridge.answer('setup:status', () => [MISSING])
       openAt({ step: 2, workspace: null })
       expect(await screen.findByText('Not installed')).toBeTruthy()
     }
 
     it('turns the row Installed, with its version and sign-in, when the picked file passes the host’s check', async () => {
-      bridge.answer('setup:locateClaude', () => PICKED)
+      bridge.answer('setup:locateBackend', () => PICKED)
       await openMissing()
       await locate()
       expect(await within(row()).findByText('Installed')).toBeTruthy()
@@ -122,31 +165,31 @@ describe('the setup window', () => {
       expect(within(row()).getByText('claude 2.1.319')).toBeTruthy()
       expect(screen.queryByRole('button', { name: 'Locate…' })).toBeNull()
       expect(screen.queryByRole('alert')).toBeNull()
-      // The picker, the host's check and keeping claudePath are all setup:locateClaude's.
-      expect(bridge.invoked('setup:locateClaude')).toHaveLength(1)
-      expect(written().some((patch) => 'claudePath' in patch)).toBe(false)
+      // The picker, the host's check and keeping the program are all setup:locateBackend's.
+      expect(bridge.invoked('setup:locateBackend')).toEqual([{ backend: 'claude-code' }])
+      expect(written().some((patch) => 'backendPaths' in patch)).toBe(false)
     })
 
     it('keeps the row Not installed with the host’s sentence when the picked file fails, until a pick passes', async () => {
       const failed = 'That program did not answer `claude --version`.'
-      bridge.answer('setup:locateClaude', () => ({ ...MISSING, error: failed }))
+      bridge.answer('setup:locateBackend', () => ({ ...MISSING, error: failed }))
       await openMissing()
       await locate()
       expect((await screen.findByRole('alert')).textContent).toBe(failed)
       expect(within(row()).getByText('Not installed')).toBeTruthy()
 
-      bridge.answer('setup:locateClaude', () => PICKED)
+      bridge.answer('setup:locateBackend', () => PICKED)
       await locate()
       expect(await within(row()).findByText('Installed')).toBeTruthy()
       expect(screen.queryByRole('alert')).toBeNull()
     })
 
     it('changes nothing when the picker is cancelled: the answer is the status already drawn', async () => {
-      let cancel: (status: ClaudeStatus) => void = () => undefined
-      const cancelled = new Promise<ClaudeStatus>((resolve) => {
+      let cancel: (status: AgentSetup) => void = () => undefined
+      const cancelled = new Promise<AgentSetup>((resolve) => {
         cancel = resolve
       })
-      bridge.answer('setup:locateClaude', () => cancelled)
+      bridge.answer('setup:locateBackend', () => cancelled)
       await openMissing()
       await locate()
       // Settled inside act, after the screen's own handler of the same answer.
@@ -154,14 +197,14 @@ describe('the setup window', () => {
         cancel(MISSING)
         await cancelled
       })
-      expect(bridge.invoked('setup:locateClaude')).toHaveLength(1)
+      expect(bridge.invoked('setup:locateBackend')).toHaveLength(1)
       expect(within(row()).getByText('Not installed')).toBeTruthy()
       expect(screen.getByText('irm https://claude.ai/install.ps1 | iex')).toBeTruthy()
       expect(screen.queryByRole('alert')).toBeNull()
     })
 
     it('says why under the rows when the locate itself is refused', async () => {
-      bridge.answer('setup:locateClaude', () => {
+      bridge.answer('setup:locateBackend', () => {
         throw new Error('This Floti host is not answering.')
       })
       await openMissing()
@@ -263,15 +306,22 @@ describe('the setup window', () => {
   })
 })
 
-describe('claudeAgent', () => {
+describe('agentRow', () => {
   it('reads installed from the version command and signed in from the artefacts, Unknown kept Unknown', () => {
-    expect(claudeAgent(CLAUDE, true)).toMatchObject({ installed: true, signedIn: true, version: 'claude 2.1.319' })
-    expect(claudeAgent({ ...CLAUDE, auth: 'unauthenticated' }, false)).toMatchObject({ signedIn: false, login: 'claude' })
-    expect(claudeAgent({ ...CLAUDE, auth: 'unknown' }, false).signedIn).toBe('unknown')
-    expect(claudeAgent({ ...CLAUDE, path: null, version: null }, false)).toMatchObject({
+    expect(agentRow(CLAUDE, true)).toMatchObject({ installed: true, signedIn: true, untested: false, version: 'claude 2.1.319' })
+    expect(agentRow({ ...CLAUDE, auth: 'unauthenticated' }, false)).toMatchObject({ signedIn: false, login: 'claude' })
+    expect(agentRow({ ...CLAUDE, auth: 'unknown' }, false).signedIn).toBe('unknown')
+    expect(agentRow({ ...CLAUDE, path: null, version: null }, false)).toMatchObject({
       installed: false,
       version: null,
       install: 'curl -fsSL https://claude.ai/install.sh | bash'
     })
+  })
+
+  it('names an agent by the host, warns only against a declared range, and offers no line Floti does not know', () => {
+    expect(agentRow({ ...CLAUDE, tested: false }, false).untested).toBe(true)
+    const other = { ...CLAUDE, id: 'other-agent', name: 'Other agent', tested: false, testedRange: { min: '', max: '' } }
+    expect(agentRow(other, false)).toMatchObject({ name: 'Other agent', untested: false, version: 'other-agent 2.1.319' })
+    expect(agentRow({ ...other, path: null, version: null }, false)).toMatchObject({ install: null, login: null })
   })
 })

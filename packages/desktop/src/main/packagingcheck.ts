@@ -929,7 +929,7 @@ async function cliChecks(ctx: CheckContext): Promise<Check[]> {
     configDirExists: boolean
     auth: string
     authSignal: string
-  }>(ctx.win, `window.desktop.invoke('setup:status')`)
+  }>(ctx.win, `window.desktop.invoke('setup:status').then((agents) => agents.find((agent) => agent.id === 'claude-code'))`)
 
   // A second opinion that shares no code with `claude-cli.ts`: ask Windows
   // itself where the program is, and run the one it names.
@@ -1127,7 +1127,7 @@ async function reachLauncher(
   // --- PKG-5: the machine is not signed in, and the pane says what to do -----
   const status = await js<{ auth: string; authSignal: string; configDir: string; configDirExists: boolean }>(
     win,
-    `window.desktop.invoke('setup:status')`
+    `window.desktop.invoke('setup:status').then((agents) => agents.find((agent) => agent.id === 'claude-code'))`
   )
   const guidance = await text(win, '[data-setup-auth-guidance]')
   const guidanceShown = await exists(win, '[data-setup-auth-guidance]')
@@ -1627,7 +1627,7 @@ async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtur
   // function of this.
   await js<unknown>(
     win,
-    `window.desktop.invoke('settings:write', { claudePath: ${JSON.stringify(fixtures.stubCli)} })`
+    `window.desktop.invoke('settings:write', { backendPaths: { 'claude-code': ${JSON.stringify(fixtures.stubCli)} } })`
   )
   const bannerUp = await pollJs(win, `document.querySelector('[data-version-banner]')`, 20_000)
   const bannerText = (await text(win, '[data-version-banner]')).replace(/\s+/g, ' ').trim()
@@ -1636,7 +1636,7 @@ async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtur
     semver: string | null
     tested: boolean
     testedRange: { min: string; max: string }
-  }>(win, `window.desktop.invoke('setup:status')`)
+  }>(win, `window.desktop.invoke('setup:status').then((agents) => agents.find((agent) => agent.id === 'claude-code'))`)
   const shot = await screenshot(win, shotDir, 'packaging-version-banner.png')
 
   // Not blocked: the launcher underneath still works. A sidebar row opens its
@@ -1671,7 +1671,7 @@ async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtur
   await sleep(400)
   const dismissed = !(await exists(win, '[data-version-banner]'))
 
-  await js<unknown>(win, `window.desktop.invoke('settings:write', { claudePath: null })`)
+  await js<unknown>(win, `window.desktop.invoke('settings:write', { backendPaths: {} })`)
   await sleep(800)
   const bannerAfterRestore = await exists(win, '[data-version-banner]')
 

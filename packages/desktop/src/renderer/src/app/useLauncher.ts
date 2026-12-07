@@ -10,6 +10,7 @@ import type { AppInfo } from '../../../shared/ipc'
 import { desktop } from './bridge'
 import { applyTerminalSettings } from './termprefs'
 import { applyShape } from './theme'
+import { backendPathsWith } from '../../../shared/host/records'
 
 /**
  * All of the launcher's state, in one hook.
@@ -33,8 +34,8 @@ export interface LauncherState {
   addRoot: () => void
   removeRoot: (path: string) => void
   setTheme: (theme: ThemePreference) => void
-  /** Forgets a hand-picked `claude`, back to whatever discovery finds. */
-  clearClaudePath: () => void
+  /** Forgets the program picked for an agent, back to whatever its host finds. */
+  clearAgentPath: (backend: string) => void
   reveal: (path: string) => void
   /** Any subset of the settings, for a pane that owns several of them. */
   writeSettings: (patch: Partial<AppSettings>) => void
@@ -227,9 +228,12 @@ export function useLauncher(): LauncherState {
    * path to the session host - a write that skipped it would leave sessions
    * launching from the executable the user just forgot.
    */
-  const clearClaudePath = useCallback(
-    () => writeSettings({ claudePath: null }),
-    [writeSettings]
+  const clearAgentPath = useCallback(
+    (backend: string) => {
+      if (settings === null) return
+      writeSettings({ backendPaths: backendPathsWith(settings.backendPaths, backend, null) })
+    },
+    [settings, writeSettings]
   )
 
   const reveal = useCallback((path: string) => {
@@ -257,7 +261,7 @@ export function useLauncher(): LauncherState {
     addRoot,
     removeRoot,
     setTheme,
-    clearClaudePath,
+    clearAgentPath,
     reveal,
     writeSettings,
     saveSettings

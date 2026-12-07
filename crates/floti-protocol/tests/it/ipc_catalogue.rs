@@ -145,10 +145,10 @@ fn a_client_only_channel_declared_in_the_protocol_is_caught_by_name() {
 fn renamed_and_stream_carried_channels_land_on_declared_protocol_channels() {
     let catalogue = Catalogue::protocol();
     assert_eq!(
-        placement(&catalogue, "setup:locateClaude"),
+        placement(&catalogue, "setup:locateBackend"),
         Some(Placement::Declared("setup:locateBackend"))
     );
-    assert!(catalogue.get("setup:locateClaude").is_none());
+    assert_eq!(placement(&catalogue, "setup:locateClaude"), None);
     for (_, renamed) in RENAMED {
         assert!(catalogue.get(renamed).is_some(), "`{renamed}` is declared");
     }

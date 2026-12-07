@@ -87,6 +87,15 @@ fn start_request(folder: &Path) -> StartSessionRequest {
     }
 }
 
+/// A shell session in `folder`, on a `floti host` started as its own
+/// process: that host's default is Claude Code, so the shell is named.
+fn shell_request(folder: &Path) -> StartSessionRequest {
+    StartSessionRequest {
+        backend: Some(BackendId::new("shell")),
+        ..start_request(folder)
+    }
+}
+
 /// One row of the sessions table, as the tests look at it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Row {
@@ -223,6 +232,8 @@ fn floti_host_command(dirs: &TestDirs) -> Command {
         // is the user's.
         .env("HOME", &dirs.home)
         .env("USERPROFILE", &dirs.home)
+        // Never the real `claude`: Claude Code is the default backend.
+        .env("PATH", floti_host::testkit::path_without_claude())
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("SSH_CONNECTION")
         .env_remove("SSH_CLIENT")
@@ -478,10 +489,20 @@ async fn s1_floti_host_is_one_executable_that_starts_and_serves_clients() {
         client.welcome.backends
     );
 
+    // Claude Code is the default: first, ahead of the shell.
+    assert_eq!(
+        client
+            .welcome
+            .backends
+            .first()
+            .map(|backend| backend.id.as_str()),
+        Some(BackendId::CLAUDE_CODE)
+    );
+
     assert_eq!(client.request::<SessionList>(&()).await.unwrap(), vec![]);
     let folder = dirs.folder("a project");
     let started = client
-        .request::<SessionStart>(&start_request(&folder))
+        .request::<SessionStart>(&shell_request(&folder))
         .await
         .expect("start a shell session");
     assert_eq!(started.status, SessionStatus::Running);
@@ -729,7 +750,7 @@ async fn s8_a_second_floti_host_exits_saying_one_is_running_and_the_first_keeps_
     let mut client = TestClient::connect(&endpoint, TERMINAL).await;
     let folder = dirs.folder("a project");
     let session = client
-        .request::<SessionStart>(&start_request(&folder))
+        .request::<SessionStart>(&shell_request(&folder))
         .await
         .unwrap();
 
@@ -956,7 +977,7 @@ async fn stop_floti_host_with(signal: fn(u32) -> std::io::Result<()>) {
     let mut client = TestClient::connect(&endpoint, TERMINAL).await;
     let folder = dirs.folder("a project");
     let session = client
-        .request::<SessionStart>(&start_request(&folder))
+        .request::<SessionStart>(&shell_request(&folder))
         .await
         .unwrap();
     client.attach(1, session.id).await;
@@ -1042,7 +1063,7 @@ async fn a_session_and_its_processes(
 ) -> (SessionRecord, Vec<u32>) {
     let folder = dirs.folder("a project");
     let session = client
-        .request::<SessionStart>(&start_request(&folder))
+        .request::<SessionStart>(&shell_request(&folder))
         .await
         .unwrap();
     let deadline = Instant::now() + PATIENCE;
@@ -1481,7 +1502,7 @@ async fn a_killed_floti_host_leaves_what_its_sessions_and_terminals_started_to_i
     // its console and one with none.
     let in_session = dirs.folder("a project");
     let session = client
-        .request::<SessionStart>(&start_request(&in_session))
+        .request::<SessionStart>(&shell_request(&in_session))
         .await
         .unwrap();
     client.attach(1, session.id).await;
@@ -1950,7 +1971,7 @@ async fn s12_after_floti_host_is_killed_the_next_start_takes_its_sessions_back_a
     let mut client = TestClient::connect(&endpoint, TERMINAL).await;
     let folder = dirs.folder("a project");
     let session = client
-        .request::<SessionStart>(&start_request(&folder))
+        .request::<SessionStart>(&shell_request(&folder))
         .await
         .unwrap();
     drop(client);

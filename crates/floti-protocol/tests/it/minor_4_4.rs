@@ -1,14 +1,20 @@
 //! A client on 4.3 still reads what a host on 4.4 sends, and that host still
 //! reads what the client sends: protocol 4.4 adds four workspace parts, each
 //! one agent's own (`.claude/skills`, `.codex`, `.pi` and `.agents/plugins`),
-//! and changes nothing else. `WorkspacePart` takes no name it does not know,
-//! so a host leaves the new parts out of what it sends a connection that
-//! agreed 4.3: the welcome's backends and a launch's `notTaken`.
+//! and a backend's models, effort levels and whether it has Auto to
+//! `BackendDescriptor`, and changes nothing else. `WorkspacePart` takes no
+//! name it does not know, so a host leaves the new parts out of what it sends
+//! a connection that agreed 4.3: the welcome's backends and a launch's
+//! `notTaken`. The three new descriptor fields are optional: a 4.3 client
+//! skips them, and a 4.4 client reads a 4.3 host's descriptor as offering no
+//! model, no effort and no Auto.
 
 use floti_protocol::backend::{BackendFeature, WorkspaceSupport};
 use floti_protocol::channel::{from_payload, to_payload};
 use floti_protocol::channels::common::{SessionRecord, SessionStatus};
-use floti_protocol::channels::sessions::{LaunchedSession, RestoreSessionsResult, RestoredSession};
+use floti_protocol::channels::sessions::{
+    EffortLevel, LaunchedSession, RestoreSessionsResult, RestoredSession,
+};
 use floti_protocol::message::{ClientInfo, ClientKind, Hello};
 use floti_protocol::record::{Change, Difference, Part, differences, records, records_dir};
 use floti_protocol::version::negotiate;
@@ -55,7 +61,7 @@ fn names(record: &Value, name: &str) -> Vec<String> {
 }
 
 #[test]
-fn protocol_4_4_adds_each_agents_own_workspace_parts_and_nothing_else() {
+fn protocol_4_4_adds_each_agents_own_workspace_parts_and_a_backends_choices_and_nothing_else() {
     assert!(PROTOCOL_VERSION >= V4_4);
     let found = differences(&record_text(V4_3), &record_text(V4_4)).unwrap();
     assert_eq!(
@@ -75,7 +81,7 @@ fn protocol_4_4_adds_each_agents_own_workspace_parts_and_nothing_else() {
     );
 
     // A descriptor changes only by its workspace's default, which lists every
-    // part it cannot take: the new ones too.
+    // part it cannot take (the new ones too), and by three optional fields.
     let (before, after) = (record_of(V4_3), record_of(V4_4));
     let without_default = |record: &Value| {
         let mut descriptor = record["types"]["BackendDescriptor"].clone();
@@ -86,7 +92,21 @@ fn protocol_4_4_adds_each_agents_own_workspace_parts_and_nothing_else() {
             .expect("the workspace has a default");
         descriptor
     };
-    assert_eq!(without_default(&before), without_default(&after));
+    let mut changed = without_default(&after);
+    for field in ["models", "efforts", "auto"] {
+        changed["properties"]
+            .as_object_mut()
+            .unwrap()
+            .remove(field)
+            .unwrap_or_else(|| panic!("4.4 adds BackendDescriptor.{field}"));
+        if let Some(required) = changed.get("required").and_then(Value::as_array) {
+            assert!(
+                !required.iter().any(|each| each == field),
+                "BackendDescriptor.{field} is optional"
+            );
+        }
+    }
+    assert_eq!(without_default(&before), changed);
 
     // The part names only grow: every 4.3 name is still there.
     let old = names(&before, "WorkspacePart");
@@ -125,6 +145,31 @@ fn a_4_3_client_and_a_4_4_host_read_each_other() {
     .unwrap();
     let as_json: Value = from_payload(&named).unwrap();
     assert_eq!(as_json["notTaken"], json!(["codex", "agentsPlugins"]));
+}
+
+#[test]
+fn a_4_4_client_reads_a_4_3_hosts_descriptor_as_offering_no_choices() {
+    let older: BackendDescriptor = from_payload(
+        &to_payload(&json!({
+            "id": "claude-code",
+            "name": "Claude Code",
+            "features": ["run"],
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(older.models.is_empty());
+    assert!(older.efforts.is_empty());
+    assert!(!older.auto);
+
+    // A 4.4 host's descriptor carries them on the wire, and reads back whole.
+    let newer = claude_code();
+    let read: BackendDescriptor = from_payload(&to_payload(&newer).unwrap()).unwrap();
+    assert_eq!(read, newer);
+    let wire = serde_json::to_value(&newer).unwrap();
+    assert_eq!(wire["models"], json!(["opus"]));
+    assert_eq!(wire["efforts"], json!(["low", "max"]));
+    assert_eq!(wire["auto"], json!(true));
 }
 
 /// `WorkspacePart` as a 4.3 client has it: five names and no others.
@@ -185,25 +230,30 @@ fn host() -> HostIdentity {
     HostIdentity {
         protocol: V4_4,
         host_version: "4.4.0".into(),
-        backends: vec![
-            BackendDescriptor::new(
-                BackendId::claude_code(),
-                "Claude Code",
-                [BackendFeature::Run],
-            )
-            .with_workspace(WorkspaceSupport::taking(
-                ["CLAUDE.md", "AGENTS.md"],
-                [
-                    WorkspacePart::Instructions,
-                    WorkspacePart::Skills,
-                    WorkspacePart::ClaudeSkills,
-                    WorkspacePart::Commands,
-                    WorkspacePart::Subagents,
-                    WorkspacePart::Workflows,
-                ],
-            )),
-        ],
+        backends: vec![claude_code()],
     }
+}
+
+/// Claude Code as a 4.4 host describes it: its own `.claude` parts taken,
+/// with a model, two effort levels and Auto.
+fn claude_code() -> BackendDescriptor {
+    BackendDescriptor::new(
+        BackendId::claude_code(),
+        "Claude Code",
+        [BackendFeature::Run],
+    )
+    .with_workspace(WorkspaceSupport::taking(
+        ["CLAUDE.md", "AGENTS.md"],
+        [
+            WorkspacePart::Instructions,
+            WorkspacePart::Skills,
+            WorkspacePart::ClaudeSkills,
+            WorkspacePart::Commands,
+            WorkspacePart::Subagents,
+            WorkspacePart::Workflows,
+        ],
+    ))
+    .with_choices(["opus"], [EffortLevel::Low, EffortLevel::Max], true)
 }
 
 fn welcome_to(protocol: ProtocolVersion) -> Value {
@@ -232,8 +282,11 @@ fn a_4_3_client_reads_a_4_4_hosts_welcome_which_names_only_the_parts_4_3_knows()
     );
     assert!(serde_json::from_value::<WelcomeV43>(full).is_err());
 
+    // It carries the backend's choices, which a 4.3 client skips.
+    let older = welcome_to(V4_3);
+    assert_eq!(older["backends"][0]["models"], json!(["opus"]));
     let welcome: WelcomeV43 =
-        serde_json::from_value(welcome_to(V4_3)).expect("a 4.3 client reads its welcome");
+        serde_json::from_value(older).expect("a 4.3 client reads its welcome");
     assert_eq!(welcome.protocol, V4_3);
     let [claude] = welcome.backends.as_slice() else {
         panic!("one backend: {:?}", welcome.backends);

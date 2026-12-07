@@ -361,6 +361,7 @@ impl HostWorld {
         let session = client
             .request::<SessionStart>(&StartSessionRequest {
                 cwd: folder.to_string_lossy().into_owned(),
+                backend: client.plain_backend(),
                 cols: 80,
                 rows: 24,
                 ..StartSessionRequest::default()

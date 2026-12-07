@@ -9,17 +9,19 @@ import type {
   TemplateImportResult,
   TemplateWriteResult
 } from '@floti/core'
-import type { ClaudeStatus, IpcRequests } from '../../shared/ipc'
+import type { AgentSetup, IpcRequests } from '../../shared/ipc'
 import type { HostConnection, HostSubscription } from './client'
 import type { HostLink } from './link'
 import type * as P from './protocol'
 import {
+  agentSetupFromHost,
+  agentSetupsFromHost,
+  backendPathsFromHost,
+  backendPathsWith,
   cachedProjectsFromHost,
-  claudeNeedsHostSettings,
-  claudeStatusFromHost,
-  NO_CLAUDE_BACKEND,
   discoveryFromHost,
   gitStatesFromHost,
+  programsNeedHostSettings,
   scanStatusFromHost,
   settingsWithHost,
   splitSettingsPatch
@@ -30,7 +32,7 @@ import { CLAUDE_CODE_BACKEND, type Emit } from './sessions'
  * Discovery, scan roots, workspaces, setup, templates and the host's half of
  * the settings, the update check among them. The local host scans its own
  * machine's folders, keeps the scan roots, the pinned projects and whether
- * setup was finished, checks Claude Code for setup, makes workspaces and keeps
+ * setup was finished, checks every agent for setup, makes workspaces and keeps
  * the templates; the desktop's main process does none of it.
  *
  * The settings are split by who owns them. The host's keys
@@ -85,9 +87,10 @@ export interface WorkspaceService {
   /** Adds each path that is not a root already; answers the roots after. */
   acceptRoots(paths: readonly string[]): Promise<string[]>
   removeRoot(path: string): Promise<string[]>
-  setupStatus(): Promise<ClaudeStatus>
-  /** Checks a picked executable, keeps it when it answers, and says what setup finds after. */
-  locateClaude(path: string): Promise<ClaudeStatus>
+  /** What setup finds of every agent the host has, in its order. */
+  setupStatus(): Promise<AgentSetup[]>
+  /** Checks an executable picked for `backend`, keeps it when it answers, and says what setup finds of that agent after. */
+  locateBackend(backend: string, path: string): Promise<AgentSetup>
   completeSetup(): Promise<AppSettings>
   createWorkspace(request: Request<'workspace:create'>): Promise<Response<'workspace:create'>>
   templates: WorkspaceTemplates
@@ -152,10 +155,10 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 
 /**
  * What the carry writes to the local host: each of this device's values that
- * differs from its default. The `claude` goes only where this device chose
- * one. The desktop used to write the one it found by itself when none was
- * chosen, so a host still holding exactly that one has it taken out, and finds
- * its own.
+ * differs from its default. The agents' programs this device chose are laid
+ * over the ones the host keeps, never in place of them. The desktop used to
+ * write the `claude` it found by itself when none was chosen, so a host still
+ * holding exactly that one has it taken out, and finds its own.
  */
 export function carriedHostSettings(
   rows: Partial<Pick<AppSettings, HostSettingKey>>,
@@ -166,9 +169,15 @@ export function carriedHostSettings(
   for (const key of HOST_SETTING_KEYS) {
     if (rows[key] !== undefined && !same(rows[key], DEFAULT_SETTINGS[key])) Object.assign(differing, { [key]: rows[key] })
   }
-  const held = current.backendPaths[CLAUDE_CODE_BACKEND]
-  if (differing.claudePath === undefined && discovered !== null && held === discovered) differing.claudePath = null
-  return splitSettingsPatch(differing, current).host
+  const held = backendPathsFromHost(current.backendPaths)
+  const chosen = rows.backendPaths ?? {}
+  let paths: Record<string, string> = { ...held, ...chosen }
+  if (chosen[CLAUDE_CODE_BACKEND] === undefined && discovered !== null && held[CLAUDE_CODE_BACKEND] === discovered) {
+    paths = backendPathsWith(paths, CLAUDE_CODE_BACKEND, null)
+  }
+  delete differing.backendPaths
+  if (!same(paths, held)) differing.backendPaths = paths
+  return splitSettingsPatch(differing).host
 }
 
 export interface HostWorkspace extends WorkspaceService {
@@ -307,13 +316,9 @@ export function createHostWorkspace({
     ]
   })
 
-  /** Setup's reading of Claude Code, out of the host's one per backend. */
-  const claude = (status: P.SetupStatus): ClaudeStatus => {
-    const found = claudeStatusFromHost(status.backends[CLAUDE_CODE_BACKEND])
-    // A host with no Claude Code backend did not look: a failed read, not a missing claude.
-    if (found === null) throw new Error(NO_CLAUDE_BACKEND)
-    return found
-  }
+  /** What the host calls `backend`, as its welcome names it, or its id. */
+  const nameOf = (connection: HostConnection, backend: string): string =>
+    connection.welcome.backends.find((each) => each.id === backend)?.name ?? backend
 
   const workspace: HostWorkspace = {
     overlay,
@@ -341,20 +346,20 @@ export function createHostWorkspace({
     },
 
     async writeSettings(patch) {
-      // A change of the claude replaces the host's whole map of executables,
-      // whose others are kept as the host holds them: they are read first
-      // when not known, and with them unreadable nothing is written.
-      if (patch.claudePath !== undefined) {
+      // A change of an agent's program replaces the host's whole map of
+      // them, computed from the host's settings: they are read first when not
+      // known, and with them unreadable nothing is written.
+      if (patch.backendPaths !== undefined) {
         const connection = await host()
         if (hostSettings === null) {
           try {
             heard(await connection.request('settings:read', null))
           } catch (error) {
-            throw new Error(claudeNeedsHostSettings((error as Error).message), { cause: error })
+            throw new Error(programsNeedHostSettings((error as Error).message), { cause: error })
           }
         }
       }
-      const split = splitSettingsPatch(patch, hostSettings)
+      const split = splitSettingsPatch(patch)
       const mine = Object.keys(split.own).length > 0 ? writeOwn(split.own) : own()
       if (Object.keys(split.host).length === 0) return overlay(mine)
       return adoptSettings(await (await host()).request('settings:write', split.host))
@@ -385,17 +390,18 @@ export function createHostWorkspace({
     },
 
     async setupStatus() {
-      return claude(await (await host()).request('setup:status', null))
+      const connection = await host()
+      return agentSetupsFromHost(await connection.request('setup:status', null), connection.welcome.backends)
     },
 
-    async locateClaude(path) {
+    async locateBackend(backend, path) {
       const connection = await host()
-      const status = await connection.request('setup:locateBackend', { backend: CLAUDE_CODE_BACKEND, path })
+      const status = await connection.request('setup:locateBackend', { backend, path })
       // Kept by the host only once it ran, in its settings, which every window hears.
       if (status.error === null && status.installed) {
         emit('settings:changed', adoptSettings(await connection.request('settings:read', null)))
       }
-      return claudeStatusFromHost(status)
+      return agentSetupFromHost(backend, nameOf(connection, backend), status)
     },
 
     async completeSetup() {

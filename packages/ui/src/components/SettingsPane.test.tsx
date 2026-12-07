@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import {
   BUILTIN_THEMES,
+  type AgentSetup,
   CORNER_RADIUS,
   DEFAULT_SETTINGS,
   PANE_GAP,
@@ -19,7 +20,6 @@ import {
   type SettingsPaneProps,
   type UpdateView
 } from './SettingsPane'
-import type { SetupClaudeStatus } from '../lib/claudeStatus'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from './SettingsSections'
 
 const builtin = (id: string): ThemeDefinition => {
@@ -47,7 +47,10 @@ const APPEARANCE: AppearanceSettings = {
   accentColor: null
 }
 
-const DISCOVERED: SetupClaudeStatus = {
+const DISCOVERED: AgentSetup = {
+  id: 'claude-code',
+  name: 'Claude Code',
+  installed: true,
   path: 'C:\\Users\\someone\\.local\\bin\\claude.exe',
   source: 'discovered',
   version: '2.1.999 (Claude Code)',
@@ -64,11 +67,11 @@ const DISCOVERED: SetupClaudeStatus = {
 function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
   const props: SettingsPaneProps = {
     section: 'programs',
-    status: DISCOVERED,
+    agents: [DISCOVERED],
     checking: false,
     onRecheck: vi.fn(),
-    onLocateClaude: vi.fn(),
-    onClearClaudeOverride: vi.fn(),
+    onLocateAgent: vi.fn(),
+    onClearAgentOverride: vi.fn(),
     onShowWalkthrough: vi.fn(),
     roots: ['C:\\work\\my repos'],
     projectCount: 3,
@@ -192,7 +195,7 @@ describe('SettingsPane', () => {
       ['files', 'Files', ['Files'], []],
       ['hosts', 'Hosts', ['Hosts'], []],
       ['devices', 'Devices', ['Devices'], []],
-      ['programs', 'Programs', ['Claude CLI', 'Shell for project panes'], ['Claude CLI', 'Shell for project panes']],
+      ['programs', 'Programs', ['Agent programs', 'Shell for project panes'], ['Agent programs', 'Shell for project panes']],
       ['tools', 'Tools', ['What sessions on This PC get'], ['What sessions on This PC get']],
       ['agents', 'Agents', ['Agents', 'Limits'], ['Limits']],
       ['workspace', 'Workspace', ['Workspace', 'Workspace templates'], ['Workspace', 'Workspace templates']],
@@ -207,10 +210,10 @@ describe('SettingsPane', () => {
     )
 
     const controls: Record<string, Array<[string, string]>> = {
-      'Claude CLI': [
-        ['button', 'Check again'],
+      'Agent programs': [
         ['button', 'Locate manually…'],
-        ['button', 'Clear override']
+        ['button', 'Clear override'],
+        ['button', 'Check again']
       ],
       Walkthrough: [['button', 'Show the walkthrough']],
       Workspace: [
@@ -326,34 +329,80 @@ describe('SettingsPane', () => {
     expect(props.onManageTemplates).toHaveBeenCalledTimes(1)
   })
 
-  describe('Claude CLI', () => {
-    it('shows the CLI discovery found and the version it reported, with nothing to clear', async () => {
-      const { props } = renderPane()
-      const claude = group('Claude CLI')
+  describe('Agent programs', () => {
+    const agents = (): HTMLElement => group('Agent programs')
+    const block = (id: string): HTMLElement => agents().querySelector(`[data-settings-agent="${id}"]`) as HTMLElement
 
+    it('shows the program discovery found and the version it reported, with nothing to clear', async () => {
+      const { props } = renderPane()
+      const claude = block('claude-code')
+
+      expect(within(claude).getByText('Claude Code')).toBeTruthy()
       expect(within(claude).getByText('Found on this machine')).toBeTruthy()
       expect(fact(claude, 'Path')).toBe('C:\\Users\\someone\\.local\\bin\\claude.exe')
       expect(fact(claude, 'Version')).toBe('2.1.999 (Claude Code)')
       expect(within(claude).getByRole('button', { name: 'Clear override' })).toHaveProperty('disabled', true)
 
       await userEvent.click(within(claude).getByRole('button', { name: 'Locate manually…' }))
-      expect(props.onLocateClaude).toHaveBeenCalledTimes(1)
-      await userEvent.click(within(claude).getByRole('button', { name: 'Check again' }))
+      expect(props.onLocateAgent).toHaveBeenCalledWith('claude-code')
+      await userEvent.click(within(agents()).getByRole('button', { name: 'Check again' }))
       expect(props.onRecheck).toHaveBeenCalledTimes(1)
     })
 
-    it('shows a CLI the user picked, with its own version, and clears it', async () => {
+    it('shows a program the user picked, with its own version, and clears it for that agent', async () => {
       const { props } = renderPane({
-        status: { ...DISCOVERED, source: 'setting', path: 'D:\\picked\\claude.cmd', version: '2.1.500 (Claude Code)' }
+        agents: [{ ...DISCOVERED, source: 'setting', path: 'D:\\picked\\claude.cmd', version: '2.1.500 (Claude Code)' }]
       })
-      const claude = group('Claude CLI')
+      const claude = block('claude-code')
 
       expect(within(claude).getByText('Set by you')).toBeTruthy()
       expect(fact(claude, 'Path')).toBe('D:\\picked\\claude.cmd')
       expect(fact(claude, 'Version')).toBe('2.1.500 (Claude Code)')
 
       await userEvent.click(within(claude).getByRole('button', { name: 'Clear override' }))
-      expect(props.onClearClaudeOverride).toHaveBeenCalledTimes(1)
+      expect(props.onClearAgentOverride).toHaveBeenCalledWith('claude-code')
+    })
+
+    it('lists every agent the host has in its order, one not installed as such with its own Locate', async () => {
+      const other: AgentSetup = {
+        ...DISCOVERED,
+        id: 'other-agent',
+        name: 'Other agent',
+        installed: false,
+        path: null,
+        source: null,
+        version: null,
+        semver: null,
+        tested: false,
+        testedRange: { min: '', max: '' },
+        configDir: null,
+        auth: 'unknown',
+        error: 'Other agent was not found on PATH.'
+      }
+      const { props } = renderPane({ agents: [DISCOVERED, other] })
+      const ids = [...agents().querySelectorAll('[data-settings-agent]')].map((node) => node.getAttribute('data-settings-agent'))
+      expect(ids).toEqual(['claude-code', 'other-agent'])
+      const missing = block('other-agent')
+      expect(within(missing).getByText('Not installed. Other agent was not found on PATH.')).toBeTruthy()
+      expect(fact(missing, 'Config')).toBe('-')
+      await userEvent.click(within(missing).getByRole('button', { name: 'Locate manually…' }))
+      expect(props.onLocateAgent).toHaveBeenCalledWith('other-agent')
+    })
+
+    it('warns of a version outside the tested range, and never for an agent whose backend declares none', () => {
+      renderPane({
+        agents: [
+          { ...DISCOVERED, tested: false, semver: '2.3.0' },
+          { ...DISCOVERED, id: 'other-agent', name: 'Other agent', tested: false, testedRange: { min: '', max: '' } }
+        ]
+      })
+      expect(within(block('claude-code')).getByText(/Floti was tested against Claude Code 2\.1\.0 up to/)).toBeTruthy()
+      expect(block('other-agent').querySelector('[data-settings-version-warning]')).toBeNull()
+    })
+
+    it('says a host with no agents has none, which is not Unknown', () => {
+      renderPane({ agents: [] })
+      expect(within(agents()).getByText('This PC’s host has no agents.')).toBeTruthy()
     })
   })
 
@@ -1008,24 +1057,24 @@ describe('updateOutcome', () => {
 })
 
 
-describe('SettingsPane Claude CLI status when it could not be read', () => {
+describe('SettingsPane agent programs when they could not be read', () => {
   it('says Unknown with the reason, never Not found, while nothing has answered', () => {
-    renderPane({ status: null, statusError: 'host unreachable' })
-    const claude = group('Claude CLI')
+    renderPane({ agents: null, statusError: 'host unreachable' })
+    const claude = group('Agent programs')
     expect(within(claude).getByText('Unknown: host unreachable')).toBeTruthy()
     expect(within(claude).queryByText('Not found.')).toBeNull()
   })
 
   it('keeps the last answer and adds the failure of a later check beside it', () => {
-    renderPane({ status: DISCOVERED, statusError: 'host unreachable' })
-    const claude = group('Claude CLI')
+    renderPane({ agents: [DISCOVERED], statusError: 'host unreachable' })
+    const claude = group('Agent programs')
     expect(within(claude).getByText('Found on this machine')).toBeTruthy()
     expect(within(claude).getByText('Could not check again: host unreachable')).toBeTruthy()
   })
 
   it('says a claude that was found but did not report a version was found', () => {
-    renderPane({ status: { ...DISCOVERED, version: null, semver: null, tested: false } })
-    const claude = group('Claude CLI')
+    renderPane({ agents: [{ ...DISCOVERED, installed: false, version: null, semver: null, tested: false }] })
+    const claude = group('Agent programs')
     expect(within(claude).getByText('Found, but it did not report its version.')).toBeTruthy()
     expect(within(claude).queryByText('Not found.')).toBeNull()
   })

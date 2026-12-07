@@ -47,6 +47,7 @@ use floti_protocol::{
     BackendDescriptor, BackendFeature, BackendId, Knowable, WorkspacePart, WorkspaceSupport,
 };
 
+use crate::platform::command_shell::ShellFamily;
 use crate::{Error, Result};
 
 pub use claude_code::ClaudeCodeBackend;
@@ -218,17 +219,36 @@ pub trait AgentBackend: Send + Sync {
     /// action in place of a person, since a child has nobody to answer its
     /// prompts; else `None`, the agent's own default.
     fn unattended_mode(&self) -> Option<PermissionMode> {
+        self.has_auto().then_some(PermissionMode::Auto)
+    }
+
+    /// The models a launch can name, spelled as the agent's own model option
+    /// takes them, in the order a picker lists them. The default is none: an
+    /// agent with no model to choose runs its own.
+    fn models(&self) -> Vec<String> {
+        Vec::new()
+    }
+
+    /// The effort levels the agent takes, on Floti's ladder, lowest first.
+    /// The default is none: an agent with no effort setting.
+    fn efforts(&self) -> Vec<EffortLevel> {
+        Vec::new()
+    }
+
+    /// Whether the agent has an effort setting a launch can pass, which is
+    /// whether it takes any level. An agent that gives an effort for a
+    /// backend without one is refused, naming the effort and the backend,
+    /// rather than started with it dropped.
+    fn takes_effort(&self) -> bool {
+        !self.efforts().is_empty()
+    }
+
+    /// Whether the agent has Auto, a mode in which its own judge decides each
+    /// action: whether its permissions can enforce it.
+    fn has_auto(&self) -> bool {
         let auto = ToolRule::PermissionMode(PermissionMode::Auto);
         self.permissions()
             .is_some_and(|permissions| permissions.can_enforce(&auto))
-            .then_some(PermissionMode::Auto)
-    }
-
-    /// Whether the agent has an effort setting a launch can pass. An agent
-    /// that gives an effort for a backend without one is refused, naming the
-    /// effort and the backend, rather than started with it dropped.
-    fn takes_effort(&self) -> bool {
-        false
     }
 
     /// How the adapter hands its agent each portable part of a workspace
@@ -249,7 +269,7 @@ pub trait AgentBackend: Send + Sync {
     }
 
     /// The backend's id, name and declared features, derived from the parts
-    /// it has.
+    /// it has, with its models, its effort levels and whether it has Auto.
     fn capabilities(&self) -> BackendDescriptor {
         let parts = [
             (BackendFeature::Run, true),
@@ -271,6 +291,7 @@ pub trait AgentBackend: Send + Sync {
                 .filter_map(|(feature, has)| has.then_some(feature)),
         )
         .with_workspace(self.workspace())
+        .with_choices(self.models(), self.efforts(), self.has_auto())
     }
 }
 
@@ -518,6 +539,30 @@ pub trait ExecutableSetup: Send + Sync {
     fn config_dir(&self) -> Option<PathBuf> {
         None
     }
+
+    /// The lines that put the executable right, typed in a shell of
+    /// `shell`'s kind, for `floti setup` and `floti doctor` to name.
+    fn fixes(&self, shell: ShellFamily) -> ExecutableFixes;
+}
+
+/// What setup names to put an agent's executable right, each a line the user
+/// runs themselves: Floti installs no agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExecutableFixes {
+    /// The program as a person types it, such as `claude`.
+    pub program: String,
+    /// The folders it is looked for in before `PATH`.
+    pub looked_in: Vec<PathBuf>,
+    /// The line that installs it: the fix for one that is missing, or that
+    /// does not answer its version command.
+    pub install: String,
+    /// The line that moves a version older than the tested range forward.
+    pub update: String,
+    /// The line that puts the first tested version in place of a newer one.
+    pub downgrade: String,
+    /// What a version newer than the tested range goes on to do, said after
+    /// "it still launches", or `None` when there is nothing more to say.
+    pub newer: Option<String>,
 }
 
 /// A new session.

@@ -1,3 +1,4 @@
+import type { AgentAuth, AgentSetup } from '@floti/core'
 import type {
   AgentWorktree,
   AgentWorktreeRemoval,
@@ -144,42 +145,6 @@ export interface AppInfo {
    * the app's identity; opened through `shell:openExternal`, never fetched.
    */
   releasesUrl: string
-}
-
-/**
- * Whether this machine has signed in to Claude Code. `unknown` is a real
- * answer, not a placeholder: on macOS and Linux the credential legitimately
- * lives in a store the desktop has no business opening.
- */
-export type ClaudeAuth = 'authenticated' | 'unauthenticated' | 'unknown'
-
-/**
- * What the desktop found out about the CLI, for the setup pane and the version banner.
- *
- * Carries no credential and never will. `auth` is decided from the *existence*
- * of a login artefact, and the remedy for `unauthenticated` is a sentence
- * telling the user to run `claude` themselves.
- */
-export interface ClaudeStatus {
-  /** The executable, or null when there is not one. */
-  path: string | null
-  /** `setting` when the user picked it, `discovered` when the desktop found it. */
-  source: 'setting' | 'discovered' | null
-  /** Raw `claude --version` output. */
-  version: string | null
-  /** The `x.y.z` parsed out of it, or null if it did not carry one. */
-  semver: string | null
-  /** Whether that version is inside the range this build was tested against. */
-  tested: boolean
-  testedRange: { min: string; max: string }
-  /** `~/.claude`, or wherever `CLAUDE_CONFIG_DIR` points. */
-  configDir: string
-  configDirExists: boolean
-  auth: ClaudeAuth
-  /** Which signal decided `auth`, so the pane can be specific about why. */
-  authSignal: string
-  /** What went wrong locating or running the CLI, if anything. */
-  error: string | null
 }
 
 /** Creating a workspace, or turning a folder that holds repos into one. */
@@ -1116,14 +1081,14 @@ export interface IpcRequests {
    * completion stamp, so quitting halfway through leaves it exactly where it
    * was rather than dropping the user into an empty launcher.
    */
-  'setup:status': { request: void; response: ClaudeStatus }
+  'setup:status': { request: void; response: AgentSetup[] }
   /**
-   * Pick the `claude` executable by hand, for the machine where it is neither
-   * on PATH nor in the usual place. The picked file is run with `--version`
-   * before it is saved, so a mis-click is a sentence rather than a pty that
-   * opens and closes.
+   * Pick an agent's executable by hand, for the machine where it is neither
+   * on PATH nor in the usual place. The host runs the picked file for its
+   * version before it keeps it, so a mis-click is a sentence rather than a pty
+   * that opens and closes. Answers what setup finds of that agent after.
    */
-  'setup:locateClaude': { request: void; response: ClaudeStatus }
+  'setup:locateBackend': { request: { backend: string }; response: AgentSetup }
   /** Stamps `firstRunCompletedAt`. The pane closing is a consequence of this. */
   'setup:complete': { request: void; response: AppSettings }
 
@@ -2334,6 +2299,9 @@ export interface IpcEvents {
   }
 }
 
+/** What a host's setup found of one agent backend, for the setup step, Settings and the version banner. */
+export type { AgentAuth, AgentSetup }
+
 // ---------------------------------------------------------------------------
 // Derived helpers
 // ---------------------------------------------------------------------------
@@ -2410,7 +2378,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'roots:accept': true,
   'roots:remove': true,
   'setup:status': true,
-  'setup:locateClaude': true,
+  'setup:locateBackend': true,
   'setup:complete': true,
   'walkthrough:openShell': true,
   'walkthrough:open': true,

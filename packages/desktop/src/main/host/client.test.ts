@@ -118,6 +118,40 @@ describe('the host client', { timeout: PATIENCE }, () => {
     })
   })
 
+  it('reads a backend from a host before 4.4, which names no models, efforts or Auto, as offering none of them', async () => {
+    const host = new FakeHost()
+    const connecting = connectHost({ transport: host.transport, appVersion: '2.4.0' })
+    await host.expect('hello')
+    const older = {
+      type: 'welcome',
+      ...WELCOME,
+      protocol: { major: 4, minor: 3 },
+      backends: [{ id: 'claude-code', name: 'Claude Code', features: ['run'] }]
+    } as unknown as Message
+    host.send(older)
+    const connection = await connecting
+    expect(connection.welcome.backends).toEqual([
+      expect.objectContaining({ id: 'claude-code', models: [], efforts: [], auto: false })
+    ])
+  })
+
+  it('keeps the models, efforts and Auto a 4.4 host names', async () => {
+    const host = new FakeHost()
+    const connecting = connectHost({ transport: host.transport, appVersion: '2.4.0' })
+    await host.expect('hello')
+    const backend = {
+      id: 'claude-code',
+      name: 'Claude Code',
+      features: ['run' as const],
+      models: ['opus'],
+      efforts: ['low' as const, 'max' as const],
+      auto: true
+    }
+    host.send({ type: 'welcome', ...WELCOME, backends: [backend] } as unknown as Message)
+    const connection = await connecting
+    expect(connection.welcome.backends).toEqual([expect.objectContaining(backend)])
+  })
+
   it('says it has no browser when its browser pane cannot run, so the host grants no session the browser tools', async () => {
     const host = new FakeHost()
     const connecting = connectHost({ transport: host.transport, appVersion: '2.4.0', browser: false })

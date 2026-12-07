@@ -4,16 +4,17 @@
 //! not tell" is never reported as a problem, nor a problem as "could not
 //! tell".
 //!
-//! - [`claude`]: whether Claude Code is installed and its version is in the
-//!   range the Claude Code backend was tested with ([`TESTED_VERSIONS`]),
-//!   found the backend's own way (its user program folders, then `PATH`)
-//!   and asked with `claude --version`, which prints no credential. Nothing
-//!   here opens or reads one. A problem's fix is Anthropic's own installer,
-//!   `claude update` for a version older than the range, or `claude
-//!   install <first tested> --force` for one newer (`claude install` does not
-//!   replace an installed claude without `--force`); outside the range it
-//!   still launches, as it does in the desktop. It is asked as the backend
-//!   launches it, so the check and a launch agree.
+//! - [`agent`], for every agent the host has an adapter for
+//!   ([`agents_here`]): whether it is installed and its version is in the
+//!   range its backend was tested with, found the backend's own way (for
+//!   Claude Code its user program folders, then `PATH`) and asked with its
+//!   version command, which prints no credential. Nothing here opens or reads
+//!   one. A problem's fix is the line the backend names
+//!   ([`ExecutableFixes`](crate::agent::ExecutableFixes)): its installer, its
+//!   update for a version older than the range, or the first tested version
+//!   for one newer; outside the range it still launches, as it does in the
+//!   desktop. It is asked as the backend launches it, so the check and a
+//!   launch agree.
 //! - [`start_at_sign_in`]: whether the host's start-at-sign-in entry is
 //!   registered, looked at by setup's own registration code
 //!   ([`is_registered`]), or, in a WSL distro whose systemd user manager does
@@ -23,24 +24,20 @@
 //! - [`floti_on_path`]: whether this floti's folder is on the `PATH` the
 //!   user's next terminal gets ([`UserPath`]), not only this process's.
 //!
-//! Setup checks only Claude Code, and says what to run when something is
+//! Setup checks only the agents, and says what to run when something is
 //! wrong; doctor checks all three ([`findings_here`]). Neither starts,
 //! registers, writes or changes anything to look.
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 
-use crate::agent::claude_code::{
-    ClaudeCodeBackend, ClaudeCodeSettings, TESTED_VERSIONS, install_line,
-};
 use crate::agent::{ExecutableSetup, TestedVersions, VersionCheck};
 use crate::connect::START_ON_CONNECT_FILE;
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
-use crate::platform::process_tree;
 use crate::platform::startup::register::{SignInSystem, is_registered, user_manager_answers};
 use crate::platform::startup::{HostStart, StartupDefinition, StartupKind};
 use crate::platform::user_path::UserPath;
+use crate::server::agent_backends;
 
 /// What the fix for a missing start-at-sign-in entry runs.
 pub const SETUP_FIX: &str = "floti setup";
@@ -88,17 +85,19 @@ fn capitalized(text: &str) -> String {
     })
 }
 
-/// Whether the `claude` `executable` finds is installed and in `range`,
-/// with `looked_in` the folders it looks in before `PATH` and `shell` the
-/// kind of shell the fix is typed in.
-pub fn claude(
+/// Whether the agent `name` names, whose executable `executable` finds, is
+/// installed and, where it was tested against a range of versions (`range`),
+/// in it; `shell` is the kind of shell the fix is typed in.
+pub fn agent(
+    name: &str,
     executable: &dyn ExecutableSetup,
-    range: TestedVersions,
-    looked_in: &[PathBuf],
+    range: Option<TestedVersions>,
     shell: ShellFamily,
 ) -> Finding {
+    let fixes = executable.fixes(shell);
     let Some(path) = executable.discovered() else {
-        let folders: Vec<String> = looked_in
+        let folders: Vec<String> = fixes
+            .looked_in
             .iter()
             .map(|folder| folder.display().to_string())
             .collect();
@@ -108,20 +107,26 @@ pub fn claude(
             format!("on PATH or in {}", folders.join(" or "))
         };
         return Finding::Problem {
-            problem: format!("Claude Code is not installed: there is no claude {where_}"),
-            fix: install_line(shell).to_owned(),
+            problem: format!(
+                "{name} is not installed: there is no {} {where_}",
+                fixes.program
+            ),
+            fix: fixes.install,
         };
     };
     // Asked as the backend launches it, so this check and a launch agree.
     let Some(said) = executable.version(None) else {
         return Finding::Problem {
             problem: format!(
-                "Claude Code at {} did not answer `{}`",
+                "{name} at {} did not answer `{}`",
                 path.display(),
                 executable.version_command()
             ),
-            fix: install_line(shell).to_owned(),
+            fix: fixes.install,
         };
+    };
+    let Some(range) = range else {
+        return Finding::Fine;
     };
     let tested = format!(
         "Floti was tested with {} up to but not including {}",
@@ -130,18 +135,22 @@ pub fn claude(
     match range.check(&said) {
         VersionCheck::Tested(_) => Finding::Fine,
         VersionCheck::Untested { version, .. } if version < range.min => Finding::Problem {
-            problem: format!("Claude Code {version} is older than {tested}"),
-            fix: "claude update".to_owned(),
+            problem: format!("{name} {version} is older than {tested}"),
+            fix: fixes.update,
         },
         VersionCheck::Untested { version, .. } => Finding::Problem {
-            problem: format!(
-                "Claude Code {version} is newer than {tested}; it still launches, and its auto-updater moves a tested version past the range again unless DISABLE_AUTOUPDATER is set"
-            ),
-            // `claude install` replaces an installed claude only with --force.
-            fix: format!("claude install {} --force", range.min),
+            problem: match fixes.newer {
+                Some(newer) => {
+                    format!(
+                        "{name} {version} is newer than {tested}; it still launches, and {newer}"
+                    )
+                }
+                None => format!("{name} {version} is newer than {tested}; it still launches"),
+            },
+            fix: fixes.downgrade,
         },
         VersionCheck::Unknown => Finding::could_not_tell(
-            "which version of Claude Code is installed",
+            &format!("which version of {name} is installed"),
             format!(
                 "{} answered `{}` with {said:?}, which names no version",
                 path.display(),
@@ -151,18 +160,28 @@ pub fn claude(
     }
 }
 
-/// [`claude`] for the user `env` describes, found as the host's Claude Code
-/// backend finds it.
-pub fn claude_here(env: &UserEnv, shell: ShellFamily) -> Finding {
-    let Some(settings) = ClaudeCodeSettings::from_env(env) else {
-        return Finding::could_not_tell(
-            "whether Claude Code is installed",
-            "there is no home folder to look for it from",
-        );
-    };
-    let looked_in = settings.search_first.clone();
-    let backend = ClaudeCodeBackend::new(settings, Arc::new(process_tree::Native));
-    claude(&backend, TESTED_VERSIONS, &looked_in, shell)
+/// [`agent`] for every agent the host has an adapter for, in the order the
+/// host lists them, each found as the host's backend finds it, for the user
+/// `env` describes. A backend with no executable to find is left out.
+pub fn agents_here(env: &UserEnv, shell: ShellFamily) -> Vec<Finding> {
+    if env.home.is_none() {
+        return vec![Finding::could_not_tell(
+            "which agents are installed",
+            "there is no home folder to look for them from",
+        )];
+    }
+    agent_backends(env)
+        .iter()
+        .filter_map(|backend| {
+            let executable = backend.executable()?;
+            Some(agent(
+                backend.name(),
+                executable,
+                backend.tested_range(),
+                shell,
+            ))
+        })
+        .collect()
 }
 
 /// What doctor finds of how the host starts, as `start` says: whether its
@@ -248,12 +267,13 @@ pub fn floti_on_path(path: &dyn UserPath, env: &UserEnv, floti: &Path) -> Findin
 /// What doctor reports of this computer, for the user `env` describes with
 /// Floti's data folder `data`, in the order it prints them: the
 /// start-at-sign-in entry where the host has one, floti on `PATH`, then
-/// Claude Code.
+/// every agent ([`agents_here`]).
 pub fn findings_here(env: &UserEnv, data: &Path, shell: ShellFamily) -> Vec<Finding> {
     let (entry, path) = os_findings(env, data);
     entry
         .into_iter()
-        .chain([path, claude_here(env, shell)])
+        .chain([path])
+        .chain(agents_here(env, shell))
         .collect()
 }
 

@@ -281,10 +281,15 @@ export interface WalkthroughAgent {
   version: string | null
   installed: boolean | 'unknown'
   signedIn: boolean | 'unknown'
-  /** The line that installs it on this PC, for a missing one. */
-  install: string
-  /** The command that signs it in, for a signed-out one. */
-  login: string
+  /**
+   * Installed, at a version outside the range its backend was tested
+   * against: it still launches, and the row says so.
+   */
+  untested: boolean
+  /** The line that installs it on this PC, for a missing one; null for an agent Floti knows no line for. */
+  install: string | null
+  /** The command that signs it in, for a signed-out one; null for an agent Floti knows none for. */
+  login: string | null
 }
 
 export interface AgentsStepProps {
@@ -298,9 +303,9 @@ export interface AgentsStepProps {
   onCopy: (text: string) => void
   /**
    * Picks a missing agent's program by hand, for one Floti did not find: the
-   * same check and save as Settings' Locate manually….
+   * same check and save as Settings' Locate manually…, for the agent by its id.
    */
-  onLocate: () => void
+  onLocate: (agent: string) => void
   /** Why the last Locate… was not kept, in the host's words; null when there is nothing to say. */
   locateProblem: string | null
   onSkip: () => void
@@ -350,7 +355,10 @@ function agentChips(agent: WalkthroughAgent): { tone: ChipTone; label: string }[
       : agent.signedIn
         ? { tone: 'success', label: 'Signed in' }
         : { tone: 'warn', label: 'Signed out' }
-  return [{ tone: 'success', label: 'Installed' }, signIn]
+  const installed: { tone: ChipTone; label: string } = agent.untested
+    ? { tone: 'warn', label: 'Untested version' }
+    : { tone: 'success', label: 'Installed' }
+  return [installed, signIn]
 }
 
 /** Whether an agent is missing something the user can put right: not installed, or signed out. */
@@ -370,12 +378,12 @@ export function AgentsStep({
   onBack,
   onContinue
 }: AgentsStepProps): JSX.Element {
-  const locate = (
+  const locate = (agent: string): JSX.Element => (
     <button
       type="button"
-      data-walkthrough-locate
+      data-walkthrough-locate={agent}
       disabled={checking}
-      onClick={onLocate}
+      onClick={() => onLocate(agent)}
       className={cn(secondaryButton, 'h-[28px] shrink-0 px-2.5 py-0 disabled:opacity-50')}
     >
       Locate…
@@ -422,8 +430,13 @@ export function AgentsStep({
                   </Chip>
                 ))}
               >
-                {agent.installed === false && <CommandLine text={agent.install} onCopy={onCopy} after={locate} />}
-                {agent.installed === true && agent.signedIn === false && (
+                {agent.installed === false &&
+                  (agent.install === null ? (
+                    <div className="mt-2 ml-[24px] flex">{locate(agent.id)}</div>
+                  ) : (
+                    <CommandLine text={agent.install} onCopy={onCopy} after={locate(agent.id)} />
+                  ))}
+                {agent.installed === true && agent.signedIn === false && agent.login !== null && (
                   <CommandLine text={agent.login} onCopy={onCopy} />
                 )}
               </Row>

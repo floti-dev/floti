@@ -3,7 +3,8 @@ import { DEFAULT_SETTINGS } from '@floti/core'
 import type * as P from '../protocol'
 import { historyPageFromHost, historySessionFromHost } from './history'
 import {
-  claudeStatusFromHost,
+  agentSetupsFromHost,
+  backendPathsWith,
   endedFromHost,
   HOST_SETTING_KEYS,
   HOST_WORKSPACE_KEYS,
@@ -54,9 +55,56 @@ const hostSession = (patch: Partial<P.SessionRecord> = {}): P.SessionRecord => (
   ...patch
 })
 
-describe('what the host found of Claude Code, as the window reads it', () => {
-  it('answers null, not a status, for a host with no Claude Code backend', () => {
-    expect(claudeStatusFromHost(undefined)).toBeNull()
+describe('what a host found of its agents, as the window reads it', () => {
+  const status = (patch: Partial<P.BackendStatus> = {}): P.BackendStatus => ({
+    installed: true,
+    path: '/opt/claude',
+    source: 'discovered',
+    version: '2.1.300 (Claude Code)',
+    semver: '2.1.300',
+    tested: true,
+    testedRange: { min: '2.1.277', max: '2.2.0' },
+    configDir: '/home/me/.claude',
+    configDirExists: true,
+    signedIn: { state: 'known', value: true },
+    signInSignal: '.credentials.json is present',
+    error: null,
+    ...patch
+  })
+  const descriptor = (id: string, name: string): P.BackendDescriptor => ({
+    id,
+    name,
+    features: ['run'],
+    workspace: { instructionFiles: [], takes: [], cannotTake: [] },
+    models: [],
+    efforts: [],
+    auto: false
+  })
+
+  it('lists every agent in the order the host names its backends, under its names, and a backend it does not name last', () => {
+    const agents = agentSetupsFromHost(
+      {
+        backends: {
+          later: status({ installed: false, path: null, version: null, semver: null, tested: false }),
+          'other-agent': status({ signedIn: { state: 'unknown' }, signInSignal: 'it cannot say', configDir: null }),
+          'claude-code': status()
+        }
+      },
+      [descriptor('claude-code', 'Claude Code'), descriptor('shell', 'Shell'), descriptor('other-agent', 'Other agent')]
+    )
+    expect(agents.map((agent) => [agent.id, agent.name])).toEqual([
+      ['claude-code', 'Claude Code'],
+      ['other-agent', 'Other agent'],
+      ['later', 'later']
+    ])
+    expect(agents[0]).toMatchObject({ installed: true, auth: 'authenticated', path: '/opt/claude', configDir: '/home/me/.claude' })
+    expect(agents[1]).toMatchObject({ auth: 'unknown', authSignal: 'it cannot say', configDir: null })
+    // Not installed is an answer, listed as such.
+    expect(agents[2]).toMatchObject({ installed: false, path: null })
+  })
+
+  it('answers an empty list for a host with no agents, which is not a failed read', () => {
+    expect(agentSetupsFromHost({ backends: {} }, [descriptor('shell', 'Shell')])).toEqual([])
   })
 })
 
@@ -393,20 +441,21 @@ describe('a window settings patch, split between the host and Floti', () => {
     for (const key of HOST_SETTING_KEYS) expect(HOST_WORKSPACE_KEYS, key).toContain(key)
   })
 
-  it('reads and writes the claude a host runs as its executable for Claude Code, keeping every other backend\'s', () => {
+  it('reads and writes the program a host runs for each agent, one changed keeping every other agent’s', () => {
     const host = hostSettings({ backendPaths: { 'claude-code': '/opt/claude', pi: '/opt/pi' } })
+    const read = settingsWithHost(DEFAULT_SETTINGS, host).backendPaths
+    expect(read).toEqual({ 'claude-code': '/opt/claude', pi: '/opt/pi' })
+    expect(settingsWithHost(DEFAULT_SETTINGS, hostSettings()).backendPaths).toEqual({})
 
-    expect(settingsWithHost(DEFAULT_SETTINGS, host).claudePath).toBe('/opt/claude')
-    expect(settingsWithHost(DEFAULT_SETTINGS, hostSettings()).claudePath).toBeNull()
-    expect(splitSettingsPatch({ claudePath: '/usr/bin/claude' }, host).host).toEqual({
+    const chosen = backendPathsWith(read, 'claude-code', '/usr/bin/claude')
+    expect(splitSettingsPatch({ backendPaths: chosen }).host).toEqual({
       backendPaths: { 'claude-code': '/usr/bin/claude', pi: '/opt/pi' }
     })
     // Cleared, the host finds its own.
-    expect(splitSettingsPatch({ claudePath: null }, host).host).toEqual({ backendPaths: { pi: '/opt/pi' } })
-    expect(splitSettingsPatch({ claudePath: '/usr/bin/claude' }).host).toEqual({
-      backendPaths: { 'claude-code': '/usr/bin/claude' }
+    expect(splitSettingsPatch({ backendPaths: backendPathsWith(read, 'claude-code', null) }).host).toEqual({
+      backendPaths: { pi: '/opt/pi' }
     })
-    expect(splitSettingsPatch({ claudePath: null }, host).own).toEqual({})
+    expect(splitSettingsPatch({ backendPaths: chosen }).own).toEqual({})
   })
 
   it('lays every one of a host\'s settings over this device\'s, and leaves this device\'s own as they are', () => {

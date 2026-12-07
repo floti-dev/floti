@@ -246,7 +246,10 @@ async fn fake_session(
     stream: u64,
 ) -> (u64, u32) {
     let session = client
-        .request::<SessionStart>(&start_request(folder))
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: client.plain_backend(),
+            ..start_request(folder)
+        })
         .await
         .unwrap();
     client.attach(stream, session.id).await;
@@ -1151,7 +1154,11 @@ async fn a_host_that_aborts_after_starting_a_session_leaves_it_running(crash: &s
     client
         .send_request(
             "session:start",
-            to_payload(&start_request(&folder)).unwrap(),
+            to_payload(&StartSessionRequest {
+                backend: client.plain_backend(),
+                ..start_request(&folder)
+            })
+            .unwrap(),
         )
         .await;
     first.ended().await;

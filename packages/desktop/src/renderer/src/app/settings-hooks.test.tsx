@@ -8,7 +8,7 @@ import {
   type ThemeListing,
   type ThemeState
 } from '@floti/core/types'
-import type { AppInfo, ClaudeStatus } from '../../../shared/ipc'
+import type { AgentSetup, AppInfo } from '../../../shared/ipc'
 import { bridge } from './bridge.testkit'
 import { useLauncher } from './useLauncher'
 import { useSetup } from './useSetup'
@@ -152,18 +152,23 @@ describe('useLauncher', () => {
     expect(bridge.invoked('discovery:scan')).toHaveLength(2)
   })
 
-  it('clears a picked CLI by writing null through settings:write, and adopts main’s answer', async () => {
+  it('clears one agent’s picked program through settings:write, keeping every other agent’s, and adopts main’s answer', async () => {
+    bridge.answer('settings:read', () => settings({ backendPaths: { 'claude-code': 'D:\\picked\\claude.cmd', pi: 'D:\\pi.exe' } }))
     bridge.answer('settings:write', (patch) => settings({ ...patch }))
     const { result } = renderHook(() => useLauncher())
+    await vi.waitFor(() => expect(result.current.settings).not.toBeNull(), { timeout: PATIENCE })
 
-    act(() => result.current.clearClaudePath())
-    expect(bridge.invoked('settings:write')).toEqual([{ claudePath: null }])
-    await vi.waitFor(() => expect(result.current.settings?.claudePath).toBeNull(), { timeout: PATIENCE })
+    act(() => result.current.clearAgentPath('claude-code'))
+    expect(bridge.invoked('settings:write')).toEqual([{ backendPaths: { pi: 'D:\\pi.exe' } }])
+    await vi.waitFor(() => expect(result.current.settings?.backendPaths).toEqual({ pi: 'D:\\pi.exe' }), { timeout: PATIENCE })
   })
 })
 
 describe('useSetup', () => {
-  const status = (over: Partial<ClaudeStatus>): ClaudeStatus => ({
+  const status = (over: Partial<AgentSetup>): AgentSetup => ({
+    id: 'claude-code',
+    name: 'Claude Code',
+    installed: true,
     path: 'C:\\bin\\claude.cmd',
     source: 'discovered',
     version: '2.1.999 (Claude Code)',
@@ -178,32 +183,35 @@ describe('useSetup', () => {
     ...over
   })
 
-  it('reads the CLI again whenever the chosen path changes, however it changed', async () => {
-    let answer = status({ source: 'setting', path: 'D:\\picked\\claude.cmd' })
+  it('reads the agents again whenever a chosen program changes, however it changed, and not for another setting', async () => {
+    let answer = [status({ source: 'setting', path: 'D:\\picked\\claude.cmd' })]
     bridge.answer('setup:status', () => answer)
-    const picked: AppSettings = { ...DEFAULT_SETTINGS, claudePath: 'D:\\picked\\claude.cmd' }
+    const picked: AppSettings = { ...DEFAULT_SETTINGS, backendPaths: { 'claude-code': 'D:\\picked\\claude.cmd' } }
     const { result, rerender } = renderHook(({ settings }) => useSetup(settings, () => undefined), {
       initialProps: { settings: picked }
     })
-    await vi.waitFor(() => expect(result.current.status?.source).toBe('setting'), { timeout: PATIENCE })
+    await vi.waitFor(() => expect(result.current.agents?.[0]?.source).toBe('setting'), { timeout: PATIENCE })
 
-    answer = status({ source: 'discovered' })
-    rerender({ settings: { ...picked, claudePath: null } })
-    await vi.waitFor(() => expect(result.current.status?.source).toBe('discovered'), { timeout: PATIENCE })
-    expect(result.current.status?.path).toBe('C:\\bin\\claude.cmd')
+    // A new settings object with the same programs reads nothing again.
+    rerender({ settings: { ...picked, backendPaths: { ...picked.backendPaths }, updateCheck: false } })
+    answer = [status({ source: 'discovered' })]
+    rerender({ settings: { ...picked, backendPaths: {} } })
+    await vi.waitFor(() => expect(result.current.agents?.[0]?.source).toBe('discovered'), { timeout: PATIENCE })
+    expect(result.current.agents?.[0]?.path).toBe('C:\\bin\\claude.cmd')
     expect(bridge.invoked('setup:status')).toHaveLength(2)
   })
 
-  it('locates the CLI through main’s picker and shows what main verified', async () => {
-    const located = deferred<ClaudeStatus>()
-    bridge.answer('setup:locateClaude', () => located.promise)
+  it('locates an agent’s program through the picker and shows what the host verified', async () => {
+    const located = deferred<AgentSetup>()
+    bridge.answer('setup:locateBackend', () => located.promise)
     const { result } = renderHook(() => useSetup(DEFAULT_SETTINGS, () => undefined))
 
-    act(() => result.current.locateClaude())
+    act(() => result.current.locateAgent('claude-code'))
+    expect(bridge.invoked('setup:locateBackend')).toEqual([{ backend: 'claude-code' }])
     expect(result.current.checking).toBe(true)
     await act(async () => located.resolve(status({ source: 'setting', path: 'D:\\picked\\claude.cmd', version: '2.1.500' })))
     expect(result.current.checking).toBe(false)
-    expect(result.current.status).toMatchObject({ source: 'setting', path: 'D:\\picked\\claude.cmd', version: '2.1.500' })
+    expect(result.current.agents?.[0]).toMatchObject({ source: 'setting', path: 'D:\\picked\\claude.cmd', version: '2.1.500' })
   })
 
   it('says the host could not be reached when the CLI status or its templates cannot be read, never none', async () => {
@@ -216,8 +224,8 @@ describe('useSetup', () => {
     const { result } = renderHook(() => useSetup(DEFAULT_SETTINGS, () => undefined))
 
     await vi.waitFor(() => expect(result.current.statusError).toBe(unreachable), { timeout: PATIENCE })
-    // Could not look: no status at all, not a "not found" one.
-    expect(result.current.status).toBeNull()
+    // Could not look: no agents at all, not "not found" ones.
+    expect(result.current.agents).toBeNull()
 
     act(() => result.current.openDialog('new'))
     await vi.waitFor(() => expect(result.current.templateProblems).toEqual([unreachable]), { timeout: PATIENCE })

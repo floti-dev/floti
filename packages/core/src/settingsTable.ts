@@ -76,6 +76,8 @@ export type SettingValues =
   | { kind: 'font' }
   /** Null to have Floti find it, or a program's absolute path. */
   | { kind: 'program' }
+  /** Each agent's program by its backend's id, an absolute path; an agent left out is found by Floti. */
+  | { kind: 'programs' }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
 
@@ -199,13 +201,14 @@ function build(): readonly SettingEntry[] {
   )
   return [
     plain({
-      key: 'claudePath',
-      label: 'Claude CLI',
-      description: 'The claude executable Floti runs. Found on PATH unless you set one.',
+      key: 'backendPaths',
+      label: 'Agent programs',
+      description:
+        'The program Floti runs for each agent, such as claude for Claude Code. Each is found on PATH unless you set one.',
       section: 'programs',
-      values: { kind: 'program' },
+      values: { kind: 'programs' },
       session: 'nothing',
-      why: 'it names the program every session runs, and Floti checks a program before it keeps it',
+      why: 'it names the programs sessions run, and Floti checks a program before it keeps it',
       scope: 'host'
     }),
 
@@ -632,6 +635,8 @@ export function describeSettingValues(values: SettingValues): string {
       return 'null for the built-in stack, or one font family’s name'
     case 'program':
       return 'null to have Floti find it, or the program’s absolute path'
+    case 'programs':
+      return 'each agent’s program by its id, such as claude-code, as an absolute path; an agent left out is found by Floti'
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
   }
@@ -663,6 +668,16 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
         )
       case 'program':
         return value === null || (typeof value === 'string' && value.trim() !== '' && ABSOLUTE.test(value))
+      case 'programs':
+        return (
+          typeof value === 'object' &&
+          value !== null &&
+          !Array.isArray(value) &&
+          Object.entries(value as Record<string, unknown>).every(
+            ([backend, path]) =>
+              backend.trim() !== '' && typeof path === 'string' && path.trim() !== '' && ABSOLUTE.test(path)
+          )
+        )
       case 'folders': {
         if (!Array.isArray(value)) return false
         if (values.most !== null && value.length > values.most) return false
@@ -691,5 +706,11 @@ export function settingValueWords(values: SettingValues, value: unknown): string
     if (values.kind === 'program') return 'found by Floti'
   }
   if (Array.isArray(value)) return value.length === 0 ? 'none' : value.join(', ')
+  if (values.kind === 'programs' && typeof value === 'object' && value !== null) {
+    const chosen = Object.entries(value as Record<string, unknown>)
+    return chosen.length === 0
+      ? 'each found by Floti'
+      : chosen.map(([backend, path]) => `${backend}: ${String(path)}`).join(', ')
+  }
   return String(value)
 }

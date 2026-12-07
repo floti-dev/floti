@@ -2,7 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, useSyncExternalStore, type JSX } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, type AppSettings } from '@floti/core/types'
+import { DEFAULT_SETTINGS, type AgentSetup, type AppSettings } from '@floti/core/types'
 import type { HostChoiceHost } from './HostSwitch'
 import { SettingsPane, type SettingsPaneProps } from './SettingsPane'
 import { SettingsSections, type SettingsSectionId } from './SettingsSections'
@@ -54,11 +54,11 @@ function base(): SettingsPaneProps {
   const s = DEFAULT_SETTINGS
   return {
     section: 'tools',
-    status: null,
+    agents: null,
     checking: false,
     onRecheck: vi.fn(),
-    onLocateClaude: vi.fn(),
-    onClearClaudeOverride: vi.fn(),
+    onLocateAgent: vi.fn(),
+    onClearAgentOverride: vi.fn(),
     onShowWalkthrough: vi.fn(),
     roots: [],
     projectCount: 0,
@@ -316,12 +316,29 @@ describe('Settings across hosts', () => {
 describe('host sections on a host on another computer', () => {
   const remote = { name: 'buildbox', remote: true, unknown: null } as const
 
-  it('Programs: no file picker for its claude or its shell, and a typed shell path is checked there', async () => {
+  const THEIRS: AgentSetup = {
+    id: 'claude-code',
+    name: 'Claude Code',
+    installed: false,
+    path: null,
+    source: null,
+    version: null,
+    semver: null,
+    tested: false,
+    testedRange: { min: '2.1.0', max: '2.2.0' },
+    configDir: '/home/me/.claude',
+    configDirExists: false,
+    auth: 'unknown',
+    authSignal: 'no sign-in artefact was found',
+    error: null
+  }
+
+  it('Programs: no file picker for its agents or its shell, and a typed shell path is checked there', async () => {
     const onShellPath = vi.fn(async () => null)
-    render(<SettingsPane {...base()} section="programs" host={remote} onLocateClaude={undefined} onLocateShell={undefined} onShellPath={onShellPath} />)
+    render(<SettingsPane {...base()} section="programs" host={remote} agents={[THEIRS]} onLocateAgent={undefined} onLocateShell={undefined} onShellPath={onShellPath} />)
     const locate = screen.getByRole('button', { name: 'Locate manually…' })
     expect(locate).toHaveProperty('disabled', true)
-    expect(locate.getAttribute('title')).toBe('The file picker browses this PC, so it cannot choose a claude on buildbox')
+    expect(locate.getAttribute('title')).toBe('The file picker browses this PC, so it cannot choose a program on buildbox')
     expect(screen.queryByRole('button', { name: 'Choose…' })).toBeNull()
 
     await userEvent.type(screen.getByRole('textbox', { name: 'Shell path' }), '/usr/bin/fish{Enter}')

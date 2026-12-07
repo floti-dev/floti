@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppSettings, TemplateChoice, TemplatePreview } from '@floti/core'
 import { LOCAL_HOST_KEY } from '@floti/core/types'
-import type { ClaudeStatus } from '../../../shared/ipc'
+import type { AgentSetup } from '../../../shared/ipc'
 import { bridgeFor, desktop } from './bridge'
 
 /**
- * The shell's CLI status and its new-workspace dialog. First run is the
- * guided walkthrough's (`setup/SetupWindow.tsx`, `setup/ShellWalkthrough.tsx`).
+ * What this PC's host found of its agents, and the new-workspace dialog.
+ * First run is the guided walkthrough's (`setup/SetupWindow.tsx`,
+ * `setup/ShellWalkthrough.tsx`).
  *
- * The CLI status is fetched here and used twice: by Settings, and by the
- * version banner. One request, one answer, so the two surfaces cannot
- * disagree about what version is installed.
+ * The agents are read here and used twice: by Settings, and by the version
+ * banner. One request, one answer, so the two surfaces cannot disagree about
+ * what version is installed.
  */
 
 export type WorkspaceDialogMode = 'new' | 'convert'
@@ -33,16 +34,18 @@ const sentence = (err: unknown): string => (err instanceof Error ? err.message :
 
 export interface SetupState {
   /**
-   * What the host last answered about Claude Code. Null until it has answered:
-   * a read that failed leaves it as it was, because "could not look" is not an
-   * answer, and in particular not "not found".
+   * What the host last answered about each of its agents, in its order, the
+   * default first. Null until it has answered: a read that failed leaves it
+   * as it was, because "could not look" is not an answer, and in particular
+   * not "not found".
    */
-  status: ClaudeStatus | null
+  agents: AgentSetup[] | null
   /** Why the last read failed, for the pane's Unknown; null once one succeeded. */
   statusError: string | null
   checking: boolean
   recheck: () => void
-  locateClaude: () => void
+  /** This PC's picker for an agent's program, which the host checks and keeps. */
+  locateAgent: (backend: string) => void
 
   /** The create-a-workspace dialog, which is reachable long after first run. */
   dialog: WorkspaceDialogMode | null
@@ -98,7 +101,7 @@ export function useSetup(
    */
   onWorkspaceCreated?: (path: string, host: string) => void
 ): SetupState {
-  const [status, setStatus] = useState<ClaudeStatus | null>(null)
+  const [agents, setAgents] = useState<AgentSetup[] | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
   const [dialog, setDialog] = useState<WorkspaceDialogMode | null>(null)
@@ -117,11 +120,24 @@ export function useSetup(
   const [templatePreview, setTemplatePreview] = useState<TemplatePreview | null>(null)
 
   /** A host answer replaces what was known; a failure only says it could not look. */
-  const answered = useCallback((next: ClaudeStatus) => {
-    setStatus(next)
+  const answered = useCallback((next: AgentSetup[]) => {
+    setAgents(next)
+    setStatusError(null)
+  }, [])
+  /** One agent's answer, in its place among the others. */
+  const answeredOne = useCallback((next: AgentSetup) => {
+    setAgents((current) => {
+      if (current === null) return [next]
+      return current.some((agent) => agent.id === next.id)
+        ? current.map((agent) => (agent.id === next.id ? next : agent))
+        : [...current, next]
+    })
     setStatusError(null)
   }, [])
   const failed = useCallback((err: unknown) => setStatusError(sentence(err)), [])
+
+  /** The chosen programs as one value, so a settings change that keeps them reads nothing again. */
+  const chosenPrograms = JSON.stringify(settings?.backendPaths ?? {})
 
   /** The button. Shows a spinner, because the user asked and is waiting. */
   const recheck = useCallback(() => {
@@ -133,7 +149,7 @@ export function useSetup(
   }, [answered, failed])
 
   /**
-   * Read on mount, and again whenever the chosen CLI changes - however it
+   * Read on mount, and again whenever a chosen program changes - however it
    * changed. The picker is one way; a settings write is another, and a banner
    * that only updated for the first would describe a version that is no longer
    * the one desktop would launch.
@@ -154,23 +170,26 @@ export function useSetup(
     return () => {
       cancelled = true
     }
-  }, [settings?.claudePath, answered, failed])
+  }, [chosenPrograms, answered, failed])
 
-  const locateClaude = useCallback(() => {
-    setChecking(true)
-    void desktop
-      .invoke('setup:locateClaude')
-      .then(
-        (next) => {
-          answered(next)
-          // A newly picked CLI is a reason to look at the banner again, whether it
-          // fixed the warning or introduced one.
-          setBannerDismissed(false)
-        },
-        failed
-      )
-      .finally(() => setChecking(false))
-  }, [answered, failed])
+  const locateAgent = useCallback(
+    (backend: string) => {
+      setChecking(true)
+      void desktop
+        .invoke('setup:locateBackend', { backend })
+        .then(
+          (next) => {
+            answeredOne(next)
+            // A newly picked program is a reason to look at the banner again,
+            // whether it fixed the warning or introduced one.
+            setBannerDismissed(false)
+          },
+          failed
+        )
+        .finally(() => setChecking(false))
+    },
+    [answeredOne, failed]
+  )
 
   /**
    * Re-reads the picker's rows.
@@ -333,11 +352,11 @@ export function useSetup(
   )
 
   return {
-    status,
+    agents,
     statusError,
     checking,
     recheck,
-    locateClaude,
+    locateAgent,
     dialog,
     dialogHost,
     dialogDir,

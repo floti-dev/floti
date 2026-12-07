@@ -12,7 +12,9 @@ use floti_protocol::message::{
     ClientInfo, ClientKind, ErrorCode, ErrorReply, Hello, Request, Restart, RestartAsk,
     RestartState, StreamCredit, StreamData, StreamOpen, Subscribe, Welcome,
 };
-use floti_protocol::{Bytes, Message, PROTOCOL_VERSION, Payload, ProtocolVersion, StreamChannel};
+use floti_protocol::{
+    BackendId, Bytes, Message, PROTOCOL_VERSION, Payload, ProtocolVersion, StreamChannel,
+};
 use tokio::time::Instant;
 
 use crate::client::{self, ClientError, Connection};
@@ -44,6 +46,18 @@ pub struct TestClient {
 }
 
 impl TestClient {
+    /// The backend a test that types into a plain shell launches on: the
+    /// shell where the host has one, as a `floti host` started as its own
+    /// process does (its default is Claude Code), and otherwise none, for a
+    /// host in the test's process whose one backend is the fake agent.
+    pub fn plain_backend(&self) -> Option<BackendId> {
+        self.welcome
+            .backends
+            .iter()
+            .find(|backend| backend.id.as_str() == "shell")
+            .map(|backend| backend.id.clone())
+    }
+
     /// Connects to the host at `endpoint` as the testkit's device, pinned to
     /// that host's key, and is welcomed with
     /// `capabilities`, retrying while the host is still starting.

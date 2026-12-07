@@ -37,6 +37,9 @@ pub const OTHER_AGENT_HOME_VAR: &str = "OTHER_AGENT_HOME";
 /// Claude Code's.
 pub const INPUT_PAUSE: Duration = Duration::from_millis(50);
 
+/// The models its adapter lists.
+pub const OTHER_AGENT_MODELS: [&str; 2] = ["small", "large"];
+
 /// One server the fake loaded from its tools config.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct OtherAgentServer {
@@ -507,7 +510,8 @@ impl AgentBackend for OtherAgentBackend {
 
     /// Instructions and skills both as text in its `--instructions-file`: it
     /// is pointed at no folder, so its skills come as the skill index. It has
-    /// no effort setting: [`Self::takes_effort`] stays false.
+    /// no effort setting: it lists no levels, so [`Self::takes_effort`] stays
+    /// false.
     fn portable(&self) -> Option<PortableDelivery> {
         Some(PortableDelivery {
             instructions: Delivery::Text,
@@ -519,6 +523,14 @@ impl AgentBackend for OtherAgentBackend {
     /// instruction file itself, so every one is composed.
     fn workspace(&self) -> WorkspaceSupport {
         WorkspaceSupport::taking(Vec::<String>::new(), WorkspacePart::PORTABLE)
+    }
+
+    /// What `--model` takes: two names unlike any of Claude Code's.
+    fn models(&self) -> Vec<String> {
+        OTHER_AGENT_MODELS
+            .iter()
+            .map(|&model| model.to_owned())
+            .collect()
     }
 
     /// A bracketed paste, submitted by LF after [`INPUT_PAUSE`] and stopped

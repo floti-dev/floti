@@ -44,7 +44,7 @@ use floti_host::platform::startup::register::linger_refused_line;
 use floti_host::platform::startup::register::{OsCommand, Ran, SignInSystem};
 use floti_host::platform::startup::{HostStart, StartupDefinition, linux, macos, windows};
 use floti_host::server::{HOST_KEY_FILE, HostConfig, host_public_key, local_endpoint};
-use floti_host::setup::claude_sentence;
+use floti_host::setup::agent_sentences;
 use floti_host::setup::desktop::{DesktopOutcome, DesktopStep, question};
 use floti_host::setup::{
     AT_NEXT_SIGN_IN_EXIT, AT_NEXT_SIGN_IN_LINE, DesktopChoice, KEEPS_RUNNING_LINE, Linger,
@@ -1152,8 +1152,8 @@ async fn doctor_finds_the_start_on_connect_record_setup_made_in_wsl_without_syst
 }
 
 // ---------------------------------------------------------------------------
-// Criterion 1: setup checks Claude Code, found and asked the backend's own
-// way, with the fake CLI in place of claude
+// Setup checks every agent, Claude Code among them, found and asked each
+// backend's own way, with the fake CLI in place of claude
 // ---------------------------------------------------------------------------
 
 /// The fake Claude Code CLI, which reports the version a `fake-version` file
@@ -1195,20 +1195,24 @@ fn user_with_claude(dirs: &TestDirs, version: &str) -> UserEnv {
 #[test]
 fn setup_says_nothing_of_claude_code_inside_the_tested_range() {
     let dirs = TestDirs::new();
-    assert_eq!(claude_sentence(&user_with_claude(&dirs, "2.1.300")), None);
+    assert_eq!(
+        agent_sentences(&user_with_claude(&dirs, "2.1.300")),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
 fn setup_says_in_one_sentence_what_to_run_for_claude_code_outside_the_tested_range() {
     let dirs = TestDirs::new();
     assert_eq!(
-        claude_sentence(&user_with_claude(&dirs, "2.0.9")).as_deref(),
-        Some(
+        agent_sentences(&user_with_claude(&dirs, "2.0.9")),
+        [
             "Claude Code 2.0.9 is older than Floti was tested with 2.1.277 up to but not including 2.2.0; to fix it, run: claude update"
-        )
+        ]
     );
     let dirs = TestDirs::new();
-    let newer = claude_sentence(&user_with_claude(&dirs, "2.3.1")).unwrap();
+    let [newer] = <[String; 1]>::try_from(agent_sentences(&user_with_claude(&dirs, "2.3.1")))
+        .expect("one sentence, for Claude Code");
     assert!(
         newer.starts_with("Claude Code 2.3.1 is newer than Floti was tested with")
             && newer.ends_with("; to fix it, run: claude install 2.1.277 --force")
