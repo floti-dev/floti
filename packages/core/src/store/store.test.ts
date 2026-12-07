@@ -270,7 +270,7 @@ describe('settings', () => {
       },
       firstRunCompletedAt: '2026-08-09T12:00:00.000Z',
       walkthrough: { step: 5, workspace: join(dir, 'my-work') },
-      claudePath: join(dir, 'claude.exe'),
+      backendPaths: { 'claude-code': join(dir, 'claude.exe') },
       terminalFontFamily: 'Consolas',
       terminalFontSize: 17,
       terminalCursorStyle: 'bar',
@@ -611,10 +611,30 @@ describe('the carry of host settings to the local host', () => {
 
   it('carries again only when a dev run or a test asks, with the rows it wrote', () => {
     finishHostSettingsCarry(store)
-    writeSettings(store, { claudePath: join(dir, 'claude.exe') })
+    writeSettings(store, { backendPaths: { 'claude-code': join(dir, 'claude.exe') } })
     expect(hostSettingsToCarry(store)).toBeNull()
     carryHostSettingsAgain(store)
-    expect(hostSettingsToCarry(store)).toEqual({ claudePath: join(dir, 'claude.exe') })
+    expect(hostSettingsToCarry(store)).toEqual({ backendPaths: { 'claude-code': join(dir, 'claude.exe') } })
+  })
+
+  it('carries a claudePath stored before every agent had one as Claude Code’s program, and drops it once carried', () => {
+    row('claudePath', JSON.stringify(join(dir, 'claude.exe')))
+    expect(hostSettingsToCarry(store)).toEqual({ backendPaths: { 'claude-code': join(dir, 'claude.exe') } })
+    // Beside another agent's program, it is added to them.
+    writeSettings(store, { backendPaths: { pi: join(dir, 'pi.exe') } })
+    expect(hostSettingsToCarry(store)).toEqual({
+      backendPaths: { pi: join(dir, 'pi.exe'), 'claude-code': join(dir, 'claude.exe') }
+    })
+    // A Claude Code program chosen since wins over it.
+    writeSettings(store, { backendPaths: { 'claude-code': join(dir, 'newer.exe') } })
+    expect(hostSettingsToCarry(store)).toEqual({ backendPaths: { 'claude-code': join(dir, 'newer.exe') } })
+    // One that is not an absolute path is not carried.
+    writeSettings(store, { backendPaths: {} })
+    store.raw.prepare('DELETE FROM app_settings WHERE key = ?').run('claudePath')
+    row('claudePath', JSON.stringify('claude'))
+    expect(hostSettingsToCarry(store)).toEqual({ backendPaths: {} })
+    finishHostSettingsCarry(store)
+    expect(keys()).not.toContain('claudePath')
   })
 })
 
@@ -700,9 +720,22 @@ describe('settings validation', () => {
       ]
     },
     {
-      key: 'claudePath',
-      good: [null, join(tmpdir(), 'claude.exe')],
-      bad: ['claude', 'bin\\claude.exe', '', 42, {}]
+      key: 'backendPaths',
+      good: [
+        {},
+        { 'claude-code': join(tmpdir(), 'claude.exe') },
+        { 'claude-code': join(tmpdir(), 'claude.exe'), pi: join(tmpdir(), 'pi') }
+      ],
+      bad: [
+        'claude',
+        null,
+        [],
+        42,
+        { 'claude-code': 'claude' },
+        { 'claude-code': 'bin\\claude.exe' },
+        { 'claude-code': '' },
+        { '': join(tmpdir(), 'x') }
+      ]
     },
     {
       key: 'windowBounds',
@@ -1255,14 +1288,14 @@ describe('settings validation', () => {
   it('names every problem in the patch, not just the first', () => {
     let thrown: SettingsValidationError | null = null
     try {
-      writeSettings(store, { theme: 'purple' as never, claudePath: 'claude' })
+      writeSettings(store, { theme: 'purple' as never, backendPaths: { 'claude-code': 'claude' } })
     } catch (err) {
       thrown = err as SettingsValidationError
     }
 
     expect(thrown?.problems).toHaveLength(2)
     expect(thrown?.message).toContain('theme')
-    expect(thrown?.message).toContain('claudePath')
+    expect(thrown?.message).toContain('backendPaths')
   })
 
   it('still ignores keys it does not recognise rather than rejecting the patch', () => {
@@ -1299,7 +1332,7 @@ describe('settings validation', () => {
         focused: 0
       },
       firstRunCompletedAt: '2026-08-11T09:00:00.000Z',
-      claudePath: join(dir, 'claude.exe'),
+      backendPaths: { 'claude-code': join(dir, 'claude.exe') },
       terminalFontFamily: 'Cascadia Mono',
       terminalFontSize: 12,
       terminalCursorStyle: 'underline',
@@ -1355,7 +1388,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
     focused: 0
   },
   firstRunCompletedAt: '2026-08-11T09:00:00.000Z',
-  claudePath: join(dir, 'claude.exe'),
+  backendPaths: { 'claude-code': join(dir, 'claude.exe') },
   terminalFontFamily: 'Cascadia Mono',
   terminalFontSize: 12,
   terminalCursorStyle: 'underline',

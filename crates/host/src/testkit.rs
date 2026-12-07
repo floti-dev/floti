@@ -50,7 +50,8 @@ pub use other_agent::{
     Pasted, ShellRun,
 };
 pub use process::{
-    HostCrash, HostProcess, host_key_when_made, raw_connection, read_until_closed, run_floti,
+    HostCrash, HostProcess, host_key_when_made, path_without_claude, raw_connection,
+    read_until_closed, run_floti,
 };
 
 use std::collections::{BTreeMap, HashMap};

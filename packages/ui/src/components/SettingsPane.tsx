@@ -17,6 +17,8 @@ import {
   TERMINAL_CURSOR_STYLES,
   TERMINAL_FONT_SIZE,
   TERMINAL_SCROLLBACK,
+  agentHasTestedRange,
+  type AgentSetup,
   type AppSettings,
   type ArchiveStats,
   browserSearchName,
@@ -60,7 +62,6 @@ import {
   useDraft
 } from './SettingsKit'
 import { CheckIcon, CloseIcon, PlusIcon, RefreshIcon } from './icons'
-import type { SetupClaudeStatus } from '../lib/claudeStatus'
 import { HostsSettings, type HostInstallActions, type HostsSettingsProps, type SettingsHost } from './HostsSettings'
 import { DevicesSettings, type DevicesSettingsProps } from './DevicesSettings'
 
@@ -128,17 +129,17 @@ export interface SettingsPaneProps {
   host?: SettingsHostView | undefined
   /** Opens another section: Settings › Hosts from a host out of reach, Floti host › Tools from Browser. */
   onShowSection?: ((id: SettingsSectionId) => void) | undefined
-  /** What Floti found out about the CLI. Null until the first read lands. */
-  status: SetupClaudeStatus | null
-  /** Why the status could not be read, when it could not: shown as Unknown, never as not found. */
+  /** What the host found of each of its agents, in its order. Null until the first read lands. */
+  agents: readonly AgentSetup[] | null
+  /** Why the agents could not be read, when they could not: shown as Unknown, never as not found. */
   statusError?: string | null
-  /** A status read the user asked for, so it gets a spinner. */
+  /** A read the user asked for, so it gets a spinner. */
   checking: boolean
   onRecheck: () => void
-  /** This PC's file picker, for a `claude` Floti did not find. Absent for a host on another computer. */
-  onLocateClaude?: (() => void) | undefined
-  /** Writes `claudePath: null` - back to whatever discovery finds. */
-  onClearClaudeOverride: () => void
+  /** This PC's file picker, for an agent's program Floti did not find. Absent for a host on another computer. */
+  onLocateAgent?: ((backend: string) => void) | undefined
+  /** Forgets the program chosen for an agent - back to whatever the host finds. */
+  onClearAgentOverride: (backend: string) => void
   /** Starts the guided first run again at step 1, in its own window. */
   onShowWalkthrough: () => void
 
@@ -409,12 +410,12 @@ export function SettingsPane({
   section,
   host = THIS_PC,
   onShowSection,
-  status,
+  agents,
   statusError = null,
   checking,
   onRecheck,
-  onLocateClaude,
-  onClearClaudeOverride,
+  onLocateAgent,
+  onClearAgentOverride,
   onShowWalkthrough,
   roots,
   projectCount,
@@ -542,15 +543,15 @@ export function SettingsPane({
 
       {section === 'programs' && (
         <>
-          <ClaudeGroup
+          <AgentProgramsGroup
             host={host}
             unknown={unknown}
-            status={status}
+            agents={agents}
             statusError={statusError}
             checking={checking}
             onRecheck={onRecheck}
-            onLocate={onLocateClaude}
-            onClearOverride={onClearClaudeOverride}
+            onLocate={onLocateAgent}
+            onClearOverride={onClearAgentOverride}
           />
           <ShellGroup
             host={host}
@@ -711,13 +712,15 @@ export function SettingsPane({
 // ---------------------------------------------------------------------------
 
 /**
- * The Claude CLI the picked host runs: where it found it, what version it is,
- * the config it reads. "Could not look" is Unknown, never "not found".
+ * Every agent the picked host has, in its order, each with where it found the
+ * agent's program, what version it is and the config it reads. One whose
+ * program is missing is listed as not installed. "Could not look" is Unknown,
+ * never "not found".
  */
-function ClaudeGroup({
+function AgentProgramsGroup({
   host,
   unknown,
-  status,
+  agents,
   statusError,
   checking,
   onRecheck,
@@ -726,101 +729,140 @@ function ClaudeGroup({
 }: {
   host: SettingsHostView
   unknown: boolean
-  status: SetupClaudeStatus | null
+  agents: readonly AgentSetup[] | null
   statusError: string | null
   checking: boolean
   onRecheck: () => void
-  onLocate: (() => void) | undefined
-  onClearOverride: () => void
+  onLocate: ((backend: string) => void) | undefined
+  onClearOverride: (backend: string) => void
 }): JSX.Element {
   // A host that cannot be read shows nothing it said before: Unknown.
-  const shown = unknown ? null : status
-  const found = shown !== null && shown.path !== null && shown.version !== null
-  const overridden = shown?.source === 'setting'
+  const shown = unknown ? null : agents
   return (
-    <Group name="claude" title={labelOf('claudePath')} hint={hintOf('claudePath')}>
-      <div className="pb-1">
+    <Group name="agent-programs" title={labelOf('backendPaths')} hint={hintOf('backendPaths')}>
+      {shown === null ? (
         <Verdict
-          tone={shown === null ? 'todo' : found ? (shown.tested ? 'ok' : 'warn') : 'warn'}
-          text={
-            unknown
-              ? 'Unknown'
-              : shown === null
-                ? statusError === null
-                  ? 'Looking…'
-                  : `Unknown: ${statusError}`
-                : found
-                  ? overridden
-                    ? 'Set by you'
-                    : `Found on ${host.remote ? host.name : 'this machine'}`
-                  : shown.path !== null
-                    ? (shown.error ?? 'Found, but it did not report its version.')
-                    : (shown.error ?? 'Not found.')
-          }
+          tone="todo"
+          text={unknown ? 'Unknown' : statusError === null ? 'Looking…' : `Unknown: ${statusError}`}
         />
-        {shown !== null && statusError !== null && (
-          <p data-settings-status-error className="mt-2 text-[11.5px] text-warn">
-            Could not check again: {statusError}
-          </p>
-        )}
-        <dl className="mt-2.5 space-y-1.5">
-          <Fact label="Path">
-            <span data-settings-claude-path title={shown?.path ?? ''}>
-              {shown?.path ?? NOTHING}
-            </span>
-          </Fact>
-          <Fact label="Version">
-            <span data-settings-claude-version>{shown?.version ?? NOTHING}</span>
-          </Fact>
-          <Fact label="Config">
-            <span data-settings-claude-config title={shown?.configDir ?? ''}>
-              {shown?.configDir ?? NOTHING}
-            </span>
-          </Fact>
-        </dl>
-
-        {found && shown !== null && !shown.tested && (
-          <p
-            data-settings-version-warning
-            className="mt-3 rounded-well border border-warn/30 bg-warn/10 px-3 py-2 text-[11.5px] leading-[1.55] text-warn"
-          >
-            Floti was tested against {shown.testedRange.min} up to (not including) {shown.testedRange.max}.{' '}
-            {shown.semver ?? shown.version} is outside that, so a flag may have moved. Nothing is blocked.
-          </p>
-        )}
-      </div>
-
+      ) : shown.length === 0 ? (
+        <Verdict tone="todo" text={`${host.remote ? host.name : 'This PC'}’s host has no agents.`} />
+      ) : (
+        shown.map((agent, index) => (
+          <div key={agent.id}>
+            {index > 0 && <Divider />}
+            <AgentBlock
+              host={host}
+              agent={agent}
+              checking={checking}
+              onLocate={onLocate}
+              onClearOverride={onClearOverride}
+            />
+          </div>
+        ))
+      )}
+      {shown !== null && statusError !== null && (
+        <p data-settings-status-error className="mt-2 text-[11.5px] text-warn">
+          Could not check again: {statusError}
+        </p>
+      )}
       <Actions>
         <Action data-settings-recheck onClick={onRecheck} disabled={checking || unknown}>
           <RefreshIcon className={cn('mr-1.5 inline', checking && 'animate-spin')} />
           Check again
         </Action>
+      </Actions>
+    </Group>
+  )
+}
+
+/** One agent of the host's: its verdict, its program, version and config, and what can be done about them. */
+function AgentBlock({
+  host,
+  agent,
+  checking,
+  onLocate,
+  onClearOverride
+}: {
+  host: SettingsHostView
+  agent: AgentSetup
+  checking: boolean
+  onLocate: ((backend: string) => void) | undefined
+  onClearOverride: (backend: string) => void
+}): JSX.Element {
+  const found = agent.path !== null && agent.version !== null
+  const overridden = agent.source === 'setting'
+  const untested = found && agentHasTestedRange(agent) && !agent.tested
+  return (
+    <div data-settings-agent={agent.id} className="pb-1">
+      <h4 data-settings-agent-name className="mb-1.5 text-[12.5px] font-medium text-fg">
+        {agent.name}
+      </h4>
+      <Verdict
+        tone={found ? (untested ? 'warn' : 'ok') : 'warn'}
+        text={
+          found
+            ? overridden
+              ? 'Set by you'
+              : `Found on ${host.remote ? host.name : 'this machine'}`
+            : agent.path !== null
+              ? (agent.error ?? 'Found, but it did not report its version.')
+              : `Not installed. ${agent.error ?? ''}`.trim()
+        }
+      />
+      <dl className="mt-2.5 space-y-1.5">
+        <Fact label="Path">
+          <span data-settings-agent-path title={agent.path ?? ''}>
+            {agent.path ?? NOTHING}
+          </span>
+        </Fact>
+        <Fact label="Version">
+          <span data-settings-agent-version>{agent.version ?? NOTHING}</span>
+        </Fact>
+        <Fact label="Config">
+          <span data-settings-agent-config title={agent.configDir ?? ''}>
+            {agent.configDir ?? NOTHING}
+          </span>
+        </Fact>
+      </dl>
+
+      {untested && (
+        <p
+          data-settings-version-warning
+          className="mt-3 rounded-well border border-warn/30 bg-warn/10 px-3 py-2 text-[11.5px] leading-[1.55] text-warn"
+        >
+          Floti was tested against {agent.name} {agent.testedRange.min} up to (not including) {agent.testedRange.max}.{' '}
+          {agent.semver ?? agent.version} is outside that, so a flag may have moved. Nothing is blocked.
+        </p>
+      )}
+
+      <Actions>
         <Action
           data-settings-locate
-          onClick={() => onLocate?.()}
-          disabled={onLocate === undefined || unknown}
+          onClick={() => onLocate?.(agent.id)}
+          disabled={onLocate === undefined || checking}
           title={
             onLocate === undefined
-              ? `The file picker browses this PC, so it cannot choose a claude on ${host.name}`
-              : 'Choose the claude program yourself'
+              ? `The file picker browses this PC, so it cannot choose a program on ${host.name}`
+              : `Choose the ${agent.name} program yourself`
           }
         >
           Locate manually…
         </Action>
         <Action
-          data-settings-clear-claude
-          onClick={onClearOverride}
-          disabled={!overridden || unknown}
+          data-settings-clear-agent
+          onClick={() => onClearOverride(agent.id)}
+          disabled={!overridden}
           title={
             overridden
-              ? 'Forget the executable you picked and use whatever Floti finds'
+              ? 'Forget the program you picked and use whatever Floti finds'
               : 'Nothing to clear - Floti found this one itself'
           }
         >
           Clear override
         </Action>
       </Actions>
-    </Group>
+    </div>
   )
 }
 

@@ -56,7 +56,8 @@ use floti_protocol::channels::sessions::{
 use floti_protocol::message::{ClientInfo, ClientKind, Hello, Request, StreamData, StreamOpen};
 use floti_protocol::noise::{KeyPair, PublicKey};
 use floti_protocol::{
-    Bytes, FrameDecoder, Knowable, Message, PROTOCOL_VERSION, StreamChannel, encode_frame,
+    BackendId, Bytes, FrameDecoder, Knowable, Message, PROTOCOL_VERSION, StreamChannel,
+    encode_frame,
 };
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
@@ -92,6 +93,15 @@ fn start_request(folder: &Path) -> StartSessionRequest {
         cols: 80,
         rows: 24,
         ..StartSessionRequest::default()
+    }
+}
+
+/// A shell session in `folder`, on a `floti host` started as its own
+/// process: that host's default is Claude Code, so the shell is named.
+fn shell_request(folder: &Path) -> StartSessionRequest {
+    StartSessionRequest {
+        backend: Some(BackendId::new("shell")),
+        ..start_request(folder)
     }
 }
 
@@ -176,6 +186,8 @@ fn floti_command(dirs: &TestDirs, runtime: &Path) -> Command {
         .env(LOG_DIR_VAR, &dirs.logs)
         .env(CONFIG_DIR_VAR, &dirs.config)
         .env(RUNTIME_DIR_VAR, runtime)
+        // Never the real `claude` for a host it starts: Claude Code is the default backend.
+        .env("PATH", floti_host::testkit::path_without_claude())
         .env("HOME", &dirs.home)
         .env("USERPROFILE", &dirs.home)
         .env("FAKE_SSH_FLOTI", env!("CARGO_BIN_EXE_floti"))
@@ -1709,6 +1721,8 @@ impl UnitHost {
             .env(RUNTIME_DIR_VAR, &dirs.runtime)
             .env("HOME", &dirs.home)
             .env("USERPROFILE", &dirs.home)
+            // Never the real `claude`: Claude Code is the default backend.
+            .env("PATH", floti_host::testkit::path_without_claude())
             // The shell sessions run where `%COMSPEC%` is not set, rather
             // than the user's own and whatever its start-up files print.
             .env("SHELL", "/bin/sh")
@@ -1819,7 +1833,7 @@ async fn work_in_a_session(
     said: &str,
 ) -> SessionRecord {
     let session: SessionRecord = bridge
-        .request::<SessionStart>(request, &start_request(folder))
+        .request::<SessionStart>(request, &shell_request(folder))
         .await;
     bridge
         .screen_of(stream, session.id, |text| !text.is_empty())
@@ -1879,7 +1893,7 @@ async fn a_servers_host_as_its_unit_runs_it_serves_the_desktop_through_ssh_and_i
     // Another device, on the server itself, with a session of its own.
     let mut other = TestClient::connect(&endpoint, &["terminal"]).await;
     let theirs = other
-        .request::<SessionStart>(&start_request(&dirs.folder("their project")))
+        .request::<SessionStart>(&shell_request(&dirs.folder("their project")))
         .await
         .expect("start another device's session");
 

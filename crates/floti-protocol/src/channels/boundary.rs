@@ -124,7 +124,7 @@ pub const CLIENT_ONLY: &[Outside] = &[
 
 /// ipc.ts channels the protocol declares under a backend-neutral name, as
 /// `(ipc.ts channel, protocol channel)`.
-pub const RENAMED: &[(&str, &str)] = &[("setup:locateClaude", "setup:locateBackend")];
+pub const RENAMED: &[(&str, &str)] = &[];
 
 /// Where one ipc.ts channel went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

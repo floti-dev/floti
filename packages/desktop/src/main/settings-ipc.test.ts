@@ -103,7 +103,7 @@ describe('settings over IPC', () => {
 
   beforeAll(async () => {
     world = createWorld()
-    seedSettings(world, { claudePath: null })
+    seedSettings(world, { backendPaths: {} })
     // Read when the modules load: the data directory, Claude's home, and PATH,
     // where discovery finds the world's `claude` before anything else.
     Object.assign(process.env, {
@@ -188,7 +188,7 @@ describe('settings over IPC', () => {
   describe('the settings a host keeps', () => {
     /** A value each setting that governs a host's sessions takes, so a refusal is never its validator's. */
     const VALID: { [K in HostSettingKey]: AppSettings[K] } = {
-      claudePath: join(dirname(process.execPath), 'claude'),
+      backendPaths: { 'claude-code': join(dirname(process.execPath), 'claude') },
       terminalShell: process.execPath,
       transcriptArchiveMaxBytes: 512 * 1024 * 1024,
       browserMcp: false,

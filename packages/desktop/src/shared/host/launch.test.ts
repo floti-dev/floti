@@ -17,7 +17,10 @@ function descriptor(id: string, name: string, features: P.BackendFeature[]): P.B
     id,
     name,
     features,
-    workspace: { instructionFiles: [], parts: [] } as unknown as P.WorkspaceSupport
+    workspace: { instructionFiles: [], parts: [] } as unknown as P.WorkspaceSupport,
+    models: [],
+    efforts: [],
+    auto: false
   }
 }
 

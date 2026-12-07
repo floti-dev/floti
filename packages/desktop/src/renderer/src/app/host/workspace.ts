@@ -1,32 +1,32 @@
 import type { AppSettings, Project } from '@floti/core/types'
-import { CLAUDE_CODE_BACKEND } from '../../../../shared/host/backend'
 import type { HostConnection, HostSubscription } from '../../../../shared/host/client'
 import type * as P from '../../../../shared/host/protocol'
 import {
+  agentSetupFromHost,
+  agentSetupsFromHost,
   cachedProjectsFromHost,
-  claudeNeedsHostSettings,
-  claudeStatusFromHost,
-  NO_CLAUDE_BACKEND,
   discoveryFromHost,
   gitStatesFromHost,
+  programsNeedHostSettings,
   scanStatusFromHost,
+  settingsPatchOver,
   settingsWithHost,
   splitSettingsPatch
 } from '../../../../shared/host/records'
-import type { ClaudeStatus, EventPayload, DesktopBridge } from '../../../../shared/ipc'
+import type { EventPayload, DesktopBridge } from '../../../../shared/ipc'
 import { forAction, type HostReach } from './history'
 import type { HostAdapter } from './router'
 
 /**
  * Discovery, scan roots, workspaces, setup, templates and the settings. The host scans its own machine's folders,
  * keeps the scan roots, the pinned projects and whether setup was finished,
- * checks Claude Code, makes workspaces and keeps the templates, and the window
+ * checks every agent, makes workspaces and keeps the templates, and the window
  * asks it over its own connection, in ipc.ts's shapes.
  *
  * The settings are split by who keeps them. The host's half
  * (`HOST_WORKSPACE_KEYS`: the scan roots, pins and setup stamp, the update
  * check, and every setting that governs what its sessions run and may do,
- * the `claude` among them) is read and written over this host's own
+ * the agents' programs among them) is read and written over this host's own
  * connection, and every window attached to the host hears each change on
  * `settings:changed`, whoever made it. The desktop's own half - the window,
  * theme, terminal look and browser preferences - stays with the desktop's
@@ -35,7 +35,7 @@ import type { HostAdapter } from './router'
  * used it is the desktop's own, so the window still paints its tabs and saves
  * their layout, and the window's notice says why.
  *
- * The pickers are the window's own: `path:chooseFile` for the `claude`
+ * The pickers are the window's own: `path:chooseFile` for an agent's
  * program, which the host checks and keeps (`setup:locateBackend`).
  *
  * The first listener starts the window's first scan, as main did when the
@@ -75,9 +75,9 @@ export interface WorkspaceAdapterDeps {
 export const ownSettingsElsewhere = (host: string): string =>
   `This device’s own settings are kept on This PC and never sent to ${host}.`
 
-/** Why a host on another computer's `claude` is not located from this PC's file picker. */
+/** Why a host on another computer's agent programs are not located from this PC's file picker. */
 export const pickerElsewhere = (host: string): string =>
-  `This PC’s file picker browses this PC, so it cannot choose the claude ${host} runs.`
+  `This PC’s file picker browses this PC, so it cannot choose the programs ${host} runs.`
 
 export interface WorkspaceAdapter extends HostAdapter {
   /** The workspaces and projects on the sidebar: the host's last scan, or its cached one before any. */
@@ -239,13 +239,9 @@ export function createWorkspaceAdapter({
       }
     }
 
-  /** Setup's reading of Claude Code, out of the host's one per backend. */
-  const claude = (status: P.SetupStatus): ClaudeStatus => {
-    const found = claudeStatusFromHost(status.backends[CLAUDE_CODE_BACKEND])
-    // A host with no Claude Code backend did not look: a failed read, not a missing claude.
-    if (found === null) throw new Error(NO_CLAUDE_BACKEND)
-    return found
-  }
+  /** What setup finds of every agent `connection`'s host has, in its order, under its names. */
+  const agents = async (connection: HostConnection) =>
+    agentSetupsFromHost(await connection.request('setup:status', null), connection.welcome.backends)
 
   return {
     async scannedProjects() {
@@ -277,17 +273,20 @@ export function createWorkspaceAdapter({
       },
 
       'settings:write': async (patch) => {
-        // A change of the claude replaces the host's whole map of executables,
-        // whose others are kept as the host holds them: they are read first
-        // when not known, and with them unreadable nothing is written.
-        if (patch.claudePath !== undefined && hostSettings === null) {
+        // A change of an agent's program names only that agent; the map the
+        // host replaces is its own, read for this write, with the change laid
+        // over it, so no other agent's program is lost to a stale copy. With
+        // the host's settings unreadable nothing is written.
+        let held: P.HostSettings['backendPaths'] = {}
+        if (patch.backendPaths !== undefined) {
           try {
             hostSettings = await (await act()).request('settings:read', null)
+            held = hostSettings.backendPaths
           } catch (error) {
-            throw new Error(claudeNeedsHostSettings((error as Error).message), { cause: error })
+            throw new Error(programsNeedHostSettings((error as Error).message), { cause: error })
           }
         }
-        const split = splitSettingsPatch(patch, hostSettings)
+        const split = splitSettingsPatch(settingsPatchOver(patch, held))
         if (remote !== undefined && Object.keys(split.own).length > 0) throw new Error(ownSettingsElsewhere(remote.name()))
         // A write of the desktop's half alone answers with the host's laid over, so
         // the host's are read first when they are not known yet.
@@ -307,19 +306,24 @@ export function createWorkspaceAdapter({
       'roots:accept': async ({ path }) => (await act()).request('roots:accept', { path }),
       'roots:remove': async ({ path }) => (await act()).request('roots:remove', { path }),
 
-      'setup:status': async () => claude(await (await host()).request('setup:status', null)),
+      'setup:status': async () => agents(await host()),
       // The picker is the window's own; the host checks what it chose and
       // keeps it, and every window attached hears it on `settings:changed`.
-      'setup:locateClaude': async () => {
+      'setup:locateBackend': async ({ backend }) => {
         if (remote !== undefined) throw new Error(pickerElsewhere(remote.name()))
         // Said before the picker opens: a choice nobody could check would be lost.
         const connection = await act()
-        const { path } = await own.invoke('path:chooseFile', { title: 'Locate the claude executable' })
-        if (path === null) return claude(await connection.request('setup:status', null))
-        const status = await connection.request('setup:locateBackend', { backend: CLAUDE_CODE_BACKEND, path })
+        const name = connection.welcome.backends.find((each) => each.id === backend)?.name ?? backend
+        const { path } = await own.invoke('path:chooseFile', { title: `Locate the ${name} program` })
+        if (path === null) {
+          const found = (await agents(connection)).find((agent) => agent.id === backend)
+          if (found === undefined) throw new Error(`This host has no agent ${name}.`)
+          return found
+        }
+        const status = await connection.request('setup:locateBackend', { backend, path })
         // What the host kept is in its settings now; the window is answered them before the status.
         if (status.error === null && status.installed) await adoptHost(await connection.request('settings:read', null))
-        return claudeStatusFromHost(status)
+        return agentSetupFromHost(backend, name, status)
       },
       'setup:complete': async () => adoptHost(await (await act()).request('setup:complete', null)),
 

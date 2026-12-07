@@ -211,7 +211,7 @@ import {
   TerminalIcon,
   ConsoleIcon,
   VersionBanner,
-  claudeBanner,
+  agentBanner,
   OwnDataBanner,
   HostNotice,
   WelcomePane,
@@ -352,7 +352,7 @@ import { useConversationResume } from "./useConversationResume";
 import { useArchiveStats } from "./useArchiveStats";
 import { useAwaySince } from "./useAwaySince";
 import { secretChoicesOn, settingsHostFor } from "./settingsHost";
-import { useClaudeStatusOn } from "./useClaudeStatusOn";
+import { useAgentsOn } from "./useAgentsOn";
 import { ConversationPane } from "./ConversationPane";
 import { useLauncher } from "./useLauncher";
 import { useProfiles } from "./useProfiles";
@@ -4331,8 +4331,8 @@ export function App(): JSX.Element {
     writeRemote: writeSettingsOn,
     awaySince: awaySince.get(settingsHost),
   });
-  /** Settings > Programs on a host on another computer: its own Claude CLI and shells. */
-  const settingsClaude = useClaudeStatusOn(
+  /** Settings > Programs on a host on another computer: its own agents and shells. */
+  const settingsAgentsOn = useAgentsOn(
     settingsOnScreen && !settingsHostLocal && settingsHostReached
       ? settingsHost
       : null,
@@ -5329,21 +5329,23 @@ export function App(): JSX.Element {
             setSidebarHidden(false);
           },
         }}
-        status={settingsHostLocal ? setup.status : settingsClaude.status}
+        agents={settingsHostLocal ? setup.agents : settingsAgentsOn.agents}
         statusError={
-          settingsHostLocal ? setup.statusError : settingsClaude.statusError
+          settingsHostLocal ? setup.statusError : settingsAgentsOn.statusError
         }
-        checking={settingsHostLocal ? setup.checking : settingsClaude.checking}
-        onRecheck={settingsHostLocal ? setup.recheck : settingsClaude.recheck}
+        checking={
+          settingsHostLocal ? setup.checking : settingsAgentsOn.checking
+        }
+        onRecheck={settingsHostLocal ? setup.recheck : settingsAgentsOn.recheck}
         // This PC's picker browses this PC: a host on another computer finds its own.
-        onLocateClaude={settingsHostLocal ? setup.locateClaude : undefined}
-        onClearClaudeOverride={
+        onLocateAgent={settingsHostLocal ? setup.locateAgent : undefined}
+        onClearAgentOverride={
           settingsHostLocal
-            ? launcher.clearClaudePath
-            : () => {
-                void writeSettingsOn(settingsHost, { claudePath: null }).then(
-                  settingsClaude.recheck,
-                );
+            ? launcher.clearAgentPath
+            : (backend) => {
+                void writeSettingsOn(settingsHost, {
+                  backendPaths: { [backend]: null },
+                }).then(settingsAgentsOn.recheck);
               }
         }
         onShowWalkthrough={() => void desktop.invoke("walkthrough:open", { step: 1 })}
@@ -6196,9 +6198,11 @@ export function App(): JSX.Element {
     );
   };
 
-  // A fact about the machine that qualifies the whole window: the CLI is
-  // missing, or it is a version outside what this build was measured against.
-  const bannerKind = setup.bannerDismissed ? null : claudeBanner(setup.status);
+  // A fact about the machine that qualifies the whole window: the host's
+  // default agent (its first, Claude Code) is missing, or it is a version
+  // outside what this build was measured against.
+  const defaultAgent = setup.agents?.[0] ?? null;
+  const bannerKind = setup.bannerDismissed ? null : agentBanner(defaultAgent);
 
   const toggleView = (view: SidebarView): void => {
     if (sidebarShown && sidebarView === view) {
@@ -6913,14 +6917,15 @@ export function App(): JSX.Element {
       sidebar={sidebar}
       banner={
         <>
-          {bannerKind !== null && setup.status ? (
+          {bannerKind !== null && defaultAgent !== null ? (
             <VersionBanner
               kind={bannerKind}
-              version={setup.status.version}
-              range={setup.status.testedRange}
-              error={setup.status.error}
+              name={defaultAgent.name}
+              version={defaultAgent.version}
+              range={defaultAgent.testedRange}
+              error={defaultAgent.error}
               onDismiss={setup.dismissBanner}
-              onLocate={setup.locateClaude}
+              onLocate={() => setup.locateAgent(defaultAgent.id)}
             />
           ) : null}
           {ownData.unfinished !== null ? (

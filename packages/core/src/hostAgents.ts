@@ -26,6 +26,56 @@ export interface AgentStatus {
   error: string | null
 }
 
+/**
+ * Whether an agent is signed in. `unknown` is a real answer, not a
+ * placeholder: an agent whose credential lives in a store Floti has no
+ * business opening, or that has no way to say, is Unknown.
+ */
+export type AgentAuth = 'authenticated' | 'unauthenticated' | 'unknown'
+
+/**
+ * What a host's setup found of one agent backend, as setup, Settings and the
+ * version banner show it: one per backend the host has an adapter for, in
+ * the host's order, Claude Code first.
+ *
+ * Carries no credential and never will. `auth` is decided from a sign-in
+ * artefact existing, never from opening one, and the remedy for
+ * `unauthenticated` is the agent's own sign-in command, run by the user.
+ */
+export interface AgentSetup {
+  /** The backend's id, such as `claude-code`. */
+  id: string
+  /** What the host calls it, such as "Claude Code". */
+  name: string
+  /** Whether an executable was found and answered its version command. */
+  installed: boolean
+  /** The executable, or null when there is not one. */
+  path: string | null
+  /** `setting` when the user picked it, `discovered` when the host found it. */
+  source: 'setting' | 'discovered' | null
+  /** The executable's own version output. */
+  version: string | null
+  /** The `x.y.z` parsed out of it, or null if it did not carry one. */
+  semver: string | null
+  /** Whether that version is inside the range the host's backend was tested against. */
+  tested: boolean
+  /** That range; both empty for a backend that declares none. */
+  testedRange: { min: string; max: string }
+  /** The agent's config folder, or null for one without. */
+  configDir: string | null
+  configDirExists: boolean
+  auth: AgentAuth
+  /** Which signal decided `auth`, so a surface can be specific about why. */
+  authSignal: string
+  /** What went wrong locating or running it, if anything. */
+  error: string | null
+}
+
+/** Whether an agent's version is one its backend was tested against: false for one that declares no range. */
+export function agentHasTestedRange(agent: Pick<AgentSetup, 'testedRange'>): boolean {
+  return agent.testedRange.min !== '' || agent.testedRange.max !== ''
+}
+
 /** The commands that put an agent right on a host's computer, run there by the user. */
 export interface AgentFix {
   /** What every surface calls the agent. */

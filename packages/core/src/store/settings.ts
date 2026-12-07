@@ -42,6 +42,7 @@ import {
   TRANSCRIPT_ARCHIVE_BYTES,
   WORKSPACE_TABS_MAX,
   HOST_SETTING_KEYS,
+  LEGACY_CLAUDE_PATH_KEY,
   type AppSettings,
   type HostSettingKey
 } from '../types'
@@ -432,13 +433,18 @@ export const SETTING_VALIDATORS: SettingValidators = {
     return null
   },
 
-  /** Null means "find it"; anything else has to be an absolute path. */
-  claudePath: (value) => {
-    if (value === null) return null
-    if (typeof value !== 'string' || value.trim() === '') {
-      return `expected an absolute path or null, got ${describe(value)}`
+  /** A backend's id to an absolute path; a backend left out is found by the host. */
+  backendPaths: (value) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return `expected each agent's program by its id, got ${describe(value)}`
     }
-    if (!isAbsolute(value)) return `expected an absolute path, got ${JSON.stringify(value)}`
+    for (const [backend, path] of Object.entries(value as Record<string, unknown>)) {
+      if (backend.trim() === '') return 'expected each program under an agent id, got an empty one'
+      if (typeof path !== 'string' || path.trim() === '') {
+        return `expected an absolute path for ${backend}, got ${describe(path)}`
+      }
+      if (!isAbsolute(path)) return `expected an absolute path for ${backend}, got ${JSON.stringify(path)}`
+    }
     return null
   },
 
@@ -548,7 +554,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
 
   /**
    * Null means "find one"; anything else is an absolute path, for the same
-   * reason `claudePath` is. A bare `pwsh.exe` would be resolved against the
+   * reason an agent's `backendPaths` entry is. A bare `pwsh.exe` would be resolved against the
    * PATH of whatever launched Floti, so the setting would name different
    * programs on different launches.
    */
@@ -901,17 +907,32 @@ export function hostSettingsToCarry(store: Store): Partial<Pick<AppSettings, Hos
   const rows = store.db
     .select()
     .from(appSettings)
-    .where(inArray(appSettings.key, [...HOST_SETTING_KEYS]))
+    .where(inArray(appSettings.key, [...HOST_SETTING_KEYS, LEGACY_CLAUDE_PATH_KEY]))
     .all()
   const carried: Partial<Record<HostSettingKey, unknown>> = {}
+  let legacyClaude: string | null = null
   for (const row of rows) {
-    const key = row.key as HostSettingKey
     const value = parsedOrNull(row.value)
+    if (row.key === LEGACY_CLAUDE_PATH_KEY) {
+      if (typeof value === 'string' && value.trim() !== '' && isAbsolute(value)) legacyClaude = value
+      continue
+    }
+    const key = row.key as HostSettingKey
     if (value === null && row.value !== 'null') continue
     if (validateSetting(key, value) === null) carried[key] = value
   }
+  // Claude Code's path from before every agent had one is its entry, unless one is already there.
+  if (legacyClaude !== null) {
+    const paths = (carried.backendPaths ?? {}) as Record<string, string>
+    if (paths[LEGACY_CLAUDE_PATH_BACKEND] === undefined) {
+      carried.backendPaths = { ...paths, [LEGACY_CLAUDE_PATH_BACKEND]: legacyClaude }
+    }
+  }
   return carried as Partial<Pick<AppSettings, HostSettingKey>>
 }
+
+/** The backend a stored `claudePath` names: Claude Code. */
+const LEGACY_CLAUDE_PATH_BACKEND = 'claude-code'
 
 /**
  * Records that this device's host settings reached its local host: every row
@@ -922,7 +943,7 @@ export function finishHostSettingsCarry(store: Store, at: string = new Date().to
   const finish = store.raw.transaction(() => {
     store.db
       .delete(appSettings)
-      .where(inArray(appSettings.key, [...HOST_SETTING_KEYS]))
+      .where(inArray(appSettings.key, [...HOST_SETTING_KEYS, LEGACY_CLAUDE_PATH_KEY]))
       .run()
     store.db
       .insert(appSettings)

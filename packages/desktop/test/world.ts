@@ -183,7 +183,7 @@ export function seedSettings(world: World, patch: Partial<AppSettings> = {}): vo
   try {
     writeSettings(store, {
       scanRoots: [world.projectsDir],
-      claudePath: world.claude,
+      backendPaths: { 'claude-code': world.claude },
       updateCheck: false,
       firstRunCompletedAt: new Date().toISOString(),
       ...patch

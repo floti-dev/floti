@@ -2941,6 +2941,17 @@
     },
     "BackendDescriptor": {
       "properties": {
+        "auto": {
+          "default": false,
+          "type": "boolean"
+        },
+        "efforts": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/EffortLevel"
+          },
+          "type": "array"
+        },
         "features": {
           "items": {
             "$ref": "#/$defs/BackendFeature"
@@ -2949,6 +2960,13 @@
         },
         "id": {
           "$ref": "#/$defs/BackendId"
+        },
+        "models": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "name": {
           "type": "string"

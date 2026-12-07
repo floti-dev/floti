@@ -4,6 +4,7 @@ import type {
   CachedProject,
   DiscoveryResult,
   Project,
+  SettingsPatch,
   ThemePreference
 } from '@floti/core'
 import type { AppInfo } from '../../../shared/ipc'
@@ -33,13 +34,13 @@ export interface LauncherState {
   addRoot: () => void
   removeRoot: (path: string) => void
   setTheme: (theme: ThemePreference) => void
-  /** Forgets a hand-picked `claude`, back to whatever discovery finds. */
-  clearClaudePath: () => void
+  /** Forgets the program picked for an agent, back to whatever its host finds. */
+  clearAgentPath: (backend: string) => void
   reveal: (path: string) => void
   /** Any subset of the settings, for a pane that owns several of them. */
-  writeSettings: (patch: Partial<AppSettings>) => void
+  writeSettings: (patch: SettingsPatch) => void
   /** The same write, for a caller that waits on it: the settings as they now are, or why it was refused. */
-  saveSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
+  saveSettings: (patch: SettingsPatch) => Promise<AppSettings>
 }
 
 /** Turns cached rows into something the tree can render before a scan runs. */
@@ -202,7 +203,7 @@ export function useLauncher(): LauncherState {
    * its own patch would drift from a value a validator had rejected.
    */
   const saveSettings = useCallback(
-    async (patch: Partial<AppSettings>): Promise<AppSettings> => {
+    async (patch: SettingsPatch): Promise<AppSettings> => {
       const next = await desktop.invoke('settings:write', patch)
       adopt(next)
       return next
@@ -210,7 +211,7 @@ export function useLauncher(): LauncherState {
     [adopt]
   )
   const writeSettings = useCallback(
-    (patch: Partial<AppSettings>) => {
+    (patch: SettingsPatch) => {
       void desktop.invoke('settings:write', patch).then(adopt)
     },
     [adopt]
@@ -225,10 +226,13 @@ export function useLauncher(): LauncherState {
    * Written through `settings:write` rather than through a channel of its own,
    * because the main process's side-effect ladder is what hands the cleared
    * path to the session host - a write that skipped it would leave sessions
-   * launching from the executable the user just forgot.
+   * launching from the executable the user just forgot. It names only this
+   * agent, so the host's programs for its other agents stay as they are.
    */
-  const clearClaudePath = useCallback(
-    () => writeSettings({ claudePath: null }),
+  const clearAgentPath = useCallback(
+    (backend: string) => {
+      writeSettings({ backendPaths: { [backend]: null } })
+    },
     [writeSettings]
   )
 
@@ -257,7 +261,7 @@ export function useLauncher(): LauncherState {
     addRoot,
     removeRoot,
     setTheme,
-    clearClaudePath,
+    clearAgentPath,
     reveal,
     writeSettings,
     saveSettings

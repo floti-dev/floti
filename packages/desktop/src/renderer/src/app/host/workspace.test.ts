@@ -105,6 +105,8 @@ function ownBridge(patch: Partial<AppSettings> = {}) {
   let settings: AppSettings = { ...DEFAULT_SETTINGS, ...patch }
   const writes: Array<Partial<AppSettings>> = []
   const picks: Array<string | null> = []
+  /** The titles the file picker opened with. */
+  const pickerTitles: string[] = []
   const listeners = new Set<(settings: AppSettings) => void>()
   const bridge = {
     invoke: (channel: string, payload?: unknown): Promise<unknown> => {
@@ -118,6 +120,7 @@ function ownBridge(patch: Partial<AppSettings> = {}) {
         case 'ownApp:info':
           return Promise.resolve(BUILD)
         case 'path:chooseFile':
+          pickerTitles.push((payload as { title: string }).title)
           return Promise.resolve({ path: picks.shift() ?? null })
         default:
           return Promise.reject(new Error(`${channel} is not Floti's own`))
@@ -132,6 +135,7 @@ function ownBridge(patch: Partial<AppSettings> = {}) {
     bridge: bridge as unknown as Pick<DesktopBridge, 'invoke' | 'on'>,
     writes,
     picks,
+    pickerTitles,
     /** Main changed the desktop's own settings, as the browser pane's history does. */
     change: (next: Partial<AppSettings>) => {
       settings = { ...settings, ...next }
@@ -344,7 +348,7 @@ describe('the window’s workspace over its own connection', () => {
     expect(connection.payloads('git:refresh')).toEqual([null])
   })
 
-  it('locates claude with the window’s picker, and shows it once the host checked and kept it, with no copy on this device', async () => {
+  it('locates an agent’s program with the window’s picker, and shows it once the host checked and kept it, with no copy on this device', async () => {
     const { adapter, own, connection, emitted, listen } = world()
     let kept: string | null = null
     connection
@@ -355,25 +359,41 @@ describe('the window’s workspace over its own connection', () => {
       })
     listen()
     own.picks.push(null)
-    await ask(adapter, 'setup:locateClaude')
+    await ask(adapter, 'setup:locateBackend', { backend: 'claude-code' })
     expect(connection.payloads('setup:locateBackend')).toEqual([])
+    // The picker names the agent as its host does.
+    expect(own.pickerTitles).toEqual(['Locate the claude-code program'])
 
     own.picks.push(PICKED)
-    const status = await ask(adapter, 'setup:locateClaude')
+    const status = await ask(adapter, 'setup:locateBackend', { backend: 'claude-code' })
     expect(connection.payloads('setup:locateBackend')).toEqual([{ backend: 'claude-code', path: PICKED }])
     expect(status.path).toBe(PICKED)
     await settle()
     const told = emitted.filter((e) => e.channel === 'settings:changed').map((e) => e.payload as AppSettings)
-    expect(told.at(-1)?.claudePath).toBe(PICKED)
+    expect(told.at(-1)?.backendPaths).toEqual({ 'claude-code': PICKED })
     expect(own.writes).toEqual([])
 
     connection.answer('setup:locateBackend', () => backend({ installed: false, error: 'not a program' }))
     own.picks.push('/tools dir/notes.txt')
-    await ask(adapter, 'setup:locateClaude')
+    await ask(adapter, 'setup:locateBackend', { backend: 'claude-code' })
     expect(own.writes).toEqual([])
   })
 
-  it('writes every setting a host keeps for its sessions to that host, keeping its other executables, and none to this device', async () => {
+  it('clears one agent’s program against the host’s map as it is now, so an agent chosen since the window read it is kept', async () => {
+    const { adapter, connection } = world()
+    let current = hostSettings({ backendPaths: { 'claude-code': PICKED } })
+    connection
+      .answer('settings:read', () => current)
+      .answer('settings:write', (patch) => (current = { ...current, ...patch }))
+    await ask(adapter, 'settings:read')
+    // Another window chose pi's program after this one read the host's settings.
+    current = hostSettings({ backendPaths: { 'claude-code': PICKED, pi: PI } })
+    const next = await ask(adapter, 'settings:write', { backendPaths: { 'claude-code': null } })
+    expect(connection.payloads('settings:write')).toEqual([{ backendPaths: { pi: PI } }])
+    expect(next.backendPaths).toEqual({ pi: PI })
+  })
+
+  it('writes every setting a host keeps for its sessions to that host, and none to this device', async () => {
     const { adapter, own, connection } = world()
     let current = hostSettings({ backendPaths: { pi: PI } })
     connection
@@ -383,7 +403,7 @@ describe('the window’s workspace over its own connection', () => {
       sessionAgents: false,
       agentDepth: 1,
       terminalShell: '/bin/zsh',
-      claudePath: PICKED,
+      backendPaths: { 'claude-code': PICKED, pi: PI },
       browserMcpLocalOnly: true
     })
     expect(connection.payloads('settings:write')).toEqual([
@@ -395,12 +415,12 @@ describe('the window’s workspace over its own connection', () => {
       sessionAgents: false,
       agentDepth: 1,
       terminalShell: '/bin/zsh',
-      claudePath: PICKED,
+      backendPaths: { 'claude-code': PICKED, pi: PI },
       browserMcpLocalOnly: true
     })
   })
 
-  it('changes the claude only once it knows the host’s other executables, and refuses with nothing written while it cannot read them', async () => {
+  it('changes an agent’s program only once it knows the host’s others, and refuses with nothing written while it cannot read them', async () => {
     const { adapter, own, connection } = world()
     let readable = false
     let current = hostSettings({ backendPaths: { pi: PI } })
@@ -411,14 +431,14 @@ describe('the window’s workspace over its own connection', () => {
       })
       .answer('settings:write', (patch) => (current = { ...current, ...patch }))
 
-    await expect(ask(adapter, 'settings:write', { claudePath: PICKED, theme: 'dark' })).rejects.toThrow(
-      /claude was not changed.*the store is locked/
-    )
+    await expect(
+      ask(adapter, 'settings:write', { backendPaths: { 'claude-code': PICKED, pi: PI }, theme: 'dark' })
+    ).rejects.toThrow(/program was not changed.*the store is locked/)
     expect(connection.payloads('settings:write')).toEqual([])
     expect(own.writes).toEqual([])
 
     readable = true
-    await ask(adapter, 'settings:write', { claudePath: PICKED, theme: 'dark' })
+    await ask(adapter, 'settings:write', { backendPaths: { 'claude-code': PICKED, pi: PI }, theme: 'dark' })
     expect(connection.payloads('settings:write')).toEqual([{ backendPaths: { 'claude-code': PICKED, pi: PI } }])
     expect(own.writes).toEqual([{ theme: 'dark' }])
   })
@@ -452,7 +472,7 @@ describe('the window’s workspace over its own connection', () => {
     await ask(adapter, 'settings:write', { sessionAgents: false })
     expect(connection.payloads('settings:write')).toEqual([{ sessionAgents: false }])
     expect(own.writes).toEqual([])
-    await expect(ask(adapter, 'setup:locateClaude')).rejects.toThrow(/cannot choose the claude build-box runs/)
+    await expect(ask(adapter, 'setup:locateBackend', { backend: 'claude-code' })).rejects.toThrow(/cannot choose the programs build-box runs/)
   })
 
   it('finishes setup and accepts a scan root in the host', async () => {
@@ -527,14 +547,14 @@ describe('actions while this PC’s host cannot be used', () => {
     expect(w.connection.payloads('template:create')).toHaveLength(1)
   })
 
-  it('Locate claude fails at once with the short sentence and opens no picker, and opens it once the host can be used', async () => {
+  it('Locate fails at once with the short sentence and opens no picker, and opens it once the host can be used', async () => {
     const w = unusableWorld()
     w.own.picks.push(PICKED)
-    await expect(ask(w.adapter, 'setup:locateClaude')).rejects.toThrow(HOST_UNUSABLE_FOR_ACTIONS)
+    await expect(ask(w.adapter, 'setup:locateBackend', { backend: 'claude-code' })).rejects.toThrow(HOST_UNUSABLE_FOR_ACTIONS)
     // The picker was never opened: what it would have answered is still waiting.
     expect(w.own.picks).toEqual([PICKED])
     w.link.makeUsable()
-    await expect(ask(w.adapter, 'setup:locateClaude')).resolves.toMatchObject({ path: PICKED })
+    await expect(ask(w.adapter, 'setup:locateBackend', { backend: 'claude-code' })).resolves.toMatchObject({ id: 'claude-code', path: PICKED })
     expect(w.own.picks).toEqual([])
   })
 })

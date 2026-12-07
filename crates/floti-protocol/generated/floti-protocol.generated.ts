@@ -705,7 +705,26 @@ features: Array<BackendFeature>,
  * How it takes a workspace: which instruction files it reads, and which
  * parts of a workspace reach it and which it has no equivalent for.
  */
-workspace: WorkspaceSupport, };
+workspace: WorkspaceSupport, 
+/**
+ * The models a launch can name for it, spelled as the agent's own model
+ * option takes them, in the order a picker lists them. Empty is an agent
+ * with no model to choose, or a host before protocol 4.4: the agent's
+ * own default runs.
+ */
+models: Array<string>, 
+/**
+ * The effort levels it takes, on Floti's ladder, lowest first. Empty is
+ * an agent with no effort setting, or a host before protocol 4.4, and a
+ * launch that names one is refused.
+ */
+efforts: Array<EffortLevel>, 
+/**
+ * Whether it has Auto: a mode of its own in which the agent's own judge
+ * decides each action no rule names. Auto is offered only for a backend
+ * that has it. A host before protocol 4.4 sends none, which reads as no.
+ */
+auto: boolean, };
 
 /**
  * Something Floti can do or show for a backend's sessions.

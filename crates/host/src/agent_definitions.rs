@@ -204,12 +204,22 @@ impl AgentDefinition {
         if let Err(err) = backend.check_rules(&self.rules(mode)) {
             return Some(err.to_string());
         }
-        if self.effort_for(backend.id()).is_some() && !backend.takes_effort() {
-            return Some(format!(
-                "The agent {} gives an effort for {}, which has no effort setting",
-                self.name,
-                backend.id()
-            ));
+        if let Some(effort) = self.effort_for(backend.id()) {
+            if !backend.takes_effort() {
+                return Some(format!(
+                    "The agent {} gives an effort for {}, which has no effort setting",
+                    self.name,
+                    backend.id()
+                ));
+            }
+            if !backend.efforts().contains(&effort) {
+                return Some(format!(
+                    "The agent {} gives the effort {} for {}, which has no such level",
+                    self.name,
+                    effort_word(effort),
+                    backend.id()
+                ));
+            }
         }
         if !self.instructions.is_empty() && !backend.takes_instructions() {
             return Some(format!(
@@ -219,6 +229,17 @@ impl AgentDefinition {
             ));
         }
         None
+    }
+}
+
+/// An effort level as an agent file writes it.
+fn effort_word(effort: EffortLevel) -> &'static str {
+    match effort {
+        EffortLevel::Low => "low",
+        EffortLevel::Medium => "medium",
+        EffortLevel::High => "high",
+        EffortLevel::Xhigh => "xhigh",
+        EffortLevel::Max => "max",
     }
 }
 

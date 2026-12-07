@@ -21,9 +21,9 @@ import {
   type WalkthroughQuit,
   type WorkspaceChoice
 } from '@floti/ui'
-import type { ClaudeStatus, DesktopBridge } from '../../../../shared/ipc'
+import type { AgentSetup, DesktopBridge } from '../../../../shared/ipc'
 import { addHostActions } from '../hostActions'
-import { atStep, claudeAgent, stepAfter, stepBefore, WALKTHROUGH_DONE } from './walkthrough'
+import { agentRow, atStep, stepAfter, stepBefore, WALKTHROUGH_DONE } from './walkthrough'
 import type { LocalHostStepStore } from '../host/localHostStep'
 
 const sentence = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -184,23 +184,34 @@ function AgentsScreen({
   const [error, setError] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
   const [locateProblem, setLocateProblem] = useState<string | null>(null)
-  /** The error of the status the row was last drawn from: how a cancelled pick is told from a failed one. */
-  const shownError = useRef<string | null>(null)
+  /** Each agent's error as its row was last drawn: how a cancelled pick is told from a failed one. */
+  const shownErrors = useRef(new Map<string, string | null>())
   const locating = useRef(false)
 
-  /** Draws the row from a status; one that turned installed has nothing left to say about a pick. */
+  /** Draws every row from the host's answer: each agent it has, in its order. */
   const show = useCallback(
-    (status: ClaudeStatus) => {
-      const agent = claudeAgent(status, windows)
-      setAgents([agent])
+    (found: AgentSetup[]) => {
+      setAgents(found.map((agent) => agentRow(agent, windows)))
       setError(null)
-      shownError.current = status.error
-      if (agent.installed === true) setLocateProblem(null)
+      shownErrors.current = new Map(found.map((agent) => [agent.id, agent.error]))
     },
     [windows]
   )
 
-  /** One read of the backend's own check. Could not look: said as Unknown, and what was known stays. */
+  /** Redraws one agent's row; one that turned installed has nothing left to say about a pick. */
+  const showOne = useCallback(
+    (found: AgentSetup) => {
+      const row = agentRow(found, windows)
+      setAgents((current) =>
+        current === null ? [row] : current.map((each) => (each.id === found.id ? row : each))
+      )
+      shownErrors.current.set(found.id, found.error)
+      if (row.installed === true) setLocateProblem(null)
+    },
+    [windows]
+  )
+
+  /** One read of the backends' own checks. Could not look: said as Unknown, and what was known stays. */
   const read = useCallback(
     () => bridge.invoke('setup:status').then(show, (err: unknown) => setError(sentence(err))),
     [bridge, show]
@@ -218,29 +229,34 @@ function AgentsScreen({
   }, [read])
 
   /**
-   * Locate…: the picker and the host's check of the picked file, which keeps
-   * it as `claudePath` only when it passes (`setup:locateClaude`, as Settings
-   * does). A cancel answers the current status and a failed pick that status
-   * with the check's sentence in place of its error, so a pick that did not
-   * pass is one whose error is not the one already drawn.
+   * Locate…: the picker and the host's check of the file picked for one
+   * agent, which keeps it as that agent's program only when it passes
+   * (`setup:locateBackend`, as Settings does). A cancel answers the agent as
+   * it was and a failed pick it with the check's sentence in place of its
+   * error, so a pick that did not pass is one whose error is not the one
+   * already drawn.
    */
-  const locate = useCallback(() => {
-    if (locating.current) return
-    locating.current = true
-    void bridge
-      .invoke('setup:locateClaude')
-      .then(
-        (status) => {
-          const kept = claudeAgent(status, windows).installed === true
-          if (!kept && status.error !== null && status.error !== shownError.current) setLocateProblem(status.error)
-          else show(status)
-        },
-        (err: unknown) => setLocateProblem(sentence(err))
-      )
-      .finally(() => {
-        locating.current = false
-      })
-  }, [bridge, show, windows])
+  const locate = useCallback(
+    (backend: string) => {
+      if (locating.current) return
+      locating.current = true
+      void bridge
+        .invoke('setup:locateBackend', { backend })
+        .then(
+          (found) => {
+            const kept = agentRow(found, windows).installed === true
+            if (!kept && found.error !== null && found.error !== shownErrors.current.get(backend)) {
+              setLocateProblem(found.error)
+            } else showOne(found)
+          },
+          (err: unknown) => setLocateProblem(sentence(err))
+        )
+        .finally(() => {
+          locating.current = false
+        })
+    },
+    [bridge, showOne, windows]
+  )
 
   return (
     <AgentsStep

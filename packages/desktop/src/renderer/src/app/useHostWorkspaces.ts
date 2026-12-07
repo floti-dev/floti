@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { AppSettings, DiscoveryResult, SessionActivityState, SessionRecord } from '@floti/core'
+import type { AppSettings, DiscoveryResult, SessionActivityState, SessionRecord, SettingsPatch } from '@floti/core'
 import { isCommandChild, isProjectPinned, withListed, withProjectPinned } from '@floti/core/types'
 import type { DesktopBridge } from '../../../shared/ipc'
 import { bridgeFor } from './bridge'
@@ -47,7 +47,7 @@ export interface HostWorkspaces {
   relist: (host: string) => void
   togglePin: (host: string, path: string) => void
   /** Writes settings that host keeps, through its own bridge; resolves with why it refused, or null. */
-  writeSettings: (host: string, patch: Partial<AppSettings>) => Promise<string | null>
+  writeSettings: (host: string, patch: SettingsPatch) => Promise<string | null>
   /** A session this window started or renamed there, as the host answered; before it lists it. */
   adopt: (host: string, record: SessionRecord) => void
   /** A session whose tab closed after it ended there. */
@@ -269,7 +269,7 @@ export function useHostWorkspaces(
   )
 
   const writeSettings = useCallback(
-    (host: string, change: Partial<AppSettings>): Promise<string | null> =>
+    (host: string, change: SettingsPatch): Promise<string | null> =>
       bridgesRef.current(host)
         .invoke('settings:write', change)
         .then(

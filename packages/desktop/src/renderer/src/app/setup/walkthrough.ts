@@ -1,31 +1,40 @@
-import { AGENT_FIXES, WALKTHROUGH_STEPS, type AppSettings, type Walkthrough, type WalkthroughStep } from '@floti/core/types'
+import {
+  AGENT_FIXES,
+  agentHasTestedRange,
+  WALKTHROUGH_STEPS,
+  type AgentSetup,
+  type AppSettings,
+  type Walkthrough,
+  type WalkthroughStep
+} from '@floti/core/types'
 import type { WalkthroughAgent } from '@floti/ui'
-import type { ClaudeStatus } from '../../../../shared/ipc'
 
 /**
  * What the walkthrough's two windows share: how an agent's own check reads as
  * a row, and the step each move goes to.
  */
 
-const CLAUDE_CODE = 'claude-code'
-
 /**
- * Claude Code's row, from what the host's check answered: installed when its
+ * An agent's row, from what the host's check answered: installed when its
  * version command ran, signed in as its sign-in artefacts say. The check never
  * opens one, and a sign-in it cannot tell stays Unknown. `windows` picks the
- * install line for this PC.
+ * install line for this PC; an agent Floti knows no install or sign-in line
+ * for offers none, and Locate… still finds its program. A version outside its
+ * backend's tested range is installed, and says so.
  */
-export function claudeAgent(status: ClaudeStatus, windows: boolean): WalkthroughAgent {
-  const fix = AGENT_FIXES[CLAUDE_CODE]
-  const installed = status.path !== null && status.version !== null
+export function agentRow(agent: AgentSetup, windows: boolean): WalkthroughAgent {
+  const fix = AGENT_FIXES[agent.id]
+  const installed = agent.path !== null && agent.version !== null
+  const command = fix?.command ?? agent.id
   return {
-    id: CLAUDE_CODE,
-    name: fix?.name ?? 'Claude Code',
-    version: installed ? versionLine(status.semver ?? status.version ?? '', fix?.command ?? 'claude') : null,
+    id: agent.id,
+    name: agent.name,
+    version: installed ? versionLine(agent.semver ?? agent.version ?? '', command) : null,
     installed,
-    signedIn: !installed ? 'unknown' : status.auth === 'authenticated' ? true : status.auth === 'unauthenticated' ? false : 'unknown',
-    install: windows ? (fix?.install.windows ?? '') : (fix?.install.posix ?? ''),
-    login: fix?.login ?? 'claude'
+    signedIn: !installed ? 'unknown' : agent.auth === 'authenticated' ? true : agent.auth === 'unauthenticated' ? false : 'unknown',
+    untested: installed && agentHasTestedRange(agent) && !agent.tested,
+    install: fix === undefined ? null : windows ? fix.install.windows : fix.install.posix,
+    login: fix?.login ?? null
   }
 }
 

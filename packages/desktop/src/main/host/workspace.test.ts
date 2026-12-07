@@ -222,7 +222,7 @@ describe('the workspace through the local host', () => {
     await ws.acceptRoots([HUB, ELSEWHERE])
     await ws.removeRoot(ELSEWHERE)
     await ws.setupStatus()
-    await ws.locateClaude(PICKED)
+    await ws.locateBackend('claude-code', PICKED)
     await ws.completeSetup()
     await ws.createWorkspace({
       mode: 'new',
@@ -294,7 +294,7 @@ describe('the workspace through the local host', () => {
     ])
     expect(cached.map((row) => row.path)).toEqual([ALPHA])
     expect(suggestions).toEqual([HUB])
-    expect(status.version).toBe('2.1.5 (Claude Code)')
+    expect(status[0]?.version).toBe('2.1.5 (Claude Code)')
     expect(listing).toEqual(LISTING)
     // The host's settings were read, and its events subscribed, before any of them was asked.
     expect(w.connection.sent[0]?.channel).toBe('settings:read')
@@ -384,7 +384,7 @@ describe('the workspace through the local host', () => {
     const first = new FakeConnection()
     const link = reconnectingLink(first)
     const carry = carryRows({
-      claudePath: PICKED,
+      backendPaths: { 'claude-code': PICKED },
       terminalShell: '/bin/zsh',
       sessionAgents: false,
       agentDepth: 1,
@@ -399,7 +399,12 @@ describe('the workspace through the local host', () => {
       { backendPaths: { 'claude-code': PICKED, pi: PI }, terminalShell: '/bin/zsh', sessionAgents: false, agentDepth: 1 }
     ])
     expect(carry.finished).toBe(1)
-    expect(settings).toMatchObject({ claudePath: PICKED, terminalShell: '/bin/zsh', sessionAgents: false, agentDepth: 1 })
+    expect(settings).toMatchObject({
+      backendPaths: { 'claude-code': PICKED, pi: PI },
+      terminalShell: '/bin/zsh',
+      sessionAgents: false,
+      agentDepth: 1
+    })
     expect(w.chosen.at(-1)).toBe(PICKED)
 
     // Carried, it never runs again, whatever the host holds since.
@@ -463,17 +468,36 @@ describe('the workspace through the local host', () => {
     const w = world()
     w.setHost(hostSettings({ backendPaths: { pi: PI } }))
     await w.workspace.settings()
-    const after = await w.workspace.writeSettings({ sessionAgents: false, claudePath: PICKED, theme: 'dark' })
+    const after = await w.workspace.writeSettings({
+      sessionAgents: false,
+      backendPaths: { 'claude-code': PICKED, pi: PI },
+      theme: 'dark'
+    })
     expect(w.connection.payloads('settings:write')).toEqual([
       { sessionAgents: false, backendPaths: { 'claude-code': PICKED, pi: PI } }
     ])
     expect(w.own.writes).toEqual([{ theme: 'dark' }])
-    expect(after).toMatchObject({ sessionAgents: false, claudePath: PICKED, theme: 'dark' })
-    expect(w.own.own()).toMatchObject({ sessionAgents: true, claudePath: null })
+    expect(after).toMatchObject({ sessionAgents: false, backendPaths: { 'claude-code': PICKED, pi: PI }, theme: 'dark' })
+    expect(w.own.own()).toMatchObject({ sessionAgents: true, backendPaths: {} })
     expect(w.chosen.at(-1)).toBe(PICKED)
   })
 
-  it('changes the claude only once it knows the host’s other executables, and refuses with nothing written while it cannot read them', async () => {
+  it('clears one agent’s program against the host’s map as it is now, so an agent chosen since main last heard is kept', async () => {
+    const w = world()
+    let current = hostSettings({ backendPaths: { 'claude-code': PICKED } })
+    w.connection
+      .answer('settings:read', () => current)
+      .answer('settings:write', (patch) => (current = { ...current, ...patch }))
+    await w.workspace.settings()
+    // Another window chose pi's program after main last heard the host's settings.
+    current = hostSettings({ backendPaths: { 'claude-code': PICKED, pi: PI } })
+    const after = await w.workspace.writeSettings({ backendPaths: { 'claude-code': null } })
+    expect(w.connection.payloads('settings:write')).toEqual([{ backendPaths: { pi: PI } }])
+    expect(after.backendPaths).toEqual({ pi: PI })
+    expect(w.chosen.at(-1)).toBeNull()
+  })
+
+  it('changes an agent’s program only once it knows the host’s others, and refuses with nothing written while it cannot read them', async () => {
     const w = world()
     let readable = false
     let current = hostSettings({ backendPaths: { pi: PI } })
@@ -484,14 +508,14 @@ describe('the workspace through the local host', () => {
       })
       .answer('settings:write', (patch) => (current = { ...current, ...patch }))
 
-    await expect(w.workspace.writeSettings({ claudePath: PICKED, theme: 'dark' })).rejects.toThrow(
-      /claude was not changed.*the store is locked/
-    )
+    await expect(
+      w.workspace.writeSettings({ backendPaths: { 'claude-code': PICKED, pi: PI }, theme: 'dark' })
+    ).rejects.toThrow(/program was not changed.*the store is locked/)
     expect(w.connection.payloads('settings:write')).toEqual([])
     expect(w.own.writes).toEqual([])
 
     readable = true
-    await w.workspace.writeSettings({ claudePath: PICKED, theme: 'dark' })
+    await w.workspace.writeSettings({ backendPaths: { 'claude-code': PICKED, pi: PI }, theme: 'dark' })
     expect(w.connection.payloads('settings:write')).toEqual([{ backendPaths: { 'claude-code': PICKED, pi: PI } }])
     expect(w.own.writes).toEqual([{ theme: 'dark' }])
   })
@@ -566,9 +590,23 @@ describe('the workspace through the local host', () => {
     expect([...second.subscriptions.keys()]).toEqual([])
   })
 
-  it('answers setup with the host’s reading of Claude Code, and Unknown where the host has no Claude Code', async () => {
+  it('answers setup with the host’s reading of every agent it has, named as its welcome names them', async () => {
     const w = world()
-    expect(await w.workspace.setupStatus()).toEqual({
+    w.connection.welcome.backends = [
+      {
+        id: 'claude-code',
+        name: 'Claude Code',
+        features: [],
+        workspace: { instructionFiles: [], takes: [], cannotTake: [] },
+        models: [],
+        efforts: [],
+        auto: true
+      }
+    ]
+    expect(await w.workspace.setupStatus()).toEqual([{
+      id: 'claude-code',
+      name: 'Claude Code',
+      installed: true,
       path: PICKED,
       source: 'setting',
       version: '2.1.5 (Claude Code)',
@@ -580,23 +618,23 @@ describe('the workspace through the local host', () => {
       auth: 'unknown',
       authSignal: 'no sign-in artefact was found',
       error: null
-    })
+    }])
     w.connection.answer('setup:status', () => ({
       backends: {
         'claude-code': backend({ signedIn: { state: 'known', value: true } })
       }
     }))
-    expect((await w.workspace.setupStatus()).auth).toBe('authenticated')
+    expect((await w.workspace.setupStatus())[0]?.auth).toBe('authenticated')
     w.connection.answer('setup:status', () => ({
       backends: {
         'claude-code': backend({ signedIn: { state: 'known', value: false } })
       }
     }))
-    expect((await w.workspace.setupStatus()).auth).toBe('unauthenticated')
+    expect((await w.workspace.setupStatus())[0]?.auth).toBe('unauthenticated')
 
+    // A host with no agents answers none: an answer, not a failed read.
     w.connection.answer('setup:status', () => ({ backends: {} }))
-    // No backend means the host did not look: a failed read, never a status that says not found.
-    await expect(w.workspace.setupStatus()).rejects.toThrow(/no Claude Code backend/)
+    expect(await w.workspace.setupStatus()).toEqual([])
   })
 
   it('shows a picked executable once the host checked and kept it, and keeps no copy on this device', async () => {
@@ -608,18 +646,19 @@ describe('the workspace through the local host', () => {
         error: 'It did not answer a version.'
       })
     )
-    expect((await w.workspace.locateClaude(PICKED)).error).toBe('It did not answer a version.')
+    expect((await w.workspace.locateBackend('claude-code', PICKED)).error).toBe('It did not answer a version.')
     expect(w.chosen).not.toContain(PICKED)
 
     w.connection.answer('setup:locateBackend', ({ path }) => {
       w.setHost({ ...w.host(), backendPaths: { 'claude-code': path } })
       return backend()
     })
-    expect((await w.workspace.locateClaude(PICKED)).path).toBe(PICKED)
+    expect(await w.workspace.locateBackend('claude-code', PICKED)).toMatchObject({ id: 'claude-code', path: PICKED })
+    expect(w.connection.payloads('setup:locateBackend').at(-1)).toEqual({ backend: 'claude-code', path: PICKED })
     expect(w.chosen.at(-1)).toBe(PICKED)
     expect(w.emitted.at(-1)).toMatchObject({
       channel: 'settings:changed',
-      payload: { claudePath: PICKED }
+      payload: { backendPaths: { 'claude-code': PICKED } }
     })
     expect(w.own.writes).toEqual([])
   })

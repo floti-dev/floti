@@ -1427,7 +1427,7 @@ export const TRANSCRIPT_ARCHIVE_BYTES = {
  * A shell Floti found on this machine, offered in the shell pickers.
  *
  * `path` is what gets launched and what gets stored, and it is absolute for the
- * same reason `claudePath` is: a bare `pwsh.exe` means whatever the process's
+ * same reason an agent's in `backendPaths` is: a bare `pwsh.exe` means whatever the process's
  * PATH happened to resolve it to, which is not necessarily what the user saw in
  * the picker.
  */
@@ -1673,15 +1673,18 @@ export interface AppSettings {
    */
   walkthrough: Walkthrough | null
   /**
-   * A `claude` executable the user picked by hand, for the machine where it is
-   * not on PATH and not in the usual install directory. Null means "find it".
-   * Each host keeps its own (`HostSettings.backendPaths`, `HOST_SETTING_KEYS`):
-   * a path means something only on the computer it names.
+   * The executable the user picked by hand for an agent backend, by the
+   * backend's id (`claude-code`), for a machine where it is not on PATH and
+   * not in the usual install directory. A backend absent here is found by the
+   * host. Each host keeps its own (`HostSettings.backendPaths`,
+   * `HOST_SETTING_KEYS`): a path means something only on the computer it
+   * names. A `claudePath` a device stored before is Claude Code's entry here
+   * (`LEGACY_CLAUDE_PATH_KEY`).
    *
-   * A path, never a credential: Floti locates the CLI and hands it a pty, and
-   * signing in stays entirely between the user and `claude`.
+   * Paths, never a credential: Floti locates each agent and hands it a pty,
+   * and signing in stays entirely between the user and the agent.
    */
-  claudePath: string | null
+  backendPaths: Readonly<Record<string, string>>
 
   /**
    * A font family for the terminal panes, or null for the built-in stack.
@@ -2067,7 +2070,7 @@ export const NOTICES_SEEN_HOSTS_MAX = 64
 
 /**
  * The settings that govern what a host's sessions run and may do: the
- * `claude` they run (the host's `backendPaths`), the shell a plain terminal
+ * agents' executables they run (`backendPaths`), the shell a plain terminal
  * opens, the archive's ceiling, which tool families its sessions get and the
  * limits on the agents they start. Each host keeps its own (`HostSettings`);
  * every window attached to it reads and writes them over its own connection
@@ -2079,7 +2082,7 @@ export const NOTICES_SEEN_HOSTS_MAX = 64
  * and the desktop enforces it on every navigation.
  */
 export const HOST_SETTING_KEYS = [
-  'claudePath',
+  'backendPaths',
   'terminalShell',
   'transcriptArchiveMaxBytes',
   'browserMcp',
@@ -2112,6 +2115,18 @@ export const HOST_WORKSPACE_KEYS = [
 
 export type HostWorkspaceKey = (typeof HOST_WORKSPACE_KEYS)[number]
 
+/**
+ * A write of some of the settings. `backendPaths` names only the agents whose
+ * program it changes, by backend id: a path chooses that program, `null`
+ * takes the choice out so the host finds its own, and every agent it leaves
+ * out keeps what its host holds. A window never sends the whole map, which it
+ * would compute from settings that may be stale and so drop another agent's
+ * program.
+ */
+export type SettingsPatch = Omit<Partial<AppSettings>, 'backendPaths'> & {
+  backendPaths?: Readonly<Record<string, string | null>>
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   themeDark: 'nocturne',
@@ -2127,7 +2142,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   firstRunCompletedAt: null,
   // Null: a device is not in a walkthrough unless its first start put it in one.
   walkthrough: null,
-  claudePath: null,
+  backendPaths: {},
   // The four defaults below are the values Spike C measured and `terminal.ts`
   // was built around. They are the documented baseline, not a starting point
   // someone picked: a setting left alone must produce the configuration the
@@ -3041,3 +3056,10 @@ export interface SaveFolderAsTemplateResult extends TemplateWriteResult {
   fileCount: number
   totalBytes: number
 }
+
+/**
+ * The key a device stored Claude Code's chosen executable under before every
+ * agent had one (`backendPaths`). A row under it is still read, as Claude
+ * Code's entry, when this device's host settings are carried to its host.
+ */
+export const LEGACY_CLAUDE_PATH_KEY = 'claudePath'

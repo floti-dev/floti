@@ -7,11 +7,11 @@
 //!
 //! How the ipc.ts channels map onto the protocol:
 //!
-//! - Wire names keep the ipc.ts strings, except where ipc.ts speaks of Claude.
-//!   Setup speaks of agent backends: `setup:status` answers a status per
-//!   backend, keyed by [`BackendId`](crate::backend::BackendId), and
-//!   `setup:locateClaude` is `setup:locateBackend`, which names the backend.
-//!   The settings' `claudePath` is `backendPaths`, one per backend.
+//! - Wire names keep the ipc.ts strings. Setup speaks of agent backends:
+//!   `setup:status` answers a status per backend, keyed by
+//!   [`BackendId`](crate::backend::BackendId), `setup:locateBackend` names
+//!   the backend, and the settings' `backendPaths` hold one program per
+//!   backend.
 //! - Where an ipc.ts handler opened a native dialog, the dialog stays in the
 //!   client and the channel takes the path it produced: the folder the
 //!   client's picker chose for `roots:add` arrives on `roots:accept`.

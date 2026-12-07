@@ -29,15 +29,16 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::SessionActivity;
+use floti_protocol::channels::sessions::{EffortLevel, SessionActivity};
 use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Conversation,
-    Delivery, ExecutableSetup, HistorySource, Launch, LaunchFolder, LaunchRequest, LaunchSpec,
-    Permissions, PortableDelivery, PromptRecord, PromptTail, Registration, ResumeRequest, Resumer,
+    Delivery, ExecutableFixes, ExecutableSetup, HistorySource, Launch, LaunchFolder,
+    LaunchRequest, LaunchSpec, Permissions, PortableDelivery, PromptRecord, PromptTail,
+    Registration, ResumeRequest, Resumer,
     SessionRef, SignIn, SignInCheck, StatusSource, TestedVersions, ToolRule, ToolSupport,
     Transcript, Version, VersionCheck,
 };
@@ -70,6 +71,38 @@ pub fn install_line(shell: ShellFamily) -> &'static str {
         ShellFamily::Posix => "curl -fsSL https://claude.ai/install.sh | bash",
     }
 }
+
+/// The lines that put Claude Code right, typed in `shell`, with `looked_in`
+/// the folders `claude` is looked for in before `PATH`: Anthropic's own
+/// installer, `claude update` for a version older than the tested range, and
+/// `claude install <first tested> --force` for one newer (`claude install`
+/// does not replace an installed claude without `--force`).
+pub fn fixes(shell: ShellFamily, looked_in: Vec<PathBuf>) -> ExecutableFixes {
+    ExecutableFixes {
+        program: "claude".to_owned(),
+        looked_in,
+        install: install_line(shell).to_owned(),
+        update: "claude update".to_owned(),
+        downgrade: format!("claude install {} --force", TESTED_VERSIONS.min),
+        newer: Some(
+            "its auto-updater moves a tested version past the range again unless DISABLE_AUTOUPDATER is set"
+                .to_owned(),
+        ),
+    }
+}
+
+/// The models a launch can name, as `--model` takes them: the aliases that
+/// follow each family's newest model.
+pub const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+
+/// The effort levels `--effort` takes: the whole ladder.
+pub const EFFORTS: [EffortLevel; 5] = [
+    EffortLevel::Low,
+    EffortLevel::Medium,
+    EffortLevel::High,
+    EffortLevel::Xhigh,
+    EffortLevel::Max,
+];
 
 /// The first Claude Code version that supports MCP tasks.
 pub const MCP_TASKS_FROM: Version = Version(2, 1, 304);
@@ -464,9 +497,15 @@ impl AgentBackend for ClaudeCodeBackend {
         Some(TESTED_VERSIONS)
     }
 
-    /// `--effort` is a flag of its own.
-    fn takes_effort(&self) -> bool {
-        true
+    /// The aliases `--model` takes, each naming the newest model of its
+    /// family.
+    fn models(&self) -> Vec<String> {
+        MODELS.iter().map(|&model| model.to_owned()).collect()
+    }
+
+    /// Every level of the ladder, each passed with `--effort`.
+    fn efforts(&self) -> Vec<EffortLevel> {
+        EFFORTS.to_vec()
     }
 
     /// The composed instructions (an agent's body a headed section of them)
@@ -749,5 +788,9 @@ impl ExecutableSetup for ClaudeCodeBackend {
 
     fn config_dir(&self) -> Option<PathBuf> {
         Some(self.settings.config_dir.clone())
+    }
+
+    fn fixes(&self, shell: ShellFamily) -> ExecutableFixes {
+        fixes(shell, self.settings.search_first.clone())
     }
 }
