@@ -59,7 +59,7 @@ describe('useNewSession', () => {
     const agents: LaunchAgents = {
       agents: [],
       bad: [],
-      backends: [{ id: 'claude-code', name: 'Claude Code' }],
+      backends: [{ id: 'claude-code', name: 'Claude Code', models: ['opus'], efforts: ['high'], auto: true }],
       folder: '',
       readOnly: null,
       shipped: []

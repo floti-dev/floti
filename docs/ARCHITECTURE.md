@@ -655,6 +655,31 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   models a launch can pick, the effort levels it takes and whether it has
   Auto. A host before protocol 4.4 names none of the three; the desktop reads
   that as no model offered, no effort and no Auto (`welcomeWithChoices`).
+- A launcher's Backend picker lists the agent backends of the host it starts
+  on, in the host's order, and shows only with two or more; it chooses the
+  person's pick, then the profile's backend, then Claude Code
+  (`resolveLaunch` in `ui/src/lib/launchAgent.ts`). Model, Effort and
+  Permissions offer what the chosen backend's descriptor takes: its models
+  (a model it does not list is kept, since the host passes any on), its
+  effort levels, and Plan, Ask, Accept edits, Don't ask and Bypass, then Auto
+  where it has Auto. A value it does not take is shown and sent as Default.
+- A profile names the backend its sessions run on (`Profile.backend`, protocol
+  4.4; `profiles.backend` in both databases); none is Claude Code. A launch
+  that names no backend runs on its profile's. The profile editor offers the
+  host's backends and that backend's lists, and shows Subagent and MCP, which
+  only Claude Code reads, for Claude Code alone; a value they hold is kept
+  while hidden. A 4.3 client knows no backend, and a profile it saves has none.
+- Before a launch, the launcher asks `session:notTaken` (protocol 4.4) what a
+  launch on the chosen backend with the chosen profile would leave out of the
+  profile's projects, the parts a launch's `notTaken` would name, and says so
+  under the pickers. It is asked again whenever either changes; a host that
+  cannot answer says nothing.
+- A session's row, the sessions pane and History name the backend that ran it
+  where it is not Claude Code, and History's preview names it always. A plain
+  tab, an agent file's command line run on the plain backend, wears the
+  terminal glyph a command child does and says it is a plain tab while its
+  program reports nothing over OSC 7501; while it reports, it shows that, with
+  the row naming it a plain tab.
 
 ## Processes and ports
 

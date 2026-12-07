@@ -30,6 +30,7 @@ function toProfile(row: Row): Profile {
     pinnedOrder: row.pinnedOrder,
     sessionAgents: row.sessionAgents,
     remoteControl: row.remoteControl,
+    backend: row.backend,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt
   }
@@ -53,7 +54,8 @@ export function profileDraft(profile: Profile): ProfileDraft {
     openingPrompt: profile.openingPrompt,
     pinnedOrder: profile.pinnedOrder,
     ...(profile.sessionAgents === false ? { sessionAgents: false } : {}),
-    ...(profile.remoteControl === true ? { remoteControl: true } : {})
+    ...(profile.remoteControl === true ? { remoteControl: true } : {}),
+    ...(profile.backend == null ? {} : { backend: profile.backend })
   }
 }
 
@@ -73,7 +75,9 @@ function toValues(draft: ProfileDraft): Omit<Row, 'id' | 'createdAt' | 'updatedA
     // Only the off choice is kept: on is what following the setting already is.
     sessionAgents: draft.sessionAgents === false ? false : null,
     // Only the on choice is kept: off is what a profile without it already is.
-    remoteControl: draft.remoteControl === true ? true : null
+    remoteControl: draft.remoteControl === true ? true : null,
+    // Blank is none: the launcher's default.
+    backend: draft.backend?.trim() || null
   }
 }
 

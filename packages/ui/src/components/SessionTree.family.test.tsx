@@ -458,6 +458,29 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
     expect(guides(3)).toEqual(['more', 'elbow'])
   })
 
+  it('draws a plain tab with the terminal glyph and says it is one, and names a backend other than Claude Code', () => {
+    renderTree(
+      new Map([
+        [
+          FLOTI.toLowerCase(),
+          [
+            row(1, 'watcher', 'running', { plain: true, note: 'plain tab' }),
+            row(2, 'porting', 'busy', { backend: 'Other Agent' }),
+            row(3, 'shop', 'idle')
+          ]
+        ]
+      ])
+    )
+    const plain = rowOf(1)
+    expect(plain.querySelector('[data-session-plain]')?.querySelector('svg')).not.toBeNull()
+    expect(plain.querySelector('[data-session-dot]')).toBeNull()
+    expect(plain.getAttribute('aria-label')).toBe('watcher, plain tab')
+    expect(rowOf(2).querySelector('[data-session-backend]')?.textContent).toBe('Other Agent')
+    expect(rowOf(2).getAttribute('aria-label')).toBe('porting, working, on Other Agent')
+    expect(rowOf(2).parentElement?.getAttribute('title')).toContain('Runs on Other Agent')
+    expect(rowOf(3).querySelector('[data-session-backend]')).toBeNull()
+  })
+
   it('S24: draws a command child’s glyph in success while it runs, fg-subtle after exit 0 and danger after any other code, from its record', () => {
     const record = (id: number, status: string, exitCode: number | null): TreeSession =>
       row(id, 'cmd-' + String(id), commandState({ status, exitCode }), { command: true })

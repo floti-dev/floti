@@ -540,7 +540,7 @@ pub(crate) fn record_stopped(store: &Store, ids: &[SessionId], by: StoppedBy) ->
 /// The columns [`profile_row`] reads, in its order.
 pub(crate) const PROFILE_COLUMNS: &str = "id, name, root, overlays, access, model, effort, \
      permission_mode, agent, mcp, opening_prompt, pinned_order, created_at, updated_at, \
-     session_agents, remote_control";
+     session_agents, remote_control, backend";
 
 /// Profile `id` as its row in `profiles` holds it, or `None` when it has
 /// been deleted.
@@ -589,6 +589,7 @@ pub(crate) fn profile_row(row: &Row<'_>) -> rusqlite::Result<Profile> {
         session_agents: row.get::<_, Option<bool>>(14)?.filter(|on| !on),
         // Only the choice to turn Remote Control on is kept.
         remote_control: row.get::<_, Option<bool>>(15)?.filter(|on| *on),
+        backend: non_empty(row.get(16)?).map(BackendId::new),
         created_at: row.get(12)?,
         updated_at: row.get(13)?,
     })

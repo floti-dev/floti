@@ -1,4 +1,5 @@
-import { render, screen, within } from '@testing-library/react'
+import type { InstalledBackend } from '@floti/core/types'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -354,6 +355,7 @@ function launchAgent(name: string, patch: Partial<LaunchAgent> = {}): LaunchAgen
     worktree: false,
     canStart: false,
     cannotRun: null,
+    command: null,
     ...patch
   }
 }
@@ -375,7 +377,7 @@ const workerAgent = launchAgent('worker', {
   disallowedTools: ['mcp__floti-plugin-trackr__create']
 })
 const docsWriter = launchAgent('docs-writer', { backends: [], listedBackends: ['codex'] })
-const CLAUDE_BACKEND = { id: 'claude-code', name: 'Claude Code' }
+const CLAUDE_BACKEND: InstalledBackend = { id: 'claude-code', name: 'Claude Code', models: ['opus', 'sonnet', 'haiku', 'fable'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], auto: true }
 const AGENTS: LaunchAgents = {
   agents: [docsWriter, researchLead, workerAgent],
   bad: [{ name: 'deploy-check', file: 'deploy-check.md', problem: 'permission must be plan or auto', problems: [], hash: null }],
@@ -474,7 +476,7 @@ describe('NewSessionDialog: the Agent picker', () => {
   })
 
   it('draws the Backend picker with two backends installed, and an agent narrows it to its own', async () => {
-    const OTHER = { id: 'other-agent', name: 'Other Agent' }
+    const OTHER: InstalledBackend = { id: 'other-agent', name: 'Other Agent', models: ['small', 'large'], efforts: ['low', 'medium', 'high'], auto: false }
     renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, OTHER] } })
     expect(Array.from(picker('Backend').options).map((option) => option.textContent)).toEqual([
       'Claude Code',
@@ -484,6 +486,74 @@ describe('NewSessionDialog: the Agent picker', () => {
     await userEvent.selectOptions(picker('Agent'), 'research-lead')
     // One backend left: there is nothing to choose, so no picker.
     expect(within(dialog()).queryByRole('combobox', { name: 'Backend' })).toBeNull()
+  })
+
+  it('offers the chosen backend’s models, efforts and modes, Auto only where it has it, and sends what it shows', async () => {
+    const OTHER: InstalledBackend = {
+      id: 'other-agent',
+      name: 'Other Agent',
+      models: ['small', 'large'],
+      efforts: ['low', 'medium', 'high'],
+      auto: false
+    }
+    const props = renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, OTHER] }, initialPath: timepiece.path })
+    const labels = (name: string): string[] => Array.from(picker(name).options).map((option) => option.textContent ?? '')
+    expect(labels('Model')).toEqual(['Default', 'opus', 'sonnet', 'haiku', 'fable'])
+    expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max'])
+    expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass', 'Auto'])
+
+    await userEvent.selectOptions(picker('Backend'), 'Other Agent')
+    // The folder's profile's opus stays, as a model the host passes on.
+    expect(labels('Model')).toEqual(['Default', 'small', 'large', 'opus'])
+    expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high'])
+    expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass'])
+    await userEvent.selectOptions(picker('Model'), 'large')
+    await userEvent.click(within(dialog()).getByRole('button', { name: /Start$/ }))
+    expect(props.onStart).toHaveBeenLastCalledWith(
+      expect.objectContaining({ backend: 'other-agent', chosen: { model: 'large', effort: null } })
+    )
+  })
+
+  it('says before a launch what of the profile’s projects the backend chosen will not take', async () => {
+    const OTHER: InstalledBackend = { id: 'other-agent', name: 'Other Agent', models: [], efforts: [], auto: false }
+    const readNotTaken = vi.fn((backend: string) =>
+      Promise.resolve(backend === 'other-agent' ? (['commands', 'subagents'] as const) : ([] as const))
+    )
+    renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, OTHER] }, initialPath: timepiece.path, readNotTaken })
+    await waitFor(() => expect(readNotTaken).toHaveBeenCalledWith('claude-code', 2))
+    expect(dialog().querySelector('[data-not-taken]')).toBeNull()
+    await userEvent.selectOptions(picker('Backend'), 'Other Agent')
+    await waitFor(() =>
+      expect(dialog().querySelector('[data-not-taken]')?.textContent).toBe(
+        'Other Agent will not take the slash commands and subagents in this profile’s projects; it starts without them.'
+      )
+    )
+    expect(readNotTaken).toHaveBeenLastCalledWith('other-agent', 2)
+  })
+
+  it('starts an agent with a command line as a plain tab, saying it gets none of a session’s parts', async () => {
+    const watcher = launchAgent('watcher', { command: 'npm run watch', backends: ['shell'], listedBackends: [] })
+    const props = renderDialog({ agents: { ...AGENTS, agents: [watcher] }, initialPath: timepiece.path })
+    await userEvent.selectOptions(picker('Agent'), 'watcher')
+    expect(dialog().querySelector('[data-plain-tab]')?.textContent).toBe(
+      'watcher runs its command line as a plain tab: no tools, rules, history or workspace parts.'
+    )
+    for (const name of ['Profile', 'Model', 'Effort', 'Permissions']) {
+      expect(within(dialog()).queryByRole('combobox', { name })).toBeNull()
+    }
+    expect(sentence()).toBe(
+      'Runs npm run watch in ~\\.harness\\dev\\repos\\timepiece as a plain tab, as the watcher agent.'
+    )
+    await userEvent.click(within(dialog()).getByRole('button', { name: /Start$/ }))
+    expect(props.onStart).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        agent: 'watcher',
+        backend: 'shell',
+        profileId: null,
+        permissionMode: null,
+        chosen: { model: null, effort: null }
+      })
+    )
   })
 
   it('names the new worktree of an agent that works in one, and outside git refuses with Start off', async () => {

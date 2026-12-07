@@ -14,6 +14,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use floti_protocol::BackendId;
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::{EffortLevel, Profile, ProfileDraft};
 use serde::Serialize;
@@ -31,6 +32,7 @@ struct Document<'a> {
     root: String,
     overlays: Vec<String>,
     access: Vec<String>,
+    backend: Option<&'a str>,
     model: Option<&'a str>,
     effort: Option<EffortLevel>,
     permission_mode: Option<PermissionMode>,
@@ -51,6 +53,7 @@ pub fn profile_to_yaml(profile: &ProfileDraft, home: Option<&Path>) -> String {
         root: contract_home(&root, home),
         overlays: contract_all(&profile.overlays, &root, home),
         access: contract_all(&profile.access, &root, home),
+        backend: profile.backend.as_ref().map(BackendId::as_str),
         model: profile.model.as_deref(),
         effort: profile.effort,
         permission_mode: profile.permission_mode,
@@ -115,6 +118,7 @@ pub fn profile_from_yaml(text: &str, home: Option<&Path>) -> Result<ProfileDraft
             Some(Value::Bool(true)) => Some(true),
             _ => None,
         },
+        backend: nullable_string(parsed.get("backend")).map(BackendId::new),
     })
 }
 
@@ -135,6 +139,7 @@ pub fn profile_draft(profile: &Profile) -> ProfileDraft {
         pinned_order: profile.pinned_order,
         session_agents: profile.session_agents,
         remote_control: profile.remote_control,
+        backend: profile.backend.clone(),
     }
 }
 
@@ -256,6 +261,7 @@ fn named<T: DeserializeOwned>(value: Option<&Value>) -> Option<T> {
 mod tests {
     use std::path::{Path, PathBuf};
 
+    use floti_protocol::BackendId;
     use floti_protocol::channels::common::PermissionMode;
     use floti_protocol::channels::sessions::{EffortLevel, ProfileDraft};
 
@@ -299,6 +305,7 @@ mod tests {
             pinned_order: None,
             session_agents: None,
             remote_control: None,
+            backend: Some(BackendId::new("other-agent")),
         }
     }
 
@@ -311,6 +318,18 @@ mod tests {
         assert!(yaml.contains("permission_mode: auto"), "{yaml}");
         assert!(yaml.contains("opening_prompt: /recap"), "{yaml}");
         assert!(!yaml.contains("permissionMode"), "{yaml}");
+    }
+
+    #[test]
+    fn a_profile_document_names_its_backend_and_one_without_it_reads_as_the_default() {
+        let home = home();
+        let home = Some(home.as_path());
+        let yaml = profile_to_yaml(&sample(), home);
+        assert!(yaml.contains("backend: other-agent"), "{yaml}");
+        let older = yaml.replace("backend: other-agent
+", "");
+        assert!(!older.contains("backend"), "{older}");
+        assert_eq!(profile_from_yaml(&older, home).unwrap().backend, None);
     }
 
     #[test]
@@ -396,6 +415,7 @@ mod tests {
             pinned_order: None,
             session_agents: None,
             remote_control: None,
+            backend: None,
         };
         assert_eq!(
             profile_from_yaml(&profile_to_yaml(&bare, home), home).unwrap(),

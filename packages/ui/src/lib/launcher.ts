@@ -12,21 +12,6 @@ import type { EffortLevel, PermissionMode, Profile, Project } from '@floti/core/
 
 const key = (path: string): string => path.toLowerCase()
 
-/**
- * What each permission mode is called in the picker, in the order it is
- * offered: from asking about everything to asking about nothing. The CLI's own
- * name for the mode is what the launch sentence prints, in mono, so the label
- * here can be words.
- */
-export const PERMISSION_CHOICES: readonly { mode: PermissionMode; label: string }[] = [
-  { mode: 'manual', label: 'Ask first' },
-  { mode: 'plan', label: 'Plan' },
-  { mode: 'acceptEdits', label: 'Accept edits' },
-  { mode: 'auto', label: 'Auto' },
-  { mode: 'dontAsk', label: 'Don’t ask' },
-  { mode: 'bypassPermissions', label: 'Bypass permissions' }
-]
-
 /** A folder the query listed, and where in its name the query was found. */
 export interface ProjectMatch {
   project: Project
@@ -196,6 +181,9 @@ export interface SentenceWorktree {
  * whether it can start agents of its own. A new worktree it starts in is named
  * with its branch and the branch it is cut from. `model` and `effort` are the
  * pickers' when given, and the profile's when left out.
+ *
+ * An agent file with a command line (`command`) runs that line as a plain
+ * tab, and the sentence says only that.
  */
 export function launchSentence(options: {
   cwd: string
@@ -209,9 +197,20 @@ export function launchSentence(options: {
   agent?: SentenceAgent | null
   rules?: 'flags' | 'named'
   worktree?: SentenceWorktree | null
+  /** The command line an agent file runs as a plain tab. */
+  command?: string | null
 }): SentencePart[] {
   const { cwd, home, profile, permissionMode, resume } = options
   const agent = options.agent ?? null
+  if (options.command != null) {
+    return [
+      { text: 'Runs ' },
+      { text: options.command, mono: true },
+      { text: ' in ' },
+      { text: homePath(cwd, home), mono: true },
+      { text: agent === null ? ' as a plain tab.' : ` as a plain tab, as the ${agent.name} agent.` }
+    ]
+  }
   const rules = options.rules ?? 'flags'
   const worktree = resume === null ? (options.worktree ?? null) : null
   const parts: SentencePart[] =

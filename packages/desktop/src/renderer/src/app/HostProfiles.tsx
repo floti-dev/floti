@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react'
 import type { Profile, ProfileDraft, Project, SessionRecord } from '@floti/core/types'
 import { DeleteProfileDialog, ProfileEditor, ProfileList, type ProfilePrediction } from '@floti/ui'
 import { bridgeFor } from './bridge'
+import { useInstalledBackends } from './useInstalledBackends'
 import { useProfiles } from './useProfiles'
 
 export interface HostProfilesProps {
@@ -45,6 +46,7 @@ export function HostProfiles({
 }: HostProfilesProps): JSX.Element {
   const state = useProfiles(host)
   const [editing, setEditing] = useState<Profile | ProfileDraft | null>(null)
+  const backends = useInstalledBackends(host, editing !== null)
   const [problems, setProblems] = useState<string[]>([])
   // A request opens the editor once, as it arrives: adjusted while rendering,
   // so the editor is open in the same commit that brought the request.
@@ -115,6 +117,7 @@ export function HostProfiles({
       {editing !== null && (
         <ProfileEditor
           initial={editing}
+          backends={backends}
           projects={[...projects]}
           predict={predict}
           problems={problems}

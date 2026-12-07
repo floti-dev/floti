@@ -42,6 +42,8 @@ export interface RemoteSessionRow {
   title?: string
   /** The agent it was started as; absent for none. */
   agent?: string
+  /** The backend running it, by the host's id. */
+  backend: string
   cwd: string
   state: P.SessionActivity | 'running'
 }
@@ -148,6 +150,7 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
             name: row.label ?? row.name,
             ...(row.title == null ? {} : { title: row.title }),
             ...agentOfRow(row),
+            backend: row.backend,
             cwd: row.cwd,
             state: host?.activity.get(row.id) ?? 'running'
           })),

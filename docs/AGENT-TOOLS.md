@@ -633,6 +633,16 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   and restores it without the agent only when asked (`withoutAgent`); a
   restore of one that is gone reopens it without the agent and says so. A
   session taken back from the keeper is composed by nothing: it never stopped.
+- An agent file with a `command` line is a plain tab a person starts from the
+  launcher: `agents:list` gives it the plain backend (`shell`) alone, and a
+  launch runs its line through the user's shell on the plain backend, with
+  its `submit` and `stop` keys, in the folder picked
+  (`command_agent_backend` in `server/hosted/children/commands.rs`). It gets
+  no tools, rules, history or workspace parts, so a file that also names tool
+  rules or a body is refused at launch, and the launcher says so before it
+  starts and offers no profile, model, effort or mode. It keeps no
+  conversation, so a resume of one is refused; and it takes no task, so
+  `agents_start` refuses it (`agents_available` lists no backend for it).
 - Claude Code's own agents (its `agents/` files, chosen with `--agent`) are
   its subagents, and Floti calls them Subagents wherever it shows them (the
   profile editor and its view of what a profile composes), so the two never

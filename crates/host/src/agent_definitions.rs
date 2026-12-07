@@ -144,6 +144,15 @@ impl AgentDefinition {
         }
     }
 
+    /// The command line it runs as a plain tab when it is one: an agent file
+    /// with a `command` line, which a person starts from a launcher.
+    pub fn command_line(&self) -> Option<&str> {
+        self.command
+            .as_deref()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+    }
+
     /// The model the agent gives for `backend`.
     pub fn model_for(&self, backend: &BackendId) -> Option<&str> {
         keyed(&self.models, backend).map(String::as_str)

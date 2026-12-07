@@ -362,6 +362,7 @@ function launchAgent(name: string, patch: Partial<LaunchAgent> = {}): LaunchAgen
     worktree: false,
     canStart: false,
     cannotRun: null,
+    command: null,
     ...patch
   }
 }
@@ -381,7 +382,7 @@ const AGENTS: LaunchAgents = {
     researchLead
   ],
   bad: [{ name: 'deploy-check', file: 'deploy-check.md', problem: 'permission must be plan', problems: [], hash: null }],
-  backends: [{ id: 'claude-code', name: 'Claude Code' }],
+  backends: [{ id: 'claude-code', name: 'Claude Code', models: ['opus', 'sonnet', 'haiku', 'fable'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], auto: true }],
   folder: '',
   readOnly: null,
   shipped: []

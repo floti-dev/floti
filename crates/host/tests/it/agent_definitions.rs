@@ -23,6 +23,7 @@ use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::agent_cli::{
     self, Command as Subcommand, Start as StartCommand, Stop as StopCommand,
 };
+use floti_host::platform::command_shell::{CommandShell, Native as CommandShellNative};
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
@@ -30,7 +31,7 @@ use floti_host::testkit::{
     GitRepo, OtherAgent, OtherAgentBackend, OtherAgentRecord, PATIENCE, RunningHost, TestClient,
     TestDirs,
 };
-use floti_protocol::BackendId;
+use floti_protocol::{BackendId, WorkspacePart};
 use floti_protocol::channels::agents::{
     AddShippedAgent, AgentInstructions, AgentName, AgentProblem, AgentUnusedLine, AgentsChange,
     AgentsListing, DeleteAgent, DeleteAgentRequest, ListAgents, ReadAgent, RenderAgentInstructions,
@@ -40,9 +41,9 @@ use floti_protocol::channels::common::{PermissionMode, SessionRecord};
 use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
 use floti_protocol::channels::sessions::{
     EffortLevel, HistoryQuery, HistoryRefresh, HistoryResume, HistorySession, HistorySessions,
-    LaunchChoices, LaunchSessionRequest, RestoreSessionsRequest, ResumeSessionRequest,
-    SessionLaunch, SessionList, SessionRestorable, SessionRestore, SessionStart, SessionToRestore,
-    StartSessionRequest,
+    LaunchChoices, LaunchSessionRequest, NotTakenRequest, ProfileList, RestoreSessionsRequest,
+    ResumeSessionRequest, SessionLaunch, SessionList, SessionNotTaken, SessionRestorable,
+    SessionRestore, SessionStart, SessionToRestore, StartSessionRequest,
 };
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -3443,6 +3444,183 @@ async fn a_person_starts_a_session_as_an_agent_composed_as_a_childs_with_no_pare
         Some("acceptEdits")
     );
     assert_eq!(chosen.run.disallowed(), ["Edit", "Write"], "its rules stay");
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// What an agent file's command line runs: it records where it ran and
+/// exits.
+const RECORDING_SCRIPT: &str = r#"import { writeFileSync } from 'node:fs';
+writeFileSync(process.argv[2], JSON.stringify({ cwd: process.cwd() }));
+"#;
+
+/// An agent file whose `command` line runs [`RECORDING_SCRIPT`] through the
+/// user's shell, recording into `record`, with `extra` lines after it.
+fn command_agent(world: &World, record: &Path, extra: &str) -> String {
+    let scripts = world.project("command scripts");
+    let script = scripts.join("record where.mjs");
+    std::fs::write(&script, RECORDING_SCRIPT).expect("write the script");
+    let line = CommandShellNative.command_line(&[
+        text(floti_host::testkit::node()),
+        text(&script),
+        text(record),
+    ]);
+    format!(
+        "---\ndescription: Watches the build.\ncommand: '{}'\n{extra}---\n",
+        line.replace('\'', "''")
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_file_with_a_command_line_starts_from_the_launcher_as_a_plain_tab_and_never_as_a_child()
+ {
+    let world = World::new();
+    let record = world.project("command records").join("watcher ran.json");
+    world.agent(
+        "watcher",
+        &command_agent(&world, &record, "submit: enter\nstop: ctrl-c\n"),
+    );
+    world.agent(
+        "ruled",
+        &command_agent(&world, &record, "allowed_tools: Read\n"),
+    );
+    world.agent("research-lead", RESEARCH_LEAD);
+    let host = world.host().await;
+    let folder = world.project("orbit-api");
+
+    // A launcher lists it as running on the plain backend.
+    let mut client = world.client().await;
+    let listing = client
+        .request::<ListAgents>(&())
+        .await
+        .expect("the agents are listed");
+    let watcher = listing
+        .agents
+        .iter()
+        .find(|agent| agent.name == "watcher")
+        .expect("the command agent is listed");
+    assert_eq!(watcher.backends, ["shell"]);
+    assert_eq!(watcher.cannot_run, None);
+    assert!(watcher.fields.command.is_some());
+
+    // Started, it is a plain tab running its command in the folder, with
+    // the agent on its row and no conversation.
+    let launched = client
+        .request::<SessionLaunch>(&launch_request(&folder, Some("watcher")))
+        .await
+        .expect("the command line starts");
+    assert_eq!(launched.session.backend, BackendId::new("shell"));
+    assert_eq!(launched.session.agent.as_deref(), Some("watcher"));
+    assert_eq!(launched.session.conversation_id, None);
+    let ran: Value = eventually("the command to record where it ran", async || {
+        serde_json::from_slice(&std::fs::read(&record).ok()?).ok()
+    })
+    .await;
+    assert_eq!(
+        resolved(Path::new(ran["cwd"].as_str().expect("a folder"))),
+        folder
+    );
+
+    // One that carries a rule is refused rather than started without it.
+    let refused = client
+        .request::<SessionLaunch>(&launch_request(&folder, Some("ruled")))
+        .await
+        .expect_err("a plain tab cannot enforce a rule");
+    assert!(refused.message.contains("enforce"), "{}", refused.message);
+    drop(client);
+
+    // No session starts it as a child: it takes no task.
+    let lead = world
+        .launch(launch_request(&folder, Some("research-lead")))
+        .await
+        .expect("the lead starts");
+    let refusal = lead
+        .start(json!({ "task": "watch", "agent": "watcher" }))
+        .await;
+    assert!(
+        refusal.refused().contains("command line"),
+        "{}",
+        refusal.refused()
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_runs_on_its_own_backend_and_the_launcher_hears_what_that_backend_will_not_take() {
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("orbit-api");
+    // An overlay with Claude Code's own commands, which the other agent has
+    // no equivalent for.
+    let overlay = world.project("tools");
+    std::fs::create_dir_all(overlay.join(".claude").join("commands"))
+        .expect("make the commands folder");
+    std::fs::write(
+        overlay.join(".claude").join("commands").join("recap.md"),
+        "Recap.\n",
+    )
+    .expect("write a command");
+    let profile = world.profile("other work", &folder, None, None, None);
+    world
+        .db()
+        .execute(
+            "UPDATE profiles SET backend = ?1, overlays = ?2 WHERE id = ?3",
+            rusqlite::params![
+                OTHER,
+                serde_json::to_string(&[text(&overlay)]).unwrap(),
+                profile
+            ],
+        )
+        .expect("give the profile a backend and an overlay");
+    let id = u64::try_from(profile).unwrap();
+
+    let mut client = world.client().await;
+    let listed = client
+        .request::<ProfileList>(&())
+        .await
+        .expect("the profiles are listed");
+    let saved = listed
+        .iter()
+        .find(|each| each.id == id)
+        .expect("the profile is listed");
+    assert_eq!(saved.backend, Some(BackendId::new(OTHER)));
+
+    // Before a launch: what each backend would not take of its overlays.
+    let not_taken = |backend: &str| NotTakenRequest {
+        backend: BackendId::new(backend),
+        profile_id: Some(id),
+    };
+    assert_eq!(
+        client
+            .request::<SessionNotTaken>(&not_taken(OTHER))
+            .await
+            .expect("the parts are told"),
+        [WorkspacePart::Commands]
+    );
+    assert_eq!(
+        client
+            .request::<SessionNotTaken>(&not_taken(CLAUDE))
+            .await
+            .expect("the parts are told"),
+        Vec::<WorkspacePart>::new()
+    );
+    assert!(
+        client
+            .request::<SessionNotTaken>(&not_taken("no-such-agent"))
+            .await
+            .is_err()
+    );
+
+    // A launch with the profile and no backend runs on the profile's.
+    let launched = client
+        .request::<SessionLaunch>(&LaunchSessionRequest {
+            profile_id: Some(id),
+            ..launch_request(&folder, None)
+        })
+        .await
+        .expect("the session starts");
+    assert_eq!(launched.session.backend, BackendId::new(OTHER));
+    assert_eq!(launched.not_taken, [WorkspacePart::Commands]);
+    drop(client);
     host.stop(HostStopReason::Stop).await;
 }
 

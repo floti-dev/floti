@@ -282,6 +282,17 @@ export interface SessionRowProps {
    */
   command?: boolean | undefined
   /**
+   * A plain tab: a command line run as a session of its own, on no agent. It
+   * wears the terminal glyph a command child does, and its accessible name
+   * says it is a plain tab rather than a status it has none of.
+   */
+  plain?: boolean | undefined
+  /**
+   * The backend running it, by name, where it is not the launcher's default:
+   * said after the name, in the hover text and in the accessible name.
+   */
+  backend?: string | undefined
+  /**
    * How many of the sessions it started are waiting for you, counted after its
    * name so a parent says who needs you before anyone opens it.
    */
@@ -374,6 +385,8 @@ export function SessionRow({
   onToggle,
   summary,
   command = false,
+  plain = false,
+  backend,
   needs = 0,
   peeking = false,
   peeks = false
@@ -392,14 +405,15 @@ export function SessionRow({
     // `aside nav button[title]` means as "a project". The wrapper is also what
     // the caret is placed against, so the row's own button holds nothing but
     // the row.
-    <div title={hint} className="relative">
+    <div title={backend === undefined ? hint : `${hint}
+Runs on ${backend}`} className="relative">
       <button
         type="button"
         data-session-row={id}
         aria-current={shown === 'focused' ? 'true' : undefined}
         aria-haspopup={peekable ? 'dialog' : undefined}
         aria-expanded={peekable ? peeking : undefined}
-        aria-label={`${label}, ${state === null ? 'state unknown' : command && note !== '' ? note : SESSION_STATE_LABEL[state]}${agent === undefined ? '' : `, started as the ${agent} agent`}${outside ? ', outside Floti' : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions waiting for you`}`}
+        aria-label={`${label}, ${state === null ? 'state unknown' : (command || plain) && note !== '' ? note : SESSION_STATE_LABEL[state]}${backend === undefined ? '' : `, on ${backend}`}${agent === undefined ? '' : `, started as the ${agent} agent`}${outside ? ', outside Floti' : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions waiting for you`}`}
         onClick={() => onOpen(id)}
         style={{ paddingLeft: indent }}
         className={cn(
@@ -465,10 +479,11 @@ export function SessionRow({
             )}
           </>
         )}
-        {command ? (
+        {command || plain ? (
           <span
             aria-hidden
             data-session-command={state ?? 'unknown'}
+            data-session-plain={plain ? 'true' : undefined}
             style={lead}
             className={cn(
               'grid size-3 shrink-0 place-items-center',
@@ -505,6 +520,11 @@ export function SessionRow({
             </span>
           )}
         </span>
+        {backend !== undefined && (
+          <span data-session-backend={backend} className="shrink-0 truncate text-[11px] leading-[15px] text-fg-subtle">
+            {backend}
+          </span>
+        )}
         {agent !== undefined && <AgentTag name={agent} className="max-w-[96px]" />}
         {expanded === false && summary !== null && summary !== undefined && (
           <span

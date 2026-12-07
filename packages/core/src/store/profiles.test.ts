@@ -84,6 +84,19 @@ describe('profile CRUD', () => {
     expect(readProfile(store, silent.id)?.remoteControl).toBe(true)
   })
 
+  it('keeps the backend a profile runs on, and one without it, or blank, runs on the default', () => {
+    const other = createProfile(store, draft({ name: 'Other', backend: 'other-agent' }))
+    expect(readProfile(store, other.id)?.backend).toBe('other-agent')
+    expect(profileDraft(readProfile(store, other.id)!).backend).toBe('other-agent')
+
+    const plain = createProfile(store, draft({ name: 'Default' }))
+    expect(readProfile(store, plain.id)?.backend).toBeNull()
+    expect(profileDraft(plain)).not.toHaveProperty('backend')
+
+    updateProfile(store, other.id, draft({ name: 'Other', backend: '  ' }))
+    expect(readProfile(store, other.id)?.backend).toBeNull()
+  })
+
   it('updates in place and stamps updated_at', () => {
     const created = createProfile(store, draft())
     const updated = updateProfile(store, created.id, draft({ model: 'sonnet', mcp: [] }))

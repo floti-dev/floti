@@ -4,6 +4,7 @@ import {
   EMPTY_INVENTORY,
   type EffectiveEntry,
   type EffectiveMcpServer,
+  type InstalledBackend,
   type Profile,
   type ProfileDraft,
   type Project
@@ -38,7 +39,8 @@ const BLANK: ProfileDraft = {
   agent: null,
   mcp: [],
   openingPrompt: null,
-  pinnedOrder: null
+  pinnedOrder: null,
+  backend: null
 }
 
 const agent =(invocation: string, namespace: string | null): EffectiveEntry => ({
@@ -313,5 +315,67 @@ describe('ProfileEditor', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ agent: 'ghost:helper', mcp: ['gone-server'] }))
+  })
+
+  describe('Backend', () => {
+    const CLAUDE: InstalledBackend = {
+      id: 'claude-code',
+      name: 'Claude Code',
+      models: ['opus', 'sonnet', 'haiku', 'fable'],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      auto: true
+    }
+    const OTHER: InstalledBackend = {
+      id: 'other-agent',
+      name: 'Other Agent',
+      models: ['small', 'large'],
+      efforts: ['low', 'medium', 'high'],
+      auto: false
+    }
+
+    it('offers no Backend picker with Claude Code alone, and Claude Code’s lists', () => {
+      renderEditor({ backends: [CLAUDE] })
+      expect(screen.queryByRole('combobox', { name: 'Backend' })).toBeNull()
+      expect(optionsOf('Model')).toEqual(['Default', 'opus', 'sonnet', 'haiku', 'fable'])
+      expect(optionsOf('Permission mode')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass', 'Auto'])
+    })
+
+    it('offers the host’s backends in its order, and the backend chosen decides the other pickers’ lists', () => {
+      renderEditor({ backends: [CLAUDE, OTHER] })
+      expect(optionsOf('Backend')).toEqual(['Default', 'Claude Code', 'Other Agent'])
+      choose('Backend', 'other-agent')
+      expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
+      expect(optionsOf('Effort')).toEqual(['Default', 'low', 'medium', 'high'])
+      expect(optionsOf('Permission mode')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass'])
+    })
+
+    it('shows Subagent and MCP for Claude Code alone, and keeps their values while hidden', () => {
+      const props = renderEditor({
+        backends: [CLAUDE, OTHER],
+        initial: { ...BLANK, name: 'Hub', root: HUB, agent: 'helper', mcp: ['github'] }
+      })
+      expect(screen.getByRole('combobox', { name: 'Subagent' })).toBeTruthy()
+      expect(screen.getByText('MCP servers')).toBeTruthy()
+      choose('Backend', 'other-agent')
+      expect(screen.queryByRole('combobox', { name: 'Subagent' })).toBeNull()
+      expect(screen.queryByText('MCP servers')).toBeNull()
+      choose('Model', 'large')
+      fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
+      expect(props.onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ backend: 'other-agent', model: 'large', agent: 'helper', mcp: ['github'] })
+      )
+    })
+
+    it('saves Default as no backend, and keeps a saved backend the host does not have', () => {
+      const props = renderEditor({
+        backends: [CLAUDE, OTHER],
+        initial: { ...BLANK, name: 'Hub', root: HUB, backend: 'retired-agent' }
+      })
+      expect(optionsOf('Backend')).toEqual(['Default', 'retired-agent - not installed', 'Claude Code', 'Other Agent'])
+      expect((screen.getByRole('combobox', { name: 'Backend' }) as HTMLSelectElement).value).toBe('retired-agent')
+      choose('Backend', '')
+      fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
+      expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ backend: null }))
+    })
   })
 })

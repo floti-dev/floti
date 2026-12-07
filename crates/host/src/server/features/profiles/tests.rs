@@ -101,6 +101,7 @@ impl World {
             pinned_order: None,
             session_agents: None,
             remote_control: None,
+            backend: None,
         }
     }
 

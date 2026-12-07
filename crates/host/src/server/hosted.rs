@@ -24,17 +24,18 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use floti_protocol::channels::common::{ChildReport, LaunchedAs, SessionRecord};
+use floti_protocol::channels::common::{ChildReport, LaunchedAs, PermissionMode, SessionRecord};
 use floti_protocol::channels::host::{DeviceSession, HostStopReason};
 use floti_protocol::channels::sessions::{
     AlreadyRunning, CloseSessionRequest, HistorySession, LaunchProfileRequest,
-    LaunchSessionRequest, LaunchedProfile, LaunchedSession, Profile, PtermOpenRequest, PtermOpened,
+    LaunchSessionRequest, LaunchedProfile, LaunchedSession, NotTakenRequest, Profile,
+    PtermOpenRequest, PtermOpened,
     RenameSessionRequest, RestorableSession, RestoreOffer, RestoreSessionsRequest,
     RestoreSessionsResult, RestoredSession, ResumeSessionRequest, ResumedSession, SessionEnding,
     SessionResizeRequest, SessionToRestore, StartSessionRequest, UnrestoredSession,
 };
 use floti_protocol::noise::PublicKey;
-use floti_protocol::{BackendId, Knowable};
+use floti_protocol::{BackendId, Knowable, WorkspacePart};
 use tokio::sync::watch;
 
 use super::agent_tools::HostAgentTools;
@@ -47,10 +48,10 @@ use crate::agent::hook::{HookCommand, launch_rules};
 use crate::agent::launch_folder::read_status;
 use crate::agent::rules::LaunchRules;
 use crate::agent::{
-    AgentBackend, Composition, Launch, LaunchFolder, LaunchRequest, LiveRecord, Registration,
-    ResumeRequest, StatusOrigin,
+    AgentBackend, AgentInstructions, Composition, Launch, LaunchFolder, LaunchRequest, LiveRecord,
+    Registration, ResumeRequest, StatusOrigin,
 };
-use crate::agent_definitions::is_plain_command;
+use crate::agent_definitions::{AgentDefinition, is_plain_command};
 use crate::agent_tools::{Grant, GrantScope, KeptGrant};
 use crate::keeper::{HeldKind, Keeper};
 use crate::platform::process_tree::{self, ProcessTree};
@@ -700,7 +701,21 @@ impl Hosted {
             Some(agent) if !chose => request.permission_mode.or(agent.permission),
             _ => request.permission_mode,
         };
+        // An agent file with a command line runs as a plain tab: its command
+        // through the user's shell, with nothing composed it cannot take.
+        let command = agent.as_ref().and_then(AgentDefinition::command_line);
+        if let (Some(agent), Some(_), Some(_)) = (&agent, command, &history) {
+            return Err(format!(
+                "{} is a command line, which keeps no conversation to reopen. {}",
+                agent.name,
+                starting.instead()
+            ));
+        }
         let backend = match (&history, &agent) {
+            (None, Some(agent)) if command.is_some() => {
+                Self::command_agent_backend(agent, command.unwrap_or_default())
+                    .map_err(|problem| format!("{problem} {}", starting.instead()))?
+            }
             (Some(history), Some(agent)) => {
                 // A conversation reopens on the backend that recorded it,
                 // which the agent has to allow, as a start's choice is held.
@@ -711,9 +726,18 @@ impl Hosted {
             (None, Some(agent)) => {
                 self.backend_for(agent, request.backend.as_ref().map(BackendId::as_str), mode)?
             }
-            (None, None) => self.backend(request.backend.as_ref())?,
+            (None, None) => match (&request.backend, &profile) {
+                (Some(asked), _) => self.named_backend(asked)?,
+                (None, Some(profile)) => self.named_backend(&profile_backend(profile))?,
+                (None, None) => self.backend(None)?,
+            },
         };
         let (mut composition, families_off, agent_file) = match &agent {
+            Some(agent) if command.is_some() => (
+                command_composition(agent, profile.as_ref(), mode),
+                Vec::new(),
+                self.agent_file(agent),
+            ),
             Some(agent) => {
                 let as_agent = self
                     .as_agent(agent, backend.as_ref(), profile.as_ref(), mode)
@@ -787,15 +811,16 @@ impl Hosted {
     }
 
     /// A profile's own launch: at its root, named after it, in its own
-    /// permission mode, with its opening prompt. A profile is Claude Code's,
-    /// as a session row with no backend is.
+    /// permission mode, with its opening prompt, on its own backend. A
+    /// profile that names none is Claude Code's, as a session row with no
+    /// backend is.
     pub fn launch_profile(
         &self,
         client: ClientId,
         request: LaunchProfileRequest,
     ) -> std::result::Result<LaunchedProfile, String> {
         let profile = self.profile(request.profile_id)?;
-        let backend = self.named_backend(&BackendId::claude_code())?;
+        let backend = self.named_backend(&profile_backend(&profile))?;
         let composition = composition_of(Some(&profile));
         let launched = self.run(
             Plan {
@@ -825,6 +850,26 @@ impl Hosted {
             composed_instructions: launched.composed_instructions,
             warnings: launched.warnings,
         })
+    }
+
+    /// The parts of a workspace a launch on `request.backend`, composed with
+    /// profile `request.profile_id`'s overlays, would not give its session:
+    /// what that launch's `not_taken` would name, asked before it is made.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the host has no such backend, or the profile is gone.
+    pub fn not_taken(
+        &self,
+        request: &NotTakenRequest,
+    ) -> std::result::Result<Vec<WorkspacePart>, String> {
+        let backend = self.named_backend(&request.backend)?;
+        let profile = request.profile_id.map(|id| self.profile(id)).transpose()?;
+        let composition = composition_of(profile.as_ref());
+        Ok(crate::agent::parts_not_taken(
+            &backend.workspace(),
+            &composition.overlays,
+        ))
     }
 
     /// Reopens a conversation from history as it was had: in the folder
@@ -1870,6 +1915,40 @@ fn composition_of(profile: Option<&Profile>) -> Composition {
         // A session a person starts has a person at it.
         unattended: false,
     }
+}
+
+/// What a launch of `agent`, an agent file with a command line, carries:
+/// the profile's composition, the mode, and the agent's tool rules and body.
+/// A plain command line takes none of the rules or the body, so carrying them
+/// makes its launch refuse rather than start without them.
+fn command_composition(
+    agent: &AgentDefinition,
+    profile: Option<&Profile>,
+    mode: Option<PermissionMode>,
+) -> Composition {
+    let mut composition = composition_of(profile);
+    composition.permission_mode = mode;
+    composition.allowed_tools.clone_from(&agent.allowed_tools);
+    composition
+        .disallowed_tools
+        .clone_from(&agent.disallowed_tools);
+    let body = agent.instructions.trim();
+    if !body.is_empty() {
+        composition.instructions = Some(AgentInstructions {
+            agent: agent.name.clone(),
+            body: body.to_owned(),
+        });
+    }
+    composition
+}
+
+/// The backend a profile's sessions run on: its own, or Claude Code, the
+/// launcher's default, when it names none.
+fn profile_backend(profile: &Profile) -> BackendId {
+    profile
+        .backend
+        .clone()
+        .unwrap_or_else(BackendId::claude_code)
 }
 
 fn paths(list: &[String]) -> Vec<PathBuf> {

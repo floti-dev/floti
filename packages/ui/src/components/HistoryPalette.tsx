@@ -1,7 +1,7 @@
 import type { JSX, KeyboardEvent, ReactNode } from 'react'
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { HistoryMatchLine, HistorySession, LaunchAgents, RestorableSession } from '@floti/core'
-import { HISTORY_NAME_MAX } from '@floti/core/types'
+import { backendName, CLAUDE_CODE_BACKEND, HISTORY_NAME_MAX } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import {
   agentGone,
@@ -877,6 +877,7 @@ function ItemRow({
           />
         )}
         {title}
+        <BackendWord backend={session.backend} />
         {session.agent !== undefined && <AgentTag name={session.agent} gone={gone} />}
         <span className={cn('ml-auto shrink-0 text-[11px] tabular-nums', ended?.danger === true ? 'text-danger' : 'text-fg-subtle')}>
           {running !== null ? (running.working ? 'working' : 'running') : (ended?.text ?? historyWhen(session.lastAt))}
@@ -912,6 +913,7 @@ function ItemRow({
       )}
       {running !== null && <Dot working={running.working} className="absolute top-[14px] left-[18px]" />}
       {title}
+      <BackendWord backend={session.backend} />
       {session.agent !== undefined && <AgentTag name={session.agent} gone={gone} />}
       {kids > 0 && <span className="shrink-0 text-[11px] text-fg-subtle">{kids === 1 ? '1 child' : `${String(kids)} children`}</span>}
       <span className="ml-auto flex shrink-0 items-center gap-2.5 text-[11px] text-fg-subtle">
@@ -1030,6 +1032,7 @@ function Preview({
   const facts = [
     session.branch === undefined ? null : `› ${session.branch}`,
     profile,
+    session.backend === undefined ? null : backendName(session.backend),
     session.agent === undefined ? null : `${session.agent} agent`,
     `${String(session.promptCount)} ${session.promptCount === 1 ? 'prompt' : 'prompts'}`,
     historySpan(session.firstAt, session.lastAt)
@@ -1213,5 +1216,19 @@ function Keys({
         Close
       </KeyButton>
     </>
+  )
+}
+
+/**
+ * The backend that recorded a conversation, named after its title: any but
+ * Claude Code, the default, which every row would otherwise repeat. The
+ * preview's facts name it whichever it is.
+ */
+function BackendWord({ backend }: { backend: string | undefined }): JSX.Element | null {
+  if (backend === undefined || backend === CLAUDE_CODE_BACKEND) return null
+  return (
+    <span data-history-backend={backend} className="shrink-0 text-[11px] text-fg-subtle">
+      {backendName(backend)}
+    </span>
   )
 }

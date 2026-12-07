@@ -9,7 +9,11 @@ import type {
   SessionRecord,
   SessionResources,
 } from "@floti/core";
-import { sessionLabel } from "@floti/core/types";
+import {
+  backendName,
+  CLAUDE_CODE_BACKEND,
+  sessionLabel,
+} from "@floti/core/types";
 import { cn } from "../lib/cn";
 import { shortcutLabel } from "../lib/platform";
 import { ROW_SELECTED } from "../lib/rows";
@@ -170,6 +174,8 @@ export interface SessionsPaneRemoteSession {
   title?: string | undefined;
   /** The agent it was started as, drawn as its agent tag after the name; absent for none. */
   agent?: string | undefined;
+  /** The backend running it, by the host's id; absent where the host did not say. */
+  backend?: string | undefined;
   cwd: string;
   state: SessionState;
   /**
@@ -221,6 +227,17 @@ function agentOf(
 }
 
 /**
+ * The backend a row names after the session's name: any but Claude Code, the
+ * launcher's default, which every row would otherwise repeat. A plain tab
+ * says it is one.
+ */
+function shownBackend(backend: string | undefined): string | undefined {
+  return backend === undefined || backend === CLAUDE_CODE_BACKEND
+    ? undefined
+    : backendName(backend);
+}
+
+/**
  * A row's name, and beside it, muted, what the session's agent says it is
  * doing (`session_title`). The name is what the user calls it and stays
  * whole while it can; the title gives way first, and is not drawn at all
@@ -230,24 +247,36 @@ function SessionName({
   name,
   title,
   agent,
+  backend,
 }: {
   name: string;
   title: string | undefined;
   /** The agent it was started as: its agent tag follows the name. */
   agent?: string | undefined;
+  /** The backend running it, by the host's id: named after the name unless it is Claude Code. */
+  backend?: string | undefined;
 }): JSX.Element {
+  const on = shownBackend(backend);
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-2">
       <span
         className={cn(
           "min-w-0 truncate text-[12.5px] text-fg",
-          title === undefined && agent === undefined
+          title === undefined && agent === undefined && on === undefined
             ? "flex-1"
             : "max-w-[60%] shrink-0",
         )}
       >
         {name}
       </span>
+      {on !== undefined && (
+        <span
+          data-session-backend={on}
+          className="shrink-0 truncate text-[11px] text-fg-subtle"
+        >
+          {on}
+        </span>
+      )}
       {agent !== undefined && (
         <AgentTag name={agent} className="max-w-[96px] self-center" />
       )}
@@ -418,6 +447,11 @@ export function SessionsPane({
                   session.hostSessionId === null
                     ? undefined
                     : agentOf(records.get(session.hostSessionId))
+                }
+                backend={
+                  session.hostSessionId === null
+                    ? undefined
+                    : records.get(session.hostSessionId)?.backend
                 }
                 selected={session.pid === selectedPid}
                 crowded={
@@ -738,6 +772,7 @@ function RemoteRow({
               name={session.name}
               title={session.title}
               agent={session.agent}
+              backend={session.backend}
             />
             {notOpen && (
               <span className="shrink-0 text-[10.5px] text-fg-subtle">
@@ -874,6 +909,7 @@ function Row({
   session,
   title,
   agent,
+  backend,
   selected,
   crowded,
   resources,
@@ -884,6 +920,8 @@ function Row({
   title?: string | undefined;
   /** The agent it was started as, from the host's record. */
   agent?: string | undefined;
+  /** The backend running it, from the host's record. */
+  backend?: string | undefined;
   selected: boolean;
   crowded: boolean;
   resources?: SessionResources | undefined;
@@ -916,7 +954,7 @@ function Row({
             SESSION_STATE_DOT[state],
           )}
         />
-        <SessionName name={name} title={title} agent={agent} />
+        <SessionName name={name} title={title} agent={agent} backend={backend} />
         {session.waitingFor !== null && (
           // The CLI's own sentence, verbatim and never matched against - it
           // comes from whichever dialog is on top. It fits here where it does
@@ -1030,6 +1068,7 @@ function NotOpenRow({
             name={name}
             title={record.title}
             agent={agentOf(record)}
+            backend={record.backend}
           />
         </span>
         <span className="min-w-0 truncate pl-[14px] font-mono text-[10.5px] text-fg-subtle">

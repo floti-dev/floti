@@ -135,6 +135,7 @@ mod tests {
             updated_at: String::new(),
             session_agents: None,
             remote_control: None,
+            backend: None,
         }
     }
 

@@ -45,6 +45,10 @@ export interface TreeSession {
   agent?: string | undefined
   /** A command the session that started it ran as a child, drawn with a terminal glyph in place of a dot. */
   command?: boolean | undefined
+  /** A plain tab: a command line run as a session of its own, with a terminal glyph and no status. */
+  plain?: boolean | undefined
+  /** The backend running it, by name, where it is not the launcher's default. */
+  backend?: string | undefined
   /** A refused start of this session, drawn as one line under its children. */
   notice?: TreeNotice | undefined
   /**
@@ -1189,6 +1193,8 @@ function HostTree({
           onToggle={() => toggle(setFoldedFamilies, session.id)}
           summary={mostUrgent(withNested(started))}
           command={session.command}
+          plain={session.plain}
+          backend={session.backend}
           peeks={session.peeks === true}
           peeking={session.id === peekingRow}
           needs={started.filter((child) => child.state === 'waiting').length}

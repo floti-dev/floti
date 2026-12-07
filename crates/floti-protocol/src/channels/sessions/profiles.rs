@@ -4,6 +4,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::BackendId;
 use crate::channel::Catalogue;
 use crate::channels::common::{PermissionMode, SessionRecord};
 
@@ -111,6 +112,12 @@ pub struct Profile {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub remote_control: Option<bool>,
+    /// The agent backend its sessions run on (protocol 4.4); null for the
+    /// launcher's default, Claude Code. A host before 4.4 sends none, which
+    /// reads as null.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub backend: Option<BackendId>,
     /// ISO 8601.
     pub created_at: String,
     /// ISO 8601.
@@ -144,6 +151,12 @@ pub struct ProfileDraft {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub remote_control: Option<bool>,
+    /// The agent backend its sessions run on, as a saved profile's `backend`
+    /// says. A client before protocol 4.4 sends none, which is the
+    /// launcher's default.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub backend: Option<BackendId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

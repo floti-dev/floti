@@ -1334,6 +1334,19 @@
         "type": "array"
       }
     },
+    "session:notTaken": {
+      "capability": null,
+      "kind": "request",
+      "request": {
+        "$ref": "#/$defs/NotTakenRequest"
+      },
+      "response": {
+        "items": {
+          "$ref": "#/$defs/WorkspacePart"
+        },
+        "type": "array"
+      }
+    },
     "session:notify": {
       "capability": null,
       "event": {
@@ -7259,6 +7272,25 @@
       "format": "double",
       "type": "number"
     },
+    "NotTakenRequest": {
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/BackendId"
+        },
+        "profileId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "backend"
+      ],
+      "type": "object"
+    },
     "NoticeCause": {
       "oneOf": [
         {
@@ -8923,6 +8955,17 @@
             "null"
           ]
         },
+        "backend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackendId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "createdAt": {
           "type": "string"
         },
@@ -9058,6 +9101,17 @@
             "string",
             "null"
           ]
+        },
+        "backend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackendId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "effort": {
           "anyOf": [

@@ -61,6 +61,19 @@ describe('the crumb of a session that handed control back', () => {
 describe('childTab', () => {
   const command = { command: 'pnpm test', parentName: 'api-refactor' }
 
+  it('draws a plain tab as the terminal glyph saying plain tab, and keeps what its program reports', () => {
+    expect(childTab(session({ backend: 'shell' }), 'running')).toEqual({
+      indicator: 'running',
+      command: true,
+      stateWord: 'plain tab'
+    })
+    expect(childTab(session({ backend: 'shell', status: 'exited', exitCode: 0 }), 'ended')).toMatchObject({
+      command: true,
+      stateWord: 'exited 0'
+    })
+    expect(childTab(session({ backend: 'shell' }), 'busy')).toEqual({ indicator: 'busy' })
+  })
+
   it('draws a command child as the terminal glyph in the glyph’s state, saying running or exited <code>', () => {
     expect(childTab(session({ ...command }), 'busy')).toEqual({
       indicator: 'running',

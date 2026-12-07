@@ -110,6 +110,18 @@ describe('History with nothing typed', () => {
     expect(options()[0]?.querySelector('[data-agent-tag="researcher"]')).not.toBeNull()
   })
 
+  it('names the backend that recorded a conversation on its row unless it is Claude Code, and in its preview always', () => {
+    renderPalette({
+      recent: answer([
+        historySession({ sessionId: 'a', backend: 'shell' }),
+        historySession({ sessionId: 'b', backend: 'claude-code' })
+      ])
+    })
+    expect(options()[0]?.querySelector('[data-history-backend]')?.textContent).toBe('Plain tab')
+    expect(options()[1]?.querySelector('[data-history-backend]')).toBeNull()
+    expect(preview()).toContain('Plain tab')
+  })
+
   it('shows a session running now, Enter shows it, and Ctrl+Enter does nothing for it', () => {
     const props = renderPalette({
       recent: answer([historySession({ sessionId: 'LIVE' })]),

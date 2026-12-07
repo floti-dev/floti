@@ -521,6 +521,42 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
   });
 });
 
+describe("SessionsPane backends", () => {
+  it("names the backend a session of another computer runs on, and nothing for Claude Code", () => {
+    renderPane({
+      remoteHosts: [
+        {
+          id: "h-build",
+          name: "build-box",
+          connected: true,
+          sessions: [
+            {
+              key: "h-build:7",
+              name: "deploy",
+              backend: "shell",
+              cwd: "/srv/infra",
+              state: "running",
+            },
+            {
+              key: "h-build:8",
+              name: "review",
+              backend: "claude-code",
+              cwd: "/srv/infra",
+              state: "idle",
+            },
+          ],
+        },
+      ],
+    });
+    const build = screen.getByRole("region", { name: "build-box" });
+    expect(
+      Array.from(build.querySelectorAll("[data-session-backend]")).map(
+        (each) => each.textContent,
+      ),
+    ).toEqual(["Plain tab"]);
+  });
+});
+
 describe("SessionsPane sessions not open here", () => {
   it("lists a session running in the host with no tab on this device as not open here, once, with Open and End", async () => {
     const onEndSession = vi.fn();

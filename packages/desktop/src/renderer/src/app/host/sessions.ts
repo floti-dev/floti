@@ -476,6 +476,8 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         adopt(launched.session)
         return launched
       },
+      'session:notTaken': async (req) =>
+        (await act()).request('session:notTaken', { backend: req.backend, profileId: req.profileId }),
       'profile:launch': async (req) => {
         const launched = launchedProfileFromHost(
           await (await act()).request('profile:launch', { profileId: req.profileId, cols: req.cols, rows: req.rows })

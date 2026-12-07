@@ -22,9 +22,9 @@ export function historySummaryFromHost(summary: P.HistorySummary): HistorySummar
 }
 
 /**
- * A conversation in the host's index. Every one the window lists is Claude
- * Code's, so the backend is not carried; a listing with no search has no
- * `match` at all, as the desktop's own index answers.
+ * A conversation in the host's index, with the backend that recorded it; a
+ * listing with no search has no `match` at all, as the desktop's own index
+ * answers.
  */
 export function historySessionFromHost(session: P.HistorySession): HistorySession {
   return {
@@ -38,6 +38,7 @@ export function historySessionFromHost(session: P.HistorySession): HistorySessio
     title: session.title,
     titleFallback: session.titleFallback,
     label: session.label,
+    backend: session.backend,
     // Set only once its agent titled it; a protocol before 2.2 never says.
     ...(session.agentTitle == null ? {} : { agentTitle: session.agentTitle }),
     // The agent its newest session was started as; a protocol before 2.3 never says.

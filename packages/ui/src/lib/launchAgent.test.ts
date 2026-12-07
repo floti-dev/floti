@@ -1,6 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { EMPTY_INVENTORY, type LaunchAgent, type LaunchAgents, type Profile, type Project } from '@floti/core/types'
-import { agentOptions, agentValuesNote, resolveLaunch, runnableAgent, worktreePlan } from './launchAgent'
+import {
+  EMPTY_INVENTORY,
+  type InstalledBackend,
+  type LaunchAgent,
+  type LaunchAgents,
+  type Profile,
+  type Project
+} from '@floti/core/types'
+import {
+  agentOptions,
+  agentValuesNote,
+  modeChoices,
+  notTakenNote,
+  plainTabNote,
+  resolveLaunch,
+  runnableAgent,
+  worktreePlan
+} from './launchAgent'
 
 function agent(name: string, patch: Partial<LaunchAgent> = {}): LaunchAgent {
   return {
@@ -19,6 +35,7 @@ function agent(name: string, patch: Partial<LaunchAgent> = {}): LaunchAgent {
     worktree: false,
     canStart: false,
     cannotRun: null,
+    command: null,
     ...patch
   }
 }
@@ -51,8 +68,20 @@ const researchLead = agent('research-lead', {
 })
 const docs = profile(1, 'studio-docs', { model: 'haiku' })
 const folders = profile(2, 'orbit', { model: 'sonnet', effort: 'low', permissionMode: 'auto' })
-const CLAUDE = { id: 'claude-code', name: 'Claude Code' }
-const OTHER = { id: 'other-agent', name: 'Other Agent' }
+const CLAUDE: InstalledBackend = {
+  id: 'claude-code',
+  name: 'Claude Code',
+  models: ['opus', 'sonnet', 'haiku', 'fable'],
+  efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  auto: true
+}
+const OTHER: InstalledBackend = {
+  id: 'other-agent',
+  name: 'Other Agent',
+  models: ['small', 'large'],
+  efforts: ['low', 'medium', 'high'],
+  auto: false
+}
 
 describe('resolveLaunch', () => {
   it('with no agent shows the folder profile’s values and runs on Claude Code where the host has it', () => {
@@ -115,7 +144,8 @@ describe('resolveLaunch', () => {
       folderProfile: folders,
       touched: { backend: { id: 'other-agent' } }
     })
-    expect(onOther).toMatchObject({ backend: 'other-agent', model: 'small', effort: 'low', mode: 'auto' })
+    // Other Agent has no Auto, so the profile's Auto is not what it starts with.
+    expect(onOther).toMatchObject({ backend: 'other-agent', model: 'small', effort: 'low', mode: null })
     const onClaude = resolveLaunch({
       agent: lead,
       installed: [CLAUDE, OTHER],
@@ -124,6 +154,108 @@ describe('resolveLaunch', () => {
       touched: {}
     })
     expect(onClaude).toMatchObject({ backend: 'claude-code', model: 'sonnet' })
+  })
+})
+
+describe('resolveLaunch with two backends installed', () => {
+  const installed = [CLAUDE, OTHER]
+
+  it('lists the host’s backends in its order and chooses Claude Code, offering its models, efforts and modes', () => {
+    const launch = resolveLaunch({ agent: null, installed: [OTHER, CLAUDE], profiles: [], folderProfile: null, touched: {} })
+    expect(launch.backends.map((each) => each.id)).toEqual(['other-agent', 'claude-code'])
+    expect(launch.backend).toBe('claude-code')
+    expect(launch.models).toEqual(['opus', 'sonnet', 'haiku', 'fable'])
+    expect(launch.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(launch.modes.map((choice) => choice.label)).toEqual(['Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass', 'Auto'])
+  })
+
+  it('offers the backend picked its own lists, and no Auto where its descriptor has none', () => {
+    const launch = resolveLaunch({
+      agent: null,
+      installed,
+      profiles: [],
+      folderProfile: null,
+      touched: { backend: { id: 'other-agent' } }
+    })
+    expect(launch.backend).toBe('other-agent')
+    expect(launch.models).toEqual(['small', 'large'])
+    expect(launch.efforts).toEqual(['low', 'medium', 'high'])
+    expect(launch.modes.map((choice) => choice.mode)).toEqual([
+      'plan',
+      'manual',
+      'acceptEdits',
+      'dontAsk',
+      'bypassPermissions'
+    ])
+  })
+
+  it('starts a profile on its own backend, and one without a backend on Claude Code', () => {
+    const onOther = profile(3, 'other work', { backend: 'other-agent', model: 'large', effort: 'xhigh' })
+    const launch = resolveLaunch({ agent: null, installed, profiles: [onOther], folderProfile: onOther, touched: {} })
+    // An effort level Other Agent lacks is sent as Default.
+    expect(launch).toMatchObject({ backend: 'other-agent', model: 'large', effort: null })
+    const plain = resolveLaunch({ agent: null, installed, profiles: [folders], folderProfile: folders, touched: {} })
+    expect(plain).toMatchObject({ backend: 'claude-code', model: 'sonnet', effort: 'low', mode: 'auto' })
+  })
+
+  it('starts a profile naming a backend not installed on the launcher’s default', () => {
+    const gone = profile(4, 'gone', { backend: 'retired-agent' })
+    expect(resolveLaunch({ agent: null, installed, profiles: [gone], folderProfile: gone, touched: {} }).backend).toBe(
+      'claude-code'
+    )
+  })
+
+  it('keeps a model the backend does not list, added to the list', () => {
+    const launch = resolveLaunch({
+      agent: null,
+      installed,
+      profiles: [],
+      folderProfile: null,
+      touched: { backend: { id: 'other-agent' }, model: { model: 'custom-7' } }
+    })
+    expect(launch.model).toBe('custom-7')
+    expect(launch.models).toEqual(['small', 'large', 'custom-7'])
+  })
+
+  it('runs an agent with a command line as a plain tab, with nothing to choose', () => {
+    const watcher = agent('watcher', { command: 'npm run watch', backends: ['shell'], profile: 'orbit' })
+    const launch = resolveLaunch({ agent: watcher, installed, profiles: [folders], folderProfile: folders, touched: {} })
+    expect(launch).toEqual({
+      backend: 'shell',
+      backends: [],
+      profile: null,
+      model: null,
+      effort: null,
+      mode: null,
+      fromAgent: [],
+      models: [],
+      efforts: [],
+      modes: [],
+      command: 'npm run watch'
+    })
+    expect(plainTabNote('watcher')).toBe(
+      'watcher runs its command line as a plain tab: no tools, rules, history or workspace parts.'
+    )
+  })
+})
+
+describe('modeChoices', () => {
+  it('offers the five modes, then Auto only for a backend that has it', () => {
+    expect(modeChoices(OTHER)).toHaveLength(5)
+    expect(modeChoices(CLAUDE).at(-1)).toEqual({ mode: 'auto', label: 'Auto' })
+    expect(modeChoices(null)).toHaveLength(5)
+  })
+})
+
+describe('notTakenNote', () => {
+  it('names each part the backend will not take, and nothing when it takes them all', () => {
+    expect(notTakenNote('Other Agent', [])).toBeNull()
+    expect(notTakenNote('Other Agent', ['commands'])).toBe(
+      'Other Agent will not take the slash commands in this profile’s projects; it starts without it.'
+    )
+    expect(notTakenNote('Claude Code', ['codex', 'pi'])).toBe(
+      'Claude Code will not take the Codex folder and Pi folder in this profile’s projects; it starts without them.'
+    )
   })
 })
 

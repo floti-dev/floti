@@ -1,12 +1,16 @@
-import type {
-  BadAgent,
-  EffortLevel,
-  InstalledBackend,
-  LaunchAgent,
-  LaunchAgents,
-  PermissionMode,
-  Profile,
-  Project
+import { useEffect, useState } from 'react'
+import {
+  CLAUDE_CODE_BACKEND,
+  PLAIN_BACKEND,
+  type BadAgent,
+  type EffortLevel,
+  type InstalledBackend,
+  type LaunchAgent,
+  type LaunchAgents,
+  type PermissionMode,
+  type Profile,
+  type Project,
+  type WorkspacePart
 } from '@floti/core/types'
 
 /**
@@ -19,13 +23,55 @@ import type {
  * changed keeps their choice, and picking another agent changes only the
  * untouched ones. A profile picked beside an agent wins over the agent's.
  * What is shown is exactly what is sent.
+ *
+ * **The pickers offer what the chosen backend takes** (B18): its models and
+ * effort levels from its descriptor, and the five modes plus Auto where it has
+ * Auto. A value the backend refuses (an effort level it lacks, Auto on one
+ * without it) is shown as Default and sent as none; a model it does not list
+ * is kept and added to the list, since the host passes any model on.
+ *
+ * **An agent file with a command line runs as a plain tab** (B3): on the
+ * host's plain backend, with no profile, model, effort or mode to choose.
  */
 
-/** The models the Model picker offers for Claude Code, besides Default. */
-export const MODEL_CHOICES = ['opus', 'sonnet', 'haiku', 'fable'] as const
+/**
+ * Claude Code's choices as the launcher knows them, for a host that has not
+ * said what it has installed (its agents are still being read, or cannot
+ * be): what a start with no agent and no backend named runs on.
+ */
+export const CLAUDE_CODE_CHOICES: InstalledBackend = {
+  id: CLAUDE_CODE_BACKEND,
+  name: 'Claude Code',
+  models: ['opus', 'sonnet', 'haiku', 'fable'],
+  efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  auto: true
+}
 
-/** The backend a session started as no agent runs on when the host has it. */
-const CLAUDE_CODE = 'claude-code'
+/** A permission mode the picker offers, with what it is called there. */
+export interface ModeChoice {
+  mode: PermissionMode
+  label: string
+}
+
+/**
+ * The modes every backend offers, defined by what happens to an action no
+ * rule names, in the order the picker lists them.
+ */
+export const MODE_CHOICES: readonly ModeChoice[] = [
+  { mode: 'plan', label: 'Plan' },
+  { mode: 'manual', label: 'Ask' },
+  { mode: 'acceptEdits', label: 'Accept edits' },
+  { mode: 'dontAsk', label: 'Don’t ask' },
+  { mode: 'bypassPermissions', label: 'Bypass' }
+]
+
+/** Auto, offered after the five for a backend whose own judge decides. */
+export const AUTO_CHOICE: ModeChoice = { mode: 'auto', label: 'Auto' }
+
+/** The modes a launch on `backend` offers: the five, then Auto where it has it. */
+export function modeChoices(backend: InstalledBackend | null): readonly ModeChoice[] {
+  return backend?.auto === true ? [...MODE_CHOICES, AUTO_CHOICE] : MODE_CHOICES
+}
 
 /** A picker the person changed, with its value; absent while it follows the folder or the agent. */
 export interface Touched {
@@ -50,11 +96,21 @@ export interface ResolvedLaunch {
   mode: PermissionMode | null
   /** The pickers whose value came from the agent and nobody changed. */
   fromAgent: readonly AgentField[]
+  /** The models the Model picker offers besides Default: the backend's, and the one shown when it lists none such. */
+  models: readonly string[]
+  /** The effort levels the Effort picker offers besides Default: the backend's. */
+  efforts: readonly EffortLevel[]
+  /** The modes the Permissions picker offers besides Default. */
+  modes: readonly ModeChoice[]
+  /** The command line the agent runs as a plain tab, when it is one; null otherwise. */
+  command: string | null
 }
 
 /**
  * The values a launch in a folder shows: the person's choices, then the
- * agent's, then the folder's profile's.
+ * agent's, then the folder's profile's, narrowed to what the backend chosen
+ * takes. The backend is the person's, then the profile's where the agent
+ * allows it, then Claude Code with no agent, then the first offered.
  */
 export function resolveLaunch(options: {
   agent: LaunchAgent | null
@@ -65,17 +121,13 @@ export function resolveLaunch(options: {
   touched: Touched
 }): ResolvedLaunch {
   const { agent, installed, profiles, folderProfile, touched } = options
+  if (agent?.command != null) return plainTab(agent.command)
   const backends =
     agent === null
       ? installed
-      : agent.backends.map((id) => installed.find((backend) => backend.id === id) ?? { id, name: id })
-  const backend =
-    (touched.backend !== undefined && backends.some((each) => each.id === touched.backend?.id)
-      ? touched.backend.id
-      : undefined) ??
-    (agent === null ? backends.find((each) => each.id === CLAUDE_CODE)?.id : undefined) ??
-    backends[0]?.id ??
-    null
+      : agent.backends.map(
+          (id) => installed.find((backend) => backend.id === id) ?? { id, name: id, models: [], efforts: [], auto: false }
+        )
   const fromAgent: AgentField[] = []
 
   const agentsProfile =
@@ -89,28 +141,97 @@ export function resolveLaunch(options: {
     profile = folderProfile
   }
 
+  const offered = (id: string | null | undefined): string | undefined =>
+    id == null ? undefined : backends.find((each) => each.id.toLowerCase() === id.toLowerCase())?.id
+  const backend =
+    offered(touched.backend?.id) ??
+    offered(profile?.backend) ??
+    (agent === null ? offered(CLAUDE_CODE_BACKEND) : undefined) ??
+    backends[0]?.id ??
+    null
+  const descriptor =
+    backends.find((each) => each.id === backend) ?? (backend === null && agent === null ? CLAUDE_CODE_CHOICES : null)
+
   const agentsModel = agent !== null && backend !== null ? keyed(agent.models, backend) : undefined
   let model: string | null
   if (touched.model !== undefined) model = touched.model.model
   else if (agentsModel !== undefined) model = agentsModel
   else model = profile?.model ?? null
 
+  const efforts = descriptor?.efforts ?? []
   const agentsEffort = agent !== null && backend !== null ? keyed(agent.efforts, backend) : undefined
   let effort: EffortLevel | null
   if (touched.effort !== undefined) effort = touched.effort.effort
   else if (agentsEffort !== undefined) effort = agentsEffort
   else effort = profile?.effort ?? null
+  if (effort !== null && !efforts.includes(effort)) effort = null
 
+  const modes = modeChoices(descriptor)
   let mode: PermissionMode | null
   if (touched.mode !== undefined) mode = touched.mode.mode
   else if (agent?.permission != null) mode = agent.permission
   else mode = profile?.permissionMode ?? null
+  if (mode !== null && !modes.some((choice) => choice.mode === mode)) mode = null
 
   if (touched.model === undefined && agentsModel !== undefined) fromAgent.push('model')
-  if (touched.effort === undefined && agentsEffort !== undefined) fromAgent.push('effort')
-  if (touched.mode === undefined && agent?.permission != null) fromAgent.push('permissions')
+  if (touched.effort === undefined && agentsEffort !== undefined && effort !== null) fromAgent.push('effort')
+  if (touched.mode === undefined && agent?.permission != null && mode !== null) fromAgent.push('permissions')
   if (touched.profile === undefined && agentsProfile !== null) fromAgent.push('profile')
-  return { backend, backends, profile, model, effort, mode, fromAgent }
+  const listed = descriptor?.models ?? []
+  const models = model !== null && !listed.includes(model) ? [...listed, model] : listed
+  return { backend, backends, profile, model, effort, mode, fromAgent, models, efforts, modes, command: null }
+}
+
+/** A launch of an agent file with a command line: a plain tab, with nothing to choose. */
+function plainTab(command: string): ResolvedLaunch {
+  return {
+    backend: PLAIN_BACKEND,
+    backends: [],
+    profile: null,
+    model: null,
+    effort: null,
+    mode: null,
+    fromAgent: [],
+    models: [],
+    efforts: [],
+    modes: [],
+    command
+  }
+}
+
+/**
+ * What a launch of an agent file with a command line says before it starts:
+ * it runs as a plain tab and gets none of what a session on an agent
+ * backend gets.
+ */
+export function plainTabNote(agent: string): string {
+  return `${agent} runs its command line as a plain tab: no tools, rules, history or workspace parts.`
+}
+
+/** What each workspace part is called where a launch says it is not taken. */
+const PART_NAMES: Readonly<Record<WorkspacePart, string>> = {
+  instructions: 'instructions',
+  skills: 'skills',
+  commands: 'slash commands',
+  subagents: 'subagents',
+  workflows: 'workflows',
+  claudeSkills: 'Claude Code skills',
+  codex: 'Codex folder',
+  pi: 'Pi folder',
+  agentsPlugins: 'Antigravity plugins'
+}
+
+/**
+ * The line that says, before a launch, what of the profile's overlays the
+ * backend chosen will not take, and that it still starts: "Claude Code will
+ * not take the Codex folder in this profile's projects; it starts without
+ * it." None when it takes everything.
+ */
+export function notTakenNote(backend: string, parts: readonly WorkspacePart[]): string | null {
+  if (parts.length === 0) return null
+  const named = listed(parts.map((part) => PART_NAMES[part]))
+  const them = parts.length === 1 ? 'it' : 'them'
+  return `${backend} will not take the ${named} in this profile’s projects; it starts without ${them}.`
 }
 
 /**
@@ -244,4 +365,38 @@ function sameName(a: string, b: string): boolean {
 function keyed<V>(map: Readonly<Record<string, V>>, backend: string): V | undefined {
   const found = Object.keys(map).find((key) => key.toLowerCase() === backend.toLowerCase())
   return found === undefined ? undefined : map[found]
+}
+
+/** How a launcher asks its host what a launch would not take (`session:notTaken`). */
+export type ReadNotTaken = (backend: string, profileId: number | null) => Promise<readonly WorkspacePart[]>
+
+/**
+ * What the host says a launch on `backend` with profile `profileId` would not
+ * take, read again whenever either changes; nothing while it is read, when
+ * there is no backend to ask about, or when the host cannot say.
+ */
+export function useNotTaken(
+  read: ReadNotTaken | undefined,
+  backend: string | null,
+  profileId: number | null
+): readonly WorkspacePart[] {
+  const asked = backend === null || read === undefined ? null : `${backend}
+${String(profileId)}`
+  const [answer, setAnswer] = useState<{ asked: string; parts: readonly WorkspacePart[] } | null>(null)
+  useEffect(() => {
+    if (asked === null || backend === null || read === undefined) return
+    let live = true
+    read(backend, profileId).then(
+      (parts) => {
+        if (live) setAnswer({ asked, parts })
+      },
+      () => {
+        if (live) setAnswer({ asked, parts: [] })
+      }
+    )
+    return () => {
+      live = false
+    }
+  }, [asked, backend, profileId, read])
+  return answer !== null && answer.asked === asked ? answer.parts : []
 }
