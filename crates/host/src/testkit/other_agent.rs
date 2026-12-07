@@ -181,21 +181,28 @@ impl OtherAgentRecord {
     /// deny every launch has on its own launch folder. `None` for a run that
     /// was given no hook.
     pub fn rules(&self) -> Option<(Vec<String>, Vec<String>)> {
-        let folder = Path::new(self.launch_dir.as_deref()?);
-        let text = std::fs::read_to_string(folder.join(RULES_FILE)).ok()?;
-        let rules = LaunchRules::from_json(&text).expect("rules Floti reads");
-        let own = folder.file_name()?.to_string_lossy().into_owned();
-        let spelled = |effect| -> Vec<String> {
-            rules
-                .rules
-                .rules(effect)
-                .iter()
-                .map(ToString::to_string)
-                .filter(|rule| !(rule.starts_with("write(") && rule.contains(&own)))
-                .collect()
-        };
-        Some((spelled(Effect::Allow), spelled(Effect::Deny)))
+        launch_rules_in(Path::new(self.launch_dir.as_deref()?))
     }
+}
+
+/// The rules the launch whose launch folder is `folder` wrote for `floti
+/// hook`, each in Floti's grammar: what it may do without asking, then what
+/// it may never do, less the deny every launch has on its own launch folder.
+/// `None` where the folder holds no rules.
+pub fn launch_rules_in(folder: &Path) -> Option<(Vec<String>, Vec<String>)> {
+    let text = std::fs::read_to_string(folder.join(RULES_FILE)).ok()?;
+    let rules = LaunchRules::from_json(&text).expect("rules Floti reads");
+    let own = folder.file_name()?.to_string_lossy().into_owned();
+    let spelled = |effect| -> Vec<String> {
+        rules
+            .rules
+            .rules(effect)
+            .iter()
+            .map(ToString::to_string)
+            .filter(|rule| !(rule.starts_with("write(") && rule.contains(&own)))
+            .collect()
+    };
+    Some((spelled(Effect::Allow), spelled(Effect::Deny)))
 }
 
 /// The other fake agent CLI, keeping its state in a folder of a test's tree.

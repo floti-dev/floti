@@ -65,6 +65,8 @@ export interface FakeClaudeLog {
   resumed: boolean
   /** Every tool `--allowedTools` allows without asking. */
   allowedTools: string[]
+  /** `FLOTI_LAUNCH_DIR`: the launch folder whose `rules.json` `floti hook` reads, or null. */
+  launchDir: string | null
   received: string[]
   resized: { cols: number; rows: number }[]
   /** SGR mouse reports (`ESC [ < b ; x ; y M|m`) it was sent, after `/links` asked for them. */

@@ -3,7 +3,7 @@ description: Plans and orders the work with you, hands it out and sees it throug
 backend: claude-code
 worktree: no
 can_start: yes
-disallowed_tools: Edit, Write, NotebookEdit
+disallowed_tools: write(**)
 ---
 You are a lead: you plan and order the work, hand each piece to an agent you
 start and see it through.

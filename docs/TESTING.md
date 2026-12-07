@@ -603,6 +603,16 @@ config dir is `CLAUDE_CONFIG_DIR`, or `~/.claude`.
   `Bash(git log:*)` is one rule.
 - `--settings` takes a file or inline JSON; a missing file fails as the CLI
   does. User, project and local settings are loaded too, and logged in order.
+- Hooks: the `hooks` of every settings source run as the real CLI runs them,
+  through bash (Git Bash on Windows) with the event's JSON on standard input,
+  at SessionStart, UserPromptSubmit, PreToolUse, PostToolUse,
+  PermissionRequest and Stop. A PreToolUse answer of allow, ask or deny (or
+  exit 2) decides the tool, the most restrictive of several winning; a deny
+  rule of the settings or flags still refuses, Plan refuses a write, and no
+  answer leaves it to the mode. Each run is logged in `hooks`, and
+  `FLOTI_LAUNCH_DIR` as `launchDir`. `/act read|write|run|fetch <target>`
+  calls Read, Write, Bash or WebFetch through all of it, logged in `actions`
+  with the hook's answer and the outcome, and an ask waits as `/wait` does.
 - Instructions: `<config dir>/CLAUDE.md`, then each folder from the root down
   to the working directory. In each, `CLAUDE.md` is loaded; `AGENTS.md` only
   where no `CLAUDE.md` was found in that folder or above it, unless settings

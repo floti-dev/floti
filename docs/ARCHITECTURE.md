@@ -590,6 +590,22 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   rules cannot be read), never allow.
   It starts no process, opens no socket and reads nothing beyond the launch
   folder, since it runs once per tool call.
+- Claude Code is hook-bound (`agent/claude_code`). Its binding writes the
+  launch's `--settings` file, `settings.json` in the launch folder, with
+  `floti hook claude-code` on SessionStart, UserPromptSubmit, PreToolUse,
+  PostToolUse, PostToolUseFailure, PermissionRequest, Notification, Stop and
+  StopFailure, as one bash-safe command line (Claude Code runs hooks through
+  Git Bash on Windows); nothing is written under `~/.claude`. Its modes are
+  Claude Code's own (manual is `default`), and a launch that names no mode
+  runs in Auto, where the hook defers whatever no rule names to Claude Code's
+  own settings and judge, as a launch without the hook did. No allow rule is
+  on the command line. Each deny rule is also passed in `--disallowedTools`
+  where Claude Code's spelling refuses exactly as much (`deny_backstop`), so
+  a hook that cannot run (Claude Code takes a hook that fails to start as a
+  non-blocking error) still leaves the deny rules held. A deny rule in the
+  user's own Claude Code settings beats a hook allow, and Plan refuses
+  writes whatever the hook says. Status still comes from Claude Code's
+  session records.
 - Every backend resumes in the directory history recorded; for Claude Code,
   `claude --resume` there. Claude Code's transcripts are found by scanning
   `projects/*` for `<uuid>.jsonl`, never by deriving a path.

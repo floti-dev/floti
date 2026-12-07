@@ -21,6 +21,24 @@
 //   unless the settings set `instructionFiles` to `claude-md-and-agents-md`,
 //   when both load, each once. `--append-system-prompt-file` is read and
 //   logged as composed instructions.
+// - It runs the command hooks every settings source gives (`hooks`, by event,
+//   with a matcher where the event takes one) as Claude Code 2.1.337 was
+//   measured running them: through bash (Git Bash on Windows, as
+//   `CLAUDE_CODE_GIT_BASH_PATH` or the `git` on the PATH finds it), with the
+//   event as JSON on its input (`session_id`, `transcript_path`, `cwd`,
+//   `permission_mode` (`default` for manual), `hook_event_name` and the
+//   event's own fields) and `CLAUDE_PID` in its environment. It runs
+//   SessionStart when it starts, PermissionRequest when it draws a permission
+//   prompt, and around `/act`: UserPromptSubmit, PreToolUse, PostToolUse when
+//   the tool ran, and Stop. A PreToolUse hook answers with
+//   `hookSpecificOutput.permissionDecision` allow, ask or deny; no output, or
+//   a failed hook (any exit but 0 and 2, a missing program among them), is no
+//   answer; exit 2 refuses. Its own deny rules (`--disallowedTools`, the
+//   settings' `permissions.deny`) refuse whatever a hook answers; a hook's
+//   ask shows its prompt in every mode; plan refuses a write even a hook
+//   allows; with no answer its own allow rules and mode decide, its
+//   classifier allowing a command in plan and auto. FLOTI_LAUNCH_DIR is
+//   logged as `launchDir`, each hook run in `hooks` as `{ event, answer }`.
 // - An interactive run draws a prompt, echoes what is typed, and writes the
 //   files a host reads: the session registry record
 //   (`<config>/sessions/<pid>.json`) with a `<pid>.<hash>.key` credential
@@ -66,6 +84,14 @@
 //                  crashed Windows program does
 //   /wait        report status "waiting" until y or n is pressed; everything
 //                else typed, pasted or pressed is ignored until then
+//   /act <kind> <target>  one of its tools as a turn, its hooks and rules
+//                deciding: `read <path>` (Read), `write <path>` (Write),
+//                `run <command line>` (Bash) or `fetch <url>` (WebFetch).
+//                Carried out, a write writes the file and the rest reach
+//                nothing; refused, it answers `Refused.`; asked, it holds at
+//                its prompt as `/wait` does and y carries it out. Each is
+//                logged in `actions` as `{ kind, target, answer, outcome }`,
+//                the outcome `ran`, `refused`, `allowed` or `declined`.
 //   /busy <ms>   report status "busy" for that long, or until Escape
 //   /busy hold   report status "busy" until `/idle` is typed or Escape is
 //                pressed, so a test ends the turn when it means to and not
@@ -131,7 +157,7 @@
 //                reports received from then on are logged in `mouse`.
 //   anything else  is a prompt: recorded in history and the transcript, answered
 
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   appendFileSync,
@@ -145,7 +171,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   childScript,
   ENABLE_BRACKETED_PASTE,
@@ -426,7 +452,10 @@ const runLog = new RunLog(configDir, {
   mcpCalls: [],
   reports: [],
   background: [],
-  turns: []
+  turns: [],
+  launchDir: (process.env.FLOTI_LAUNCH_DIR ?? '').trim() || null,
+  hooks: [],
+  actions: []
 })
 const log = runLog.data
 const saveLog = () => runLog.save()
@@ -565,6 +594,7 @@ function loadInstructions() {
 loadSettings()
 loadMcpServers()
 loadInstructions()
+const hookCommands = loadHooks()
 log.openingPrompt = parsed.positionals[0] ?? null
 // `--remote-control` alone is Remote Control without a name, which is the empty
 // string here; absent is null.
@@ -596,6 +626,189 @@ function toolRules(values) {
     if (current !== '') rules.push(current)
   }
   return rules
+}
+
+// ---------------------------------------------------------------------------
+// Hooks, rules and the mode, as Claude Code 2.1.337 applies them
+// ---------------------------------------------------------------------------
+
+/**
+ * The command hooks every settings source gives, by event: `{ matcher,
+ * command }` each, in the order the sources load.
+ */
+function loadHooks() {
+  const byEvent = {}
+  for (const { value } of log.settings) {
+    const hooks = value?.hooks
+    if (hooks === null || typeof hooks !== 'object') continue
+    for (const [event, entries] of Object.entries(hooks)) {
+      for (const entry of Array.isArray(entries) ? entries : []) {
+        for (const hook of Array.isArray(entry?.hooks) ? entry.hooks : []) {
+          if (hook?.type !== 'command' || typeof hook.command !== 'string') continue
+          ;(byEvent[event] ??= []).push({ matcher: entry.matcher ?? '', command: hook.command })
+        }
+      }
+    }
+  }
+  return byEvent
+}
+
+/**
+ * The bash Claude Code runs hook commands through: Git Bash on Windows (the
+ * one `CLAUDE_CODE_GIT_BASH_PATH` names, else the one beside `git` on the
+ * PATH), `bash` elsewhere. `null` when there is none.
+ */
+const hookShell = (() => {
+  if (!onWindows) return 'bash'
+  const named = (process.env.CLAUDE_CODE_GIT_BASH_PATH ?? '').trim()
+  if (named !== '') return isFile(named) ? named : null
+  for (const dir of (process.env.PATH ?? '').split(';').filter((dir) => dir !== '')) {
+    if (!isFile(join(dir, 'git.exe'))) continue
+    for (const root of [dirname(dir), dirname(dirname(dir))]) {
+      const bash = join(root, 'bin', 'bash.exe')
+      if (isFile(bash)) return bash
+    }
+  }
+  return null
+})()
+
+/** The mode as Claude Code runs in it, and as its hook events name it. */
+const mode = (() => {
+  const named = opts.permissionMode ?? 'default'
+  return named === 'manual' ? 'default' : named
+})()
+
+/**
+ * Runs every hook for `event` whose matcher takes `toolName`, through bash,
+ * with the event as Claude Code writes it on its input and `CLAUDE_PID` in
+ * its environment, and answers what a PreToolUse hook decided: `allow`,
+ * `ask` or `deny`, or `none` for no output, a hook that failed without
+ * blocking (any exit but 0 and 2), or no hook at all. Exit 2 blocks, which
+ * before a tool is a refusal. Each run is logged in `hooks` as `{ event,
+ * answer }`. Claude Code's own `defer` is not taken: an interactive run
+ * treats it as no answer.
+ */
+function runHook(event, fields = {}) {
+  const toolName = fields.tool_name ?? ''
+  const hooks = (hookCommands[event] ?? []).filter(
+    ({ matcher }) => matcher === '' || matcher === '*' || new RegExp(`^(?:${matcher})$`).test(toolName)
+  )
+  if (hooks.length === 0) return 'none'
+  const input = JSON.stringify({
+    session_id: sessionId,
+    transcript_path: transcriptFile,
+    cwd,
+    permission_mode: mode,
+    hook_event_name: event,
+    ...fields
+  })
+  let decided = 'none'
+  for (const { command } of hooks) {
+    let answer = 'none'
+    const ran =
+      hookShell === null
+        ? { error: new Error('no bash to run hooks with') }
+        : spawnSync(hookShell, ['-c', command], {
+            input,
+            encoding: 'utf8',
+            env: { ...process.env, CLAUDE_PID: String(process.pid) },
+            windowsHide: true
+          })
+    if (ran.error === undefined && ran.status === 2) answer = 'deny'
+    if (ran.error === undefined && ran.status === 0 && event === 'PreToolUse') {
+      try {
+        const word = JSON.parse((ran.stdout ?? '').trim() || 'null')?.hookSpecificOutput?.permissionDecision
+        if (['allow', 'ask', 'deny'].includes(word)) answer = word
+      } catch {
+        // Not an answer.
+      }
+    }
+    log.hooks.push({ event, answer })
+    // The most restrictive answer of every hook that ran wins.
+    const order = ['none', 'allow', 'ask', 'deny']
+    if (order.indexOf(answer) > order.indexOf(decided)) decided = answer
+  }
+  saveLog()
+  return decided
+}
+
+/** The permission rules of `effect` the settings and the flags give. */
+function claudeRules(effect) {
+  const flagged = effect === 'deny' ? log.disallowedTools : log.allowedTools
+  const set = []
+  for (const { value } of log.settings) {
+    const rules = value?.permissions?.[effect]
+    if (Array.isArray(rules)) set.push(...rules.filter((rule) => typeof rule === 'string'))
+  }
+  return [...set, ...flagged]
+}
+
+/** Whether Claude Code's rule `rule` names the tool `tool` with `input`. */
+function ruleNames(rule, tool, input) {
+  const call = /^([A-Za-z]+)(?:\((.*)\))?$/.exec(rule.trim())
+  if (call === null) return false
+  const [, name, argument] = call
+  const edits = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit']
+  const sameTool = name === tool || (edits.includes(name) && edits.includes(tool))
+  if (!sameTool) return false
+  if (argument === undefined || argument === '**') return true
+  if (tool === 'Bash') {
+    const prefix = argument.endsWith(':*') ? argument.slice(0, -2) : null
+    const line = input.command.trim()
+    return prefix === null ? line === argument : line === prefix || line.startsWith(`${prefix} `)
+  }
+  if (tool === 'WebFetch' && argument.startsWith('domain:')) {
+    try {
+      return new URL(input.url).hostname === argument.slice('domain:'.length)
+    } catch {
+      return false
+    }
+  }
+  return false
+}
+
+/** Whether `path` is the working folder or inside it. */
+function insideCwd(path) {
+  const from = relative(cwd, resolve(cwd, path))
+  return from === '' || (!from.startsWith('..') && !isAbsolute(from))
+}
+
+/**
+ * What Claude Code does with a call its hooks gave no answer for, in its
+ * mode, as measured: its classifier lets a command through in plan and auto
+ * (the fake's classifier allows everything), reads in its working folder
+ * pass, accept edits writes there, and anything else asks.
+ */
+function ownJudgement(tool, input) {
+  if (claudeRules('allow').some((rule) => ruleNames(rule, tool, input))) {
+    return mode === 'plan' && tool === 'Write' ? 'refused' : 'ran'
+  }
+  if (mode === 'bypassPermissions' || mode === 'auto') return 'ran'
+  if (mode === 'dontAsk') return 'refused'
+  if (tool === 'Read' && insideCwd(input.file_path)) return 'ran'
+  if (mode === 'plan' && tool === 'Bash') return 'ran'
+  if (mode === 'plan' && tool === 'Write') return 'refused'
+  if (mode === 'acceptEdits' && tool === 'Write' && insideCwd(input.file_path)) return 'ran'
+  return 'ask'
+}
+
+/**
+ * What becomes of the tool call `tool` with `input`: its PreToolUse hooks
+ * answer first, logged in `entry.answer`. A deny, from the hook or from a
+ * deny rule (which a hook's allow never beats), refuses it; a hook's ask
+ * shows the prompt, in every mode; a hook's allow runs it, except a write in
+ * plan mode, which plan refuses whatever a hook says; no answer leaves it to
+ * Claude Code's own rules and mode (`ownJudgement`).
+ */
+function decideTool(tool, input, entry) {
+  const decided = runHook('PreToolUse', { tool_name: tool, tool_input: input })
+  entry.answer = decided
+  saveLog()
+  if (decided === 'deny') return 'refused'
+  if (claudeRules('deny').some((rule) => ruleNames(rule, tool, input))) return 'refused'
+  if (decided === 'ask') return 'ask'
+  if (decided === 'allow') return mode === 'plan' && tool === 'Write' ? 'refused' : 'ran'
+  return ownJudgement(tool, input)
 }
 
 if (resume !== undefined) {
@@ -723,6 +936,8 @@ function exit(code) {
 
 let buffer = ''
 let asking = false
+/** What a y or n answers for an `/act` call held at its prompt, or null. */
+let pendingQuestion = null
 let lastInterrupt = 0
 /** Turns in progress: `/busy` and a foreground MCP call each hold one. */
 let working = 0
@@ -1122,9 +1337,11 @@ function run(line) {
   if (command === '/wait') {
     asking = true
     setStatus('waiting', 'permission prompt')
+    runHook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'fake tool' } })
     out('\r\nAllow fake tool? (y/n)')
     return
   }
+  if (command === '/act') return act(line.trim().slice('/act'.length).trim())
   if (command === '/busy') {
     working += 1
     setStatus('busy')
@@ -1211,6 +1428,56 @@ function run(line) {
   answer(`You said: ${line}`)
 }
 
+/**
+ * `/act <kind> <target>`: one of its own tools as its model would call it, as
+ * a turn. `read <path>` is Read, `write <path>` Write, `run <command line>`
+ * Bash and `fetch <url>` WebFetch. Its hooks and rules decide
+ * (`decideTool`): carried out, a write writes the file, and a read, a run
+ * and a fetch are recorded and reach nothing; refused, it answers
+ * `Refused.`; asked, its prompt holds as `/wait`'s does and y carries it
+ * out. Each is logged in `actions` as `{ kind, target, answer, outcome }`.
+ */
+function act(rest) {
+  const space = rest.indexOf(' ')
+  const kind = space < 0 ? rest : rest.slice(0, space)
+  const target = space < 0 ? '' : rest.slice(space + 1).trim()
+  const calls = {
+    read: ['Read', { file_path: resolve(cwd, target) }],
+    write: ['Write', { file_path: resolve(cwd, target), content: `written by ${BACKEND}\n` }],
+    run: ['Bash', { command: target, description: `Run ${target}` }],
+    fetch: ['WebFetch', { url: target, prompt: 'Read the page' }]
+  }
+  const call = calls[kind]
+  if (call === undefined || target === '') return answer('usage: /act read|write|run|fetch <target>')
+  const [tool, input] = call
+  const entry = { kind, target, answer: null, outcome: null }
+  log.actions.push(entry)
+  working += 1
+  setStatus('busy')
+  saveLog()
+  runHook('UserPromptSubmit', { prompt: `/act ${rest}` })
+  const finish = (outcome) => {
+    entry.outcome = outcome
+    const carried = outcome === 'ran' || outcome === 'allowed'
+    if (carried && kind === 'write') writeFileSync(input.file_path, input.content)
+    if (carried) runHook('PostToolUse', { tool_name: tool, tool_input: input, tool_response: {} })
+    runHook('Stop', { stop_hook_active: false })
+    working -= 1
+    setStatus(working === 0 ? 'idle' : 'busy')
+    saveLog()
+    answer(carried ? 'Done.' : 'Refused.')
+    drainTurns()
+    drainQueue()
+  }
+  const decided = decideTool(tool, input, entry)
+  if (decided !== 'ask') return finish(decided)
+  asking = true
+  pendingQuestion = (yes) => finish(yes ? 'allowed' : 'declined')
+  setStatus('waiting', 'permission prompt')
+  runHook('PermissionRequest', { tool_name: tool, tool_input: input })
+  out(`\r\nAllow ${tool}? (y/n)`)
+}
+
 /** Escape, Claude Code's stop key: it ends the oldest turn in progress. */
 function onStop() {
   if (asking || runningTurns.length === 0) return
@@ -1235,6 +1502,11 @@ function onKey(key) {
     asking = false
     log.answers.push(key)
     saveLog()
+    if (pendingQuestion !== null) {
+      const answered = pendingQuestion
+      pendingQuestion = null
+      return answered(key === 'y')
+    }
     setStatus('idle')
     answer(key === 'y' ? 'Allowed.' : 'Denied.')
     drainTurns()
@@ -1305,6 +1577,7 @@ if (isFile(join(cwd, 'fake-untrusted'))) await askTrust()
 setStatus(undefined)
 writeKey()
 saveLog()
+runHook('SessionStart', { source: resume !== undefined ? 'resume' : 'startup' })
 out(
   `\x1b[2J\x1b[H* Claude Code v${VERSION} (fake)\r\n` +
     `  ${cwd}\r\n` +

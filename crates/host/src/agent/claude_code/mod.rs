@@ -8,6 +8,13 @@
 //! Floti's data folder. The credential files (`.credentials.json` and every
 //! `sessions/<pid>.<hash>.key`) are named in [`AgentBackend::credential_paths`]
 //! and never opened.
+//!
+//! Its rules are Floti's: `floti hook claude-code` ([`hook`]) runs as a
+//! command hook from the launch's settings file and decides each tool call
+//! from the launch's rules. Its mode is passed as Claude Code's own
+//! `--permission-mode`, never looser than Floti's, and the agent's deny
+//! rules also as `--disallowedTools` ([`deny_backstop`]), for a hook that
+//! cannot run at all. Its status stays on its own session records.
 
 mod argv;
 mod config;
@@ -34,13 +41,15 @@ use floti_protocol::channels::sessions::{EffortLevel, SessionActivity};
 use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 
+use super::rules::{Kind, Rule};
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Conversation,
-    Delivery, ExecutableFixes, ExecutableSetup, HistorySource, Launch, LaunchFolder, LaunchRequest,
-    LaunchSpec, Permissions, PortableDelivery, PromptRecord, PromptTail, Registration,
-    ResumeRequest, Resumer, SessionRef, SignIn, SignInCheck, StatusSource, TestedVersions,
-    ToolRule, ToolSupport, Transcript, Version, VersionCheck,
+    Delivery, EventFormat, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding,
+    HookCommand, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery,
+    PromptRecord, PromptTail, Registration, ResumeRequest, Resumer, SessionRef, SignIn,
+    SignInCheck, StatusSource, TestedVersions, ToolRule, ToolSupport, Transcript, Version,
+    VersionCheck,
 };
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
@@ -124,8 +133,51 @@ const CLAUDE_CODE_MESSAGING: &str = "A child on this computer can also be reache
 
 /// The settings every launch passes with `--settings`, so a workspace and a
 /// repository written in different shapes both reach the session: Claude Code
-/// then loads `CLAUDE.md` and `AGENTS.md` together, each once.
+/// then loads `CLAUDE.md` and `AGENTS.md` together, each once. A launch given
+/// `floti hook` passes them with its hooks beside them ([`launch_settings`]).
 pub const LAUNCH_SETTINGS: &str = r#"{"instructionFiles":"claude-md-and-agents-md"}"#;
+
+/// The launch folder's settings file, passed with `--settings`.
+const SETTINGS_FILE: &str = "settings.json";
+
+/// The events `floti hook` is run at, each with whether it takes a matcher:
+/// the session's start, a prompt, before and after a tool, a permission
+/// prompt and the notifications that say a person is waited on, and a
+/// turn's end or failure.
+const HOOK_EVENTS: [(&str, bool); 9] = [
+    ("SessionStart", false),
+    ("UserPromptSubmit", false),
+    ("PreToolUse", true),
+    ("PostToolUse", true),
+    ("PostToolUseFailure", true),
+    ("PermissionRequest", true),
+    ("Notification", true),
+    ("Stop", false),
+    ("StopFailure", false),
+];
+
+/// [`LAUNCH_SETTINGS`], with `hook` run as a command hook at every one of
+/// [`HOOK_EVENTS`] when it is given. Claude Code runs a hook command through
+/// a POSIX shell (Git Bash on Windows), so the command is
+/// [`HookCommand::shell_line`].
+pub fn launch_settings(hook: Option<&HookCommand>) -> String {
+    let mut settings = serde_json::json!({ "instructionFiles": "claude-md-and-agents-md" });
+    if let Some(hook) = hook {
+        let command = serde_json::json!([{ "type": "command", "command": hook.shell_line() }]);
+        let hooks: serde_json::Map<String, serde_json::Value> = HOOK_EVENTS
+            .iter()
+            .map(|&(event, matched)| {
+                let mut entry = serde_json::json!({ "hooks": command });
+                if matched {
+                    entry["matcher"] = "*".into();
+                }
+                (event.to_owned(), serde_json::json!([entry]))
+            })
+            .collect();
+        settings["hooks"] = hooks.into();
+    }
+    settings.to_string()
+}
 
 /// Where Claude Code is and where it keeps its records.
 #[derive(Debug, Clone)]
@@ -329,7 +381,12 @@ impl ClaudeCodeBackend {
                 None
             }
         };
-        let settings_file = folder.write("settings.json", LAUNCH_SETTINGS)?;
+        // Where the host gave the launch `floti hook`, the hook binding has
+        // written the whole file, hooks and all, already.
+        let settings_file = folder.path().join(SETTINGS_FILE);
+        if !settings_file.is_file() {
+            folder.write(SETTINGS_FILE, LAUNCH_SETTINGS)?;
+        }
 
         let extra_folders = existing(&composition.extra_folders, |path| {
             warnings.push(format!(
@@ -446,6 +503,13 @@ impl AgentBackend for ClaudeCodeBackend {
     }
 
     fn status(&self) -> Option<&dyn StatusSource> {
+        Some(self)
+    }
+
+    /// Its rules are Floti's, decided by `floti hook` from the per-launch
+    /// settings file. Its status stays on its own session records: a turn
+    /// ended by Esc at a prompt fires no hook event.
+    fn hook(&self) -> Option<&dyn HookBinding> {
         Some(self)
     }
 
@@ -601,13 +665,20 @@ impl StatusSource for ClaudeCodeBackend {
 impl ClaudeCodeBackend {
     /// A launch's tool arguments: `--strict-mcp-config` for an unattended
     /// launch; one `--mcp-config` file in the launch folder naming each
-    /// family with the session's bearer token; one `--allowedTools` holding
-    /// what each family allows up front (its read-only tools and its named
-    /// shell commands) and the agent's allowed tools; then `--disallowedTools`
-    /// holding the agent's disallowed tools. Each flag is left out when it
-    /// would hold nothing. The last three are variadic, so they come in that
-    /// order before the next flag (see `argv`), and no rule is passed for a
-    /// server the file does not name.
+    /// family with the session's bearer token; then `--disallowedTools`
+    /// holding the agent's deny rules as Claude Code spells them
+    /// ([`deny_backstop`]). Each flag is left out when it would hold nothing.
+    /// The last two are variadic, so they come in that order before the next
+    /// flag (see `argv`).
+    ///
+    /// What a launch allows (each family's read-only tools and named shell
+    /// commands, and the agent's allowed tools) is `floti hook`'s to decide,
+    /// from the launch's rules, and never a flag. The deny rules are the
+    /// hook's too; they are also passed as flags because a hook that cannot
+    /// run at all (no `floti` where the settings name it) is to Claude Code
+    /// an error it goes on past, under its own mode and rules. A deny flag
+    /// is never looser than the hook's deny, and Claude Code applies it
+    /// whatever a hook answers.
     ///
     /// `--strict-mcp-config` makes the session load the servers its
     /// `--mcp-config` names and no others: not the project's `.mcp.json`,
@@ -640,24 +711,94 @@ impl ClaudeCodeBackend {
             let file = folder.write("mcp.json", serde_json::to_vec_pretty(&json).expect("json"))?;
             args.extend(["--mcp-config".into(), file.into_os_string()]);
         }
-        let allowed: Vec<OsString> = servers
+        let denied: Vec<OsString> = composition
+            .disallowed_tools
             .iter()
-            .flat_map(|server| server.allow_rules(self))
-            .chain(composition.allowed_tools.iter().cloned())
+            .flat_map(|rule| deny_backstop(rule))
             .map(OsString::from)
             .collect();
-        if !allowed.is_empty() {
-            args.push("--allowedTools".into());
-            args.extend(allowed);
-        }
-        if !composition.disallowed_tools.is_empty() {
+        if !denied.is_empty() {
             args.push("--disallowedTools".into());
-            args.extend(composition.disallowed_tools.iter().map(OsString::from));
+            args.extend(denied);
         }
         Ok(Registration {
             args,
             env: Vec::new(),
         })
+    }
+}
+
+/// `floti hook`, given as command hooks in the launch's settings file, which
+/// every launch passes with `--settings`: Claude Code runs it at every one of
+/// [`HOOK_EVENTS`], and reads nothing of it from its own config.
+impl HookBinding for ClaudeCodeBackend {
+    fn format(&self) -> &'static dyn EventFormat {
+        &hook::ClaudeCodeFormat
+    }
+
+    /// Writes the settings file, hooks and all, which the launch then
+    /// passes: no argument or variable of its own.
+    fn give(&self, hook: &HookCommand, folder: &LaunchFolder) -> Result<Registration> {
+        folder.write(SETTINGS_FILE, launch_settings(Some(hook)))?;
+        Ok(Registration::default())
+    }
+}
+
+/// The rule names Floti's grammar gives its own kinds.
+const FLOTI_KINDS: [&str; 5] = ["read(", "write(", "command(", "web(", "tool("];
+
+/// A deny rule as Claude Code's own `--disallowedTools` spells it, for the
+/// backstop: none, one or two rules that refuse exactly what it refuses or
+/// less, never more. A Claude Code allow rule never beats them, so one that
+/// refused more would refuse what Floti's rules allow.
+///
+/// A rule written in Claude Code's spelling is passed as it was written, as
+/// it always was. One in Floti's grammar is spelled in Claude Code's where
+/// the two mean the same: a whole kind (`read(**)` is `Read`, `write(**)` is
+/// `Edit`, which Claude Code applies to every tool that edits a file), a
+/// command by its leading words, the web by search, fetch or one host, and a
+/// tool by its name. A path other than `**`, and a pattern Claude Code's
+/// rules cannot hold, is left to the hook alone.
+pub fn deny_backstop(rule: &str) -> Vec<String> {
+    let rule = rule.trim();
+    let Ok(parsed) = Rule::parse(rule) else {
+        return Vec::new();
+    };
+    if !FLOTI_KINDS.iter().any(|kind| rule.starts_with(kind)) {
+        return vec![rule.to_owned()];
+    }
+    let shown = parsed.to_string();
+    let subject = shown
+        .split_once('(')
+        .and_then(|(_, rest)| rest.strip_suffix(')'))
+        .unwrap_or_default();
+    let plain = |text: &str| !text.contains('*');
+    let one = |text: String| vec![text];
+    match parsed.kind() {
+        Kind::Read if subject == "**" => one("Read".to_owned()),
+        Kind::Write if subject == "**" => one("Edit".to_owned()),
+        Kind::Read | Kind::Write => Vec::new(),
+        Kind::Command => match subject.strip_suffix(" *") {
+            _ if subject == "*" => one("Bash".to_owned()),
+            Some(words) if plain(words) => one(format!("Bash({words}:*)")),
+            None if plain(subject) => one(format!("Bash({subject})")),
+            _ => Vec::new(),
+        },
+        Kind::Web => match subject {
+            "*" => vec!["WebFetch".to_owned(), "WebSearch".to_owned()],
+            "search" => one("WebSearch".to_owned()),
+            "fetch" => one("WebFetch".to_owned()),
+            host if plain(host) => one(format!("WebFetch(domain:{host})")),
+            _ => Vec::new(),
+        },
+        Kind::Tool => match subject.split_once('/') {
+            Some((server, "*")) if plain(server) => one(format!("mcp__{server}")),
+            Some((server, tool)) if plain(server) && plain(tool) => {
+                one(format!("mcp__{server}__{tool}"))
+            }
+            None if plain(subject) => one(subject.to_owned()),
+            _ => Vec::new(),
+        },
     }
 }
 
@@ -692,15 +833,14 @@ impl Permissions for ClaudeCodeBackend {
         ]
     }
 
-    /// Every mode has a name for `--permission-mode` and tool rules pass
-    /// through in the spelling they are written in. A tool rule that is
-    /// empty, or starts with a dash and would be read as another flag, is
-    /// not one the command line can carry.
+    /// Every mode has a name for `--permission-mode`, Auto Claude Code's own
+    /// judge among them. A tool rule is `floti hook`'s to decide, so it is
+    /// one Floti's grammar reads, in Floti's spelling or Claude Code's.
     fn can_enforce(&self, rule: &ToolRule) -> bool {
         match rule {
             ToolRule::PermissionMode(_) => true,
             ToolRule::AllowedTool(tool) | ToolRule::DisallowedTool(tool) => {
-                !tool.trim().is_empty() && !tool.starts_with('-')
+                Rule::parse(tool).is_ok()
             }
         }
     }

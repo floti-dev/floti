@@ -228,16 +228,25 @@ pub trait AgentBackend: Send + Sync {
     /// launched either way. An agent with no way to take a rule enforces
     /// none of them, so the default refuses any rule at all.
     ///
+    /// Where `floti hook` decides the agent's rules, it enforces every rule
+    /// Floti's grammar reads and every mode but Auto, which it takes only
+    /// where the agent has a judge of its own ([`Self::has_auto`]): the hook
+    /// then leaves every action no rule names to that judge. Elsewhere the
+    /// agent's own flags must carry each rule ([`Permissions::can_enforce`]).
+    ///
     /// # Errors
     ///
     /// [`Error::Backend`] naming the rule, such as
     /// `other-agent cannot enforce the disallowed_tools rule Bash(rm:*)`.
     fn check_rules(&self, rules: &ToolRules) -> Result<()> {
+        let auto = ToolRule::PermissionMode(PermissionMode::Auto);
         for rule in rules.rules() {
-            let enforced = self.hook().is_some() && hook::enforces(&rule)
-                || self
+            let enforced = match self.hook() {
+                Some(_) => hook::enforces(&rule) || rule == auto && self.has_auto(),
+                None => self
                     .permissions()
-                    .is_some_and(|permissions| permissions.can_enforce(&rule));
+                    .is_some_and(|permissions| permissions.can_enforce(&rule)),
+            };
             if !enforced {
                 return Err(Error::backend(self.id(), format!("enforce the {rule}")));
             }

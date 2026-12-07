@@ -46,6 +46,16 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   folder (`crates/host/src/agent/launch_folder.rs`), never
   `claude mcp add-json`. A launch folder a crash left is swept at host start,
   and only when every owner is provably gone.
+- What a launch may run without asking reaches it as allow rules in Floti's
+  grammar, one per tool (`tool(floti-agents/agents_start)`) and one per
+  command (`command(floti agent start *)`), in the launch folder's
+  `rules.json`, which `floti hook` reads before each tool call
+  (`FLOTI_LAUNCH_DIR` names the folder). The same folder holds `status.json`,
+  the hook's record of the session's state, and for Claude Code the
+  `settings.json` passed in `--settings` that runs the hook. No allow rule is
+  on a command line; a deny rule is also passed as the agent's own deny flag
+  where its spelling refuses exactly as much, so a hook that cannot start
+  still leaves it held.
 - A session's row keeps what its launch was granted (`agent_tools`: the
   port, the token's SHA-256 and the families), never the token. A host that
   takes back sessions from the keeper binds that port again and accepts each
@@ -548,8 +558,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - The host serves every plugin's tools itself (`server/plugin_tools.rs`
   `HostPluginTools`): for each plugin on, error-free and with its tools on,
   `floti-plugin-<id>` at `/mcp/plugin/<id>`, worded from the manifest, is
-  given to every launch with its read-only tools in `--allowedTools`, with no
-  client attached. Each call goes to the background module's handler
+  given to every launch with its read-only tools allowed without asking, with
+  no client attached. Each call goes to the background module's handler
   (`Registry::call_tool`), naming the session, and is cancelled there when
   the session drops it. The plugin turned off, removed or with its tools
   switched off loses its route at once (404) and is given to no later

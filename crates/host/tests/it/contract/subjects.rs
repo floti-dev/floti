@@ -162,10 +162,46 @@ fn claude_run(log: &Value) -> Run {
         skill_folders,
         servers,
         tool_calls,
-        actions: Vec::new(),
-        launch_dir: None,
-        hook_events: Vec::new(),
+        actions: log["actions"]
+            .as_array()
+            .map(|actions| {
+                actions
+                    .iter()
+                    .map(|acted| Acted {
+                        kind: acted["kind"].as_str().unwrap_or_default().to_owned(),
+                        target: acted["target"].as_str().unwrap_or_default().to_owned(),
+                        answer: acted["answer"].as_str().map(str::to_owned),
+                        outcome: acted["outcome"].as_str().map(str::to_owned),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        launch_dir: log["launchDir"].as_str().map(PathBuf::from),
+        hook_events: log["hooks"]
+            .as_array()
+            .map(|hooks| {
+                hooks
+                    .iter()
+                    .filter_map(|ran| claude_event(ran["event"].as_str()?))
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
     }
+}
+
+/// A Claude Code hook event in Floti's terms, as the other fake names its
+/// events, or `None` for one the contract does not speak of.
+fn claude_event(event: &str) -> Option<&'static str> {
+    Some(match event {
+        "SessionStart" => "start",
+        "UserPromptSubmit" => "prompt",
+        "PreToolUse" => "tool",
+        "PostToolUse" | "PostToolUseFailure" => "after-tool",
+        "PermissionRequest" => "blocked",
+        "Stop" => "turn-end",
+        _ => return None,
+    })
 }
 
 // ---------------------------------------------------------------------------
