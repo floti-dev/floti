@@ -2724,24 +2724,230 @@ fn claude_code_declares_every_feature_but_usage_and_answers_each() {
 }
 
 #[test]
-fn claude_code_takes_every_part_of_a_workspace_and_its_launch_names_nothing_it_could_not_take() {
+fn claude_code_takes_the_portable_layer_and_its_own_parts_and_names_every_other_agents_not_taken() {
     let world = World::new();
     let workspace = world.backend.capabilities().workspace;
     assert_eq!(workspace.instruction_files, ["CLAUDE.md", "AGENTS.md"]);
-    assert_eq!(workspace.takes, WorkspacePart::ALL.to_vec());
-    assert!(workspace.cannot_take.is_empty());
+    assert_eq!(
+        workspace.cannot_take,
+        [
+            WorkspacePart::Codex,
+            WorkspacePart::Pi,
+            WorkspacePart::AgentsPlugins
+        ]
+    );
+    assert_eq!(
+        world.backend.portable(),
+        Some(PortableDelivery {
+            instructions: Delivery::Text,
+            skills: Delivery::Folder,
+        })
+    );
 
-    let overlay = claude_shaped_workspace(&world, "workspace", "# rules\n");
+    let overlay = claude_shaped_workspace(
+        &world,
+        "workspace",
+        "# rules
+",
+    );
     let (launch, _) = world.launch(&LaunchRequest {
         folder: world.folder("work"),
         name: "workspace".into(),
         composition: Composition {
-            overlays: vec![overlay],
+            overlays: vec![overlay.clone()],
             ..Composition::default()
         },
         ..LaunchRequest::default()
     });
     assert!(launch.not_taken.is_empty());
+
+    // Another agent's folders are named and never reach the overlay.
+    for folder in [".codex", ".pi", ".agents/plugins"] {
+        std::fs::create_dir_all(overlay.join(folder)).unwrap();
+    }
+    let before = tree_state(&overlay);
+    let (launch, launch_folder) = world.launch(&LaunchRequest {
+        folder: world.folder("work"),
+        name: "workspace".into(),
+        composition: Composition {
+            overlays: vec![overlay.clone()],
+            ..Composition::default()
+        },
+        ..LaunchRequest::default()
+    });
+    assert_eq!(
+        launch.not_taken,
+        [
+            WorkspacePart::Codex,
+            WorkspacePart::Pi,
+            WorkspacePart::AgentsPlugins
+        ]
+    );
+    let built = launch_folder.path().join("overlays").join("workspace");
+    let mut composed: Vec<String> = std::fs::read_dir(&built)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    composed.sort();
+    assert_eq!(
+        composed,
+        [
+            ".claude-plugin",
+            "agents",
+            "commands",
+            "skills",
+            "workflows"
+        ]
+    );
+    assert_eq!(tree_state(&overlay), before);
+}
+
+#[test]
+fn the_projects_own_shared_skills_reach_the_session_as_a_plugin_folder_of_skills_alone() {
+    let world = World::new();
+    let project = world.folder("my project");
+    write(
+        &project.join("CLAUDE.md"),
+        "# project rules
+",
+    );
+    for (shape, skill, text) in [
+        (".agents", "plan", "shared plan"),
+        (".agents", "think", "shared think"),
+        (".claude", "think", "claude think"),
+    ] {
+        write(
+            &project
+                .join(shape)
+                .join("skills")
+                .join(skill)
+                .join("SKILL.md"),
+            text,
+        );
+    }
+    std::fs::create_dir_all(project.join(".claude").join("commands")).unwrap();
+    let before = tree_state(&project);
+
+    let (launch, folder) = world.launch(&LaunchRequest {
+        folder: project.clone(),
+        name: "own skills".into(),
+        ..LaunchRequest::default()
+    });
+    // The folder's own skills are not a project composed in.
+    assert!(launch.overlays.is_empty(), "{:?}", launch.overlays);
+    // Claude Code reads the folder's own instructions itself.
+    assert!(!launch.composed_instructions);
+    assert!(
+        launch
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("The skill think")),
+        "{:?}",
+        launch.warnings
+    );
+    let args = world.args(&launch);
+    let dir = folder.path().join("overlays").join("my-project");
+    assert_eq!(
+        args.windows(2)
+            .filter(|pair| pair[0] == "--plugin-dir")
+            .map(|pair| pair[1].clone())
+            .collect::<Vec<_>>(),
+        [text(&dir)]
+    );
+    // Only the shared skill Claude Code does not load itself, linked.
+    let skills = dir.join("skills");
+    let mut names: Vec<String> = std::fs::read_dir(&skills)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["plan"]);
+    assert!(is_link(&skills.join("plan")));
+    assert_eq!(
+        real(&skills.join("plan")),
+        project.join(".agents").join("skills").join("plan")
+    );
+    assert!(!dir.join("commands").exists());
+
+    let (output, _log) = world.run(
+        &launch, "/exit
+",
+    );
+    succeeded(&output);
+    folder.remove().unwrap();
+    assert_eq!(tree_state(&project), before);
+
+    // Overlaid as well as run in, its skills come once, through its overlay.
+    let (launch, _folder) = world.launch(&LaunchRequest {
+        folder: project.clone(),
+        name: "overlaid".into(),
+        composition: Composition {
+            overlays: vec![project.clone()],
+            ..Composition::default()
+        },
+        ..LaunchRequest::default()
+    });
+    assert_eq!(launch.overlays, ["my-project"]);
+}
+
+#[test]
+fn a_skill_linked_between_claude_skills_and_agents_skills_is_one_skill_and_no_warning() {
+    use crate::platform::links::{FolderLinks, Native};
+
+    let world = World::new();
+    // The session's own folder links its whole `.claude/skills` to
+    // `.agents/skills`; the overlay links one skill.
+    let project = world.folder("linked project");
+    write(
+        &project
+            .join(".agents")
+            .join("skills")
+            .join("plan")
+            .join("SKILL.md"),
+        "plan",
+    );
+    std::fs::create_dir_all(project.join(".claude")).unwrap();
+    Native
+        .link_folder(
+            &project.join(".agents").join("skills"),
+            &project.join(".claude").join("skills"),
+        )
+        .unwrap();
+    let hub = world.folder("linked hub");
+    let think = hub.join(".agents").join("skills").join("think");
+    write(&think.join("SKILL.md"), "think");
+    std::fs::create_dir_all(hub.join(".claude").join("skills")).unwrap();
+    Native
+        .link_folder(&think, &hub.join(".claude").join("skills").join("think"))
+        .unwrap();
+
+    let (launch, folder) = world.launch(&LaunchRequest {
+        folder: project.clone(),
+        name: "linked".into(),
+        composition: Composition {
+            overlays: vec![hub.clone()],
+            ..Composition::default()
+        },
+        ..LaunchRequest::default()
+    });
+    assert!(
+        launch
+            .warnings
+            .iter()
+            .all(|warning| !warning.contains("is in both")),
+        "{:?}",
+        launch.warnings
+    );
+    assert_eq!(launch.overlays, ["linked-hub"]);
+    // Claude Code loads the folder's skill itself, through `.claude/skills`.
+    let overlays = folder.path().join("overlays");
+    assert!(!overlays.join("linked-project").exists());
+    assert_eq!(
+        real(&overlays.join("linked-hub").join("skills").join("think")),
+        real(&think)
+    );
 }
 
 // ---------------------------------------------------------------------------

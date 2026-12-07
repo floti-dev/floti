@@ -33,12 +33,13 @@ use floti_protocol::channels::sessions::SessionActivity;
 use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 
+use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Conversation,
-    ExecutableSetup, HistorySource, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions,
-    PromptRecord, PromptTail, Registration, ResumeRequest, Resumer, SessionRef, SignIn,
-    SignInCheck, StatusSource, TestedVersions, ToolRule, ToolSupport, Transcript, Version,
-    VersionCheck,
+    Delivery, ExecutableSetup, HistorySource, Launch, LaunchFolder, LaunchRequest, LaunchSpec,
+    Permissions, PortableDelivery, PromptRecord, PromptTail, Registration, ResumeRequest, Resumer,
+    SessionRef, SignIn, SignInCheck, StatusSource, TestedVersions, ToolRule, ToolSupport,
+    Transcript, Version, VersionCheck,
 };
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
@@ -46,8 +47,11 @@ use crate::platform::launcher::{self, Program, ProgramLauncher};
 use crate::platform::process_tree::ProcessTree;
 use crate::{Error, Result};
 
+/// A workspace project's plugin name is the name the launch gives it.
+pub use super::workspace::{
+    project_name as overlay_plugin_name, project_names as overlay_plugin_names,
+};
 pub use argv::{sanitize_session_name, unique_session_name};
-pub use overlay::{overlay_plugin_name, overlay_plugin_names};
 pub(crate) use time::parse_instant;
 pub use title::{SessionTitle, session_title_from};
 
@@ -268,25 +272,22 @@ impl ClaudeCodeBackend {
                 path.display()
             ));
         });
-        let built = overlay::build_overlays(&overlays, folder, &mut warnings)?;
+        let built = overlay::build_overlays(&overlays, cwd, folder, &mut warnings)?;
 
-        // The project's instructions, then the agent's own section after them
-        // and Floti's own (a child's, the `floti agent` guide) after that:
-        // written even with no overlays, and never typed to the session.
-        let instructions = super::guidance::append(
-            overlay::with_agent_section(
-                overlay::compose_instructions(&built, cwd),
-                composition.instructions.as_ref(),
-            ),
-            self.floti_instructions(composition),
-        );
+        // The workspace's and the project's instructions Claude Code does not
+        // read itself, then the agent's own section and Floti's own (a
+        // child's, the `floti agent` guide) after that: written even with no
+        // overlays, and never typed to the session.
+        let layer = PortableLayer::new(built.layer_projects(), cwd);
+        let instructions = launch_instructions(self, &layer, composition);
         let instructions_file = match &instructions {
             Some(text) => Some(folder.write("instructions.md", text)?),
             None => {
                 let none_had_any = built
+                    .overlays
                     .iter()
                     .all(|overlay| overlay.project.instruction_files().next().is_none());
-                if !built.is_empty() && none_had_any {
+                if !built.overlays.is_empty() && none_had_any {
                     warnings.push(
                         "No overlay had a CLAUDE.md or AGENTS.md, so no project instructions were composed."
                             .to_owned(),
@@ -314,7 +315,7 @@ impl ClaudeCodeBackend {
             Some(id) => id.to_owned(),
             None => super::new_conversation_id(),
         };
-        let plugin_dirs: Vec<PathBuf> = built.iter().map(|overlay| overlay.dir.clone()).collect();
+        let plugin_dirs: Vec<PathBuf> = built.all().map(|overlay| overlay.dir.clone()).collect();
         let args = argv::build(&argv::Argv {
             extra_folders: &extra_folders,
             resume,
@@ -348,10 +349,15 @@ impl ClaudeCodeBackend {
                 conversation_id: Some(session_id),
                 launch_folder: Some(folder.path().to_path_buf()),
             },
-            overlays: built.into_iter().map(|overlay| overlay.name).collect(),
+            // The projects composed in: the folder's own skills are its own.
+            overlays: built
+                .overlays
+                .iter()
+                .map(|overlay| overlay.name.clone())
+                .collect(),
             composed_instructions: instructions.is_some(),
             warnings,
-            not_taken: super::parts_not_taken(&self.workspace(), &overlays),
+            not_taken: layer.not_taken(&self.workspace()),
         })
     }
 }
@@ -463,10 +469,14 @@ impl AgentBackend for ClaudeCodeBackend {
         true
     }
 
-    /// An agent's body is a headed section of the launch's instructions file,
-    /// which `--append-system-prompt-file` passes.
-    fn takes_instructions(&self) -> bool {
-        true
+    /// The composed instructions (an agent's body a headed section of them)
+    /// are a file `--append-system-prompt-file` passes; skills are plugin
+    /// folders `--plugin-dir` passes, linked to the real ones.
+    fn portable(&self) -> Option<PortableDelivery> {
+        Some(PortableDelivery {
+            instructions: Delivery::Text,
+            skills: Delivery::Folder,
+        })
     }
 
     /// Claude Code moves a long tool call to the background, has MCP tools,
@@ -500,10 +510,21 @@ impl AgentBackend for ClaudeCodeBackend {
         Some(AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE))
     }
 
-    /// Instructions from `CLAUDE.md` and `AGENTS.md`; skills, commands,
-    /// subagents and workflows through the overlay. Nothing it cannot take.
+    /// It reads `CLAUDE.md` and `AGENTS.md` itself; the portable skills and
+    /// its own `.claude` skills, commands, subagents and workflows come
+    /// through the overlay. Every other agent's own folder is not taken.
     fn workspace(&self) -> WorkspaceSupport {
-        WorkspaceSupport::taking(["CLAUDE.md", "AGENTS.md"], WorkspacePart::ALL)
+        WorkspaceSupport::taking(
+            ["CLAUDE.md", "AGENTS.md"],
+            [
+                WorkspacePart::Instructions,
+                WorkspacePart::Skills,
+                WorkspacePart::ClaudeSkills,
+                WorkspacePart::Commands,
+                WorkspacePart::Subagents,
+                WorkspacePart::Workflows,
+            ],
+        )
     }
 }
 

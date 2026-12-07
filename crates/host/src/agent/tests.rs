@@ -158,7 +158,11 @@ fn a_backend_without_commands_or_subagents_names_them_and_its_launch_lists_what_
         vec![
             WorkspacePart::Commands,
             WorkspacePart::Subagents,
-            WorkspacePart::Workflows
+            WorkspacePart::Workflows,
+            WorkspacePart::ClaudeSkills,
+            WorkspacePart::Codex,
+            WorkspacePart::Pi,
+            WorkspacePart::AgentsPlugins,
         ]
     );
 
@@ -175,10 +179,15 @@ fn a_backend_without_commands_or_subagents_names_them_and_its_launch_lists_what_
             &LaunchFolder::create(&dirs.data).unwrap(),
         )
         .unwrap();
-    // The workspace holds no workflows, so only what it holds is named.
+    // The workspace holds no workflows, so only what it holds is named:
+    // `.claude/skills` are Claude Code's own.
     assert_eq!(
         launch.not_taken,
-        vec![WorkspacePart::Commands, WorkspacePart::Subagents]
+        vec![
+            WorkspacePart::Commands,
+            WorkspacePart::Subagents,
+            WorkspacePart::ClaudeSkills
+        ]
     );
 }
 

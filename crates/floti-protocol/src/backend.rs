@@ -15,6 +15,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
+use crate::version::ProtocolVersion;
+
 /// Names an agent backend, such as `claude-code`.
 ///
 /// Open-ended on purpose: a new backend on the host must not need a new
@@ -128,6 +130,15 @@ impl BackendDescriptor {
         self
     }
 
+    /// This backend as a connection speaking `protocol` is told it: its
+    /// workspace support names only the parts that version can read.
+    pub fn known_at(&self, protocol: ProtocolVersion) -> Self {
+        Self {
+            workspace: self.workspace.known_at(protocol),
+            ..self.clone()
+        }
+    }
+
     pub fn support(&self, feature: BackendFeature) -> Support {
         if self.features.contains(&feature) {
             Support::Declared
@@ -148,32 +159,76 @@ impl BackendDescriptor {
 
 /// A part of a workspace: what a profile's workspace can give a session besides
 /// its folder.
+///
+/// Two are portable, written to reach every full backend: instructions and
+/// the skills in `.agents/skills`. Every other part is one agent's own, kept
+/// in that agent's folder and passed to that agent alone.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, JsonSchema, TS,
 )]
 #[serde(rename_all = "camelCase")]
 pub enum WorkspacePart {
-    /// Project instructions, such as `CLAUDE.md` or `AGENTS.md`.
+    /// Project instructions, `CLAUDE.md` and `AGENTS.md`. Portable.
     Instructions,
-    /// `SKILL.md` folders, the same in every agent under the Agent Skills
-    /// standard.
+    /// `SKILL.md` folders in `.agents/skills`, the same in every agent under
+    /// the Agent Skills standard. Portable.
     Skills,
-    /// Slash commands.
+    /// Claude Code's slash commands, `.claude/commands`.
     Commands,
-    /// Subagent definitions.
+    /// Claude Code's subagent definitions, `.claude/agents`.
     Subagents,
-    /// Workflow scripts.
+    /// Claude Code's workflow scripts, `.claude/workflows`.
     Workflows,
+    /// Skills kept in `.claude/skills`, Claude Code's own.
+    ClaudeSkills,
+    /// Codex's own folder, `.codex`: its prompts and plugins.
+    Codex,
+    /// Pi's own folder, `.pi`: its extensions, packages and prompt templates.
+    Pi,
+    /// Antigravity's plugins, `.agents/plugins`.
+    AgentsPlugins,
 }
 
 impl WorkspacePart {
-    pub const ALL: [WorkspacePart; 5] = [
+    pub const ALL: [WorkspacePart; 9] = [
         WorkspacePart::Instructions,
         WorkspacePart::Skills,
         WorkspacePart::Commands,
         WorkspacePart::Subagents,
         WorkspacePart::Workflows,
+        WorkspacePart::ClaudeSkills,
+        WorkspacePart::Codex,
+        WorkspacePart::Pi,
+        WorkspacePart::AgentsPlugins,
     ];
+
+    /// The parts written to reach every full backend.
+    pub const PORTABLE: [WorkspacePart; 2] = [WorkspacePart::Instructions, WorkspacePart::Skills];
+
+    /// Whether this part reaches every full backend, rather than one agent's
+    /// own.
+    pub fn is_portable(self) -> bool {
+        Self::PORTABLE.contains(&self)
+    }
+
+    /// Whether a connection speaking `protocol` can read this part's name.
+    ///
+    /// `WorkspacePart` takes no unknown name, so a part a client's version
+    /// does not have would fail to decode the whole frame carrying it. The
+    /// host leaves such parts out of what it sends that client.
+    pub fn known_at(self, protocol: ProtocolVersion) -> bool {
+        match self {
+            WorkspacePart::Instructions
+            | WorkspacePart::Skills
+            | WorkspacePart::Commands
+            | WorkspacePart::Subagents
+            | WorkspacePart::Workflows => true,
+            WorkspacePart::ClaudeSkills
+            | WorkspacePart::Codex
+            | WorkspacePart::Pi
+            | WorkspacePart::AgentsPlugins => protocol >= ProtocolVersion::new(4, 4),
+        }
+    }
 }
 
 /// How a backend takes a workspace, declared before a launch so a client can
@@ -218,6 +273,23 @@ impl WorkspaceSupport {
 
     pub fn takes(&self, part: WorkspacePart) -> bool {
         self.takes.contains(&part)
+    }
+
+    /// The same support as a connection speaking `protocol` is told it: only
+    /// the parts that version can read.
+    pub fn known_at(&self, protocol: ProtocolVersion) -> Self {
+        let known = |parts: &[WorkspacePart]| {
+            parts
+                .iter()
+                .copied()
+                .filter(|part| part.known_at(protocol))
+                .collect()
+        };
+        Self {
+            instruction_files: self.instruction_files.clone(),
+            takes: known(&self.takes),
+            cannot_take: known(&self.cannot_take),
+        }
     }
 }
 

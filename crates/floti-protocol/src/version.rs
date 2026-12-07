@@ -11,7 +11,10 @@
 //! - A **minor** only adds: a channel, a message, a type, an optional field,
 //!   an enum variant. Everything the previous minor had is still there, in
 //!   the same shape, so a client one minor behind still reads every frame it
-//!   knows.
+//!   knows. A new variant of an enum that takes no unknown value is sent
+//!   only to a connection that agreed the minor adding it (as
+//!   `WorkspacePart::known_at` does). A field's schema `default` may change,
+//!   since it is never on the wire.
 //! - A **major** is any removal or change of shape: a channel, type, field or
 //!   variant removed or renamed, a field's type changed, an optional field
 //!   made required, a channel's kind or capability changed. The handshake
@@ -53,7 +56,7 @@ impl fmt::Display for ProtocolVersion {
 }
 
 /// The version this crate speaks.
-pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion::new(4, 3);
+pub const PROTOCOL_VERSION: ProtocolVersion = ProtocolVersion::new(4, 4);
 
 /// The version of the link between a host and its session keeper, which a
 /// keeper names in its greeting. A host takes back a keeper that speaks this

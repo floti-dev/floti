@@ -1383,7 +1383,11 @@
               "skills",
               "commands",
               "subagents",
-              "workflows"
+              "workflows",
+              "claudeSkills",
+              "codex",
+              "pi",
+              "agentsPlugins"
             ],
             "instructionFiles": [],
             "takes": []
@@ -11370,31 +11374,51 @@
       "type": "string"
     },
     "WorkspacePart": {
-      "description": "A part of a workspace: what a profile's workspace can give a session besides\nits folder.",
+      "description": "A part of a workspace: what a profile's workspace can give a session besides\nits folder.\n\nTwo are portable, written to reach every full backend: instructions and\nthe skills in `.agents/skills`. Every other part is one agent's own, kept\nin that agent's folder and passed to that agent alone.",
       "oneOf": [
         {
           "const": "instructions",
-          "description": "Project instructions, such as `CLAUDE.md` or `AGENTS.md`.",
+          "description": "Project instructions, `CLAUDE.md` and `AGENTS.md`. Portable.",
           "type": "string"
         },
         {
           "const": "skills",
-          "description": "`SKILL.md` folders, the same in every agent under the Agent Skills\nstandard.",
+          "description": "`SKILL.md` folders in `.agents/skills`, the same in every agent under\nthe Agent Skills standard. Portable.",
           "type": "string"
         },
         {
           "const": "commands",
-          "description": "Slash commands.",
+          "description": "Claude Code's slash commands, `.claude/commands`.",
           "type": "string"
         },
         {
           "const": "subagents",
-          "description": "Subagent definitions.",
+          "description": "Claude Code's subagent definitions, `.claude/agents`.",
           "type": "string"
         },
         {
           "const": "workflows",
-          "description": "Workflow scripts.",
+          "description": "Claude Code's workflow scripts, `.claude/workflows`.",
+          "type": "string"
+        },
+        {
+          "const": "claudeSkills",
+          "description": "Skills kept in `.claude/skills`, Claude Code's own.",
+          "type": "string"
+        },
+        {
+          "const": "codex",
+          "description": "Codex's own folder, `.codex`: its prompts and plugins.",
+          "type": "string"
+        },
+        {
+          "const": "pi",
+          "description": "Pi's own folder, `.pi`: its extensions, packages and prompt templates.",
+          "type": "string"
+        },
+        {
+          "const": "agentsPlugins",
+          "description": "Antigravity's plugins, `.agents/plugins`.",
           "type": "string"
         }
       ]
@@ -13539,5 +13563,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.3"
+  "x-protocolVersion": "4.4"
 }

@@ -11,8 +11,10 @@
 //!
 //! A folder in the shared shape is read as a launch reads it: an overlay's
 //! `.agents/skills` arrive beside its `.claude/skills` (Claude's taken where
-//! both have a skill folder of one name), and `AGENTS.md` beside each
-//! `CLAUDE.md`.
+//! both have a skill folder of one name), the working folder's own
+//! `.agents/skills` arrive under its own plugin name (those its
+//! `.claude/skills` has no skill of the same name for), and `AGENTS.md`
+//! beside each `CLAUDE.md`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -30,7 +32,9 @@ use super::tree::{project_scope, scope_files, user_scope};
 use super::{AgentConfig, compare_names};
 use crate::agent::AgentBackend;
 use crate::agent::claude_code::overlay_plugin_names;
-use crate::agent::workspace::{Skills, WorkspaceProject, is_same_or_ancestor};
+use crate::agent::workspace::{
+    Skills, WorkspaceProject, is_same_or_ancestor, project_names, same_folder,
+};
 
 /// What the view is computed for.
 #[derive(Debug, Clone, Default)]
@@ -62,41 +66,62 @@ impl Entries {
     }
 }
 
+/// The shared shape's skills of one source a launch links, and the plugin
+/// name they arrive under.
+#[derive(Default)]
+struct Linked<'a> {
+    folders: Vec<PathBuf>,
+    namespace: Option<&'a str>,
+}
+
+impl<'a> Linked<'a> {
+    fn of(skills: Skills, namespace: &'a str) -> Self {
+        let folders = match skills {
+            Skills::None => Vec::new(),
+            Skills::Folder(folder) => vec![folder],
+            Skills::Each(each) => each.into_values().collect(),
+        };
+        Self {
+            folders,
+            namespace: Some(namespace),
+        }
+    }
+
+    fn holds(&self, file: &Path) -> bool {
+        self.folders.iter().any(|folder| file.starts_with(folder))
+    }
+}
+
 /// One source's contributions, addressed as a session would address them:
-/// bare for the user's and the folder's own, prefixed for an overlay's.
+/// bare for the user's and the folder's own `.claude`, prefixed for an
+/// overlay's and for the shared shape's skills a launch links (`linked`).
 ///
-/// The shared shape's skills arrive only from an overlay, and only those its
-/// launch links: all of `.agents/skills` where it has no `.claude/skills`,
-/// and otherwise those in a folder `.claude/skills` has none of the same name
+/// The shared shape's skills arrive only as `linked` says: an overlay's all
+/// of `.agents/skills` where it has no `.claude/skills` and otherwise those
+/// in a folder `.claude/skills` has none of the same name for, and the
+/// working folder's those its `.claude/skills` has no skill of the same name
 /// for.
 fn entries_from(
     backend: &dyn AgentBackend,
     base: &Path,
     source: EffectiveSource,
     namespace: Option<&str>,
+    linked: &Linked<'_>,
 ) -> Entries {
     let scope = match source {
         EffectiveSource::User => user_scope(base),
         _ => project_scope(base, ConfigScopeKind::Project, None),
     };
-    let linked: Vec<PathBuf> = match source {
-        EffectiveSource::Overlay => match WorkspaceProject::read(base).skills {
-            Skills::None => Vec::new(),
-            Skills::Folder(folder) => vec![folder],
-            Skills::Each(each) => each.into_values().collect(),
-        },
-        _ => Vec::new(),
-    };
     let mut entries = Entries::default();
     for file in scope_files(backend, &scope).unwrap_or_default() {
-        let shared = file.rel_path.starts_with(".agents/");
-        if shared
-            && !linked
-                .iter()
-                .any(|folder| Path::new(&file.path).starts_with(folder))
-        {
-            continue;
-        }
+        let namespace = if file.rel_path.starts_with(".agents/") {
+            if !linked.holds(Path::new(&file.path)) {
+                continue;
+            }
+            linked.namespace
+        } else {
+            namespace
+        };
         let bucket = match file.kind {
             ConfigFileKind::Skill => &mut entries.skills,
             ConfigFileKind::Command => &mut entries.commands,
@@ -422,11 +447,36 @@ pub fn effective_view(
             overlay_paths.push(path);
         }
     }
-    // The launcher's own naming, so the prediction is its answer.
+    // The launcher's own naming, so the prediction is its answer: the
+    // overlays', then the working folder's own skills last.
     let names = overlay_plugin_names(&overlay_paths);
+    let cwd_name = project_names(&[overlay_paths.as_slice(), std::slice::from_ref(&cwd)].concat())
+        .pop()
+        .unwrap_or_default();
+    // A working folder composed in as an overlay gives its skills through it.
+    let cwd_linked = if overlay_paths.iter().any(|path| same_folder(path, &cwd)) {
+        Linked::default()
+    } else {
+        Linked::of(
+            WorkspaceProject::read(&cwd).shared_skills_beside_claude(),
+            &cwd_name,
+        )
+    };
 
-    let mut entries = entries_from(backend, &user_dir, EffectiveSource::User, None);
-    entries.extend(entries_from(backend, &cwd, EffectiveSource::Cwd, None));
+    let mut entries = entries_from(
+        backend,
+        &user_dir,
+        EffectiveSource::User,
+        None,
+        &Linked::default(),
+    );
+    entries.extend(entries_from(
+        backend,
+        &cwd,
+        EffectiveSource::Cwd,
+        None,
+        &cwd_linked,
+    ));
 
     let mut overlays = Vec::new();
     for (index, path) in overlay_paths.iter().enumerate() {
@@ -451,7 +501,14 @@ pub fn effective_view(
             });
             continue;
         }
-        let from = entries_from(backend, path, EffectiveSource::Overlay, Some(&name));
+        let linked = Linked::of(WorkspaceProject::read(path).skills, &name);
+        let from = entries_from(
+            backend,
+            path,
+            EffectiveSource::Overlay,
+            Some(&name),
+            &linked,
+        );
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
         overlays.push(EffectiveOverlay {
             name,
@@ -665,14 +722,12 @@ mod tests {
     }
 
     #[test]
-    fn the_working_folders_agents_md_follows_its_claude_md_and_its_shared_skills_are_not_composed()
-    {
+    fn the_working_folders_agents_md_follows_its_claude_md() {
         let dirs = TestDirs::new();
         let backend = backend(&dirs);
         let repo = dirs.folder("repo");
         put(&repo.join("CLAUDE.md"), "# claude\n");
         put(&repo.join("AGENTS.md"), "# agents\n");
-        put(&repo.join(".agents/skills/plan/SKILL.md"), "plan");
 
         let view = view_of(&backend, &repo, &[]);
         assert_eq!(
@@ -682,7 +737,66 @@ mod tests {
                 ("AGENTS.md".to_owned(), EffectiveSource::Cwd),
             ]
         );
-        assert!(view.skills.is_empty(), "{:?}", view.skills);
+    }
+
+    #[test]
+    fn the_working_folders_shared_skills_arrive_under_its_own_name_but_those_claude_loads_itself() {
+        let dirs = TestDirs::new();
+        let backend = backend(&dirs);
+        let repo = dirs.folder("my repo");
+        let hub = dirs.folder("hub");
+        put(&hub.join(".claude/skills/hub-skill/SKILL.md"), "hub");
+        put(
+            &repo.join(".agents/skills/plan/SKILL.md"),
+            "---\ndescription: Plans the work.\n---\n",
+        );
+        put(&repo.join(".agents/skills/think/SKILL.md"), "shared");
+        put(&repo.join(".claude/skills/think/SKILL.md"), "claude's");
+
+        let view = view_of(&backend, &repo, &[&hub]);
+        let skills: Vec<(&str, &Path, EffectiveSource)> = view
+            .skills
+            .iter()
+            .map(|skill| {
+                (
+                    skill.invocation.as_str(),
+                    Path::new(&skill.path),
+                    skill.source,
+                )
+            })
+            .collect();
+        let plan = repo.join(".agents/skills/plan/SKILL.md");
+        let think = repo.join(".claude/skills/think/SKILL.md");
+        let hub_skill = hub.join(".claude/skills/hub-skill/SKILL.md");
+        assert_eq!(
+            skills,
+            [
+                (
+                    "hub:hub-skill",
+                    hub_skill.as_path(),
+                    EffectiveSource::Overlay
+                ),
+                ("my-repo:plan", plan.as_path(), EffectiveSource::Cwd),
+                ("think", think.as_path(), EffectiveSource::Cwd),
+            ]
+        );
+        // Its own skills are not a project composed in.
+        assert_eq!(view.overlays.len(), 1);
+
+        // Composed in as well, its skills come once, through its overlay.
+        let view = view_of(&backend, &repo, &[&repo]);
+        let invocations: Vec<&str> = view
+            .skills
+            .iter()
+            .map(|skill| skill.invocation.as_str())
+            .collect();
+        assert_eq!(invocations, ["my-repo:plan", "my-repo:think", "think"]);
+        assert!(
+            view.skills
+                .iter()
+                .filter(|skill| skill.invocation.starts_with("my-repo:"))
+                .all(|skill| skill.source == EffectiveSource::Overlay)
+        );
     }
 
     #[test]

@@ -58,5 +58,6 @@ mod update;
 mod update_stop;
 mod usage;
 mod watch_attach;
+mod workspace_layers;
 mod worktrees;
 mod wsl;

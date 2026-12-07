@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 3 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 4 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -4270,8 +4270,12 @@ export type WorkspaceMode = "new" | "convert";
 /**
  * A part of a workspace: what a profile's workspace can give a session besides
  * its folder.
+ *
+ * Two are portable, written to reach every full backend: instructions and
+ * the skills in `.agents/skills`. Every other part is one agent's own, kept
+ * in that agent's folder and passed to that agent alone.
  */
-export type WorkspacePart = "instructions" | "skills" | "commands" | "subagents" | "workflows";
+export type WorkspacePart = "instructions" | "skills" | "commands" | "subagents" | "workflows" | "claudeSkills" | "codex" | "pi" | "agentsPlugins";
 
 /**
  * How a backend takes a workspace, declared before a launch so a client can

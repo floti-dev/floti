@@ -231,11 +231,21 @@ pub trait AgentBackend: Send + Sync {
         false
     }
 
+    /// How the adapter hands its agent each portable part of a workspace
+    /// (instructions and the skills in `.agents/skills`), or `None` for an
+    /// agent that takes none, as a plain command line does. Every full
+    /// backend takes both; [`workspace::launch_instructions`] composes what
+    /// it is given as text, the same for every backend.
+    fn portable(&self) -> Option<PortableDelivery> {
+        None
+    }
+
     /// Whether the adapter composes [`Composition::instructions`] into the
-    /// session's own instructions. An agent with a body is refused on a backend
-    /// that does not, naming it, rather than started without the body.
+    /// session's own instructions: every backend that takes the portable
+    /// layer does. An agent with a body is refused on a backend that does
+    /// not, naming it, rather than started without the body.
     fn takes_instructions(&self) -> bool {
-        false
+        self.portable().is_some()
     }
 
     /// The backend's id, name and declared features, derived from the parts
@@ -380,6 +390,28 @@ fn mode_label(mode: PermissionMode) -> &'static str {
         PermissionMode::Auto => "auto",
         PermissionMode::BypassPermissions => "bypass permissions",
     }
+}
+
+/// How an adapter hands its agent one portable part of a workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// A folder the agent is pointed at for the launch, which it reads
+    /// itself: for skills, the skill folders linked into the launch folder.
+    Folder,
+    /// Text composed into the launch's instructions: for skills, the skill
+    /// index, which names each skill, what it is for and where its
+    /// `SKILL.md` is.
+    Text,
+}
+
+/// How an adapter takes the portable layer of a workspace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PortableDelivery {
+    /// The composed instructions: a file or flag the agent appends to its
+    /// own (text), or a file in a folder it is pointed at (folder).
+    pub instructions: Delivery,
+    /// The skills in the workspace's and the project's `.agents/skills`.
+    pub skills: Delivery,
 }
 
 /// What an agent does with a tool call, as its adapter declares it.
@@ -952,16 +984,14 @@ impl<B: AgentBackend + ?Sized> BackendAnswers for B {
 
 /// The parts of a workspace the `overlays` hold that a backend taking a workspace
 /// as `support` says has no equivalent for, each named once, for the launch
-/// answer.
+/// answer: on a backend that takes the portable layer, the other agents' own
+/// parts.
 pub fn parts_not_taken(support: &WorkspaceSupport, overlays: &[PathBuf]) -> Vec<WorkspacePart> {
-    let mut not_taken: Vec<WorkspacePart> = overlays
+    let projects: Vec<workspace::WorkspaceProject> = overlays
         .iter()
-        .flat_map(|overlay| workspace::WorkspaceProject::read(overlay).parts())
-        .filter(|part| !support.takes(*part))
+        .map(|overlay| workspace::WorkspaceProject::read(overlay))
         .collect();
-    not_taken.sort();
-    not_taken.dedup();
-    not_taken
+    workspace::parts_not_taken_in(support, &projects)
 }
 
 /// A fresh random id in the UUID v4 form an agent's `--session-id` takes.

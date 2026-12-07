@@ -8,21 +8,24 @@
 //! long call to the background and supports no MCP tasks, and it enforces what
 //! its flags can: an agent's allowed tools and the permission modes it has a
 //! name for. A rule it cannot enforce, such as a disallowed tool, is refused.
+//! It takes a workspace's portable layer as text alone: instructions and the
+//! skill index in its instructions file, and no agent's own folder.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use floti_protocol::BackendId;
 use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::{BackendId, WorkspacePart, WorkspaceSupport};
 use serde::Deserialize;
 
 use super::{TestDirs, unique_name};
+use crate::agent::workspace::{PortableLayer, launch_instructions};
 use crate::agent::{
-    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Launch, LaunchFolder,
-    LaunchRequest, LaunchSpec, Permissions, Registration, ResumeRequest, Resumer, ToolRule,
-    parts_not_taken,
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, Launch,
+    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration,
+    ResumeRequest, Resumer, ToolRule,
 };
 use crate::{Error, Result};
 
@@ -289,18 +292,14 @@ impl OtherAgentBackend {
         {
             args.extend(["--model".into(), model.into()]);
         }
-        // An agent's body goes in a file of the launch's own, passed with the
-        // flag it has for that; it is never typed to the session. It has no
-        // effort setting, so a composition's effort is not passed.
-        // Floti's own sections (a child's, the `floti agent` guide) follow it
-        // in the same file.
-        let agent_section = composition
-            .instructions
-            .as_ref()
-            .map(|agent| format!("# Agent: {}\n\n{}\n", agent.agent, agent.body.trim()));
-        if let Some(text) =
-            crate::agent::guidance::append(agent_section, self.floti_instructions(composition))
-        {
+        // The workspace's and the project's instructions, the skill index, an
+        // agent's body and Floti's own sections, in that order, go in a file
+        // of the launch's own, passed with the flag it has for that; none of
+        // it is ever typed to the session. It reads no instruction file and
+        // no skills folder itself. It has no effort setting, so a
+        // composition's effort is not passed.
+        let layer = PortableLayer::read(&composition.overlays, cwd);
+        if let Some(text) = launch_instructions(self, &layer, composition) {
             let file = folder.write("instructions.md", text)?;
             args.extend(["--instructions-file".into(), file.into_os_string()]);
         }
@@ -332,7 +331,7 @@ impl OtherAgentBackend {
             conversation_id: Some(conversation_id),
             launch_folder: Some(folder.path().to_path_buf()),
         });
-        launch.not_taken = parts_not_taken(&self.workspace(), &composition.overlays);
+        launch.not_taken = layer.not_taken(&self.workspace());
         Ok(launch)
     }
 
@@ -506,10 +505,20 @@ impl AgentBackend for OtherAgentBackend {
         Some(self)
     }
 
-    /// `--instructions-file`. It has no effort setting: [`Self::takes_effort`]
-    /// stays false.
-    fn takes_instructions(&self) -> bool {
-        true
+    /// Instructions and skills both as text in its `--instructions-file`: it
+    /// is pointed at no folder, so its skills come as the skill index. It has
+    /// no effort setting: [`Self::takes_effort`] stays false.
+    fn portable(&self) -> Option<PortableDelivery> {
+        Some(PortableDelivery {
+            instructions: Delivery::Text,
+            skills: Delivery::Text,
+        })
+    }
+
+    /// The portable layer and nothing of any agent's own: it reads no
+    /// instruction file itself, so every one is composed.
+    fn workspace(&self) -> WorkspaceSupport {
+        WorkspaceSupport::taking(Vec::<String>::new(), WorkspacePart::PORTABLE)
     }
 
     /// A bracketed paste, submitted by LF after [`INPUT_PAUSE`] and stopped
@@ -1042,6 +1051,40 @@ mod tests {
                 .any(|arg| arg == "--instructions-file")
         );
         assert!(!folder.path().join("instructions.md").exists());
+    }
+
+    #[test]
+    fn it_takes_the_portable_layer_as_text_and_no_agents_own_part() {
+        let world = World::new();
+        assert_eq!(
+            world.backend.portable(),
+            Some(PortableDelivery {
+                instructions: Delivery::Text,
+                skills: Delivery::Text,
+            })
+        );
+        assert!(world.backend.takes_instructions());
+        let workspace = world.backend.capabilities().workspace;
+        assert!(workspace.instruction_files.is_empty());
+        assert_eq!(workspace.takes, WorkspacePart::PORTABLE);
+
+        let project = world.dirs.folder("work");
+        std::fs::write(project.join("AGENTS.md"), "# project rules\n").unwrap();
+        let skill = project.join(".agents").join("skills").join("plan");
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\ndescription: Plan first\n---\n",
+        )
+        .unwrap();
+        let (launch, folder) = world.launch(&request(project));
+        let text = std::fs::read_to_string(folder.path().join("instructions.md")).unwrap();
+        let rules = text
+            .find("# project rules")
+            .expect("its own folder's rules");
+        let index = text.find("- `plan`: Plan first").expect("the skill index");
+        assert!(rules < index, "{text}");
+        assert!(launch.not_taken.is_empty());
     }
 
     #[test]

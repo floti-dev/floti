@@ -397,7 +397,7 @@ impl Sessions {
 }
 
 impl Feature for Sessions {
-    fn requests<'a>(&'a self, Caller { client, .. }: Caller, router: &mut Router<'a>) {
+    fn requests<'a>(&'a self, Caller { client, protocol }: Caller, router: &mut Router<'a>) {
         let hosted = &self.hosted;
         let terminals = hosted.terminals();
         router
@@ -413,7 +413,7 @@ impl Feature for Sessions {
             .handle::<SessionLaunch>(move |request| {
                 let launched = hosted.launch(client, request);
                 self.moved();
-                launched
+                launched.map(|launched| launched.known_at(protocol))
             })
             .handle::<ProfileLaunch>(move |request| {
                 let launched = hosted.launch_profile(client, request);
@@ -461,7 +461,7 @@ impl Feature for Sessions {
             .handle::<SessionRestore>(move |request| {
                 let restored = hosted.restore(client, request);
                 self.moved();
-                Ok(restored)
+                Ok(restored.known_at(protocol))
             })
             .handle::<PtermShells>(|()| Ok(terminals.shells()))
             .handle::<PtermCheckShell>(|request| Ok(check_shell(&request.path)))

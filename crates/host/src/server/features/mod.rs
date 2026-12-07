@@ -64,7 +64,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use floti_protocol::channel::{Router, StreamChannel, from_payload};
-use floti_protocol::{ClientChannels, Payload};
+use floti_protocol::{ClientChannels, PROTOCOL_VERSION, Payload, ProtocolVersion};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::UnboundedReceiver;
 
@@ -92,16 +92,25 @@ pub(crate) struct FeatureContext {
     pub workspace: Arc<WorkspaceContext>,
 }
 
-/// Who a request comes from: the client. Every client is served in full,
-/// so nothing else about it changes what it may ask.
+/// Who a request comes from: the client, and the protocol version its
+/// connection agreed. Every client is served in full, so nothing else about
+/// it changes what it may ask; the version changes only how an answer is
+/// shaped, leaving out what that version cannot read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Caller {
     pub client: ClientId,
+    pub protocol: ProtocolVersion,
 }
 
 impl Caller {
+    /// A client speaking this build's version.
     pub fn new(client: ClientId) -> Self {
-        Self { client }
+        Self::speaking(client, PROTOCOL_VERSION)
+    }
+
+    /// A client whose connection agreed `protocol`.
+    pub fn speaking(client: ClientId, protocol: ProtocolVersion) -> Self {
+        Self { client, protocol }
     }
 }
 

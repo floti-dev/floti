@@ -72,7 +72,7 @@ use floti_protocol::noise::{
 };
 use floti_protocol::{
     CapabilitySet, ClientChannels, CreditReceiver, DEFAULT_INITIAL_CREDIT, FrameDecoder,
-    HostIdentity, Message, Outbox, ProtocolError, encode_frame,
+    HostIdentity, Message, Outbox, ProtocolError, ProtocolVersion, encode_frame,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
@@ -282,6 +282,7 @@ pub(crate) async fn serve(
         opener,
         decoder: FrameDecoder::new(),
         client,
+        protocol: context.identity.protocol,
         device,
         away,
         features: context.features,
@@ -677,6 +678,9 @@ struct Connection {
     opener: Opener,
     decoder: FrameDecoder,
     client: ClientId,
+    /// The protocol version its `hello` agreed: answers leave out what that
+    /// version cannot read.
+    protocol: ProtocolVersion,
     /// The key its device proved.
     device: PublicKey,
     /// Whether it reached the host from another computer.
@@ -817,6 +821,7 @@ impl Connection {
         if let Message::Welcome(welcome) = &mut answer {
             welcome.away = self.away;
             welcome.device = Some(self.device.fingerprint());
+            self.protocol = welcome.protocol;
         }
         self.write(&answer).await.ok()?;
         let capabilities = capabilities?;
@@ -972,7 +977,7 @@ impl Connection {
             }));
         }
         let mut stop = None;
-        let caller = Caller::new(self.client);
+        let caller = Caller::speaking(self.client, self.protocol);
         let mut router = router(&self.features, channels.capabilities(), caller, &mut stop);
         let answer = router.route(request);
         drop(router);
