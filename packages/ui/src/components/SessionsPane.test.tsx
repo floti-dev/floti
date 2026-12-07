@@ -544,16 +544,28 @@ describe("SessionsPane backends", () => {
               cwd: "/srv/infra",
               state: "idle",
             },
+            {
+              key: "h-build:9",
+              name: "port",
+              backend: "other-agent",
+              cwd: "/srv/infra",
+              state: "idle",
+            },
           ],
         },
       ],
     });
     const build = screen.getByRole("region", { name: "build-box" });
-    expect(
-      Array.from(build.querySelectorAll("[data-session-backend]")).map(
-        (each) => each.textContent,
-      ),
-    ).toEqual(["Plain tab"]);
+    const named = Array.from(build.querySelectorAll("[data-session-backend]"));
+    expect(named.map((each) => each.textContent)).toEqual([
+      "Plain tab",
+      "other-agent",
+    ]);
+    // A backend Floti has no name for is named by its id, in mono.
+    expect(named.map((each) => each.className.includes("font-mono"))).toEqual([
+      false,
+      true,
+    ]);
   });
 });
 

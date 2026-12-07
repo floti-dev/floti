@@ -13,7 +13,7 @@ use floti_protocol::channels::sessions::{
 };
 use floti_protocol::channels::workspace::AppMode;
 use floti_protocol::message::Request;
-use floti_protocol::{CapabilitySet, Message};
+use floti_protocol::{BackendId, CapabilitySet, Message, ProtocolVersion};
 use tokio::sync::broadcast;
 
 use super::super::{Caller, Features};
@@ -59,9 +59,17 @@ impl World {
     }
 
     fn ask<C: RequestChannel>(&self, request: &C::Request) -> Result<C::Response, String> {
+        self.ask_as::<C>(Caller::new(ClientId(1)), request)
+    }
+
+    /// `request` from `caller`, a client speaking its own protocol version.
+    fn ask_as<C: RequestChannel>(
+        &self,
+        caller: Caller,
+        request: &C::Request,
+    ) -> Result<C::Response, String> {
         let mut router = Router::new(&CATALOGUE, CapabilitySet::default());
-        self.features
-            .requests(Caller::new(ClientId(1)), &mut router);
+        self.features.requests(caller, &mut router);
         let answer = router.dispatch(&Request {
             id: 7,
             channel: C::NAME.to_owned(),
@@ -234,4 +242,64 @@ async fn an_export_is_the_profiles_yaml_document_and_an_import_is_validated_befo
         world.ask::<ProfileExport>(&ProfileRef { id: 404 }),
         Err("That profile no longer exists.".to_owned())
     );
+}
+
+#[tokio::test]
+async fn a_save_from_a_client_before_4_4_keeps_the_backend_the_host_has_stored() {
+    let world = World::new();
+    let mut draft = world.draft("Other");
+    draft.backend = Some(BackendId::new("other-agent"));
+    let saved = world
+        .ask::<ProfileSave>(&SaveProfileRequest { id: None, draft })
+        .unwrap()
+        .profile
+        .unwrap();
+    assert_eq!(saved.backend, Some(BackendId::new("other-agent")));
+
+    // A 4.3 desktop edits it: its draft has no backend, as it knows none.
+    let older = Caller::speaking(ClientId(2), ProtocolVersion::new(4, 3));
+    let mut edited = world.draft("Other");
+    edited.model = Some("large".into());
+    let updated = world
+        .ask_as::<ProfileSave>(
+            older,
+            &SaveProfileRequest {
+                id: Some(saved.id),
+                draft: edited.clone(),
+            },
+        )
+        .unwrap()
+        .profile
+        .unwrap();
+    assert_eq!(updated.model.as_deref(), Some("large"));
+    assert_eq!(updated.backend, Some(BackendId::new("other-agent")));
+    assert_eq!(
+        world.snapshot()[0].backend,
+        Some(BackendId::new("other-agent"))
+    );
+
+    // A 4.4 client that names none chose Default, which clears it.
+    let cleared = world
+        .ask::<ProfileSave>(&SaveProfileRequest {
+            id: Some(saved.id),
+            draft: edited.clone(),
+        })
+        .unwrap()
+        .profile
+        .unwrap();
+    assert_eq!(cleared.backend, None);
+
+    // A new profile from a 4.3 client has none to keep.
+    let created = world
+        .ask_as::<ProfileSave>(
+            older,
+            &SaveProfileRequest {
+                id: None,
+                draft: world.draft("Fresh"),
+            },
+        )
+        .unwrap()
+        .profile
+        .unwrap();
+    assert_eq!(created.backend, None);
 }

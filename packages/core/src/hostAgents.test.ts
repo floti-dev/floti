@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeAgents, type AgentStatus } from './hostAgents'
+import { backendName, describeAgents, isBackendId, type AgentStatus } from './hostAgents'
 
 const installed = (signedIn: AgentStatus['signedIn'], more: Partial<AgentStatus> = {}): AgentStatus => ({
   installed: true,
@@ -57,5 +57,16 @@ describe('the agents on a host being added', () => {
     expect(describeAgents({ other: { ...missing } }, 'linux')).toEqual([
       { id: 'other', name: 'other', version: null, installed: false, signIn: 'unknown', fix: 'other is not installed there.' }
     ])
+  })
+})
+
+describe('a backend as a row names it', () => {
+  it('names the backends Floti knows and the plain tab, and gives any other by its id, which is machine data', () => {
+    expect(backendName('claude-code')).toBe('Claude Code')
+    expect(backendName('shell')).toBe('Plain tab')
+    expect(backendName('other-agent')).toBe('other-agent')
+    expect(isBackendId(backendName('claude-code'))).toBe(false)
+    expect(isBackendId(backendName('shell'))).toBe(false)
+    expect(isBackendId(backendName('other-agent'))).toBe(true)
   })
 })

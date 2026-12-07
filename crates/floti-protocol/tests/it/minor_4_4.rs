@@ -64,7 +64,8 @@ fn names(record: &Value, name: &str) -> Vec<String> {
 }
 
 #[test]
-fn protocol_4_4_adds_each_agents_own_workspace_parts_a_backends_choices_and_a_profiles_backend_and_nothing_else() {
+fn protocol_4_4_adds_each_agents_own_workspace_parts_a_backends_choices_and_a_profiles_backend_and_nothing_else()
+ {
     assert!(PROTOCOL_VERSION >= V4_4);
     let found = differences(&record_text(V4_3), &record_text(V4_4)).unwrap();
     let difference = |part, name: &str, change| Difference {

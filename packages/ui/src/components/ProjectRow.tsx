@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import type { Project } from '@floti/core'
+import { isBackendId } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { PROJECT_KIND_ICON } from '../lib/projectIcons'
 import { ROW_SELECTED, ROW_SELECTED_GROUP } from '../lib/rows'
@@ -521,7 +522,10 @@ Runs on ${backend}`} className="relative">
           )}
         </span>
         {backend !== undefined && (
-          <span data-session-backend={backend} className="shrink-0 truncate text-[11px] leading-[15px] text-fg-subtle">
+          <span
+            data-session-backend={backend}
+            className={cn('shrink-0 truncate text-[11px] leading-[15px] text-fg-subtle', isBackendId(backend) && 'font-mono')}
+          >
             {backend}
           </span>
         )}

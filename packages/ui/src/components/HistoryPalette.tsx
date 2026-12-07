@@ -1,7 +1,7 @@
 import type { JSX, KeyboardEvent, ReactNode } from 'react'
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { HistoryMatchLine, HistorySession, LaunchAgents, RestorableSession } from '@floti/core'
-import { backendName, CLAUDE_CODE_BACKEND, HISTORY_NAME_MAX } from '@floti/core/types'
+import { backendName, CLAUDE_CODE_BACKEND, HISTORY_NAME_MAX, isBackendId } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import {
   agentGone,
@@ -1226,9 +1226,13 @@ function Keys({
  */
 function BackendWord({ backend }: { backend: string | undefined }): JSX.Element | null {
   if (backend === undefined || backend === CLAUDE_CODE_BACKEND) return null
+  const name = backendName(backend)
   return (
-    <span data-history-backend={backend} className="shrink-0 text-[11px] text-fg-subtle">
-      {backendName(backend)}
+    <span
+      data-history-backend={backend}
+      className={cn('shrink-0 text-[11px] text-fg-subtle', isBackendId(name) && 'font-mono')}
+    >
+      {name}
     </span>
   )
 }

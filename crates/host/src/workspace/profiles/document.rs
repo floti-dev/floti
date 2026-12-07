@@ -326,8 +326,11 @@ mod tests {
         let home = Some(home.as_path());
         let yaml = profile_to_yaml(&sample(), home);
         assert!(yaml.contains("backend: other-agent"), "{yaml}");
-        let older = yaml.replace("backend: other-agent
-", "");
+        let older = yaml.replace(
+            "backend: other-agent
+",
+            "",
+        );
         assert!(!older.contains("backend"), "{older}");
         assert_eq!(profile_from_yaml(&older, home).unwrap().backend, None);
     }

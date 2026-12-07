@@ -515,7 +515,10 @@ fn session_requests_and_answers_round_trip_over_cbor() {
             backend: BackendId::new("shell"),
             profile_id: Some(4),
         },
-        vec![crate::WorkspacePart::Skills, crate::WorkspacePart::Workflows],
+        vec![
+            crate::WorkspacePart::Skills,
+            crate::WorkspacePart::Workflows,
+        ],
     );
     exchange::<SessionRestorable>(
         (),

@@ -12,6 +12,7 @@ import type {
 import {
   backendName,
   CLAUDE_CODE_BACKEND,
+  isBackendId,
   sessionLabel,
 } from "@floti/core/types";
 import { cn } from "../lib/cn";
@@ -272,7 +273,10 @@ function SessionName({
       {on !== undefined && (
         <span
           data-session-backend={on}
-          className="shrink-0 truncate text-[11px] text-fg-subtle"
+          className={cn(
+            "shrink-0 truncate text-[11px] text-fg-subtle",
+            isBackendId(on) && "font-mono",
+          )}
         >
           {on}
         </span>

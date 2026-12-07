@@ -114,11 +114,18 @@ describe('History with nothing typed', () => {
     renderPalette({
       recent: answer([
         historySession({ sessionId: 'a', backend: 'shell' }),
-        historySession({ sessionId: 'b', backend: 'claude-code' })
+        historySession({ sessionId: 'b', backend: 'claude-code' }),
+        historySession({ sessionId: 'c', backend: 'other-agent' })
       ])
     })
-    expect(options()[0]?.querySelector('[data-history-backend]')?.textContent).toBe('Plain tab')
+    const plain = options()[0]?.querySelector('[data-history-backend]')
+    expect(plain?.textContent).toBe('Plain tab')
+    expect(plain?.className).not.toContain('font-mono')
     expect(options()[1]?.querySelector('[data-history-backend]')).toBeNull()
+    // A backend Floti has no name for is named by its id, in mono.
+    const unknown = options()[2]?.querySelector('[data-history-backend]')
+    expect(unknown?.textContent).toBe('other-agent')
+    expect(unknown?.className).toContain('font-mono')
     expect(preview()).toContain('Plain tab')
   })
 

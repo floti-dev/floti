@@ -640,7 +640,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (`command_agent_backend` in `server/hosted/children/commands.rs`). It gets
   no tools, rules, history or workspace parts, so a file that also names tool
   rules or a body is refused at launch, and the launcher says so before it
-  starts and offers no profile, model, effort or mode. It keeps no
+  starts and offers no profile, model, effort or mode. It takes no profile: a
+  `profile` line beside `command` makes the file bad when it is read, and a
+  launch that names a profile for it is refused. It keeps no
   conversation, so a resume of one is refused; and it takes no task, so
   `agents_start` refuses it (`agents_available` lists no backend for it).
 - Claude Code's own agents (its `agents/` files, chosen with `--agent`) are

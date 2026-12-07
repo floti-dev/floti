@@ -51,9 +51,9 @@ use floti_protocol::channels::sessions::{
     PtermTerminal, RemovedSessions, SessionActivate, SessionActivityChanged, SessionActivityState,
     SessionClose, SessionConfirm, SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest,
     SessionConfirmed, SessionEndings, SessionExit, SessionFocus, SessionLaunch, SessionList,
-    SessionNotTaken, SessionNotify, SessionRemove, SessionRename, SessionResize, SessionRestorable, SessionRestore,
-    SessionSize, SessionSizeResult, SessionStart, SessionStreamOpen, SessionTerminal,
-    SessionsOverview, SessionsOverviewChanged,
+    SessionNotTaken, SessionNotify, SessionRemove, SessionRename, SessionResize, SessionRestorable,
+    SessionRestore, SessionSize, SessionSizeResult, SessionStart, SessionStreamOpen,
+    SessionTerminal, SessionsOverview, SessionsOverviewChanged,
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 

@@ -663,12 +663,16 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (a model it does not list is kept, since the host passes any on), its
   effort levels, and Plan, Ask, Accept edits, Don't ask and Bypass, then Auto
   where it has Auto. A value it does not take is shown and sent as Default.
+  With no descriptor (no backends listed, or `agents:list` still read or
+  failed) the launcher and the profile editor offer Default and the five
+  modes only: no model, effort or Auto is assumed.
 - A profile names the backend its sessions run on (`Profile.backend`, protocol
   4.4; `profiles.backend` in both databases); none is Claude Code. A launch
   that names no backend runs on its profile's. The profile editor offers the
   host's backends and that backend's lists, and shows Subagent and MCP, which
   only Claude Code reads, for Claude Code alone; a value they hold is kept
-  while hidden. A 4.3 client knows no backend, and a profile it saves has none.
+  while hidden. A 4.3 client knows no backend: a profile it saves keeps the
+  backend the host has stored for it, and a new one has none.
 - Before a launch, the launcher asks `session:notTaken` (protocol 4.4) what a
   launch on the chosen backend with the chosen profile would leave out of the
   profile's projects, the parts a launch's `notTaken` would name, and says so

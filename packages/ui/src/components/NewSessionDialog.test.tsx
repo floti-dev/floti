@@ -200,7 +200,11 @@ describe('NewSessionDialog', () => {
   })
 
   it('keeps a profile that was picked for whatever folder is highlighted next, and the mode follows it until changed', async () => {
-    const props = renderDialog({ initialPath: floti.path })
+    // Claude Code's descriptor has Auto, which the dev profile's mode is.
+    const props = renderDialog({
+      initialPath: floti.path,
+      agents: { agents: [], bad: [], backends: [CLAUDE_BACKEND], folder: '', readOnly: null, shipped: [] }
+    })
     expect(picker('Profile').value).toBe('')
     expect(picker('Permissions').value).toBe('')
     expect(sentence()).toBe('Runs claude in ~\\.harness\\dev\\repos\\floti.')

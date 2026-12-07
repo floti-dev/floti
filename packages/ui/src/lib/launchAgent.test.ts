@@ -157,6 +157,27 @@ describe('resolveLaunch', () => {
   })
 })
 
+describe('resolveLaunch with no backends listed', () => {
+  it('assumes no backend’s lists: Default and the five modes only, no model, effort or Auto', () => {
+    const launch = resolveLaunch({ agent: null, installed: [], profiles: [], folderProfile: null, touched: {} })
+    expect(launch.backend).toBeNull()
+    expect(launch.models).toEqual([])
+    expect(launch.efforts).toEqual([])
+    expect(launch.modes.map((choice) => choice.mode)).toEqual([
+      'plan',
+      'manual',
+      'acceptEdits',
+      'dontAsk',
+      'bypassPermissions'
+    ])
+  })
+
+  it('shows a profile’s model as it is sent, and its Auto and effort as Default', () => {
+    const launch = resolveLaunch({ agent: null, installed: [], profiles: [folders], folderProfile: folders, touched: {} })
+    expect(launch).toMatchObject({ backend: null, model: 'sonnet', effort: null, mode: null, models: ['sonnet'] })
+  })
+})
+
 describe('resolveLaunch with two backends installed', () => {
   const installed = [CLAUDE, OTHER]
 

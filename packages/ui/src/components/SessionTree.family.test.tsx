@@ -466,7 +466,8 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
           [
             row(1, 'watcher', 'running', { plain: true, note: 'plain tab' }),
             row(2, 'porting', 'busy', { backend: 'Other Agent' }),
-            row(3, 'shop', 'idle')
+            row(3, 'shop', 'idle'),
+            row(4, 'tidy', 'idle', { backend: 'other-agent' })
           ]
         ]
       ])
@@ -479,6 +480,8 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
     expect(rowOf(2).getAttribute('aria-label')).toBe('porting, working, on Other Agent')
     expect(rowOf(2).parentElement?.getAttribute('title')).toContain('Runs on Other Agent')
     expect(rowOf(3).querySelector('[data-session-backend]')).toBeNull()
+    // A backend Floti has no name for is named by the host's id, in mono.
+    expect(rowOf(4).querySelector('[data-session-backend]')?.className).toContain('font-mono')
   })
 
   it('S24: draws a command child’s glyph in success while it runs, fg-subtle after exit 0 and danger after any other code, from its record', () => {

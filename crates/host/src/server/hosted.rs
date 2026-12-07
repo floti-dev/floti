@@ -29,10 +29,10 @@ use floti_protocol::channels::host::{DeviceSession, HostStopReason};
 use floti_protocol::channels::sessions::{
     AlreadyRunning, CloseSessionRequest, HistorySession, LaunchProfileRequest,
     LaunchSessionRequest, LaunchedProfile, LaunchedSession, NotTakenRequest, Profile,
-    PtermOpenRequest, PtermOpened,
-    RenameSessionRequest, RestorableSession, RestoreOffer, RestoreSessionsRequest,
-    RestoreSessionsResult, RestoredSession, ResumeSessionRequest, ResumedSession, SessionEnding,
-    SessionResizeRequest, SessionToRestore, StartSessionRequest, UnrestoredSession,
+    PtermOpenRequest, PtermOpened, RenameSessionRequest, RestorableSession, RestoreOffer,
+    RestoreSessionsRequest, RestoreSessionsResult, RestoredSession, ResumeSessionRequest,
+    ResumedSession, SessionEnding, SessionResizeRequest, SessionToRestore, StartSessionRequest,
+    UnrestoredSession,
 };
 use floti_protocol::noise::PublicKey;
 use floti_protocol::{BackendId, Knowable, WorkspacePart};
@@ -690,6 +690,18 @@ impl Hosted {
             .map(|name| self.person_agent(&name, starting))
             .transpose()?;
         let chose = request.chosen.is_some();
+        // An agent file with a command line runs as a plain tab: its command
+        // through the user's shell, with nothing composed it cannot take.
+        let command = agent.as_ref().and_then(AgentDefinition::command_line);
+        // Nor a profile: its file cannot name one (it is refused when read),
+        // and a launch cannot give it one either.
+        if let (Some(agent), Some(_), Some(_)) = (&agent, command, request.profile_id) {
+            return Err(format!(
+                "{} is a command line, which runs as a plain tab and takes no profile. {}",
+                agent.name,
+                starting.instead()
+            ));
+        }
         let profile = match (request.profile_id, &agent) {
             (Some(id), _) => Some(self.profile(id)?),
             (None, Some(agent)) if !chose => self
@@ -701,9 +713,6 @@ impl Hosted {
             Some(agent) if !chose => request.permission_mode.or(agent.permission),
             _ => request.permission_mode,
         };
-        // An agent file with a command line runs as a plain tab: its command
-        // through the user's shell, with nothing composed it cannot take.
-        let command = agent.as_ref().and_then(AgentDefinition::command_line);
         if let (Some(agent), Some(_), Some(_)) = (&agent, command, &history) {
             return Err(format!(
                 "{} is a command line, which keeps no conversation to reopen. {}",
@@ -734,7 +743,7 @@ impl Hosted {
         };
         let (mut composition, families_off, agent_file) = match &agent {
             Some(agent) if command.is_some() => (
-                command_composition(agent, profile.as_ref(), mode),
+                command_composition(agent, mode),
                 Vec::new(),
                 self.agent_file(agent),
             ),
@@ -1918,15 +1927,11 @@ fn composition_of(profile: Option<&Profile>) -> Composition {
 }
 
 /// What a launch of `agent`, an agent file with a command line, carries:
-/// the profile's composition, the mode, and the agent's tool rules and body.
+/// no profile, the mode, and the agent's tool rules and body.
 /// A plain command line takes none of the rules or the body, so carrying them
 /// makes its launch refuse rather than start without them.
-fn command_composition(
-    agent: &AgentDefinition,
-    profile: Option<&Profile>,
-    mode: Option<PermissionMode>,
-) -> Composition {
-    let mut composition = composition_of(profile);
+fn command_composition(agent: &AgentDefinition, mode: Option<PermissionMode>) -> Composition {
+    let mut composition = composition_of(None);
     composition.permission_mode = mode;
     composition.allowed_tools.clone_from(&agent.allowed_tools);
     composition

@@ -16,7 +16,7 @@ import {
   type Project
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
-import { CLAUDE_CODE_CHOICES as CLAUDE_CODE, modeChoices } from '../lib/launchAgent'
+import { modeChoices } from '../lib/launchAgent'
 import { Checkbox } from './Checkbox'
 import { CaretIcon, CloseIcon, FlotiMarkIcon } from './icons'
 import { Overlay } from './Overlay'
@@ -43,7 +43,7 @@ export interface ProfileEditorProps {
    * The agent backends its host has installed, in the host's order: what the
    * Backend picker offers, and whose models, effort levels and modes the
    * other pickers offer. Null or absent, while they are read or where the
-   * host cannot say, is Claude Code alone.
+   * host cannot say, offers Default and the five modes only.
    */
   backends?: readonly InstalledBackend[] | null | undefined
   /** Discovered projects, for the overlay and access pickers. */
@@ -109,7 +109,8 @@ type Answer = { key: string } & (
  *
  * **The backend decides what the other pickers offer.** Model, Effort and
  * Permission mode list what the chosen backend's descriptor takes (Default is
- * the launcher's Claude Code), and Subagent and MCP, which only Claude Code
+ * the launcher's Claude Code; with no descriptor they offer Default and the
+ * five modes only), and Subagent and MCP, which only Claude Code
  * reads, show for Claude Code alone; a value they hold is kept while hidden.
  * A saved value the backend does not list is kept and shown as such.
  *
@@ -278,11 +279,13 @@ export function ProfileEditor({
     return [...chosen, ...matching]
   }, [projects, filter, overlays, access])
 
-  // What the chosen backend offers. Default is Claude Code, the launcher's own.
-  const offered = backends != null && backends.length > 0 ? backends : [CLAUDE_CODE]
+  // What the chosen backend offers. Default is Claude Code, the launcher's
+  // own. While the host's backends are read, or when it cannot say, there is
+  // no descriptor, and the pickers offer Default and the five modes only.
+  const offered = backends ?? []
   const chosen = backend === '' ? CLAUDE_CODE_BACKEND : backend
-  const descriptor = offered.find((each) => each.id === chosen) ?? (chosen === CLAUDE_CODE_BACKEND ? CLAUDE_CODE : null)
-  const backendUnlisted = backend !== '' && !offered.some((each) => each.id === backend)
+  const descriptor = offered.find((each) => each.id === chosen) ?? null
+  const backendUnlisted = offered.length > 0 && backend !== '' && !offered.some((each) => each.id === backend)
   const claude = chosen === CLAUDE_CODE_BACKEND
   // A saved value the backend does not list stays the select's value, or
   // opening the form would move the profile off it.

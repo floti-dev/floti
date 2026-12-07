@@ -104,8 +104,19 @@ export const PLAIN_BACKEND = 'shell'
  * plain tab for the plain backend, else the host's id for it.
  */
 export function backendName(id: string): string {
-  if (id === PLAIN_BACKEND) return 'Plain tab'
+  if (id === PLAIN_BACKEND) return PLAIN_TAB_NAME
   return AGENT_FIXES[id]?.name ?? id
+}
+
+/** What a row calls the plain backend. */
+const PLAIN_TAB_NAME = 'Plain tab'
+
+/**
+ * Whether `shown`, a backend as `backendName` names it, is the host's id for
+ * a backend Floti has no name for: machine data, which a row sets in mono.
+ */
+export function isBackendId(shown: string): boolean {
+  return shown !== PLAIN_TAB_NAME && !Object.values(AGENT_FIXES).some((fix) => fix.name === shown)
 }
 
 /** Each backend Floti knows, by its id (`CLAUDE_CODE_BACKEND`). */

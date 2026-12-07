@@ -28,24 +28,13 @@ import {
  * effort levels from its descriptor, and the five modes plus Auto where it has
  * Auto. A value the backend refuses (an effort level it lacks, Auto on one
  * without it) is shown as Default and sent as none; a model it does not list
- * is kept and added to the list, since the host passes any model on.
+ * is kept and added to the list, since the host passes any model on. With no
+ * descriptor (a host that has listed no backends) the pickers offer Default
+ * and the five modes only: no model, effort or Auto is assumed.
  *
  * **An agent file with a command line runs as a plain tab** (B3): on the
  * host's plain backend, with no profile, model, effort or mode to choose.
  */
-
-/**
- * Claude Code's choices as the launcher knows them, for a host that has not
- * said what it has installed (its agents are still being read, or cannot
- * be): what a start with no agent and no backend named runs on.
- */
-export const CLAUDE_CODE_CHOICES: InstalledBackend = {
-  id: CLAUDE_CODE_BACKEND,
-  name: 'Claude Code',
-  models: ['opus', 'sonnet', 'haiku', 'fable'],
-  efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-  auto: true
-}
 
 /** A permission mode the picker offers, with what it is called there. */
 export interface ModeChoice {
@@ -149,8 +138,9 @@ export function resolveLaunch(options: {
     (agent === null ? offered(CLAUDE_CODE_BACKEND) : undefined) ??
     backends[0]?.id ??
     null
-  const descriptor =
-    backends.find((each) => each.id === backend) ?? (backend === null && agent === null ? CLAUDE_CODE_CHOICES : null)
+  // With no descriptor (the host has listed no backends) nothing is offered
+  // but Default and the five modes: no backend's lists are assumed.
+  const descriptor = backends.find((each) => each.id === backend) ?? null
 
   const agentsModel = agent !== null && backend !== null ? keyed(agent.models, backend) : undefined
   let model: string | null

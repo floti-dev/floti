@@ -15,8 +15,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
-use crate::version::ProtocolVersion;
 use crate::channels::sessions::EffortLevel;
+use crate::version::ProtocolVersion;
 
 /// Names an agent backend, such as `claude-code`.
 ///

@@ -77,6 +77,21 @@ function predictor(): ProfileEditorProps['predict'] {
   )
 }
 
+const CLAUDE: InstalledBackend = {
+  id: 'claude-code',
+  name: 'Claude Code',
+  models: ['opus', 'sonnet', 'haiku', 'fable'],
+  efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  auto: true
+}
+const OTHER: InstalledBackend = {
+  id: 'other-agent',
+  name: 'Other Agent',
+  models: ['small', 'large'],
+  efforts: ['low', 'medium', 'high'],
+  auto: false
+}
+
 function renderEditor(overrides: Partial<ProfileEditorProps> = {}) {
   const props: ProfileEditorProps = {
     initial: BLANK,
@@ -134,7 +149,7 @@ describe('ProfileEditor', () => {
   })
 
   it('saves the name, root, model, opening prompt, overlays and access it was given', () => {
-    const props = renderEditor()
+    const props = renderEditor({ backends: [CLAUDE] })
 
     type('Profile name', '  hub dev ')
     type('Root directory', HUB)
@@ -318,20 +333,35 @@ describe('ProfileEditor', () => {
   })
 
   describe('Backend', () => {
-    const CLAUDE: InstalledBackend = {
-      id: 'claude-code',
-      name: 'Claude Code',
-      models: ['opus', 'sonnet', 'haiku', 'fable'],
-      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-      auto: true
-    }
-    const OTHER: InstalledBackend = {
-      id: 'other-agent',
-      name: 'Other Agent',
-      models: ['small', 'large'],
-      efforts: ['low', 'medium', 'high'],
-      auto: false
-    }
+    it('offers Default and the five modes only while the host’s backends are unknown', () => {
+      for (const backends of [null, undefined, []]) {
+        const { unmount } = render(
+          <ProfileEditor
+            initial={BLANK}
+            backends={backends}
+            projects={PROJECTS}
+            predict={predictor()}
+            onSave={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        )
+        expect(screen.queryByRole('combobox', { name: 'Backend' })).toBeNull()
+        expect(optionsOf('Model')).toEqual(['Default'])
+        expect(optionsOf('Effort')).toEqual(['Default'])
+        expect(optionsOf('Permission mode')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass'])
+        unmount()
+      }
+    })
+
+    it('keeps a saved backend, model and effort while the host’s backends are unknown, without calling it not installed', () => {
+      renderEditor({
+        backends: null,
+        initial: { ...BLANK, name: 'Hub', root: HUB, backend: 'other-agent', model: 'large', effort: 'high' }
+      })
+      expect(screen.queryByRole('combobox', { name: 'Backend' })).toBeNull()
+      expect(optionsOf('Model')).toEqual(['Default', 'large'])
+      expect(optionsOf('Effort')).toEqual(['Default', 'high'])
+    })
 
     it('offers no Backend picker with Claude Code alone, and Claude Code’s lists', () => {
       renderEditor({ backends: [CLAUDE] })

@@ -31,7 +31,6 @@ use floti_host::testkit::{
     GitRepo, OtherAgent, OtherAgentBackend, OtherAgentRecord, PATIENCE, RunningHost, TestClient,
     TestDirs,
 };
-use floti_protocol::{BackendId, WorkspacePart};
 use floti_protocol::channels::agents::{
     AddShippedAgent, AgentInstructions, AgentName, AgentProblem, AgentUnusedLine, AgentsChange,
     AgentsListing, DeleteAgent, DeleteAgentRequest, ListAgents, ReadAgent, RenderAgentInstructions,
@@ -45,6 +44,7 @@ use floti_protocol::channels::sessions::{
     ResumeSessionRequest, SessionLaunch, SessionList, SessionNotTaken, SessionRestorable,
     SessionRestore, SessionStart, SessionToRestore, StartSessionRequest,
 };
+use floti_protocol::{BackendId, WorkspacePart};
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -3447,10 +3447,17 @@ async fn a_person_starts_a_session_as_an_agent_composed_as_a_childs_with_no_pare
     host.stop(HostStopReason::Stop).await;
 }
 
-/// What an agent file's command line runs: it records where it ran and
-/// exits.
-const RECORDING_SCRIPT: &str = r#"import { writeFileSync } from 'node:fs';
-writeFileSync(process.argv[2], JSON.stringify({ cwd: process.cwd() }));
+/// What an agent file's command line runs: it records where it ran, the
+/// arguments after its record's path, the agent tools' variables it was
+/// given and what its launch folder holds, and exits.
+const RECORDING_SCRIPT: &str = r#"import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+const folder = process.env.FLOTI_LAUNCH_DIR;
+writeFileSync(process.argv[2], JSON.stringify({
+  cwd: process.cwd(),
+  args: process.argv.slice(3),
+  tools: Object.keys(process.env).filter((name) => name.toUpperCase().startsWith('FLOTI_AGENT_')),
+  launchFolder: folder && existsSync(folder) ? readdirSync(folder) : [],
+}));
 "#;
 
 /// An agent file whose `command` line runs [`RECORDING_SCRIPT`] through the
@@ -3519,6 +3526,30 @@ async fn an_agent_file_with_a_command_line_starts_from_the_launcher_as_a_plain_t
         resolved(Path::new(ran["cwd"].as_str().expect("a folder"))),
         folder
     );
+    // It runs no agent, so it is given no agent tools: no --mcp-config on
+    // its command line, no tool token or address, and no mcp.json.
+    assert_eq!(ran["args"], json!([]), "{ran}");
+    assert_eq!(ran["tools"], json!([]), "{ran}");
+    assert!(
+        !ran["launchFolder"]
+            .as_array()
+            .expect("a listing")
+            .contains(&json!("mcp.json")),
+        "{ran}"
+    );
+
+    // A profile is refused too: a plain tab takes none.
+    let mut with_profile = launch_request(&folder, Some("watcher"));
+    with_profile.profile_id = Some(1);
+    let refused = client
+        .request::<SessionLaunch>(&with_profile)
+        .await
+        .expect_err("a plain tab takes no profile");
+    assert!(
+        refused.message.contains("takes no profile"),
+        "{}",
+        refused.message
+    );
 
     // One that carries a rule is refused rather than started without it.
     let refused = client
@@ -3545,7 +3576,8 @@ async fn an_agent_file_with_a_command_line_starts_from_the_launcher_as_a_plain_t
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_profile_runs_on_its_own_backend_and_the_launcher_hears_what_that_backend_will_not_take() {
+async fn a_profile_runs_on_its_own_backend_and_the_launcher_hears_what_that_backend_will_not_take()
+{
     let world = World::new();
     let host = world.host().await;
     let folder = world.project("orbit-api");
