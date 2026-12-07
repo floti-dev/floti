@@ -344,10 +344,7 @@ import {
   statusForAgent,
   type DesktopDiagnosisWindow,
 } from "./desktopDiagnosis";
-import {
-  backendPathsWith,
-  HOST_WORKSPACE_KEYS,
-} from "../../../shared/host/records";
+import { HOST_WORKSPACE_KEYS } from "../../../shared/host/records";
 import { focusByHost, stillTold } from "./focusByHost";
 import { useHistoryPalette } from "./useHistoryPalette";
 import { useStoppedGroup } from "./useStoppedGroup";
@@ -5347,7 +5344,7 @@ export function App(): JSX.Element {
             ? launcher.clearAgentPath
             : (backend) => {
                 void writeSettingsOn(settingsHost, {
-                  backendPaths: backendPathsWith(kept.backendPaths, backend, null),
+                  backendPaths: { [backend]: null },
                 }).then(settingsAgentsOn.recheck);
               }
         }

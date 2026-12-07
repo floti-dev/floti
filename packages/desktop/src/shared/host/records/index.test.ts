@@ -10,6 +10,7 @@ import {
   HOST_WORKSPACE_KEYS,
   profileFromHost,
   sessionFromHost,
+  settingsPatchOver,
   settingsWithHost,
   splitSettingsPatch
 } from './index'
@@ -456,6 +457,16 @@ describe('a window settings patch, split between the host and Floti', () => {
       backendPaths: { pi: '/opt/pi' }
     })
     expect(splitSettingsPatch({ backendPaths: chosen }).own).toEqual({})
+  })
+
+  it('lays a write’s program changes over the host’s map: a path sets that agent’s, null takes it out, every other agent keeps its own', () => {
+    const held = { 'claude-code': '/opt/claude', pi: '/opt/pi', codex: '/opt/codex' }
+    expect(settingsPatchOver({ backendPaths: { 'claude-code': null, pi: '/usr/bin/pi' }, agentDepth: 2 }, held)).toEqual({
+      backendPaths: { pi: '/usr/bin/pi', codex: '/opt/codex' },
+      agentDepth: 2
+    })
+    // A write that names no program leaves the map alone, sending none of it.
+    expect(settingsPatchOver({ agentDepth: 2 }, held)).toEqual({ agentDepth: 2 })
   })
 
   it('lays every one of a host\'s settings over this device\'s, and leaves this device\'s own as they are', () => {

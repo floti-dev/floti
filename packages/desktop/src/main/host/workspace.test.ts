@@ -482,6 +482,21 @@ describe('the workspace through the local host', () => {
     expect(w.chosen.at(-1)).toBe(PICKED)
   })
 
+  it('clears one agent’s program against the host’s map as it is now, so an agent chosen since main last heard is kept', async () => {
+    const w = world()
+    let current = hostSettings({ backendPaths: { 'claude-code': PICKED } })
+    w.connection
+      .answer('settings:read', () => current)
+      .answer('settings:write', (patch) => (current = { ...current, ...patch }))
+    await w.workspace.settings()
+    // Another window chose pi's program after main last heard the host's settings.
+    current = hostSettings({ backendPaths: { 'claude-code': PICKED, pi: PI } })
+    const after = await w.workspace.writeSettings({ backendPaths: { 'claude-code': null } })
+    expect(w.connection.payloads('settings:write')).toEqual([{ backendPaths: { pi: PI } }])
+    expect(after.backendPaths).toEqual({ pi: PI })
+    expect(w.chosen.at(-1)).toBeNull()
+  })
+
   it('changes an agent’s program only once it knows the host’s others, and refuses with nothing written while it cannot read them', async () => {
     const w = world()
     let readable = false

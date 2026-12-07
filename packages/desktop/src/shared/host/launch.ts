@@ -5,10 +5,10 @@ import type * as P from './protocol'
 
 /**
  * A launcher's request as the host takes it. A session started as no agent
- * runs on Claude Code unless the launcher chose a backend, because the host's
- * own default is the user's shell; one started as an agent runs on the
- * agent's own first backend unless the launcher chose one, which the host
- * checks the agent allows.
+ * runs on Claude Code unless the launcher chose a backend, named rather than
+ * left to the host's default, which a host before this one had as the user's
+ * shell; one started as an agent runs on the agent's own first backend unless
+ * the launcher chose one, which the host checks the agent allows.
  */
 export function launchRequestToHost(req: LaunchSessionRequest): P.LaunchSessionRequest {
   const agent = req.agent ?? null

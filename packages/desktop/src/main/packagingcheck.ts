@@ -1671,7 +1671,7 @@ async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtur
   await sleep(400)
   const dismissed = !(await exists(win, '[data-version-banner]'))
 
-  await js<unknown>(win, `window.desktop.invoke('settings:write', { backendPaths: {} })`)
+  await js<unknown>(win, `window.desktop.invoke('settings:write', { backendPaths: { 'claude-code': null } })`)
   await sleep(800)
   const bannerAfterRestore = await exists(win, '[data-version-banner]')
 

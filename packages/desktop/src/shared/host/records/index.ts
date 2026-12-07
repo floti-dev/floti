@@ -13,6 +13,7 @@ import type {
   SessionRecord,
   SessionResources,
   SessionsOverview,
+  SettingsPatch,
   WriteConfigResult
 } from '@floti/core'
 import type {
@@ -331,9 +332,25 @@ export const programsNeedHostSettings = (why: string): string =>
   `The program was not changed: the host's settings could not be read, and changing it without them would drop the programs it keeps for its other agents (${why}).`
 
 /**
- * A window's settings patch, split into what the host keeps and what the
- * device keeps. `backendPaths` goes whole, as the window computed it from the
- * host's settings (`backendPathsWith`).
+ * A window's write with its program changes laid over `held`, the host's
+ * programs as read for this write: each agent the write names gets its path
+ * or, for `null`, is taken out; every other agent keeps what `held` has.
+ */
+export function settingsPatchOver(
+  patch: SettingsPatch,
+  held: P.HostSettings['backendPaths']
+): Partial<AppSettings> {
+  const { backendPaths: changes, ...rest } = patch
+  if (changes === undefined) return rest
+  let paths = backendPathsFromHost(held)
+  for (const [backend, path] of Object.entries(changes)) paths = backendPathsWith(paths, backend, path)
+  return { ...rest, backendPaths: paths }
+}
+
+/**
+ * A settings patch, split into what the host keeps and what the device
+ * keeps. `backendPaths` goes whole, as `settingsPatchOver` laid the window's
+ * changes over the host's map.
  */
 export function splitSettingsPatch(patch: Partial<AppSettings>): {
   host: P.HostSettingsPatch

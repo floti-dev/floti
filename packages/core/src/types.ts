@@ -2115,6 +2115,18 @@ export const HOST_WORKSPACE_KEYS = [
 
 export type HostWorkspaceKey = (typeof HOST_WORKSPACE_KEYS)[number]
 
+/**
+ * A write of some of the settings. `backendPaths` names only the agents whose
+ * program it changes, by backend id: a path chooses that program, `null`
+ * takes the choice out so the host finds its own, and every agent it leaves
+ * out keeps what its host holds. A window never sends the whole map, which it
+ * would compute from settings that may be stale and so drop another agent's
+ * program.
+ */
+export type SettingsPatch = Omit<Partial<AppSettings>, 'backendPaths'> & {
+  backendPaths?: Readonly<Record<string, string | null>>
+}
+
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'system',
   themeDark: 'nocturne',

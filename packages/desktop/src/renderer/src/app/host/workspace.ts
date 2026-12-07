@@ -9,6 +9,7 @@ import {
   gitStatesFromHost,
   programsNeedHostSettings,
   scanStatusFromHost,
+  settingsPatchOver,
   settingsWithHost,
   splitSettingsPatch
 } from '../../../../shared/host/records'
@@ -272,17 +273,20 @@ export function createWorkspaceAdapter({
       },
 
       'settings:write': async (patch) => {
-        // A change of an agent's program replaces the host's whole map of
-        // them, computed from the host's settings: they are read first when
-        // not known, and with them unreadable nothing is written.
-        if (patch.backendPaths !== undefined && hostSettings === null) {
+        // A change of an agent's program names only that agent; the map the
+        // host replaces is its own, read for this write, with the change laid
+        // over it, so no other agent's program is lost to a stale copy. With
+        // the host's settings unreadable nothing is written.
+        let held: P.HostSettings['backendPaths'] = {}
+        if (patch.backendPaths !== undefined) {
           try {
             hostSettings = await (await act()).request('settings:read', null)
+            held = hostSettings.backendPaths
           } catch (error) {
             throw new Error(programsNeedHostSettings((error as Error).message), { cause: error })
           }
         }
-        const split = splitSettingsPatch(patch)
+        const split = splitSettingsPatch(settingsPatchOver(patch, held))
         if (remote !== undefined && Object.keys(split.own).length > 0) throw new Error(ownSettingsElsewhere(remote.name()))
         // A write of the desktop's half alone answers with the host's laid over, so
         // the host's are read first when they are not known yet.

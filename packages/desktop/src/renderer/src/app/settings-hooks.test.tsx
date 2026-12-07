@@ -8,6 +8,7 @@ import {
   type ThemeListing,
   type ThemeState
 } from '@floti/core/types'
+import { settingsPatchOver } from '../../../shared/host/records'
 import type { AgentSetup, AppInfo } from '../../../shared/ipc'
 import { bridge } from './bridge.testkit'
 import { useLauncher } from './useLauncher'
@@ -152,14 +153,17 @@ describe('useLauncher', () => {
     expect(bridge.invoked('discovery:scan')).toHaveLength(2)
   })
 
-  it('clears one agent’s picked program through settings:write, keeping every other agent’s, and adopts main’s answer', async () => {
-    bridge.answer('settings:read', () => settings({ backendPaths: { 'claude-code': 'D:\\picked\\claude.cmd', pi: 'D:\\pi.exe' } }))
-    bridge.answer('settings:write', (patch) => settings({ ...patch }))
+  it('clears one agent’s picked program through settings:write naming only that agent, and adopts main’s answer', async () => {
+    bridge.answer('settings:read', () => settings({ backendPaths: { 'claude-code': 'D:\\picked\\claude.cmd' } }))
+    // The host's map gained pi's program after this window read it: the write
+    // names only Claude Code, so main's answer keeps pi's.
+    const held = { 'claude-code': 'D:\\picked\\claude.cmd', pi: 'D:\\pi.exe' }
+    bridge.answer('settings:write', (patch) => settings(settingsPatchOver(patch, held)))
     const { result } = renderHook(() => useLauncher())
     await vi.waitFor(() => expect(result.current.settings).not.toBeNull(), { timeout: PATIENCE })
 
     act(() => result.current.clearAgentPath('claude-code'))
-    expect(bridge.invoked('settings:write')).toEqual([{ backendPaths: { pi: 'D:\\pi.exe' } }])
+    expect(bridge.invoked('settings:write')).toEqual([{ backendPaths: { 'claude-code': null } }])
     await vi.waitFor(() => expect(result.current.settings?.backendPaths).toEqual({ pi: 'D:\\pi.exe' }), { timeout: PATIENCE })
   })
 })

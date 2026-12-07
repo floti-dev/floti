@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, HOST_SETTING_KEYS } from '@floti/core'
-import type { AppSettings, CachedProject, DiscoveryResult, HostSettingKey } from '@floti/core'
+import type { AppSettings, CachedProject, DiscoveryResult, HostSettingKey, SettingsPatch } from '@floti/core'
 import type {
   FolderTemplateKind,
   FolderTemplatePreview,
@@ -23,6 +23,7 @@ import {
   gitStatesFromHost,
   programsNeedHostSettings,
   scanStatusFromHost,
+  settingsPatchOver,
   settingsWithHost,
   splitSettingsPatch
 } from './records'
@@ -79,7 +80,7 @@ export interface WorkspaceService {
   /** The settings as the window sees them. */
   settings(): Promise<AppSettings>
   /** Writes a patch to wherever each key lives, and answers the settings after. */
-  writeSettings(patch: Partial<AppSettings>): Promise<AppSettings>
+  writeSettings(patch: SettingsPatch): Promise<AppSettings>
   cached(): Promise<Response<'discovery:cached'>>
   /** A scan; the window is told it is running, its result and that it stopped. */
   scan(includeGit: boolean): Promise<Response<'discovery:scan'>>
@@ -346,20 +347,22 @@ export function createHostWorkspace({
     },
 
     async writeSettings(patch) {
-      // A change of an agent's program replaces the host's whole map of
-      // them, computed from the host's settings: they are read first when not
-      // known, and with them unreadable nothing is written.
+      // A change of an agent's program names only that agent; the map the
+      // host replaces is its own, read for this write, with the change laid
+      // over it, so no other agent's program is lost to a stale copy. With
+      // the host's settings unreadable nothing is written.
+      let held: P.HostSettings['backendPaths'] = {}
       if (patch.backendPaths !== undefined) {
         const connection = await host()
-        if (hostSettings === null) {
-          try {
-            heard(await connection.request('settings:read', null))
-          } catch (error) {
-            throw new Error(programsNeedHostSettings((error as Error).message), { cause: error })
-          }
+        try {
+          const current = await connection.request('settings:read', null)
+          heard(current)
+          held = current.backendPaths
+        } catch (error) {
+          throw new Error(programsNeedHostSettings((error as Error).message), { cause: error })
         }
       }
-      const split = splitSettingsPatch(patch)
+      const split = splitSettingsPatch(settingsPatchOver(patch, held))
       const mine = Object.keys(split.own).length > 0 ? writeOwn(split.own) : own()
       if (Object.keys(split.host).length === 0) return overlay(mine)
       return adoptSettings(await (await host()).request('settings:write', split.host))

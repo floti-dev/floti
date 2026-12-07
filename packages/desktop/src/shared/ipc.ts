@@ -8,6 +8,7 @@ import type {
   AgentFileText,
   StandingNotice,
   AppSettings,
+  SettingsPatch,
   LocalHostRestartOffer,
   ArchiveStats,
   ArchivedConversation,
@@ -1000,7 +1001,7 @@ export interface IpcRequests {
   'forwards:read': { request: void; response: ForwardedPort[] }
 
   'settings:read': { request: void; response: AppSettings }
-  'settings:write': { request: Partial<AppSettings>; response: AppSettings }
+  'settings:write': { request: SettingsPatch; response: AppSettings }
 
   /**
    * The settings the desktop keeps for itself: everything but what a host

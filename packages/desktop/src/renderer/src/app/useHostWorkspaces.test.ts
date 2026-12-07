@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DiscoveryResult, SessionActivityState, SessionRecord } from '@floti/core'
 import { DEFAULT_SETTINGS, EMPTY_INVENTORY } from '@floti/core/types'
+import { settingsPatchOver } from '../../../shared/host/records'
 import { bridge, remoteBridge } from './bridge.testkit'
 import { useHostWorkspaces } from './useHostWorkspaces'
 
@@ -33,7 +34,7 @@ beforeEach(() => {
   box.answer('discovery:scan', () => SCANNED)
   box.answer('session:list', () => [deploy])
   box.answer('session:activity', () => [])
-  box.answer('settings:write', (patch) => ({ ...DEFAULT_SETTINGS, ...patch }))
+  box.answer('settings:write', (patch) => ({ ...DEFAULT_SETTINGS, ...settingsPatchOver(patch, {}) }))
 })
 
 describe('useHostWorkspaces', () => {

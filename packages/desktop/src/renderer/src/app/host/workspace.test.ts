@@ -379,6 +379,20 @@ describe('the window’s workspace over its own connection', () => {
     expect(own.writes).toEqual([])
   })
 
+  it('clears one agent’s program against the host’s map as it is now, so an agent chosen since the window read it is kept', async () => {
+    const { adapter, connection } = world()
+    let current = hostSettings({ backendPaths: { 'claude-code': PICKED } })
+    connection
+      .answer('settings:read', () => current)
+      .answer('settings:write', (patch) => (current = { ...current, ...patch }))
+    await ask(adapter, 'settings:read')
+    // Another window chose pi's program after this one read the host's settings.
+    current = hostSettings({ backendPaths: { 'claude-code': PICKED, pi: PI } })
+    const next = await ask(adapter, 'settings:write', { backendPaths: { 'claude-code': null } })
+    expect(connection.payloads('settings:write')).toEqual([{ backendPaths: { pi: PI } }])
+    expect(next.backendPaths).toEqual({ pi: PI })
+  })
+
   it('writes every setting a host keeps for its sessions to that host, and none to this device', async () => {
     const { adapter, own, connection } = world()
     let current = hostSettings({ backendPaths: { pi: PI } })

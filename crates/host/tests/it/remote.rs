@@ -186,6 +186,8 @@ fn floti_command(dirs: &TestDirs, runtime: &Path) -> Command {
         .env(LOG_DIR_VAR, &dirs.logs)
         .env(CONFIG_DIR_VAR, &dirs.config)
         .env(RUNTIME_DIR_VAR, runtime)
+        // Never the real `claude` for a host it starts: Claude Code is the default backend.
+        .env("PATH", floti_host::testkit::path_without_claude())
         .env("HOME", &dirs.home)
         .env("USERPROFILE", &dirs.home)
         .env("FAKE_SSH_FLOTI", env!("CARGO_BIN_EXE_floti"))

@@ -1,7 +1,8 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, type AppSettings, type Walkthrough } from '@floti/core/types'
+import { DEFAULT_SETTINGS, type AppSettings, type SettingsPatch, type Walkthrough } from '@floti/core/types'
+import { settingsPatchOver } from '../../../../shared/host/records'
 import type { AgentSetup, LocalHostStep } from '../../../../shared/ipc'
 import { bridge } from '../bridge.testkit'
 import type { LocalHostStepStore } from '../host/localHostStep'
@@ -45,13 +46,13 @@ function openAt(walkthrough: Walkthrough | null, patch: Partial<AppSettings> = {
   settings = { ...DEFAULT_SETTINGS, walkthrough, ...patch }
   bridge.answer('settings:read', () => settings)
   bridge.answer('settings:write', (written) => {
-    settings = { ...settings, ...written }
+    settings = { ...settings, ...settingsPatchOver(written, settings.backendPaths) }
     return settings
   })
   render(<SetupWindow bridge={bridge} hostStep={hostAt({ step: 'ready', since: 0 })} />)
 }
 
-const written = (): Array<Partial<AppSettings>> => bridge.invoked('settings:write')
+const written = (): SettingsPatch[] => bridge.invoked('settings:write')
 const lastStep = (): Walkthrough | null | undefined =>
   written()
     .filter((patch) => 'walkthrough' in patch)

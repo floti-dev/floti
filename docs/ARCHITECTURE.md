@@ -224,6 +224,10 @@ means it is not showing.
   install line where Floti knows one, and Locate…, which is Settings'
   `setup:locateBackend` for that agent: the picker, the host's check of the
   picked file, and the program kept in `backendPaths` only when it passes.
+  A settings write names only the agents whose program it changes (`null`
+  clears one); the window's host bridge lays that over the host's map as read
+  for the write (`settingsPatchOver`), so a stale window drops no other
+  agent's program.
   Settings > Programs and the version banner read the same answer; a host on
   another computer answers with its own agents. A file that
   fails leaves the row Not installed with the host's sentence under it. The
