@@ -33,6 +33,7 @@ use serde_json::{Value, json};
 
 use super::subject::{Run, Subject, resolved};
 use super::world::{BODY, BRIEFED, RULED, Session, World, text};
+use crate::common::typed::is_line;
 
 /// Says on standard error that `scenario` is not run for `S`, and why.
 fn skipped<S: Subject>(scenario: &str, why: &str) {
@@ -442,7 +443,7 @@ pub async fn conversation_and_resume<S: Subject>() {
     world
         .until("the resumed child to take its task", &again, |run| {
             (run.opening_prompt.as_deref() == Some("carry on")
-                || run.prompts.iter().any(|prompt| prompt == "carry on"))
+                || run.prompts.iter().any(|prompt| is_line(prompt, "carry on")))
             .then_some(())
         })
         .await;
@@ -725,7 +726,7 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
         .until("the child to begin the held turn", &child, |run| {
             run.received
                 .iter()
-                .any(|line| line == "/busy hold")
+                .any(|line| is_line(line, "/busy hold"))
                 .then_some(())
         })
         .await;
@@ -749,7 +750,9 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
     // The stop key came first: the text reached a child with no turn
     // running, and was never held behind the held one.
     assert!(
-        !run.queued.iter().any(|line| line == "do this instead"),
+        !run.queued
+            .iter()
+            .any(|line| is_line(line, "do this instead")),
         "{:?}",
         run.queued
     );
@@ -800,7 +803,7 @@ async fn child_in_a_held_turn<S: Subject>(world: &World<S>, name: &str) -> (Sess
         .until("the child to begin the held turn", &child, |run| {
             run.received
                 .iter()
-                .any(|line| line == "/busy hold")
+                .any(|line| is_line(line, "/busy hold"))
                 .then_some(())
         })
         .await;

@@ -48,6 +48,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::common::typed::is_line;
+
 const TERMINAL: &[&str] = &["terminal"];
 
 /// The backends the host has, by id: the fake `claude`, the other fake, the
@@ -3807,7 +3809,7 @@ impl World {
             self.reread(child)
                 .received
                 .iter()
-                .any(|got| got == line)
+                .any(|got| is_line(got, line))
                 .then_some(())
         })
         .await;
@@ -3929,7 +3931,7 @@ async fn s5_a_send_after_a_person_typed_is_queued_typing_nothing_until_the_child
         world.release(&child).await;
         world.took(&child, "kept after a person").await;
         let run = world.reread(&child);
-        let at = |line: &str| run.received.iter().position(|got| got == line);
+        let at = |line: &str| run.received.iter().position(|got| is_line(got, line));
         assert!(
             at("/idle") < at("kept after a person"),
             "{name}: {:?}",
@@ -3982,7 +3984,7 @@ async fn a_message_queued_while_a_person_types_half_a_line_comes_only_after_the_
     let ours = run
         .received
         .iter()
-        .position(|got| got == "the parent's text")
+        .position(|got| is_line(got, "the parent's text"))
         .expect("the parent's line");
     assert!(theirs < ours, "{:?}", run.received);
     assert_eq!(world.delivered(&parent, 1).await, ["the parent's text"]);

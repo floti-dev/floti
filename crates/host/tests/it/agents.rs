@@ -54,6 +54,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::common::typed::is_line;
+
 const TERMINAL: &[&str] = &["terminal"];
 
 /// The two backends the host has, by id: the fake `claude` and the other fake.
@@ -3909,10 +3911,47 @@ impl World {
             self.reread(child)
                 .received
                 .iter()
-                .any(|line| line == "/busy hold")
+                .any(|line| is_line(line, "/busy hold"))
                 .then_some(())
         })
         .await;
+    }
+
+    /// Waits until the host has typed `text` into `child`.
+    async fn typed(&self, child: &Agent, text: &str) {
+        let id = i64::try_from(child.id()).expect("a session id");
+        eventually(&format!("the host to type {text:?}"), async || {
+            self.db()
+                .query_row(
+                    "SELECT 1 FROM agent_messages WHERE child_session_id = ?1 AND text = ?2                      AND delivered_at IS NOT NULL",
+                    rusqlite::params![id, text],
+                    |_| Ok(()),
+                )
+                .ok()
+        })
+        .await;
+    }
+
+    /// Waits until `child` has taken `text` as a turn. Waited on here rather
+    /// than through `eventually`, so that a child that never takes it says
+    /// what reached it.
+    async fn took(&self, child: &Agent, text: &str) -> Run {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let run = self.reread(child);
+            if run.prompts.iter().any(|line| is_line(line, text)) {
+                return run;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "the child to take {text:?} as a turn within {PATIENCE:?}; pastes {:?}, submit keys {:?}, received {:?}, prompts {:?}",
+                run.pastes,
+                run.submit_keys,
+                run.received,
+                run.prompts
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
 }
 
@@ -4287,7 +4326,7 @@ async fn a_text_sent_to_a_working_child_is_queued_untyped_and_is_its_next_turn_o
             let run = world.reread(&child);
             run.prompts
                 .last()
-                .is_some_and(|line| line == "next task\nin two lines")
+                .is_some_and(|line| is_line(line, "next task\nin two lines"))
                 .then_some(run)
         })
         .await;
@@ -4324,14 +4363,16 @@ async fn floti_agent_send_that_interrupts_presses_the_stop_key_first_and_the_chi
         let run = world.reread(&child);
         run.prompts
             .last()
-            .is_some_and(|line| line == "do this instead")
+            .is_some_and(|line| is_line(line, "do this instead"))
             .then_some(run)
     })
     .await;
     assert_eq!(run.interrupts, 1);
     // The turn was ended before the text came, so nothing was queued.
     assert!(
-        !run.queued.iter().any(|line| line == "do this instead"),
+        !run.queued
+            .iter()
+            .any(|line| is_line(line, "do this instead")),
         "{:?}",
         run.queued
     );
@@ -4373,15 +4414,45 @@ async fn floti_agent_send_from_a_sessions_own_shell_types_the_text_into_that_ses
         .await;
     assert_eq!(ran.code, Some(0), "{ran:?}");
     assert!(ran.stdout.contains("Sent to shelled"), "{ran:?}");
-    eventually("the child to take the turn", async || {
-        world
-            .reread(&child)
-            .prompts
+    world.took(&child, "look at the tests").await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A child a loaded machine does not schedule reads the paste and its submit
+/// key in one read, and takes the key as a line break at the paste's end; the
+/// host presses the key once more, and the text is the child's turn. The
+/// child's reading is held, so that it happens on every OS.
+#[tokio::test(flavor = "multi_thread")]
+async fn floti_agent_send_from_a_shell_is_one_turn_though_the_child_reads_it_with_its_submit_key() {
+    let world = World::new();
+    let host = world.host().await;
+    let (parent, child) = world.family(OTHER, "late").await;
+    world.give_a_held_turn(&parent, &child, "late").await;
+    let hold = world.other.home().join("hold-reading");
+    std::fs::write(&hold, "").expect("hold the child's reading");
+    let ran = world
+        .shell(&parent, "floti agent send late \"look at the tests\"")
+        .await;
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    world.type_line(&child, "/idle").await;
+    world.typed(&child, "look at the tests").await;
+    std::fs::remove_file(&hold).expect("let the child read");
+
+    let run = world.took(&child, "look at the tests").await;
+    assert!(
+        run.pastes.contains(&("look at the tests".to_owned(), true)),
+        "the paste and its submit key were not read together: {:?}",
+        run.pastes
+    );
+    assert_eq!(
+        run.prompts
             .iter()
-            .any(|line| line == "look at the tests")
-            .then_some(())
-    })
-    .await;
+            .filter(|line| is_line(line, "look at the tests"))
+            .count(),
+        1,
+        "{:?}",
+        run.prompts
+    );
     host.stop(HostStopReason::Stop).await;
 }
 
