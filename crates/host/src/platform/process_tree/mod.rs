@@ -1,7 +1,7 @@
 //! Ending a session's whole process tree: the program and everything it
 //! started. On Windows the processes under it by parent process id; the
-//! process group on macOS and Linux,
-//! where the pty makes each session's program a group leader.
+//! process group on macOS and Linux, where the pty makes each session's
+//! program a group leader.
 //!
 //! The same concern ties the host's own tree to its life
 //! ([`ProcessTree::end_tree_with_this_process`]), so a host that is killed or
