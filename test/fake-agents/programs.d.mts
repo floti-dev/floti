@@ -5,9 +5,11 @@ export interface FakeAgent {
   program: string
   /** The script in this folder that stands in for it. */
   script: string
+  /** The npm package it is installed as, for a fake written in npm's layout. */
+  npmPackage?: string
 }
 
-export type FakeBackend = 'claude-code' | 'other-agent'
+export type FakeBackend = 'claude-code' | 'codex' | 'other-agent'
 
 export const FAKE_AGENTS: Readonly<Record<FakeBackend, Readonly<FakeAgent>>>
 

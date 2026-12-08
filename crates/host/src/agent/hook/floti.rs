@@ -169,7 +169,7 @@ impl EventFormat for FlotiFormat {
         })
     }
 
-    fn reply(&self, answer: Answer) -> Reply {
+    fn reply(&self, answer: Answer, _point: Option<&Point>) -> Reply {
         let word = match answer {
             Answer::Allow => "allow",
             Answer::Ask => "ask",

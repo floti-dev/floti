@@ -54,7 +54,7 @@ describe('the agents a driven dev window runs', () => {
 
     const drive = prepareDriveAgents(root, dataDir, { fresh: false })
 
-    expect(drive.agents.map((agent) => agent.backend)).toEqual(['claude-code', 'other-agent'])
+    expect(drive.agents.map((agent) => agent.backend)).toEqual(['claude-code', 'codex', 'other-agent'])
     const [claude] = drive.agents
     if (claude === undefined) throw new Error('no fake claude')
     expect(under(join(root, 'fake-agents'), claude.program)).toBe(true)
@@ -79,13 +79,37 @@ describe('the agents a driven dev window runs', () => {
     expect(drive.env[DRIVE_AGENT_ENV]).toBe(drive.otherAgentHome)
   })
 
+  it("writes Codex in npm's layout with a CODEX_HOME of its own beside the fakes, and chooses it", () => {
+    const { root, dataDir } = devRun()
+
+    const drive = prepareDriveAgents(root, dataDir, { fresh: false })
+
+    const codex = drive.agents.find((agent) => agent.backend === 'codex')
+    if (codex === undefined) throw new Error('no fake codex')
+    expect(under(join(root, 'fake-agents'), codex.program)).toBe(true)
+    expect(existsSync(join(root, 'fake-agents', 'bin', 'node_modules', '@openai', 'codex', 'bin', 'codex.js'))).toBe(true)
+    expect(settingsIn(dataDir).backendPaths['codex']).toBe(codex.program)
+    expect(under(join(root, 'fake-agents'), drive.codexHome)).toBe(true)
+    const env: NodeJS.ProcessEnv = { ...process.env, CODEX_HOME: drive.codexHome }
+    delete env['FAKE_AGENT_VERSION']
+    const version =
+      process.platform === 'win32'
+        ? execSync(`"${codex.program}" --version`, { encoding: 'utf8', env })
+        : execFileSync(codex.program, ['--version'], { encoding: 'utf8', env })
+    expect(version).toBe('codex-cli 0.174.0\n')
+  })
+
   it('gives Claude Code a signed-in config folder of its own beside the fakes', () => {
     const { root, dataDir } = devRun()
 
     const drive = prepareDriveAgents(root, dataDir, { fresh: false })
 
     expect(under(join(root, 'fake-agents'), drive.claudeConfigDir)).toBe(true)
-    expect(drive.env).toEqual({ CLAUDE_CONFIG_DIR: drive.claudeConfigDir, [DRIVE_AGENT_ENV]: drive.otherAgentHome })
+    expect(drive.env).toEqual({
+      CLAUDE_CONFIG_DIR: drive.claudeConfigDir,
+      CODEX_HOME: drive.codexHome,
+      [DRIVE_AGENT_ENV]: drive.otherAgentHome
+    })
     expect(JSON.parse(readFileSync(join(drive.claudeConfigDir, '.claude.json'), 'utf8'))).toMatchObject({
       hasCompletedOnboarding: true
     })

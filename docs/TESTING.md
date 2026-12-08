@@ -652,6 +652,48 @@ arrives. `mcpCalls` (server, tool, arguments, whether it was moved, how many
 progress notifications it was sent, the answer), `background` and `turns` log
 what it did.
 
+### Codex (`codex.mjs`)
+
+Codex 0.174.0 as it was measured, for the contract suite's `codex` part and
+`pnpm dev --drive`. It is installed as npm installs `@openai/codex`: the
+package under a folder named like an npm prefix, with npm's own batch shim
+(`codex.cmd`, its `node.exe` beside it) on Windows, which the host runs as
+Node on the package's script, and an executable `bin/codex` elsewhere
+(`FakeCodex::install(&dirs)` in the host's testkit; `writeFakeAgent(bin,
+'codex')` in TypeScript). It refuses to start without `CODEX_HOME`, so no test
+reaches the real `~/.codex`, and writes `$CODEX_HOME/fake-agent/<pid>.json`
+in the shared run-log shape, with `conversation` (a UUID it picks), `config`
+(each `-c` and what it read), `approval`, `sandbox`, `hooks`,
+`hookFailures`, `hooksUntrusted`, `actions`, `mcpCalls`, `skills` and
+`instructions` of its own, and a minimal rollout under `$CODEX_HOME/sessions`.
+
+- Every `-c` value is read as TOML, and as a plain string where it is not,
+  as Codex reads it: a value a serializer did not write shows up there.
+- Hooks given with `-c hooks.<Event>` run only with
+  `--dangerously-bypass-hook-trust`, through Windows PowerShell on Windows
+  and `sh -c` elsewhere, with Codex's event JSON on standard input. It reads
+  their answers as Codex does: before a tool only a deny counts, and any
+  other answer there is a failed hook it logs and goes ahead from; at a
+  permission request an allow or a deny.
+- `-a`, `-s`, `--approve-for-me` and
+  `--dangerously-bypass-approvals-and-sandbox` set its sandbox and approval
+  policy. A read or a command runs inside any sandbox, a write where the
+  sandbox may write, and a fetch nowhere; what its sandbox does not run
+  escalates: refused under `never`, approved by its reviewer under
+  `--approve-for-me`, and otherwise its PermissionRequest hook runs and, with
+  no answer, it asks at its own prompt.
+- Its status is its own OSC 7501 reports, ended by ST: nothing at startup,
+  `working`, `done` (then `idle` on the next key), `blocked` while it asks,
+  `idle` when Escape interrupts a turn.
+- It walks `AGENTS.md` and `.agents/skills` from its project root
+  (`project_root_markers`, `.git` unset) to its folder, and logs its
+  instructions as Codex orders them: the developer instructions, the skills
+  it found, each `AGENTS.md`.
+- Its input is bracketed paste submitted by CR; Escape stops a turn; its
+  commands are the other agent's (`/busy`, `/idle`, `/wait`, `/act`, `/mcp`,
+  `/shell`, `/report`, `/flood`, `/exit`, `/crash`), `/mcp` naming a server
+  by its Floti name or its key.
+
 ### Other agent (`other-agent.mjs`)
 
 A second agent shaped unlike Claude Code, for tests that must not assume one

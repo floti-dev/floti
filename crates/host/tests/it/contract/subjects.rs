@@ -7,7 +7,8 @@ use std::sync::Arc;
 use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::platform::process_tree::Native as NativeTree;
-use floti_host::testkit::{OtherAgent, OtherAgentRecord, TestDirs};
+use floti_host::agent::codex::server_name;
+use floti_host::testkit::{FakeCodex, OtherAgent, OtherAgentRecord, TestDirs};
 use serde_json::Value;
 
 use super::subject::{Acted, Run, Subject, ToolCalled, fake_script, resolved};
@@ -200,8 +201,8 @@ fn claude_run(log: &Value) -> Run {
     }
 }
 
-/// A Claude Code hook event in Floti's terms, as the other fake names its
-/// events, or `None` for one the contract does not speak of.
+/// A Claude Code or Codex hook event in Floti's terms, as the other fake
+/// names its events, or `None` for one the contract does not speak of.
 fn claude_event(event: &str) -> Option<&'static str> {
     Some(match event {
         "SessionStart" => "start",
@@ -209,9 +210,153 @@ fn claude_event(event: &str) -> Option<&'static str> {
         "PreToolUse" => "tool",
         "PostToolUse" | "PostToolUseFailure" => "after-tool",
         "PermissionRequest" => "blocked",
-        "Stop" => "turn-end",
+        "Stop" | "Interrupt" => "turn-end",
         _ => return None,
     })
+}
+
+// ---------------------------------------------------------------------------
+// Codex, on the fake `codex` installed as npm installs it
+// ---------------------------------------------------------------------------
+
+/// Codex, running `test/fake-agents/codex.mjs` through npm's layout with a
+/// `CODEX_HOME` of the test's own.
+pub struct Codex {
+    install: FakeCodex,
+}
+
+impl Subject for Codex {
+    const ID: &'static str = "codex";
+
+    fn new(dirs: &TestDirs) -> Self {
+        Self {
+            install: FakeCodex::install(dirs),
+        }
+    }
+
+    fn backend(&self) -> Arc<dyn AgentBackend> {
+        Arc::new(self.install.backend())
+    }
+
+    fn runs(&self) -> Vec<Run> {
+        let mut runs: Vec<Run> = self.install.logs().iter().map(codex_run).collect();
+        runs.sort_by_key(|run| run.pid);
+        runs
+    }
+
+    /// Its rollout holds the turn.
+    fn kept(&self, conversation: &str, line: &str) -> bool {
+        self.install.logs().iter().any(|log| {
+            log["conversation"].as_str() == Some(conversation)
+                && log["rollout"]
+                    .as_str()
+                    .and_then(|file| std::fs::read_to_string(file).ok())
+                    .is_some_and(|rollout| rollout.contains(&serde_json::to_string(line).unwrap()))
+        })
+    }
+
+    fn reading_hold(&self) -> PathBuf {
+        self.install.home().join("hold-reading")
+    }
+
+    /// Its status is its own reports.
+    fn turn_end_hook_hold(&self) -> Option<PathBuf> {
+        None
+    }
+}
+
+/// A run of the fake `codex`: its instructions as it orders them (the
+/// developer instructions, the skills its walk found, then each `AGENTS.md`
+/// it walked to), its skills every line of an index there, and its servers
+/// by the Floti name each key stands for.
+fn codex_run(log: &Value) -> Run {
+    let instructions = log["instructions"].as_str().unwrap_or_default().to_owned();
+    let skills = index_skills(&instructions);
+    let servers = log["mcpServers"]
+        .as_object()
+        .map(|servers| {
+            servers
+                .iter()
+                .filter_map(|(key, server)| {
+                    let url = server["url"].as_str()?.to_owned();
+                    let token = server["bearer"].as_str()?.to_owned();
+                    Some((server_name::floti(key), (url, token)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let tool_calls = log["mcpCalls"]
+        .as_array()
+        .map(|calls| {
+            calls
+                .iter()
+                .map(|call| ToolCalled {
+                    server: server_name::floti(call["server"].as_str().unwrap_or_default()),
+                    tool: call["tool"].as_str().unwrap_or_default().to_owned(),
+                    is_error: call["isError"].as_bool(),
+                    text: call["text"].as_str().map(str::to_owned),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Run {
+        pid: u32::try_from(log["pid"].as_u64().expect("a pid")).expect("a pid"),
+        conversation: log["conversation"].as_str().unwrap_or_default().to_owned(),
+        cwd: PathBuf::from(log["cwd"].as_str().unwrap_or_default()),
+        resumed: log["resumed"].as_bool().unwrap_or(false),
+        opening_prompt: log["openingPrompt"].as_str().map(str::to_owned),
+        received: strings(&log["received"]),
+        prompts: strings(&log["prompts"]),
+        queued: strings(&log["queued"]),
+        pastes: log["pastes"]
+            .as_array()
+            .map(|pastes| {
+                pastes
+                    .iter()
+                    .map(|paste| {
+                        (
+                            paste["text"].as_str().unwrap_or_default().to_owned(),
+                            paste["withSubmit"].as_bool().unwrap_or(false),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        submit_keys: strings(&log["submitKeys"]),
+        interrupts: log["interrupts"].as_u64().unwrap_or(0),
+        listening: log["listening"].as_bool().unwrap_or(false),
+        instructions,
+        skills,
+        skill_folders: Vec::new(),
+        servers,
+        tool_calls,
+        actions: log["actions"]
+            .as_array()
+            .map(|actions| {
+                actions
+                    .iter()
+                    .map(|acted| Acted {
+                        kind: acted["kind"].as_str().unwrap_or_default().to_owned(),
+                        target: acted["target"].as_str().unwrap_or_default().to_owned(),
+                        answer: acted["answer"].as_str().map(str::to_owned),
+                        outcome: acted["outcome"].as_str().map(str::to_owned),
+                        asked: acted["asked"].as_bool().unwrap_or(false),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+        launch_dir: log["launchDir"].as_str().map(PathBuf::from),
+        hook_events: log["hooks"]
+            .as_array()
+            .map(|hooks| {
+                hooks
+                    .iter()
+                    .filter_map(|ran| claude_event(ran["event"].as_str()?))
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default(),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -264,15 +409,7 @@ impl Subject for OtherAgentSubject {
 /// its SKILL.md>)".
 fn other_run(record: &OtherAgentRecord) -> Run {
     let instructions = record.instructions.clone().unwrap_or_default();
-    let skills = instructions
-        .lines()
-        .filter_map(|line| {
-            let rest = line.strip_prefix("- `")?;
-            let (name, rest) = rest.split_once('`')?;
-            let path = rest.rsplit_once(" (")?.1.strip_suffix(')')?;
-            Some((name.to_owned(), resolved(Path::new(path))))
-        })
-        .collect();
+    let skills = index_skills(&instructions);
     Run {
         pid: record.pid,
         conversation: record.conversation.clone(),
@@ -323,6 +460,20 @@ fn other_run(record: &OtherAgentRecord) -> Run {
         launch_dir: record.launch_dir.as_deref().map(PathBuf::from),
         hook_events: record.hooks.iter().map(|ran| ran.event.clone()).collect(),
     }
+}
+
+/// Each skill a skill index in `instructions` lists, "- `<name>`:
+/// <description> (<path of its SKILL.md>)".
+fn index_skills(instructions: &str) -> BTreeMap<String, PathBuf> {
+    instructions
+        .lines()
+        .filter_map(|line| {
+            let rest = line.strip_prefix("- `")?;
+            let (name, rest) = rest.split_once('`')?;
+            let path = rest.rsplit_once(" (")?.1.strip_suffix(')')?;
+            Some((name.to_owned(), resolved(Path::new(path))))
+        })
+        .collect()
 }
 
 fn strings(value: &Value) -> Vec<String> {

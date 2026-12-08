@@ -48,8 +48,14 @@ pub struct HostedView {
     /// What its program last reported about itself (OSC 7501).
     pub report: Option<ReportedStatus>,
     /// What `floti hook` last wrote into its launch folder, for a backend
-    /// whose status comes from the hook, while the agent it names runs.
+    /// whose status comes from the hook, or whose hook names its
+    /// conversation, while the agent it names runs.
     pub hook: Option<HookStatus>,
+    /// Whether its program's own reports say what it is doing ahead of the
+    /// hook's record: an agent that writes OSC 7501 itself, whose hook's
+    /// record names its conversation and says its state only until the
+    /// agent has reported anything.
+    pub reports_first: bool,
 }
 
 /// What a session is doing, from whichever source says.
@@ -123,18 +129,24 @@ impl Status {
     }
 
     /// The record's status where it has one, then the hook's, or else the
-    /// report's. A backend has one source, so a session has a record or a
-    /// hook's record, never both.
+    /// report's; with `reports_first`, the report's before the hook's. A
+    /// backend has one source, so a session has a record or a hook's record,
+    /// never both.
     fn of(
         record: Option<&LiveRecord>,
         hook: Option<&HookStatus>,
         report: Option<&ReportedStatus>,
+        reports_first: bool,
     ) -> Self {
-        record
-            .and_then(Self::of_record)
-            .or_else(|| hook.map(Self::of_hook))
-            .or_else(|| report.map(Self::of_report))
-            .unwrap_or_default()
+        let hook = || hook.map(Self::of_hook);
+        let report = || report.map(Self::of_report);
+        let found = record.and_then(Self::of_record);
+        if reports_first {
+            found.or_else(report).or_else(hook)
+        } else {
+            found.or_else(hook).or_else(report)
+        }
+        .unwrap_or_default()
     }
 }
 
@@ -200,7 +212,7 @@ impl ActivityTracker {
             );
             let Some(found) = found else {
                 let hook = session.hook.as_ref();
-                let status = Status::of(None, hook, session.report.as_ref());
+                let status = Status::of(None, hook, session.report.as_ref(), session.reports_first);
                 // The hook's record names the conversation the agent is in,
                 // as a backend's own record does.
                 let hooked = hook.and_then(|hook| hook.conversation_id.clone());
@@ -251,7 +263,7 @@ impl ActivityTracker {
             {
                 moved.push((session.id, conversation.clone()));
             }
-            let status = Status::of(Some(found), None, session.report.as_ref());
+            let status = Status::of(Some(found), None, session.report.as_ref(), false);
             states.push(SessionActivityState {
                 id: session.id,
                 activity: status.activity,
@@ -370,6 +382,7 @@ mod tests {
             started_at_ms: Some(1),
             report: None,
             hook: None,
+            reports_first: false,
         }
     }
 
@@ -598,6 +611,27 @@ mod tests {
         assert_eq!(listed.pid, 700, "the pty's process");
         assert_eq!(listed.conversation_id.as_deref(), Some("c-launched"));
         assert!(pass.moved.is_empty());
+    }
+
+    #[test]
+    fn an_agent_that_reports_itself_is_what_it_reports_with_the_hooks_conversation() {
+        let blocked = reported(ReportState::Blocked, Some(BlockedKind::Permission), "");
+        let session = |report: Option<ReportedStatus>| HostedView {
+            reports_first: true,
+            ..hooked(3, HookState::Idle, report)
+        };
+        let mut tracker = ActivityTracker::default();
+        let pass = tracker.pass(&[session(Some(blocked))], &[], 9);
+        let found = &pass.states[0];
+        assert_eq!(found.activity, Some(SessionActivity::Waiting));
+        assert_eq!(found.waiting_for.as_deref(), Some("permission prompt"));
+        assert_eq!(found.conversation_id.as_deref(), Some("c-hook"));
+        assert_eq!(pass.overview.sessions[0].pid, 5120);
+        assert_eq!(pass.moved, [(3, "c-hook".to_owned())]);
+
+        // Before it has reported anything, the hook's record says.
+        let pass = tracker.pass(&[session(None)], &[], 10);
+        assert_eq!(pass.states[0].activity, Some(SessionActivity::Idle));
     }
 
     #[test]

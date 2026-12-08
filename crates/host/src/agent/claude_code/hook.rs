@@ -132,7 +132,9 @@ impl EventFormat for ClaudeCodeFormat {
         })
     }
 
-    fn reply(&self, answer: Answer) -> Reply {
+    /// Claude Code takes every answer before a tool, and is asked nothing
+    /// at a permission request, which it reports as blocked.
+    fn reply(&self, answer: Answer, _point: Option<&Point>) -> Reply {
         let decision = match answer {
             Answer::Allow => "allow",
             Answer::Ask => "ask",

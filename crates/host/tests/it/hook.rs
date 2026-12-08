@@ -295,6 +295,156 @@ fn it_reads_and_answers_claude_codes_events_as_claude_code_sent_them() {
     assert_eq!(read_status(&folder).unwrap().state, HookState::Idle);
 }
 
+#[test]
+fn it_reads_and_answers_codexs_events_as_codex_sent_them() {
+    let dirs = TestDirs::new();
+    let folder = launch_folder(&dirs, PermissionMode::Manual);
+    let cwd = dirs.folder("my app");
+    let event = |name: &str, command: &str| {
+        json!({
+            "session_id": "01a252c6-4711-7180-9c2f-24e6a4b113a3",
+            "turn_id": "01a252c6-48f2-7030-b14e-c64c62244eea",
+            "transcript_path": "rollout.jsonl",
+            "cwd": cwd,
+            "hook_event_name": name,
+            "model": "gpt-6-luna",
+            "permission_mode": "default",
+            "tool_name": "Bash",
+            "tool_input": { "command": command },
+        })
+        .to_string()
+    };
+    let start = json!({"session_id": "01a252c7-407f", "cwd": cwd,
+                       "hook_event_name": "SessionStart", "source": "startup"});
+    assert_eq!(
+        hook("codex", Some(&folder), start.to_string().as_bytes()),
+        (String::new(), 0)
+    );
+    let status = read_status(&folder).unwrap();
+    assert_eq!(status.state, HookState::Idle);
+    assert_eq!(status.conversation_id.as_deref(), Some("01a252c7-407f"));
+
+    // Before a tool only a refusal is printed: Codex takes no other answer.
+    let (printed, code) = hook("codex", Some(&folder), event("PreToolUse", "rm -rf x").as_bytes());
+    assert_eq!(code, 0);
+    let output: Value = serde_json::from_str(&printed).unwrap();
+    assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "deny");
+    for command in ["git status", "git push", "make"] {
+        assert_eq!(
+            hook("codex", Some(&folder), event("PreToolUse", command).as_bytes()),
+            (String::new(), 0),
+            "{command}"
+        );
+    }
+
+    // At a permission request the rules' allow and deny are printed; what
+    // they ask about or do not name is left to Codex's prompt.
+    for (command, behavior) in [("git status", "allow"), ("rm -rf x", "deny")] {
+        let (printed, code) =
+            hook("codex", Some(&folder), event("PermissionRequest", command).as_bytes());
+        assert_eq!(code, 0);
+        let output: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(
+            output["hookSpecificOutput"]["decision"]["behavior"], behavior,
+            "{command}"
+        );
+        assert_eq!(read_status(&folder).unwrap().state, HookState::Working);
+    }
+    for command in ["git push", "make"] {
+        assert_eq!(
+            hook("codex", Some(&folder), event("PermissionRequest", command).as_bytes()),
+            (String::new(), 0),
+            "{command}"
+        );
+        assert_eq!(
+            read_status(&folder).unwrap().state,
+            HookState::Blocked(BlockedKind::Permission)
+        );
+    }
+    // What it cannot decide it refuses, since Codex goes ahead on anything
+    // else: an event it cannot read with exit 2, a tool call whose rules it
+    // cannot read with a deny.
+    assert_eq!(
+        hook("codex", Some(&folder), b"not json"),
+        (String::new(), 2),
+        "an event it cannot read in Ask"
+    );
+    let no_rules = dirs.folder("launches/no rules");
+    for name in ["PreToolUse", "PermissionRequest"] {
+        let (printed, code) = hook("codex", Some(&no_rules), event(name, "git status").as_bytes());
+        assert_eq!(code, 0);
+        let output: Value = serde_json::from_str(&printed).unwrap();
+        let refused = &output["hookSpecificOutput"];
+        assert!(
+            refused["permissionDecision"] == "deny" || refused["decision"]["behavior"] == "deny",
+            "{name}: {printed}"
+        );
+    }
+    let (printed, code) = hook("codex", None, event("PreToolUse", "git status").as_bytes());
+    assert_eq!(code, 0);
+    assert!(printed.contains("\"deny\""), "with no launch folder: {printed}");
+}
+
+/// The hook as a Codex launch gives it, its command line read back from the
+/// TOML value, run by the user's kind of shell from a floti whose folder
+/// and a launch folder whose path hold spaces, `&`, `'` and parentheses:
+/// it runs, and writes its status where the launch folder says.
+#[test]
+fn codexs_hook_command_line_runs_from_paths_holding_spaces_ampersands_and_quotes() {
+    use floti_host::agent::HookCommand;
+    use floti_host::agent::codex::{hook::CodexFormat, hook_args};
+    use floti_host::platform::command_shell::{CommandShell, Native as NativeShell};
+    use floti_host::platform::launcher::{Native as NativeLauncher, ProgramLauncher};
+
+    let dirs = TestDirs::new();
+    let odd = dirs.folder("floti & it's (here)");
+    let floti = odd.join(Path::new(env!("CARGO_BIN_EXE_floti")).file_name().unwrap());
+    if std::fs::hard_link(env!("CARGO_BIN_EXE_floti"), &floti).is_err() {
+        std::fs::copy(env!("CARGO_BIN_EXE_floti"), &floti).unwrap();
+    }
+    let folder = dirs.folder("launches/a & b 'c' (d)");
+    std::fs::write(
+        folder.join(RULES_FILE),
+        std::fs::read(launch_folder(&dirs, PermissionMode::Manual).join(RULES_FILE)).unwrap(),
+    )
+    .unwrap();
+
+    let args: Vec<String> = hook_args(&HookCommand::new(&floti, &CodexFormat), &NativeShell)
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let value = args[1].split_once('=').unwrap().1;
+    let table: toml::Table = format!("v = {value}").parse().unwrap();
+    let line = table["v"][0]["hooks"][0]["command"].as_str().unwrap().to_owned();
+
+    let shell = NativeShell.run_line(&dirs.user_env(), &|name| NativeLauncher.find(std::ffi::OsStr::new(name)), &line);
+    let mut command = Command::new(&shell.program);
+    command
+        .args(&shell.args)
+        .env("PATH", path_without_claude())
+        .env(LAUNCH_DIR_ENV, &folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("run the shell");
+    let start = json!({"session_id": "c-odd", "hook_event_name": "SessionStart"});
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(start.to_string().as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{line}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let status = read_status(&folder).expect("the hook wrote its status");
+    assert_eq!(status.conversation_id.as_deref(), Some("c-odd"));
+    assert_eq!(status.state, HookState::Idle);
+}
+
 // A host whose backend's status the hook reports. That the rules are in
 // the launch folder before the agent starts, and the status through a
 // blocked prompt, are the contract's (`contract`), for every backend.

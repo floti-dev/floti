@@ -37,6 +37,7 @@
 //! fake running.
 
 mod client;
+mod codex;
 mod node;
 mod other_agent;
 #[path = "../testkit/owner.rs"]
@@ -44,6 +45,7 @@ pub mod owner;
 mod process;
 
 pub use client::{PATIENCE, TestClient, eventually, names_unserved_channel};
+pub use codex::FakeCodex;
 pub use node::node;
 pub use other_agent::{
     OTHER_AGENT_HOME_VAR, OtherAgent, OtherAgentBackend, OtherAgentRecord, OtherAgentServer,

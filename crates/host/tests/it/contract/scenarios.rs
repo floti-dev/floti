@@ -27,7 +27,7 @@ use floti_protocol::channels::sessions::{
     SessionList,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
-use floti_protocol::{BackendId, Payload};
+use floti_protocol::{BackendFeature, BackendId, Payload};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -59,9 +59,34 @@ enum Becomes {
 /// Floti's: then the first four, which no rule names, are decided by the
 /// agent in its own mode, as the Claude Code hook proof record shows (its
 /// Plan lets its classifier run a command), and otherwise by Floti's mode
-/// table.
-fn mode_table(own: bool) -> [(PermissionMode, [Becomes; 6]); 5] {
+/// table. `sandboxed` is whether, as its descriptor says, the agent's
+/// sandbox runs what stays inside the workspace without asking in Ask and
+/// Accept edits, and asks only before it leaves (a fetch reaches the
+/// network): Codex's `workspace-write` does, and in Don't ask it runs them
+/// too and refuses what would leave.
+fn mode_table(own: bool, sandboxed: bool) -> [(PermissionMode, [Becomes; 6]); 5] {
     use Becomes::{Asked, Ran, Refused};
+    if sandboxed {
+        return [
+            (
+                PermissionMode::Plan,
+                [Ran, Refused, Ran, Refused, Ran, Refused],
+            ),
+            (PermissionMode::Manual, [Ran, Ran, Ran, Asked, Ran, Refused]),
+            (
+                PermissionMode::AcceptEdits,
+                [Ran, Ran, Ran, Asked, Ran, Refused],
+            ),
+            (
+                PermissionMode::DontAsk,
+                [Ran, Ran, Ran, Refused, Ran, Refused],
+            ),
+            (
+                PermissionMode::BypassPermissions,
+                [Ran, Ran, Ran, Ran, Ran, Refused],
+            ),
+        ];
+    }
     let plan_command = if own { Ran } else { Refused };
     [
         (
@@ -95,7 +120,9 @@ fn mode_table(own: bool) -> [(PermissionMode, [Becomes; 6]); 5] {
 /// agent's own modes stand for Floti's: then it gives them no answer and the
 /// agent decides them in its own mode. The rules were in the launch folder
 /// before the agent started, and its own launch folder is out of its reach
-/// even in Bypass.
+/// even in Bypass. An agent whose sandbox runs the allowed command without
+/// asking anybody need not ask its hook about it either: the rule's allow
+/// is the hook's answer only where the agent asks.
 pub async fn rules_in_each_mode<S: Subject>() {
     let world = World::<S>::new();
     let backend = world.backend();
@@ -106,8 +133,9 @@ pub async fn rules_in_each_mode<S: Subject>() {
         );
     };
     let own = binding.format().modes_are_its_own();
+    let sandboxed = backend.capabilities().sandbox_runs_workspace_actions;
     let host = world.host().await;
-    for (mode, expected) in mode_table(own) {
+    for (mode, expected) in mode_table(own, sandboxed) {
         let name = format!("{mode:?}").to_lowercase();
         let project = world.project(&format!("rules {name}"));
         std::fs::write(project.join("notes.txt"), "notes\n").unwrap();
@@ -165,7 +193,16 @@ pub async fn rules_in_each_mode<S: Subject>() {
                 );
             }
         }
-        assert_eq!(answers[4..], ["allow", "deny"], "{mode:?}");
+        if sandboxed {
+            assert!(
+                ["allow", "none"].contains(&answers[4].as_str()),
+                "{mode:?}: the allowed command was answered {}",
+                answers[4]
+            );
+            assert_eq!(answers[5], "deny", "{mode:?}");
+        } else {
+            assert_eq!(answers[4..], ["allow", "deny"], "{mode:?}");
+        }
         assert_eq!(
             became,
             expected,
@@ -340,6 +377,17 @@ pub async fn status_through_a_blocked_prompt<S: Subject>() {
 /// history source.
 pub async fn conversation_and_resume<S: Subject>() {
     let world = World::<S>::new();
+    if !world
+        .backend()
+        .capabilities()
+        .features
+        .contains(&BackendFeature::Resume)
+    {
+        return skipped::<S>(
+            "the conversation and a resume",
+            "its descriptor does not list Resume",
+        );
+    }
     let host = world.host().await;
     let folder = world.project("resumed work");
     let parent = world.start(world.request(&folder, "parent")).await;

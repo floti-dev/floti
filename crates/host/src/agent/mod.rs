@@ -36,10 +36,12 @@
 //! host writes such a launch's rules into its launch folder before the agent
 //! starts and names the folder in `FLOTI_LAUNCH_DIR`. Each backend names
 //! where its status comes from ([`AgentBackend::status_origin`]): its own
-//! records, the hook's record in the launch folder, or only the OSC 7501
-//! reports its program writes.
+//! records, the hook's record in the launch folder, the OSC 7501 reports its
+//! program writes with the hook's record naming its conversation, or only
+//! those reports.
 
 pub mod claude_code;
+pub mod codex;
 pub mod guidance;
 pub mod hook;
 pub mod input;
@@ -62,6 +64,7 @@ use crate::platform::command_shell::ShellFamily;
 use crate::{Error, Result};
 
 pub use claude_code::ClaudeCodeBackend;
+pub use codex::CodexBackend;
 pub use hook::{EventFormat, HookCommand};
 pub use input::AgentInput;
 pub use launch_folder::{LaunchFolder, sweep_launch_folders};
@@ -316,6 +319,14 @@ pub trait AgentBackend: Send + Sync {
         self.portable().is_some()
     }
 
+    /// Whether the agent's own sandbox runs actions inside the workspace
+    /// without asking in Ask and Accept edits, where Floti's modes would ask:
+    /// an agent whose modes are its own and whose sandbox bounds what it does
+    /// unasked. It asks only before leaving the sandbox. The default is no.
+    fn sandbox_runs_workspace_actions(&self) -> bool {
+        false
+    }
+
     /// The backend's id, name and declared features, derived from the parts
     /// it has, with its models, its effort levels and whether it has Auto.
     fn capabilities(&self) -> BackendDescriptor {
@@ -343,6 +354,7 @@ pub trait AgentBackend: Send + Sync {
         )
         .with_workspace(self.workspace())
         .with_choices(self.models(), self.efforts(), self.has_auto())
+        .with_sandbox_runs_workspace_actions(self.sandbox_runs_workspace_actions())
     }
 }
 
@@ -354,8 +366,21 @@ pub enum StatusOrigin {
     Records,
     /// The record `floti hook` writes into the launch folder.
     Hook,
+    /// The OSC 7501 reports the agent writes itself, unasked, which say what
+    /// it is doing; the record `floti hook` writes into the launch folder
+    /// names its conversation and process, and says what it is doing only
+    /// until the agent has reported anything. Everything that reads a
+    /// session's state treats it as [`Self::Reports`].
+    OwnReports,
     /// Only the OSC 7501 reports its program writes.
     Reports,
+}
+
+impl StatusOrigin {
+    /// Whether the hook's record in the launch folder is read for a session.
+    pub fn reads_hook(self) -> bool {
+        matches!(self, Self::Hook | Self::OwnReports)
+    }
 }
 
 /// How `floti hook` binds to one agent.
@@ -498,6 +523,11 @@ pub enum Delivery {
     /// index, which names each skill, what it is for and where its
     /// `SKILL.md` is.
     Text,
+    /// For skills: the agent walks its folders for them itself, from the root
+    /// of its project down to its working folder
+    /// ([`workspace::PortableLayer::walked_from`]), and the skills of every
+    /// project it does not walk come as the skill index.
+    Walked,
 }
 
 /// How an adapter takes the portable layer of a workspace.

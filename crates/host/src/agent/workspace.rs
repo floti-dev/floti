@@ -300,6 +300,9 @@ pub struct PortableLayer {
     pub overlays: Vec<LayerProject>,
     /// The session's own folder, read as a project.
     pub project: WorkspaceProject,
+    /// The highest folder the agent walks to from its working folder, or
+    /// `None` for an agent that walks to the top of the drive.
+    pub walk_root: Option<PathBuf>,
 }
 
 impl PortableLayer {
@@ -323,7 +326,27 @@ impl PortableLayer {
         Self {
             overlays,
             project: WorkspaceProject::read(cwd),
+            walk_root: None,
         }
+    }
+
+    /// The same layer, for an agent that walks from its working folder up
+    /// to `root` and no further: a project above it is not read by the agent,
+    /// so its files are composed.
+    pub fn walked_from(mut self, root: PathBuf) -> Self {
+        self.walk_root = Some(root);
+        self
+    }
+
+    /// Whether the agent's own walk from its working folder reaches the
+    /// folder `project`: it is the working folder or above it, and not above
+    /// the walk's root.
+    pub fn walks_to(&self, project: &Path) -> bool {
+        is_same_or_ancestor(project, &self.project.path)
+            && self
+                .walk_root
+                .as_deref()
+                .is_none_or(|root| is_same_or_ancestor(root, project))
     }
 
     /// Every instruction file of the layer the agent does not read itself,
@@ -335,7 +358,6 @@ impl PortableLayer {
     /// session the same instructions twice. Every other file is composed:
     /// the overlays' first, then the session's own folder's.
     pub fn instructions(&self, reads_itself: &[String]) -> Option<String> {
-        let cwd = &self.project.path;
         let sources = self
             .overlays
             .iter()
@@ -345,7 +367,7 @@ impl PortableLayer {
         let mut blocks = Vec::new();
         let mut any_agents_md = false;
         for (project, overlay) in sources {
-            let walked = is_same_or_ancestor(&project.path, cwd);
+            let walked = self.walks_to(&project.path);
             for file in project.instruction_files() {
                 let name = file.file_name().map(|name| name.to_string_lossy());
                 let read_by_agent = walked
@@ -405,25 +427,23 @@ impl PortableLayer {
     /// name, what it is for and the path of its `SKILL.md`. `None` with no
     /// skills.
     pub fn skill_index(&self) -> Option<String> {
-        let skills = self.skills();
-        if skills.is_empty() {
-            return None;
-        }
-        let lines: Vec<String> = skills
+        index_of(self.skills())
+    }
+
+    /// The skill index of every skill the agent's own walk does not reach:
+    /// those of the projects it does not walk to ([`Self::walks_to`]).
+    pub fn unwalked_skill_index(&self) -> Option<String> {
+        let mut seen = HashSet::new();
+        let skills = self
+            .overlays
             .iter()
-            .map(|skill| match &skill.description {
-                Some(description) => format!(
-                    "- `{}`: {description} ({})",
-                    skill.name,
-                    skill.file.display()
-                ),
-                None => format!("- `{}` ({})", skill.name, skill.file.display()),
-            })
+            .map(|overlay| &overlay.project)
+            .chain(std::iter::once(&self.project))
+            .filter(|project| !self.walks_to(&project.path))
+            .flat_map(WorkspaceProject::shared_skill_entries)
+            .filter(|skill| seen.insert(normal(&skill.file)))
             .collect();
-        Some(format!(
-            "# Skills\n\nEach skill below is a folder whose SKILL.md says how to do one kind of task. When a task matches a skill's description, read its SKILL.md and follow it; files it names are in its folder.\n\n{}\n",
-            lines.join("\n")
-        ))
+        index_of(skills)
     }
 
     /// The parts of the workspace's overlays that a backend taking a
@@ -436,6 +456,28 @@ impl PortableLayer {
             .collect();
         parts_not_taken_in(support, projects)
     }
+}
+
+/// The skill index of `skills`, or `None` with none.
+fn index_of(skills: Vec<SkillEntry>) -> Option<String> {
+    if skills.is_empty() {
+        return None;
+    }
+    let lines: Vec<String> = skills
+        .iter()
+        .map(|skill| match &skill.description {
+            Some(description) => format!(
+                "- `{}`: {description} ({})",
+                skill.name,
+                skill.file.display()
+            ),
+            None => format!("- `{}` ({})", skill.name, skill.file.display()),
+        })
+        .collect();
+    Some(format!(
+        "# Skills\n\nEach skill below is a folder whose SKILL.md says how to do one kind of task. When a task matches a skill's description, read its SKILL.md and follow it; files it names are in its folder.\n\n{}\n",
+        lines.join("\n")
+    ))
 }
 
 /// The parts `projects` hold that a backend taking a workspace as `support`
@@ -485,6 +527,7 @@ pub fn launch_instructions<B: AgentBackend + ?Sized>(
     let project = layer.instructions(&backend.workspace().instruction_files);
     let skills = match delivery.skills {
         Delivery::Text => layer.skill_index(),
+        Delivery::Walked => layer.unwalked_skill_index(),
         Delivery::Folder => None,
     };
     let workspace = guidance::append(project, skills);

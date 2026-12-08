@@ -218,11 +218,20 @@ impl<S: Subject> World<S> {
 
     /// The session `record` is, once its fake has recorded a run other than
     /// the ones with a pid in `seen`.
-    pub async fn session_of(&self, record: SessionRecord, seen: &[u32]) -> Session {
-        let conversation = record
-            .conversation_id
-            .clone()
-            .expect("the session has a conversation from its launch");
+    pub async fn session_of(&self, mut record: SessionRecord, seen: &[u32]) -> Session {
+        // An agent that picks its own conversation names it once it starts,
+        // through its hook; the row learns it then.
+        let conversation = match record.conversation_id.clone() {
+            Some(conversation) => conversation,
+            None => {
+                let named = eventually("the agent to name its conversation", || {
+                    self.row_text(record.id, "last_claude_session_id")
+                })
+                .await;
+                record.conversation_id = Some(named.clone());
+                named
+            }
+        };
         let run = eventually("the agent to record its run", || {
             self.subject
                 .runs()

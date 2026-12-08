@@ -91,3 +91,4 @@ macro_rules! contract_suite {
 
 contract_suite!(claude_code, super::subjects::ClaudeCode);
 contract_suite!(other_agent, super::subjects::OtherAgentSubject);
+contract_suite!(codex, super::subjects::Codex);

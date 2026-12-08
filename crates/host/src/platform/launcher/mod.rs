@@ -1,14 +1,17 @@
 //! Running an agent's program as the OS needs it run.
 //!
-//! On Windows an agent CLI is often installed as a batch file (`claude.cmd`,
+//! On Windows an agent CLI is often installed as a batch file (`codex.cmd`,
 //! which npm and scoop write), and a batch file only runs through `cmd.exe`,
 //! which parses its command line under rules of its own. The Windows
-//! implementation finds the program on `PATH` and, for a batch file, runs
+//! implementation finds the program on `PATH`. An npm shim runs as the Node
+//! script it would have run, with Node itself ([`npm_shim`]), so no argument
+//! passes through `cmd.exe` at all; any other batch file runs through
 //! `cmd.exe` with the line it should read handed over in a variable
-//! ([`batch`]), so no argument is ever re-parsed by a shell. On macOS and
-//! Linux a program runs as it is.
+//! ([`batch`]), so no argument is re-parsed by a shell, though a `"` in one
+//! cannot reach the program. On macOS and Linux a program runs as it is.
 
 pub mod batch;
+pub mod npm_shim;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -90,6 +93,15 @@ pub trait ProgramLauncher {
         program: &Path,
         leading: &[&Path],
     ) -> String;
+
+    /// For a test: writes under the npm prefix `prefix` the program npm's
+    /// global install leaves for a package's bin `script` (a path under
+    /// `prefix`), named `name`, run under `node`: on Windows npm's batch shim
+    /// ([`npm_shim`]) with `node` beside it as `node.exe`, as an install
+    /// that brings its own Node has; on macOS and Linux an executable
+    /// `bin/<name>` that runs `node` on the script. Answers the program.
+    #[cfg(any(test, feature = "testkit"))]
+    fn write_npm_bin(&self, prefix: &Path, name: &str, script: &Path, node: &Path) -> PathBuf;
 }
 
 /// `program` with `args`, unchanged.

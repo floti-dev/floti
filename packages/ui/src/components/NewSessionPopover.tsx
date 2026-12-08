@@ -16,6 +16,7 @@ import { homePath, launchSentence, profileFor, profilesInOrder, rankProjects } f
 import {
   agentOptions,
   notTakenNote,
+  sandboxNote,
   plainTabNote,
   type ReadNotTaken,
   useNotTaken,
@@ -193,6 +194,7 @@ export function NewSessionPopover({
   const notTaken = useNotTaken(readNotTaken, launch.command === null ? launch.backend : null, profile?.id ?? null)
   const backendShown = launch.backends.find((each) => each.id === launch.backend)?.name ?? launch.backend
   const notTakenLine = backendShown === null ? null : notTakenNote(backendShown, notTaken)
+  const sandboxLine = sandboxNote(launch.backends.find((each) => each.id === launch.backend) ?? null, mode)
   const place_ = hostName ?? 'This PC'
   const plan = selected === null ? null : worktreePlan(agent, selected, selected.name, homePath(selected.path, home))
   const refused = plan?.kind === 'refused' ? plan.reason : null
@@ -392,6 +394,11 @@ export function NewSessionPopover({
             {notTakenLine !== null && (
               <p data-not-taken className="-mt-1 text-[10.5px] leading-[1.5] text-warn">
                 {notTakenLine}
+              </p>
+            )}
+            {sandboxLine !== null && (
+              <p data-sandbox-note className="-mt-1 text-[10.5px] leading-[1.5] text-fg-subtle">
+                {sandboxLine}
               </p>
             )}
             {launch.command !== null && agent !== null && (

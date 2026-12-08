@@ -1,0 +1,998 @@
+// A stand-in for the Codex CLI (`codex`, from npm's `@openai/codex`), shaped as
+// 0.174.0 was measured: everything a test can observe of it, deterministically
+// and with no network, so the host's tests and `pnpm dev --drive` never run
+// the real one.
+//
+// - It refuses to start without `CODEX_HOME`, so no test can reach the real
+//   `~/.codex`. Its run log is `$CODEX_HOME/fake-agent/<pid>.json`, in the
+//   shared shape (`common.mjs`), and it writes a minimal rollout,
+//   `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`, named in its
+//   hook events as `transcript_path`.
+// - `--version` (`codex-cli 0.174.0`; `FAKE_AGENT_VERSION` changes it) and
+//   `--help`, which lists `--approve-for-me` as 0.174.0's does.
+// - `-c key=value`, any number: the value is read as TOML, and as a literal
+//   string where it is not TOML, as Codex reads it; each is logged in
+//   `config` with what it read. It takes `hooks.<Event>`,
+//   `mcp_servers.<key>.{url,bearer_token_env_var,tools.<tool>.approval_mode}`,
+//   `developer_instructions` and `project_root_markers`.
+//   `approval_policy="untrusted"` is refused at startup.
+// - `-a on-request|never`, `-s read-only|workspace-write|danger-full-access`,
+//   `--approve-for-me` (its own reviewer approves every escalation),
+//   `--dangerously-bypass-approvals-and-sandbox`, `--add-dir <dir>` (more
+//   writable folders), `-m <model>`, `-C <dir>`, and the opening prompt as one
+//   positional argument, the first turn. Unset, `-a` is `on-request` and `-s`
+//   `workspace-write`.
+// - Hooks given with `-c` run only with `--dangerously-bypass-hook-trust`;
+//   without it it logs `hooksUntrusted` and runs none. A hook command runs in
+//   Windows PowerShell on Windows (`powershell.exe -NoProfile -Command`) and
+//   `sh -c` elsewhere, with the event as JSON on its input, its environment
+//   (`FLOTI_LAUNCH_DIR` included) passed on. Answers are read as Codex reads
+//   them: before a tool only `permissionDecision: "deny"` counts (or exit 2),
+//   and any other answer there is a failed hook, logged in `hookFailures`,
+//   after which the call goes ahead; at a permission request
+//   `decision.behavior` `allow` or `deny`. Each run is logged in `hooks` as
+//   `{ event, answer }`.
+// - Its sandbox decides what runs unasked: a read, and a command, run inside
+//   any sandbox; a write runs where the sandbox may write (the working folder
+//   and each `--add-dir`, under `workspace-write`); a fetch needs the network,
+//   which no sandbox gives. Anything else escalates: with `-a never` it is
+//   refused; with `--approve-for-me` its reviewer allows it; with `on-request`
+//   its PermissionRequest hook runs first, and with no answer it asks at its
+//   own prompt (y allows, n or Escape declines). Bypass runs everything its
+//   hook does not refuse.
+// - An MCP tool runs unasked in Bypass or where `approval_mode = "approve"`
+//   marks it; otherwise it is an escalation like any other.
+// - Its status is OSC 7501 reports of its own, terminated by ST: nothing at
+//   startup, `working` as a turn begins, `done` when it ends (`idle` on the
+//   next key), `blocked`/`kind=permission` while it asks, `idle` when a turn
+//   is interrupted, `clear` on exit.
+// - Its walk: `AGENTS.md` and `.agents/skills` from its project root down to
+//   its working folder, the root being the nearest folder at or above it
+//   holding one of `project_root_markers` (`.git` unset), else the working
+//   folder alone. It logs its instructions as Codex orders them: the
+//   developer instructions, then the skills its walk found
+//   (`- \`<name>\`: <description> (<path of its SKILL.md>)`), then each
+//   `AGENTS.md`, outermost first; the skills it found are in `skills` too.
+//
+// Its input: bracketed paste, submitted by CR, its stop key Escape (which
+// ends a running turn as an interrupt). An LF is a line break in the
+// composer. Ctrl-C quits.
+//
+// Commands typed at its prompt, as the other fake has them:
+//   /exit, /crash [code], /busy <ms>|hold, /idle, /flood <n>, /shell <cmd>,
+//   /report <state> [text]
+//   /wait        ask at its own prompt as an escalation does, after its
+//                PermissionRequest hook
+//   /act <kind> <target>  one of its tools as its model would call it:
+//                `read <path>` (a Bash `cat`), `write <path>` (apply_patch
+//                adding the file), `run <command line>` (Bash) or `fetch <url>`
+//                (Bash `curl`, which needs the network). Logged in `actions`
+//                as `{ kind, target, answer, outcome, asked }`: `answer` is
+//                `deny` from its PreToolUse hook, else what its
+//                PermissionRequest hook answered, else `none`; `outcome` is
+//                `ran`, `refused`, `allowed` (by a person) or `declined`.
+//   /mcp <server> <tool> [json]  a tool of a server its config named, by the
+//                Floti name (`floti-browser`, its key `floti_browser`) or the
+//                key; logged in `mcpCalls`.
+//   anything else  a prompt: a turn, recorded and answered
+
+import { spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import {
+  ENABLE_BRACKETED_PASTE,
+  fakeVersion,
+  holdWhile,
+  InputReader,
+  parseArgv,
+  RunLog,
+  runShell,
+  UsageError,
+  watchOwner
+} from './common.mjs'
+
+const BACKEND = 'codex'
+const VERSION = fakeVersion('0.174.0')
+const argv = process.argv.slice(2)
+const out = (text) => process.stdout.write(text)
+const onWindows = process.platform === 'win32'
+
+const OPTION_SPEC = (() => {
+  const options = {}
+  const add = (spellings, key, arity) => {
+    for (const spelling of spellings) options[spelling] = { key, arity }
+  }
+  add(['-V', '--version'], 'version', 'flag')
+  add(['-h', '--help'], 'help', 'flag')
+  add(['-c', '--config'], 'config', 'repeat')
+  add(['-a', '--ask-for-approval'], 'approval', 'value')
+  add(['-s', '--sandbox'], 'sandbox', 'value')
+  add(['--approve-for-me'], 'approveForMe', 'flag')
+  add(['--dangerously-bypass-approvals-and-sandbox', '--yolo'], 'bypass', 'flag')
+  add(['--dangerously-bypass-hook-trust'], 'hookTrust', 'flag')
+  add(['--add-dir'], 'addDir', 'repeat')
+  add(['-m', '--model'], 'model', 'value')
+  add(['-C', '--cd'], 'cd', 'value')
+  return { options, commands: ['exec', 'resume', 'login', 'logout', 'mcp', 'debug', 'sandbox', 'apply', 'fork'] }
+})()
+
+let parsed
+try {
+  parsed = parseArgv(argv, OPTION_SPEC)
+} catch (err) {
+  if (!(err instanceof UsageError)) throw err
+  process.stderr.write(`error: ${err.message}\n`)
+  process.exit(2)
+}
+const opts = parsed.options
+
+if (opts.version) {
+  out(`codex-cli ${VERSION}\n`)
+  process.exit(0)
+}
+
+if (opts.help) {
+  out(
+    [
+      'Codex CLI (fake)',
+      '',
+      'Usage: codex [OPTIONS] [PROMPT]',
+      '',
+      'Options:',
+      '  -c, --config <key=value>             Override a configuration value',
+      '  -m, --model <MODEL>                  Model the agent should use',
+      '  -s, --sandbox <SANDBOX_MODE>         read-only, workspace-write, danger-full-access',
+      '  -a, --ask-for-approval <POLICY>      on-request, never',
+      '      --approve-for-me                 Route approval requests through automatic review',
+      '                                       using the workspace-write sandbox',
+      '      --dangerously-bypass-approvals-and-sandbox',
+      '      --dangerously-bypass-hook-trust',
+      '  -C, --cd <DIR>                       Working root',
+      '      --add-dir <DIR>                  More writable directories',
+      '  -h, --help                           Print help',
+      '  -V, --version                        Print version',
+      ''
+    ].join('\n')
+  )
+  process.exit(0)
+}
+
+if (parsed.command !== null) {
+  process.stderr.write(`error: the fake codex has no '${parsed.command}' subcommand\n`)
+  process.exit(2)
+}
+
+if (parsed.positionals.length > 1) {
+  process.stderr.write(`error: unexpected argument '${parsed.positionals[1]}' found\n`)
+  process.exit(2)
+}
+
+const home = (process.env.CODEX_HOME ?? '').trim()
+if (home === '') {
+  process.stderr.write('error: the fake codex runs only with CODEX_HOME set, so it never reads ~/.codex\n')
+  process.exit(1)
+}
+
+if (opts.cd !== undefined) process.chdir(resolve(opts.cd))
+const cwd = process.cwd()
+
+// ---------------------------------------------------------------------------
+// -c values, read as TOML
+// ---------------------------------------------------------------------------
+
+class TomlError extends Error {}
+
+/** Reads `text` as one TOML value, all of it, or throws. */
+function parseTomlValue(text) {
+  let at = 0
+  const fail = (what) => {
+    throw new TomlError(`${what} at ${String(at)} in ${text}`)
+  }
+  const space = () => {
+    while (at < text.length && (text[at] === ' ' || text[at] === '\t')) at++
+  }
+  const spaceAndLines = () => {
+    while (at < text.length && /[ \t\r\n]/.test(text[at])) at++
+  }
+  const basic = () => {
+    at++
+    let value = ''
+    for (;;) {
+      if (at >= text.length) fail('an unclosed string')
+      const char = text[at++]
+      if (char === '"') return value
+      if (char === '\n') fail('a line break in a string')
+      if (char !== '\\') {
+        value += char
+        continue
+      }
+      const escape = text[at++]
+      const simple = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\', e: '\x1b' }
+      if (escape in simple) value += simple[escape]
+      else if (escape === 'u' || escape === 'U') {
+        const length = escape === 'u' ? 4 : 8
+        const hex = text.slice(at, at + length)
+        if (!/^[0-9a-fA-F]+$/.test(hex) || hex.length !== length) fail('a bad unicode escape')
+        value += String.fromCodePoint(parseInt(hex, 16))
+        at += length
+      } else fail(`a bad escape \\${String(escape)}`)
+    }
+  }
+  const literal = () => {
+    at++
+    const end = text.indexOf("'", at)
+    if (end < 0) fail('an unclosed literal string')
+    const value = text.slice(at, end)
+    if (value.includes('\n')) fail('a line break in a literal string')
+    at = end + 1
+    return value
+  }
+  const key = () => {
+    space()
+    if (text[at] === '"') return basic()
+    if (text[at] === "'") return literal()
+    const match = /^[A-Za-z0-9_-]+/.exec(text.slice(at))
+    if (match === null) fail('a key')
+    at += match[0].length
+    return match[0]
+  }
+  const value = () => {
+    space()
+    const char = text[at]
+    if (char === '"') return basic()
+    if (char === "'") return literal()
+    if (char === '[') {
+      at++
+      const items = []
+      spaceAndLines()
+      while (text[at] !== ']') {
+        items.push(value())
+        spaceAndLines()
+        if (text[at] === ',') {
+          at++
+          spaceAndLines()
+        } else if (text[at] !== ']') fail('a , or ]')
+      }
+      at++
+      return items
+    }
+    if (char === '{') {
+      at++
+      const table = {}
+      space()
+      if (text[at] === '}') {
+        at++
+        return table
+      }
+      for (;;) {
+        const path = [key()]
+        space()
+        while (text[at] === '.') {
+          at++
+          path.push(key())
+          space()
+        }
+        if (text[at] !== '=') fail('an =')
+        at++
+        setPath(table, path, value())
+        space()
+        if (text[at] === ',') {
+          at++
+          continue
+        }
+        if (text[at] === '}') {
+          at++
+          return table
+        }
+        fail('a , or }')
+      }
+    }
+    const word = /^[A-Za-z0-9_.+:-]+/.exec(text.slice(at))
+    if (word === null) fail('a value')
+    at += word[0].length
+    if (word[0] === 'true') return true
+    if (word[0] === 'false') return false
+    const number = word[0].replaceAll('_', '')
+    if (/^[+-]?[0-9]+$/.test(number)) return Number(number)
+    if (/^[+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$/.test(number)) return Number(number)
+    return fail('a value')
+  }
+  const read = value()
+  space()
+  if (at !== text.length) fail('more after the value')
+  return read
+}
+
+function setPath(table, path, value) {
+  let place = table
+  for (const part of path.slice(0, -1)) {
+    if (typeof place[part] !== 'object' || place[part] === null || Array.isArray(place[part])) place[part] = {}
+    place = place[part]
+  }
+  place[path[path.length - 1]] = value
+}
+
+/** Every `-c` override read, as Codex reads it: a value that is not TOML is a string. */
+const config = {}
+const configLog = []
+for (const override of opts.config ?? []) {
+  const eq = override.indexOf('=')
+  if (eq < 0) {
+    process.stderr.write(`error: Invalid override (missing '='): ${override}\n`)
+    process.exit(2)
+  }
+  const key = override.slice(0, eq).trim()
+  const text = override.slice(eq + 1)
+  let value
+  let asToml = true
+  try {
+    value = parseTomlValue(text.trim())
+  } catch (error) {
+    if (!(error instanceof TomlError)) throw error
+    value = text
+    asToml = false
+  }
+  setPath(config, key.split('.'), value)
+  configLog.push({ key, value, asToml })
+}
+
+if (config.approval_policy === 'untrusted') {
+  process.stderr.write('Error: approval_policy = "untrusted" is no longer supported; remove this setting\n')
+  process.exit(1)
+}
+
+const bypass = opts.bypass === true
+const approval = bypass ? 'never' : (opts.approval ?? config.approval_policy ?? 'on-request')
+const sandbox = bypass ? 'danger-full-access' : (opts.sandbox ?? config.sandbox_mode ?? 'workspace-write')
+if (!['on-request', 'never'].includes(approval)) {
+  process.stderr.write(`error: invalid value '${approval}' for '--ask-for-approval <APPROVAL_POLICY>'\n`)
+  process.exit(2)
+}
+if (!['read-only', 'workspace-write', 'danger-full-access'].includes(sandbox)) {
+  process.stderr.write(`error: invalid value '${sandbox}' for '--sandbox <SANDBOX_MODE>'\n`)
+  process.exit(2)
+}
+const writableRoots = [cwd, ...(opts.addDir ?? []).map((dir) => resolve(dir))]
+
+// ---------------------------------------------------------------------------
+// The run log and the rollout
+// ---------------------------------------------------------------------------
+
+const conversation = randomUUID()
+const started = new Date()
+const pad = (n) => String(n).padStart(2, '0')
+const day = [String(started.getFullYear()), pad(started.getMonth() + 1), pad(started.getDate())]
+const stamp = `${day.join('-')}T${pad(started.getHours())}-${pad(started.getMinutes())}-${pad(started.getSeconds())}`
+const rollout = join(home, 'sessions', ...day, `rollout-${stamp}-${conversation}.jsonl`)
+const appendRollout = (type, payload) => {
+  mkdirSync(dirname(rollout), { recursive: true })
+  appendFileSync(rollout, `${JSON.stringify({ timestamp: new Date().toISOString(), type, payload })}\n`)
+}
+
+const runLog = new RunLog(home, {
+  backend: BACKEND,
+  argv,
+  conversation,
+  resumed: false,
+  model: opts.model ?? null,
+  approval,
+  sandbox,
+  approveForMe: opts.approveForMe === true,
+  bypass,
+  hooksTrusted: opts.hookTrust === true,
+  hooksUntrusted: [],
+  hookFailures: [],
+  config: configLog,
+  developerInstructions: typeof config.developer_instructions === 'string' ? config.developer_instructions : null,
+  projectRootMarkers: null,
+  projectRoot: null,
+  instructions: '',
+  skills: {},
+  rollout,
+  launchDir: (process.env.FLOTI_LAUNCH_DIR ?? '').trim() || null,
+  hooks: [],
+  actions: [],
+  mcpCalls: []
+})
+const log = runLog.data
+const saveLog = () => runLog.save()
+
+// ---------------------------------------------------------------------------
+// Its walk: AGENTS.md and .agents/skills from its project root down
+// ---------------------------------------------------------------------------
+
+const markers = Array.isArray(config.project_root_markers) ? config.project_root_markers.map(String) : ['.git']
+log.projectRootMarkers = markers
+
+function projectRoot() {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (markers.some((marker) => existsSync(join(dir, marker)))) return dir
+    if (dirname(dir) === dir) return cwd
+  }
+}
+
+/** The folders from `root` down to the working folder, outermost first. */
+function walk(root) {
+  const folders = []
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    folders.unshift(dir)
+    if (dir === root || dirname(dir) === dir) return folders
+  }
+}
+
+/** A skill's `name` and `description` from its SKILL.md front matter. */
+function frontMatter(text) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
+  const fields = {}
+  for (const line of (match?.[1] ?? '').split(/\r?\n/)) {
+    const pair = /^([A-Za-z_-]+):\s*(.*)$/.exec(line)
+    if (pair !== null) fields[pair[1]] = pair[2].trim()
+  }
+  return fields
+}
+
+function readWalk() {
+  const root = projectRoot()
+  log.projectRoot = root
+  const agents = []
+  const skillLines = []
+  for (const folder of walk(root)) {
+    const file = join(folder, 'AGENTS.md')
+    if (existsSync(file)) agents.push(readFileSync(file, 'utf8'))
+    const skills = join(folder, '.agents', 'skills')
+    if (!existsSync(skills)) continue
+    for (const entry of readdirSync(skills, { withFileTypes: true })) {
+      const skillFile = join(skills, entry.name, 'SKILL.md')
+      if (!existsSync(skillFile)) continue
+      const fields = frontMatter(readFileSync(skillFile, 'utf8'))
+      const name = fields.name ?? entry.name
+      log.skills[name] = skillFile
+      skillLines.push(`- \`${name}\`: ${fields.description ?? ''} (${skillFile})`)
+    }
+  }
+  const parts = []
+  if (log.developerInstructions !== null) parts.push(log.developerInstructions)
+  if (skillLines.length > 0) parts.push(`<skills_instructions>\n${skillLines.join('\n')}\n</skills_instructions>`)
+  for (const text of agents) parts.push(text)
+  log.instructions = parts.join('\n\n')
+}
+
+// ---------------------------------------------------------------------------
+// MCP servers
+// ---------------------------------------------------------------------------
+
+/** Each server its config named, by its key: address, token and approved tools. */
+const servers = {}
+
+function loadServers() {
+  for (const [key, server] of Object.entries(config.mcp_servers ?? {})) {
+    const variable = server?.bearer_token_env_var
+    const bearer = typeof variable === 'string' ? (process.env[variable] ?? null) : null
+    const approved = Object.entries(server?.tools ?? {})
+      .filter(([, tool]) => tool?.approval_mode === 'approve')
+      .map(([name]) => name)
+    servers[key] = { url: server?.url ?? null, bearer, approved }
+    log.mcpServers[key] = { url: server?.url ?? null, bearer, approved }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------
+
+/** The command lines `-c hooks.<event>` gives for `event`. */
+function hookCommands(event) {
+  const groups = config.hooks?.[event]
+  if (!Array.isArray(groups)) return []
+  return groups.flatMap((group) => (Array.isArray(group?.hooks) ? group.hooks : []))
+    .filter((hook) => hook?.type === 'command' && typeof hook.command === 'string')
+    .map((hook) => hook.command)
+}
+
+function hookDelayMs() {
+  try {
+    return Number(readFileSync(join(home, 'hook-delay-ms'), 'utf8').trim()) || 0
+  } catch {
+    return 0
+  }
+}
+
+let turn = null
+
+/**
+ * Runs the hooks for `event` with `fields` added to the common ones, and
+ * answers what they said as Codex takes it: `deny`, `allow` or `none`.
+ */
+function runHook(event, fields = {}) {
+  const commands = hookCommands(event)
+  if (commands.length === 0) return 'none'
+  if (!log.hooksTrusted) {
+    log.hooksUntrusted.push(event)
+    saveLog()
+    return 'none'
+  }
+  const input = JSON.stringify({
+    session_id: conversation,
+    ...(turn === null ? {} : { turn_id: turn }),
+    transcript_path: rollout,
+    cwd,
+    hook_event_name: event,
+    model: opts.model ?? 'gpt-fake',
+    permission_mode: 'default',
+    ...fields
+  })
+  let answer = 'none'
+  for (const command of commands) {
+    const [program, args] = onWindows
+      ? ['powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command]]
+      : ['sh', ['-c', command]]
+    const ran = spawnSync(program, args, { input, encoding: 'utf8', env: process.env, windowsHide: true })
+    const delay = hookDelayMs()
+    if (delay > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay)
+    const said = readAnswer(event, ran)
+    if (said === 'deny') answer = 'deny'
+    else if (said === 'allow' && answer === 'none') answer = 'allow'
+  }
+  log.hooks.push({ event, answer })
+  saveLog()
+  return answer
+}
+
+/** What one hook run said, as Codex reads it at `event`; a failure is logged and is no answer. */
+function readAnswer(event, ran) {
+  const failed = (why) => {
+    log.hookFailures.push({ event, why, stdout: ran.stdout ?? '', stderr: ran.stderr ?? '' })
+    return 'none'
+  }
+  if (ran.error !== undefined) return failed(String(ran.error.message))
+  if (ran.status === 2) return event === 'PreToolUse' || event === 'PermissionRequest' ? 'deny' : 'none'
+  if (ran.status !== 0) return failed(`exit ${String(ran.status)}`)
+  const printed = (ran.stdout ?? '').trim()
+  if (printed === '') return 'none'
+  let output
+  try {
+    output = JSON.parse(printed)?.hookSpecificOutput
+  } catch {
+    return failed('not JSON')
+  }
+  if (event === 'PreToolUse') {
+    if (output?.permissionDecision === 'deny') return 'deny'
+    return failed(`unsupported permissionDecision ${String(output?.permissionDecision)}`)
+  }
+  if (event === 'PermissionRequest') {
+    const behavior = output?.decision?.behavior
+    if (behavior === 'allow' || behavior === 'deny') return behavior
+    return failed(`unsupported decision ${String(behavior)}`)
+  }
+  return 'none'
+}
+
+// ---------------------------------------------------------------------------
+// The screen and its status
+// ---------------------------------------------------------------------------
+
+let exiting = false
+function exit(code) {
+  if (exiting) return
+  exiting = true
+  report(['state=clear'], { app: false })
+  log.exitCode = code
+  saveLog()
+  process.exit(code)
+}
+
+/** Writes an OSC 7501 report of its own, terminated by ST. */
+function report(fields, { app = true } = {}) {
+  const all = [...fields]
+  if (app) all.splice(1, 0, 'app=codex')
+  out(`\x1b]7501;${all.join(':')}\x1b\\`)
+}
+
+let buffer = ''
+/** What y, n or Escape answers at its own prompt, or null while it asks nothing. */
+let question = null
+const runningTurns = []
+const queuedLines = []
+let toolTurn = false
+/** Whether its last report was `done`, which the next key turns to `idle`. */
+let done = false
+
+const drawPrompt = () => out(`\r\x1b[2K› ${buffer.replaceAll('\n', '\r\n  ')}`)
+
+function answer(text) {
+  out(`\r\n${text}\r\n\r\n`)
+  drawPrompt()
+}
+
+function turnBegan() {
+  turn = randomUUID()
+  done = false
+  report(['state=working'])
+}
+
+/** A turn is over: `done`, or `idle` when it was interrupted; then back at its prompt. */
+function turnEnded({ interrupted = false } = {}) {
+  turn = null
+  report([interrupted ? 'state=idle' : 'state=done'])
+  done = !interrupted
+  holdWhile(join(home, 'hold-reading'))
+}
+
+const busy = () => runningTurns.length > 0 || toolTurn
+
+function endTurn(running, text, { interrupted = false } = {}) {
+  const at = runningTurns.indexOf(running)
+  if (at < 0) return
+  runningTurns.splice(at, 1)
+  if (running.timer !== null) clearTimeout(running.timer)
+  if (runningTurns.length === 0) turnEnded({ interrupted })
+  answer(text)
+  drainQueue()
+}
+
+function drainQueue() {
+  while (queuedLines.length > 0 && question === null && !busy()) run(queuedLines.shift())
+}
+
+function submit(line, key) {
+  log.received.push(line)
+  log.submitKeys.push(key)
+  if (busy() && line.trim() !== '/idle') {
+    queuedLines.push(line)
+    log.queued.push(line)
+    saveLog()
+    return
+  }
+  saveLog()
+  run(line)
+}
+
+/** Asks at its own prompt, reporting it waits on a person; `answered(yes)` gets the key. */
+function ask(prompt, answered) {
+  report(['state=blocked', 'kind=permission'])
+  out(`\r\n${prompt}\r\n› 1. Yes, proceed (y)  2. No (esc)`)
+  question = (yes) => {
+    if (yes) report(['state=working'])
+    answered(yes)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Its tools
+// ---------------------------------------------------------------------------
+
+const inside = (path, root) => {
+  const rel = relative(root, path)
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+/** Whether `kind` on `target` runs inside its sandbox without escalating. */
+function sandboxAllows(kind, target) {
+  if (sandbox === 'danger-full-access') return true
+  if (kind === 'read' || kind === 'run') return true
+  if (kind === 'write') {
+    return sandbox === 'workspace-write' && writableRoots.some((root) => inside(resolve(cwd, target), root))
+  }
+  return false
+}
+
+/**
+ * One tool call as a turn: PreToolUse decides first; then it runs where it
+ * needs no escalation, and otherwise escalates. `settle(outcome, result)`
+ * is called once it is decided and, where it ran, carried out.
+ */
+function useTool({ toolName, toolInput, needsEscalation, entry, perform, settle }) {
+  toolTurn = true
+  turnBegan()
+  const toolUseId = `call-${randomUUID()}`
+  const pre = runHook('PreToolUse', { tool_name: toolName, tool_input: toolInput, tool_use_id: toolUseId })
+  const finish = (outcome) => {
+    const carried = outcome === 'ran' || outcome === 'allowed'
+    const close = (result) => {
+      if (carried) runHook('PostToolUse', { tool_name: toolName, tool_input: toolInput, tool_use_id: toolUseId })
+      toolTurn = false
+      turnEnded()
+      settle(outcome, result)
+      drainQueue()
+    }
+    if (!carried) return close(null)
+    let result
+    try {
+      result = perform()
+    } catch (error) {
+      return close({ failed: String(error?.message ?? error) })
+    }
+    if (result instanceof Promise) result.then(close, (error) => close({ failed: String(error?.message ?? error) }))
+    else close(result)
+  }
+  if (pre === 'deny') {
+    entry.answer = 'deny'
+    saveLog()
+    return finish('refused')
+  }
+  if (!needsEscalation) {
+    entry.answer = 'none'
+    saveLog()
+    return finish('ran')
+  }
+  if (approval === 'never') {
+    entry.answer = 'none'
+    saveLog()
+    return finish('refused')
+  }
+  if (opts.approveForMe) {
+    entry.answer = 'none'
+    saveLog()
+    return finish('ran')
+  }
+  const decided = runHook('PermissionRequest', { tool_name: toolName, tool_input: toolInput })
+  entry.answer = decided
+  saveLog()
+  if (decided === 'allow') return finish('ran')
+  if (decided === 'deny') return finish('refused')
+  entry.asked = true
+  saveLog()
+  ask(`Would you like to run ${toolName}?`, (yes) => finish(yes ? 'allowed' : 'declined'))
+}
+
+/** `/act <kind> <target>`: one of its own tools. */
+function act(rest) {
+  const space = rest.indexOf(' ')
+  const kind = space < 0 ? rest : rest.slice(0, space)
+  const target = space < 0 ? '' : rest.slice(space + 1).trim()
+  const quoted = onWindows ? `'${target.replaceAll("'", "''")}'` : `'${target.replaceAll("'", `'\\''`)}'`
+  const calls = {
+    read: ['Bash', { command: `cat ${quoted}` }],
+    write: ['apply_patch', { command: `*** Begin Patch\n*** Add File: ${target}\n+written by codex\n*** End Patch\n` }],
+    run: ['Bash', { command: target }],
+    fetch: ['Bash', { command: `curl ${target}` }]
+  }
+  const call = calls[kind]
+  if (call === undefined || target === '') return answer('usage: /act read|write|run|fetch <target>')
+  const entry = { kind, target, answer: null, outcome: null, asked: false }
+  log.actions.push(entry)
+  saveLog()
+  useTool({
+    toolName: call[0],
+    toolInput: call[1],
+    needsEscalation: !sandboxAllows(kind, target),
+    entry,
+    perform: () => {
+      if (kind === 'write') writeFileSync(resolve(cwd, target), `written by ${BACKEND}\n`)
+      return null
+    },
+    settle: (outcome) => {
+      entry.outcome = outcome
+      saveLog()
+      answer(outcome === 'refused' || outcome === 'declined' ? 'Refused.' : 'Done.')
+    }
+  })
+}
+
+async function callTool(server, tool, args) {
+  const response = await fetch(server.url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${server.bearer}`
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } })
+  })
+  const body = await response.text()
+  const messages = []
+  const take = (data) => {
+    try {
+      messages.push(JSON.parse(data))
+    } catch {
+      // Not a message.
+    }
+  }
+  if ((response.headers.get('content-type') ?? '').includes('text/event-stream')) {
+    for (const block of body.split(/\r?\n\r?\n/)) {
+      const data = block
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('data:'))
+        .map((line) => line.slice('data:'.length).trim())
+        .join('')
+      if (data !== '') take(data)
+    }
+  } else {
+    take(body)
+  }
+  const answered = messages.find((message) => message.id === 1)
+  if (answered === undefined) return { text: `The server answered ${String(response.status)}.`, isError: true }
+  if (answered.error !== undefined) return { text: String(answered.error.message), isError: true }
+  const blocks = answered.result?.content ?? []
+  return { text: blocks.map((block) => block.text ?? '').join('\n'), isError: answered.result?.isError === true }
+}
+
+/** `/mcp <server> <tool> [json]`: a call of a tool of a server its config named. */
+function mcp(rest) {
+  const words = /^(\S+)\s+(\S+)\s*(.*)$/.exec(rest)
+  if (words === null) return answer('usage: /mcp <server> <tool> [json]')
+  const [, named, tool, argumentsText] = words
+  const key = named.replaceAll('-', '_')
+  let args = {}
+  if (argumentsText !== '') {
+    try {
+      args = JSON.parse(argumentsText)
+    } catch {
+      return answer(`mcp: the arguments are not JSON: ${argumentsText}`)
+    }
+  }
+  const entry = { server: key, tool, arguments: args, answer: null, outcome: null, asked: false, isError: null, text: null }
+  log.mcpCalls.push(entry)
+  saveLog()
+  const server = servers[key]
+  useTool({
+    toolName: `mcp__${key}__${tool}`,
+    toolInput: args,
+    needsEscalation: !bypass && !(server?.approved ?? []).includes(tool),
+    entry,
+    perform: () =>
+      server === undefined || server.url === null
+        ? { text: `No MCP server named ${key}.`, isError: true }
+        : callTool(server, tool, args),
+    settle: (outcome, result) => {
+      entry.outcome = outcome
+      const called = result ?? { text: 'Refused.', isError: true }
+      entry.isError = result?.failed !== undefined ? true : called.isError
+      entry.text = result?.failed ?? called.text
+      saveLog()
+      answer(entry.text)
+    }
+  })
+}
+
+function run(line) {
+  const trimmed = line.trim()
+  const [command, arg] = trimmed.split(/\s+/, 2)
+  const rest = trimmed.slice(command.length).trim()
+  if (command === '/exit') return exit(0)
+  if (command === '/crash') return exit(/^-?[0-9]+$/.test(arg ?? '') ? Number(arg) : 3)
+  if (command === '/busy') {
+    if (runningTurns.length === 0) turnBegan()
+    const running = { held: arg === 'hold', timer: null }
+    runningTurns.push(running)
+    if (!running.held) running.timer = setTimeout(() => endTurn(running, 'Done.'), Number(arg) || 1000)
+    return
+  }
+  if (command === '/idle') {
+    const running = runningTurns.find((candidate) => candidate.held)
+    if (running === undefined) return answer('no turn is held')
+    return endTurn(running, 'Done.')
+  }
+  if (command === '/wait') {
+    toolTurn = true
+    turnBegan()
+    const decided = runHook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'fake-tool' } })
+    const settle = (yes) => {
+      toolTurn = false
+      turnEnded()
+      answer(yes ? 'Allowed.' : 'Denied.')
+      drainQueue()
+    }
+    if (decided !== 'none') return settle(decided === 'allow')
+    return ask('Would you like to run fake-tool?', settle)
+  }
+  if (command === '/act') return act(rest)
+  if (command === '/mcp') return mcp(rest)
+  if (command === '/shell') {
+    runShell(rest, log, saveLog, (ran) => answer(`shell ${String(ran.code)}`))
+    return
+  }
+  if (command === '/report') {
+    const [, state, ...words] = trimmed.split(/\s+/)
+    const text = words.join(' ')
+    const fields = [`state=${state ?? ''}`]
+    if (state === 'blocked' && text !== '') fields.push(`kind=${text}`)
+    else if (text !== '') fields.push(`msg=${Buffer.from(text, 'utf8').toString('base64')}`)
+    report(fields)
+    return answer(`reported ${state ?? ''}`)
+  }
+  if (command === '/flood') {
+    const lines = Number(arg) || 1000
+    const all = []
+    for (let n = 0; n < lines; n += 1) all.push(`flood ${String(n).padStart(6, '0')} ${'.'.repeat(50)}\r\n`)
+    out(all.join(''))
+    return answer('flood done')
+  }
+  if (trimmed === '') return drawPrompt()
+  log.prompts.push(line)
+  saveLog()
+  prompt(line)
+}
+
+/** A prompt, as a turn: working, recorded in the rollout, answered, done. */
+function prompt(line) {
+  turnBegan()
+  appendRollout('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: line }] })
+  answer(`Noted: ${line}`)
+  turnEnded()
+}
+
+/** Escape: declines what it asks, or interrupts the oldest turn in progress. */
+function onStop() {
+  if (question !== null) return onKey('n')
+  if (runningTurns.length === 0) return
+  log.interrupts += 1
+  saveLog()
+  endTurn(runningTurns[0], '■ Conversation interrupted', { interrupted: true })
+}
+
+function onPaste(text, withSubmit) {
+  log.pastes.push({ text, withSubmit })
+  saveLog()
+  if (question !== null) return
+  if (done) {
+    done = false
+    report(['state=idle'])
+  }
+  buffer += withSubmit ? `${text}\n` : text
+  drawPrompt()
+}
+
+function onKey(key) {
+  if (question !== null) {
+    if (key !== 'y' && key !== 'n') return
+    const answered = question
+    question = null
+    log.answers.push(key)
+    saveLog()
+    answered(key === 'y')
+    return drainQueue()
+  }
+  if (done) {
+    done = false
+    report(['state=idle'])
+  }
+  if (key === '\x03') return exit(0)
+  if (key === '\r') {
+    const line = buffer
+    buffer = ''
+    return submit(line, key)
+  }
+  if (key === '\n') {
+    buffer += '\n'
+    return drawPrompt()
+  }
+  if (key === '\x7f' || key === '\b') {
+    buffer = buffer.slice(0, -1)
+    return drawPrompt()
+  }
+  if (key >= ' ') {
+    buffer += key
+    out(key)
+  }
+}
+
+process.on('SIGINT', () => exit(130))
+process.on('SIGTERM', () => exit(143))
+watchOwner(home, () => exit(0))
+
+loadServers()
+readWalk()
+appendRollout('session_meta', { id: conversation, cwd, originator: 'codex_cli_rs', cli_version: VERSION })
+saveLog()
+runHook('SessionStart', { source: 'startup' })
+out(`\x1b[2J\x1b[H>_ OpenAI Codex (v${VERSION}, fake)\r\n  directory: ${cwd}\r\n\r\n`)
+out(ENABLE_BRACKETED_PASTE)
+log.openingPrompt = parsed.positionals[0] ?? null
+saveLog()
+if (log.openingPrompt !== null) {
+  out(`› ${log.openingPrompt}\r\n`)
+  if (log.openingPrompt.trim().startsWith('/')) run(log.openingPrompt)
+  else prompt(log.openingPrompt)
+} else {
+  drawPrompt()
+}
+
+if (process.stdin.isTTY) process.stdin.setRawMode(true)
+process.stdin.setEncoding('utf8')
+const input = new InputReader({ submitKey: '\r', stopKey: '\x1b', onKey, onPaste, onStop })
+process.stdin.on('data', (chunk) => input.feed(chunk))
+process.stdin.on('end', () => exit(0))
+log.listening = true
+saveLog()

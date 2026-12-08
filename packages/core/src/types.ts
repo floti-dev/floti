@@ -1252,6 +1252,12 @@ export interface InstalledBackend {
   efforts: EffortLevel[]
   /** Whether it has Auto, its own judge deciding each action no rule names. */
   auto: boolean
+  /**
+   * Whether its sandbox runs commands and edits inside the workspace without
+   * asking in Ask and Accept edits (Codex's does), so a launcher says so.
+   * Absent reads as no.
+   */
+  sandboxRunsWorkspaceActions?: boolean
 }
 
 /**

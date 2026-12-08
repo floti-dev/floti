@@ -225,6 +225,24 @@ export function notTakenNote(backend: string, parts: readonly WorkspacePart[]): 
 }
 
 /**
+ * The line that says, before a launch on a backend whose sandbox decides
+ * what stays inside the workspace, that those actions run unasked: in Ask
+ * and Accept edits "In Ask, Codex runs commands and edits inside the
+ * workspace without asking; it asks before anything leaves it.", in Don't ask
+ * that they run and what leaves is refused. None in any other mode, or on a
+ * backend that asks about each.
+ */
+export function sandboxNote(backend: InstalledBackend | null, mode: PermissionMode | null): string | null {
+  if (backend?.sandboxRunsWorkspaceActions !== true) return null
+  const choice = MODE_CHOICES.find((each) => each.mode === mode)
+  if (choice === undefined) return null
+  const inside = `In ${choice.label}, ${backend.name} runs commands and edits inside the workspace without asking;`
+  if (mode === 'manual' || mode === 'acceptEdits') return `${inside} it asks before anything leaves it.`
+  if (mode === 'dontAsk') return `${inside} anything that leaves it is refused.`
+  return null
+}
+
+/**
  * The line under the pickers that says whose their values are: "Model,
  * effort, permissions and profile are research-lead's. Change any of them
  * before starting." None when the agent set none of them.

@@ -15,6 +15,7 @@ import {
   plainTabNote,
   resolveLaunch,
   runnableAgent,
+  sandboxNote,
   worktreePlan
 } from './launchAgent'
 
@@ -277,6 +278,35 @@ describe('notTakenNote', () => {
     expect(notTakenNote('Claude Code', ['codex', 'pi'])).toBe(
       'Claude Code will not take the Codex folder and Pi folder in this profile’s projects; it starts without them.'
     )
+  })
+})
+
+describe('sandboxNote', () => {
+  const codex = { id: 'codex', name: 'Codex', models: [], efforts: [], auto: true, sandboxRunsWorkspaceActions: true }
+
+  it('says in Ask and Accept edits that what stays in the workspace runs unasked', () => {
+    expect(sandboxNote(codex, 'manual')).toBe(
+      'In Ask, Codex runs commands and edits inside the workspace without asking; it asks before anything leaves it.'
+    )
+    expect(sandboxNote(codex, 'acceptEdits')).toBe(
+      'In Accept edits, Codex runs commands and edits inside the workspace without asking; it asks before anything leaves it.'
+    )
+  })
+
+  it('says in Don’t ask that what stays in the workspace runs and what leaves it is refused', () => {
+    expect(sandboxNote(codex, 'dontAsk')).toBe(
+      'In Don’t ask, Codex runs commands and edits inside the workspace without asking; anything that leaves it is refused.'
+    )
+  })
+
+  it('says nothing in the other modes, or for a backend that asks about each action', () => {
+    for (const mode of ['plan', 'bypassPermissions', 'auto', null] as const) {
+      expect(sandboxNote(codex, mode)).toBeNull()
+    }
+    const asks = { ...codex, sandboxRunsWorkspaceActions: false }
+    expect(sandboxNote(asks, 'manual')).toBeNull()
+    expect(sandboxNote({ id: 'claude-code', name: 'Claude Code', models: [], efforts: [], auto: true }, 'manual')).toBeNull()
+    expect(sandboxNote(null, 'manual')).toBeNull()
   })
 })
 

@@ -128,6 +128,9 @@ syntect = { version = "5", default-features = false, features = ["default-fancy"
 two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
 tempfile = "3"
 thiserror = "2"
+# Every `-c key=value` a Codex launch passes is a TOML value, written by a
+# serializer and never by joining strings. The version embed-resource uses.
+toml = "1.2"
 tokio = { version = "1", features = [
     "fs",
     "io-util",
