@@ -54,9 +54,10 @@
 //! once another message was typed. Nothing is read from the screen.
 //!
 //! **An interrupt waits for the stopped turn's end.** With `interrupt` the stop
-//! key is pressed first. When the child was at work, the text follows once its
-//! signals show that turn ended, so that it reaches an agent back at its
-//! prompt; if that does not show within the same bound, it follows anyway. It
+//! key is pressed first, and the text follows once the child's signals show a
+//! rest begun after it, so that it reaches an agent back at its prompt; if
+//! none shows within the same bound, it follows anyway. It waits whatever the
+//! last pass found: a turn begun a moment ago may not have shown yet. It
 //! always follows after at least the pause, so that the stop is read apart
 //! from the paste's opening.
 //!
@@ -149,9 +150,9 @@ impl Child for Session {
     }
 }
 
-/// Types one turn: when `interrupt`, the stop key, its pause and, for a child
-/// at work, the stopped turn's end (or the bound); then `text` as one paste,
-/// the pause, and the submit key. The mark of the turn it gave.
+/// Types one turn: when `interrupt`, the stop key, its pause and the stopped
+/// turn's end (or the bound); then `text` as one paste, the pause, and the
+/// submit key. The mark of the turn it gave.
 ///
 /// # Errors
 ///
@@ -170,13 +171,10 @@ pub(super) async fn type_turn(
     };
     if let Some(stop) = stop {
         let stopped = child.now();
-        let at_work = child.signs().at_work();
         child.press(stop)?;
         let bound = Instant::now() + input.turn_shows_within;
         sleep(input.pause).await;
-        if at_work {
-            shows_by(child.signs(), bound, |signs| signs.rested_after(stopped)).await;
-        }
+        shows_by(child.signs(), bound, |signs| signs.rested_after(stopped)).await;
     }
     child.press(&input.paste(text))?;
     sleep(input.pause).await;
@@ -800,11 +798,20 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_interrupt_of_a_child_at_rest_presses_the_stop_key_first_then_pastes_and_submits_each_after_the_pause()
+    async fn an_interrupt_presses_the_stop_key_first_and_pastes_once_the_stopped_turn_ends_then_submits_after_the_pause()
      {
-        let child = Fake::default();
+        let child = Arc::new(Fake::default());
+        let typing = tokio::spawn({
+            let child = Arc::clone(&child);
+            async move { type_turn(&*child, &input(), "instead", true).await }
+        });
+        // The pause passes; no pass has seen the turn the stop key stops end,
+        // nor even begin: a turn begun a moment ago may not have shown yet.
+        tokio::time::sleep(PAUSE).await;
+        settle().await;
+        assert_eq!(child.sent(), [b"\x1b".to_vec()]);
         child.pass(SessionActivity::Idle);
-        type_turn(&child, &input(), "instead", true).await.unwrap();
+        typing.await.unwrap().unwrap();
         assert_eq!(
             child.sent(),
             [

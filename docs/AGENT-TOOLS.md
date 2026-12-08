@@ -425,9 +425,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   blocked on a permission prompt or other dialog (the key would answer it),
   never after a person has typed in its terminal, and never into a session
   that reports no status. Nothing is read from the screen. An `interrupt`
-  to a child at work waits, after the stop key, for its signals to show the
-  stopped turn ended before it pastes, so the text reaches an agent back at
-  its prompt; if that end does not show within the same bound, it pastes
+  waits, after the stop key, for the child's signals to show the stopped
+  turn ended before it pastes, so the text reaches an agent back at its
+  prompt; if that end does not show within the same bound, it pastes
   anyway. Claude Code's reading of a paste and the key right after it as one
   input is recorded at its `INPUT_PAUSE`; the other agents' behaviour there
   is unmeasured.

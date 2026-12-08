@@ -4,7 +4,7 @@
 //! whether the turn a submit key began has shown, and whether the turn a stop
 //! key stopped has ended. Nothing here comes from the session's screen.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use floti_protocol::channels::sessions::SessionActivity;
@@ -19,9 +19,6 @@ pub struct TurnSigns {
     shown: AtomicU64,
     /// When the last idle a pass found began.
     rested: AtomicU64,
-    /// Whether the last pass that could tell found the session at work:
-    /// anything but idle.
-    at_work: AtomicBool,
     /// Counts the passes that moved any of the above.
     changes: watch::Sender<u64>,
 }
@@ -31,7 +28,6 @@ impl Default for TurnSigns {
         Self {
             shown: AtomicU64::new(0),
             rested: AtomicU64::new(0),
-            at_work: AtomicBool::new(false),
             changes: watch::Sender::new(0),
         }
     }
@@ -47,13 +43,11 @@ impl TurnSigns {
         };
         let mut moved = false;
         if activity == SessionActivity::Idle {
-            moved |= self.at_work.swap(false, Ordering::SeqCst);
             if let Some(since) = since_ms {
                 moved |= self.rested.fetch_max(since, Ordering::SeqCst) < since;
                 moved |= self.shown.fetch_max(since, Ordering::SeqCst) < since;
             }
         } else {
-            moved |= !self.at_work.swap(true, Ordering::SeqCst);
             moved |= self.shown.fetch_max(now_ms, Ordering::SeqCst) < now_ms;
         }
         if moved {
@@ -71,11 +65,6 @@ impl TurnSigns {
     /// Whether the session has come to rest since `at`.
     pub fn rested_after(&self, at: u64) -> bool {
         self.rested.load(Ordering::SeqCst) > at
-    }
-
-    /// Whether the last pass that could tell found it at work.
-    pub fn at_work(&self) -> bool {
-        self.at_work.load(Ordering::SeqCst)
     }
 
     /// Changes from now on, for a wait on the next sign.
@@ -102,13 +91,11 @@ mod tests {
         let signs = TurnSigns::default();
         assert!(!signs.shown_after(0));
         signs.saw(Some(SessionActivity::Busy), None, 100);
-        assert!(signs.at_work());
         assert!(signs.shown_after(99));
         assert!(!signs.shown_after(100));
         assert!(!signs.rested_after(0));
 
         signs.saw(Some(SessionActivity::Idle), Some(150), 200);
-        assert!(!signs.at_work());
         assert!(signs.rested_after(149));
         assert!(signs.shown_after(149));
         assert!(!signs.rested_after(150));
