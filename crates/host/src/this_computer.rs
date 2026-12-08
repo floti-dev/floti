@@ -5,7 +5,8 @@
 //! tell".
 //!
 //! - [`agent`], for every agent the host has an adapter for
-//!   ([`agents_here`]): whether it is installed and its version is in the
+//!   ([`agents_here`]; an agent other than the default is left out when it
+//!   is not installed): whether it is installed and its version is in the
 //!   range its backend was tested with, found the backend's own way (for
 //!   Claude Code its user program folders, then `PATH`) and asked with its
 //!   version command, which prints no credential. Nothing here opens or reads
@@ -243,7 +244,9 @@ fn agent_findings(
 /// What [`agent_findings`] finds of every agent the host has an adapter
 /// for, in the order the host lists them, each found as the host's backend
 /// finds it, for the user `env` describes. A backend with no executable to
-/// find is left out.
+/// find is left out. Only the first agent, the default a launch naming none
+/// gets, is one Floti needs: missing, it is a problem. Any other is an agent
+/// the user may add, and one that is not installed is not mentioned.
 pub fn agents_here(env: &UserEnv, shell: ShellFamily) -> Vec<Finding> {
     if env.home.is_none() {
         return vec![Finding::could_not_tell(
@@ -253,8 +256,13 @@ pub fn agents_here(env: &UserEnv, shell: ShellFamily) -> Vec<Finding> {
     }
     agent_backends(env)
         .iter()
-        .filter_map(|backend| {
+        .enumerate()
+        .filter_map(|(index, backend)| {
             let executable = backend.executable()?;
+            let optional = index > 0;
+            if optional && executable.discovered().is_none() {
+                return None;
+            }
             Some(agent_findings(backend.as_ref(), executable, shell))
         })
         .flatten()
