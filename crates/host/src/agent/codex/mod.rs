@@ -233,12 +233,14 @@ impl CodexBackend {
         let Some(executable) = self.executable_found() else {
             return VersionCheck::Unknown;
         };
-        once_for(&self.version, executable.into_os_string(), |executable| {
-            match self.ask(executable, &["--version"]) {
+        once_for(
+            &self.version,
+            executable.into_os_string(),
+            |executable| match self.ask(executable, &["--version"]) {
                 Some(answer) if answer.succeeded => TESTED_VERSIONS.check(&answer.stdout),
                 _ => VersionCheck::Unknown,
-            }
-        })
+            },
+        )
     }
 
     /// Its catalog, as `codex debug models` printed it, asked once for each
@@ -701,7 +703,12 @@ impl SignInCheck for CodexBackend {
         };
         sign_in::from_status(
             self.ask(executable.as_os_str(), &["login", "status"])
-                .map(|answer| (answer.succeeded, format!("{}\n{}", answer.stdout, answer.stderr))),
+                .map(|answer| {
+                    (
+                        answer.succeeded,
+                        format!("{}\n{}", answer.stdout, answer.stderr),
+                    )
+                }),
         )
     }
 
@@ -790,7 +797,9 @@ impl ExecutableSetup for CodexBackend {
     }
 
     fn version(&self, chosen: Option<&Path>) -> Option<String> {
-        let executable = chosen.map(Path::to_path_buf).or_else(|| self.executable_found())?;
+        let executable = chosen
+            .map(Path::to_path_buf)
+            .or_else(|| self.executable_found())?;
         let answer = self.ask(executable.as_os_str(), &["--version"])?;
         let said = answer.stdout.trim();
         (answer.succeeded && !said.is_empty()).then(|| said.to_owned())

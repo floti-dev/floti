@@ -965,7 +965,10 @@ pub async fn model_and_effort<S: Subject>() {
 pub async fn untested_version<S: Subject>() {
     let world = World::<S>::new();
     let Some(range) = world.backend().tested_range() else {
-        return skipped::<S>("a version outside the tested range", "it has no tested range");
+        return skipped::<S>(
+            "a version outside the tested range",
+            "it has no tested range",
+        );
     };
     let past = range.below.to_string();
     world.subject.report_version(&past);
@@ -973,7 +976,11 @@ pub async fn untested_version<S: Subject>() {
     let launched = world
         .client()
         .await
-        .request::<SessionLaunch>(&plain_launch(&world, &world.project("untested"), "untested"))
+        .request::<SessionLaunch>(&plain_launch(
+            &world,
+            &world.project("untested"),
+            "untested",
+        ))
         .await
         .unwrap_or_else(|err| panic!("{} launches past its range: {err:?}", S::ID));
     assert!(

@@ -226,7 +226,10 @@ mod tests {
             )
         );
         let refused = refusal(None, EffortLevel::Xhigh, &[]).unwrap();
-        assert!(refused.contains("xhigh") && refused.contains("none"), "{refused}");
+        assert!(
+            refused.contains("xhigh") && refused.contains("none"),
+            "{refused}"
+        );
     }
 
     #[test]

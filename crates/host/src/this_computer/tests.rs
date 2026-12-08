@@ -161,17 +161,25 @@ fn an_agent_with_no_tested_range_is_fine_once_it_answers_its_version() {
 
 #[test]
 fn signed_in_is_fine_signed_out_is_a_problem_fixed_by_the_agents_own_line_and_unknown_is_no_problem()
-{
+ {
     let answer = |signed_in, signal: &str| SignIn {
         signed_in,
         signal: signal.to_owned(),
     };
     assert_eq!(
-        signed_in("Codex", &answer(Knowable::Known(true), "logged in"), "codex login"),
+        signed_in(
+            "Codex",
+            &answer(Knowable::Known(true), "logged in"),
+            "codex login"
+        ),
         Finding::Fine
     );
     assert_eq!(
-        signed_in("Codex", &answer(Knowable::Known(false), "no"), "codex login"),
+        signed_in(
+            "Codex",
+            &answer(Knowable::Known(false), "no"),
+            "codex login"
+        ),
         Finding::Problem {
             problem: "Codex is not signed in".to_owned(),
             fix: "codex login".to_owned(),

@@ -1222,9 +1222,11 @@ fn setup_says_in_one_sentence_what_to_run_for_claude_code_outside_the_tested_ran
         ]
     );
     let dirs = TestDirs::new();
-    let [_listed, newer] =
-        <[String; 2]>::try_from(sentences_of(&user_with_claude(&dirs, "2.3.1"), "Claude Code"))
-            .expect("its line, then one sentence");
+    let [_listed, newer] = <[String; 2]>::try_from(sentences_of(
+        &user_with_claude(&dirs, "2.3.1"),
+        "Claude Code",
+    ))
+    .expect("its line, then one sentence");
     assert!(
         newer.starts_with("Claude Code 2.3.1 is newer than Floti was tested with")
             && newer.ends_with("; to fix it, run: claude install 2.1.277 --force")

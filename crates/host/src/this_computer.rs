@@ -198,9 +198,10 @@ pub fn signed_in(name: &str, answer: &SignIn, command: &str) -> Finding {
             problem: format!("{name} is not signed in"),
             fix: command.to_owned(),
         },
-        Knowable::Unknown => {
-            Finding::could_not_tell(&format!("whether {name} is signed in"), answer.signal.clone())
-        }
+        Knowable::Unknown => Finding::could_not_tell(
+            &format!("whether {name} is signed in"),
+            answer.signal.clone(),
+        ),
     }
 }
 

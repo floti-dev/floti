@@ -688,9 +688,10 @@ mod tests {
 
         assert!(finding_line(&Finding::Fine).is_none());
 
-        let listed =
-            finding_line(&Finding::Listed("Codex 0.174.0 is installed and signed in".to_owned()))
-                .unwrap();
+        let listed = finding_line(&Finding::Listed(
+            "Codex 0.174.0 is installed and signed in".to_owned(),
+        ))
+        .unwrap();
         assert_eq!(
             listed.text,
             "This PC: Codex 0.174.0 is installed and signed in"

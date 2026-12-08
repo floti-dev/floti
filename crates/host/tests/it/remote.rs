@@ -1440,8 +1440,8 @@ async fn doctor_with(
     let mut command = floti_command(dirs, &dirs.runtime);
     // Its own version, whatever `FAKE_AGENT_VERSION` says for Claude Code.
     dirs.floti_codex().report_version("0.174.0");
-    let path = std::env::join_paths([nothing.as_path(), dirs.floti_codex().bin_folder()])
-        .expect("a PATH");
+    let path =
+        std::env::join_paths([nothing.as_path(), dirs.floti_codex().bin_folder()]).expect("a PATH");
     command
         .arg("doctor")
         .args(args)
