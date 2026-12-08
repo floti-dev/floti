@@ -3716,6 +3716,21 @@ impl World {
         );
     }
 
+    /// Waits until `child`'s own record says it is waiting on a prompt, as
+    /// the fake writes it after taking the line that asks: taking the line is
+    /// logged first, so it is not yet the prompt.
+    async fn prompt_in_records(&self, child: &Agent) {
+        let record = self
+            .claude
+            .join("sessions")
+            .join(format!("{}.json", child.run.pid));
+        eventually("the child's record to say it is waiting", async || {
+            let read: Value = serde_json::from_slice(&std::fs::read(&record).ok()?).ok()?;
+            (read["status"] == "waiting").then_some(())
+        })
+        .await;
+    }
+
     /// Waits until `child` has taken `line`.
     async fn took(&self, child: &Agent, line: &str) {
         eventually("the child to take the line", async || {
@@ -4013,7 +4028,7 @@ async fn a_send_right_after_a_prompt_appears_in_the_childs_records_is_queued_wit
     // The child reaches a permission prompt, which only its records say, and
     // the next send comes at once, not after a published pass.
     parent.send("records", "/wait").await.done();
-    world.took(&child, "/wait").await;
+    world.prompt_in_records(&child).await;
     assert_queued(
         parent.send("records", "typed into the prompt").await,
         "records",
