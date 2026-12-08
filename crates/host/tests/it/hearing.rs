@@ -2971,7 +2971,9 @@ async fn a_person_typing_into_the_parent_ends_none_of_its_waits_in_the_backgroun
     let worker = world.child_of(&parent, "worker").await;
     let shellkid = world.child_of(&parent, "shellkid").await;
     let target = world.child_of(&parent, "target").await;
-    world.calm(&parent, &["target"]).await;
+    // The ends of their first turns are news a wait would hear before what
+    // this test is about; they are taken first.
+    world.calm(&parent, &["worker", "shellkid", "target"]).await;
 
     // A wait in the background for each kind there is, each on a child of
     // its own: agents_wait, a start and a send that wait, each as an MCP
@@ -2988,6 +2990,9 @@ async fn a_person_typing_into_the_parent_ends_none_of_its_waits_in_the_backgroun
         )
         .await;
     let fresh = world.child_when_started(&parent, "fresh").await;
+    // The start's wait holds for fresh's report; the end of its first turn is
+    // taken here, so the person's talk below is all the parent's wait hears.
+    world.calm(&parent, &["fresh"]).await;
     let sending = parent
         .start_task(
             "agents_send",
