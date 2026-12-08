@@ -59,6 +59,28 @@ pub fn directory_exists(folder: &str) -> bool {
     Path::new(folder).is_dir()
 }
 
+/// One pass over each backend's history in `sources`, each on its own: a
+/// pass that fails is logged, and the passes after it still run. Answers
+/// the first error a pass gave or a backend's history named, if any.
+pub fn index_every<'s>(
+    lock: impl Fn() -> MutexGuard<'s, Store>,
+    sources: &[(&dyn HistorySource, &BackendId)],
+    keep_going: &dyn Fn() -> bool,
+) -> Option<String> {
+    let mut first = None;
+    for &(source, backend) in sources {
+        let error = match index_history(&lock, source, backend, keep_going) {
+            Ok(indexed) => indexed.summary.error,
+            Err(err) => {
+                crate::log_line!("floti host: {backend}'s history was not indexed: {err}");
+                Some(err.to_string())
+            }
+        };
+        first = first.or(error);
+    }
+    first
+}
+
 /// One pass over `source`, `backend`'s history, into the index and the
 /// archive in the store `lock` opens.
 ///

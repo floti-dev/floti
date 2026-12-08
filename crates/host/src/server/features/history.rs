@@ -3,7 +3,7 @@
 //!
 //! History and the archive are indexed from every backend that declares
 //! history, one after another, each session listed with the backend it ran
-//! on, by a pass ([`crate::history::index_history`]) that runs on a
+//! on, by a pass ([`crate::history::index_every`]) that runs on a
 //! timer, starting with the host, when a session the host runs ends, so its
 //! conversation is listed without anybody asking, and when a client asks for
 //! a refresh. A pass waits for the one before it to finish, so passes never
@@ -32,7 +32,7 @@ use tokio::time::MissedTickBehavior;
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::history::index::HistoryIndex;
-use crate::history::{Indexed, archive, index_history, read_indexed};
+use crate::history::{Indexed, archive, index_every, read_indexed};
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
 use crate::server::records::ExitNotice;
@@ -185,19 +185,18 @@ impl Shared {
     }
 
     /// One pass over each backend's history in turn, after any pass already
-    /// running. The summary is of every backend's, naming the first's record
-    /// and the first error a backend's history gave.
+    /// running; a backend whose pass fails is logged and the others still
+    /// run. The summary is of every backend's, naming the first's record
+    /// and the first error a backend's pass gave.
     fn pass(&self) -> crate::Result<Indexed> {
         let _passing = self.passing.lock().unwrap_or_else(PoisonError::into_inner);
         let keep_going = || !self.stopping.load(Ordering::SeqCst);
-        let mut error = None;
-        for source in &self.sources {
-            let Some(history) = source.history() else {
-                continue;
-            };
-            let indexed = index_history(|| self.store(), history, source.id(), &keep_going)?;
-            error = error.or(indexed.summary.error);
-        }
+        let sources: Vec<_> = self
+            .sources
+            .iter()
+            .filter_map(|source| Some((source.history()?, source.id())))
+            .collect();
+        let error = index_every(|| self.store(), &sources, &keep_going);
         let mut indexed = read_indexed(self.store().connection(), &self.backend)?;
         indexed.summary.error = error;
         let mut last = self.last();

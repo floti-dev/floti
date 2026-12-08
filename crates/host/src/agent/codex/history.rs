@@ -175,8 +175,17 @@ fn rollouts(sessions_dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
 }
 
 /// A rollout's conversation and messages, or `None` when it cannot be read.
+///
+/// Only its complete lines are read: Codex appends as the conversation goes,
+/// so the last line may be half written, even mid-character, and is read on
+/// a later pass once it ends.
 fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
-    let text = std::fs::read_to_string(file).ok()?;
+    let bytes = std::fs::read(file).ok()?;
+    let complete = bytes
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(&[][..], |end| &bytes[..=end]);
+    let text = String::from_utf8_lossy(complete);
     let lines: Vec<(usize, Value)> = text
         .lines()
         .enumerate()
@@ -345,6 +354,49 @@ mod tests {
 
     fn said(value: &Value, shown_prompts: bool) -> Option<(ArchiveRole, String, bool)> {
         message(ID, 4, value, shown_prompts).map(|m| (m.role, m.text, m.thinking))
+    }
+
+    #[test]
+    fn a_rollout_is_read_up_to_its_last_complete_line_while_one_is_being_written() {
+        let dirs = crate::testkit::TestDirs::new();
+        let file = dirs
+            .folder("sessions")
+            .join(format!("rollout-2026-12-07T16-11-59-{ID}.jsonl"));
+        let meta = line(
+            "session_meta",
+            json!({ "id": ID, "cwd": "/work/alpha", "timestamp": "2026-12-07T23:11:59.000Z" }),
+        );
+        let prompt = line(
+            "event_msg",
+            json!({ "type": "user_message", "message": "fix it" }),
+        );
+        let answer = line(
+            "response_item",
+            json!({ "type": "message", "role": "assistant",
+                    "content": [{ "type": "output_text", "text": "Fixed \u{2026} mostly." }] }),
+        );
+        let mut written = format!("{meta}\n{prompt}\n").into_bytes();
+        let whole = format!("{answer}\n").into_bytes();
+        // Cut inside the ellipsis's three bytes, as a write caught partway.
+        let cut = whole
+            .windows(3)
+            .position(|bytes| bytes == "\u{2026}".as_bytes())
+            .unwrap()
+            + 2;
+        written.extend_from_slice(&whole[..cut]);
+        std::fs::write(&file, &written).unwrap();
+
+        let (conversation, messages) = read(ID, &file).expect("its complete lines are read");
+        assert_eq!(conversation.folder.as_deref(), Some("/work/alpha"));
+        let texts: Vec<_> = messages.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(texts, ["fix it"]);
+
+        // Once the line ends, the next read has it.
+        written.extend_from_slice(&whole[cut..]);
+        std::fs::write(&file, &written).unwrap();
+        let (_, messages) = read(ID, &file).unwrap();
+        let texts: Vec<_> = messages.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(texts, ["fix it", "Fixed \u{2026} mostly."]);
     }
 
     #[test]

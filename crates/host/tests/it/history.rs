@@ -18,12 +18,13 @@ use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{FakeCodex, PATIENCE, RunningHost, TestClient, TestDirs};
 use floti_protocol::channel::from_payload;
-use floti_protocol::channels::host::HostStopReason;
+use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
 use floti_protocol::channels::sessions::{
     ArchiveChanged, ArchiveConversation, ArchiveSessionState, ArchiveStats, HistoryChanged,
     HistoryPage, HistoryProjects, HistoryPrompts, HistoryQuery, HistoryRefresh, HistoryRename,
     HistoryResume, HistorySessionRef, HistorySessions, HistorySummary, ReadArchiveStats,
-    ReadHistorySummary, RenameHistorySessionRequest, ResumeSessionRequest, SessionStart,
+    ReadHistorySummary, RenameHistorySessionRequest, RestoreSessionsRequest, ResumeSessionRequest,
+    SessionList, SessionRestorable, SessionRestore, SessionStart, SessionToRestore,
     StartSessionRequest,
 };
 use floti_protocol::{BackendId, EventChannel, Message, Payload};
@@ -682,6 +683,123 @@ async fn a_codex_conversation_is_listed_archived_and_resumed_beside_claude_codes
             .as_object()
             .is_some_and(|servers| !servers.is_empty()),
         "the resume has this launch's tools"
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_session_stopped_for_an_update_is_restored_with_codex_resume_in_its_folder() {
+    let world = Claude::new();
+    let codex = FakeCodex::install(&world.dirs);
+    let project = world.project("alpha");
+    let with_codex = || {
+        let mut config = world.hosting_config();
+        config
+            .backends
+            .push(Arc::new(codex.backend()) as Arc<dyn AgentBackend>);
+        config
+    };
+    let config = with_codex();
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let session = client
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: Some(BackendId::new("codex")),
+            cwd: project.display().to_string(),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    client.attach(2, session.id).await;
+    client.type_into(2, b"plan the release\r").await;
+    // The turn is in its rollout and the hook's record named the conversation.
+    let first = codex_log(&codex, |log| {
+        log["prompts"]
+            .as_array()
+            .is_some_and(|prompts| !prompts.is_empty())
+    })
+    .await;
+    let conversation = first["conversation"].as_str().unwrap().to_owned();
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        let listed = client.request::<SessionList>(&()).await.unwrap();
+        if listed
+            .iter()
+            .any(|record| record.conversation_id.as_deref() == Some(conversation.as_str()))
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the conversation was never recorded"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    client
+        .request::<HostStop>(&HostStopRequest {
+            reason: HostStopReason::Update,
+        })
+        .await
+        .unwrap();
+    assert_eq!(host.stopped().await, HostStopReason::Update);
+
+    // The next start, on the same endpoint.
+    let host = RunningHost::start(HostConfig {
+        endpoint: endpoint.clone(),
+        ..with_codex()
+    });
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    assert!(
+        client
+            .request::<SessionRestorable>(&())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let result = client
+        .request::<SessionRestore>(&RestoreSessionsRequest {
+            sessions: vec![SessionToRestore {
+                id: session.id,
+                cols: 80,
+                rows: 24,
+                without_agent: false,
+                without_profile: false,
+            }],
+        })
+        .await
+        .unwrap();
+    assert!(result.failed.is_empty(), "{:?}", result.failed);
+    let restored = &result.restored[0].launched.session;
+    assert_eq!(restored.backend, BackendId::new("codex"));
+    assert_eq!(Path::new(&restored.cwd), project);
+    assert_eq!(
+        restored.conversation_id.as_deref(),
+        Some(conversation.as_str())
+    );
+    let again = codex_log(&codex, |log| {
+        log["resumed"] == true
+            && log["hooks"]
+                .as_array()
+                .is_some_and(|hooks| hooks.iter().any(|hook| hook["event"] == "SessionStart"))
+    })
+    .await;
+    let argv: Vec<&str> = again["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(argv[..2], ["resume", conversation.as_str()]);
+    assert_eq!(again["conversation"], conversation.as_str());
+    assert_eq!(Path::new(again["cwd"].as_str().unwrap()), project);
+    assert!(
+        again["mcpServers"]
+            .as_object()
+            .is_some_and(|servers| !servers.is_empty()),
+        "the restore has this launch's tools"
     );
     host.stop(HostStopReason::Stop).await;
 }
