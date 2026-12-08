@@ -9,7 +9,7 @@
 // the host's Rust tests and the desktop's TypeScript tests read one format.
 
 import { spawn } from 'node:child_process'
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
 /**
@@ -182,6 +182,18 @@ export const PASTE_CLOSE = '\x1b[201~'
 
 /** What a program writes to ask its terminal for bracketed paste. */
 export const ENABLE_BRACKETED_PASTE = '\x1b[?2004h'
+
+/**
+ * Blocks for as long as `file` exists: the program runs and reads nothing
+ * meanwhile, as one a loaded machine does not schedule, and what is typed
+ * waits in its terminal to arrive in one read. A test makes the file to hold
+ * it and removes it to let it go, so the hold lasts exactly as long as the
+ * test needs and no longer.
+ */
+export function holdWhile(file) {
+  const slice = new Int32Array(new SharedArrayBuffer(4))
+  while (existsSync(file)) Atomics.wait(slice, 0, 0, 10)
+}
 
 /**
  * Reads what is typed at a fake's prompt, as the agent's own input handling

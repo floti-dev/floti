@@ -318,6 +318,22 @@ impl<S: Subject> World<S> {
             .unwrap_or_else(|err| panic!("read {column} of session {id}: {err}"))
     }
 
+    /// Waits until the host has typed the message `text` into child
+    /// `child`, paste and submit key both.
+    pub async fn typed(&self, child: &Session, text: &str) {
+        eventually(&format!("the host to type {text:?}"), || {
+            self.db()
+                .query_row(
+                    "SELECT 1 FROM agent_messages WHERE child_session_id = ?1 AND text = ?2 \
+                     AND delivered_at IS NOT NULL",
+                    rusqlite::params![i64::try_from(child.id()).unwrap(), text],
+                    |_| Ok(()),
+                )
+                .ok()
+        })
+        .await;
+    }
+
     /// Ends `session` as Floti's End does, and waits until its process is
     /// gone.
     pub async fn close(&self, session: &Session) {

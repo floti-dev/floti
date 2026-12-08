@@ -39,10 +39,31 @@
 //! ([`AgentInput`]); nothing here names an agent. A backend that declares no
 //! input (a plain terminal or command) takes no turns.
 //!
-//! **The pause is a timer.** An agent that reads the paste and the key after it
-//! together does not submit on that key, so the submit key is pressed only
-//! after the adapter's pause. With `interrupt` the stop key is pressed first,
-//! and the text follows after the same pause, so that the stop is read apart
+//! **The pause is a timer; the turn is confirmed.** An agent that reads the
+//! paste and the key after it together does not submit on that key, so the
+//! submit key is pressed only after the adapter's pause. A pause cannot make an
+//! agent read in time: one a loaded machine does not schedule, or one still in
+//! a turn-end hook that has already told its status, reads both together all
+//! the same. So once the key is pressed the host waits up to the adapter's
+//! [`AgentInput::turn_shows_within`] for the agent's own signals to show the
+//! turn it began (a pass finding it at work, or an idle begun after the key)
+//! and, with none, presses the submit key once more: once, never again, and
+//! only through the gates a message passes, but the turn it gave
+//! ([`queue::may_submit_again`]): never at a prompt or dialog, never after a
+//! person typed, never into a session nothing tells the turns of, and never
+//! once another message was typed ([`submit_again_due`]). A plain command line
+//! declares no bound, so it is never watched and never gets its submit word
+//! twice, whatever its program reports. Nothing is read from the screen.
+//!
+//! **An interrupt waits for the stopped turn's end.** With `interrupt` the stop
+//! key is pressed first, and the text follows once the child's signals show a
+//! rest begun after it, so that it reaches an agent back at its prompt; if
+//! none shows within the same bound, it follows anyway. A turn begun a moment
+//! ago may not have shown yet, so it waits unless the child is plainly idle
+//! ([`stop_waits`]): no turn in hand (none a message gave and not yet ended,
+//! and its first turn, the opening task, seen to end) and its signals at rest
+//! since before the stop key. A plain command line does not wait. The text
+//! always follows after at least the pause, so that the stop is read apart
 //! from the paste's opening.
 //!
 //! **Typing is one turn at a time.** Deliveries to one child are taken in
@@ -55,14 +76,14 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use tokio::sync::watch;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep, sleep_until};
 
 use super::inbox::{self, EventKind, Facts};
 use super::queue::{self, Hold, Moment, Queued};
 use super::{not_found, off_runtime, rows};
-use crate::agent::AgentInput;
+use crate::agent::{AgentInput, StatusOrigin};
 use crate::server::hosted::Hosted;
-use crate::session::{ReportState, Session, SessionId, activity_of_report};
+use crate::session::{ReportState, Session, SessionId, TurnSigns, activity_of_report, epoch_ms};
 use floti_protocol::channels::sessions::SessionActivity;
 
 /// What `agents_send` was asked: the child, the text and whether to stop the
@@ -95,47 +116,178 @@ pub(crate) struct QueuedSend {
     pub why: Hold,
 }
 
-/// Where the bytes of a turn go: a child's terminal.
-pub(super) trait Keys {
+/// A child as its turn is typed: where the bytes go, and what the host has
+/// seen of its turns.
+pub(super) trait Child {
     /// Presses `bytes`.
     ///
     /// # Errors
     ///
     /// A sentence when the terminal takes no more.
     fn press(&self, bytes: &[u8]) -> Result<(), String>;
+
+    /// Now, on the clock its signs are timed by.
+    fn now(&self) -> u64;
+
+    /// Marks the turn the message gives as in hand ([`Session::give_a_turn`]),
+    /// just before its submit key. The mark.
+    fn give_a_turn(&self) -> u64;
+
+    /// Whether a turn a message gave is in hand ([`Session::given_a_turn`]).
+    fn turn_in_hand(&self) -> bool;
+
+    /// What the passes have seen of its turns.
+    fn signs(&self) -> &TurnSigns;
 }
 
-impl Keys for Session {
+impl Child for Session {
     fn press(&self, bytes: &[u8]) -> Result<(), String> {
         self.type_for_parent(bytes).map_err(|err| err.to_string())
     }
+
+    fn now(&self) -> u64 {
+        epoch_ms()
+    }
+
+    fn give_a_turn(&self) -> u64 {
+        Session::give_a_turn(self)
+    }
+
+    fn turn_in_hand(&self) -> bool {
+        self.given_a_turn()
+    }
+
+    fn signs(&self) -> &TurnSigns {
+        self.turn_signs()
+    }
 }
 
-/// Types one turn: the stop key and its pause when `interrupt`, then `text` as
-/// one paste, the pause, and the submit key.
+/// Types one turn: when `interrupt`, the stop key, its pause and, unless the
+/// child is plainly idle, the stopped turn's end (or the bound); then `text`
+/// as one paste, the pause, and the submit key. The mark of the turn it gave.
 ///
 /// # Errors
 ///
 /// A sentence when `interrupt` is asked of an agent with no stop key (before
 /// any key is pressed), or when the terminal takes no more.
 pub(super) async fn type_turn(
-    keys: &impl Keys,
+    child: &impl Child,
     input: &AgentInput,
     text: &str,
     interrupt: bool,
-) -> Result<(), String> {
+) -> Result<u64, String> {
     let stop = match (&input.stop, interrupt) {
         (Some(stop), true) => Some(stop),
         (None, true) => return Err(NO_STOP_KEY.to_owned()),
         (_, false) => None,
     };
     if let Some(stop) = stop {
-        keys.press(stop)?;
+        let stopped = child.now();
+        let waits = stop_waits(child.turn_in_hand(), child.signs(), stopped);
+        child.press(stop)?;
+        let bound = input
+            .turn_shows_within
+            .filter(|_| waits)
+            .map(|within| Instant::now() + within);
         sleep(input.pause).await;
+        if let Some(bound) = bound {
+            shows_by(child.signs(), bound, |signs| signs.rested_after(stopped)).await;
+        }
     }
-    keys.press(&input.paste(text))?;
+    child.press(&input.paste(text))?;
     sleep(input.pause).await;
-    keys.press(&input.submit)
+    let given = child.give_a_turn();
+    child.press(&input.submit)?;
+    Ok(given)
+}
+
+/// Whether a stop key pressed at `stopped` is followed by a wait for the
+/// stopped turn's end. Not for a child plainly idle: no turn a message gave is
+/// in hand (`in_hand`), its first turn has been seen to end, and the last sign
+/// is a rest begun before the stop. Any other child may have a turn that has
+/// not shown yet.
+fn stop_waits(in_hand: bool, signs: &TurnSigns, stopped: u64) -> bool {
+    in_hand || !signs.ended_a_turn() || !signs.resting_since_before(stopped)
+}
+
+/// Waits until `seen` holds of `signs`, looking again at each change, or
+/// until `deadline`. Whether it held.
+async fn shows_by(signs: &TurnSigns, deadline: Instant, seen: impl Fn(&TurnSigns) -> bool) -> bool {
+    let mut changes = signs.changes();
+    loop {
+        if seen(signs) {
+            return true;
+        }
+        tokio::select! {
+            changed = changes.changed() => {
+                if changed.is_err() {
+                    return seen(signs);
+                }
+            }
+            () = sleep_until(deadline) => return seen(signs),
+        }
+    }
+}
+
+/// After the submit key of the turn marked `given`: waits until `deadline` for
+/// that turn to show in `signs` and, with none shown, runs `again` (which
+/// presses the key once more where the gates let it) once. Whether it ran.
+async fn confirm_turn<F>(
+    signs: &TurnSigns,
+    given: u64,
+    deadline: Instant,
+    again: impl FnOnce() -> F,
+) -> bool
+where
+    F: Future<Output = ()>,
+{
+    if shows_by(signs, deadline, |signs| signs.shown_after(given)).await {
+        return false;
+    }
+    again().await;
+    true
+}
+
+/// How long to watch for the turn a message's submit key began, or `None`
+/// when it is not watched: its input declares no bound (a plain command
+/// line), or nothing tells its turns (`signals`, or a status `floti hook`
+/// writes, `hook`).
+fn confirm_within(input: &AgentInput, signals: bool, hook: bool) -> Option<Duration> {
+    input.turn_shows_within.filter(|_| signals || hook)
+}
+
+/// What a second look at a child found, once no turn showed for the message
+/// typed into it: whether it has ended, the mark of the turn in hand, whether
+/// that turn has shown after all, and where it stands for the queue's gates.
+#[derive(Debug, Clone)]
+struct SecondLook {
+    ended: bool,
+    given_mark: u64,
+    shown: bool,
+    moment: Moment,
+}
+
+/// Whether the submit key of the turn marked `given` is pressed once more at
+/// `look`: the child runs, that turn is still the one in hand (no later
+/// message was typed, and it has not ended or lapsed), it has still not shown,
+/// and the queue's gates let it ([`queue::may_submit_again`]).
+fn submit_again_due(given: u64, look: &SecondLook) -> bool {
+    !look.ended && look.given_mark == given && !look.shown && queue::may_submit_again(&look.moment)
+}
+
+/// Reads the child's records afresh (`read_now`), then takes the second look
+/// (`look`) and decides on it: a look from before the read can miss a turn
+/// that has shown since the last pass.
+async fn second_look_due<R>(
+    given: u64,
+    read_now: impl FnOnce() -> R,
+    look: impl FnOnce() -> SecondLook,
+) -> bool
+where
+    R: Future<Output = ()>,
+{
+    read_now().await;
+    submit_again_due(given, &look())
 }
 
 /// The refusal of an interrupt to an agent that has no stop key.
@@ -165,13 +317,15 @@ struct Target {
 }
 
 /// A running child whose queue is being delivered: its terminal, how it
-/// takes a turn, whether its backend keeps records of its sessions, and
-/// whether anything tells its turns.
+/// takes a turn, whether its backend keeps records of its sessions, whether
+/// anything tells its turns yet, and whether its status is what `floti hook`
+/// writes, which tells them once its hook has run.
 struct Recipient {
     session: Arc<Session>,
     input: AgentInput,
     records: bool,
     signals: bool,
+    hook: bool,
 }
 
 /// What a look at a child's queue found.
@@ -300,26 +454,9 @@ impl Hosted {
                     return delivery;
                 }
             };
-            // Marked before the first key: an idle that began after this
-            // moment is the end of the turn the message gives.
-            let given = recipient.session.give_a_turn();
-            let session = Arc::downgrade(&recipient.session);
-            let hosted = Arc::downgrade(self);
-            tokio::spawn(lapse_unseen_turn(
-                UNSEEN_TURN_GRACE,
-                move || {
-                    session
-                        .upgrade()
-                        .is_some_and(|session| session.lapse_given_turn(given))
-                },
-                move || {
-                    if let Some(hosted) = hosted.upgrade() {
-                        // A wait counting the child as working looks again.
-                        hosted.children.news.bump();
-                        hosted.children.news.queue_moment();
-                    }
-                },
-            ));
+            // Marked just before the submit key: an idle that began after
+            // this moment is the end of the turn the message gives, and not
+            // the end of a turn its stop key stopped.
             let typed = type_turn(
                 &*recipient.session,
                 &recipient.input,
@@ -327,24 +464,106 @@ impl Hosted {
                 message.interrupt,
             )
             .await;
+            if let Ok(given) = typed {
+                self.lapse_after_grace(&recipient.session, given);
+                self.confirm_after_submit(child, &recipient, given);
+            }
             let hosted = Arc::clone(self);
             let news = quiet != Some(message.id);
             let id = message.id;
-            let failed = typed.is_err();
+            let failed = typed.as_ref().err().cloned();
             let _ = off_runtime(move || {
-                hosted.delivered_one(
-                    child,
-                    &message,
-                    typed.as_ref().err().map(String::as_str),
-                    news,
-                );
+                hosted.delivered_one(child, &message, failed.as_deref(), news);
                 Ok(())
             })
             .await;
-            if failed {
+            if typed.is_err() {
                 return delivery;
             }
             delivery.delivered.push(id);
+        }
+    }
+
+    /// Takes the turn marked `given` as over once [`UNSEEN_TURN_GRACE`] has
+    /// passed with no sign of its end.
+    fn lapse_after_grace(self: &Arc<Self>, session: &Arc<Session>, given: u64) {
+        let session = Arc::downgrade(session);
+        let hosted = Arc::downgrade(self);
+        tokio::spawn(lapse_unseen_turn(
+            UNSEEN_TURN_GRACE,
+            move || {
+                session
+                    .upgrade()
+                    .is_some_and(|session| session.lapse_given_turn(given))
+            },
+            move || {
+                if let Some(hosted) = hosted.upgrade() {
+                    // A wait counting the child as working looks again.
+                    hosted.children.news.bump();
+                    hosted.children.news.queue_moment();
+                }
+            },
+        ));
+    }
+
+    /// Watches for the turn marked `given` to show in `recipient`'s signals,
+    /// and presses its submit key once more if none does in time. A child is
+    /// not watched where [`confirm_within`] gives no bound.
+    fn confirm_after_submit(self: &Arc<Self>, child: SessionId, recipient: &Recipient, given: u64) {
+        let Some(within) = confirm_within(&recipient.input, recipient.signals, recipient.hook)
+        else {
+            return;
+        };
+        let hosted = Arc::downgrade(self);
+        let session = Arc::clone(&recipient.session);
+        let input = recipient.input.clone();
+        let (records, signals, hook) = (recipient.records, recipient.signals, recipient.hook);
+        let deadline = Instant::now() + within;
+        tokio::spawn(async move {
+            confirm_turn(session.turn_signs(), given, deadline, || async {
+                if let Some(hosted) = hosted.upgrade() {
+                    let recipient = Recipient {
+                        session: Arc::clone(&session),
+                        input,
+                        records,
+                        signals,
+                        hook,
+                    };
+                    hosted.submit_again(child, &recipient, given).await;
+                }
+            })
+            .await;
+        });
+    }
+
+    /// Presses child `child`'s submit key once more for the turn marked
+    /// `given`, which has not shown, where a second look after a fresh read of
+    /// the records says so ([`second_look_due`]).
+    async fn submit_again(self: &Arc<Self>, child: SessionId, recipient: &Recipient, given: u64) {
+        let turn = self.children.typing_lock(child);
+        let _one_at_a_time = turn.lock().await;
+        let session = &recipient.session;
+        let due = second_look_due(
+            given,
+            || self.read_activity_now(),
+            || SecondLook {
+                ended: session.exit().is_some(),
+                given_mark: session.given_mark(),
+                shown: session.turn_signs().shown_after(given),
+                moment: self.moment_of(child, recipient),
+            },
+        )
+        .await;
+        if !due {
+            return;
+        }
+        match session.type_for_parent(&recipient.input.submit) {
+            Ok(()) => log_line!(
+                "floti host: no turn showed for a message typed into session {}; \
+                 its submit key was pressed once more",
+                child.0
+            ),
+            Err(err) => log_line!("floti host: {err}"),
         }
     }
 
@@ -368,11 +587,13 @@ impl Hosted {
             let input = backend.input()?;
             let records = backend.status().is_some();
             let signals = records || session.reported_status().is_some();
+            let hook = backend.status_origin() == StatusOrigin::Hook;
             Some(Recipient {
                 session,
                 input,
                 records,
                 signals,
+                hook,
             })
         });
         let Some(recipient) = recipient else {
@@ -382,6 +603,15 @@ impl Hosted {
             return Next::Gone;
         };
         drop(store);
+        let moment = self.moment_of(child, &recipient);
+        match queue::hold(&moment, first.interrupt) {
+            Some(hold) => Next::Held(hold),
+            None => Next::Deliver(recipient, first),
+        }
+    }
+
+    /// Where child `child` stands now, for the queue's gates.
+    fn moment_of(&self, child: SessionId, recipient: &Recipient) -> Moment {
         let session = &recipient.session;
         let reported = session.reported_status();
         // A backend's records are read by the pass, and win over a report, as
@@ -392,7 +622,7 @@ impl Hosted {
             _ => None,
         }
         .or_else(|| self.children.news.activity_of(child));
-        let moment = Moment {
+        Moment {
             person_typed: session.person_typed(),
             at_a_prompt: matches!(
                 &reported,
@@ -402,10 +632,6 @@ impl Hosted {
             begun: activity.is_some() || self.children.news.has_begun(child),
             signals: recipient.signals || activity.is_some(),
             given_a_turn: session.given_a_turn(),
-        };
-        match queue::hold(&moment, first.interrupt) {
-            Some(hold) => Next::Held(hold),
-            None => Next::Deliver(recipient, first),
         }
     }
 
@@ -549,38 +775,90 @@ pub(super) fn still_working(activity: Option<SessionActivity>, queued: bool, giv
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
-
-    use tokio::time::Instant;
 
     use super::*;
 
-    /// Keys pressed, each with the instant of the clock it was pressed at.
+    /// A child as the tests see it: the keys pressed, each with the instant
+    /// of the clock it was pressed at, its signs, and a clock of its own for
+    /// them.
     #[derive(Default)]
-    struct Pressed(Mutex<Vec<(Instant, Vec<u8>)>>);
+    struct Fake {
+        pressed: Mutex<Vec<(Instant, Vec<u8>)>>,
+        signs: TurnSigns,
+        clock: std::sync::atomic::AtomicU64,
+        in_hand: std::sync::atomic::AtomicBool,
+    }
 
-    impl Keys for Pressed {
+    impl Fake {
+        fn sent(&self) -> Vec<Vec<u8>> {
+            self.pressed
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(_, bytes)| bytes.clone())
+                .collect()
+        }
+
+        fn at(&self, n: usize) -> Instant {
+            self.pressed.lock().unwrap()[n].0
+        }
+
+        /// Its clock moves on, and a pass at that moment finds it doing
+        /// `activity` (idle since that moment).
+        fn pass(&self, activity: SessionActivity) {
+            let now = self.clock.fetch_add(10, Ordering::SeqCst) + 10;
+            self.signs.saw(Some(activity), Some(now), now);
+        }
+    }
+
+    impl Child for Fake {
         fn press(&self, bytes: &[u8]) -> Result<(), String> {
-            self.0
+            self.pressed
                 .lock()
                 .unwrap()
                 .push((Instant::now(), bytes.to_vec()));
             Ok(())
         }
+
+        fn now(&self) -> u64 {
+            self.clock.load(Ordering::SeqCst)
+        }
+
+        fn give_a_turn(&self) -> u64 {
+            self.clock.fetch_add(1, Ordering::SeqCst) + 1
+        }
+
+        fn turn_in_hand(&self) -> bool {
+            self.in_hand.load(Ordering::SeqCst)
+        }
+
+        fn signs(&self) -> &TurnSigns {
+            &self.signs
+        }
     }
 
     const PAUSE: Duration = Duration::from_millis(250);
+    const WITHIN: Duration = Duration::from_secs(2);
 
     fn input() -> AgentInput {
-        AgentInput::bracketed(b"\r", Some(b"\x1b"), PAUSE)
+        AgentInput::bracketed(b"\r", Some(b"\x1b"), PAUSE, WITHIN)
+    }
+
+    /// Lets every task that can run, run.
+    async fn settle() {
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
     }
 
     #[tokio::test(start_paused = true)]
     async fn the_text_is_one_paste_and_the_submit_key_comes_only_after_the_pause() {
-        let keys = Pressed::default();
+        let child = Fake::default();
         let started = Instant::now();
         let input = input();
-        let turn = type_turn(&keys, &input, "one\ntwo", false);
+        let turn = type_turn(&child, &input, "one\ntwo", false);
         tokio::pin!(turn);
 
         // Nothing but the paste has been pressed while the pause runs.
@@ -589,43 +867,381 @@ mod tests {
             result = &mut turn => panic!("finished before the pause: {result:?}"),
             () = tokio::time::sleep(PAUSE - Duration::from_millis(1)) => {}
         }
-        {
-            let pressed = keys.0.lock().unwrap();
-            assert_eq!(pressed.len(), 1);
-            assert_eq!(pressed[0].1, b"\x1b[200~one\ntwo\x1b[201~".to_vec());
-            assert_eq!(pressed[0].0, started);
-        }
+        assert_eq!(child.sent(), [b"\x1b[200~one\ntwo\x1b[201~".to_vec()]);
+        assert_eq!(child.at(0), started);
 
-        turn.await.unwrap();
-        let pressed = keys.0.lock().unwrap();
-        assert_eq!(pressed.len(), 2);
-        assert_eq!(pressed[1].1, b"\r".to_vec());
-        assert_eq!(pressed[1].0 - pressed[0].0, PAUSE);
+        let given = turn.await.unwrap();
+        assert_eq!(child.sent()[1], b"\r".to_vec());
+        assert_eq!(child.at(1) - child.at(0), PAUSE);
+        // The turn is marked just before its submit key.
+        assert_eq!(given, 1);
     }
 
     #[tokio::test(start_paused = true)]
-    async fn an_interrupt_presses_the_stop_key_first_then_pastes_and_submits_each_after_the_pause()
-    {
-        let keys = Pressed::default();
-        type_turn(&keys, &input(), "instead", true).await.unwrap();
-        let pressed = keys.0.lock().unwrap();
-        let sent: Vec<&[u8]> = pressed.iter().map(|(_, bytes)| bytes.as_slice()).collect();
-        assert_eq!(sent, [&b"\x1b"[..], b"\x1b[200~instead\x1b[201~", b"\r"]);
-        assert_eq!(pressed[1].0 - pressed[0].0, PAUSE);
-        assert_eq!(pressed[2].0 - pressed[1].0, PAUSE);
+    async fn an_interrupt_presses_the_stop_key_first_and_pastes_once_the_stopped_turn_ends_then_submits_after_the_pause()
+     {
+        let child = Arc::new(Fake::default());
+        let typing = tokio::spawn({
+            let child = Arc::clone(&child);
+            async move { type_turn(&*child, &input(), "instead", true).await }
+        });
+        // The pause passes; no pass has seen the turn the stop key stops end,
+        // nor even begin: a turn begun a moment ago may not have shown yet.
+        tokio::time::sleep(PAUSE).await;
+        settle().await;
+        assert_eq!(child.sent(), [b"\x1b".to_vec()]);
+        child.pass(SessionActivity::Idle);
+        typing.await.unwrap().unwrap();
+        assert_eq!(
+            child.sent(),
+            [
+                b"\x1b".to_vec(),
+                b"\x1b[200~instead\x1b[201~".to_vec(),
+                b"\r".to_vec()
+            ]
+        );
+        assert_eq!(child.at(1) - child.at(0), PAUSE);
+        assert_eq!(child.at(2) - child.at(1), PAUSE);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_of_a_child_at_work_pastes_once_its_signals_show_the_stopped_turn_ended() {
+        let child = Arc::new(Fake::default());
+        child.pass(SessionActivity::Busy);
+        let typing = tokio::spawn({
+            let child = Arc::clone(&child);
+            async move { type_turn(&*child, &input(), "instead", true).await }
+        });
+        tokio::time::sleep(WITHIN / 2).await;
+        settle().await;
+        // Only the stop key, though the pause has long passed.
+        assert_eq!(child.sent(), [b"\x1b".to_vec()]);
+
+        // Still at work at the next pass; then at rest, since after the stop.
+        child.pass(SessionActivity::Busy);
+        settle().await;
+        assert_eq!(child.sent().len(), 1);
+        child.pass(SessionActivity::Idle);
+        settle().await;
+        assert_eq!(
+            child.sent().len(),
+            2,
+            "the paste follows the stopped turn's end"
+        );
+        assert_eq!(child.at(1) - child.at(0), WITHIN / 2);
+        typing.await.unwrap().unwrap();
+        assert_eq!(child.sent()[2], b"\r".to_vec());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_pastes_as_before_once_the_bound_passes_with_no_end_shown() {
+        let child = Fake::default();
+        child.pass(SessionActivity::Busy);
+        type_turn(&child, &input(), "instead", true).await.unwrap();
+        assert_eq!(child.sent().len(), 3);
+        assert_eq!(child.at(1) - child.at(0), WITHIN);
+        assert_eq!(child.at(2) - child.at(1), PAUSE);
     }
 
     #[tokio::test(start_paused = true)]
     async fn an_interrupt_of_an_agent_with_no_stop_key_is_refused_before_any_key_is_pressed() {
-        let keys = Pressed::default();
+        let child = Fake::default();
         let mut input = input();
         input.stop = None;
-        let refused = type_turn(&keys, &input, "instead", true).await.unwrap_err();
+        let refused = type_turn(&child, &input, "instead", true)
+            .await
+            .unwrap_err();
         assert!(refused.contains("no key that stops a turn"), "{refused}");
-        assert!(keys.0.lock().unwrap().is_empty());
+        assert!(child.sent().is_empty());
         // The same agent takes the text without an interrupt.
-        type_turn(&keys, &input, "instead", false).await.unwrap();
-        assert_eq!(keys.0.lock().unwrap().len(), 2);
+        type_turn(&child, &input, "instead", false).await.unwrap();
+        assert_eq!(child.sent().len(), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_turn_that_shows_within_the_bound_gets_no_second_submit_key() {
+        use std::sync::atomic::AtomicUsize;
+
+        for shows in [
+            SessionActivity::Busy,
+            SessionActivity::Waiting,
+            SessionActivity::Idle,
+        ] {
+            let child = Arc::new(Fake::default());
+            child.pass(SessionActivity::Idle);
+            let given = type_turn(&*child, &input(), "go", false).await.unwrap();
+            let again = Arc::new(AtomicUsize::new(0));
+            let confirming = tokio::spawn({
+                let (child, again) = (Arc::clone(&child), Arc::clone(&again));
+                async move {
+                    confirm_turn(
+                        &child.signs,
+                        given,
+                        Instant::now() + WITHIN,
+                        || async move {
+                            again.fetch_add(1, Ordering::SeqCst);
+                        },
+                    )
+                    .await
+                }
+            });
+            tokio::time::sleep(WITHIN - Duration::from_millis(1)).await;
+            settle().await;
+            assert!(!confirming.is_finished());
+            // A pass finds it at work or asking, or at rest since after the
+            // key: a turn too short to see at work.
+            child.pass(shows);
+            assert!(!confirming.await.unwrap(), "{shows:?}");
+            assert_eq!(again.load(Ordering::SeqCst), 0, "{shows:?}");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_turn_that_does_not_show_gets_the_submit_key_once_more_at_the_bound_and_never_again()
+    {
+        use std::sync::atomic::AtomicUsize;
+
+        let child = Arc::new(Fake::default());
+        child.pass(SessionActivity::Idle);
+        let given = type_turn(&*child, &input(), "go", false).await.unwrap();
+        let submitted = Instant::now();
+        let again = Arc::new(AtomicUsize::new(0));
+        let confirming = tokio::spawn({
+            let (child, again) = (Arc::clone(&child), Arc::clone(&again));
+            async move {
+                confirm_turn(
+                    &child.signs,
+                    given,
+                    Instant::now() + WITHIN,
+                    || async move {
+                        again.fetch_add(1, Ordering::SeqCst);
+                        assert_eq!(Instant::now() - submitted, WITHIN);
+                    },
+                )
+                .await
+            }
+        });
+        // Passes that find it still at rest since before the key are no turn.
+        tokio::time::sleep(WITHIN / 2).await;
+        child
+            .signs
+            .saw(Some(SessionActivity::Idle), Some(0), given + 5);
+        settle().await;
+        assert_eq!(again.load(Ordering::SeqCst), 0);
+        assert!(confirming.await.unwrap());
+        assert_eq!(again.load(Ordering::SeqCst), 1);
+        // Long after, nothing more: the confirmation is done.
+        tokio::time::sleep(WITHIN * 10).await;
+        assert_eq!(again.load(Ordering::SeqCst), 1);
+    }
+
+    /// A child whose first turn has been seen to end and that is at rest
+    /// since: two rests, a turn too short to see between them.
+    fn plainly_idle() -> Fake {
+        let child = Fake::default();
+        child.pass(SessionActivity::Idle);
+        child.pass(SessionActivity::Idle);
+        // Time goes on before anything is sent.
+        child.clock.fetch_add(5, Ordering::SeqCst);
+        child
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_of_a_plainly_idle_child_pastes_after_the_pause_without_waiting_the_bound()
+    {
+        let child = plainly_idle();
+        type_turn(&child, &input(), "instead", true).await.unwrap();
+        assert_eq!(child.sent().len(), 3);
+        assert_eq!(child.at(1) - child.at(0), PAUSE);
+        assert_eq!(child.at(2) - child.at(1), PAUSE);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_waits_for_a_turn_a_message_gave_that_has_not_shown() {
+        // Idle as far as any pass saw, but a message's turn is in hand: it may
+        // have begun a moment ago, unseen.
+        let child = plainly_idle();
+        child.in_hand.store(true, Ordering::SeqCst);
+        type_turn(&child, &input(), "instead", true).await.unwrap();
+        assert_eq!(child.at(1) - child.at(0), WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_waits_for_a_child_whose_opening_task_has_not_been_seen_to_end() {
+        // One rest only: the one it began at, before its opening task.
+        let child = Fake::default();
+        child.pass(SessionActivity::Idle);
+        type_turn(&child, &input(), "instead", true).await.unwrap();
+        assert_eq!(child.at(1) - child.at(0), WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_waits_for_a_child_last_seen_at_work() {
+        let child = plainly_idle();
+        child.pass(SessionActivity::Busy);
+        type_turn(&child, &input(), "instead", true).await.unwrap();
+        assert_eq!(child.at(1) - child.at(0), WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_of_a_plain_command_line_never_waits_on_signals() {
+        let child = Fake::default();
+        child.pass(SessionActivity::Busy);
+        let plain = AgentInput::from_words(Some("enter"), Some("ctrl-c"))
+            .unwrap()
+            .expect("it takes turns");
+        type_turn(&child, &plain, "instead", true).await.unwrap();
+        assert_eq!(child.at(1) - child.at(0), plain.pause);
+    }
+
+    #[test]
+    fn a_plain_command_line_is_never_watched_for_its_turn_whatever_it_reports() {
+        let plain = AgentInput::from_words(Some("enter"), None)
+            .unwrap()
+            .expect("it takes turns");
+        for (signals, hook) in [(true, false), (false, true), (true, true), (false, false)] {
+            assert_eq!(
+                confirm_within(&plain, signals, hook),
+                None,
+                "{signals} {hook}"
+            );
+        }
+        // An agent that declares a bound is watched when anything tells its
+        // turns, and not otherwise.
+        assert_eq!(confirm_within(&input(), true, false), Some(WITHIN));
+        assert_eq!(confirm_within(&input(), false, true), Some(WITHIN));
+        assert_eq!(confirm_within(&input(), false, false), None);
+    }
+
+    const GIVEN: u64 = 40;
+
+    /// A second look at which every gate lets the key be pressed again.
+    fn due() -> SecondLook {
+        SecondLook {
+            ended: false,
+            given_mark: GIVEN,
+            shown: false,
+            moment: Moment {
+                person_typed: false,
+                at_a_prompt: false,
+                activity: Some(SessionActivity::Idle),
+                begun: true,
+                signals: true,
+                given_a_turn: true,
+            },
+        }
+    }
+
+    #[test]
+    fn the_submit_key_is_pressed_again_when_every_gate_lets_it() {
+        assert!(submit_again_due(GIVEN, &due()));
+    }
+
+    #[test]
+    fn the_submit_key_is_not_pressed_again_for_a_child_that_ended() {
+        assert!(!submit_again_due(
+            GIVEN,
+            &SecondLook {
+                ended: true,
+                ..due()
+            }
+        ));
+    }
+
+    #[test]
+    fn the_submit_key_is_not_pressed_again_once_another_message_was_typed_or_the_turn_ended() {
+        // A second message's mark.
+        assert!(!submit_again_due(
+            GIVEN,
+            &SecondLook {
+                given_mark: GIVEN + 7,
+                ..due()
+            }
+        ));
+        // Its end seen, or lapsed.
+        assert!(!submit_again_due(
+            GIVEN,
+            &SecondLook {
+                given_mark: 0,
+                ..due()
+            }
+        ));
+    }
+
+    #[test]
+    fn the_submit_key_is_not_pressed_again_for_a_turn_that_showed_after_all() {
+        assert!(!submit_again_due(
+            GIVEN,
+            &SecondLook {
+                shown: true,
+                ..due()
+            }
+        ));
+    }
+
+    #[test]
+    fn the_submit_key_is_not_pressed_again_where_the_queues_gates_hold_it() {
+        let gated = |moment: Moment| SecondLook { moment, ..due() };
+        let base = due().moment;
+        // Blocked on a permission prompt or any dialog: Enter would answer it.
+        assert!(!submit_again_due(
+            GIVEN,
+            &gated(Moment {
+                at_a_prompt: true,
+                ..base
+            })
+        ));
+        assert!(!submit_again_due(
+            GIVEN,
+            &gated(Moment {
+                activity: Some(SessionActivity::Waiting),
+                ..base
+            })
+        ));
+        assert!(!submit_again_due(
+            GIVEN,
+            &gated(Moment {
+                person_typed: true,
+                ..base
+            })
+        ));
+        assert!(!submit_again_due(
+            GIVEN,
+            &gated(Moment {
+                signals: false,
+                activity: None,
+                ..base
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_second_look_is_taken_after_a_fresh_read_of_the_records() {
+        // The fresh read finds the turn: a look taken before it would not.
+        let signs = TurnSigns::default();
+        let due_now = second_look_due(
+            GIVEN,
+            || async { signs.saw(Some(SessionActivity::Busy), None, GIVEN + 1) },
+            || SecondLook {
+                shown: signs.shown_after(GIVEN),
+                ..due()
+            },
+        )
+        .await;
+        assert!(!due_now);
+        // A read that finds nothing new leaves it due.
+        let quiet = TurnSigns::default();
+        assert!(
+            second_look_due(
+                GIVEN,
+                || async {},
+                || SecondLook {
+                    shown: quiet.shown_after(GIVEN),
+                    ..due()
+                },
+            )
+            .await
+        );
     }
 
     #[tokio::test(start_paused = true)]

@@ -650,11 +650,16 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
         .until("the child to take the turn", &child, |run| {
             run.prompts
                 .iter()
-                .any(|prompt| prompt == text)
+                .any(|prompt| prompt.trim_end() == text)
                 .then(|| run.clone())
         })
         .await;
-    assert_eq!(run.pastes.last(), Some(&(text.to_owned(), false)));
+    // One paste, whole. Its submit key came in a read of its own or, read
+    // with the paste, was pressed once more: the agent's own either way.
+    assert_eq!(
+        run.pastes.last().map(|(pasted, _)| pasted.as_str()),
+        Some(text)
+    );
     assert_eq!(
         run.submit_keys.last().map(String::as_bytes),
         Some(&keys.submit[..])
@@ -688,7 +693,7 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
         .until("the child to take the text after the stop", &child, |run| {
             run.prompts
                 .last()
-                .is_some_and(|line| line == "do this instead")
+                .is_some_and(|line| line.trim_end() == "do this instead")
                 .then(|| run.clone())
         })
         .await;
@@ -710,6 +715,164 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
         (world.row_text(child.id(), "status").as_deref() != Some("running")).then_some(())
     })
     .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// A message the child reads late
+// ---------------------------------------------------------------------------
+
+/// A parent's child that has taken its task and is in a turn held open
+/// (`/busy hold`), and that child.
+async fn child_in_a_held_turn<S: Subject>(world: &World<S>, name: &str) -> (Session, Session) {
+    let parent = world
+        .start(world.request(&world.project(name), "parent"))
+        .await;
+    parent
+        .agents(
+            "agents_start",
+            json!({ "task": "first task", "name": "kid", "backend": S::ID }),
+        )
+        .await
+        .done();
+    let child = world.child_of(&parent, "kid", &[]).await;
+    world
+        .until("the child to read its terminal", &child, |run| {
+            run.listening.then_some(())
+        })
+        .await;
+    parent
+        .agents(
+            "agents_send",
+            json!({ "child": "kid", "text": "/busy hold" }),
+        )
+        .await
+        .done();
+    world
+        .until("the child to begin the held turn", &child, |run| {
+            run.received
+                .iter()
+                .any(|line| line == "/busy hold")
+                .then_some(())
+        })
+        .await;
+    (parent, child)
+}
+
+/// Waits until `child` has taken `text` as its last turn, and says that the
+/// hold made it read the paste and its submit key together: otherwise the
+/// scenario did not test what it means to. The key read with the paste is a
+/// line break at its end, so the turn is compared without trailing ones.
+async fn took_after_one_read<S: Subject>(world: &World<S>, child: &Session, text: &str) -> Run {
+    // Waited on here rather than through `until`, so that a child that never
+    // takes the turn says what reached it.
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    let run = loop {
+        let run = world.reread(child);
+        if run
+            .prompts
+            .last()
+            .is_some_and(|line| line.trim_end() == text)
+        {
+            break run;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the child to take {text:?} as a turn within {PATIENCE:?}; pastes {:?}, submit keys {:?}, received {:?}, prompts {:?}",
+            run.pastes,
+            run.submit_keys,
+            run.received,
+            run.prompts
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    assert!(
+        run.pastes.contains(&(text.to_owned(), true)),
+        "the paste and its submit key were not read together: {:?}",
+        run.pastes
+    );
+    run
+}
+
+/// A message queued behind a turn is typed the moment the turn ends; a child
+/// a loaded machine has not yet scheduled reads the paste and its submit key
+/// in one read, and the message is still its next turn, whole.
+pub async fn message_read_late<S: Subject>() {
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let (parent, child) = child_in_a_held_turn(&world, "read-late").await;
+    let text = "first line\nsecond line";
+    let hold = world.subject.reading_hold();
+    std::fs::write(&hold, "").expect("hold the child's reading");
+    parent
+        .agents("agents_send", json!({ "child": "kid", "text": text }))
+        .await
+        .done();
+    world.type_line(&child, "/idle").await;
+    world.typed(&child, text).await;
+    std::fs::remove_file(&hold).expect("let the child read");
+
+    let run = took_after_one_read(&world, &child, text).await;
+    assert_eq!(
+        run.prompts
+            .iter()
+            .filter(|line| line.trim_end() == text)
+            .count(),
+        1
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A message that interrupts a turn is typed after the stop key, while the
+/// child is still on its way back to its prompt; read there with its submit
+/// key, it is still the child's next turn, whole.
+pub async fn interrupt_read_late<S: Subject>() {
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let (parent, child) = child_in_a_held_turn(&world, "interrupt-late").await;
+    let hold = world.subject.reading_hold();
+    std::fs::write(&hold, "").expect("hold the child's reading");
+    let sent = parent
+        .agents(
+            "agents_send",
+            json!({ "child": "kid", "text": "do this instead", "interrupt": true }),
+        )
+        .await
+        .done();
+    assert_eq!(sent["interrupted"], true, "{sent}");
+    world.typed(&child, "do this instead").await;
+    std::fs::remove_file(&hold).expect("let the child read");
+
+    let run = took_after_one_read(&world, &child, "do this instead").await;
+    assert_eq!(run.interrupts, 1);
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A child whose status comes from its hook is idle as soon as its turn-end
+/// hook says so, before the agent is back at its prompt; a message typed
+/// then is read with its submit key, and is still the child's next turn.
+pub async fn message_behind_a_slow_turn_end_hook<S: Subject>() {
+    let world = World::<S>::new();
+    let Some(hold) = world.subject.turn_end_hook_hold() else {
+        skipped::<S>(
+            "a message behind a slow turn-end hook",
+            "its status does not come from its hook",
+        );
+        return;
+    };
+    let host = world.host().await;
+    let (parent, child) = child_in_a_held_turn(&world, "slow-hook").await;
+    let text = "after the slow hook";
+    std::fs::write(&hold, "").expect("hold the child's turn-end hook");
+    parent
+        .agents("agents_send", json!({ "child": "kid", "text": text }))
+        .await
+        .done();
+    world.type_line(&child, "/idle").await;
+    world.typed(&child, text).await;
+    std::fs::remove_file(&hold).expect("let the hook end");
+
+    took_after_one_read(&world, &child, text).await;
     host.stop(HostStopReason::Stop).await;
 }
 

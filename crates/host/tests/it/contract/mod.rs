@@ -61,6 +61,22 @@ macro_rules! contract_suite {
             }
 
             #[tokio::test(flavor = "multi_thread")]
+            async fn a_message_is_one_turn_though_the_child_reads_it_late_with_its_submit_key() {
+                scenarios::message_read_late::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn an_interrupting_message_is_one_turn_though_the_child_is_slow_back_to_its_prompt()
+             {
+                scenarios::interrupt_read_late::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn a_message_is_one_turn_though_the_childs_turn_end_hook_is_slow() {
+                scenarios::message_behind_a_slow_turn_end_hook::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
             async fn each_instruction_file_comes_once_then_the_agents_body_then_flotis_guide() {
                 scenarios::workspace_instructions::<$subject>().await;
             }

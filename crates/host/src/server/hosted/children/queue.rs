@@ -218,6 +218,19 @@ pub(super) fn hold(moment: &Moment, interrupt: bool) -> Option<Hold> {
     }
 }
 
+/// Whether the submit key of a message already typed may be pressed once
+/// more, at `moment`, when no turn has shown for it: the gates a message
+/// itself passes, but the turn it gave, which is the one not shown. Never
+/// after a person has typed (their keys come first), never at a prompt or
+/// dialog (the key would answer it), and never into a session nothing tells
+/// the turns of (no turn could show).
+pub(super) fn may_submit_again(moment: &Moment) -> bool {
+    !moment.person_typed
+        && !moment.at_a_prompt
+        && moment.activity != Some(SessionActivity::Waiting)
+        && moment.signals
+}
+
 fn sql(action: &'static str) -> impl Fn(rusqlite::Error) -> Error {
     move |err| Error::io(action, std::io::Error::other(err))
 }
@@ -297,6 +310,47 @@ mod tests {
             signals: true,
             given_a_turn: false,
         }
+    }
+
+    #[test]
+    fn the_submit_key_is_pressed_again_only_for_a_child_whose_turn_it_gave_has_not_shown() {
+        // The turn the message gave is in hand: that is what the key is for.
+        let given = Moment {
+            given_a_turn: true,
+            ..at_rest()
+        };
+        assert!(may_submit_again(&given));
+        assert!(may_submit_again(&Moment {
+            activity: Some(SessionActivity::Error),
+            ..given
+        }));
+    }
+
+    #[test]
+    fn the_submit_key_is_never_pressed_again_at_a_prompt_after_a_persons_keys_or_with_no_signals() {
+        let given = Moment {
+            given_a_turn: true,
+            ..at_rest()
+        };
+        // Blocked on a permission prompt or any dialog: Enter would answer it,
+        // whether its records or its own report say so.
+        assert!(!may_submit_again(&Moment {
+            at_a_prompt: true,
+            ..given
+        }));
+        assert!(!may_submit_again(&Moment {
+            activity: Some(SessionActivity::Waiting),
+            ..given
+        }));
+        assert!(!may_submit_again(&Moment {
+            person_typed: true,
+            ..given
+        }));
+        assert!(!may_submit_again(&Moment {
+            signals: false,
+            activity: None,
+            ..given
+        }));
     }
 
     #[test]

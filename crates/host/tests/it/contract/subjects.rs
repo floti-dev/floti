@@ -69,6 +69,15 @@ impl Subject for ClaudeCode {
                 .is_ok_and(|transcript| transcript.contains(&format!("You said: {line}")))
         })
     }
+
+    fn reading_hold(&self) -> PathBuf {
+        self.config.join("fake-hold-reading")
+    }
+
+    /// Its status is its own records.
+    fn turn_end_hook_hold(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// A run of the fake `claude`: its instructions are the files its own walk
@@ -239,6 +248,14 @@ impl Subject for OtherAgentSubject {
             .join("conversations")
             .join(format!("{conversation}.json"))
             .is_file()
+    }
+
+    fn reading_hold(&self) -> PathBuf {
+        self.agent.home().join("hold-reading")
+    }
+
+    fn turn_end_hook_hold(&self) -> Option<PathBuf> {
+        Some(self.agent.home().join("hold-turn-end-hook"))
     }
 }
 

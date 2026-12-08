@@ -36,6 +36,7 @@ use super::ledger::{NewSessionRow, SessionId, SessionLedger, SessionOrigin};
 use super::person::is_a_person_typing;
 use super::report::{ProgramStatus, ReportedStatus};
 use super::screen::{Screen, TermSize};
+use super::turn_signs::TurnSigns;
 use crate::agent::LaunchSpec;
 use crate::agent::launch_folder::remove_launch_folder;
 use crate::keeper::{Held, HeldKind, Keeper, KeeperLink, KeptTerminal, Label, StartPty};
@@ -289,6 +290,7 @@ impl SessionHost {
             typed: watch::Sender::new(0),
             person_typed: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
+            turn_signs: TurnSigns::default(),
             pty: Mutex::new(Some(Pty::Kept {
                 link: Arc::clone(&link),
                 handle: held.handle,
@@ -384,6 +386,7 @@ impl SessionHost {
             typed: watch::Sender::new(0),
             person_typed: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
+            turn_signs: TurnSigns::default(),
             pty: Mutex::new(Some(Pty::Here { master, writer })),
         });
         // Before the output thread starts: a client attached here misses
@@ -492,6 +495,7 @@ impl SessionHost {
             typed: watch::Sender::new(0),
             person_typed: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
+            turn_signs: TurnSigns::default(),
             pty: Mutex::new(Some(Pty::Kept {
                 link: Arc::clone(&link),
                 handle,
@@ -596,6 +600,8 @@ pub struct Session {
     /// since the epoch, until the turn that message gave it has ended; 0 when
     /// none is in hand ([`Session::given_a_turn`]).
     given_turn: AtomicU64,
+    /// What the passes have seen of its turns ([`Session::turn_signs`]).
+    turn_signs: TurnSigns,
     /// Taken when the session is closed or its program exits. Lock order:
     /// `state`, then `pty`.
     pty: Mutex<Option<Pty>>,
@@ -871,6 +877,18 @@ impl Session {
     /// gave has not ended since.
     pub fn given_a_turn(&self) -> bool {
         self.given_turn.load(Ordering::SeqCst) != 0
+    }
+
+    /// The mark [`Session::give_a_turn`] set for the turn in hand, or 0 when
+    /// none is: a later message's mark, or 0 once that turn ended or lapsed.
+    pub fn given_mark(&self) -> u64 {
+        self.given_turn.load(Ordering::SeqCst)
+    }
+
+    /// What the activity reader's passes have seen of its turns, from its
+    /// agent's own signals.
+    pub fn turn_signs(&self) -> &TurnSigns {
+        &self.turn_signs
     }
 
     /// The session's turn has ended: what a person typed before it is spent,

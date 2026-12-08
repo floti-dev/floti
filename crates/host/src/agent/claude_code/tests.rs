@@ -3251,6 +3251,7 @@ fn claude_code_takes_text_as_a_paste_submitted_by_enter_and_stopped_by_escape_af
     assert_eq!(input.submit, b"\r");
     assert_eq!(input.stop.as_deref(), Some(&b"\x1b"[..]));
     assert_eq!(input.pause, INPUT_PAUSE);
+    assert_eq!(input.turn_shows_within, Some(TURN_SHOWS_WITHIN));
     assert_eq!(INPUT_PAUSE, Duration::from_millis(250));
     assert_eq!(INPUT_PAUSE_RECORDED_ON, "2.1.319");
     assert_eq!(

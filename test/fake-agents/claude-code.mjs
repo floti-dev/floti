@@ -79,7 +79,10 @@
 // It reports idle only once it reads what is typed, raw, as the real CLI
 // does: text typed sooner would meet a terminal still in line mode, which
 // turns CR into LF. A number in `<config>/fake-start-delay-ms` makes getting
-// ready to read take that much longer, as a slow machine's start does.
+// ready to read take that much longer, as a slow machine's start does. While
+// `<config>/fake-hold-reading` exists, each time it says it is idle it reads
+// nothing more until the file is gone, as a loaded machine that does not
+// schedule it at once: what is typed meanwhile arrives in one read.
 //
 // Commands typed at its prompt:
 //   /exit        exit 0
@@ -180,6 +183,7 @@ import {
   childScript,
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
+  holdWhile,
   InputReader,
   parseArgv,
   RunLog,
@@ -904,6 +908,7 @@ function setStatus(status, waitingFor) {
     ...(waitingFor !== undefined ? { waitingFor } : {})
   }
   writeJsonAtomically(registryFile, record)
+  if (status === 'idle' && log.listening) holdWhile(join(configDir, 'fake-hold-reading'))
 }
 
 /** The peer credential the real CLI keeps beside its record. Nothing may open it. */
