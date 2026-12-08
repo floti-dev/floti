@@ -1001,6 +1001,7 @@ impl AgentBackend for FakeAgentBackend {
             b"\n",
             Some(b"\x03"),
             Duration::from_millis(10),
+            Duration::from_secs(2),
         ))
     }
 }

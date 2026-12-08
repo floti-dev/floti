@@ -409,7 +409,29 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   and when a host starts. A send answers at once: sent, when it was typed
   then, and otherwise queued, saying why and how many wait ahead of it, and
   the parent hears delivered news when it is typed; with `wait`, a queued
-  text's wait holds until news after its delivery. A send to an ended child
+  text's wait holds until news after its delivery.
+- A message is typed as one bracketed paste, the adapter's pause, and its
+  submit key (`AgentInput`). An agent that reads the paste and the key in one
+  read takes the key as part of the paste and starts no turn, and no pause
+  prevents that: a loaded machine that does not schedule the agent, or a
+  turn-end hook that has told its status but not yet exited, leaves both
+  waiting in the terminal. So the send confirms the turn. Once the submit key
+  is pressed, the host waits up to the adapter's `turn_shows_within` (2
+  seconds for Claude Code) for the child's own signals (records, hook or
+  OSC 7501) to show a turn begun after the key: a pass finding it at work or
+  waiting on a person, or an idle that began after the key. With none, it
+  presses the submit key once more, and never again. It does so only while
+  that message's turn is still the one in hand, never while the child is
+  blocked on a permission prompt or other dialog (the key would answer it),
+  never after a person has typed in its terminal, and never into a session
+  that reports no status. Nothing is read from the screen. An `interrupt`
+  to a child at work waits, after the stop key, for its signals to show the
+  stopped turn ended before it pastes, so the text reaches an agent back at
+  its prompt; if that end does not show within the same bound, it pastes
+  anyway. Claude Code's reading of a paste and the key right after it as one
+  input is recorded at its `INPUT_PAUSE`; the other agents' behaviour there
+  is unmeasured.
+- A send to an ended child
   or a command child is refused, and a message whose child ends first is
   dropped. Claude Code's own session messaging socket is documented for a
   session's own hooks and commands, and a message there arrives as another

@@ -55,6 +55,9 @@ pub const OTHER_AGENT_HOME_VAR: &str = "OTHER_AGENT_HOME";
 /// Claude Code's.
 pub const INPUT_PAUSE: Duration = Duration::from_millis(50);
 
+/// How long its signals may take to show a turn, as its adapter declares it.
+pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
+
 /// The models its adapter lists.
 pub const OTHER_AGENT_MODELS: [&str; 2] = ["small", "large"];
 
@@ -645,7 +648,12 @@ impl AgentBackend for OtherAgentBackend {
     /// by Ctrl-X: unlike Claude Code's CR, Escape and pause, so a test can
     /// show that the keys a send presses come from the adapter.
     fn input(&self) -> Option<AgentInput> {
-        Some(AgentInput::bracketed(b"\n", Some(b"\x18"), INPUT_PAUSE))
+        Some(AgentInput::bracketed(
+            b"\n",
+            Some(b"\x18"),
+            INPUT_PAUSE,
+            TURN_SHOWS_WITHIN,
+        ))
     }
 }
 
@@ -821,6 +829,7 @@ mod tests {
         assert_eq!(input.submit, b"\n");
         assert_eq!(input.stop.as_deref(), Some(&b"\x18"[..]));
         assert_eq!(input.pause, INPUT_PAUSE);
+        assert_eq!(input.turn_shows_within, TURN_SHOWS_WITHIN);
         assert_eq!(input.paste("a\nb"), b"\x1b[200~a\nb\x1b[201~".to_vec());
     }
 

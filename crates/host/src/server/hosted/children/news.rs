@@ -43,7 +43,7 @@ use super::startup::{NOT_STARTED, NOT_STARTED_NOTICE, Startups};
 use super::{notices, rows};
 use crate::server::hosted::{Hosted, session_id};
 use crate::server::records;
-use crate::session::{HostedView, ReportState, ReportedStatus, SessionId};
+use crate::session::{HostedView, ReportState, ReportedStatus, SessionId, epoch_ms};
 
 /// What a pass saw of one child.
 pub(super) struct Observed<'a> {
@@ -406,6 +406,7 @@ impl Hosted {
         let mut turns_ended: Vec<SessionId> = Vec::new();
         let mut recovered: Vec<SessionId> = Vec::new();
         let mut idle_since: Vec<(SessionId, u64)> = Vec::new();
+        let mut signs: Vec<(SessionId, Option<SessionActivity>, Option<u64>)> = Vec::new();
         {
             let mut watched = desk.watched();
             let live: HashSet<SessionId> = views
@@ -464,6 +465,11 @@ impl Hosted {
                     .sessions
                     .iter()
                     .find(|listed| listed.host_session_id == Some(view.id));
+                signs.push((
+                    id,
+                    state.activity,
+                    listed.and_then(|listed| listed.status_since_ms),
+                ));
                 // Its agent's record, its program's report or a known
                 // activity: the child has begun.
                 if listed.is_some_and(|listed| listed.registered)
@@ -518,6 +524,14 @@ impl Hosted {
                 );
             }
             watched.plain.retain(|id| live.contains(id));
+        }
+        // What the pass saw of each child's turns, for the typing that waits
+        // on the turn a message began to show.
+        let now = epoch_ms();
+        for (id, activity, since) in signs {
+            if let Some(session) = self.sessions.get(id) {
+                session.turn_signs().saw(activity, since, now);
+            }
         }
         // A turn that ended, or an idle that spent what a person typed or the
         // turn a message gave, is a moment a queued message may be taken.

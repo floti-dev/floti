@@ -130,6 +130,11 @@ pub const INPUT_PAUSE: Duration = Duration::from_millis(250);
 /// The Claude Code version [`INPUT_PAUSE`] was recorded against.
 pub const INPUT_PAUSE_RECORDED_ON: &str = "2.1.319";
 
+/// How long its records may take to show the turn a submit key began, or the
+/// end of one Escape stopped: a chosen default. Its record moves as a turn
+/// begins, so what takes longer is a loaded machine.
+pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
+
 /// What a Claude Code parent is told of its own way to message a child.
 const CLAUDE_CODE_MESSAGING: &str = "A child on this computer can also be reached with your own SendMessage, by the name ListAgents shows for it, and reads it between its tool calls even mid-turn; Floti does not see such a message, so it is not queued and no delivered news comes for it.";
 
@@ -610,9 +615,14 @@ impl AgentBackend for ClaudeCodeBackend {
     }
 
     /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], and
-    /// stopped by Escape.
+    /// stopped by Escape; its turns show within [`TURN_SHOWS_WITHIN`].
     fn input(&self) -> Option<AgentInput> {
-        Some(AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE))
+        Some(AgentInput::bracketed(
+            b"\r",
+            Some(b"\x1b"),
+            INPUT_PAUSE,
+            TURN_SHOWS_WITHIN,
+        ))
     }
 
     /// It reads `CLAUDE.md` and `AGENTS.md` itself; the portable skills and

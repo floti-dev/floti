@@ -3942,7 +3942,7 @@ fourth line";
     let deadline = Instant::now() + PATIENCE;
     let run = loop {
         let run = world.reread(&child);
-        if run.prompts.iter().any(|prompt| prompt == text) {
+        if run.prompts.iter().any(|prompt| prompt.trim_end() == text) {
             break run;
         }
         assert!(
@@ -3954,9 +3954,14 @@ fourth line";
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     };
-    // One paste, whole, with its newlines; the submit key came apart from
-    // it, and is the adapter's own.
-    assert_eq!(run.pastes, [(text.to_owned(), false)]);
+    // One paste, whole, with its newlines. Its submit key came apart from it
+    // or, read with it on a loaded machine, was pressed once more: the
+    // adapter's own either way.
+    assert_eq!(run.pastes.len(), 1, "{:?}", run.pastes);
+    assert_eq!(run.pastes[0].0, text);
+    if run.pastes[0].1 {
+        assert_eq!(run.submit_keys.len(), 1, "{:?}", run.submit_keys);
+    }
     assert_eq!(
         run.submit_keys.last().map(String::as_str),
         Some(submit_key(CLAUDE))

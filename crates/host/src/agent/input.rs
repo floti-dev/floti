@@ -4,9 +4,12 @@
 //! Each backend declares them ([`AgentBackend::input`]) and nothing outside
 //! its adapter names an agent's keys: the bytes that open and close a
 //! bracketed paste, the key that submits it, the key that stops a turn in
-//! progress, and the pause between the end of a paste and the submit. An agent
-//! that reads a paste and the key right after it as one input does not submit
-//! on that key, so the host waits [`AgentInput::pause`] between them.
+//! progress, the pause between the end of a paste and the submit, and how long
+//! a turn may take to show. An agent that reads a paste and the key right after
+//! it as one input does not submit on that key, so the host waits
+//! [`AgentInput::pause`] between them; an agent a loaded machine does not
+//! schedule in that pause still reads them together, so the host presses the
+//! key once more when no turn shows within [`AgentInput::turn_shows_within`].
 //!
 //! A plain command line has no turns, so it declares none of this unless its
 //! agent names a submit word and a stop word ([`AgentInput::from_words`]).
@@ -35,18 +38,30 @@ pub struct AgentInput {
     pub stop: Option<Vec<u8>>,
     /// How long to wait between the end of the paste and the submit key.
     pub pause: Duration,
+    /// How long the agent's own signals may take to show the turn a submit
+    /// key began, and the end of the turn a stop key stopped. With no turn
+    /// shown in this long the host presses the submit key once more; with the
+    /// stopped turn's end not shown, it pastes anyway.
+    pub turn_shows_within: Duration,
 }
 
 impl AgentInput {
     /// An agent that takes the standard bracketed paste, submitted by `submit`
-    /// after `pause`, and stopped by `stop`.
-    pub fn bracketed(submit: &[u8], stop: Option<&[u8]>, pause: Duration) -> Self {
+    /// after `pause`, and stopped by `stop`, whose turns show within
+    /// `turn_shows_within`.
+    pub fn bracketed(
+        submit: &[u8],
+        stop: Option<&[u8]>,
+        pause: Duration,
+        turn_shows_within: Duration,
+    ) -> Self {
         Self {
             paste_open: PASTE_OPEN.to_vec(),
             paste_close: PASTE_CLOSE.to_vec(),
             submit: submit.to_vec(),
             stop: stop.map(<[u8]>::to_vec),
             pause,
+            turn_shows_within,
         }
     }
 
@@ -73,6 +88,7 @@ impl AgentInput {
             submit,
             stop,
             pause: PLAIN_PAUSE,
+            turn_shows_within: PLAIN_TURN_SHOWS_WITHIN,
         }))
     }
 
@@ -109,6 +125,11 @@ impl AgentInput {
 /// a chosen default, as an agent has no word for it.
 pub const PLAIN_PAUSE: Duration = Duration::from_millis(100);
 
+/// How long a plain command line's turn may take to show: a chosen default,
+/// as an agent has no word for it. Only one whose program reports its status
+/// shows a turn at all.
+pub const PLAIN_TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
+
 /// The bytes a key word names, in the one place words become bytes.
 ///
 /// The words are `enter` (or `return`), `escape` (or `esc`), `tab`, `space`,
@@ -141,9 +162,18 @@ pub fn key_bytes(word: &str) -> Result<Vec<u8>, String> {
 mod tests {
     use super::*;
 
+    fn bracketed() -> AgentInput {
+        AgentInput::bracketed(
+            b"\r",
+            Some(b"\x1b"),
+            Duration::from_millis(250),
+            Duration::from_secs(2),
+        )
+    }
+
     #[test]
     fn a_paste_is_the_open_marker_the_text_untouched_and_the_close_marker() {
-        let input = AgentInput::bracketed(b"\r", Some(b"\x1b"), Duration::from_millis(250));
+        let input = bracketed();
         assert_eq!(
             input.paste("one\ntwo\n"),
             b"\x1b[200~one\ntwo\n\x1b[201~".to_vec()
@@ -157,7 +187,7 @@ mod tests {
 
     #[test]
     fn a_paste_cannot_end_itself_early_or_carry_a_key() {
-        let input = AgentInput::bracketed(b"\r", Some(b"\x1b"), Duration::from_millis(250));
+        let input = bracketed();
         // Line endings become one newline each; an escape, a bell and a
         // delete are dropped, so the close marker in the text is not one.
         assert_eq!(
@@ -213,6 +243,7 @@ mod tests {
         assert_eq!(input.paste_open, PASTE_OPEN);
         assert_eq!(input.paste_close, PASTE_CLOSE);
         assert_eq!(input.pause, PLAIN_PAUSE);
+        assert_eq!(input.turn_shows_within, PLAIN_TURN_SHOWS_WITHIN);
     }
 
     #[test]

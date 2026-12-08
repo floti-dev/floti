@@ -650,11 +650,16 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
         .until("the child to take the turn", &child, |run| {
             run.prompts
                 .iter()
-                .any(|prompt| prompt == text)
+                .any(|prompt| prompt.trim_end() == text)
                 .then(|| run.clone())
         })
         .await;
-    assert_eq!(run.pastes.last(), Some(&(text.to_owned(), false)));
+    // One paste, whole. Its submit key came in a read of its own or, read
+    // with the paste, was pressed once more: the agent's own either way.
+    assert_eq!(
+        run.pastes.last().map(|(pasted, _)| pasted.as_str()),
+        Some(text)
+    );
     assert_eq!(
         run.submit_keys.last().map(String::as_bytes),
         Some(&keys.submit[..])
@@ -688,7 +693,7 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
         .until("the child to take the text after the stop", &child, |run| {
             run.prompts
                 .last()
-                .is_some_and(|line| line == "do this instead")
+                .is_some_and(|line| line.trim_end() == "do this instead")
                 .then(|| run.clone())
         })
         .await;
@@ -756,14 +761,19 @@ async fn child_in_a_held_turn<S: Subject>(world: &World<S>, name: &str) -> (Sess
 
 /// Waits until `child` has taken `text` as its last turn, and says that the
 /// hold made it read the paste and its submit key together: otherwise the
-/// scenario did not test what it means to.
+/// scenario did not test what it means to. The key read with the paste is a
+/// line break at its end, so the turn is compared without trailing ones.
 async fn took_after_one_read<S: Subject>(world: &World<S>, child: &Session, text: &str) -> Run {
     // Waited on here rather than through `until`, so that a child that never
     // takes the turn says what reached it.
     let deadline = tokio::time::Instant::now() + PATIENCE;
     let run = loop {
         let run = world.reread(child);
-        if run.prompts.last().is_some_and(|line| line == text) {
+        if run
+            .prompts
+            .last()
+            .is_some_and(|line| line.trim_end() == text)
+        {
             break run;
         }
         assert!(
@@ -803,7 +813,13 @@ pub async fn message_read_late<S: Subject>() {
     std::fs::remove_file(&hold).expect("let the child read");
 
     let run = took_after_one_read(&world, &child, text).await;
-    assert_eq!(run.prompts.iter().filter(|line| *line == text).count(), 1);
+    assert_eq!(
+        run.prompts
+            .iter()
+            .filter(|line| line.trim_end() == text)
+            .count(),
+        1
+    );
     host.stop(HostStopReason::Stop).await;
 }
 
