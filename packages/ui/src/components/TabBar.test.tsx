@@ -96,6 +96,14 @@ describe('TabBar', () => {
     expect(props.onRename).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole('textbox', { name: 'Rename this tab' })).toBeNull()
 
+    // Left as it opened, by Enter or by leaving the field: nothing is written,
+    // so a tab showing its agent's title keeps following the title.
+    await user.dblClick(screen.getByRole('tab', { name: 'alpha, ready' }))
+    await user.keyboard('{Enter}')
+    await user.dblClick(screen.getByRole('tab', { name: 'alpha, ready' }))
+    fireEvent.blur(screen.getByRole('textbox', { name: 'Rename this tab' }))
+    expect(props.onRename).toHaveBeenCalledTimes(2)
+
     await user.dblClick(screen.getByRole('tab', { name: 'beta, waiting for you' }))
     expect(screen.queryByRole('textbox', { name: 'Rename this tab' })).toBeNull()
   })

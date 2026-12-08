@@ -258,7 +258,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   The title is kept on the row in `floti.db`, inherited by a new row of the
   same conversation, carried to History by conversation (protocol 2.2's
   optional `title` and `agentTitle`) and shown by the sessions pane beside
-  the name. History calls a conversation by its hand-given name, else its
+  the name. A session nobody named by hand shows it on its tab, its pane and
+  its tree row in place of the folder's name, except a child, which keeps the
+  name its parent gave it. History calls a conversation by its hand-given name, else its
   agent's title, else the title of its first prompt that says something.
 
 ## floti-agents

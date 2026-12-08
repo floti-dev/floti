@@ -320,6 +320,13 @@ means it is not showing.
   ended session is still in History, and a stopped child is still its parent's
   to resume by name, which gives it a row again. Each device applies the rule
   to the host's rows, because which tab is in front is the device's own.
+- A session is called the same everywhere a window names it - its tab, its
+  pane, its tree row, the dialog before it is ended - by `sessionLabel` in
+  `core/types.ts`: the name a person gave it (`label`), else the title its
+  agent gave it (`session_title`), else its `-n` name; a child keeps the `-n`
+  name its parent gave it over its own title. The Sessions pane alone names it
+  by the given name (`sessionGivenName`) and draws the title beside it, and
+  History has its own rule (`historyTitle`).
 - A child that has exited, by itself or stopped, kept or not, leaves its
   parent's family view and the parent's crumb at once (`inFamilyTree`), and
   its parent still hears how it ended. A lost child stays there as a header

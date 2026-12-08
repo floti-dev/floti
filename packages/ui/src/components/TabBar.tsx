@@ -632,7 +632,9 @@ function Mark({ tab, active }: { tab: Tab; active: boolean }): JSX.Element | nul
  * is the right answer: it is a request to leave.
  *
  * An empty field commits null rather than an empty string - clearing the field
- * is the natural way to ask for the CLI's own name back.
+ * is the natural way to ask for the CLI's own name back. A field left as it
+ * opened commits nothing: a tab may be showing its agent's title, and saving
+ * that as the person's name would stop the tab following the title.
  */
 function TabRename({
   tabId,
@@ -645,6 +647,10 @@ function TabRename({
   onDone: (label: string | null | undefined) => void
 }): JSX.Element {
   const [value, setValue] = useState(initial)
+  const commit = (): void => {
+    const label = value.trim()
+    onDone(label === initial ? undefined : label === '' ? null : label)
+  }
 
   return (
     <input
@@ -662,10 +668,10 @@ function TabRename({
           onDone(undefined)
         } else if (event.key === 'Enter') {
           event.preventDefault()
-          onDone(value.trim() === '' ? null : value.trim())
+          commit()
         }
       }}
-      onBlur={() => onDone(value.trim() === '' ? null : value.trim())}
+      onBlur={commit}
       className="w-full min-w-0 rounded-well border border-accent bg-surface-sunken px-1 py-0 text-[12.5px] leading-[16px] text-fg outline-none"
     />
   )

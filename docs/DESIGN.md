@@ -594,6 +594,16 @@ overrides the gate; keep it.
   detail repeats it as its first fact, and History calls a conversation by it
   when nobody named the conversation by hand.
 
+  **Elsewhere the title is the session's name until a person names it.** A
+  session's tab, the pane it fills and its row in the sidebar's tree call it
+  by the name given by hand, else its agent's title, else its `-n` name
+  (`sessionLabel`), and so do the dialogs and toasts that name it. A child
+  keeps the name its parent gave it, because its parent reports on it by that
+  name. The tab truncates a title as it truncates any long name, and its hover
+  hint carries the session's name and folder. Renaming a tab and leaving the
+  field as it opened writes nothing, so the tab keeps following the title;
+  clearing the field returns it to the title.
+
   **A tree that could not be read says "Unknown", never nothing.** This is the
   same rule at another surface - paint nothing rather than a wrong number - and
   here it has an edge the others do not: the wrong answer is not a

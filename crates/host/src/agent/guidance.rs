@@ -47,7 +47,7 @@ pub const ANSWERS_AT_ONCE: &str = "`floti agent wait` answers at once with your 
 pub const PACING: &str = "Keep only as many children working at once as their work and the machine can carry, and when the machine is short of memory, run work that builds or tests one at a time.";
 
 /// What a session given floti-sessions is asked about its title.
-const TITLE_SECTION: &str = "# This session's title\n\nOnce you know what this session is for, give it a title: call session_title, or run `floti session title \"<title>\"` from your shell. Give it a new one whenever the work changes. The user sees it beside the session's name in the sessions list and in History, so say what is being done, such as \"Agents page: edit and delete agents\", and never the folder's name. One line, at most 60 characters.\n";
+const TITLE_SECTION: &str = "# This session's title\n\nOnce you know what this session is for, give it a title: call session_title, or run `floti session title \"<title>\"` from your shell. Give it a new one whenever the work changes. The user sees it on the session's tab, and beside the session's name in the sessions list and in History, so say what is being done, such as \"Agents page: edit and delete agents\", and never the folder's name. One line, at most 60 characters.\n";
 
 /// The most characters of a parent's name put into a child's instructions.
 const NAME_CHARS: usize = 80;
@@ -293,6 +293,10 @@ mod tests {
         );
         assert!(text.contains("never the folder's name"), "{text}");
         assert!(text.contains("at most 60 characters"), "{text}");
+        assert!(
+            text.contains("sees it on the session's tab, and beside the session's name"),
+            "{text}"
+        );
         assert!(!text.contains("floti agent"), "no guide without the family");
 
         // Before the guide to `floti agent`, after a child's own section.

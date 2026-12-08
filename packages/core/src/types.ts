@@ -263,12 +263,14 @@ export interface SessionRecord {
    * `/resume` later (SPEC 4.1, and the session index reads these rows). Never
    * rewritten - a rename writes `label`. See the column comment in `schema.ts`. */
   name: string
-  /** What Floti calls it on screen, or null for "use `name`". `sessionLabel`. */
+  /** The name a person gave it, or null for none. `sessionLabel` says what is shown. */
   label: string | null
   /**
    * What the session is doing, in its agent's words (`session_title`): one
-   * line of at most 60 characters, drawn beside its name. Absent until the
-   * agent sets one, and from a host before protocol 2.2.
+   * line of at most 60 characters. Its tab and tree row show it when nobody
+   * named the session (`sessionLabel`), and the Sessions pane draws it beside
+   * the name. Absent until the agent sets one, and from a host before
+   * protocol 2.2.
    */
   title?: string
   cwd: string
@@ -786,22 +788,39 @@ export interface SessionResources {
 }
 
 /**
- * What to call a session on screen: its label if it has one, its `-n` name if
- * not.
+ * What to call a session on screen: the name a person gave it, else the title
+ * its agent gave it (`session_title`), else its `-n` name. A child's `-n` name
+ * is the one its parent gave it, and it is kept like a person's: a lead reports
+ * on its children by those names, so their tabs must say them too.
  *
- * One function rather than `label ?? name` at each call site, and that is the
- * whole reason it exists. A session is named in four places - the tab, the tab's
- * hover hint, the sidebar's live-session tooltip, and the confirmation before it
- * is ended - and the failure a shared helper prevents is the one where the tab
- * says "PR review", the dialog asking to end it says "dev 2", and the user has
- * to work out that those are the same session before answering a question whose
- * cost is whatever the session had not finished saying.
+ * One function rather than the rule written out at each call site, and that is
+ * the whole reason it exists. A session is named in many places - the tab, the
+ * sidebar's tree row, the tab's hover hint, the confirmation before it is ended
+ * - and the failure a shared helper prevents is the one where the tab says "PR
+ * review", the dialog asking to end it says "dev 2", and the user has to work
+ * out that those are the same session before answering a question whose cost is
+ * whatever the session had not finished saying.
+ *
+ * The Sessions pane is the one place that names a session by
+ * `sessionGivenName` instead, because it draws the agent's title beside the
+ * name. History has its own rule, `historyTitle`.
  *
  * In `types.ts` because the renderer imports it, and a value import into the
  * browser bundle comes from `@floti/core/types` and not the package root
  * (CLAUDE.md "Boundaries").
  */
-export function sessionLabel(session: Pick<SessionRecord, 'name' | 'label'>): string {
+export function sessionLabel(session: Pick<SessionRecord, 'name' | 'label' | 'title' | 'parentId'>): string {
+  if (session.label !== null) return session.label
+  const child = session.parentId !== undefined && session.parentId !== null
+  return !child && session.title !== undefined && session.title !== '' ? session.title : session.name
+}
+
+/**
+ * The name a session was given, by a person (`label`) or at launch (`name`),
+ * leaving its agent's title out: for a surface that draws the title beside the
+ * name, and for the tab's hover hint under a tab that shows the title.
+ */
+export function sessionGivenName(session: Pick<SessionRecord, 'name' | 'label'>): string {
   return session.label ?? session.name
 }
 
