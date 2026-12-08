@@ -260,13 +260,81 @@ impl World {
         Agent { record, run }
     }
 
-    /// The child `parent` started under `name`.
+    /// The child `parent` started under `name`, once the opening turn its
+    /// task gave it has settled ([`Self::settle_opening_turn`]).
     async fn child_of(&self, parent: &Agent, name: &str) -> Agent {
+        let child = self.child_as_launched(parent, name).await;
+        self.settle_opening_turn(parent, &child, name).await;
+        child
+    }
+
+    /// The child `parent` started under `name`, as it is now, whatever its
+    /// opening turn is doing: for a test about that turn.
+    async fn child_as_launched(&self, parent: &Agent, name: &str) -> Agent {
         let id = self
             .child_id(parent.id(), name)
             .unwrap_or_else(|| panic!("{} has no child named {name}", parent.name()));
         let record = self.record(id).await;
         self.agent_of(record).await
+    }
+
+    /// Waits until the opening turn of `child` (`parent`'s child `name`) is
+    /// over and its end, if the host saw that turn, has been heard, so what a
+    /// test asserts of the child's news is what came after it.
+    ///
+    /// The other agent runs its task as a turn, begun and ended by its hook,
+    /// and a host read that falls between the two sees the turn and makes its
+    /// end news; one that does not, does not. So once the turn has ended, the
+    /// host reads its sessions again and the parent hears the child. The fake
+    /// `claude` takes no task as a turn; the variant with no tools reports
+    /// its turns only through its program's own status, which its opening
+    /// turn does not write; and an other agent whose task is one of its
+    /// commands (`/busy hold`) is still in that turn: none of those has an
+    /// opening turn to settle.
+    async fn settle_opening_turn(&self, parent: &Agent, child: &Agent, name: &str) {
+        if child.record.backend != BackendId::new(OTHER) {
+            return;
+        }
+        let opening = |record: &OtherAgentRecord| {
+            record
+                .opening_prompt
+                .as_deref()
+                .is_some_and(|prompt| !prompt.trim().starts_with('/'))
+        };
+        let of_child = || {
+            self.other
+                .records()
+                .into_iter()
+                .find(|record| record.pid == child.run.pid)
+        };
+        if !of_child().is_some_and(|record| opening(&record)) {
+            return;
+        }
+        eventually("the child's opening turn to end", async || {
+            of_child()
+                .filter(|record| record.hooks.iter().any(|ran| ran.event == "turn-end"))
+                .map(drop)
+        })
+        .await;
+        if parent.run.servers.contains_key("floti-sessions") {
+            self.pass(parent).await;
+        }
+        // A parent whose wait cannot hold is answered at once, with nothing
+        // new while the host still counts the child as working.
+        let mut events = Vec::new();
+        eventually("the child's opening turn to be heard", async || {
+            let heard = parent
+                .hear(json!({ "for": "all", "children": [name] }))
+                .await;
+            events.extend(heard.events());
+            (heard.ended() != "nothingNew").then_some(())
+        })
+        .await;
+        let turn_ended = format!("{name}:turn_ended");
+        assert!(
+            events.iter().all(|event| *event == turn_ended),
+            "{name}'s news before anything was asked of it: {events:?}"
+        );
     }
 
     /// The child `parent` started under `name`, once a call that starts it
@@ -2217,9 +2285,6 @@ async fn s11_a_claude_code_parents_wait_is_moved_to_the_background_and_its_resul
         .await
         .done();
     let worker = world.child_of(&parent, "worker").await;
-    // The end of the worker's first turn is news that would answer the wait
-    // at once; it is taken first, so the wait has nothing until the report.
-    world.calm(&parent, &["worker"]).await;
 
     // The parent's agent waits with its own tool call. It lasts past the
     // limit, so its CLI moves it to the background and the parent is idle.
@@ -2834,15 +2899,12 @@ async fn s8_a_start_with_wait_carrying_the_tasks_extension_is_a_task_with_the_ne
         .await
         .done();
     let old = world.child_of(&parent, "old").await;
-    // Its first turn has ended and that news is taken, so its report is the
-    // only news it leaves, whenever the turn would have ended.
-    world.calm(&parent, &["old"]).await;
     old.report("note", "old news").await.done();
 
     let id = parent
         .start_task(
             "agents_start",
-            json!({ "task": "go", "name": "fresh", "backend": OTHER, "wait": true }),
+            json!({ "task": "/busy hold", "name": "fresh", "backend": OTHER, "wait": true }),
         )
         .await;
     let fresh = world.child_when_started(&parent, "fresh").await;
@@ -2971,9 +3033,7 @@ async fn a_person_typing_into_the_parent_ends_none_of_its_waits_in_the_backgroun
     let worker = world.child_of(&parent, "worker").await;
     let shellkid = world.child_of(&parent, "shellkid").await;
     let target = world.child_of(&parent, "target").await;
-    // The ends of their first turns are news a wait would hear before what
-    // this test is about; they are taken first.
-    world.calm(&parent, &["worker", "shellkid", "target"]).await;
+    world.calm(&parent, &["target"]).await;
 
     // A wait in the background for each kind there is, each on a child of
     // its own: agents_wait, a start and a send that wait, each as an MCP
@@ -2986,13 +3046,10 @@ async fn a_person_typing_into_the_parent_ends_none_of_its_waits_in_the_backgroun
     let starting = parent
         .start_task(
             "agents_start",
-            json!({ "task": "go", "name": "fresh", "backend": OTHER, "wait": true }),
+            json!({ "task": "/busy hold", "name": "fresh", "backend": OTHER, "wait": true }),
         )
         .await;
     let fresh = world.child_when_started(&parent, "fresh").await;
-    // The start's wait holds for fresh's report; the end of its first turn is
-    // taken here, so the person's talk below is all the parent's wait hears.
-    world.calm(&parent, &["fresh"]).await;
     let sending = parent
         .start_task(
             "agents_send",
@@ -3331,11 +3388,22 @@ async fn s17_a_parent_whose_agent_cannot_background_a_call_is_answered_at_once_a
     let host = world.host().await;
     let folder = world.project("answers-at-once");
     let parent = world.session(OTHER, &folder, "parent").await;
+    // Its task is a turn that lasts until it is told otherwise.
     parent
-        .start(json!({ "task": "work", "name": "worker", "backend": OTHER }))
+        .start(json!({ "task": "/busy hold", "name": "worker", "backend": OTHER }))
         .await
         .done();
     let worker = world.child_of(&parent, "worker").await;
+    eventually("the worker's turn to begin", async || {
+        world
+            .other
+            .records()
+            .into_iter()
+            .find(|record| record.pid == worker.run.pid)
+            .filter(|record| record.hooks.iter().any(|ran| ran.event == "prompt"))
+            .map(drop)
+    })
+    .await;
 
     // Nothing is unheard and the child works: it does not hold.
     let mut call = parent.open("agents_wait", json!({})).await;
@@ -3612,14 +3680,11 @@ async fn s22_a_start_with_wait_returns_the_new_childs_name_and_its_next_news_and
         .await
         .done();
     let old = world.child_of(&parent, "old").await;
-    // Its first turn has ended and that news is taken, so its report is the
-    // only news it leaves, whenever the turn would have ended.
-    world.calm(&parent, &["old"]).await;
     old.report("note", "old news").await.done();
     let mut started = parent
         .open(
             "agents_start",
-            json!({ "task": "go", "name": "fresh", "backend": OTHER, "wait": true }),
+            json!({ "task": "/busy hold", "name": "fresh", "backend": OTHER, "wait": true }),
         )
         .await;
     assert!(started.streamed, "a start that waits holds as a wait does");
@@ -3643,7 +3708,7 @@ async fn s22_a_start_with_wait_returns_the_new_childs_name_and_its_next_news_and
     let (ran, ()) = tokio::join!(
         world.shell(
             &parent,
-            "floti agent start --task go --name shelled --backend other-agent --wait --json"
+            "floti agent start --task \"/busy hold\" --name shelled --backend other-agent --wait --json"
         ),
         async {
             let shelled = world.child_when_started(&parent, "shelled").await;
@@ -3667,7 +3732,7 @@ async fn s22_a_start_with_wait_returns_the_new_childs_name_and_its_next_news_and
     let mut started = plain
         .open(
             "agents_start",
-            json!({ "task": "go", "name": "fresh", "backend": OTHER, "wait": true }),
+            json!({ "task": "/busy hold", "name": "fresh", "backend": OTHER, "wait": true }),
         )
         .await;
     assert!(!started.streamed);
@@ -3679,7 +3744,7 @@ async fn s22_a_start_with_wait_returns_the_new_childs_name_and_its_next_news_and
     let ran = world
         .shell(
             &plain,
-            "floti agent start --task go --name shelled --backend other-agent --wait --json",
+            "floti agent start --task \"/busy hold\" --name shelled --backend other-agent --wait --json",
         )
         .await;
     assert_eq!(ran.code, Some(0), "{ran:?}");

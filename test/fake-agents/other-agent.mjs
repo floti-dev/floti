@@ -7,7 +7,9 @@
 // - `--version` and `--help`. `FAKE_AGENT_VERSION` changes the version it
 //   reports (the default is 1.4.0).
 // - The opening prompt is a positional argument, the last one, with no `--`
-//   before it (a prompt that starts with a dash needs one).
+//   before it (a prompt that starts with a dash needs one). It is the first
+//   turn. One that starts with `/` is the command it names, taken as a line
+//   typed at its prompt is: `/busy hold` opens a turn that lasts until `/idle`.
 // - Agent tools come from its own flag, `--tools-config <file>`: a JSON
 //   document `{ "servers": [{ "name", "url", "bearer" }] }`, a list rather than
 //   Claude Code's map, with the token as `bearer` and not in a header. A file
@@ -685,9 +687,13 @@ out(
 out(ENABLE_BRACKETED_PASTE)
 if (log.openingPrompt !== null) {
   out(` other> ${log.openingPrompt}\r\n`)
-  runHook({ event: 'prompt' })
-  answer(`Noted: ${log.openingPrompt}`)
-  runHook({ event: 'turn-end' })
+  if (log.openingPrompt.trim().startsWith('/')) {
+    run(log.openingPrompt)
+  } else {
+    runHook({ event: 'prompt' })
+    answer(`Noted: ${log.openingPrompt}`)
+    runHook({ event: 'turn-end' })
+  }
 } else {
   drawPrompt()
 }
