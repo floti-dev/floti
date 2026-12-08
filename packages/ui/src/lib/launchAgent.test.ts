@@ -293,8 +293,14 @@ describe('sandboxNote', () => {
     )
   })
 
+  it('says in Don’t ask that what stays in the workspace runs and what leaves it is refused', () => {
+    expect(sandboxNote(codex, 'dontAsk')).toBe(
+      'In Don’t ask, Codex runs commands and edits inside the workspace without asking; anything that leaves it is refused.'
+    )
+  })
+
   it('says nothing in the other modes, or for a backend that asks about each action', () => {
-    for (const mode of ['plan', 'dontAsk', 'bypassPermissions', 'auto', null] as const) {
+    for (const mode of ['plan', 'bypassPermissions', 'auto', null] as const) {
       expect(sandboxNote(codex, mode)).toBeNull()
     }
     const asks = { ...codex, sandboxRunsWorkspaceActions: false }

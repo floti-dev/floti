@@ -361,11 +361,28 @@ fn it_reads_and_answers_codexs_events_as_codex_sent_them() {
             HookState::Blocked(BlockedKind::Permission)
         );
     }
+    // What it cannot decide it refuses, since Codex goes ahead on anything
+    // else: an event it cannot read with exit 2, a tool call whose rules it
+    // cannot read with a deny.
     assert_eq!(
         hook("codex", Some(&folder), b"not json"),
-        (String::new(), 0),
-        "an event it cannot read in Ask is left to Codex"
+        (String::new(), 2),
+        "an event it cannot read in Ask"
     );
+    let no_rules = dirs.folder("launches/no rules");
+    for name in ["PreToolUse", "PermissionRequest"] {
+        let (printed, code) = hook("codex", Some(&no_rules), event(name, "git status").as_bytes());
+        assert_eq!(code, 0);
+        let output: Value = serde_json::from_str(&printed).unwrap();
+        let refused = &output["hookSpecificOutput"];
+        assert!(
+            refused["permissionDecision"] == "deny" || refused["decision"]["behavior"] == "deny",
+            "{name}: {printed}"
+        );
+    }
+    let (printed, code) = hook("codex", None, event("PreToolUse", "git status").as_bytes());
+    assert_eq!(code, 0);
+    assert!(printed.contains("\"deny\""), "with no launch folder: {printed}");
 }
 
 /// The hook as a Codex launch gives it, its command line read back from the

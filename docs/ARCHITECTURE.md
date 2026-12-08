@@ -626,15 +626,20 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   runs hooks in (Windows PowerShell on Windows, `sh` elsewhere). Codex takes
   only a deny before a tool and an allow or deny at a permission request
   (`Point::PermissionRequest`), so the hook refuses at PreToolUse, lets
-  through at PermissionRequest, and otherwise prints nothing. Its modes are
+  through at PermissionRequest, and otherwise prints nothing. What it cannot
+  decide it refuses, since Codex goes ahead on anything else: an event it
+  cannot read, or a fault of its own, with exit 2, and a tool call whose
+  rules it cannot read with a deny. A hook that times out (30 s) or crashes
+  lets the call go ahead, so the launch's own mode is the bound. Its modes are
   its own: each of Floti's maps to its approval policy and sandbox (Plan
   `-s read-only -a never`, Ask and Accept edits `-s workspace-write -a
   on-request`, Don't ask `-s workspace-write -a never`, Bypass
   `--dangerously-bypass-approvals-and-sandbox`, Auto Ask's flags with
   `--approve-for-me`). Its sandbox runs whatever stays inside the workspace
-  without asking, so in Ask and Accept edits it asks only before leaving it;
-  its descriptor says so (`sandbox_runs_workspace_actions`) and the launchers
-  say it under the pickers. The tool families are `mcp_servers.floti_<family>`
+  without asking, so in Ask and Accept edits it asks only before leaving it,
+  and in Don't ask refuses only what leaves it; its descriptor says so
+  (`sandbox_runs_workspace_actions`) and the launchers say it under the
+  pickers. The tool families are `mcp_servers.floti_<family>`
   with the session's token in `FLOTI_AGENT_TOKEN` (`bearer_token_env_var`).
   It reads `AGENTS.md` and `.agents/skills` itself from its project root down
   to its folder; inside a workspace the root is the workspace

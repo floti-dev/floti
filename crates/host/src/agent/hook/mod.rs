@@ -193,6 +193,14 @@ pub trait EventFormat: Send + Sync {
     fn mode_named(&self, _input: &[u8]) -> Option<PermissionMode> {
         None
     }
+
+    /// Whether the agent goes ahead on every answer short of a refusal, so
+    /// that when the hook cannot decide (an event it cannot read, rules it
+    /// cannot read, a fault of its own) it must refuse rather than ask. A
+    /// rule's own ask is still answered as an ask.
+    fn refuses_when_undecided(&self) -> bool {
+        false
+    }
 }
 
 /// The format `floti hook <name>` reads, or `None` for a name no format has.
@@ -270,7 +278,7 @@ pub fn handle(
         Ok(event) => event,
         Err(problem) => {
             return Outcome {
-                reply: format.reply(fail_closed(rules().mode(), format.mode_named(input)), None),
+                reply: format.reply(fail_closed(format, rules().mode(), input), None),
                 status: None,
                 problem: Some(problem),
             };
@@ -301,7 +309,7 @@ pub fn handle(
                             .expect("at least one action");
                         answer_for(rules.mode, decision)
                     }
-                    Rules::Unreadable { mode } => fail_closed(mode, format.mode_named(input)),
+                    Rules::Unreadable { mode } => fail_closed(format, mode, input),
                 }
             }
         }
@@ -345,8 +353,8 @@ fn answer_for(mode: PermissionMode, decision: Decision) -> Answer {
     }
 }
 
-/// [`handle`], failing closed should it panic: the answer is then ask, or
-/// deny in Don't ask, and no status is written. A panic is a fault in the
+/// [`handle`], failing closed should it panic: the answer is then
+/// [`fail_closed`]'s, and no status is written. A panic is a fault in the
 /// hook, and a hook that dies is no answer to an agent, which then goes on
 /// under its own mode without the launch's rules. What the fallback reads
 /// (the rules' mode, the event's) is guarded the same way, so a second fault
@@ -367,7 +375,7 @@ pub fn handle_guarded(
         let mode = catch_unwind(AssertUnwindSafe(|| rules().mode()))
             .ok()
             .flatten();
-        format.reply(fail_closed(mode, format.mode_named(input)), None)
+        format.reply(fail_closed(format, mode, input), None)
     }))
     .unwrap_or_else(|_| Reply::failed());
     Outcome {
@@ -377,11 +385,13 @@ pub fn handle_guarded(
     }
 }
 
-/// The answer when the hook cannot decide: ask, or deny in Don't ask, which
-/// either the launch's rules (`rules`) or the agent's event (`named`) may
-/// say it is in.
-fn fail_closed(rules: Option<PermissionMode>, named: Option<PermissionMode>) -> Answer {
-    if [rules, named].contains(&Some(PermissionMode::DontAsk)) {
+/// The answer when the hook cannot decide: deny for a format whose agent
+/// goes ahead on anything else ([`EventFormat::refuses_when_undecided`]);
+/// otherwise ask, or deny in Don't ask, which either the launch's rules
+/// (`rules`) or the agent's event `input` may say it is in.
+fn fail_closed(format: &dyn EventFormat, rules: Option<PermissionMode>, input: &[u8]) -> Answer {
+    let named = format.mode_named(input);
+    if format.refuses_when_undecided() || [rules, named].contains(&Some(PermissionMode::DontAsk)) {
         Answer::Deny
     } else {
         Answer::Ask

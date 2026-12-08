@@ -987,3 +987,108 @@ fn the_hook_starts_no_process_and_reaches_no_network() {
         }
     }
 }
+
+// Codex goes ahead on any answer short of a refusal.
+
+fn codex_event(name: &str, tool: &str, input: Value) -> Vec<u8> {
+    json!({ "session_id": "c-1", "cwd": "/work/my app", "hook_event_name": name,
+            "tool_name": tool, "tool_input": input })
+    .to_string()
+    .into_bytes()
+}
+
+fn codex(input: &[u8], rules: impl Fn() -> Rules) -> Outcome {
+    handle_guarded(
+        &crate::agent::codex::hook::CodexFormat,
+        input,
+        rules,
+        &no_env,
+        1,
+    )
+}
+
+fn codex_deny_at(outcome: &Outcome) -> Value {
+    assert_eq!(outcome.reply.code, 0);
+    let printed: Value = serde_json::from_slice(&outcome.reply.stdout).expect("JSON");
+    printed["hookSpecificOutput"].clone()
+}
+
+#[test]
+fn codex_refuses_with_exit_2_an_event_or_a_tool_input_it_cannot_read_in_every_mode() {
+    let unread: [Vec<u8>; 3] = [
+        b"not json".to_vec(),
+        codex_event("PreToolUse", "apply_patch", json!({ "shape": "never measured" })),
+        codex_event("PermissionRequest", "Bash", json!({})),
+    ];
+    for input in &unread {
+        for mode in [
+            PermissionMode::Manual,
+            PermissionMode::AcceptEdits,
+            PermissionMode::BypassPermissions,
+            PermissionMode::DontAsk,
+        ] {
+            let outcome = codex(input, || rules(mode, RULES));
+            assert_eq!(outcome.reply, Reply::failed(), "{mode:?}");
+            assert_eq!(outcome.status, None);
+            assert!(outcome.problem.is_some());
+        }
+    }
+}
+
+#[test]
+fn codex_is_refused_a_tool_call_whose_rules_it_cannot_read() {
+    let unreadable = || Rules::Unreadable { mode: None };
+    let before = codex(
+        &codex_event("PreToolUse", "Bash", json!({ "command": "git status" })),
+        unreadable,
+    );
+    let output = codex_deny_at(&before);
+    assert_eq!(output["hookEventName"], "PreToolUse");
+    assert_eq!(output["permissionDecision"], "deny");
+
+    let request = codex(
+        &codex_event("PermissionRequest", "Bash", json!({ "command": "git status" })),
+        || Rules::Unreadable {
+            mode: Some(PermissionMode::Manual),
+        },
+    );
+    let output = codex_deny_at(&request);
+    assert_eq!(output["decision"]["behavior"], "deny");
+}
+
+#[test]
+fn codex_is_refused_with_exit_2_when_the_hook_faults() {
+    let outcome = codex(
+        &codex_event("PreToolUse", "Bash", json!({ "command": "git status" })),
+        || -> Rules { panic!("a fault reading the rules") },
+    );
+    assert_eq!(outcome.reply, Reply::failed());
+    assert_eq!(outcome.status, None);
+}
+
+#[test]
+fn a_rules_own_ask_leaves_codex_to_its_prompt() {
+    let manual = || rules(PermissionMode::Manual, RULES);
+    let before = codex(
+        &codex_event("PreToolUse", "Bash", json!({ "command": "git push origin" })),
+        manual,
+    );
+    assert_eq!(before.reply, Reply::silent());
+    let request = codex(
+        &codex_event("PermissionRequest", "Bash", json!({ "command": "git push origin" })),
+        manual,
+    );
+    assert_eq!(request.reply, Reply::silent());
+    assert_eq!(
+        request.status.map(|status| status.state),
+        Some(HookState::Blocked(BlockedKind::Permission))
+    );
+    // A rule's deny still refuses, and Claude Code's undecided answer is
+    // still an ask.
+    let denied = codex(
+        &codex_event("PreToolUse", "Bash", json!({ "command": "rm -rf x" })),
+        manual,
+    );
+    assert_eq!(codex_deny_at(&denied)["permissionDecision"], "deny");
+    assert!(!ClaudeCodeFormat.refuses_when_undecided());
+}

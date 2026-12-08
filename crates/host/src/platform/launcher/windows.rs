@@ -85,19 +85,28 @@ impl ProgramLauncher for Native {
     }
 }
 
-/// The Node and the script an npm shim `shim` runs: its own `node.exe` beside
-/// it where there is one, as the shim prefers, else `node` on `PATH`. `None`
-/// for a batch file that is not such a shim, or with no Node to run it.
+/// The Node and the script an npm shim `shim` runs. `None` for a batch file
+/// that is not such a shim, or with no `node.exe` to run it.
 fn node_script(shim: &Path) -> Option<(PathBuf, PathBuf)> {
     let text = std::fs::read(shim).ok()?;
     let script = npm_shim::script_of(shim, &String::from_utf8_lossy(&text))?;
-    let beside = shim.with_file_name("node.exe");
-    let node = if beside.is_file() {
-        beside
-    } else {
-        find_program("node".as_ref())?
-    };
+    let node = node_for(shim, std::env::var_os("PATH").as_deref())?;
     Some((node, script))
+}
+
+/// The Node a shim runs on: the `node.exe` beside it where there is one, as
+/// the shim prefers, else the first `node.exe` in `path`. Only an `.exe`:
+/// a `node.cmd` or `node.bat` earlier on `PATH` would put the arguments
+/// back through `cmd.exe`, so it is passed over.
+fn node_for(shim: &Path, path: Option<&OsStr>) -> Option<PathBuf> {
+    const NODE: &str = "node.exe";
+    let beside = shim.with_file_name(NODE);
+    if beside.is_file() {
+        return Some(beside);
+    }
+    std::env::split_paths(path?)
+        .map(|dir| dir.join(NODE))
+        .find(|node| node.is_file())
 }
 
 /// `%ComSpec%`, or `cmd.exe` on `PATH` when it is not set.
@@ -146,4 +155,37 @@ fn extensions(program: &Path) -> Vec<OsString> {
         .filter(|ext| !ext.is_empty())
         .map(|ext| OsString::from(ext.to_lowercase()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testkit::TestDirs;
+
+    fn touch(path: &Path) -> PathBuf {
+        std::fs::write(path, b"").unwrap();
+        path.to_owned()
+    }
+
+    #[test]
+    fn a_shim_runs_on_the_node_exe_beside_it_or_the_first_on_path_never_a_batch_node() {
+        let dirs = TestDirs::new();
+        let shims = dirs.folder("npm prefix");
+        let shim = touch(&shims.join("codex.cmd"));
+        let early = dirs.folder("early & 'bin'");
+        touch(&early.join("node.cmd"));
+        touch(&early.join("node.bat"));
+        touch(&early.join("node"));
+        let late = dirs.folder("late bin");
+        let node = touch(&late.join("node.exe"));
+        let path = std::env::join_paths([&early, &late]).unwrap();
+
+        assert_eq!(node_for(&shim, Some(&path)), Some(node));
+        let only_batch = std::env::join_paths([&early]).unwrap();
+        assert_eq!(node_for(&shim, Some(&only_batch)), None);
+        assert_eq!(node_for(&shim, None), None);
+
+        let beside = touch(&shims.join("node.exe"));
+        assert_eq!(node_for(&shim, Some(&path)), Some(beside));
+    }
 }

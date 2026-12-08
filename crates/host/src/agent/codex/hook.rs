@@ -21,9 +21,11 @@
 //! answered. So `PreToolUse` is answered only Deny
 //! (`permissionDecision: "deny"` with a reason); `PermissionRequest` is
 //! answered Allow (`decision.behavior: "allow"`) or Deny (`"deny"` with a
-//! message); and Ask, Defer and no rule print nothing, which leaves the call
-//! to Codex's own mode and sandbox. An event that cannot be read is refused,
-//! where the hook refuses, with exit 2, which Codex takes as a refusal.
+//! message); and a rule's Ask, Defer and no rule print nothing, which leaves
+//! the call to Codex's own mode and sandbox. When the hook cannot decide it
+//! refuses, since anything else lets Codex go ahead: an event it cannot read
+//! (or a fault of its own) with exit 2, which Codex takes as a refusal, and a
+//! tool call whose rules it cannot read with a deny.
 //!
 //! Its tools in Floti's kinds: `Bash` is a command, run in the user's own
 //! shell (PowerShell on Windows); `apply_patch` writes each file its patch
@@ -60,6 +62,10 @@ impl EventFormat for CodexFormat {
     /// approval policy and sandbox, which decide what Floti's rules do not
     /// name.
     fn modes_are_its_own(&self) -> bool {
+        true
+    }
+
+    fn refuses_when_undecided(&self) -> bool {
         true
     }
 
