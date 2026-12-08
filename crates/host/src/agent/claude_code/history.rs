@@ -19,8 +19,7 @@ use std::time::SystemTime;
 use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole};
 use serde_json::Value;
 
-use super::time::parse_instant;
-use super::title::session_title_from;
+use crate::agent::transcript::{parse_instant, session_title_from};
 use crate::agent::{Conversation, Transcript};
 use crate::{Error, Result};
 

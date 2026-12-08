@@ -1258,6 +1258,12 @@ export interface InstalledBackend {
    * Absent reads as no.
    */
   sandboxRunsWorkspaceActions?: boolean
+  /**
+   * The command a person types, before a conversation's id, to reopen it in
+   * the agent's own CLI (`claude --resume`), as its descriptor names it.
+   * Absent where it names none: a host before protocol 4.6.
+   */
+  resumeCommand?: string
 }
 
 /**

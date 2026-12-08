@@ -26,8 +26,6 @@ mod overlay;
 mod prompts;
 mod sign_in;
 mod status;
-mod time;
-mod title;
 
 #[cfg(test)]
 mod tests;
@@ -64,8 +62,6 @@ pub use super::workspace::{
     project_name as overlay_plugin_name, project_names as overlay_plugin_names,
 };
 pub use argv::{sanitize_session_name, unique_session_name};
-pub(crate) use time::parse_instant;
-pub use title::{SessionTitle, session_title_from};
 
 /// The versions this backend was tested against: from 2.1.277, the first to
 /// read `AGENTS.md` through `instructionFiles`, up to but not including 2.2.0.
@@ -661,6 +657,10 @@ impl Resumer for ClaudeCodeBackend {
             },
             folder,
         )
+    }
+
+    fn command(&self) -> &'static str {
+        "claude --resume"
     }
 }
 

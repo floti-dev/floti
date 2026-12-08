@@ -16,17 +16,19 @@ use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::history::archive;
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::server::HostConfig;
-use floti_host::testkit::{PATIENCE, RunningHost, TestClient, TestDirs};
+use floti_host::testkit::{FakeCodex, PATIENCE, RunningHost, TestClient, TestDirs};
 use floti_protocol::channel::from_payload;
-use floti_protocol::channels::host::HostStopReason;
+use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
 use floti_protocol::channels::sessions::{
     ArchiveChanged, ArchiveConversation, ArchiveSessionState, ArchiveStats, HistoryChanged,
     HistoryPage, HistoryProjects, HistoryPrompts, HistoryQuery, HistoryRefresh, HistoryRename,
-    HistorySessionRef, HistorySessions, HistorySummary, ReadArchiveStats, ReadHistorySummary,
-    RenameHistorySessionRequest, SessionStart, StartSessionRequest,
+    HistoryResume, HistorySessionRef, HistorySessions, HistorySummary, ReadArchiveStats,
+    ReadHistorySummary, RenameHistorySessionRequest, RestoreSessionsRequest, ResumeSessionRequest,
+    SessionList, SessionRestorable, SessionRestore, SessionStart, SessionToRestore,
+    StartSessionRequest,
 };
 use floti_protocol::{BackendId, EventChannel, Message, Payload};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn ids(page: &HistoryPage) -> Vec<&str> {
     page.sessions
@@ -546,5 +548,258 @@ async fn a_host_with_no_backend_that_keeps_history_answers_with_an_empty_index()
         .await
         .unwrap();
     assert!(page.sessions.is_empty());
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// The fake Codex's run log that `found` picks, once it has written one,
+/// polled up to the shared patience.
+async fn codex_log(codex: &FakeCodex, found: impl Fn(&Value) -> bool) -> Value {
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        if let Some(log) = codex.logs().into_iter().find(|log| found(log)) {
+            return log;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no run of the fake codex matched in time"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_conversation_is_listed_archived_and_resumed_beside_claude_codes() {
+    let world = Claude::new();
+    let codex = FakeCodex::install(&world.dirs);
+    let project = world.project("alpha");
+    let elsewhere = world.project("beta");
+    let mut config = world.hosting_config();
+    config
+        .backends
+        .push(Arc::new(codex.backend()) as Arc<dyn AgentBackend>);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let start: HistorySummary = snapshot(client.subscribe_on(1, HistoryChanged::NAME).await);
+    assert_eq!(start.sessions, 0);
+
+    let session = client
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: Some(BackendId::new("codex")),
+            cwd: project.display().to_string(),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    client.attach(2, session.id).await;
+    client
+        .type_into(2, b"plan the release\r/act read notes.txt\r/exit\r")
+        .await;
+
+    // Its end is what indexes it, from the rollout the fake wrote.
+    event_until::<HistorySummary>(&mut client, 1, |summary| summary.sessions == 1).await;
+    let ran = codex_log(&codex, |log| log["exitCode"].is_number()).await;
+    let conversation = ran["conversation"].as_str().unwrap().to_owned();
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    let listed = &page.sessions[0];
+    assert_eq!(listed.session_id, conversation);
+    assert_eq!(listed.backend, BackendId::new("codex"));
+    assert_eq!(Path::new(&listed.project), project);
+    assert_eq!(listed.title, "plan the release");
+    assert_eq!(listed.first_prompt, "plan the release");
+    assert!(listed.first_at > 0 && listed.first_at <= listed.last_at);
+
+    let archived = client
+        .request::<ArchiveConversation>(&HistorySessionRef {
+            session_id: conversation.clone(),
+        })
+        .await
+        .unwrap()
+        .expect("archived from its rollout");
+    let texts: Vec<(&str, bool)> = archived
+        .messages
+        .iter()
+        .map(|message| (message.text.as_str(), message.thinking))
+        .collect();
+    for expected in [
+        ("plan the release", false),
+        ("Reading the prompt.", true),
+        ("Noted: plan the release", false),
+        ("[tool: shell_command]", false),
+    ] {
+        assert!(texts.contains(&expected), "{expected:?} not in {texts:?}");
+    }
+
+    // Resumed from History, it reopens with `codex resume` in the folder it
+    // ran in, not the one asked from, with this launch's hook and tools.
+    let resumed = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: conversation.clone(),
+            agent: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("resume from history");
+    assert_eq!(resumed.session.backend, BackendId::new("codex"));
+    assert_eq!(Path::new(&resumed.session.cwd), project);
+    assert_ne!(Path::new(&resumed.session.cwd), elsewhere);
+    assert_eq!(
+        resumed.session.conversation_id.as_deref(),
+        Some(conversation.as_str())
+    );
+    let again = codex_log(&codex, |log| {
+        log["resumed"] == true
+            && log["hooks"]
+                .as_array()
+                .is_some_and(|hooks| !hooks.is_empty())
+    })
+    .await;
+    let argv: Vec<&str> = again["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(argv[..2], ["resume", conversation.as_str()]);
+    assert_eq!(again["conversation"], conversation.as_str());
+    assert_eq!(Path::new(again["cwd"].as_str().unwrap()), project);
+    assert_eq!(again["hooksTrusted"], true);
+    assert!(
+        again["hooks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|hook| hook["event"] == "SessionStart"),
+        "the resume runs this launch's hook"
+    );
+    assert!(
+        again["mcpServers"]
+            .as_object()
+            .is_some_and(|servers| !servers.is_empty()),
+        "the resume has this launch's tools"
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_session_stopped_for_an_update_is_restored_with_codex_resume_in_its_folder() {
+    let world = Claude::new();
+    let codex = FakeCodex::install(&world.dirs);
+    let project = world.project("alpha");
+    let with_codex = || {
+        let mut config = world.hosting_config();
+        config
+            .backends
+            .push(Arc::new(codex.backend()) as Arc<dyn AgentBackend>);
+        config
+    };
+    let config = with_codex();
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let session = client
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: Some(BackendId::new("codex")),
+            cwd: project.display().to_string(),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    client.attach(2, session.id).await;
+    client.type_into(2, b"plan the release\r").await;
+    // The turn is in its rollout and the hook's record named the conversation.
+    let first = codex_log(&codex, |log| {
+        log["prompts"]
+            .as_array()
+            .is_some_and(|prompts| !prompts.is_empty())
+    })
+    .await;
+    let conversation = first["conversation"].as_str().unwrap().to_owned();
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        let listed = client.request::<SessionList>(&()).await.unwrap();
+        if listed
+            .iter()
+            .any(|record| record.conversation_id.as_deref() == Some(conversation.as_str()))
+        {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the conversation was never recorded"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    client
+        .request::<HostStop>(&HostStopRequest {
+            reason: HostStopReason::Update,
+        })
+        .await
+        .unwrap();
+    assert_eq!(host.stopped().await, HostStopReason::Update);
+
+    // The next start, on the same endpoint.
+    let host = RunningHost::start(HostConfig {
+        endpoint: endpoint.clone(),
+        ..with_codex()
+    });
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    assert!(
+        client
+            .request::<SessionRestorable>(&())
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let result = client
+        .request::<SessionRestore>(&RestoreSessionsRequest {
+            sessions: vec![SessionToRestore {
+                id: session.id,
+                cols: 80,
+                rows: 24,
+                without_agent: false,
+                without_profile: false,
+            }],
+        })
+        .await
+        .unwrap();
+    assert!(result.failed.is_empty(), "{:?}", result.failed);
+    let restored = &result.restored[0].launched.session;
+    assert_eq!(restored.backend, BackendId::new("codex"));
+    assert_eq!(Path::new(&restored.cwd), project);
+    assert_eq!(
+        restored.conversation_id.as_deref(),
+        Some(conversation.as_str())
+    );
+    let again = codex_log(&codex, |log| {
+        log["resumed"] == true
+            && log["hooks"]
+                .as_array()
+                .is_some_and(|hooks| hooks.iter().any(|hook| hook["event"] == "SessionStart"))
+    })
+    .await;
+    let argv: Vec<&str> = again["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(argv[..2], ["resume", conversation.as_str()]);
+    assert_eq!(again["conversation"], conversation.as_str());
+    assert_eq!(Path::new(again["cwd"].as_str().unwrap()), project);
+    assert!(
+        again["mcpServers"]
+            .as_object()
+            .is_some_and(|servers| !servers.is_empty()),
+        "the restore has this launch's tools"
+    );
     host.stop(HostStopReason::Stop).await;
 }

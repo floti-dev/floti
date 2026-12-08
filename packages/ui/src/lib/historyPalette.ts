@@ -1,4 +1,5 @@
-import type { EndedBy, HistoryCommand, HistorySession, LaunchAgents } from '@floti/core'
+import type { EndedBy, HistoryCommand, HistorySession, InstalledBackend, LaunchAgents } from '@floti/core'
+import { backendName, CLAUDE_CODE_BACKEND } from '@floti/core/types'
 
 /**
  * What History's palette says about a session, apart from how it draws it:
@@ -46,17 +47,17 @@ export function unresumable(session: HistorySession): Unresumable | null {
   return 'prompts only'
 }
 
-/** The sentence a preview gives for why a session cannot be resumed. */
-export function unresumableSentence(word: Unresumable, folder: string): string {
+/** The sentence a preview gives for why a session cannot be resumed; `agent` names the backend that ran it. */
+export function unresumableSentence(word: Unresumable, folder: string, agent: string): string {
   switch (word) {
     case 'folder gone':
       return `Its folder, ${folder}, is gone. Put the folder back to resume it.`
     case 'archived':
-      return 'Claude Code removed its transcript; Floti kept the conversation, so it can be read but not resumed.'
+      return `${agent} removed its transcript; Floti kept the conversation, so it can be read but not resumed.`
     case 'dropped':
       return 'Floti archived it, then dropped it to stay under the limit in Settings › Archive. What you typed is kept.'
     case 'prompts only':
-      return 'Claude Code removed it before Floti archived it. What you typed is kept.'
+      return `${agent} removed it before Floti archived it. What you typed is kept.`
   }
 }
 
@@ -119,13 +120,39 @@ export function endedWord(session: HistorySession): { text: string; danger: bool
   return { text: `${session.lastReport?.state === 'done' ? 'Done' : 'Ended'} ${at}`, danger: false }
 }
 
+/** The backend that ran `session`, by its id: Claude Code for a row that names none. */
+export function sessionBackend(session: HistorySession): string {
+  return session.backend ?? CLAUDE_CODE_BACKEND
+}
+
+/**
+ * How `session` is reopened, from its own backend's descriptor among
+ * `backends`: the backend's name, and the command its CLI reopens a
+ * conversation with, or null where the host names none.
+ */
+export function resumeOf(
+  session: HistorySession,
+  backends: readonly InstalledBackend[] | null
+): { name: string; command: string | null } {
+  const id = sessionBackend(session)
+  const backend = backends?.find((each) => each.id === id)
+  return { name: backend?.name ?? backendName(id), command: backend?.resumeCommand ?? null }
+}
+
 /**
  * The launch sentence (H5): what Enter runs, before it runs. `profile` is the
- * profile's name, or null for none.
+ * profile's name, or null for none; `resume` is how the session's own
+ * backend reopens it ({@link resumeOf}), named in words where the host names
+ * no command.
  */
 export function launchSentence(
   session: HistorySession,
-  options: { profile: string | null; withoutAgent: boolean; hostName?: string | undefined }
+  options: {
+    profile: string | null
+    withoutAgent: boolean
+    hostName?: string | undefined
+    resume: { name: string; command: string | null }
+  }
 ): string {
   const agent = session.agent === undefined || session.agent === '' || options.withoutAgent ? null : session.agent
   const how = [
@@ -135,7 +162,8 @@ export function launchSentence(
     .filter((part) => part !== null)
     .join(' ')
   const where = options.hostName === undefined ? '' : ` on ${options.hostName}`
-  return `claude --resume in ${session.project}${where}${how === '' ? '' : ` ${how}`}`
+  const runs = options.resume.command ?? options.resume.name
+  return `${runs} in ${session.project}${where}${how === '' ? '' : ` ${how}`}`
 }
 
 /** A row's "when" (H4): now, 12m, 3h today, then yesterday, a weekday this week, else the date. */

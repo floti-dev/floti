@@ -93,8 +93,19 @@ pub fn permission_args(mode: PermissionMode) -> Vec<OsString> {
     words.iter().map(OsString::from).collect()
 }
 
+/// A conversation a launch reopens: `codex resume <id> -C <folder>`.
+#[derive(Debug, Clone, Copy)]
+pub struct Resume<'a> {
+    /// Codex's own id for it.
+    pub conversation_id: &'a str,
+    /// The folder history recorded it in.
+    pub folder: &'a Path,
+}
+
 /// What one launch passes, before the overrides the host adds for the hook.
 pub struct Argv<'a> {
+    /// The conversation it reopens, or `None` for a new one.
+    pub resume: Option<Resume<'a>>,
     pub extra_folders: &'a [PathBuf],
     /// The marker files Codex finds its project's root by, for a session
     /// inside a workspace.
@@ -106,12 +117,19 @@ pub struct Argv<'a> {
     pub prompt: Option<&'a str>,
 }
 
-/// The arguments, in order: the folders, the project root's markers, the
-/// developer instructions, the tools, the mode, the model, then the opening
-/// prompt as the one positional argument. The hook's overrides come after,
+/// The arguments, in order: for a resume `resume <id> -C <folder>`, then
+/// the folders, the project root's markers, the developer instructions, the
+/// tools, the mode, the model, then the opening prompt, or a resume's next
+/// turn, as the last positional argument. The hook's overrides come after,
 /// where Codex reads them as well as before it.
 pub fn build(argv: &Argv<'_>) -> Vec<OsString> {
     let mut args: Vec<OsString> = Vec::new();
+    if let Some(resume) = argv.resume {
+        args.push("resume".into());
+        args.push(resume.conversation_id.into());
+        args.push("-C".into());
+        args.push(resume.folder.as_os_str().to_owned());
+    }
     for folder in argv.extra_folders {
         args.push("--add-dir".into());
         args.push(folder.clone().into_os_string());
@@ -228,6 +246,7 @@ mod tests {
             .collect();
         let mode = permission_args(PermissionMode::Manual);
         let args = build(&Argv {
+            resume: None,
             extra_folders: &extra,
             root_markers: Some("workspace.yaml"),
             developer_instructions: Some("be brief"),
@@ -258,6 +277,43 @@ mod tests {
                 "-m",
                 "gpt-6-luna",
                 "first task",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_resume_names_the_conversation_and_its_folder_first_and_its_next_turn_last() {
+        let folder = PathBuf::from("/work/it's & done");
+        let mode = permission_args(PermissionMode::DontAsk);
+        let args = build(&Argv {
+            resume: Some(Resume {
+                conversation_id: "01a252c7-407f-79d2-bbd6-00df68bca478",
+                folder: &folder,
+            }),
+            extra_folders: &[],
+            root_markers: None,
+            developer_instructions: None,
+            tool_args: &[],
+            permission_args: &mode,
+            model: None,
+            prompt: Some("carry on"),
+        });
+        let words: Vec<String> = args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            words,
+            [
+                "resume",
+                "01a252c7-407f-79d2-bbd6-00df68bca478",
+                "-C",
+                "/work/it's & done",
+                "-s",
+                "workspace-write",
+                "-a",
+                "never",
+                "carry on",
             ]
         );
     }

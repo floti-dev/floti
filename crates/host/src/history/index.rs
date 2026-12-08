@@ -1,7 +1,11 @@
-//! The history index: the conversations a backend's history holds and every
-//! prompt submitted in them, mirrored into `floti.db` so a client can search
-//! and group hundreds of sessions without the host re-reading the agent's
-//! records per keystroke.
+//! The history index: the conversations each backend's history holds and
+//! every prompt submitted in them, mirrored into `floti.db` so a client can
+//! search and group hundreds of sessions without the host re-reading the
+//! agents' records per keystroke.
+//!
+//! Every row says which backend's history it came from. A pass writes only
+//! its own backend's rows; a read lists every backend's, each session with
+//! the backend it ran on.
 //!
 //! `history_prompts` is the record; `history_sessions` is derived from it and
 //! rebuilt in full on any pass that changed the prompts, so arithmetic never
@@ -27,7 +31,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter};
 use super::archive::{excerpt, last_reply, matching_lines, search_archive};
 use super::sql;
 use crate::Result;
-use crate::agent::claude_code::session_title_from;
+use crate::agent::transcript::session_title_from;
 
 /// The most sessions one page returns when the query names no limit.
 const DEFAULT_LIMIT: u32 = 2000;
@@ -86,14 +90,15 @@ pub struct IndexInput<'a> {
     pub error: Option<String>,
 }
 
-/// The history index of one backend, in `conn`.
+/// The history index in `conn`: written for one backend, read for all.
 pub struct HistoryIndex<'a> {
     conn: &'a Connection,
     backend: &'a BackendId,
 }
 
 impl<'a> HistoryIndex<'a> {
-    /// The index in `conn` of the history `backend` records.
+    /// The index in `conn`, where a pass writes the history `backend`
+    /// records.
     pub fn new(conn: &'a Connection, backend: &'a BackendId) -> Self {
         Self { conn, backend }
     }
@@ -112,21 +117,25 @@ impl<'a> HistoryIndex<'a> {
         Ok(bytes.map_or(0, to_u64))
     }
 
-    /// The record the index was last fed from, when it has been fed at all.
+    /// The record this backend's index was last fed from, when it has been
+    /// fed at all.
     pub fn last_record(&self) -> Result<Option<String>> {
         self.conn
             .query_row(
-                "SELECT file FROM history_index ORDER BY indexed_at DESC, file LIMIT 1",
-                [],
+                "SELECT file FROM history_index WHERE backend = ?
+                 ORDER BY indexed_at DESC, file LIMIT 1",
+                [self.backend.as_str()],
                 |row| row.get(0),
             )
             .optional()
             .map_err(sql("read the history cursor"))
     }
 
-    /// Applies one pass, in one transaction: a reader never sees new prompts
-    /// without the sessions built from them.
+    /// Applies one pass over this backend's history, in one transaction: a
+    /// reader never sees new prompts without the sessions built from them.
+    /// No other backend's rows are touched.
     pub fn index(&self, input: &IndexInput<'_>) -> Result<HistorySummary> {
+        let backend = self.backend.as_str();
         let tx = self
             .conn
             .unchecked_transaction()
@@ -134,8 +143,8 @@ impl<'a> HistoryIndex<'a> {
         let fail = sql("index history");
         let run = || -> rusqlite::Result<()> {
             if input.reset {
-                tx.execute("DELETE FROM history_prompts", [])?;
-                tx.execute("DELETE FROM history_sessions", [])?;
+                tx.execute("DELETE FROM history_prompts WHERE backend = ?", [backend])?;
+                tx.execute("DELETE FROM history_sessions WHERE backend = ?", [backend])?;
             }
             for session in input.replaced {
                 tx.execute(
@@ -150,13 +159,15 @@ impl<'a> HistoryIndex<'a> {
                     |row| row.get(0),
                 )?;
                 let mut insert = tx.prepare(
-                    "INSERT INTO history_prompts (seq, session_id, project, at, text, title_rank)
-                     VALUES (?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO history_prompts
+                       (seq, session_id, backend, project, at, text, title_rank)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)",
                 )?;
                 for (seq, line) in (next..).zip(input.lines) {
                     insert.execute(params![
                         seq,
                         line.session_id,
+                        backend,
                         line.project,
                         to_i64(line.at),
                         line.text,
@@ -172,16 +183,17 @@ impl<'a> HistoryIndex<'a> {
                 || !input.replaced.is_empty()
                 || backfilled > 0
             {
-                rebuild_sessions(&tx)?;
+                rebuild_sessions(&tx, backend)?;
             }
-            apply_transcripts(&tx, input.transcripts)?;
+            apply_transcripts(&tx, backend, input.transcripts)?;
             apply_project_existence(&tx, input.directory_exists)?;
             tx.execute(
-                "INSERT INTO history_index (file, bytes, indexed_at)
-                 VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                "INSERT INTO history_index (file, backend, bytes, indexed_at)
+                 VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
                  ON CONFLICT(file) DO UPDATE SET
-                   bytes = excluded.bytes, indexed_at = excluded.indexed_at",
-                params![input.record, to_i64(input.bytes)],
+                   backend = excluded.backend, bytes = excluded.bytes,
+                   indexed_at = excluded.indexed_at",
+                params![input.record, backend, to_i64(input.bytes)],
             )?;
             Ok(())
         };
@@ -460,7 +472,8 @@ impl<'a> HistoryIndex<'a> {
             .map_err(sql("read history projects"))
     }
 
-    /// What the index holds now, fed from `record`.
+    /// What the index holds now for every backend, with `record` as the
+    /// record it was fed from.
     pub fn summary(&self, record: &str) -> Result<HistorySummary> {
         let (sessions, prompts, projects, latest, resumable): (i64, i64, i64, i64, Option<i64>) =
             self.conn
@@ -573,7 +586,7 @@ impl<'a> HistoryIndex<'a> {
         };
         Ok(HistorySession {
             session_id: row.get("session_id")?,
-            backend: self.backend.clone(),
+            backend: BackendId::new(row.get::<_, String>("backend")?),
             project_name: project_name(&project),
             project,
             prompt_count: to_u32(row.get("prompt_count")?),
@@ -679,7 +692,7 @@ pub(crate) const CONVERSATION_AGENTS: &str = conversation_agents!();
 /// and the name given by hand joined on: which of those a row has is a
 /// property of the row, read in the same query.
 const SESSION_COLUMNS: &str =
-    "SELECT s.session_id, s.project, s.prompt_count, s.first_at, s.last_at,
+    "SELECT s.session_id, s.backend, s.project, s.prompt_count, s.first_at, s.last_at,
         s.first_prompt, s.title_prompt, s.transcript_file, s.transcript_bytes, s.project_exists,
         a.state AS archive_state,
         CASE WHEN a.session_id IS NULL THEN NULL ELSE a.message_count END AS archived_messages,
@@ -716,19 +729,19 @@ fn rank_unranked(tx: &Connection) -> rusqlite::Result<usize> {
     Ok(rows.len())
 }
 
-/// Every session row again from the prompts. `project` and `first_prompt`
-/// are the earliest prompt's, joined back on its `seq`; `title_prompt` is
-/// the earliest that says something, failing that the earliest that is
-/// legible. The transcript columns are left alone, and so is
-/// `history_names`.
-fn rebuild_sessions(tx: &Connection) -> rusqlite::Result<()> {
+/// Every session row of `backend`'s again from its prompts. `project` and
+/// `first_prompt` are the earliest prompt's, joined back on its `seq`;
+/// `title_prompt` is the earliest that says something, failing that the
+/// earliest that is legible. The transcript columns are left alone, and so
+/// is `history_names`.
+fn rebuild_sessions(tx: &Connection, backend: &str) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO history_sessions (
-           session_id, project, project_key, prompt_count,
+           session_id, backend, project, project_key, prompt_count,
            first_at, last_at, first_prompt, title_prompt,
            transcript_file, transcript_bytes, project_exists
          )
-         SELECT a.session_id, f.project, lower(f.project), a.n,
+         SELECT a.session_id, ?1, f.project, lower(f.project), a.n,
                 a.first_at, a.last_at, f.text, COALESCE(t.text, f.text),
                 NULL, NULL, 0
          FROM (
@@ -742,12 +755,14 @@ fn rebuild_sessions(tx: &Connection) -> rusqlite::Result<()> {
                     MIN(CASE WHEN title_rank = 1 THEN seq END)
                   ) AS title_seq
            FROM history_prompts
+           WHERE backend = ?1
            GROUP BY session_id
          ) a
          JOIN history_prompts f ON f.seq = a.first_seq
          LEFT JOIN history_prompts t ON t.seq = a.title_seq
          WHERE true
          ON CONFLICT(session_id) DO UPDATE SET
+           backend      = excluded.backend,
            project      = excluded.project,
            project_key  = excluded.project_key,
            prompt_count = excluded.prompt_count,
@@ -755,34 +770,39 @@ fn rebuild_sessions(tx: &Connection) -> rusqlite::Result<()> {
            last_at      = excluded.last_at,
            first_prompt = excluded.first_prompt,
            title_prompt = excluded.title_prompt",
-        [],
+        [backend],
     )?;
     tx.execute(
         "DELETE FROM history_sessions
-         WHERE session_id NOT IN (SELECT session_id FROM history_prompts)",
-        [],
+         WHERE backend = ?1
+           AND session_id NOT IN (SELECT session_id FROM history_prompts WHERE backend = ?1)",
+        [backend],
     )?;
     Ok(())
 }
 
-/// What is on disk now, not what was when the row was written.
+/// What is on disk now of `backend`'s transcripts, not what was when the
+/// row was written.
 fn apply_transcripts(
     tx: &Connection,
+    backend: &str,
     transcripts: &BTreeMap<String, TranscriptFile>,
 ) -> rusqlite::Result<()> {
     tx.execute(
-        "UPDATE history_sessions SET transcript_file = NULL, transcript_bytes = NULL",
-        [],
+        "UPDATE history_sessions SET transcript_file = NULL, transcript_bytes = NULL
+         WHERE backend = ?",
+        [backend],
     )?;
     let mut mark = tx.prepare(
         "UPDATE history_sessions SET transcript_file = ?, transcript_bytes = ?
-         WHERE lower(session_id) = ?",
+         WHERE lower(session_id) = ? AND backend = ?",
     )?;
     for (id, transcript) in transcripts {
         mark.execute(params![
             transcript.file,
             to_i64(transcript.bytes),
-            id.to_lowercase()
+            id.to_lowercase(),
+            backend
         ])?;
     }
     Ok(())

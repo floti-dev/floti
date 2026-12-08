@@ -41,6 +41,9 @@ function profile(patch: Partial<Profile> & Pick<Profile, 'name'>): Profile {
 const read = (parts: readonly SentencePart[]): string =>
   parts.map((part) => (part.mono ? `\`${part.text}\`` : part.text)).join('')
 
+/** Claude Code as its descriptor names how it reopens a conversation. */
+const CLAUDE_RESUMES = { id: 'claude-code', name: 'Claude Code', resumeCommand: 'claude --resume' }
+
 describe('rankProjects', () => {
   const timepiece = project(repo('timepiece'))
   const builder = project(repo('TimePiece-Builder'))
@@ -199,8 +202,27 @@ describe('launchSentence', () => {
   it('says a conversation is being reopened, and drops the opening prompt a resume does not send', () => {
     const p = profile({ name: 'dev', overlays: [WORKSPACE], openingPrompt: '/recap' })
     expect(
-      read(launchSentence({ cwd: repo('timepiece'), home, profile: p, permissionMode: null, resume: 'payroll export fix' }))
+      read(
+        launchSentence({
+          cwd: repo('timepiece'),
+          home,
+          profile: p,
+          permissionMode: null,
+          resume: 'payroll export fix',
+          backend: CLAUDE_RESUMES
+        })
+      )
     ).toBe('Reopens “payroll export fix” with `claude --resume` in `~\\.harness\\dev\\repos\\timepiece` with the dev profile, composing `dev`.')
+  })
+
+  it('reopens with the command the conversation’s own backend names, and names the backend where it names none', () => {
+    const codex = { id: 'codex', name: 'Codex', resumeCommand: 'codex resume' }
+    expect(read(launchSentence({ cwd: repo('floti'), home, profile: null, permissionMode: null, resume: 'fix', backend: codex }))).toBe(
+      'Reopens “fix” with `codex resume` in `~\\.harness\\dev\\repos\\floti`.'
+    )
+    expect(read(launchSentence({ cwd: repo('floti'), home, profile: null, permissionMode: null, resume: 'fix' }))).toBe(
+      'Reopens “fix” on Claude Code in `~\\.harness\\dev\\repos\\floti`.'
+    )
   })
 })
 
@@ -287,6 +309,7 @@ describe('launchSentence for a session started as an agent', () => {
           profile: null,
           permissionMode: null,
           resume: 'plan the export',
+          backend: CLAUDE_RESUMES,
           agent: { ...lead, allowedTools: [], disallowedTools: [] },
           worktree: { folder: 'x', branch: 'agent/x', from: 'main' }
         })

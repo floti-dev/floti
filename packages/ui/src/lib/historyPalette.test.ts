@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { HistoryCommand, HistorySession, LaunchAgents } from '@floti/core'
+import type { HistoryCommand, HistorySession, InstalledBackend, LaunchAgents } from '@floti/core'
 import { at, historySession } from './historyPalette.testkit'
 import {
   agentGone,
@@ -10,6 +10,7 @@ import {
   launchSentence,
   marks,
   paletteName,
+  resumeOf,
   rowWord,
   snippet,
   unresumable
@@ -82,13 +83,33 @@ describe('how a command a session ran stands', () => {
 })
 
 describe('the launch sentence', () => {
-  it('names claude --resume, the folder, the profile and the agent, and leaves out what it does not run', () => {
-    expect(launchSentence(historySession({ agent: 'researcher' }), { profile: 'Atlas', withoutAgent: false })).toBe(
+  const claude = { name: 'Claude Code', command: 'claude --resume' }
+
+  it('names the resume command, the folder, the profile and the agent, and leaves out what it does not run', () => {
+    expect(launchSentence(historySession({ agent: 'researcher' }), { profile: 'Atlas', withoutAgent: false, resume: claude })).toBe(
       'claude --resume in C:\\code\\atlas-api with the Atlas profile as the researcher agent'
     )
-    expect(launchSentence(historySession({ agent: 'writer' }), { profile: null, withoutAgent: true, hostName: 'build-box' })).toBe(
-      'claude --resume in C:\\code\\atlas-api on build-box'
+    expect(
+      launchSentence(historySession({ agent: 'writer' }), { profile: null, withoutAgent: true, hostName: 'build-box', resume: claude })
+    ).toBe('claude --resume in C:\\code\\atlas-api on build-box')
+  })
+
+  it('takes the command from the descriptor of the backend that ran the session, and names the backend where it has none', () => {
+    const backends: InstalledBackend[] = [
+      { id: 'claude-code', name: 'Claude Code', models: [], efforts: [], auto: false, resumeCommand: 'claude --resume' },
+      { id: 'codex', name: 'Codex', models: [], efforts: [], auto: true, resumeCommand: 'codex resume' }
+    ]
+    const codex = historySession({ backend: 'codex' })
+    expect(resumeOf(codex, backends)).toEqual({ name: 'Codex', command: 'codex resume' })
+    expect(launchSentence(codex, { profile: null, withoutAgent: false, resume: resumeOf(codex, backends) })).toBe(
+      'codex resume in C:\\code\\atlas-api'
     )
+    // A row that names no backend is Claude Code's.
+    expect(resumeOf(historySession({}), backends)).toEqual({ name: 'Claude Code', command: 'claude --resume' })
+    // A host before protocol 4.6 names no command: the sentence names the backend.
+    const older = resumeOf(codex, [{ id: 'codex', name: 'Codex', models: [], efforts: [], auto: true }])
+    expect(launchSentence(codex, { profile: null, withoutAgent: false, resume: older })).toBe('Codex in C:\\code\\atlas-api')
+    expect(resumeOf(codex, null).command).toBeNull()
   })
 })
 

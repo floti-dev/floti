@@ -716,7 +716,7 @@ export function OfferDetails({ name, offer }: { name: string; offer: InstallOffe
             <li>
               {sessions === 0
                 ? 'Stops the floti host there for the update; no session is running there'
-                : `Stops the floti host there for the update, ending ${sessions === null ? 'the sessions it runs' : sessionsWord(sessions)}; they are offered back with claude --resume when it starts again`}
+                : `Stops the floti host there for the update, ending ${sessions === null ? 'the sessions it runs' : sessionsWord(sessions)}; they are offered back to resume when it starts again`}
             </li>
           )}
           <li>

@@ -1396,6 +1396,14 @@
           "description": "What to call it on screen, such as \"Claude Code\".",
           "type": "string"
         },
+        "resumeCommand": {
+          "default": null,
+          "description": "The command a person types, before a conversation's id, to reopen it\nin the agent's own CLI in its folder, such as `claude --resume`:\nHistory's and the restore offer's resume line. None for a backend\nthat cannot resume, or a host before protocol 4.6, and the line then\nnames no command.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "sandboxRunsWorkspaceActions": {
           "default": false,
           "description": "Whether its own sandbox runs actions inside the workspace without\nasking in Ask and Accept edits, asking only before it leaves the\nsandbox: a launcher says so where such a backend is chosen with one\nof those modes. A host before protocol 4.5 sends none, which reads as\nno.",
@@ -13649,5 +13657,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.5"
+  "x-protocolVersion": "4.6"
 }

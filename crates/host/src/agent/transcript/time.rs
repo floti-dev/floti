@@ -1,4 +1,5 @@
-//! ISO 8601 instants, as Claude Code writes them, to epoch milliseconds.
+//! ISO 8601 instants, as agents' transcripts write them, to epoch
+//! milliseconds.
 //!
 //! Transcripts write `2026-08-10T08:10:00.721Z`; other records can carry an
 //! offset and microseconds, `2026-08-10T08:10:00.721285+00:00`. Anything that does not parse is

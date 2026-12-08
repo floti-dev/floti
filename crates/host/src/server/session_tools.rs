@@ -47,7 +47,7 @@ use serde_json::Value;
 use super::features::{ActivityHandle, ResourcesHandle};
 use super::hosted::{Hosted, session_id};
 use super::records;
-use crate::agent::claude_code::parse_instant;
+use crate::agent::transcript::parse_instant;
 use crate::agent_tools::{
     CallToolResult, Caller, ContentBlock, JsonObject, Tool, ToolFamily, ToolFuture,
 };

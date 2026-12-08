@@ -26,7 +26,7 @@ use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::plugins::{PluginSession, PluginSessionActivity, PluginSessionState};
 use floti_protocol::channels::sessions::{SessionActivity, SessionActivityState};
 
-use crate::agent::claude_code::parse_instant;
+use crate::agent::transcript::parse_instant;
 use crate::agent::{fill_random, hex};
 use crate::server::hosted::{Hosted, label_of, session_id};
 

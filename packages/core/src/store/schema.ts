@@ -534,6 +534,12 @@ export const historyPrompts = sqliteTable(
   {
     seq: integer('seq').primaryKey(),
     sessionId: text('session_id').notNull(),
+    /**
+     * The agent backend whose history this prompt came from, by the host's id. A
+     * row from before the column is Claude Code's, the only backend that kept
+     * one then.
+     */
+    backend: text('backend').notNull().default('claude-code'),
     /** Working directory as recorded, casing and all. */
     project: text('project').notNull(),
     /** Epoch milliseconds. */
@@ -575,6 +581,12 @@ export const historySessions = sqliteTable(
   'history_sessions',
   {
     sessionId: text('session_id').primaryKey(),
+    /**
+     * The agent backend whose history this session came from, by the host's id. A
+     * row from before the column is Claude Code's, the only backend that kept
+     * one then.
+     */
+    backend: text('backend').notNull().default('claude-code'),
     project: text('project').notNull(),
     /** Lowercased `project`. The same folder gets recorded under more than one
      * casing, and grouping by the raw string splits it in two. */
@@ -631,6 +643,12 @@ export const historyNames = sqliteTable('history_names', {
 export const historyIndex = sqliteTable('history_index', {
   file: text('file').primaryKey(),
   bytes: integer('bytes').notNull(),
+  /**
+   * The agent backend whose history this record came from, by the host's id. A
+   * row from before the column is Claude Code's, the only backend that kept
+   * one then.
+   */
+  backend: text('backend').notNull().default('claude-code'),
   indexedAt: text('indexed_at').notNull().default(now)
 })
 
@@ -771,6 +789,12 @@ export const transcriptMessages = sqliteTable(
 export const transcriptIndex = sqliteTable('transcript_index', {
   file: text('file').primaryKey(),
   bytes: integer('bytes').notNull(),
+  /**
+   * The agent backend whose history this transcript came from, by the host's id. A
+   * row from before the column is Claude Code's, the only backend that kept
+   * one then.
+   */
+  backend: text('backend').notNull().default('claude-code'),
   /** Messages taken from this file. Lets a pass report progress without a COUNT. */
   messages: integer('messages').notNull().default(0),
   indexedAt: text('indexed_at').notNull().default(now)

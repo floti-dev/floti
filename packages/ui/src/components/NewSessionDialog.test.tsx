@@ -170,7 +170,7 @@ describe('NewSessionDialog', () => {
   })
 
   it('walks into a folder’s conversations with the arrows and reopens one', async () => {
-    const props = renderDialog()
+    const props = renderDialog({ agents: AGENTS })
     await userEvent.keyboard('timepiece{ArrowDown}{ArrowDown}')
     expect(highlighted()).toBe('Resume named breaks rollout')
     expect(within(list()).getByRole('option', { name: 'Resume named breaks rollout' }).textContent).toContain(
@@ -381,7 +381,7 @@ const workerAgent = launchAgent('worker', {
   disallowedTools: ['mcp__floti-plugin-trackr__create']
 })
 const docsWriter = launchAgent('docs-writer', { backends: [], listedBackends: ['codex'] })
-const CLAUDE_BACKEND: InstalledBackend = { id: 'claude-code', name: 'Claude Code', models: ['opus', 'sonnet', 'haiku', 'fable'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], auto: true }
+const CLAUDE_BACKEND: InstalledBackend = { id: 'claude-code', name: 'Claude Code', models: ['opus', 'sonnet', 'haiku', 'fable'], efforts: ['low', 'medium', 'high', 'xhigh', 'max'], auto: true, resumeCommand: 'claude --resume' }
 const AGENTS: LaunchAgents = {
   agents: [docsWriter, researchLead, workerAgent],
   bad: [{ name: 'deploy-check', file: 'deploy-check.md', problem: 'permission must be plan or auto', problems: [], hash: null }],

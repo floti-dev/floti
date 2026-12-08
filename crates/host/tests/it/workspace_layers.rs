@@ -21,7 +21,7 @@ use floti_host::agent_definitions::{AgentDefinition, DefinitionSource, FixedDefi
 use floti_host::platform::links::is_link;
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::platform::socket::Endpoint;
-use floti_host::server::HostConfig;
+use floti_host::server::{HostConfig, TEST_HOST_PROTOCOL};
 use floti_host::testkit::{OtherAgent, PATIENCE, RunningHost, TestClient, TestDirs};
 use floti_protocol::channels::common::SessionStatus;
 use floti_protocol::channels::host::HostStopReason;
@@ -392,7 +392,11 @@ async fn each_agents_own_parts_reach_that_agent_alone_and_every_other_launch_nam
 #[tokio::test(flavor = "multi_thread")]
 async fn a_client_on_protocol_4_3_is_told_only_the_workspace_parts_4_3_has() {
     const V4_3: ProtocolVersion = ProtocolVersion::new(4, 3);
+    const V4_4: ProtocolVersion = ProtocolVersion::new(4, 4);
     let world = World::new();
+    // A host on 4.4, the first with the parts 4.3 lacks, so a 4.3 client is
+    // the one minor behind it that is let in, whatever this build's version.
+    std::fs::write(world.dirs.data.join(TEST_HOST_PROTOCOL), V4_4.to_string()).unwrap();
     let host = world.host();
     let workspace = world.folder("every agent's workspace");
     for folder in [".claude/commands", ".codex/prompts", ".pi/extensions"] {
@@ -426,9 +430,16 @@ async fn a_client_on_protocol_4_3_is_told_only_the_workspace_parts_4_3_has() {
     assert_eq!(launched.session.status, SessionStatus::Running);
     assert_eq!(launched.not_taken, [WorkspacePart::Commands]);
 
-    // A client on this build's version is told every part.
+    // A client on the host's version is told every part.
+    let mut current = TestClient::connect_at(&world.endpoint, V4_4, TERMINAL).await;
+    assert_eq!(current.welcome.protocol, V4_4);
     let (launched, _) = world
-        .launch(CLAUDE, &repo, std::slice::from_ref(&workspace))
+        .launch_by(
+            &mut current,
+            CLAUDE,
+            &repo,
+            std::slice::from_ref(&workspace),
+        )
         .await;
     assert_eq!(
         launched.not_taken,

@@ -730,6 +730,10 @@ impl Resumer for OtherAgentBackend {
             folder,
         )
     }
+
+    fn command(&self) -> &'static str {
+        "other-agent --continue"
+    }
 }
 
 #[cfg(test)]

@@ -42,7 +42,8 @@ export function installedBackends(backends: readonly P.BackendDescriptor[]): Ins
       models: [...backend.models],
       efforts: [...backend.efforts],
       auto: backend.auto,
-      sandboxRunsWorkspaceActions: backend.sandboxRunsWorkspaceActions
+      sandboxRunsWorkspaceActions: backend.sandboxRunsWorkspaceActions,
+      ...(backend.resumeCommand === null ? {} : { resumeCommand: backend.resumeCommand })
     }))
 }
 

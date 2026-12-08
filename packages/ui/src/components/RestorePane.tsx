@@ -176,8 +176,8 @@ export function RestorePane({
         </ul>
 
         <p className="mt-3 mb-[18px] text-[11.5px] leading-normal text-fg-subtle">
-          Each one runs <span className="font-mono text-fg-muted">claude --resume</span> in its own
-          folder with its own profile and agent, in the tab it had. Not now keeps them at the top of History (Ctrl+H).
+          Each one is reopened by the agent CLI it ran on, in its own folder with its own profile and agent, in the
+          tab it had. Not now keeps them at the top of History (Ctrl+H).
           {elsewhere !== null && <> {elsewhere}</>}
         </p>
 

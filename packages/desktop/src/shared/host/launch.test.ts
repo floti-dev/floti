@@ -21,7 +21,8 @@ function descriptor(id: string, name: string, features: P.BackendFeature[]): P.B
     models: [],
     efforts: [],
     auto: false,
-    sandboxRunsWorkspaceActions: false
+    sandboxRunsWorkspaceActions: false,
+    resumeCommand: null
   }
 }
 

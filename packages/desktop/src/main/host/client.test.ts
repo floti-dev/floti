@@ -136,7 +136,8 @@ describe('the host client', { timeout: PATIENCE }, () => {
         models: [],
         efforts: [],
         auto: false,
-        sandboxRunsWorkspaceActions: false
+        sandboxRunsWorkspaceActions: false,
+        resumeCommand: null
       })
     ])
   })

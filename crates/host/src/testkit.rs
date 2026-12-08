@@ -1020,6 +1020,10 @@ impl Resumer for FakeAgentBackend {
             folder,
         )
     }
+
+    fn command(&self) -> &'static str {
+        "fake-agent --resume"
+    }
 }
 
 #[cfg(test)]

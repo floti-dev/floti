@@ -1483,7 +1483,8 @@ export interface IpcRequests {
     response: HistorySession | null
   }
   /**
-   * Spawns `claude --resume <id>` in the directory history recorded. Rejects
+   * Reopens the conversation on the backend that ran it, with its own resume
+   * command (`claude --resume <id>`), in the directory history recorded. Rejects
    * with a readable sentence when the transcript or the directory has gone,
    * rather than opening a tab that prints "No conversation found" and exits.
    */

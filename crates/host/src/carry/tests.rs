@@ -43,6 +43,7 @@ impl World {
         archive::archive_transcript(
             self.conn(),
             &ArchiveInput {
+                backend: &floti_protocol::BackendId::claude_code(),
                 file: &format!("C:\\a home\\{session}.jsonl"),
                 session_id: session,
                 bytes: 100,

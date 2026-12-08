@@ -11,9 +11,10 @@ use floti_protocol::channels::sessions::{
 use serde_json::json;
 
 use super::index::HistoryIndex;
-use super::{archive, directory_exists, index_history, read_indexed};
+use super::{archive, directory_exists, index_every, index_history, read_indexed};
 use crate::Result;
 use crate::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
+use crate::agent::codex::{CodexBackend, CodexSettings};
 use crate::agent::{AgentBackend, Conversation, HistorySource, Transcript};
 use crate::platform::process_tree::Native as NativeTree;
 use crate::store::Store;
@@ -816,4 +817,182 @@ fn a_turn_that_ends_on_thinking_never_finished_and_its_thinking_is_not_the_last_
         ]
     );
     assert_eq!(archived.messages[3].role, ArchiveRole::Assistant);
+}
+
+// ---------------------------------------------------------------------------
+// Several backends in one index
+// ---------------------------------------------------------------------------
+
+const CODEX_ONE: &str = "33333333-3333-4333-8333-333333333333";
+
+/// Codex beside Claude Code, its `CODEX_HOME` in the same home.
+fn codex(world: &Claude) -> CodexBackend {
+    CodexBackend::new(CodexSettings {
+        program: "codex".into(),
+        config_dir: world.dirs.home.join(".codex"),
+        pass_config_dir: true,
+        search_first: Vec::new(),
+    })
+}
+
+/// Writes a Codex rollout for `id` in `cwd`: its meta, one prompt as the TUI
+/// shows it and the answer, as Codex writes them.
+fn rollout(world: &Claude, id: &str, cwd: &Path, at_ms: u64, prompt: &str) -> PathBuf {
+    let dir = world
+        .dirs
+        .home
+        .join(".codex")
+        .join("sessions")
+        .join("2026")
+        .join("12")
+        .join("07");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join(format!("rollout-2026-12-07T16-11-59-{id}.jsonl"));
+    let cwd = cwd.display().to_string();
+    let lines = [
+        json!({ "timestamp": iso(at_ms), "type": "session_meta",
+                "payload": { "id": id, "cwd": cwd, "timestamp": iso(at_ms) } }),
+        json!({ "timestamp": iso(at_ms), "type": "event_msg",
+                "payload": { "type": "user_message", "message": prompt } }),
+        json!({ "timestamp": iso(at_ms + 1000), "type": "response_item",
+                "payload": { "type": "message", "role": "assistant",
+                             "content": [{ "type": "output_text", "text": "Noted." }] } }),
+    ];
+    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
+    std::fs::write(&file, text).unwrap();
+    file
+}
+
+fn pass_as(store: &Mutex<Store>, source: &dyn HistorySource, backend: &BackendId) {
+    index_history(|| store.lock().unwrap(), source, backend, &|| true).expect("a pass");
+}
+
+/// Everything the index and the archive hold of `id`, `backend`'s: its
+/// prompts, its session with its transcript mark, its archive state, and
+/// every archive cursor the backend keeps.
+fn rows_of(store: &Mutex<Store>, backend: &BackendId, id: &str) -> String {
+    let prompts = prompts_of(store, id);
+    let session = session_of(store, id);
+    let guard = store.lock().unwrap();
+    let conn = guard.connection();
+    let cursors = archive::indexed_files(conn, backend).unwrap();
+    let state = archive::state_of(conn, id).unwrap();
+    format!("{prompts:?}\n{session:?}\n{state:?}\n{cursors:?}")
+}
+
+#[test]
+fn each_backends_pass_leaves_every_other_backends_prompts_sessions_marks_and_cursors_as_they_were()
+{
+    let world = Claude::new();
+    let alpha = world.project("alpha");
+    let beta = world.project("beta");
+    let claude_id = BackendId::claude_code();
+    let codex_id = BackendId::new("codex");
+    let claude_file = world.transcript(
+        "a",
+        ONE,
+        &alpha,
+        &[
+            ("user", &uuid(1), T0, "plan the release"),
+            ("assistant", &uuid(2), T0 + 1, "planned"),
+        ],
+    );
+    let rollout_file = rollout(&world, CODEX_ONE, &beta, T0 + 10, "fix the export");
+    let store = Mutex::new(world.open_store());
+    let claude = world.backend();
+    let codex = codex(&world);
+    pass_as(&store, claude.history().unwrap(), &claude_id);
+    pass_as(&store, codex.history().unwrap(), &codex_id);
+
+    let claude_rows = rows_of(&store, &claude_id, ONE);
+    let session = session_of(&store, ONE).unwrap();
+    assert_eq!(session.backend, claude_id);
+    assert!(session.transcript_file.is_some());
+    assert_eq!(prompts_of(&store, ONE), ["plan the release"]);
+    let listed = session_of(&store, CODEX_ONE).unwrap();
+    assert_eq!(listed.backend, codex_id);
+    assert!(listed.transcript_file.is_some());
+    assert_eq!(prompts_of(&store, CODEX_ONE), ["fix the export"]);
+    assert!(
+        archive::indexed_files(store.lock().unwrap().connection(), &codex_id)
+            .unwrap()
+            .contains_key(&rollout_file.display().to_string())
+    );
+
+    // Codex's rollout goes: its pass marks its own session's transcript gone
+    // and forgets its own cursor, and nothing of Claude Code's.
+    std::fs::remove_file(&rollout_file).unwrap();
+    pass_as(&store, codex.history().unwrap(), &codex_id);
+    assert!(
+        session_of(&store, CODEX_ONE)
+            .unwrap()
+            .transcript_file
+            .is_none()
+    );
+    assert!(
+        archive::indexed_files(store.lock().unwrap().connection(), &codex_id)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(rows_of(&store, &claude_id, ONE), claude_rows);
+
+    // Claude Code's prompt record starts over and its transcript goes: its
+    // pass resets its own prompts and marks, and nothing of Codex's.
+    let codex_rows = rows_of(&store, &codex_id, CODEX_ONE);
+    std::fs::write(world.history_file(), "").unwrap();
+    std::fs::remove_file(&claude_file).unwrap();
+    pass_as(&store, claude.history().unwrap(), &claude_id);
+    assert_ne!(rows_of(&store, &claude_id, ONE), claude_rows);
+    assert_eq!(rows_of(&store, &codex_id, CODEX_ONE), codex_rows);
+}
+
+/// Claude Code's conversations, every transcript of which fails to read.
+struct Failing<'a>(&'a ClaudeCodeBackend);
+
+impl HistorySource for Failing<'_> {
+    fn conversations(&self) -> Result<Vec<Conversation>> {
+        self.0.history().unwrap().conversations()
+    }
+
+    fn transcript(&self, _id: &str) -> Result<Option<Transcript>> {
+        Err(crate::Error::backend(
+            &BackendId::claude_code(),
+            "read a transcript that cannot be read",
+        ))
+    }
+}
+
+#[test]
+fn a_backend_whose_pass_fails_is_named_and_the_backends_after_it_are_still_indexed() {
+    let world = Claude::new();
+    let alpha = world.project("alpha");
+    world.transcript(
+        "a",
+        ONE,
+        &alpha,
+        &[("user", &uuid(1), T0, "plan the release")],
+    );
+    rollout(&world, CODEX_ONE, &alpha, T0 + 10, "fix the export");
+    let store = Mutex::new(world.open_store());
+    let claude = world.backend();
+    let codex = codex(&world);
+    let (claude_id, codex_id) = (BackendId::claude_code(), BackendId::new("codex"));
+    let failing = Failing(&claude);
+    let error = index_every(
+        || store.lock().unwrap(),
+        &[
+            (&failing as &dyn HistorySource, &claude_id),
+            (codex.history().unwrap(), &codex_id),
+        ],
+        &|| true,
+    );
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|error| error.contains("cannot be read")),
+        "{error:?}"
+    );
+    let listed = session_of(&store, CODEX_ONE).expect("Codex's pass still ran");
+    assert_eq!(listed.backend, codex_id);
+    assert_eq!(prompts_of(&store, CODEX_ONE), ["fix the export"]);
 }
