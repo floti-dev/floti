@@ -19,12 +19,12 @@ use floti_protocol::channels::agent_desktop::{
     AgentDesktopAnswer, AgentDesktopCalls, AgentDesktopOutcome, AgentDesktopToolAnswer,
     AgentDesktopToolCall,
 };
-use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::channels::common::{PermissionMode, SessionRecord};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
 use floti_protocol::channels::sessions::{
-    EffortLevel, LaunchChoices, LaunchSessionRequest, LaunchedSession, SessionActivity,
-    SessionActivityState, SessionLaunch, SessionList,
+    EffortLevel, LaunchChoices, LaunchSessionRequest, LaunchedSession, RenameSessionRequest,
+    SessionActivity, SessionActivityState, SessionLaunch, SessionList, SessionRename,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::{BackendFeature, BackendId, Payload};
@@ -1346,4 +1346,105 @@ pub async fn workspace_skills<S: Subject>() {
     assert!(launched.not_taken.is_empty(), "{launched:?}");
     assert_eq!(tree_state(&workspace), before);
     host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// The agent titles its session
+// ---------------------------------------------------------------------------
+
+/// The agent calls `session_title` and the session's title, as a window
+/// lists it, is the one asked for. A name the person gave the tab stays its
+/// name: the agent's next title is kept beside it, never in its place.
+pub async fn agent_titles_its_session<S: Subject>() {
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let mut window = world.client().await;
+    window.subscribe_on(ACTIVITY, "session:activity").await;
+    let session = world
+        .start(world.request(&world.project("titled"), "titled"))
+        .await;
+
+    let titled = agent_titles(
+        &world,
+        &mut window,
+        &session,
+        "Agents page: edit and delete",
+    )
+    .await;
+    assert_eq!(titled.label, None, "{titled:?}");
+    assert_eq!(
+        titled.name, session.record.name,
+        "the name is never rewritten"
+    );
+
+    let renamed = window
+        .request::<SessionRename>(&RenameSessionRequest {
+            id: session.id(),
+            label: Some("Mine".into()),
+        })
+        .await
+        .expect("the session is renamed");
+    assert_eq!(renamed.label.as_deref(), Some("Mine"));
+    let titled = agent_titles(&world, &mut window, &session, "Agents page: tests").await;
+    assert_eq!(titled.label.as_deref(), Some("Mine"), "{titled:?}");
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// Has `session`'s agent call `session_title` with `title`, and answers the
+/// session's row once `window` has heard of the title and lists it.
+async fn agent_titles<S: Subject>(
+    world: &World<S>,
+    window: &mut TestClient,
+    session: &Session,
+    title: &str,
+) -> SessionRecord {
+    let at = world.reread(session).tool_calls.len();
+    let arguments = json!({ "title": title });
+    world
+        .type_line(
+            session,
+            &format!("/mcp floti-sessions session_title {arguments}"),
+        )
+        .await;
+    let called = world
+        .until("floti-sessions to answer session_title", session, |run| {
+            let call = run.tool_calls.get(at)?;
+            call.is_error.is_some().then(|| call.clone())
+        })
+        .await;
+    assert_eq!(
+        (called.server.as_str(), called.tool.as_str()),
+        ("floti-sessions", "session_title")
+    );
+    assert_eq!(called.is_error, Some(false), "{called:?}");
+    assert_eq!(
+        called.text.as_deref(),
+        Some(format!("Titled this session: {title}").as_str())
+    );
+    // A window lists the sessions again when it hears of their activity;
+    // the title has to be in the listing that follows some publication.
+    let deadline = std::time::Instant::now() + PATIENCE;
+    let mut listed = Vec::new();
+    loop {
+        let row = window
+            .request::<SessionList>(&())
+            .await
+            .expect("the sessions are listed")
+            .into_iter()
+            .find(|row| row.id == session.id())
+            .expect("the session's row");
+        if row.title.as_deref() == Some(title) {
+            return row;
+        }
+        listed.push(row.title);
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match window.next(left).await {
+            Some(Message::Event(event)) if event.subscription == ACTIVITY => {}
+            Some(_) => {}
+            None => panic!(
+                "{} never listed the title {title:?}; listed {listed:?}",
+                S::ID
+            ),
+        }
+    }
 }
