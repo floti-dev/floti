@@ -256,10 +256,13 @@ async fn s3_a_forward_closes_when_its_session_ends_and_is_not_opened_again() {
     let port = serve_in(&mut client, id).await;
 
     // Half a request: the server waits for the rest, so the connection
-    // stays open until something ends it.
+    // stays open until something ends it. The host taking it back is the
+    // forward connected and carrying it, not still being opened.
+    let half = b"GET /slow HTTP/1.1\r\n";
     open_forward(&mut client, 30, id, port).await;
-    client.type_into(30, b"GET /slow HTTP/1.1\r\n").await;
-    // The forward is carried: a request on a second one is answered.
+    client.type_into(30, half).await;
+    client.wait_granted(30, half.len() as u64).await;
+    // A request on a second forward is answered beside it.
     open_forward(&mut client, 31, id, port).await;
     client
         .type_into(31, b"GET /ready HTTP/1.1\r\nHost: localhost\r\n\r\n")
@@ -272,7 +275,7 @@ async fn s3_a_forward_closes_when_its_session_ends_and_is_not_opened_again() {
 
     end_session(&mut client, id).await;
     // Closed, whichever the host saw first: the session's end, or its
-    // server's connection ending with it.
+    // server's connection ending with it, closed (no sentence) or reset.
     if let Some(reason) = client.wait_stream_closed(30).await {
         assert!(
             reason == format!("Session {id} has ended, so its forwarded connection is closed.")

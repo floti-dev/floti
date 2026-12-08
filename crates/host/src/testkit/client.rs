@@ -58,6 +58,9 @@ pub struct TestClient {
     withholding: bool,
     /// Credit withheld, per stream.
     owed: HashMap<u64, u64>,
+    /// Credit the host granted back, per stream: how many of the bytes sent
+    /// on it the host has taken.
+    granted: HashMap<u64, u64>,
     pub welcome: Welcome,
 }
 
@@ -219,6 +222,7 @@ impl TestClient {
             ended: false,
             withholding: false,
             owed: HashMap::new(),
+            granted: HashMap::new(),
             welcome: Welcome {
                 protocol,
                 host_version: String::new(),
@@ -519,6 +523,20 @@ impl TestClient {
         }
     }
 
+    /// Waits up to [`PATIENCE`] for the host to grant back credit for at
+    /// least `bytes` of what was sent on `stream`: it has taken them, so a
+    /// stream being opened is open. Panics when it does not.
+    pub async fn wait_granted(&mut self, stream: u64, bytes: u64) {
+        let deadline = Instant::now() + PATIENCE;
+        while self.granted.get(&stream).copied().unwrap_or(0) < bytes {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(
+                !left.is_zero() && self.pump(left).await,
+                "the host did not take {bytes} bytes on stream {stream} within {PATIENCE:?}"
+            );
+        }
+    }
+
     /// Every byte received on `stream` so far.
     pub fn stream_bytes(&self, stream: u64) -> &[u8] {
         self.stream_bytes.get(&stream).map_or(&[], Vec::as_slice)
@@ -597,7 +615,9 @@ impl TestClient {
             Message::StreamClose(close) => {
                 self.closed_streams.insert(close.stream, close.reason);
             }
-            Message::StreamCredit(_) => {}
+            Message::StreamCredit(credit) => {
+                *self.granted.entry(credit.stream).or_default() += credit.bytes;
+            }
             other => self.pending.push_back(other),
         }
         true
