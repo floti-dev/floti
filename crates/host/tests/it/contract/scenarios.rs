@@ -862,7 +862,14 @@ pub async fn workspace_skills<S: Subject>() {
         // real skills.
         assert_eq!(run.skill_folders.len(), 2, "{run:?}");
         for folder in &run.skill_folders {
-            assert!(folder.starts_with(resolved(&world.dirs.data)), "{folder:?}");
+            // The agent is handed the host's spelling of its data folder;
+            // the temporary folder may be reached through a link (macOS's
+            // `/var`) or a short name (Windows' `RUNNER~1`), so both sides
+            // are compared resolved.
+            assert!(
+                resolved(folder).starts_with(resolved(&world.dirs.data)),
+                "{folder:?}"
+            );
             let skills = folder.join("skills");
             assert!(is_link(&skills), "{} is a link", skills.display());
         }

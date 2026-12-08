@@ -206,9 +206,9 @@ describe('sessions through the local host', () => {
       sessionId: 'c0ffee00-0000-4000-8000-000000000003',
       project: '/work/app',
       title: 'plan the release',
-      label: 'Release prep'
+      label: 'Release prep',
+      backend: CLAUDE_CODE_BACKEND
     })
-    expect(resumed.history).not.toHaveProperty('backend')
     expect(resumed.history).not.toHaveProperty('match')
     expect(w.host.sessions.list().map((session) => session.id)).toEqual([9])
   })

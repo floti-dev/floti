@@ -879,11 +879,12 @@ fn claude_code_is_given_floti_hook_in_its_launchs_settings_file_and_its_hook_ref
             text(&seen).replace('\\', "/")
         ),
     );
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    // Runnable as the test binary is: the same permissions carry the execute
+    // bits where the OS has them, with no branch on the OS here.
+    let runnable = std::fs::metadata(std::env::current_exe().unwrap())
+        .unwrap()
+        .permissions();
+    std::fs::set_permissions(&program, runnable).unwrap();
     let folder = world.launch_folder();
     let binding = world.backend.hook().expect("its rules are the hook's");
     assert_eq!(binding.format().name(), "claude-code");

@@ -308,6 +308,23 @@ async fn next_list(client: &mut TestClient) -> Vec<PluginInfo> {
     }
 }
 
+/// The first list published on `plugins:changed` whose only plugin is past
+/// `revision`. A list can be published at the same revision before it, when
+/// what the plugin runs changes state (its background or service starting).
+async fn list_past(client: &mut TestClient, revision: u64) -> Vec<PluginInfo> {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let listed = next_list(client).await;
+        if only(&listed).revision > revision {
+            return listed;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no list past revision {revision} within {PATIENCE:?}"
+        );
+    }
+}
+
 fn only(listed: &[PluginInfo]) -> &PluginInfo {
     assert_eq!(listed.len(), 1, "{listed:#?}");
     &listed[0]
@@ -595,11 +612,8 @@ async fn an_edited_page_file_reads_the_folder_again_and_is_served_at_the_new_rev
         "<!doctype html><p>second, longer</p>",
     )
     .unwrap();
-    let read_again = next_list(&mut subscriber).await;
-    assert!(
-        only(&read_again).revision > added.revision,
-        "the edit read the folder again"
-    );
+    // The edit reads the folder again, at a new revision.
+    let read_again = list_past(&mut subscriber, added.revision).await;
     let page = world.file("watched", "panel/index.html").await;
     assert_eq!(page.body.0, b"<!doctype html><p>second, longer</p>");
     assert_eq!(page.revision, only(&read_again).revision);
