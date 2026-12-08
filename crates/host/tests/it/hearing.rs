@@ -2217,6 +2217,9 @@ async fn s11_a_claude_code_parents_wait_is_moved_to_the_background_and_its_resul
         .await
         .done();
     let worker = world.child_of(&parent, "worker").await;
+    // The end of the worker's first turn is news that would answer the wait
+    // at once; it is taken first, so the wait has nothing until the report.
+    world.calm(&parent, &["worker"]).await;
 
     // The parent's agent waits with its own tool call. It lasts past the
     // limit, so its CLI moves it to the background and the parent is idle.
@@ -2831,6 +2834,9 @@ async fn s8_a_start_with_wait_carrying_the_tasks_extension_is_a_task_with_the_ne
         .await
         .done();
     let old = world.child_of(&parent, "old").await;
+    // Its first turn has ended and that news is taken, so its report is the
+    // only news it leaves, whenever the turn would have ended.
+    world.calm(&parent, &["old"]).await;
     old.report("note", "old news").await.done();
 
     let id = parent
@@ -3601,6 +3607,9 @@ async fn s22_a_start_with_wait_returns_the_new_childs_name_and_its_next_news_and
         .await
         .done();
     let old = world.child_of(&parent, "old").await;
+    // Its first turn has ended and that news is taken, so its report is the
+    // only news it leaves, whenever the turn would have ended.
+    world.calm(&parent, &["old"]).await;
     old.report("note", "old news").await.done();
     let mut started = parent
         .open(
@@ -3620,19 +3629,9 @@ async fn s22_a_start_with_wait_returns_the_new_childs_name_and_its_next_news_and
     assert_eq!(body["name"], "fresh");
     let heard = Heard(body);
     assert_eq!(heard.events(), ["fresh:report"], "{heard:?}");
-    // The other child's news stays for the next wait: its report, and the
-    // end of its first turn when that has come by now.
+    // The other child's news stays for the next wait.
     let rest = parent.hear(json!({})).await;
-    let events = rest.events();
-    assert_eq!(
-        events.first().map(String::as_str),
-        Some("old:report"),
-        "{rest:?}"
-    );
-    assert!(
-        events[1..].iter().all(|event| event == "old:turn_ended"),
-        "{rest:?}"
-    );
+    assert_eq!(rest.events(), ["old:report"], "{rest:?}");
     assert_eq!(rest.news()[0]["text"], "old news");
 
     // From the shell, the same: the command prints the name and the news.
