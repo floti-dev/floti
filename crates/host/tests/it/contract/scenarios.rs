@@ -836,7 +836,7 @@ pub async fn child_from_an_agent_file<S: Subject>() {
         .until("the child to take the text sent to it", &child, |run| {
             run.prompts
                 .iter()
-                .any(|prompt| prompt.trim_end() == "second task")
+                .any(|prompt| is_line(prompt, "second task"))
                 .then_some(())
         })
         .await;
