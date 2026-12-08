@@ -76,6 +76,10 @@
 // a read of its own after a pause. Text submitted while a turn runs is queued
 // and taken as the next turn once that one ends. The run log records each
 // (`pastes`, `submitKeys`, `prompts`, `queued`, `interrupts`; `common.mjs`).
+// It reports idle only once it reads what is typed, raw, as the real CLI
+// does: text typed sooner would meet a terminal still in line mode, which
+// turns CR into LF. A number in `<config>/fake-start-delay-ms` makes getting
+// ready to read take that much longer, as a slow machine's start does.
 //
 // Commands typed at its prompt:
 //   /exit        exit 0
@@ -1635,7 +1639,17 @@ out(
 )
 out(ENABLE_BRACKETED_PASTE)
 drawPrompt()
-setStatus('idle')
+
+/** How much longer getting ready to read takes: `<config>/fake-start-delay-ms`, or none. */
+function startDelayMs() {
+  try {
+    return Number(readFileSync(join(configDir, 'fake-start-delay-ms'), 'utf8').trim()) || 0
+  } catch {
+    return 0
+  }
+}
+const startDelay = startDelayMs()
+if (startDelay > 0) await new Promise((resolve) => setTimeout(resolve, startDelay))
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdin.setEncoding('utf8')
@@ -1657,3 +1671,5 @@ process.stdin.on('data', (chunk) => input.feed(chunk))
 process.stdin.on('end', () => exit(0))
 log.listening = true
 saveLog()
+// Idle only now that what is typed is read, raw: a host sends at once.
+setStatus('idle')
