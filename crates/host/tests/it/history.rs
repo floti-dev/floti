@@ -30,6 +30,8 @@ use floti_protocol::channels::sessions::{
 use floti_protocol::{BackendId, EventChannel, Message, Payload};
 use serde_json::{Value, json};
 
+use crate::common::paths::resolved;
+
 fn ids(page: &HistoryPage) -> Vec<&str> {
     page.sessions
         .iter()
@@ -584,7 +586,8 @@ fn codex_runs(codex: &FakeCodex) -> String {
 async fn a_codex_conversation_is_listed_archived_and_resumed_beside_claude_codes() {
     let world = Claude::new();
     let codex = FakeCodex::install(&world.dirs);
-    let project = world.project("alpha");
+    // As Codex reports the folder it works in, links resolved.
+    let project = resolved(&world.project("alpha"));
     let elsewhere = world.project("beta");
     let mut config = world.hosting_config();
     config
@@ -721,7 +724,8 @@ async fn a_codex_conversation_is_listed_archived_and_resumed_beside_claude_codes
 async fn a_codex_session_stopped_for_an_update_is_restored_with_codex_resume_in_its_folder() {
     let world = Claude::new();
     let codex = FakeCodex::install(&world.dirs);
-    let project = world.project("alpha");
+    // As Codex reports the folder it works in, links resolved.
+    let project = resolved(&world.project("alpha"));
     let with_codex = || {
         let mut config = world.hosting_config();
         config

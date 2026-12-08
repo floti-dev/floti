@@ -114,16 +114,7 @@ pub struct Acted {
     pub asked: bool,
 }
 
-/// `path` with links resolved, in the form a process reports its own folder
-/// in (no `\\?\` on Windows).
-pub fn resolved(path: &Path) -> PathBuf {
-    let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let text = canonical.to_string_lossy();
-    match text.strip_prefix(r"\\?\") {
-        Some(plain) => PathBuf::from(plain),
-        None => canonical,
-    }
-}
+pub use crate::common::paths::resolved;
 
 /// The fake CLI `script` in `test/fake-agents`, with links resolved.
 pub fn fake_script(script: &str) -> PathBuf {
