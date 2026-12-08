@@ -1132,6 +1132,10 @@ mod registry_tests {
         env.vars
             .insert("CODEX_HOME".into(), codex.home().as_os_str().to_owned());
         let all = host_backends(&env);
+        // The catalog is read off the caller's thread; a welcome made once
+        // it has been read lists it.
+        all[1].read_choices_ahead();
+        all[1].choices_read_within(crate::testkit::PATIENCE);
         let descriptor = all[1].capabilities();
         assert_eq!(descriptor.models, ["gpt-6-luna", "gpt-5.6-luna"]);
         assert_eq!(descriptor.efforts, EFFORTS);

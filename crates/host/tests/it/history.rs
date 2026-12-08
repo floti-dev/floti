@@ -568,6 +568,13 @@ async fn codex_log(codex: &FakeCodex, found: impl Fn(&Value) -> bool) -> Value {
     }
 }
 
+/// Waits until the fake Codex reads its terminal raw. Typed sooner, a
+/// terminal on macOS and Linux still reads lines and turns each CR into a
+/// line feed, which is no submit key to Codex.
+async fn codex_listens(codex: &FakeCodex) {
+    codex_log(codex, |log| log["listening"] == true).await;
+}
+
 /// Every run log the fake Codex wrote, for a failure to show what it did.
 fn codex_runs(codex: &FakeCodex) -> String {
     serde_json::to_string_pretty(&codex.logs()).unwrap_or_default()
@@ -600,6 +607,7 @@ async fn a_codex_conversation_is_listed_archived_and_resumed_beside_claude_codes
         .await
         .unwrap();
     client.attach(2, session.id).await;
+    codex_listens(&codex).await;
     client
         .type_into(2, b"plan the release\r/act read notes.txt\r/exit\r")
         .await;
@@ -736,6 +744,7 @@ async fn a_codex_session_stopped_for_an_update_is_restored_with_codex_resume_in_
         .await
         .unwrap();
     client.attach(2, session.id).await;
+    codex_listens(&codex).await;
     client.type_into(2, b"plan the release\r").await;
     // The turn is in its rollout and the hook's record named the conversation.
     let first = codex_log(&codex, |log| {
