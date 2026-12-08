@@ -4,20 +4,27 @@ export { CLAUDE_CODE_BACKEND } from '@floti/core/types'
 
 /**
  * A descriptor as a host may send it: one before protocol 4.4 has no models,
- * effort levels or Auto.
+ * effort levels or Auto, and one before 4.5 does not say whether its sandbox
+ * runs what stays in the workspace.
  */
-type DescriptorFromHost = Omit<BackendDescriptor, 'models' | 'efforts' | 'auto'> &
-  Partial<Pick<BackendDescriptor, 'models' | 'efforts' | 'auto'>>
+type DescriptorFromHost = Omit<BackendDescriptor, 'models' | 'efforts' | 'auto' | 'sandboxRunsWorkspaceActions'> &
+  Partial<Pick<BackendDescriptor, 'models' | 'efforts' | 'auto' | 'sandboxRunsWorkspaceActions'>>
 
 /**
  * A host's welcome with every backend's choices filled in: what an older host
- * did not say is no model to offer, no effort level and no Auto, so a reader
- * never meets a missing list.
+ * did not say is no model to offer, no effort level, no Auto and a backend
+ * that asks about each action, so a reader never meets a missing list.
  */
 export function welcomeWithChoices(welcome: Omit<Welcome, 'backends'> & { backends: DescriptorFromHost[] }): Welcome {
   return { ...welcome, backends: welcome.backends.map(descriptorWithChoices) }
 }
 
 function descriptorWithChoices(backend: DescriptorFromHost): BackendDescriptor {
-  return { ...backend, models: backend.models ?? [], efforts: backend.efforts ?? [], auto: backend.auto ?? false }
+  return {
+    ...backend,
+    models: backend.models ?? [],
+    efforts: backend.efforts ?? [],
+    auto: backend.auto ?? false,
+    sandboxRunsWorkspaceActions: backend.sandboxRunsWorkspaceActions ?? false
+  }
 }

@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 4 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 5 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -724,7 +724,15 @@ efforts: Array<EffortLevel>,
  * decides each action no rule names. Auto is offered only for a backend
  * that has it. A host before protocol 4.4 sends none, which reads as no.
  */
-auto: boolean, };
+auto: boolean, 
+/**
+ * Whether its own sandbox runs actions inside the workspace without
+ * asking in Ask and Accept edits, asking only before it leaves the
+ * sandbox: a launcher says so where such a backend is chosen with one
+ * of those modes. A host before protocol 4.5 sends none, which reads as
+ * no.
+ */
+sandboxRunsWorkspaceActions: boolean, };
 
 /**
  * Something Floti can do or show for a backend's sessions.

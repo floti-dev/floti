@@ -10,6 +10,7 @@ use floti_protocol::channels::common::PermissionMode;
 use super::EventFormat;
 use crate::agent::Composition;
 use crate::agent::rules::{Effect, LaunchRules, PathStyle, Rule, RuleSet, SessionFolders};
+use crate::platform::command_shell::CommandShell;
 use crate::platform::path_style::{Native as NativePaths, PathSpelling};
 use crate::{Error, Result};
 
@@ -34,6 +35,18 @@ impl HookCommand {
     /// The arguments after the program.
     pub fn args(&self) -> Vec<OsString> {
         vec!["hook".into(), self.format.into()]
+    }
+
+    /// The command as one line `shell` reads back as this program, `hook` and
+    /// the format, for an agent that runs its hooks in the user's own kind of
+    /// shell (Codex does: Windows PowerShell on Windows, `sh` elsewhere), as
+    /// the platform's [`CommandShell`] spells a line for it.
+    pub fn command_line(&self, shell: &dyn CommandShell) -> String {
+        shell.command_line(&[
+            self.program.to_string_lossy().into_owned(),
+            "hook".to_owned(),
+            self.format.to_owned(),
+        ])
     }
 
     /// The command as one line a POSIX shell reads, for an agent that runs

@@ -44,8 +44,13 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   agent's own add command or global config. For Claude Code that is a
   `--mcp-config` file in the session's launch folder under the host's data
   folder (`crates/host/src/agent/launch_folder.rs`), never
-  `claude mcp add-json`. A launch folder a crash left is swept at host start,
-  and only when every owner is provably gone.
+  `claude mcp add-json`. For Codex it is `-c mcp_servers.floti_<family>.url`
+  overrides on its command line, the family's name with each `-` as `_`
+  (`agent/codex/server_name.rs`), and the session's token in
+  `FLOTI_AGENT_TOKEN`, named by `bearer_token_env_var` and never on the
+  command line; each tool the launch allows up front is marked
+  `approval_mode = "approve"`. A launch folder a crash left is swept at host
+  start, and only when every owner is provably gone.
 - What a launch may run without asking reaches it as allow rules in Floti's
   grammar, one per tool (`tool(floti-agents/agents_start)`) and one per
   command (`command(floti agent start *)`), in the launch folder's

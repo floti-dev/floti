@@ -20,7 +20,8 @@ function descriptor(id: string, name: string, features: P.BackendFeature[]): P.B
     workspace: { instructionFiles: [], parts: [] } as unknown as P.WorkspaceSupport,
     models: [],
     efforts: [],
-    auto: false
+    auto: false,
+    sandboxRunsWorkspaceActions: false
   }
 }
 
@@ -136,7 +137,9 @@ describe('launchAgentsFromHost', () => {
     ])
     expect(agents.folder).toBe(listing.folder)
     expect(agents.agents[0]?.hash).toBe(listing.agents[0]!.hash)
-    expect(agents.backends).toEqual([{ id: 'claude-code', name: 'Claude Code', models: [], efforts: [], auto: false }])
+    expect(agents.backends).toEqual([
+      { id: 'claude-code', name: 'Claude Code', models: [], efforts: [], auto: false, sandboxRunsWorkspaceActions: false }
+    ])
 
     const written = launchAgentsFromHost(
       { ...listing, agents: [summary('default'), ...listing.agents.slice(1)] },
@@ -149,7 +152,7 @@ describe('launchAgentsFromHost', () => {
     expect(installedBackends([descriptor('shell', 'Shell', ['run'])])).toEqual([])
   })
 
-  it('carries each backend’s models, effort levels and Auto from its descriptor, in the host’s order', () => {
+  it('carries each backend’s models, effort levels, Auto and sandbox from its descriptor, in the host’s order', () => {
     const other = { ...descriptor('other-agent', 'Other Agent', ['run', 'resume']), models: ['small'], efforts: ['low' as const] }
     const claude = {
       ...descriptor('claude-code', 'Claude Code', ['run', 'resume']),
@@ -157,9 +160,25 @@ describe('launchAgentsFromHost', () => {
       efforts: ['low' as const, 'max' as const],
       auto: true
     }
-    expect(installedBackends([other, claude])).toEqual([
-      { id: 'other-agent', name: 'Other Agent', models: ['small'], efforts: ['low'], auto: false },
-      { id: 'claude-code', name: 'Claude Code', models: ['opus', 'sonnet'], efforts: ['low', 'max'], auto: true }
+    const codex = { ...descriptor('codex', 'Codex', ['run', 'status']), auto: true, sandboxRunsWorkspaceActions: true }
+    expect(installedBackends([other, claude, codex])).toEqual([
+      {
+        id: 'other-agent',
+        name: 'Other Agent',
+        models: ['small'],
+        efforts: ['low'],
+        auto: false,
+        sandboxRunsWorkspaceActions: false
+      },
+      {
+        id: 'claude-code',
+        name: 'Claude Code',
+        models: ['opus', 'sonnet'],
+        efforts: ['low', 'max'],
+        auto: true,
+        sandboxRunsWorkspaceActions: false
+      },
+      { id: 'codex', name: 'Codex', models: [], efforts: [], auto: true, sandboxRunsWorkspaceActions: true }
     ])
   })
 

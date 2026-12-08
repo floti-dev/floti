@@ -49,6 +49,13 @@ impl ProgramLauncher for Native {
             .expect("make the script runnable");
         name.to_owned()
     }
+
+    #[cfg(any(test, feature = "testkit"))]
+    fn write_npm_bin(&self, prefix: &Path, name: &str, script: &Path, node: &Path) -> PathBuf {
+        let bin = prefix.join("bin");
+        std::fs::create_dir_all(&bin).expect("make the bin folder");
+        bin.join(self.write_wrapper_script(&bin, name, node, &[script]))
+    }
 }
 
 /// A file, following links, with an execute bit set.

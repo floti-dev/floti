@@ -1,10 +1,11 @@
-//! Starting a program on Windows: a batch file goes through `cmd.exe` with
-//! its line in a variable; anything else runs as it is.
+//! Starting a program on Windows: an npm batch shim runs as the Node script
+//! it would run, with Node itself; any other batch file goes through
+//! `cmd.exe` with its line in a variable; anything else runs as it is.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use super::{Program, ProgramLauncher, as_given, batch};
+use super::{Program, ProgramLauncher, as_given, batch, npm_shim};
 
 /// The Windows implementation.
 #[derive(Debug, Clone, Copy, Default)]
@@ -13,11 +14,22 @@ pub struct Native;
 impl ProgramLauncher for Native {
     fn resolve(&self, program: &OsStr, args: &[OsString]) -> Program {
         match find_program(program) {
-            Some(found) if batch::is_batch_file(&found) => Program {
-                program: comspec(),
-                args: batch::cmd_args(),
-                env: vec![(batch::LINE_VAR.into(), batch::line(&found, args).into())],
-            },
+            Some(found) if batch::is_batch_file(&found) => {
+                if let Some((node, script)) = node_script(&found) {
+                    return Program {
+                        program: node.into_os_string(),
+                        args: std::iter::once(script.into_os_string())
+                            .chain(args.iter().cloned())
+                            .collect(),
+                        env: Vec::new(),
+                    };
+                }
+                Program {
+                    program: comspec(),
+                    args: batch::cmd_args(),
+                    env: vec![(batch::LINE_VAR.into(), batch::line(&found, args).into())],
+                }
+            }
             _ => as_given(program, args),
         }
     }
@@ -54,6 +66,38 @@ impl ProgramLauncher for Native {
         std::fs::write(folder.join(&file), script).expect("write a batch file");
         file
     }
+
+    #[cfg(any(test, feature = "testkit"))]
+    fn write_npm_bin(&self, prefix: &Path, name: &str, script: &Path, node: &Path) -> PathBuf {
+        let beside = prefix.join("node.exe");
+        if std::fs::hard_link(node, &beside).is_err() {
+            std::fs::copy(node, &beside).expect("put Node beside the shim");
+        }
+        let relative: Vec<String> = script
+            .strip_prefix(prefix)
+            .expect("the script is under the prefix")
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy().into_owned())
+            .collect();
+        let shim = prefix.join(format!("{name}.cmd"));
+        std::fs::write(&shim, npm_shim::written(&relative.join("\\"))).expect("write the shim");
+        shim
+    }
+}
+
+/// The Node and the script an npm shim `shim` runs: its own `node.exe` beside
+/// it where there is one, as the shim prefers, else `node` on `PATH`. `None`
+/// for a batch file that is not such a shim, or with no Node to run it.
+fn node_script(shim: &Path) -> Option<(PathBuf, PathBuf)> {
+    let text = std::fs::read(shim).ok()?;
+    let script = npm_shim::script_of(shim, &String::from_utf8_lossy(&text))?;
+    let beside = shim.with_file_name("node.exe");
+    let node = if beside.is_file() {
+        beside
+    } else {
+        find_program("node".as_ref())?
+    };
+    Some((node, script))
 }
 
 /// `%ComSpec%`, or `cmd.exe` on `PATH` when it is not set.

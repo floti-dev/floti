@@ -402,7 +402,7 @@ type Adapter = fn(&UserEnv) -> Option<Arc<dyn AgentBackend>>;
 /// Every agent adapter this host has, in the order clients list them. The
 /// first is the default a launch that names no backend gets: Claude Code.
 #[cfg(not(feature = "testkit"))]
-const ADAPTERS: &[Adapter] = &[claude_code];
+const ADAPTERS: &[Adapter] = &[claude_code, codex];
 
 /// Every agent adapter this host has, in the order clients list them. The
 /// first is the default a launch that names no backend gets: Claude Code.
@@ -410,7 +410,7 @@ const ADAPTERS: &[Adapter] = &[claude_code];
 /// `pnpm dev --drive` window asks for it ([`drive_other_agent`]); a release
 /// build, which has no `testkit` feature, cannot.
 #[cfg(feature = "testkit")]
-const ADAPTERS: &[Adapter] = &[claude_code, drive_other_agent];
+const ADAPTERS: &[Adapter] = &[claude_code, codex, drive_other_agent];
 
 /// The other fake agent, as a drive window's host offers it beside Claude
 /// Code so its backend pickers can be walked: only where the window's
@@ -427,6 +427,11 @@ fn claude_code(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
         settings,
         Arc::new(process_tree::Native),
     )))
+}
+
+fn codex(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
+    let settings = crate::agent::codex::CodexSettings::from_env(env)?;
+    Some(Arc::new(crate::agent::CodexBackend::new(settings)))
 }
 
 /// A backend for every agent adapter the host has, in [`ADAPTERS`] order,
@@ -1002,9 +1007,9 @@ mod registry_tests {
         let dirs = TestDirs::new();
         let env = dirs.user_env();
         let agents = agent_backends(&env);
-        assert_eq!(ids(&agents), [BackendId::CLAUDE_CODE]);
+        assert_eq!(ids(&agents), [BackendId::CLAUDE_CODE, "codex"]);
         let all = host_backends(&env);
-        assert_eq!(ids(&all), [BackendId::CLAUDE_CODE, "shell"]);
+        assert_eq!(ids(&all), [BackendId::CLAUDE_CODE, "codex", "shell"]);
         // The first is what a launch naming no backend gets.
         assert_eq!(all[0].id(), &BackendId::claude_code());
     }
@@ -1022,6 +1027,7 @@ mod registry_tests {
             ids(&all),
             [
                 BackendId::CLAUDE_CODE,
+                "codex",
                 crate::testkit::OtherAgentBackend::ID,
                 "shell"
             ]
@@ -1029,7 +1035,7 @@ mod registry_tests {
         // Claude Code stays the default; the other agent offers its own
         // models, no effort and no Auto.
         assert_eq!(all[0].id(), &BackendId::claude_code());
-        let other = all[1].capabilities();
+        let other = all[2].capabilities();
         assert_eq!(other.models, ["small", "large"]);
         assert!(other.efforts.is_empty());
         assert!(!other.auto);
@@ -1054,8 +1060,20 @@ mod registry_tests {
         assert_eq!(claude.efforts, EFFORTS);
         assert_eq!(claude.efforts.first(), Some(&EffortLevel::Low));
         assert!(claude.auto);
-        let shell = all[1].capabilities();
+        assert!(!claude.sandbox_runs_workspace_actions);
+        let shell = all[2].capabilities();
         assert!(shell.models.is_empty() && shell.efforts.is_empty() && !shell.auto);
+    }
+
+    #[test]
+    fn codexs_descriptor_offers_auto_and_says_its_sandbox_runs_workspace_actions() {
+        let dirs = TestDirs::new();
+        let all = host_backends(&dirs.user_env());
+        let codex = all[1].capabilities();
+        assert_eq!(all[1].name(), "Codex");
+        assert!(codex.auto, "0.174.0 has --approve-for-me");
+        assert!(codex.sandbox_runs_workspace_actions);
+        assert!(codex.efforts.is_empty());
     }
 
     /// Every agent backend the host has names its config folder and its

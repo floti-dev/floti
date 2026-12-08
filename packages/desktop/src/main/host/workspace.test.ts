@@ -600,7 +600,8 @@ describe('the workspace through the local host', () => {
         workspace: { instructionFiles: [], takes: [], cannotTake: [] },
         models: [],
         efforts: [],
-        auto: true
+        auto: true,
+        sandboxRunsWorkspaceActions: false
       }
     ]
     expect(await w.workspace.setupStatus()).toEqual([{

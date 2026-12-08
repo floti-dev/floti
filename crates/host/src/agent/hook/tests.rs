@@ -272,7 +272,8 @@ fn rules_read_from_a_launch_folder_or_the_mode_alone_when_the_rest_does_not_pars
 fn a_format_is_found_by_its_name() {
     assert_eq!(format("floti").unwrap().name(), "floti");
     assert_eq!(format("claude-code").unwrap().name(), "claude-code");
-    assert!(format("codex").is_none());
+    assert_eq!(format("codex").unwrap().name(), "codex");
+    assert!(format("gemini").is_none());
     assert!(format("").is_none());
 }
 
@@ -322,7 +323,7 @@ fn pre_tool(tool: &str, input: Value) -> Value {
 #[test]
 fn claude_codes_answers_are_its_permission_decisions_and_no_answer_is_no_output() {
     let decision = |answer| -> Value {
-        serde_json::from_slice(&ClaudeCodeFormat.reply(answer).stdout).unwrap()
+        serde_json::from_slice(&ClaudeCodeFormat.reply(answer, None).stdout).unwrap()
     };
     for (answer, word) in [
         (Answer::Allow, "allow"),
@@ -338,9 +339,9 @@ fn claude_codes_answers_are_its_permission_decisions_and_no_answer_is_no_output(
                 .unwrap()
                 .starts_with("Floti")
         );
-        assert_eq!(ClaudeCodeFormat.reply(answer).code, 0);
+        assert_eq!(ClaudeCodeFormat.reply(answer, None).code, 0);
     }
-    assert_eq!(ClaudeCodeFormat.reply(Answer::None), Reply::silent());
+    assert_eq!(ClaudeCodeFormat.reply(Answer::None, None), Reply::silent());
 }
 
 #[test]
@@ -718,11 +719,11 @@ impl EventFormat for Faulty {
         FlotiFormat.read(input, env)
     }
 
-    fn reply(&self, answer: Answer) -> Reply {
+    fn reply(&self, answer: Answer, point: Option<&Point>) -> Reply {
         if self.at == "reply" {
             panic!("a fault while answering");
         }
-        FlotiFormat.reply(answer)
+        FlotiFormat.reply(answer, point)
     }
 }
 

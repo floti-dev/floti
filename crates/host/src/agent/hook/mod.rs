@@ -7,10 +7,12 @@
 //! format, which `<format>` names ([`format`]); the hook reads it into
 //! Floti's terms ([`Event`]), and:
 //!
-//! - before a tool, reads the launch's rules and mode from `rules.json` in
-//!   the launch folder `FLOTI_LAUNCH_DIR` names, decides with the matcher
-//!   ([`super::rules`]) and answers allow, ask or deny in the agent's format,
-//!   or nothing for Defer, which leaves the action to the agent's own judge.
+//! - before a tool, and at a permission request where the format answers
+//!   one, reads the launch's rules and mode from `rules.json` in the launch
+//!   folder `FLOTI_LAUNCH_DIR` names, decides with the matcher
+//!   ([`super::rules`]) and answers allow, ask or deny in the agent's format
+//!   for that point, or nothing for Defer, which leaves the action to the
+//!   agent's own judge.
 //!   A tool the format calls the agent's own bookkeeping (a to-do list, a
 //!   plan, a question to the person) acts on nothing outside the session: it
 //!   is given no answer and never reaches the matcher;
@@ -41,7 +43,7 @@ use floti_protocol::channels::common::PermissionMode;
 
 use super::launch_folder::{HookState, HookStatus, write_status};
 use super::rules::{Action, Decision, LaunchRules, RULES_FILE, Rule};
-use super::{ToolRule, claude_code};
+use super::{ToolRule, claude_code, codex};
 use crate::session::{BlockedKind, LAUNCH_DIR_ENV};
 
 pub use floti::FlotiFormat;
@@ -75,6 +77,10 @@ pub enum Point {
     AfterTool,
     /// The agent waits on a person.
     Blocked(BlockedKind),
+    /// The agent is about to ask a person whether a tool may run, and asks
+    /// the hook first: a decided point, answered allow or deny, for a format
+    /// whose agent takes an answer there. Unanswered, its prompt shows.
+    PermissionRequest(ToolCall),
     /// The turn ended.
     TurnEnd,
     /// The turn failed, with what the agent said.
@@ -88,6 +94,10 @@ pub enum Point {
 pub enum ToolCall {
     /// An action the matcher decides.
     Action(Action),
+    /// Several actions one call takes together, such as a patch that writes
+    /// more than one file: each is decided, and the call is answered by the
+    /// most restrictive decision.
+    Actions(Vec<Action>),
     /// One of the agent's own bookkeeping tools, which acts on nothing
     /// outside the session.
     Bookkeeping,
@@ -161,8 +171,12 @@ pub trait EventFormat: Send + Sync {
         env: &dyn Fn(&str) -> Option<String>,
     ) -> Result<Event, NotUnderstood>;
 
-    /// `answer` as the agent reads it.
-    fn reply(&self, answer: Answer) -> Reply;
+    /// `answer` as the agent reads it at `point`, the point it answers:
+    /// before a tool, at a permission request, or `None` for an event that
+    /// could not be read. An agent may take only some answers at a point, so
+    /// one it does not take there is spelled as the nearest it does, never
+    /// looser.
+    fn reply(&self, answer: Answer, point: Option<&Point>) -> Reply;
 
     /// Whether the agent's own modes stand for Floti's: launched in the same
     /// mode, it decides every action no rule of the launch names, so the
@@ -183,8 +197,12 @@ pub trait EventFormat: Send + Sync {
 
 /// The format `floti hook <name>` reads, or `None` for a name no format has.
 pub fn format(name: &str) -> Option<&'static dyn EventFormat> {
-    let formats: [&'static dyn EventFormat; 2] =
-        [&FlotiFormat, &claude_code::hook::ClaudeCodeFormat];
+    let formats: [&'static dyn EventFormat; 3] =
+        [
+        &FlotiFormat,
+        &claude_code::hook::ClaudeCodeFormat,
+        &codex::hook::CodexFormat,
+    ];
     formats.into_iter().find(|format| format.name() == name)
 }
 
@@ -252,35 +270,58 @@ pub fn handle(
         Ok(event) => event,
         Err(problem) => {
             return Outcome {
-                reply: format.reply(fail_closed(rules().mode(), format.mode_named(input))),
+                reply: format.reply(fail_closed(rules().mode(), format.mode_named(input)), None),
                 status: None,
                 problem: Some(problem),
             };
         }
     };
+    let answer = match &event.point {
+        Point::BeforeTool(call) | Point::PermissionRequest(call) => {
+            let actions = match call {
+                ToolCall::Action(action) => std::slice::from_ref(action),
+                ToolCall::Actions(actions) => actions.as_slice(),
+                ToolCall::Bookkeeping => &[],
+            };
+            if actions.is_empty() {
+                Answer::None
+            } else {
+                match rules() {
+                    Rules::Read(rules) => {
+                        let decision = actions
+                            .iter()
+                            .map(|action| {
+                                if format.modes_are_its_own() {
+                                    rules.decide_by_rules(action)
+                                } else {
+                                    rules.decide(action)
+                                }
+                            })
+                            .max()
+                            .expect("at least one action");
+                        answer_for(rules.mode, decision)
+                    }
+                    Rules::Unreadable { mode } => fail_closed(mode, format.mode_named(input)),
+                }
+            }
+        }
+        _ => Answer::None,
+    };
     let state = match &event.point {
         Point::Start | Point::TurnEnd => Some(HookState::Idle),
         Point::Prompt | Point::BeforeTool(_) | Point::AfterTool => Some(HookState::Working),
         Point::Blocked(kind) => Some(HookState::Blocked(*kind)),
+        // Answered, the request is settled and the turn goes on; otherwise
+        // the agent's own prompt shows.
+        Point::PermissionRequest(_) => Some(match answer {
+            Answer::Allow | Answer::Deny => HookState::Working,
+            Answer::Ask | Answer::None => HookState::Blocked(BlockedKind::Permission),
+        }),
         Point::Failed(message) => Some(HookState::Error(message.clone())),
         Point::Other => None,
     };
-    let answer = match &event.point {
-        Point::BeforeTool(ToolCall::Action(action)) => match rules() {
-            Rules::Read(rules) => {
-                let decision = if format.modes_are_its_own() {
-                    rules.decide_by_rules(action)
-                } else {
-                    rules.decide(action)
-                };
-                answer_for(rules.mode, decision)
-            }
-            Rules::Unreadable { mode } => fail_closed(mode, format.mode_named(input)),
-        },
-        _ => Answer::None,
-    };
     Outcome {
-        reply: format.reply(answer),
+        reply: format.reply(answer, Some(&event.point)),
         status: state.map(|state| HookStatus {
             state,
             conversation_id: event.conversation_id,
@@ -326,7 +367,7 @@ pub fn handle_guarded(
         let mode = catch_unwind(AssertUnwindSafe(|| rules().mode()))
             .ok()
             .flatten();
-        format.reply(fail_closed(mode, format.mode_named(input)))
+        format.reply(fail_closed(mode, format.mode_named(input)), None)
     }))
     .unwrap_or_else(|_| Reply::failed());
     Outcome {

@@ -30,7 +30,8 @@ export function launchRequestToHost(req: LaunchSessionRequest): P.LaunchSessionR
 /**
  * What a host's backends are to a launcher: its agent backends, the ones
  * that do more than run a command line, in its order, each with the models,
- * effort levels and Auto its descriptor offers.
+ * effort levels and Auto its descriptor offers, and whether its sandbox runs
+ * what stays in the workspace unasked.
  */
 export function installedBackends(backends: readonly P.BackendDescriptor[]): InstalledBackend[] {
   return backends
@@ -40,7 +41,8 @@ export function installedBackends(backends: readonly P.BackendDescriptor[]): Ins
       name: backend.name,
       models: [...backend.models],
       efforts: [...backend.efforts],
-      auto: backend.auto
+      auto: backend.auto,
+      sandboxRunsWorkspaceActions: backend.sandboxRunsWorkspaceActions
     }))
 }
 

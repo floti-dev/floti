@@ -102,6 +102,54 @@ fn a_batch_file_gets_each_argument_unchanged() {
     );
 }
 
+/// An npm shim runs as Node on its script, never through `cmd.exe`, so every
+/// argument arrives whole, a `"` included: with the shim's own `node.exe`
+/// beside it.
+#[cfg(windows)]
+#[test]
+fn an_npm_shim_runs_its_script_under_node_with_every_argument_intact() {
+    let dirs = crate::testkit::TestDirs::new();
+    let prefix = dirs.folder("npm prefix & 'co'");
+    let bin = prefix.join("node_modules").join("@openai").join("codex").join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let out = prefix.join("args.txt");
+    std::fs::write(
+        bin.join("codex.js"),
+        format!(
+            "require('fs').writeFileSync({}, JSON.stringify(process.argv.slice(2)))\n",
+            serde_json::to_string(&out.display().to_string()).unwrap()
+        ),
+    )
+    .unwrap();
+    let shim = Native.write_npm_bin(
+        &prefix,
+        "codex",
+        &bin.join("codex.js"),
+        crate::testkit::node(),
+    );
+    let node = prefix.join("node.exe");
+
+    let given = args(&[
+        "-c",
+        "hooks.PreToolUse=[{hooks=[{type=\"command\",command='& ''C:\\a b\\floti.exe'' hook codex'}]}]",
+        "say \"hi\" & 100%",
+    ]);
+    let program = Native.resolve(shim.as_os_str(), &given);
+    assert_eq!(Path::new(&program.program), node);
+    assert!(program.env.is_empty(), "no cmd.exe line");
+    let status = std::process::Command::new(&program.program)
+        .args(&program.args)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let seen: Vec<String> = serde_json::from_slice(&std::fs::read(out).unwrap()).unwrap();
+    let expected: Vec<String> = given
+        .iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(seen, expected);
+}
+
 #[test]
 fn a_program_named_by_its_path_is_found_there_and_a_missing_one_is_not_found() {
     let this = std::env::current_exe().unwrap();

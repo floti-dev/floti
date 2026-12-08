@@ -1,0 +1,101 @@
+//! The fake Codex (`test/fake-agents/codex.mjs`), installed the way npm
+//! installs `@openai/codex`, with a `CODEX_HOME` of the test's own.
+//!
+//! The package, `node_modules/@openai/codex`, is under a folder named like an
+//! npm prefix, with the program npm leaves for its bin script
+//! ([`ProgramLauncher::write_npm_bin`]: npm's batch shim on Windows), so the
+//! launcher meets what it meets on a machine. The package's script loads the
+//! fake, handing it every argument.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use super::{TestDirs, node};
+use crate::agent::codex::{CodexBackend, CodexSettings};
+use crate::platform::launcher::{self, ProgramLauncher};
+
+/// The fake Codex, installed under a test's folders.
+pub struct FakeCodex {
+    program: PathBuf,
+    home: PathBuf,
+}
+
+impl FakeCodex {
+    /// Installs it under `dirs`: the package in a folder named like an npm
+    /// prefix, and an empty `CODEX_HOME`.
+    pub fn install(dirs: &TestDirs) -> Self {
+        let prefix = dirs.folder("npm prefix");
+        let home = dirs.folder("codex home");
+        Self {
+            program: install_package(&prefix),
+            home,
+        }
+    }
+
+    /// The backend, running this install with its `CODEX_HOME`.
+    pub fn backend(&self) -> CodexBackend {
+        CodexBackend::new(CodexSettings {
+            program: self.program.clone().into_os_string(),
+            config_dir: self.home.clone(),
+            pass_config_dir: true,
+            search_first: Vec::new(),
+        })
+    }
+
+    /// Its `CODEX_HOME`.
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    /// The program a launch names: the shim, or the script on macOS and Linux.
+    pub fn program(&self) -> &Path {
+        &self.program
+    }
+
+    /// Every run log the fake has written, in no order.
+    pub fn logs(&self) -> Vec<Value> {
+        let Ok(entries) = std::fs::read_dir(self.home.join("fake-agent")) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+            .filter_map(|entry| serde_json::from_slice(&std::fs::read(entry.path()).ok()?).ok())
+            .collect()
+    }
+}
+
+/// The fake's script in the repository.
+fn fake_script() -> PathBuf {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("test")
+        .join("fake-agents")
+        .join("codex.mjs");
+    std::fs::canonicalize(&path).unwrap_or(path)
+}
+
+/// Writes the package under `prefix` and answers the program that runs it.
+fn install_package(prefix: &Path) -> PathBuf {
+    let package = prefix.join("node_modules").join("@openai").join("codex");
+    let bin = package.join("bin");
+    std::fs::create_dir_all(&bin).expect("the package's folder");
+    std::fs::write(
+        package.join("package.json"),
+        r#"{ "name": "@openai/codex", "version": "0.174.0", "type": "module" }"#,
+    )
+    .expect("the package's manifest");
+    let fake = fake_script().to_string_lossy().into_owned();
+    let fake = fake.strip_prefix(r"\\?\").unwrap_or(&fake).to_owned();
+    std::fs::write(
+        bin.join("codex.js"),
+        format!(
+            "import {{ pathToFileURL }} from 'node:url'\nawait import(pathToFileURL({}).href)\n",
+            serde_json::to_string(&fake).expect("a JSON string")
+        ),
+    )
+    .expect("the package's script");
+    launcher::Native.write_npm_bin(prefix, "codex", &bin.join("codex.js"), node())
+}

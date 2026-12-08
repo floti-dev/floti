@@ -145,7 +145,10 @@ fn decoded(value: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportedStatus {
     pub report: StatusReport,
-    /// When its state word last changed, epoch ms.
+    /// When its state word last changed, epoch ms. A `done` that turns
+    /// `idle` is the same rest and keeps its time: Codex reports `done` at a
+    /// turn's end and `idle` once it reads its next key, which may be the
+    /// key of the next message, and that is no rest begun after it.
     pub since_ms: u64,
 }
 
@@ -187,7 +190,12 @@ fn keep(kept: &mut Option<ReportedStatus>, report: StatusReport, now_ms: u64) ->
         return kept.take().is_some();
     }
     let since_ms = match kept {
-        Some(last) if last.report.state == report.state => last.since_ms,
+        Some(last)
+            if last.report.state == report.state
+                || (last.report.state == ReportState::Done && report.state == ReportState::Idle) =>
+        {
+            last.since_ms
+        }
         _ => now_ms,
     };
     let next = ReportedStatus { report, since_ms };
@@ -402,6 +410,21 @@ mod tests {
         assert_eq!(kept.report.message, "it broke");
         assert_eq!(kept.report.kind, None);
         assert_eq!(kept.since_ms, 1);
+    }
+
+    #[test]
+    fn a_done_that_turns_idle_is_the_same_rest_and_keeps_its_time() {
+        let kept = kept_after(&[
+            b"\x1b]7501;state=working\x1b\\",
+            b"\x1b]7501;state=done\x1b\\",
+            b"\x1b]7501;state=idle\x1b\\",
+        ])
+        .unwrap();
+        assert_eq!(kept.report.state, ReportState::Idle);
+        assert_eq!(kept.since_ms, 1, "the time the turn ended");
+
+        let kept = kept_after(&[b"\x1b]7501;state=idle\x07", b"\x1b]7501;state=done\x07"]).unwrap();
+        assert_eq!(kept.since_ms, 1, "a done after an idle is a turn's end");
     }
 
     #[test]

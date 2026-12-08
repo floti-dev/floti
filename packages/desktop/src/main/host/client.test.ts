@@ -131,7 +131,13 @@ describe('the host client', { timeout: PATIENCE }, () => {
     host.send(older)
     const connection = await connecting
     expect(connection.welcome.backends).toEqual([
-      expect.objectContaining({ id: 'claude-code', models: [], efforts: [], auto: false })
+      expect.objectContaining({
+        id: 'claude-code',
+        models: [],
+        efforts: [],
+        auto: false,
+        sandboxRunsWorkspaceActions: false
+      })
     ])
   })
 

@@ -39,4 +39,9 @@ impl ProgramLauncher for Native {
     ) -> String {
         unix::Native.write_wrapper_script(folder, name, program, leading)
     }
+
+    #[cfg(any(test, feature = "testkit"))]
+    fn write_npm_bin(&self, prefix: &Path, name: &str, script: &Path, node: &Path) -> PathBuf {
+        unix::Native.write_npm_bin(prefix, name, script, node)
+    }
 }

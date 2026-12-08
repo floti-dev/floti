@@ -1,0 +1,338 @@
+//! Codex's launch as Floti composes it: its arguments, what they read back
+//! as, and what is left on disk. Codex itself, run as the fake, is driven by
+//! the contract suite (`tests/it/contract`).
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::WorkspacePart;
+
+use super::*;
+use crate::agent::{AgentInstructions, AgentToolServer, Composition, LaunchRequest};
+use crate::platform::command_shell::{CommandShell, linux, windows};
+use crate::testkit::TestDirs;
+
+/// A backend whose config folder is under `dirs`, and whose program is a
+/// bare name no folder holds.
+fn backend(dirs: &TestDirs) -> CodexBackend {
+    CodexBackend::new(CodexSettings {
+        program: "floti-no-such-codex".into(),
+        config_dir: dirs.folder("codex home"),
+        pass_config_dir: true,
+        search_first: Vec::new(),
+    })
+}
+
+fn words(args: &[OsString]) -> Vec<String> {
+    args.iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Every `-c` override in `args`, read back as Codex reads it: key, value.
+fn overrides(args: &[OsString]) -> Vec<(String, toml::Value)> {
+    let words = words(args);
+    words
+        .windows(2)
+        .filter(|pair| pair[0] == "-c")
+        .map(|pair| {
+            let (key, value) = pair[1].split_once('=').expect("key=value");
+            let table: toml::Table = format!("v = {value}").parse().expect("a TOML value");
+            (key.to_owned(), table["v"].clone())
+        })
+        .collect()
+}
+
+fn value_of(args: &[OsString], key: &str) -> Option<toml::Value> {
+    overrides(args)
+        .into_iter()
+        .find(|(found, _)| found == key)
+        .map(|(_, value)| value)
+}
+
+fn launch(dirs: &TestDirs, cwd: &Path, composition: Composition) -> crate::Result<Launch> {
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    backend(dirs).launch(
+        &LaunchRequest {
+            folder: cwd.to_path_buf(),
+            name: "a session".into(),
+            prompt: Some("first task".into()),
+            composition,
+        },
+        &folder,
+    )
+}
+
+#[test]
+fn the_hook_runs_at_three_events_with_its_command_line_intact_in_either_shell() {
+    let program = PathBuf::from("C:/Floti & co/it's \"here\"/floti.exe");
+    let hook = HookCommand::new(&program, &hook::CodexFormat);
+    let shells: [&dyn CommandShell; 2] = [&windows::Native, &linux::Native];
+    for shell in shells {
+        let args = hook_args(&hook, shell);
+        assert_eq!(
+            words(&args).last().map(String::as_str),
+            Some("--dangerously-bypass-hook-trust")
+        );
+        let read = overrides(&args);
+        assert_eq!(
+            read.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(),
+            ["hooks.SessionStart", "hooks.PreToolUse", "hooks.PermissionRequest"]
+        );
+        for (_, value) in read {
+            let handler = &value[0]["hooks"][0];
+            assert_eq!(handler["type"].as_str(), Some("command"));
+            assert_eq!(handler["timeout"].as_integer(), Some(30));
+            assert_eq!(
+                handler["command"].as_str(),
+                Some(hook.command_line(shell).as_str())
+            );
+        }
+    }
+}
+
+#[test]
+fn each_tool_family_is_its_url_and_the_token_variable_never_the_token() {
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("my project");
+    let server = |name: &str, tools: &[&str]| AgentToolServer {
+        name: name.into(),
+        url: format!("http://127.0.0.1:4100/{name}/mcp"),
+        token: "secret-token".into(),
+        allowed_tools: tools.iter().map(|tool| (*tool).to_owned()).collect(),
+        allowed_commands: Vec::new(),
+    };
+    let found = launch(
+        &dirs,
+        &cwd,
+        Composition {
+            agent_tools: vec![
+                server("floti-browser", &["browser_snapshot"]),
+                server("floti-plugin-trackr", &[]),
+            ],
+            allowed_tools: vec![
+                "tool(floti-plugin-trackr/get)".into(),
+                "mcp__floti-plugin-trackr__find".into(),
+                "tool(floti-plugin-trackr/*)".into(),
+            ],
+            ..Composition::default()
+        },
+    )
+    .unwrap();
+    let args = &found.spec.args;
+    assert!(
+        !words(args).iter().any(|word| word.contains("secret-token")),
+        "the token is never an argument"
+    );
+    assert!(
+        found
+            .spec
+            .env
+            .contains(&("FLOTI_AGENT_TOKEN".into(), "secret-token".into()))
+    );
+    assert_eq!(
+        value_of(args, "mcp_servers.floti_browser.url").and_then(|v| v.as_str().map(str::to_owned)),
+        Some("http://127.0.0.1:4100/floti-browser/mcp".to_owned())
+    );
+    assert_eq!(
+        value_of(args, "mcp_servers.floti_browser.bearer_token_env_var")
+            .and_then(|v| v.as_str().map(str::to_owned)),
+        Some("FLOTI_AGENT_TOKEN".to_owned())
+    );
+    let approved: Vec<String> = overrides(args)
+        .into_iter()
+        .filter(|(key, _)| key.ends_with(".approval_mode"))
+        .map(|(key, _)| key)
+        .collect();
+    assert_eq!(
+        approved,
+        [
+            "mcp_servers.floti_browser.tools.browser_snapshot.approval_mode",
+            "mcp_servers.floti_plugin_trackr.tools.find.approval_mode",
+            "mcp_servers.floti_plugin_trackr.tools.get.approval_mode",
+        ]
+    );
+}
+
+#[test]
+fn a_launch_without_tools_has_no_server_and_no_token() {
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("my project");
+    let found = launch(&dirs, &cwd, Composition::default()).unwrap();
+    assert!(overrides(&found.spec.args).iter().all(|(key, _)| !key.starts_with("mcp_servers")));
+    assert!(found.spec.env.iter().all(|(name, _)| name != "FLOTI_AGENT_TOKEN"));
+    assert_eq!(found.spec.conversation_id, None, "Codex picks its own");
+}
+
+#[test]
+fn the_mode_is_its_flags_and_the_prompt_comes_last() {
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("my project");
+    let found = launch(
+        &dirs,
+        &cwd,
+        Composition {
+            permission_mode: Some(PermissionMode::DontAsk),
+            model: Some("gpt-6-luna".into()),
+            ..Composition::default()
+        },
+    )
+    .unwrap();
+    let words = words(&found.spec.args);
+    let tail: Vec<&str> = words.iter().rev().take(7).rev().map(String::as_str).collect();
+    assert_eq!(
+        tail,
+        ["-s", "workspace-write", "-a", "never", "-m", "gpt-6-luna", "first task"]
+    );
+}
+
+#[test]
+fn what_codex_walks_to_is_left_to_it_and_the_rest_is_developer_instructions() {
+    let dirs = TestDirs::new();
+    let repo = dirs.folder("my repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::write(repo.join("AGENTS.md"), "REPO-AGENTS").unwrap();
+    let cwd = repo.join("sub dir");
+    std::fs::create_dir_all(&cwd).unwrap();
+    std::fs::write(cwd.join("AGENTS.md"), "SUB-AGENTS").unwrap();
+    let overlay = dirs.folder("notes & 'docs'");
+    std::fs::write(overlay.join("AGENTS.md"), "OVERLAY-AGENTS").unwrap();
+    let skill = overlay.join(".agents").join("skills").join("tidy");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: tidy\ndescription: Tidies a folder.\n---\nbody\n",
+    )
+    .unwrap();
+
+    let found = launch(
+        &dirs,
+        &cwd,
+        Composition {
+            overlays: vec![overlay.clone()],
+            instructions: Some(AgentInstructions {
+                agent: "builder".into(),
+                body: "AGENT-BODY".into(),
+            }),
+            ..Composition::default()
+        },
+    )
+    .unwrap();
+    let text = value_of(&found.spec.args, "developer_instructions")
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .expect("developer instructions");
+    assert!(text.contains("OVERLAY-AGENTS"));
+    assert!(text.contains("AGENT-BODY"));
+    assert!(text.contains("`tidy`: Tidies a folder."), "{text}");
+    assert!(!text.contains("REPO-AGENTS"), "Codex reads its own walk");
+    assert!(!text.contains("SUB-AGENTS"), "Codex reads its own walk");
+    assert!(found.composed_instructions);
+    assert!(
+        value_of(&found.spec.args, "project_root_markers").is_none(),
+        "outside a workspace Codex keeps its own marker"
+    );
+    assert!(
+        std::fs::read_dir(dirs.folder("codex home")).unwrap().next().is_none(),
+        "nothing is written in Codex's config folder"
+    );
+    assert_eq!(
+        std::fs::read_dir(&cwd).unwrap().count(),
+        1,
+        "nothing is written in the repository"
+    );
+}
+
+#[test]
+fn inside_a_workspace_codex_walks_from_the_workspace_by_its_manifest() {
+    let dirs = TestDirs::new();
+    let workspace = dirs.folder("the workspace");
+    std::fs::write(workspace.join("workspace.yaml"), "name: w\n").unwrap();
+    let cwd = workspace.join("repos").join("one");
+    std::fs::create_dir_all(cwd.join(".git")).unwrap();
+    let walk = walk_root(&cwd);
+    assert_eq!(walk.marker.as_deref(), Some("workspace.yaml"));
+    assert!(crate::agent::workspace::same_folder(&walk.root, &workspace));
+
+    let found = launch(&dirs, &cwd, Composition::default()).unwrap();
+    assert_eq!(
+        value_of(&found.spec.args, "project_root_markers"),
+        Some(toml::Value::Array(vec![toml::Value::String(
+            "workspace.yaml".into()
+        )]))
+    );
+}
+
+#[test]
+fn outside_a_repository_codex_walks_its_own_folder_alone() {
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("loose folder");
+    let walk = walk_root(&cwd);
+    assert_eq!(walk, Walk { root: cwd, marker: None });
+}
+
+#[test]
+fn a_command_line_past_what_windows_starts_is_refused_with_a_sentence() {
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("my project");
+    let refused = launch(
+        &dirs,
+        &cwd,
+        Composition {
+            instructions: Some(AgentInstructions {
+                agent: "long".into(),
+                body: "x".repeat(40_000),
+            }),
+            ..Composition::default()
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&refused, crate::Error::Refused(text) if text.contains("command line")),
+        "{refused}"
+    );
+}
+
+#[test]
+fn an_allow_rule_names_a_familys_tool_one_by_one_or_not_at_all() {
+    assert_eq!(named_tool("tool(floti-x/get)", "floti-x"), Some("get"));
+    assert_eq!(named_tool("mcp__floti-x__get", "floti-x"), Some("get"));
+    assert_eq!(named_tool("tool(floti-x/*)", "floti-x"), None);
+    assert_eq!(named_tool("tool(floti-xy/get)", "floti-x"), None);
+    assert_eq!(named_tool("read(src/**)", "floti-x"), None);
+}
+
+#[test]
+fn it_says_what_it_reads_itself_and_where_its_credentials_are() {
+    let dirs = TestDirs::new();
+    let backend = backend(&dirs);
+    let support = backend.workspace();
+    assert_eq!(support.instruction_files, ["AGENTS.md"]);
+    assert!(support.takes(WorkspacePart::Skills));
+    assert!(!support.takes(WorkspacePart::Codex), "its own folder is not composed");
+    let home = dirs.folder("codex home");
+    assert_eq!(
+        backend.credential_paths(),
+        [home.join("auth.json"), home.join(".sandbox-secrets")]
+    );
+    assert!(backend.sandbox_runs_workspace_actions());
+    assert_eq!(backend.status_origin(), StatusOrigin::OwnReports);
+    assert_eq!(backend.tool_rule("floti-browser", "browser_open"), "mcp__floti_browser__browser_open");
+}
+
+#[test]
+fn the_config_folder_is_codex_home_when_set_and_dot_codex_otherwise() {
+    let mut env = UserEnv {
+        home: Some(PathBuf::from("/home dir")),
+        vars: Default::default(),
+    };
+    let found = CodexSettings::from_env(&env).unwrap();
+    assert_eq!(found.config_dir, Path::new("/home dir").join(".codex"));
+    assert!(!found.pass_config_dir);
+    let elsewhere = std::env::current_dir().unwrap().join("codex home");
+    env.vars
+        .insert("CODEX_HOME".into(), elsewhere.clone().into_os_string());
+    let found = CodexSettings::from_env(&env).unwrap();
+    assert_eq!(found.config_dir, elsewhere);
+    assert!(found.pass_config_dir);
+}

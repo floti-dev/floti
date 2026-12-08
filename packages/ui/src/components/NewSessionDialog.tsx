@@ -25,6 +25,7 @@ import {
   agentOptions,
   agentValuesNote,
   notTakenNote,
+  sandboxNote,
   type ReadNotTaken,
   useNotTaken,
   plainTabNote,
@@ -304,6 +305,7 @@ export function NewSessionDialog({
   const backendShown = launch.backends.find((each) => each.id === launch.backend)?.name ?? launch.backend
   const notTaken = useNotTaken(readNotTaken, plain || resume !== null ? null : launch.backend, profile?.id ?? null)
   const notTakenLine = backendShown === null ? null : notTakenNote(backendShown, notTaken)
+  const sandboxLine = plain ? null : sandboxNote(launch.backends.find((each) => each.id === launch.backend) ?? null, mode)
 
   const start = (beside: boolean): void => {
     if (busy || selected === null || refused !== null) return
@@ -617,6 +619,11 @@ export function NewSessionDialog({
         {notTakenLine !== null && (
           <p data-not-taken className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-warn">
             {notTakenLine}
+          </p>
+        )}
+        {sandboxLine !== null && (
+          <p data-sandbox-note className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-subtle">
+            {sandboxLine}
           </p>
         )}
 

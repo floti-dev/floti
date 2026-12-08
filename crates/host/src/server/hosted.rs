@@ -1438,9 +1438,11 @@ impl Hosted {
                 let conversation = records::current_conversation(&store, session.id())
                     .ok()
                     .flatten();
-                let hook = self
+                let origin = self
                     .find_backend(&record.backend)
-                    .is_some_and(|backend| backend.status_origin() == StatusOrigin::Hook)
+                    .map(|backend| backend.status_origin());
+                let hook = origin
+                    .is_some_and(StatusOrigin::reads_hook)
                     .then(|| session.launch_folder().and_then(read_status))
                     .flatten()
                     // A record whose agent has gone says nothing about the
@@ -1459,6 +1461,7 @@ impl Hosted {
                     cwd: record.cwd,
                     report: session.reported_status(),
                     hook,
+                    reports_first: origin == Some(StatusOrigin::OwnReports),
                 })
             })
             .collect()

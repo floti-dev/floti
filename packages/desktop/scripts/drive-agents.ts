@@ -17,6 +17,11 @@
 // sign-in, and is kept across launches so a fake conversation can be resumed;
 // `--fresh` starts it over.
 //
+// Codex's config folder moves the same way (`CODEX_HOME`), and its fake
+// refuses to run without it, so nothing it writes lands in the real
+// `~/.codex`. The fake is written in npm's layout, as the real one is
+// installed.
+//
 // The other fake agent is a second backend, so the launcher's and the profile
 // editor's Backend pickers can be walked. Only a host built with the `testkit`
 // feature has it (`dev-host.mjs` builds the dev host so), and only where the
@@ -47,6 +52,8 @@ export interface DriveAgents {
   claudeConfigDir: string
   /** The other agent's folder for its conversations, beside the fakes. */
   otherAgentHome: string
+  /** Codex's config folder for the dev window, beside the fakes. */
+  codexHome: string
   /** What the dev window's environment gets, so its host and sessions get it too. */
   env: Record<string, string>
 }
@@ -69,7 +76,9 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
   const bin = join(folder, 'bin')
   const claudeConfigDir = join(folder, 'claude')
   const otherAgentHome = join(folder, 'other-agent')
+  const codexHome = join(folder, 'codex')
   mkdirSync(bin, { recursive: true })
+  mkdirSync(codexHome, { recursive: true })
   mkdirSync(claudeConfigDir, { recursive: true })
   mkdirSync(otherAgentHome, { recursive: true })
 
@@ -106,6 +115,7 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
     agents,
     claudeConfigDir,
     otherAgentHome,
-    env: { CLAUDE_CONFIG_DIR: claudeConfigDir, [DRIVE_AGENT_ENV]: otherAgentHome }
+    codexHome,
+    env: { CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, [DRIVE_AGENT_ENV]: otherAgentHome }
   }
 }

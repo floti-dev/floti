@@ -5,18 +5,20 @@
 // The tests' worlds (`packages/desktop/test/world.ts`) and `pnpm dev --drive`
 // (`packages/desktop/scripts/drive-agents.ts`) both write theirs here.
 
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 /**
  * Every backend with a fake in this folder that Floti can be pointed at: the
- * program name an install gives it and the script that stands in for it. The
- * other agent is a backend only of a host built with the `testkit` feature
- * whose environment asks for it, as a `pnpm dev --drive` window's does.
+ * program name an install gives it, the script that stands in for it, and
+ * the npm package it is installed as where an install is one. The other
+ * agent is a backend only of a host built with the `testkit` feature whose
+ * environment asks for it, as a `pnpm dev --drive` window's does.
  */
 export const FAKE_AGENTS = Object.freeze({
   'claude-code': Object.freeze({ program: 'claude', script: 'claude-code.mjs' }),
+  codex: Object.freeze({ program: 'codex', script: 'codex.mjs', npmPackage: '@openai/codex' }),
   'other-agent': Object.freeze({ program: 'other-agent', script: 'other-agent.mjs' })
 })
 
@@ -26,12 +28,22 @@ const HERE = dirname(fileURLToPath(import.meta.url))
  * The fake for `backend` in `bin`: a `<program>.cmd` batch shim on Windows,
  * the way npm installs one, and an executable `<program>` shell script on
  * macOS and Linux. Either runs the fake's script with `node` and hands it
- * every argument unchanged. Returns the program's path.
+ * every argument unchanged. A fake of an npm package (Codex) is written as
+ * npm's global install leaves the package: `bin` is its prefix, holding
+ * `node_modules/<package>` whose `bin/<program>.js` loads the fake, and on
+ * Windows the shim is the one npm's `cmd-shim` writes, which the host runs
+ * as Node on that script. Returns the program's path.
  */
 export function writeFakeAgent(bin, backend, { node = process.execPath, platform = process.platform } = {}) {
   const agent = FAKE_AGENTS[backend]
   if (agent === undefined) throw new Error(`no fake agent for the ${backend} backend`)
-  const script = join(HERE, agent.script)
+  const script = agent.npmPackage === undefined ? join(HERE, agent.script) : writePackage(bin, agent)
+  if (platform === 'win32' && agent.npmPackage !== undefined) {
+    const program = join(bin, `${agent.program}.cmd`)
+    const relative = ['node_modules', ...agent.npmPackage.split('/'), 'bin', `${agent.program}.js`].join('\\')
+    writeFileSync(program, npmShim(relative))
+    return program
+  }
   if (platform === 'win32') {
     const program = join(bin, `${agent.program}.cmd`)
     writeFileSync(program, ['@echo off', `"${node}" "${script}" %*`, 'exit /b %ERRORLEVEL%', ''].join('\r\n'))
@@ -47,4 +59,42 @@ export function writeFakeAgent(bin, backend, { node = process.execPath, platform
 /** One word for `sh`, whatever it holds: single quotes, with any inside closed and reopened. */
 function shellQuote(text) {
   return `'${text.replace(/'/g, `'\\''`)}'`
+}
+
+/** Writes `agent`'s npm package under the prefix `bin`, and answers its bin script. */
+function writePackage(bin, agent) {
+  const folder = join(bin, 'node_modules', ...agent.npmPackage.split('/'))
+  mkdirSync(join(folder, 'bin'), { recursive: true })
+  writeFileSync(join(folder, 'package.json'), JSON.stringify({ name: agent.npmPackage, type: 'module' }))
+  const script = join(folder, 'bin', `${agent.program}.js`)
+  const fake = pathToFileURL(join(HERE, agent.script)).href
+  writeFileSync(script, `await import(${JSON.stringify(fake)})\n`)
+  return script
+}
+
+/**
+ * npm's batch shim, as today's `cmd-shim` writes it, for the script at
+ * `relative` from its folder: its own `node.exe` beside it, else `node`.
+ */
+function npmShim(relative) {
+  return [
+    '@ECHO off',
+    'GOTO start',
+    ':find_dp0',
+    'SET dp0=%~dp0',
+    'EXIT /b',
+    ':start',
+    'SETLOCAL',
+    'CALL :find_dp0',
+    '',
+    'IF EXIST "%dp0%\\node.exe" (',
+    '  SET "_prog=%dp0%\\node.exe"',
+    ') ELSE (',
+    '  SET "_prog=node"',
+    '  SET PATHEXT=%PATHEXT:;.JS;=;%',
+    ')',
+    '',
+    `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${relative}" %*`,
+    ''
+  ].join('\r\n')
 }

@@ -121,6 +121,13 @@ pub struct BackendDescriptor {
     /// that has it. A host before protocol 4.4 sends none, which reads as no.
     #[serde(default)]
     pub auto: bool,
+    /// Whether its own sandbox runs actions inside the workspace without
+    /// asking in Ask and Accept edits, asking only before it leaves the
+    /// sandbox: a launcher says so where such a backend is chosen with one
+    /// of those modes. A host before protocol 4.5 sends none, which reads as
+    /// no.
+    #[serde(default)]
+    pub sandbox_runs_workspace_actions: bool,
 }
 
 impl BackendDescriptor {
@@ -141,6 +148,7 @@ impl BackendDescriptor {
             models: Vec::new(),
             efforts: Vec::new(),
             auto: false,
+            sandbox_runs_workspace_actions: false,
         }
     }
 
@@ -155,6 +163,13 @@ impl BackendDescriptor {
         self.models = models.into_iter().map(Into::into).collect();
         self.efforts = efforts.into_iter().collect();
         self.auto = auto;
+        self
+    }
+
+    /// The same backend, saying whether its sandbox runs actions inside the
+    /// workspace unasked in Ask and Accept edits.
+    pub fn with_sandbox_runs_workspace_actions(mut self, unasked: bool) -> Self {
+        self.sandbox_runs_workspace_actions = unasked;
         self
     }
 

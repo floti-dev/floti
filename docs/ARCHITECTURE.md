@@ -567,7 +567,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   adapter names one source (`AgentBackend::status_origin`), which wins; OSC
   7501 reports fill in only while it says nothing, and a session with none of
   them shows the plain tab. For Claude Code the source is
-  `~/.claude/sessions/<pid>.json`. Stale records are filtered by liveness at
+  `~/.claude/sessions/<pid>.json`. An agent that writes OSC 7501 itself
+  (`StatusOrigin::OwnReports`, Codex) is what it reports; its hook's record
+  names its conversation and agent pid, and says its state only until the
+  agent has reported anything. Stale records are filtered by liveness at
   read time (a hook's record by the agent's pid it names), and anything that
   cannot be interpreted degrades to the plain tab.
 - `floti hook <format>` is the one program that applies a launch's rules
@@ -614,6 +617,34 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   user's own Claude Code settings beats a hook allow, and Plan refuses
   writes whatever the hook says. Status still comes from Claude Code's
   session records.
+- Codex is hook-bound too (`agent/codex`), and everything it is given is
+  given for the one launch, as `-c key=value` overrides written by a TOML
+  serializer and variables in its environment; nothing is written under
+  `$CODEX_HOME` (`~/.codex`) or into the repository. `floti hook codex` runs
+  at SessionStart, PreToolUse and PermissionRequest (`-c hooks.<Event>`, with
+  `--dangerously-bypass-hook-trust`), spelled as one line for the shell Codex
+  runs hooks in (Windows PowerShell on Windows, `sh` elsewhere). Codex takes
+  only a deny before a tool and an allow or deny at a permission request
+  (`Point::PermissionRequest`), so the hook refuses at PreToolUse, lets
+  through at PermissionRequest, and otherwise prints nothing. Its modes are
+  its own: each of Floti's maps to its approval policy and sandbox (Plan
+  `-s read-only -a never`, Ask and Accept edits `-s workspace-write -a
+  on-request`, Don't ask `-s workspace-write -a never`, Bypass
+  `--dangerously-bypass-approvals-and-sandbox`, Auto Ask's flags with
+  `--approve-for-me`). Its sandbox runs whatever stays inside the workspace
+  without asking, so in Ask and Accept edits it asks only before leaving it;
+  its descriptor says so (`sandbox_runs_workspace_actions`) and the launchers
+  say it under the pickers. The tool families are `mcp_servers.floti_<family>`
+  with the session's token in `FLOTI_AGENT_TOKEN` (`bearer_token_env_var`).
+  It reads `AGENTS.md` and `.agents/skills` itself from its project root down
+  to its folder; inside a workspace the root is the workspace
+  (`project_root_markers` names its manifest), elsewhere the repository
+  (`.git`), else the folder alone. The rest of the composed instructions, and
+  the index of the skills its walk does not reach (`Delivery::Walked`), go as
+  `developer_instructions`. A launch whose command line would pass what
+  Windows starts is refused with a sentence. On Windows the npm shim
+  `codex.cmd` runs as Node on its script (`platform/launcher/npm_shim.rs`),
+  so no argument passes through `cmd.exe`.
 - Every backend resumes in the directory history recorded; for Claude Code,
   `claude --resume` there. Claude Code's transcripts are found by scanning
   `projects/*` for `<uuid>.jsonl`, never by deriving a path.
