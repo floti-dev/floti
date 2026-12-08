@@ -1,7 +1,10 @@
-//! Ending a process tree on Windows, with `taskkill /T`, which walks the
-//! tree from the root by parent process id, as today's app does.
+//! Ending a process tree on Windows: the processes under the root by parent
+//! process id, as `taskkill /T` finds them.
 //!
-//! The polite ending is `taskkill` without `/F`, which asks each process's
+//! The forced ending suspends each process it finds, walks the tree again
+//! until nothing new appears and then ends all of it, so that nothing a
+//! process starts while the tree is ending is left out ([`end_tree_now`]).
+//! The polite ending is `taskkill /T` without `/F`, which asks each process's
 //! windows to close. A console program has none, so for a session the polite
 //! ending that counts is the session closing its pseudoconsole, which sends
 //! every program attached to it the console's close event.
@@ -43,7 +46,8 @@ use windows_sys::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW,
     CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DETACHED_PROCESS, GetCurrentProcess,
     GetExitCodeProcess, OpenProcess, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    PROCESS_SUSPEND_RESUME, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, STARTUPINFOW, TerminateProcess,
+    WaitForSingleObject,
 };
 
 use super::{Detached, Ending, Outliving, ProcessTree, Started, start_outliving};
@@ -62,31 +66,28 @@ impl ProcessTree for Native {
         if root_pid == 0 {
             return Ok(());
         }
-        let pid = root_pid.to_string();
-        let mut args = vec!["/PID", pid.as_str(), "/T"];
         if how == Ending::Forced {
-            args.push("/F");
+            end_tree_now(&LiveTable, root_pid);
+            if self.is_alive(root_pid) != Knowable::Known(true) {
+                return Ok(());
+            }
+            return Err(Error::io(
+                format!("end process tree {root_pid}"),
+                std::io::Error::other("its root is still running"),
+            ));
         }
-        let status = Command::new(taskkill())
-            .args(&args)
+        let pid = root_pid.to_string();
+        // A polite request a console program cannot take fails by design, so
+        // how taskkill exits says nothing.
+        Command::new(taskkill())
+            .args(["/PID", pid.as_str(), "/T"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map_err(|err| Error::io("run taskkill", err))?;
-        // taskkill answers 128 for a process that is already gone, and a
-        // polite request a console program cannot take fails by design.
-        if status.success()
-            || how == Ending::Polite
-            || self.is_alive(root_pid) != Knowable::Known(true)
-        {
-            return Ok(());
-        }
-        Err(Error::io(
-            format!("end process tree {root_pid}"),
-            std::io::Error::other(format!("taskkill exited with {status}")),
-        ))
+        Ok(())
     }
 
     fn is_alive(&self, pid: u32) -> Knowable<bool> {
@@ -482,34 +483,12 @@ fn taskkill() -> PathBuf {
 /// list the processes or say when `root_pid` started.
 #[cfg(any(test, feature = "testkit"))]
 pub fn descendants(root_pid: u32) -> Knowable<Vec<u32>> {
-    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-        TH32CS_SNAPPROCESS,
-    };
-
     if started_at(root_pid).is_none() {
         return Knowable::Unknown;
     }
-    // SAFETY: takes plain values and returns a snapshot handle or
-    // INVALID_HANDLE_VALUE.
-    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-    if snapshot == INVALID_HANDLE_VALUE {
+    let Some(table) = process_rows() else {
         return Knowable::Unknown;
-    }
-    let mut table = Vec::new();
-    let mut entry = PROCESSENTRY32W {
-        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).expect("an entry's size fits"),
-        ..PROCESSENTRY32W::default()
     };
-    // SAFETY: `snapshot` is open, `entry` is sized as the calls require, and
-    // the snapshot is closed once after the walk.
-    let mut more = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
-    while more {
-        table.push((entry.th32ProcessID, entry.th32ParentProcessID));
-        more = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
-    }
-    unsafe { CloseHandle(snapshot) };
     Knowable::Known(super::tree_under(&table, root_pid, |parent, pid| {
         match (started_at(parent), started_at(pid)) {
             (Some(parent), Some(child)) => child >= parent,
@@ -541,27 +520,229 @@ pub fn console_of(pid: u32) -> io::Result<Knowable<bool>> {
 
 /// When process `pid` started, in 100-nanosecond ticks since 1601, or
 /// `None` when it cannot be opened.
-#[cfg(any(test, feature = "testkit"))]
 fn started_at(pid: u32) -> Option<u64> {
+    let handle = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
+    let created = created_at(handle);
+    // SAFETY: `handle` was opened above and is closed once, here.
+    unsafe { CloseHandle(handle) };
+    created
+}
+
+/// When the process `handle` is open on started, or `None` when Windows
+/// will not say. The handle needs `PROCESS_QUERY_LIMITED_INFORMATION`.
+fn created_at(handle: HANDLE) -> Option<u64> {
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::GetProcessTimes;
 
-    let handle = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
     let mut created = FILETIME::default();
     let mut exited = FILETIME::default();
     let mut kernel = FILETIME::default();
     let mut user = FILETIME::default();
     // SAFETY: `handle` is a process handle opened with the access
-    // GetProcessTimes needs, closed once after the call.
+    // GetProcessTimes needs; the caller closes it.
     let read =
         unsafe { GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) };
-    unsafe { CloseHandle(handle) };
     (read != 0)
         .then(|| (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime))
 }
 
+/// What a forced end needs of the process table, so that its walk can be
+/// tested against a table whose processes start and exit on cue.
+trait Table {
+    /// Every running process as (pid, parent pid), or `None` when Windows
+    /// would not list them.
+    fn rows(&self) -> Option<Vec<(u32, u32)>>;
+    /// When `pid` started, or `None` when it has gone or cannot be opened.
+    fn started(&self, pid: u32) -> Option<u64>;
+    /// Suspends `pid` if it is still the process that started at `started`.
+    fn suspend(&self, pid: u32, started: u64) -> bool;
+    /// Lets a process suspended by [`Table::suspend`] run again.
+    fn resume(&self, pid: u32, started: u64);
+    /// Ends `pid` if it is still the process that started at `started`.
+    fn terminate(&self, pid: u32, started: u64) -> bool;
+}
+
+/// How many times a forced end walks the tree before it ends what it has
+/// found. Each walk after the first only finds what a process started before
+/// it was suspended, so a tree is still after a pass or two.
+const END_PASSES: usize = 16;
+
+/// Ends `root` and every process under it, the processes `taskkill /T`
+/// reaches: by parent process id, each a child only when it started after
+/// its parent, since Windows hands a dead process's id to a new one.
+///
+/// A walk of the table and the kill that follows are not one step, and a
+/// process started between them is in neither: Git Bash starts a program
+/// suspended, outside the job when the job allows it, and resumes it after,
+/// so a bash ended between the two leaves that program suspended for ever.
+/// So each process found is suspended first, which stops it starting more,
+/// the tree is walked again until a walk finds nothing new, and only then is
+/// all of it ended. A process that has gone, or that this user may not touch,
+/// is passed over; one suspended that will not end is let run again.
+fn end_tree_now(table: &impl Table, root: u32) {
+    let Some(root_started) = table.started(root) else {
+        return;
+    };
+    let mut members = vec![(root, root_started, table.suspend(root, root_started))];
+    for _ in 0..END_PASSES {
+        let Some(rows) = table.rows() else {
+            break;
+        };
+        let known = members.len();
+        let mut grew = true;
+        while grew {
+            grew = false;
+            for &(pid, parent) in &rows {
+                if members.iter().any(|m| m.0 == pid) {
+                    continue;
+                }
+                let Some(&(_, parent_started, _)) = members.iter().find(|m| m.0 == parent) else {
+                    continue;
+                };
+                // A parent that has gone, or whose id is now another
+                // process's, is no parent of what names it.
+                if table.started(parent) != Some(parent_started) {
+                    continue;
+                }
+                if let Some(started) = table.started(pid).filter(|&s| s > parent_started) {
+                    members.push((pid, started, table.suspend(pid, started)));
+                    grew = true;
+                }
+            }
+        }
+        if members.len() == known {
+            break;
+        }
+    }
+    for (pid, started, suspended) in members {
+        if !table.terminate(pid, started) && suspended {
+            table.resume(pid, started);
+        }
+    }
+}
+
+/// How long a forced end waits for Windows to finish ending one process.
+const TERMINATE_WAIT_MS: u32 = 5_000;
+
+/// The signature `NtSuspendProcess` and `NtResumeProcess` share: one process
+/// handle in, an NTSTATUS out.
+type NtProcessCall = unsafe extern "system" fn(HANDLE) -> i32;
+
+/// The process table as Windows keeps it.
+struct LiveTable;
+
+impl LiveTable {
+    /// Runs `act` on `pid` opened with `access`, if it is still the process
+    /// that started at `started`.
+    fn with_process(pid: u32, access: u32, started: u64, act: impl FnOnce(HANDLE) -> bool) -> bool {
+        let Some(handle) = open_process(pid, access | PROCESS_QUERY_LIMITED_INFORMATION) else {
+            return false;
+        };
+        let done = created_at(handle) == Some(started) && act(handle);
+        // SAFETY: `handle` was opened above and is closed once, here.
+        unsafe { CloseHandle(handle) };
+        done
+    }
+
+    /// `NtSuspendProcess` or `NtResumeProcess` from ntdll, which every
+    /// process has loaded, looked up rather than imported.
+    fn ntdll_call(name: &std::ffi::CStr) -> Option<NtProcessCall> {
+        use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+        let ntdll: Vec<u16> = "ntdll.dll".encode_utf16().chain(Some(0)).collect();
+        // SAFETY: the name is NUL-terminated UTF-16; ntdll is loaded in every
+        // process, so its handle needs no freeing.
+        let module = unsafe { GetModuleHandleW(ntdll.as_ptr()) };
+        if module.is_null() {
+            return None;
+        }
+        // SAFETY: the module is ntdll's and the name a NUL-terminated string.
+        let found = unsafe { GetProcAddress(module, name.as_ptr().cast()) }?;
+        // SAFETY: both calls take one process handle and return an NTSTATUS.
+        Some(unsafe {
+            std::mem::transmute::<unsafe extern "system" fn() -> isize, NtProcessCall>(found)
+        })
+    }
+
+    fn ntdll(name: &std::ffi::CStr, pid: u32, started: u64) -> bool {
+        let Some(call) = Self::ntdll_call(name) else {
+            return false;
+        };
+        // SAFETY: the handle is open with PROCESS_SUSPEND_RESUME; a
+        // non-negative NTSTATUS is success.
+        Self::with_process(pid, PROCESS_SUSPEND_RESUME, started, |handle| unsafe {
+            call(handle) >= 0
+        })
+    }
+}
+
+impl Table for LiveTable {
+    fn rows(&self) -> Option<Vec<(u32, u32)>> {
+        process_rows()
+    }
+
+    fn started(&self, pid: u32) -> Option<u64> {
+        started_at(pid)
+    }
+
+    fn suspend(&self, pid: u32, started: u64) -> bool {
+        Self::ntdll(c"NtSuspendProcess", pid, started)
+    }
+
+    fn resume(&self, pid: u32, started: u64) {
+        Self::ntdll(c"NtResumeProcess", pid, started);
+    }
+
+    fn terminate(&self, pid: u32, started: u64) -> bool {
+        // Ending is asked of Windows, which finishes it a moment later: the
+        // end is waited for, so that what is ended is gone once this answers.
+        // SAFETY: the handle is open with PROCESS_TERMINATE and SYNCHRONIZE.
+        Self::with_process(
+            pid,
+            PROCESS_TERMINATE | PROCESS_SYNCHRONIZE,
+            started,
+            |handle| unsafe {
+                TerminateProcess(handle, 1) != 0
+                    && WaitForSingleObject(handle, TERMINATE_WAIT_MS) == WAIT_OBJECT_0
+            },
+        )
+    }
+}
+
+/// Every running process as (pid, parent pid), or `None` when Windows would
+/// not list them.
+fn process_rows() -> Option<Vec<(u32, u32)>> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+
+    // SAFETY: takes plain values and returns a snapshot handle or
+    // INVALID_HANDLE_VALUE.
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == INVALID_HANDLE_VALUE {
+        return None;
+    }
+    let mut table = Vec::new();
+    let mut entry = PROCESSENTRY32W {
+        dwSize: u32::try_from(size_of::<PROCESSENTRY32W>()).expect("an entry's size fits"),
+        ..PROCESSENTRY32W::default()
+    };
+    // SAFETY: `snapshot` is open, `entry` is sized as the calls require, and
+    // the snapshot is closed once after the walk.
+    let mut more = unsafe { Process32FirstW(snapshot, &mut entry) } != 0;
+    while more {
+        table.push((entry.th32ProcessID, entry.th32ParentProcessID));
+        more = unsafe { Process32NextW(snapshot, &mut entry) } != 0;
+    }
+    unsafe { CloseHandle(snapshot) };
+    Some(table)
+}
+
 #[cfg(test)]
 mod tests {
+    use std::cell::{Cell, RefCell};
+
     use windows_sys::Win32::System::Threading::CREATE_BREAKAWAY_FROM_JOB;
 
     use super::*;
@@ -589,6 +770,157 @@ mod tests {
             [r"APPDATA=C:\Users\me\AppData\Roaming", r"Path=C:\bin"]
         );
         assert_eq!(environment_block(Vec::new(), &[]), [0, 0]);
+    }
+
+    /// A process table a forced end walks, in which member 2 starts a child
+    /// (3) just after the first walk has listed the processes, before
+    /// anything is ended, as Git Bash starts a hook while its tree is being
+    /// ended. Process 4 is in the tree and exits as soon as it is touched;
+    /// 9 names the root as its parent but started before it, so it is
+    /// another process that was handed a reused id; 50 is not in the tree.
+    struct FakeTable {
+        processes: RefCell<Vec<FakeProcess>>,
+        walks: Cell<usize>,
+    }
+
+    #[derive(Debug, Clone, Copy)]
+    struct FakeProcess {
+        pid: u32,
+        parent: u32,
+        started: u64,
+        alive: bool,
+        suspended: bool,
+        ever_suspended: bool,
+        exits_when_touched: bool,
+    }
+
+    impl FakeTable {
+        fn new() -> Self {
+            let process = |pid, parent, started| FakeProcess {
+                pid,
+                parent,
+                started,
+                alive: true,
+                suspended: false,
+                ever_suspended: false,
+                exits_when_touched: false,
+            };
+            let mut exiting = process(4, 1, 15);
+            exiting.exits_when_touched = true;
+            Self {
+                processes: RefCell::new(vec![
+                    process(1, 70, 10),
+                    process(2, 1, 20),
+                    exiting,
+                    process(9, 1, 5),
+                    process(50, 99, 12),
+                ]),
+                walks: Cell::new(0),
+            }
+        }
+
+        fn alive(&self) -> Vec<u32> {
+            let processes = self.processes.borrow();
+            processes
+                .iter()
+                .filter(|p| p.alive)
+                .map(|p| p.pid)
+                .collect()
+        }
+
+        fn touch(&self, pid: u32, started: u64, act: impl FnOnce(&mut FakeProcess)) -> bool {
+            let mut processes = self.processes.borrow_mut();
+            let Some(process) = processes
+                .iter_mut()
+                .find(|p| p.pid == pid && p.alive && p.started == started)
+            else {
+                return false;
+            };
+            if process.exits_when_touched {
+                process.alive = false;
+                return false;
+            }
+            act(process);
+            true
+        }
+    }
+
+    impl Table for FakeTable {
+        fn rows(&self) -> Option<Vec<(u32, u32)>> {
+            let rows = self
+                .processes
+                .borrow()
+                .iter()
+                .filter(|p| p.alive)
+                .map(|p| (p.pid, p.parent))
+                .collect();
+            self.walks.set(self.walks.get() + 1);
+            let mut processes = self.processes.borrow_mut();
+            let starter = processes.iter().find(|p| p.pid == 2).copied();
+            if self.walks.get() == 1 && starter.is_some_and(|p| p.alive && !p.suspended) {
+                processes.push(FakeProcess {
+                    pid: 3,
+                    parent: 2,
+                    started: 30,
+                    alive: true,
+                    suspended: false,
+                    ever_suspended: false,
+                    exits_when_touched: false,
+                });
+            }
+            Some(rows)
+        }
+
+        fn started(&self, pid: u32) -> Option<u64> {
+            let processes = self.processes.borrow();
+            processes
+                .iter()
+                .find(|p| p.pid == pid && p.alive)
+                .map(|p| p.started)
+        }
+
+        fn suspend(&self, pid: u32, started: u64) -> bool {
+            self.touch(pid, started, |p| {
+                p.suspended = true;
+                p.ever_suspended = true;
+            })
+        }
+
+        fn resume(&self, pid: u32, started: u64) {
+            self.touch(pid, started, |p| p.suspended = false);
+        }
+
+        fn terminate(&self, pid: u32, started: u64) -> bool {
+            self.touch(pid, started, |p| p.alive = false)
+        }
+    }
+
+    /// A forced end reaches a child a member started while the tree was
+    /// being ended, skips a member that exits as it is touched, and touches
+    /// nothing outside the tree.
+    #[test]
+    fn a_forced_end_ends_a_child_started_between_the_walk_and_the_kill_and_nothing_outside_the_tree()
+     {
+        let table = FakeTable::new();
+        end_tree_now(&table, 1);
+        assert_eq!(table.alive(), [9, 50], "{:#?}", table.processes.borrow());
+        for process in table.processes.borrow().iter() {
+            if [9, 50].contains(&process.pid) {
+                assert!(!process.ever_suspended, "{process:?}");
+            }
+            assert!(!(process.alive && process.suspended), "{process:?}");
+        }
+    }
+
+    /// The root having gone, there is no tree to find, and nothing is
+    /// touched.
+    #[test]
+    fn a_forced_end_of_a_root_that_has_gone_touches_nothing() {
+        let table = FakeTable::new();
+        table.processes.borrow_mut()[0].alive = false;
+        end_tree_now(&table, 1);
+        assert_eq!(table.alive(), [2, 4, 9, 50]);
+        assert_eq!(table.walks.get(), 0);
     }
 
     /// A program that asks to leave the job this process put itself in

@@ -1,5 +1,6 @@
 //! Ending a session's whole process tree: the program and everything it
-//! started. `taskkill /T` on Windows; the process group on macOS and Linux,
+//! started. On Windows the processes under it by parent process id; the
+//! process group on macOS and Linux,
 //! where the pty makes each session's program a group leader.
 //!
 //! The same concern ties the host's own tree to its life
@@ -127,7 +128,8 @@ pub enum Ending {
     /// Ask it to end, so it can clean up (SIGTERM to the group, or
     /// `taskkill /T` without `/F`).
     Polite,
-    /// End it now (SIGKILL, or `taskkill /F`).
+    /// End it now (SIGKILL, or on Windows each process of the tree
+    /// suspended, then ended).
     Forced,
 }
 
@@ -165,8 +167,8 @@ pub trait ProcessTree {
     /// Makes `command`, about to be started outside a terminal, the root of
     /// a tree [`ProcessTree::end_tree`] can end: on macOS and Linux the
     /// leader of a process group of its own, since a group is the tree; on
-    /// Windows, started with no console window, since `taskkill /T` finds
-    /// the tree by parent. It holds no descriptor of this process's but its
+    /// Windows, started with no console window, since the tree is found by
+    /// parent. It holds no descriptor of this process's but its
     /// standard three. Nothing else about how it starts changes.
     fn prepare_root(&self, command: &mut std::process::Command) {
         let _ = command;
