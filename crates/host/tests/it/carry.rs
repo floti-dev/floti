@@ -113,6 +113,7 @@ impl World {
         archive::archive_transcript(
             conn,
             &ArchiveInput {
+                backend: &floti_protocol::BackendId::claude_code(),
                 file: "gone.jsonl",
                 session_id: ONE,
                 bytes: 10,

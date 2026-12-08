@@ -650,9 +650,21 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   Windows starts is refused with a sentence. On Windows the npm shim
   `codex.cmd` runs as Node on its script (`platform/launcher/npm_shim.rs`),
   so no argument passes through `cmd.exe`.
-- Every backend resumes in the directory history recorded; for Claude Code,
-  `claude --resume` there. Claude Code's transcripts are found by scanning
-  `projects/*` for `<uuid>.jsonl`, never by deriving a path.
+- Every backend resumes in the directory history recorded, with the command
+  its descriptor names (`resume_command`, protocol 4.6): `claude --resume`
+  for Claude Code, `codex resume <id> -C <folder>` for Codex, each with this
+  launch's hook, tools and rules. Claude Code's transcripts are found by
+  scanning `projects/*` for `<uuid>.jsonl`, never by deriving a path; Codex's
+  by walking `$CODEX_HOME/sessions/<year>/<month>/<day>` for
+  `rollout-<time>-<id>.jsonl` (`agent/codex/history.rs`), compacted ones
+  included, read only.
+- History indexes every backend that keeps history, one pass each into the
+  same tables of `floti.db`, each row naming its backend (`backend`); a
+  backend's pass writes and forgets only its own rows and archive cursors,
+  and every read lists them all together. A backend with no prompt record
+  (Codex) has its prompts read from its transcripts. A conversation's id is
+  the one its first report names (Codex's from its hook's record), kept as
+  the one it started in.
 
 ## Agent config
 
@@ -739,7 +751,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   under the pickers. It is asked again whenever either changes; a host that
   cannot answer says nothing.
 - A session's row, the sessions pane and History name the backend that ran it
-  where it is not Claude Code, and History's preview names it always. A plain
+  where it is not Claude Code, and History's preview names it always, with
+  the command it resumes with (`resumeCommand`). A plain
   tab, an agent file's command line run on the plain backend, wears the
   terminal glyph a command child does and says it is a plain tab while its
   program reports nothing over OSC 7501; while it reports, it shows that, with

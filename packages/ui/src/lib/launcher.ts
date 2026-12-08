@@ -204,8 +204,12 @@ export function launchSentence(options: {
   worktree?: SentenceWorktree | null
   /** The command line an agent file runs as a plain tab. */
   command?: string | null
-  /** The backend the launch runs on; Claude Code when left out. */
-  backend?: { id: string; name: string } | null
+  /**
+   * The backend the launch runs on, Claude Code when left out; for a resume,
+   * the conversation's own, with the command its descriptor reopens a
+   * conversation with.
+   */
+  backend?: { id: string; name: string; resumeCommand?: string | undefined } | null
 }): SentencePart[] {
   const { cwd, home, profile, permissionMode, resume } = options
   const agent = options.agent ?? null
@@ -224,12 +228,16 @@ export function launchSentence(options: {
   // sentence names the backend and says its choices in words.
   const backend = options.backend ?? null
   const other = backend !== null && backend.id !== CLAUDE_CODE_BACKEND ? backend : null
+  const reopening = (): SentencePart[] =>
+    backend?.resumeCommand === undefined
+      ? [{ text: `Reopens “${resume ?? ''}” on ${backend?.name ?? 'Claude Code'}` }]
+      : [{ text: `Reopens “${resume ?? ''}” with ` }, { text: backend.resumeCommand, mono: true }]
   const parts: SentencePart[] =
-    other !== null
-      ? [{ text: resume === null ? `Runs ${other.name}` : `Reopens “${resume}” on ${other.name}` }]
-      : resume === null
-        ? [{ text: 'Runs ' }, { text: 'claude', mono: true }]
-        : [{ text: `Reopens “${resume}” with ` }, { text: 'claude --resume', mono: true }]
+    resume !== null
+      ? reopening()
+      : other !== null
+        ? [{ text: `Runs ${other.name}` }]
+        : [{ text: 'Runs ' }, { text: 'claude', mono: true }]
   if (worktree === null) {
     parts.push({ text: ' in ' }, { text: homePath(cwd, home), mono: true })
   } else {

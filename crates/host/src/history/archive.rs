@@ -28,6 +28,7 @@ use flate2::Compression;
 use flate2::read::DeflateDecoder;
 use flate2::write::DeflateEncoder;
 
+use floti_protocol::BackendId;
 use floti_protocol::channels::sessions::{
     ArchiveMessage, ArchiveRole, ArchiveSessionState, ArchiveStats, ArchivedConversation,
     HistoryMatchLine,
@@ -49,6 +50,8 @@ pub const CEILING_RANGE: std::ops::RangeInclusive<u64> = 1024..=64 * 1024 * 1024
 
 /// One transcript's messages, to be archived.
 pub struct ArchiveInput<'a> {
+    /// The backend whose history the transcript is.
+    pub backend: &'a BackendId,
     /// The transcript they were read from; also the cursor's key.
     pub file: &'a str,
     /// The conversation they belong to.
@@ -96,13 +99,16 @@ pub fn cursor(conn: &Connection, file: &str) -> Result<Option<u64>> {
     .map_err(sql("read the archive cursor"))
 }
 
-/// Every transcript the archive has a cursor for, with its size then.
-pub fn indexed_files(conn: &Connection) -> Result<BTreeMap<String, u64>> {
+/// Every transcript of `backend`'s the archive has a cursor for, with its
+/// size then.
+pub fn indexed_files(conn: &Connection, backend: &BackendId) -> Result<BTreeMap<String, u64>> {
     let mut statement = conn
-        .prepare("SELECT file, bytes FROM transcript_index")
+        .prepare("SELECT file, bytes FROM transcript_index WHERE backend = ?")
         .map_err(sql("read the archive cursors"))?;
     statement
-        .query_map([], |row| Ok((row.get(0)?, to_u64(row.get(1)?))))
+        .query_map([backend.as_str()], |row| {
+            Ok((row.get(0)?, to_u64(row.get(1)?)))
+        })
         .and_then(Iterator::collect)
         .map_err(sql("read the archive cursors"))
 }
@@ -191,13 +197,19 @@ pub fn archive_transcript(conn: &Connection, input: &ArchiveInput<'_>) -> Result
             }
         }
         tx.execute(
-            "INSERT INTO transcript_index (file, bytes, messages, indexed_at)
-             VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+            "INSERT INTO transcript_index (file, backend, bytes, messages, indexed_at)
+             VALUES (?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
              ON CONFLICT(file) DO UPDATE SET
+               backend = excluded.backend,
                bytes = excluded.bytes,
                messages = transcript_index.messages + excluded.messages,
                indexed_at = excluded.indexed_at",
-            params![input.file, to_i64(input.bytes), to_i64(result.messages)],
+            params![
+                input.file,
+                input.backend.as_str(),
+                to_i64(input.bytes),
+                to_i64(result.messages)
+            ],
         )?;
         Ok(())
     };

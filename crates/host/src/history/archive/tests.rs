@@ -85,6 +85,7 @@ impl Archive {
         archive::archive_transcript(
             self.conn(),
             &ArchiveInput {
+                backend: &floti_protocol::BackendId::claude_code(),
                 file,
                 session_id: session,
                 bytes: messages.len() as u64 * 100,
@@ -165,14 +166,14 @@ fn a_cursor_for_a_transcript_that_has_gone_is_forgotten_and_its_conversation_kep
     let messages = [world.user(1, "hello")];
     world.archive("reaped.jsonl", "sess", &messages);
     assert!(
-        archive::indexed_files(world.conn())
+        archive::indexed_files(world.conn(), &floti_protocol::BackendId::claude_code())
             .unwrap()
             .contains_key("reaped.jsonl")
     );
     let gone = ["reaped.jsonl".to_owned()];
     assert_eq!(archive::forget_files(world.conn(), &gone).unwrap(), 1);
     assert!(
-        !archive::indexed_files(world.conn())
+        !archive::indexed_files(world.conn(), &floti_protocol::BackendId::claude_code())
             .unwrap()
             .contains_key("reaped.jsonl")
     );

@@ -31,7 +31,14 @@ function renderPalette(overrides: Partial<HistoryPaletteProps> = {}): HistoryPal
     children: new Map(),
     onUnfold: vi.fn(),
     running: new Map(),
-    agents: { agents: [{ name: 'lead' }, { name: 'researcher' }], bad: [] } as unknown as LaunchAgents,
+    agents: {
+      agents: [{ name: 'lead' }, { name: 'researcher' }],
+      bad: [],
+      backends: [
+        { id: 'claude-code', name: 'Claude Code', models: [], efforts: [], auto: true, resumeCommand: 'claude --resume' },
+        { id: 'codex', name: 'Codex', models: [], efforts: [], auto: true, resumeCommand: 'codex resume' }
+      ]
+    } as unknown as LaunchAgents,
     profileName: (id) => (id === 3 ? 'Atlas' : null),
     stopped: null,
     onResumeStopped: vi.fn(),
@@ -81,6 +88,12 @@ describe('History with nothing typed', () => {
     expect(preview()).toContain('claude --resume in C:\\code\\atlas-api with the Atlas profile as the researcher agent')
     press('Enter')
     expect(props.onResume).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'a1' }), { withoutAgent: false })
+  })
+
+  it('names the resume command of the backend that ran the session', () => {
+    renderPalette({ recent: answer([historySession({ backend: 'codex' })]) })
+    expect(preview()).toContain('codex resume in C:\\code\\atlas-api')
+    expect(preview()).not.toContain('claude --resume')
   })
 
   it('gives its agent’s last reply, and none for a session running now', () => {

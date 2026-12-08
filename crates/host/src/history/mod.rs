@@ -1,11 +1,12 @@
-//! History and the transcript archive, in `floti.db`, built from a
+//! History and the transcript archive, in `floti.db`, built from each
 //! backend's own history ([`HistorySource`]) and nothing else.
 //!
 //! - [`index`]: the history index, the conversations and their prompts.
 //! - [`archive`]: the transcript archive, the conversations kept after the
 //!   agent deletes them, under a ceiling.
 //!
-//! [`index_history`] is one pass over a backend's history into both. A pass
+//! [`index_history`] is one pass over one backend's history into both, and
+//! touches no other backend's rows. A pass
 //! reads the agent's prompt record, where it keeps one, and its transcripts
 //! without holding the store, then writes what it read in its own
 //! transactions. Only what the record gained and a transcript that changed
@@ -42,7 +43,8 @@ pub struct Indexed {
     pub stats: ArchiveStats,
 }
 
-/// What the index and the archive hold now, without a pass.
+/// What the index and the archive hold now, without a pass: every
+/// backend's, with `backend`'s record as the one it was fed from.
 pub fn read_indexed(conn: &Connection, backend: &BackendId) -> Result<Indexed> {
     let index = HistoryIndex::new(conn, backend);
     let record = index.last_record()?.unwrap_or_default();
@@ -91,7 +93,7 @@ pub fn index_history<'s>(
             return Ok(indexed);
         }
     };
-    let cursors = archive::indexed_files(lock().connection())?;
+    let cursors = archive::indexed_files(lock().connection(), backend)?;
     // Read before the transcripts are listed, as today's app does: a prompt
     // appended in between finds its transcript on this pass or the next.
     let recorded = match source.prompt_record() {
@@ -121,11 +123,10 @@ pub fn index_history<'s>(
         let file = conversation.file.display().to_string();
         let bytes = meta.len();
         record = record.or_else(|| {
-            conversation
-                .file
-                .parent()
-                .and_then(Path::parent)
-                .map(|projects| projects.display().to_string())
+            source
+                .transcripts_dir()
+                .or_else(|| conversation.file.parent()?.parent().map(Path::to_path_buf))
+                .map(|folder| folder.display().to_string())
         });
         transcripts.insert(
             conversation.id.clone(),
@@ -207,6 +208,7 @@ pub fn index_history<'s>(
         archive::archive_transcript(
             lock().connection(),
             &ArchiveInput {
+                backend,
                 file,
                 session_id,
                 bytes: *bytes,

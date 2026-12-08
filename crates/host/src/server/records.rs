@@ -18,7 +18,7 @@ use floti_protocol::channels::sessions::{HistorySession, Profile};
 use rusqlite::{OptionalExtension, Row, params};
 use tokio::sync::broadcast;
 
-use crate::agent::claude_code::session_title_from;
+use crate::agent::transcript::session_title_from;
 use crate::agent_tools::KeptGrant;
 use crate::history::index::{AGENT_TITLES, CONVERSATION_AGENTS};
 use crate::session::{NewSessionRow, SessionExit, SessionId, SessionLedger};
@@ -619,10 +619,8 @@ fn non_empty(text: Option<String>) -> Option<String> {
 }
 
 /// Conversation `conversation_id` in the history index, with any name given
-/// by hand, or `None` when the index does not have it. History is Claude
-/// Code's: its index rows name no backend because only Claude Code records
-/// one, so a row is Claude Code's, as [`recorded_backend`] reads a session
-/// row with none.
+/// by hand and the backend whose history holds it, or `None` when the index
+/// does not have it.
 pub(crate) fn read_history_session(
     store: &Store,
     conversation_id: &str,
@@ -633,7 +631,7 @@ pub(crate) fn read_history_session(
             &format!(
                 "SELECT h.session_id, h.project, h.prompt_count, h.first_at, h.last_at, \
                  h.first_prompt, h.title_prompt, h.transcript_file, h.transcript_bytes, \
-                 h.project_exists, n.name, t.title, g.agent, g.permission_mode \
+                 h.project_exists, n.name, t.title, g.agent, g.permission_mode, h.backend \
                  FROM history_sessions h \
                  LEFT JOIN history_names n ON n.session_id = lower(h.session_id) \
                  LEFT JOIN {AGENT_TITLES} t ON t.conversation = lower(h.session_id) \
@@ -649,7 +647,7 @@ pub(crate) fn read_history_session(
                     session_title_from(&[title_prompt.unwrap_or_else(|| first_prompt.clone())]);
                 Ok(HistorySession {
                     session_id: row.get(0)?,
-                    backend: BackendId::claude_code(),
+                    backend: recorded_backend(row.get(14)?),
                     project_name: last_segment(&project),
                     project,
                     prompt_count: u32::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
@@ -721,8 +719,10 @@ pub(crate) fn set_title(store: &Store, id: SessionId, title: &str) -> Result<boo
     Ok(changed > 0)
 }
 
-/// Session `id` is in `conversation_id` now, which is not the one it started
-/// in: a cleared conversation. A restore reopens this one.
+/// Session `id` is in `conversation_id` now: the one it started in, for an
+/// agent that names its conversation only once it runs, or a cleared
+/// conversation. A restore reopens this one, and a row with no conversation
+/// yet keeps it as the one it started in.
 pub(crate) fn record_conversation(
     store: &Store,
     id: SessionId,
@@ -731,7 +731,10 @@ pub(crate) fn record_conversation(
     store
         .connection()
         .execute(
-            "UPDATE sessions SET last_claude_session_id = ?2 WHERE id = ?1 AND status = 'running'",
+            "UPDATE sessions
+             SET last_claude_session_id = ?2,
+                 claude_session_id = coalesce(claude_session_id, ?2)
+             WHERE id = ?1 AND status = 'running'",
             params![id.0, conversation_id],
         )
         .map_err(sql("record a session's conversation"))?;

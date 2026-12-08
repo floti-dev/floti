@@ -31,6 +31,8 @@
 //! - Its status is the OSC 7501 reports it writes itself
 //!   ([`StatusOrigin::OwnReports`]); the hook's record names its
 //!   conversation, which Codex picks and the hook's `SessionStart` reports.
+//! - A conversation reopens with `codex resume <id> -C <folder>` and this
+//!   launch's options, and History reads Codex's rollouts ([`history`]).
 //!
 //! On Windows Codex is an npm shim (`codex.cmd`), which the platform
 //! launcher runs as Node on its script, so no argument passes through
@@ -38,6 +40,7 @@
 //! named in [`AgentBackend::credential_paths`] and never opened.
 
 pub mod argv;
+pub mod history;
 pub mod hook;
 pub mod server_name;
 
@@ -55,9 +58,9 @@ use super::rules::Rule;
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
-    ExecutableFixes, ExecutableSetup, HookBinding, HookCommand, Launch, LaunchFolder,
-    LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration, StatusOrigin,
-    TestedVersions, ToolRule, Version,
+    ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
+    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration,
+    ResumeRequest, Resumer, StatusOrigin, TestedVersions, ToolRule, Transcript, Version,
 };
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{Native as NativeShell, ShellFamily};
@@ -182,11 +185,18 @@ impl CodexBackend {
         }
     }
 
-    /// Composes one launch.
+    /// Where Codex keeps its rollouts.
+    fn sessions_dir(&self) -> PathBuf {
+        self.settings.config_dir.join("sessions")
+    }
+
+    /// Composes one launch: a new conversation, or `resume`, the one Codex
+    /// knows by that id, reopened in `cwd`.
     fn compose(
         &self,
         cwd: &Path,
         prompt: Option<&str>,
+        resume: Option<&str>,
         composition: &Composition,
         folder: &LaunchFolder,
     ) -> Result<Launch> {
@@ -214,6 +224,10 @@ impl CodexBackend {
             .map(argv::permission_args)
             .unwrap_or_default();
         let args = argv::build(&argv::Argv {
+            resume: resume.map(|conversation_id| argv::Resume {
+                conversation_id,
+                folder: cwd,
+            }),
             extra_folders: &extra_folders,
             root_markers: walk.marker.as_deref(),
             developer_instructions: instructions.as_deref(),
@@ -241,8 +255,9 @@ impl CodexBackend {
                 args: program.args,
                 cwd: cwd.to_path_buf(),
                 env,
-                // Codex picks its own; the hook's `SessionStart` reports it.
-                conversation_id: None,
+                // Codex picks a new one's id; the hook's `SessionStart`
+                // reports it.
+                conversation_id: resume.map(str::to_owned),
                 launch_folder: Some(folder.path().to_path_buf()),
             },
             overlays: super::workspace::project_names(&overlays),
@@ -383,9 +398,18 @@ impl AgentBackend for CodexBackend {
         self.compose(
             &request.folder,
             request.prompt.as_deref(),
+            None,
             &request.composition,
             folder,
         )
+    }
+
+    fn resumer(&self) -> Option<&dyn Resumer> {
+        Some(self)
+    }
+
+    fn history(&self) -> Option<&dyn HistorySource> {
+        Some(self)
     }
 
     /// Its own OSC 7501 reports, with the hook naming its conversation.
@@ -453,6 +477,48 @@ impl AgentBackend for CodexBackend {
             ["AGENTS.md"],
             [WorkspacePart::Instructions, WorkspacePart::Skills],
         )
+    }
+}
+
+/// `codex resume <id> -C <folder>` in the folder history recorded, with this
+/// launch's hook, tools, rules, mode and workspace, and a prompt as the next
+/// turn. Codex appends to the conversation's own rollout, and its
+/// `SessionStart` reports the same id.
+impl Resumer for CodexBackend {
+    fn resume(&self, request: &ResumeRequest, folder: &LaunchFolder) -> Result<Launch> {
+        let id = request.conversation_id.trim();
+        if !history::is_conversation_id(id) {
+            return Err(Error::backend(
+                &self.id,
+                format!("resume {id:?}, which is not a Codex conversation id"),
+            ));
+        }
+        self.compose(
+            &request.folder,
+            request.prompt.as_deref(),
+            Some(&id.to_lowercase()),
+            &request.composition,
+            folder,
+        )
+    }
+
+    fn command(&self) -> &'static str {
+        "codex resume"
+    }
+}
+
+/// Its rollouts under `$CODEX_HOME/sessions`, read and never written.
+impl HistorySource for CodexBackend {
+    fn conversations(&self) -> Result<Vec<super::Conversation>> {
+        history::conversations(&self.sessions_dir())
+    }
+
+    fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>> {
+        history::transcript(&self.sessions_dir(), conversation_id)
+    }
+
+    fn transcripts_dir(&self) -> Option<PathBuf> {
+        Some(self.sessions_dir())
     }
 }
 

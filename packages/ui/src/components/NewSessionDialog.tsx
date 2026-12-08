@@ -1,6 +1,8 @@
 import type { JSX, KeyboardEvent } from 'react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
+  backendName,
+  CLAUDE_CODE_BACKEND,
   historyTitle,
   liveSessionsIn,
   type EffortLevel,
@@ -306,6 +308,13 @@ export function NewSessionDialog({
   const notTaken = useNotTaken(readNotTaken, plain || resume !== null ? null : launch.backend, profile?.id ?? null)
   const notTakenLine = backendShown === null ? null : notTakenNote(backendShown, notTaken)
   const sandboxLine = plain ? null : sandboxNote(launch.backends.find((each) => each.id === launch.backend) ?? null, mode)
+  const launchedOn = launch.backend === null ? null : { id: launch.backend, name: backendShown ?? launch.backend }
+  // A conversation reopens on the backend that ran it, as its descriptor says.
+  const resumedOn = (session: HistorySession): { id: string; name: string; resumeCommand?: string | undefined } => {
+    const id = session.backend ?? CLAUDE_CODE_BACKEND
+    const found = launch.backends.find((each) => each.id === id)
+    return { id, name: found?.name ?? backendName(id), resumeCommand: found?.resumeCommand }
+  }
 
   const start = (beside: boolean): void => {
     if (busy || selected === null || refused !== null) return
@@ -373,7 +382,7 @@ export function NewSessionDialog({
           rules: 'flags',
           worktree: plan?.kind === 'made' ? plan : null,
           command: launch.command,
-          backend: launch.backend === null ? null : { id: launch.backend, name: backendShown ?? launch.backend }
+          backend: resume === null ? launchedOn : resumedOn(resume)
         })
 
   return (

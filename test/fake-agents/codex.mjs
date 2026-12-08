@@ -5,9 +5,24 @@
 //
 // - It refuses to start without `CODEX_HOME`, so no test can reach the real
 //   `~/.codex`. Its run log is `$CODEX_HOME/fake-agent/<pid>.json`, in the
-//   shared shape (`common.mjs`), and it writes a minimal rollout,
-//   `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<id>.jsonl`, named in its
-//   hook events as `transcript_path`.
+//   shared shape (`common.mjs`).
+// - Its rollout, as 0.174.0 writes one:
+//   `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<local start>-<id>.jsonl`, named
+//   in its hook events as `transcript_path`, and written only once there is
+//   something to keep: a launch given no prompt writes none. Its first line
+//   is `session_meta` (id, cwd, timestamp, cli_version); each prompt adds a
+//   `turn_context`, the prompt as a `user` message item and as the TUI's
+//   `user_message` event (the first prompt preceded by the
+//   `<environment_context>` item Codex gives the model), a reasoning summary,
+//   and the answer as an `assistant` message item and an `agent_message`
+//   event; each tool call adds its call item and its output item. Every line
+//   is `{ timestamp, type, payload }`.
+// - `codex resume <id> [options] [prompt]` reopens the conversation whose
+//   rollout ends in `<id>`, under the same options (`-C` included): it
+//   appends to that rollout, redraws the earlier turns, and reports
+//   `SessionStart` with `source: "resume"` and the same id, its
+//   `transcript_path` spelled with `\\?\` in front on Windows. An id with no
+//   rollout is refused at startup.
 // - `--version` (`codex-cli 0.174.0`; `FAKE_AGENT_VERSION` changes it) and
 //   `--help`, which lists `--approve-for-me` as 0.174.0's does.
 // - `-c key=value`, any number: the value is read as TOML, and as a literal
@@ -124,6 +139,23 @@ try {
   if (!(err instanceof UsageError)) throw err
   process.stderr.write(`error: ${err.message}\n`)
   process.exit(2)
+}
+// `codex resume <id> [options] [prompt]`: the same options, after the
+// conversation it reopens.
+let resumeId = null
+if (parsed.command === 'resume') {
+  try {
+    parsed = parseArgv(parsed.rest, { options: OPTION_SPEC.options, commands: [] })
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err
+    process.stderr.write(`error: ${err.message}\n`)
+    process.exit(2)
+  }
+  resumeId = parsed.positionals.shift() ?? null
+  if (resumeId === null) {
+    process.stderr.write('error: the fake codex resumes a conversation named by its id\n')
+    process.exit(2)
+  }
 }
 const opts = parsed.options
 
@@ -359,22 +391,81 @@ const writableRoots = [cwd, ...(opts.addDir ?? []).map((dir) => resolve(dir))]
 // The run log and the rollout
 // ---------------------------------------------------------------------------
 
-const conversation = randomUUID()
+/** The rollout of conversation `id`: a file under a day's folder ending in it. */
+function findRollout(id) {
+  const sessions = join(home, 'sessions')
+  const below = (folder) => {
+    try {
+      return readdirSync(folder, { withFileTypes: true })
+    } catch {
+      return []
+    }
+  }
+  for (const year of below(sessions).filter((entry) => entry.isDirectory())) {
+    for (const month of below(join(sessions, year.name)).filter((entry) => entry.isDirectory())) {
+      for (const dayFolder of below(join(sessions, year.name, month.name)).filter((entry) => entry.isDirectory())) {
+        const folder = join(sessions, year.name, month.name, dayFolder.name)
+        const file = below(folder).find(
+          (entry) => entry.isFile() && entry.name.startsWith('rollout-') && entry.name.toLowerCase().endsWith(`-${id.toLowerCase()}.jsonl`)
+        )
+        if (file !== undefined) return join(folder, file.name)
+      }
+    }
+  }
+  return null
+}
+
+const resumedRollout = resumeId === null ? null : findRollout(resumeId)
+if (resumeId !== null && resumedRollout === null) {
+  process.stderr.write(`Error: no rollout found for thread id ${resumeId}\n`)
+  process.exit(1)
+}
+const conversation = resumeId === null ? randomUUID() : resumeId.toLowerCase()
 const started = new Date()
 const pad = (n) => String(n).padStart(2, '0')
 const day = [String(started.getFullYear()), pad(started.getMonth() + 1), pad(started.getDate())]
 const stamp = `${day.join('-')}T${pad(started.getHours())}-${pad(started.getMinutes())}-${pad(started.getSeconds())}`
-const rollout = join(home, 'sessions', ...day, `rollout-${stamp}-${conversation}.jsonl`)
+const rollout = resumedRollout ?? join(home, 'sessions', ...day, `rollout-${stamp}-${conversation}.jsonl`)
+// On a resume the hooks are told the same file in Windows' long-path form.
+const transcriptPath = onWindows && resumeId !== null ? `\\\\?\\${rollout}` : rollout
+/** Adds one line to the rollout, which starts with `session_meta` when it is first written. */
 const appendRollout = (type, payload) => {
-  mkdirSync(dirname(rollout), { recursive: true })
+  if (!existsSync(rollout)) {
+    mkdirSync(dirname(rollout), { recursive: true })
+    const meta = {
+      session_id: conversation,
+      id: conversation,
+      timestamp: started.toISOString(),
+      cwd,
+      originator: 'codex-tui',
+      cli_version: VERSION,
+      source: 'cli',
+      model_provider: 'openai'
+    }
+    appendFileSync(rollout, `${JSON.stringify({ timestamp: new Date().toISOString(), type: 'session_meta', payload: meta })}\n`)
+  }
   appendFileSync(rollout, `${JSON.stringify({ timestamp: new Date().toISOString(), type, payload })}\n`)
+}
+/** The rollout's lines, read. */
+const rolloutLines = () => {
+  if (!existsSync(rollout)) return []
+  return readFileSync(rollout, 'utf8')
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line)]
+      } catch {
+        return []
+      }
+    })
 }
 
 const runLog = new RunLog(home, {
   backend: BACKEND,
   argv,
   conversation,
-  resumed: false,
+  resumed: resumeId !== null,
   model: opts.model ?? null,
   approval,
   sandbox,
@@ -515,7 +606,7 @@ function runHook(event, fields = {}) {
   const input = JSON.stringify({
     session_id: conversation,
     ...(turn === null ? {} : { turn_id: turn }),
-    transcript_path: rollout,
+    transcript_path: transcriptPath,
     cwd,
     hook_event_name: event,
     model: opts.model ?? 'gpt-fake',
@@ -686,10 +777,12 @@ function useTool({ toolName, toolInput, needsEscalation, entry, perform, settle 
   toolTurn = true
   turnBegan()
   const toolUseId = `call-${randomUUID()}`
+  recordToolCall(toolName, toolInput, toolUseId)
   const pre = runHook('PreToolUse', { tool_name: toolName, tool_input: toolInput, tool_use_id: toolUseId })
   const finish = (outcome) => {
     const carried = outcome === 'ran' || outcome === 'allowed'
     const close = (result) => {
+      recordToolOutput(toolName, toolUseId, carried ? (result?.failed ?? result?.text ?? 'Done.') : 'Refused.')
       if (carried) runHook('PostToolUse', { tool_name: toolName, tool_input: toolInput, tool_use_id: toolUseId })
       toolTurn = false
       turnEnded()
@@ -905,12 +998,51 @@ function run(line) {
   prompt(line)
 }
 
-/** A prompt, as a turn: working, recorded in the rollout, answered, done. */
+/** A tool call as its rollout keeps it: `apply_patch` is a custom tool, the rest functions. */
+function recordToolCall(toolName, toolInput, callId) {
+  if (toolName === 'apply_patch') {
+    appendRollout('response_item', { type: 'custom_tool_call', name: 'apply_patch', input: toolInput.command ?? '', call_id: callId })
+  } else {
+    const name = toolName === 'Bash' ? 'shell_command' : toolName
+    appendRollout('response_item', { type: 'function_call', name, arguments: JSON.stringify(toolInput), call_id: callId })
+  }
+}
+
+function recordToolOutput(toolName, callId, output) {
+  const type = toolName === 'apply_patch' ? 'custom_tool_call_output' : 'function_call_output'
+  appendRollout('response_item', { type, call_id: callId, output: String(output) })
+}
+
+/** A prompt, as a turn: working, recorded in the rollout as Codex records one, answered, done. */
 function prompt(line) {
   turnBegan()
+  const first = !rolloutLines().some((item) => item.type === 'turn_context')
+  appendRollout('turn_context', { cwd, approval_policy: approval, sandbox_policy: { type: sandbox }, model: opts.model ?? 'gpt-fake' })
+  if (first) {
+    const context = `<environment_context>\n  <cwd>${cwd}</cwd>\n</environment_context>`
+    appendRollout('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: context }] })
+  }
   appendRollout('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: line }] })
-  answer(`Noted: ${line}`)
+  appendRollout('event_msg', { type: 'user_message', message: line, images: [] })
+  appendRollout('response_item', {
+    type: 'reasoning',
+    summary: [{ type: 'summary_text', text: `Reading the prompt.` }],
+    encrypted_content: 'fake'
+  })
+  const said = `Noted: ${line}`
+  appendRollout('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: said }] })
+  appendRollout('event_msg', { type: 'agent_message', message: said })
+  answer(said)
   turnEnded()
+}
+
+/** On a resume, the earlier turns as the TUI redraws them. */
+function redrawEarlierTurns() {
+  for (const item of rolloutLines()) {
+    if (item.type !== 'event_msg') continue
+    if (item.payload?.type === 'user_message') out(`› ${String(item.payload.message)}\r\n`)
+    else if (item.payload?.type === 'agent_message') out(`${String(item.payload.message)}\r\n\r\n`)
+  }
 }
 
 /** Escape: declines what it asks, or interrupts the oldest turn in progress. */
@@ -974,10 +1106,10 @@ watchOwner(home, () => exit(0))
 
 loadServers()
 readWalk()
-appendRollout('session_meta', { id: conversation, cwd, originator: 'codex_cli_rs', cli_version: VERSION })
 saveLog()
-runHook('SessionStart', { source: 'startup' })
+runHook('SessionStart', { source: resumeId === null ? 'startup' : 'resume' })
 out(`\x1b[2J\x1b[H>_ OpenAI Codex (v${VERSION}, fake)\r\n  directory: ${cwd}\r\n\r\n`)
+if (resumeId !== null) redrawEarlierTurns()
 out(ENABLE_BRACKETED_PASTE)
 log.openingPrompt = parsed.positionals[0] ?? null
 saveLog()

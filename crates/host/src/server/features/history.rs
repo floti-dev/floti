@@ -1,8 +1,9 @@
 //! History, the transcript archive and usage: `history:*` (resuming is the
 //! sessions feature's), `archive:*` and `usage:*`.
 //!
-//! History and the archive are indexed from the first backend that declares
-//! history, by a pass ([`crate::history::index_history`]) that runs on a
+//! History and the archive are indexed from every backend that declares
+//! history, one after another, each session listed with the backend it ran
+//! on, by a pass ([`crate::history::index_history`]) that runs on a
 //! timer, starting with the host, when a session the host runs ends, so its
 //! conversation is listed without anybody asking, and when a client asks for
 //! a refresh. A pass waits for the one before it to finish, so passes never
@@ -48,9 +49,10 @@ pub(crate) struct History {
 struct Shared {
     hosted: Arc<Hosted>,
     events: Arc<Events>,
-    /// The backend whose history is indexed, when one declares history.
-    source: Option<Arc<dyn AgentBackend>>,
-    /// The backend history sessions are said to come from.
+    /// The backends whose history is indexed: every one that declares it.
+    sources: Vec<Arc<dyn AgentBackend>>,
+    /// The backend whose record the summary names: the first source, else
+    /// the first backend.
     backend: BackendId,
     /// Held for the length of a pass.
     passing: Mutex<()>,
@@ -64,13 +66,14 @@ struct Shared {
 impl History {
     pub fn new(context: &FeatureContext) -> crate::Result<Self> {
         let hosted = Arc::clone(&context.hosted);
-        let source = hosted
+        let sources: Vec<Arc<dyn AgentBackend>> = hosted
             .backends()
             .iter()
-            .find(|backend| backend.history().is_some())
-            .cloned();
-        let backend = source
-            .as_ref()
+            .filter(|backend| backend.history().is_some())
+            .cloned()
+            .collect();
+        let backend = sources
+            .first()
             .or_else(|| hosted.backends().first())
             .map_or_else(BackendId::claude_code, |backend| backend.id().clone());
         let indexed = read_indexed(hosted.ledger().store().connection(), &backend)?;
@@ -89,7 +92,7 @@ impl History {
         let shared = Arc::new(Shared {
             hosted,
             events: Arc::clone(&context.events),
-            source,
+            sources,
             backend,
             passing: Mutex::new(()),
             stopping: AtomicBool::new(false),
@@ -181,18 +184,22 @@ impl Shared {
         read(&HistoryIndex::new(store.connection(), &self.backend)).map_err(|err| err.to_string())
     }
 
-    /// One pass over the history, after any pass already running.
+    /// One pass over each backend's history in turn, after any pass already
+    /// running. The summary is of every backend's, naming the first's record
+    /// and the first error a backend's history gave.
     fn pass(&self) -> crate::Result<Indexed> {
         let _passing = self.passing.lock().unwrap_or_else(PoisonError::into_inner);
-        let indexed = match &self.source {
-            Some(backend) => match backend.history() {
-                Some(history) => index_history(|| self.store(), history, &self.backend, &|| {
-                    !self.stopping.load(Ordering::SeqCst)
-                })?,
-                None => read_indexed(self.store().connection(), &self.backend)?,
-            },
-            None => read_indexed(self.store().connection(), &self.backend)?,
-        };
+        let keep_going = || !self.stopping.load(Ordering::SeqCst);
+        let mut error = None;
+        for source in &self.sources {
+            let Some(history) = source.history() else {
+                continue;
+            };
+            let indexed = index_history(|| self.store(), history, source.id(), &keep_going)?;
+            error = error.or(indexed.summary.error);
+        }
+        let mut indexed = read_indexed(self.store().connection(), &self.backend)?;
+        indexed.summary.error = error;
         let mut last = self.last();
         if indexed.summary != last.summary {
             self.events

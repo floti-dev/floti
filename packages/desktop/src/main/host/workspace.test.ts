@@ -601,7 +601,8 @@ describe('the workspace through the local host', () => {
         models: [],
         efforts: [],
         auto: true,
-        sandboxRunsWorkspaceActions: false
+        sandboxRunsWorkspaceActions: false,
+        resumeCommand: null
       }
     ]
     expect(await w.workspace.setupStatus()).toEqual([{

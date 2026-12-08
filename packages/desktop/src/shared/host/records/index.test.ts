@@ -80,7 +80,8 @@ describe('what a host found of its agents, as the window reads it', () => {
     models: [],
     efforts: [],
     auto: false,
-    sandboxRunsWorkspaceActions: false
+    sandboxRunsWorkspaceActions: false,
+    resumeCommand: null
   })
 
   it('lists every agent in the order the host names its backends, under its names, and a backend it does not name last', () => {

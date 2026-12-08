@@ -12,6 +12,7 @@ import {
   launchSentence,
   marks,
   paletteName,
+  resumeOf,
   rowWord,
   snippet,
   unresumable,
@@ -71,8 +72,11 @@ export interface HistoryPaletteProps {
   onUnfold: (parent: HistorySession) => void
   /** Sessions running now on the shown host, by lower-cased conversation id. */
   running: ReadonlyMap<string, HistoryRunning>
-  /** The host's agents, to say an agent is gone; null when not known. */
-  agents: Pick<LaunchAgents, 'agents' | 'bad'> | null
+  /**
+   * The host's agents, to say an agent is gone, and its backends, whose
+   * descriptors say how each reopens a conversation; null when not known.
+   */
+  agents: (Pick<LaunchAgents, 'agents' | 'bad'> & Partial<Pick<LaunchAgents, 'backends'>>) | null
   /** A profile's name by its id, or null for one not known. */
   profileName: (id: number) => string | null
   stopped: StoppedGroup | null
@@ -1038,7 +1042,8 @@ function Preview({
     historySpan(session.firstAt, session.lastAt)
   ].filter((fact) => fact !== null)
   const word = running === null ? unresumable(session) : null
-  const sentence = launchSentence(session, { profile, withoutAgent: gone, hostName: props.hostName })
+  const resume = resumeOf(session, props.agents?.backends ?? null)
+  const sentence = launchSentence(session, { profile, withoutAgent: gone, hostName: props.hostName, resume })
   const parent = item.kind === 'child' ? item.parent : null
   const ended = item.kind === 'child' ? endedWord(session) : null
   const name = paletteName(session)
@@ -1079,14 +1084,14 @@ function Preview({
         </p>
       ) : word !== null ? (
         <p className="text-[11px] text-fg-subtle">
-          {unresumableSentence(word, session.project)} Enter opens {word === 'prompts only' || word === 'dropped' ? 'what you typed' : 'the conversation'} to read.
+          {unresumableSentence(word, session.project, resume.name)} Enter opens {word === 'prompts only' || word === 'dropped' ? 'what you typed' : 'the conversation'} to read.
         </p>
       ) : (
         <>
           {gone && <p className="text-warn">The {session.agent} agent is gone. Enter resumes it without the agent.</p>}
           <p className="text-[11px] text-fg-subtle">
             {item.kind === 'line' ? `${CTRL}+Enter opens this conversation read-only at ${clock(item.line.at)}. Enter resumes it: ` : 'Enter runs '}
-            <LaunchSentence sentence={sentence} folder={session.project} />, in a new tab
+            <LaunchSentence sentence={sentence} command={resume.command} folder={session.project} />, in a new tab
             {parent !== null ? '. Its parent is not told; a lead resumes its own children itself.' : '.'}
           </p>
         </>
@@ -1095,16 +1100,28 @@ function Preview({
   )
 }
 
-/** The launch sentence with its command and folder in mono, as the rest of the sentence is prose. */
-function LaunchSentence({ sentence, folder }: { sentence: string; folder: string }): JSX.Element {
+/**
+ * The launch sentence with its command and folder in mono, as the rest of the
+ * sentence is prose; with no command, the backend's name that leads it is
+ * prose too.
+ */
+function LaunchSentence({
+  sentence,
+  command,
+  folder
+}: {
+  sentence: string
+  command: string | null
+  folder: string
+}): JSX.Element {
   const mono = 'font-mono text-[10.5px] text-fg-muted'
-  const command = 'claude --resume'
-  const head = `${command} in ${folder}`
-  if (!sentence.startsWith(head)) return <span className={mono}>{sentence}</span>
+  const at = sentence.indexOf(` in ${folder}`)
+  if (at < 0) return <span className={mono}>{sentence}</span>
+  const lead = sentence.slice(0, at)
   return (
     <>
-      <span className={mono}>{command}</span> in <span className={mono}>{folder}</span>
-      {sentence.slice(head.length)}
+      {command === null ? lead : <span className={mono}>{lead}</span>} in <span className={mono}>{folder}</span>
+      {sentence.slice(at + ` in ${folder}`.length)}
     </>
   )
 }

@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 5 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 6 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -732,7 +732,15 @@ auto: boolean,
  * of those modes. A host before protocol 4.5 sends none, which reads as
  * no.
  */
-sandboxRunsWorkspaceActions: boolean, };
+sandboxRunsWorkspaceActions: boolean, 
+/**
+ * The command a person types, before a conversation's id, to reopen it
+ * in the agent's own CLI in its folder, such as `claude --resume`:
+ * History's and the restore offer's resume line. None for a backend
+ * that cannot resume, or a host before protocol 4.6, and the line then
+ * names no command.
+ */
+resumeCommand: string | null, };
 
 /**
  * Something Floti can do or show for a backend's sessions.

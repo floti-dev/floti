@@ -48,6 +48,7 @@ pub mod input;
 pub mod launch_folder;
 mod plain;
 pub mod rules;
+pub mod transcript;
 pub mod workspace;
 
 use std::ffi::OsString;
@@ -355,6 +356,7 @@ pub trait AgentBackend: Send + Sync {
         .with_workspace(self.workspace())
         .with_choices(self.models(), self.efforts(), self.has_auto())
         .with_sandbox_runs_workspace_actions(self.sandbox_runs_workspace_actions())
+        .with_resume_command(self.resumer().map(Resumer::command))
     }
 }
 
@@ -400,6 +402,11 @@ pub trait Resumer: Send + Sync {
     /// What to run to reopen `request.conversation_id`. It runs in the folder
     /// history recorded for it, whatever folder the client is looking at.
     fn resume(&self, request: &ResumeRequest, folder: &LaunchFolder) -> Result<Launch>;
+
+    /// The command a person types, before a conversation's id, to reopen it
+    /// in the agent's own CLI in its folder: `claude --resume`. History and
+    /// the restore offer show it, from the backend's descriptor.
+    fn command(&self) -> &'static str;
 }
 
 /// Reads what a running session is doing from the agent's own records.
@@ -565,6 +572,14 @@ pub trait HistorySource: Send + Sync {
 
     /// One conversation's messages, or `None` when it is not on disk.
     fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>>;
+
+    /// The folder its transcripts are kept under, which the history index
+    /// names as the record it was fed from when the agent keeps no prompt
+    /// record. `None`, the default, names the folder above the one each
+    /// transcript is in.
+    fn transcripts_dir(&self) -> Option<PathBuf> {
+        None
+    }
 
     /// The agent's own record of every prompt submitted, which outlives the
     /// transcripts the agent reaps. `None`, the default, for an agent that

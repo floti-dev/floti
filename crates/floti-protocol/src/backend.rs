@@ -128,6 +128,13 @@ pub struct BackendDescriptor {
     /// no.
     #[serde(default)]
     pub sandbox_runs_workspace_actions: bool,
+    /// The command a person types, before a conversation's id, to reopen it
+    /// in the agent's own CLI in its folder, such as `claude --resume`:
+    /// History's and the restore offer's resume line. None for a backend
+    /// that cannot resume, or a host before protocol 4.6, and the line then
+    /// names no command.
+    #[serde(default)]
+    pub resume_command: Option<String>,
 }
 
 impl BackendDescriptor {
@@ -149,6 +156,7 @@ impl BackendDescriptor {
             efforts: Vec::new(),
             auto: false,
             sandbox_runs_workspace_actions: false,
+            resume_command: None,
         }
     }
 
@@ -170,6 +178,12 @@ impl BackendDescriptor {
     /// workspace unasked in Ask and Accept edits.
     pub fn with_sandbox_runs_workspace_actions(mut self, unasked: bool) -> Self {
         self.sandbox_runs_workspace_actions = unasked;
+        self
+    }
+
+    /// The same backend, reopened by `command` and a conversation's id.
+    pub fn with_resume_command(mut self, command: Option<impl Into<String>>) -> Self {
+        self.resume_command = command.map(Into::into);
         self
     }
 
