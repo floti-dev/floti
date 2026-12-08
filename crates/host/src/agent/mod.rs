@@ -287,6 +287,14 @@ pub trait AgentBackend: Send + Sync {
         Vec::new()
     }
 
+    /// The effort levels `model` takes, lowest first: by default every level
+    /// the agent takes. An agent whose models differ in their levels says
+    /// each model's, and refuses a launch that gives a model one it lacks.
+    fn efforts_of(&self, model: &str) -> Vec<EffortLevel> {
+        let _ = model;
+        self.efforts()
+    }
+
     /// Whether the agent has an effort setting a launch can pass, which is
     /// whether it takes any level. An agent that gives an effort for a
     /// backend without one is refused, naming the effort and the backend,
@@ -634,6 +642,9 @@ pub trait ConfigSource: Send + Sync {
 /// Whether the agent is signed in.
 pub trait SignInCheck: Send + Sync {
     fn signed_in(&self) -> SignIn;
+
+    /// The line a person runs to sign the agent in, such as `codex login`.
+    fn sign_in_command(&self) -> &str;
 }
 
 /// The agent's executable, for setup.

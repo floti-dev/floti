@@ -671,6 +671,22 @@ in the shared run-log shape, with `conversation` (a UUID it picks), `config`
 `hookFailures`, `hooksUntrusted`, `actions`, `mcpCalls`, `skills` and
 `instructions` of its own, and a minimal rollout under `$CODEX_HOME/sessions`.
 
+- `--version` says `codex-cli 0.174.0`, or what a `fake-version` file in
+  `CODEX_HOME` names (`FakeCodex::report_version`). `login status` answers
+  `Logged in using ChatGPT` on standard error, or `Not logged in` with exit 1
+  while a `fake-signed-out` file is there (`FakeCodex::sign_out`).
+  `debug models` prints the catalog 0.174.0 printed (two listed models and
+  three hidden ones, each cut to a few fields), or a `fake-models.json` there
+  (`FakeCodex::use_catalog`); the contract's subject adds a listed model
+  that lacks the upper levels, so the refusal of an effort a model lacks is
+  driven. `-m` and `-c model_reasoning_effort` are logged as `model` and
+  `effort`.
+- A `floti` a test starts (`TestDirs::floti_command`) finds an install of
+  it first on its `PATH`, with its own `CODEX_HOME`: a real `codex` can share
+  its folder with Node, so it is put behind the fake rather than taken off
+  `PATH`. A backend a test makes from a user environment finds Codex only on
+  the `PATH` that environment names, and `TestDirs::user_env` names none.
+
 - Every `-c` value is read as TOML, and as a plain string where it is not,
   as Codex reads it: a value a serializer did not write shows up there.
 - Hooks given with `-c hooks.<Event>` run only with

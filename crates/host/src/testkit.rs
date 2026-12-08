@@ -149,6 +149,9 @@ pub struct TestDirs {
     pub logs: PathBuf,
     pub config: PathBuf,
     pub runtime: PathBuf,
+    /// The fake Codex a `floti` this tree starts finds first on its `PATH`
+    /// ([`TestDirs::floti_command`]), installed the first time one is.
+    floti_codex: std::sync::OnceLock<FakeCodex>,
 }
 
 impl TestDirs {
@@ -168,6 +171,7 @@ impl TestDirs {
             logs: make("state dir"),
             config: make("config dir"),
             runtime: make("run"),
+            floti_codex: std::sync::OnceLock::new(),
             root: Some(root),
         };
         dirs.mark_secret_seal(crate::plugins::secrets::seal::TEST_SEAL_KEY_FILE);

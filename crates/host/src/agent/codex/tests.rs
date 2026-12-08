@@ -21,6 +21,7 @@ fn backend(dirs: &TestDirs) -> CodexBackend {
         config_dir: dirs.folder("codex home"),
         pass_config_dir: true,
         search_first: Vec::new(),
+        path: None,
     })
 }
 

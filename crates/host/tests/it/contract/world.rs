@@ -16,6 +16,7 @@ use floti_host::testkit::{
 };
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::common::SessionRecord;
+use floti_protocol::channels::sessions::EffortLevel;
 use floti_protocol::channels::sessions::{
     CloseSessionRequest, LaunchSessionRequest, SessionClose, SessionLaunch, SessionList,
     SessionStart, StartSessionRequest,
@@ -36,6 +37,20 @@ pub const RULED_DENIES: &str = "Bash(rm:*)";
 /// The Floti agent with a body.
 pub const BRIEFED: &str = "briefed";
 pub const BODY: &str = "Answer in one line.";
+
+/// The Floti agent that gives the backend under test the model and effort
+/// [`choice`] picks.
+pub const CHOOSING: &str = "choosing";
+
+/// A model the backend offers and an effort that model takes, each where
+/// the backend has any: its first model, and that model's highest level.
+pub fn choice(backend: &dyn AgentBackend) -> (Option<String>, Option<EffortLevel>) {
+    let model = backend.models().into_iter().next();
+    let efforts = model
+        .as_deref()
+        .map_or_else(|| backend.efforts(), |model| backend.efforts_of(model));
+    (model, efforts.last().copied())
+}
 
 /// The stream a scenario types into a session on.
 const TYPING: u64 = 1;
@@ -67,7 +82,7 @@ impl<S: Subject> World<S> {
         self.subject.backend()
     }
 
-    fn config(&self) -> HostConfig {
+    fn config(&self, beside: Vec<Arc<dyn AgentBackend>>) -> HostConfig {
         HostConfig {
             run: HostRun {
                 node: Some(floti_host::testkit::node().to_path_buf()),
@@ -75,7 +90,9 @@ impl<S: Subject> World<S> {
             },
             folders: self.dirs.folders(),
             endpoint: self.endpoint.clone(),
-            backends: vec![self.subject.backend()],
+            backends: std::iter::once(self.subject.backend())
+                .chain(beside)
+                .collect(),
             inherited_env: std::env::vars_os()
                 .filter(|(key, _)| {
                     let key = key.to_string_lossy();
@@ -101,15 +118,30 @@ impl<S: Subject> World<S> {
 
     /// A host that serves once this returns, with the workspace tracked.
     pub async fn host(&self) -> RunningHost {
+        self.host_with(Vec::new()).await
+    }
+
+    /// [`World::host`] with `beside` among its backends, after the one under
+    /// test.
+    pub async fn host_with(&self, beside: Vec<Arc<dyn AgentBackend>>) -> RunningHost {
         let backend = [BackendId::new(S::ID)];
         let mut ruled = AgentDefinition::new(RULED, backend.clone());
         ruled.allowed_tools = vec![RULED_ALLOWS.to_owned()];
         ruled.disallowed_tools = vec![RULED_DENIES.to_owned()];
-        let mut briefed = AgentDefinition::new(BRIEFED, backend);
+        let mut briefed = AgentDefinition::new(BRIEFED, backend.clone());
         briefed.instructions = BODY.to_owned();
-        let source: Arc<dyn DefinitionSource> = Arc::new(FixedDefinitions(vec![ruled, briefed]));
-        let (host, ()) =
-            RunningHost::start_with(self.config(), move |host| host.use_agents(source));
+        let mut choosing = AgentDefinition::new(CHOOSING, backend);
+        let (model, effort) = choice(self.backend().as_ref());
+        if let Some(model) = model {
+            choosing.models.insert(S::ID.to_owned(), model);
+        }
+        if let Some(effort) = effort {
+            choosing.efforts.insert(S::ID.to_owned(), effort);
+        }
+        let source: Arc<dyn DefinitionSource> =
+            Arc::new(FixedDefinitions(vec![ruled, briefed, choosing]));
+        let config = self.config(beside);
+        let (host, ()) = RunningHost::start_with(config, move |host| host.use_agents(source));
         // A client is welcomed once the host serves.
         drop(self.client().await);
         self.profile("workspace", &self.work.clone(), &[]);
@@ -150,6 +182,32 @@ impl<S: Subject> World<S> {
                 text(root),
                 json!(overlays.iter().map(|path| text(path)).collect::<Vec<_>>()).to_string(),
             ],
+        )
+        .expect("insert a profile");
+        u64::try_from(db.last_insert_rowid()).unwrap()
+    }
+
+    /// A saved profile at `root` that gives `model` and `effort`, as the
+    /// profiles editor writes one.
+    pub fn profile_choosing(
+        &self,
+        name: &str,
+        root: &Path,
+        model: Option<&str>,
+        effort: Option<EffortLevel>,
+    ) -> u64 {
+        let db = self.db();
+        let effort = effort.map(|effort| {
+            serde_json::to_value(effort)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_owned()
+        });
+        db.execute(
+            "INSERT INTO profiles (name, root, overlays, access, model, effort) \
+             VALUES (?1, ?2, '[]', '[]', ?3, ?4)",
+            rusqlite::params![name, text(root), model, effort],
         )
         .expect("insert a profile");
         u64::try_from(db.last_insert_rowid()).unwrap()
@@ -216,9 +274,33 @@ impl<S: Subject> World<S> {
         self.session_of(record, &[]).await
     }
 
+    /// A session started on `other`, another backend this world's host has
+    /// beside the one under test, by a client that is gone once it has
+    /// started, and the run `other`'s fake recorded.
+    pub async fn start_on<P: Subject>(&self, other: &P, request: StartSessionRequest) -> Session {
+        let mut client = self.client().await;
+        let record = client
+            .request::<SessionStart>(&request)
+            .await
+            .unwrap_or_else(|err| panic!("{} starts a session: {err:?}", P::ID));
+        drop(client);
+        self.session_in(|| other.runs(), record, &[]).await
+    }
+
     /// The session `record` is, once its fake has recorded a run other than
     /// the ones with a pid in `seen`.
-    pub async fn session_of(&self, mut record: SessionRecord, seen: &[u32]) -> Session {
+    pub async fn session_of(&self, record: SessionRecord, seen: &[u32]) -> Session {
+        self.session_in(|| self.subject.runs(), record, seen).await
+    }
+
+    /// The session `record` is, once the fake whose runs `runs` reads has
+    /// recorded a run other than the ones with a pid in `seen`.
+    async fn session_in(
+        &self,
+        runs: impl Fn() -> Vec<Run>,
+        mut record: SessionRecord,
+        seen: &[u32],
+    ) -> Session {
         // An agent that picks its own conversation names it once it starts,
         // through its hook; the row learns it then.
         let conversation = match record.conversation_id.clone() {
@@ -233,8 +315,7 @@ impl<S: Subject> World<S> {
             }
         };
         let run = eventually("the agent to record its run", || {
-            self.subject
-                .runs()
+            runs()
                 .into_iter()
                 .rev()
                 .find(|run| run.conversation == conversation && !seen.contains(&run.pid))

@@ -16,6 +16,7 @@ use crate::agent::codex::{CodexBackend, CodexSettings};
 use crate::platform::launcher::{self, ProgramLauncher};
 
 /// The fake Codex, installed under a test's folders.
+#[derive(Debug)]
 pub struct FakeCodex {
     program: PathBuf,
     home: PathBuf,
@@ -25,8 +26,18 @@ impl FakeCodex {
     /// Installs it under `dirs`: the package in a folder named like an npm
     /// prefix, and an empty `CODEX_HOME`.
     pub fn install(dirs: &TestDirs) -> Self {
-        let prefix = dirs.folder("npm prefix");
-        let home = dirs.folder("codex home");
+        Self::install_at(dirs.folder("npm prefix"), dirs.folder("codex home"))
+    }
+
+    /// Installs another under `dirs`, its folders named after `name`.
+    pub fn install_as(dirs: &TestDirs, name: &str) -> Self {
+        Self::install_at(
+            dirs.folder(&format!("{name} npm prefix")),
+            dirs.folder(&format!("{name} home")),
+        )
+    }
+
+    fn install_at(prefix: PathBuf, home: PathBuf) -> Self {
         Self {
             program: install_package(&prefix),
             home,
@@ -40,6 +51,7 @@ impl FakeCodex {
             config_dir: self.home.clone(),
             pass_config_dir: true,
             search_first: Vec::new(),
+            path: None,
         })
     }
 
@@ -51,6 +63,28 @@ impl FakeCodex {
     /// The program a launch names: the shim, or the script on macOS and Linux.
     pub fn program(&self) -> &Path {
         &self.program
+    }
+
+    /// The folder its program is in, which a `PATH` names to find it.
+    pub fn bin_folder(&self) -> &Path {
+        self.program.parent().expect("the program is in a folder")
+    }
+
+    /// Makes `codex --version` report `version`.
+    pub fn report_version(&self, version: &str) {
+        std::fs::write(self.home.join("fake-version"), version).expect("write fake-version");
+    }
+
+    /// Makes `codex login status` say it is not logged in.
+    pub fn sign_out(&self) {
+        std::fs::write(self.home.join("fake-signed-out"), "").expect("write fake-signed-out");
+    }
+
+    /// Makes `codex debug models` print `catalog` in place of the one
+    /// 0.174.0 printed.
+    pub fn use_catalog(&self, catalog: &Value) {
+        std::fs::write(self.home.join("fake-models.json"), catalog.to_string())
+            .expect("write fake-models.json");
     }
 
     /// Every run log the fake has written, in no order.

@@ -649,7 +649,39 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `developer_instructions`. A launch whose command line would pass what
   Windows starts is refused with a sentence. On Windows the npm shim
   `codex.cmd` runs as Node on its script (`platform/launcher/npm_shim.rs`),
-  so no argument passes through `cmd.exe`.
+  so no argument passes through `cmd.exe`. Codex is found in the user's
+  program folders, then on the `PATH` of the environment the host was given
+  (a test's names none, so no test finds a real one).
+- How Codex binds to the rest of the contract (`agent/codex`):
+  - Models and effort: its own catalog, `codex debug models` (`models.rs`),
+    read once for each executable it runs, when the host first builds its
+    descriptor. The launchers offer the models Codex's picker lists
+    (`visibility: list`), in its order, and the levels of Floti's ladder
+    some listed model takes; with no catalog to read they offer no model and
+    the whole ladder, and Codex decides. A launch passes `-m <slug>` and
+    `-c model_reasoning_effort="<level>"`, from the launcher, a profile or a
+    Floti agent alike, and an effort the named model lacks
+    (`AgentBackend::efforts_of`, hidden models included) is refused before
+    anything starts, in a sentence naming the model, the level and what the
+    model takes.
+  - Version: `codex --version` against `TESTED_VERSIONS` (0.174.0), once for
+    each executable; outside it the launch says so in its warnings and goes
+    ahead.
+  - Sign-in: what `codex login status` says ("Logged in using …" is signed
+    in, "Not logged in" is not, anything else Unknown), keeping only the
+    words before the way it signed in; `auth.json`, `.sandbox-secrets` and a
+    sign-in in the OS keyring are never opened.
+  - Children and turns: as every backend's ([AGENT-TOOLS.md](AGENT-TOOLS.md),
+    floti-agents). A child runs unattended in Auto, Codex's own reviewer
+    (`--approve-for-me`), so `-a` and `-s` are always given and Codex shows
+    no folder-trust prompt, and `--dangerously-bypass-hook-trust` skips the
+    hook review, so nothing asks before its first turn. A turn is a bracketed
+    paste, a 250 ms pause and Enter (CR); Escape interrupts a turn (Codex
+    runs no Stop hook then and reports idle). The host confirms a typed turn
+    from Codex's own reports.
+  - Setup and `floti doctor` list it with its version and sign-in
+    (`this_computer.rs`), and the desktop's setup view shows the same
+    (`workspace/setup.rs`).
 - Every backend resumes in the directory history recorded, with the command
   its descriptor names (`resume_command`, protocol 4.6): `claude --resume`
   for Claude Code, `codex resume <id> -C <folder>` for Codex, each with this

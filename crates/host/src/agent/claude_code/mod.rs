@@ -947,6 +947,11 @@ impl SignInCheck for ClaudeCodeBackend {
     fn signed_in(&self) -> SignIn {
         sign_in::signed_in(&self.settings.config_dir, self.settings.api_key_set)
     }
+
+    /// Claude Code signs in from its own prompt.
+    fn sign_in_command(&self) -> &str {
+        "claude"
+    }
 }
 
 /// `claude` as setup finds it: a bare name in the user's program folders

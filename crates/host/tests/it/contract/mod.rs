@@ -6,8 +6,10 @@
 //! real agent, and asserts in Floti's terms what the contract says every
 //! backend does: rules in each of the five modes, status through a blocked
 //! prompt, the conversation id and a resume, each of Floti's tool families
-//! called, a child given a task and stopped, and a workspace's instructions
-//! and skills ([`scenarios`]).
+//! called, a child given a task and stopped, a child started on it from an
+//! agent file by a session on Claude Code, a model and an effort from each
+//! place a launch takes them, a version outside its tested range, and a
+//! workspace's instructions and skills ([`scenarios`]).
 //!
 //! What differs by backend is only how its fake shows what it was given and
 //! did: its adapter ([`subjects`]) reads the fake's run log into one shape
@@ -58,6 +60,22 @@ macro_rules! contract_suite {
             #[tokio::test(flavor = "multi_thread")]
             async fn a_parent_gives_a_child_a_task_and_a_turn_interrupts_it_and_stops_it() {
                 scenarios::child_given_a_task_and_stopped::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn a_claude_code_session_starts_a_child_on_it_from_an_agent_file_and_sends_waits_and_stops()
+             {
+                scenarios::child_from_an_agent_file::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn a_model_and_an_effort_reach_it_from_the_launcher_a_profile_and_an_agent_file() {
+                scenarios::model_and_effort::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn a_version_outside_its_tested_range_warns_and_still_launches() {
+                scenarios::untested_version::<$subject>().await;
             }
 
             #[tokio::test(flavor = "multi_thread")]

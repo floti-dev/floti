@@ -322,6 +322,19 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   row keeps the parent's row and conversation, so a restart restores the links
   and resuming the parent's conversation gives its outliving children back. A
   session's record names the agent it was started as (`agent`).
+- An agent file's backend line names the backends its children may run on,
+  each with a model and an effort of its own, and a parent on any backend
+  starts a child on any of them. A Codex child is launched in Auto, Codex's
+  own reviewer (`-s workspace-write -a on-request --approve-for-me`), with
+  `-a` and `-s` always given, so Codex shows no folder-trust prompt, and
+  `--dangerously-bypass-hook-trust`, so it shows no hook review: nothing asks
+  before its first turn. Codex has no switch that keeps the user's own MCP
+  servers out, so they load in a child too. Its model is one its catalog
+  names and its effort one that model takes; an effort the model lacks
+  refuses the start, naming both. A Codex session reaches Floti through its
+  MCP tools: its `workspace-write` sandbox is not relied on to let a shell
+  command reach the host's loopback listener, so `floti agent` from a Codex
+  session's shell is not its way to its children.
 
 ### News
 
@@ -443,7 +456,10 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   given a moment ago that has not shown yet still gets the wait. A plain
   command line never waits on signals. Claude Code's reading of a paste and the key right after it as one
   input is recorded at its `INPUT_PAUSE`; the other agents' behaviour there
-  is unmeasured.
+  is unmeasured. Codex's keys are its own: a bracketed paste, Enter (CR)
+  after a 250 ms pause, and Escape to stop a turn, which Codex ends as an
+  interrupt with no Stop hook; the turn is confirmed from its own OSC 7501
+  reports.
 - A send to an ended child
   or a command child is refused, and a message whose child ends first is
   dropped. Claude Code's own session messaging socket is documented for a

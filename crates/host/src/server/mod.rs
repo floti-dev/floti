@@ -1068,12 +1068,31 @@ mod registry_tests {
     #[test]
     fn codexs_descriptor_offers_auto_and_says_its_sandbox_runs_workspace_actions() {
         let dirs = TestDirs::new();
+        // A test's user names no PATH, so no codex is found to ask for its
+        // catalog: no model to offer, and the whole ladder for Codex to
+        // decide.
         let all = host_backends(&dirs.user_env());
         let codex = all[1].capabilities();
         assert_eq!(all[1].name(), "Codex");
         assert!(codex.auto, "0.174.0 has --approve-for-me");
         assert!(codex.sandbox_runs_workspace_actions);
-        assert!(codex.efforts.is_empty());
+        assert!(codex.models.is_empty());
+        assert_eq!(codex.efforts, EFFORTS);
+    }
+
+    #[test]
+    fn codexs_descriptor_lists_the_models_its_catalog_lists_and_their_levels() {
+        let dirs = TestDirs::new();
+        let codex = crate::testkit::FakeCodex::install(&dirs);
+        let mut env = dirs.user_env();
+        env.vars
+            .insert("PATH".into(), codex.bin_folder().as_os_str().to_owned());
+        env.vars
+            .insert("CODEX_HOME".into(), codex.home().as_os_str().to_owned());
+        let all = host_backends(&env);
+        let descriptor = all[1].capabilities();
+        assert_eq!(descriptor.models, ["gpt-6-luna", "gpt-5.6-luna"]);
+        assert_eq!(descriptor.efforts, EFFORTS);
     }
 
     /// Every agent backend the host has names its config folder and its

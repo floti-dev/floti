@@ -27,8 +27,11 @@
 //! computer, one line each with the line that fixes it
 //! (`This PC: <problem> | fix: <line>`), and each thing it could not tell,
 //! with why (`This PC: could not tell <what>: <why>`): the host's
-//! start-at-sign-in entry, this floti on the user's `PATH`, and Claude Code
-//! installed and in the tested range ([`this_computer`]). It exits with
+//! start-at-sign-in entry, this floti on the user's `PATH`, and each agent
+//! installed, in its tested range and signed in ([`this_computer`]). Each
+//! installed agent also gets a line of its own with its version and, where
+//! it can be asked, that it is signed in
+//! (`This PC: Codex 0.174.0 is installed and signed in`). It exits with
 //! [`DoctorExit::Problems`] when any host does not answer or this computer
 //! has a problem; one it could not tell about is not one.
 //!
@@ -402,10 +405,11 @@ async fn check(
 }
 
 /// `finding`'s line, beside this computer's host, or `None` when nothing is
-/// wrong.
+/// wrong and nothing is listed.
 fn finding_line(finding: &Finding) -> Option<Line> {
     let text = match finding {
         Finding::Fine => return None,
+        Finding::Listed(what) => format!("{THIS_PC}: {what}"),
         Finding::Problem { problem, fix } => format!("{THIS_PC}: {problem} | fix: {fix}"),
         Finding::CouldNotTell { what, why } => format!("{THIS_PC}: could not tell {what}: {why}"),
     };
@@ -683,6 +687,15 @@ mod tests {
         assert!(unknown.well);
 
         assert!(finding_line(&Finding::Fine).is_none());
+
+        let listed =
+            finding_line(&Finding::Listed("Codex 0.174.0 is installed and signed in".to_owned()))
+                .unwrap();
+        assert_eq!(
+            listed.text,
+            "This PC: Codex 0.174.0 is installed and signed in"
+        );
+        assert!(listed.well);
     }
 
     #[tokio::test(start_paused = true)]

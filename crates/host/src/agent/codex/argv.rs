@@ -114,13 +114,15 @@ pub struct Argv<'a> {
     pub tool_args: &'a [OsString],
     pub permission_args: &'a [OsString],
     pub model: Option<&'a str>,
+    /// The effort, as `model_reasoning_effort` spells it.
+    pub effort: Option<&'a str>,
     pub prompt: Option<&'a str>,
 }
 
 /// The arguments, in order: for a resume `resume <id> -C <folder>`, then
 /// the folders, the project root's markers, the developer instructions, the
-/// tools, the mode, the model, then the opening prompt, or a resume's next
-/// turn, as the last positional argument. The hook's overrides come after,
+/// tools, the mode, the model and its effort, then the opening prompt, or a
+/// resume's next turn, as the last positional argument. The hook's overrides come after,
 /// where Codex reads them as well as before it.
 pub fn build(argv: &Argv<'_>) -> Vec<OsString> {
     let mut args: Vec<OsString> = Vec::new();
@@ -148,6 +150,9 @@ pub fn build(argv: &Argv<'_>) -> Vec<OsString> {
     if let Some(model) = argv.model.filter(|model| !model.trim().is_empty()) {
         args.push("-m".into());
         args.push(model.into());
+    }
+    if let Some(effort) = argv.effort {
+        args.extend(config("model_reasoning_effort", effort));
     }
     if let Some(prompt) = argv.prompt.filter(|prompt| !prompt.trim().is_empty()) {
         args.push(positional(prompt).into());
@@ -239,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn the_prompt_is_the_last_argument_after_the_folders_overrides_mode_and_model() {
+    fn the_prompt_is_the_last_argument_after_the_folders_overrides_mode_model_and_effort() {
         let extra = [PathBuf::from("/shared notes")];
         let tools: Vec<OsString> = config("mcp_servers.floti_agents.url", "http://127.0.0.1:1/mcp")
             .into_iter()
@@ -253,6 +258,7 @@ mod tests {
             tool_args: &tools,
             permission_args: &mode,
             model: Some("gpt-6-luna"),
+            effort: Some("high"),
             prompt: Some("first task"),
         });
         let words: Vec<String> = args
@@ -276,6 +282,8 @@ mod tests {
                 "on-request",
                 "-m",
                 "gpt-6-luna",
+                "-c",
+                "model_reasoning_effort=\"high\"",
                 "first task",
             ]
         );
