@@ -162,13 +162,23 @@ async fn welcomed(host: &Host, client: ProtocolVersion) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn s6_a_desktop_on_the_hosts_version_or_one_minor_behind_connects() {
-    assert_eq!(PROTOCOL_VERSION, ProtocolVersion::new(4, 4));
+    // This build's version and the minor before it, whichever they are.
+    const {
+        assert!(
+            PROTOCOL_VERSION.minor > 0,
+            "this build is on a minor past .0"
+        )
+    };
     let host = start_host(PROTOCOL_VERSION);
     welcomed(&host, PROTOCOL_VERSION).await;
-    welcomed(&host, ProtocolVersion::new(4, 3)).await;
+    welcomed(
+        &host,
+        ProtocolVersion::new(PROTOCOL_VERSION.major, PROTOCOL_VERSION.minor - 1),
+    )
+    .await;
     // A desktop on the major before is refused, saying to update the desktop.
     assert_eq!(
-        refused(&host, ProtocolVersion::new(3, 1)).await,
+        refused(&host, ProtocolVersion::new(PROTOCOL_VERSION.major - 1, 1)).await,
         UpdateSide::Client
     );
     host.stop().await;
