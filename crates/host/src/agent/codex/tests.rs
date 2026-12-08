@@ -5,8 +5,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::WorkspacePart;
+use floti_protocol::channels::common::PermissionMode;
 
 use super::*;
 use crate::agent::{AgentInstructions, AgentToolServer, Composition, LaunchRequest};
@@ -78,7 +78,11 @@ fn the_hook_runs_at_three_events_with_its_command_line_intact_in_either_shell() 
         let read = overrides(&args);
         assert_eq!(
             read.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>(),
-            ["hooks.SessionStart", "hooks.PreToolUse", "hooks.PermissionRequest"]
+            [
+                "hooks.SessionStart",
+                "hooks.PreToolUse",
+                "hooks.PermissionRequest"
+            ]
         );
         for (_, value) in read {
             let handler = &value[0]["hooks"][0];
@@ -160,8 +164,18 @@ fn a_launch_without_tools_has_no_server_and_no_token() {
     let dirs = TestDirs::new();
     let cwd = dirs.folder("my project");
     let found = launch(&dirs, &cwd, Composition::default()).unwrap();
-    assert!(overrides(&found.spec.args).iter().all(|(key, _)| !key.starts_with("mcp_servers")));
-    assert!(found.spec.env.iter().all(|(name, _)| name != "FLOTI_AGENT_TOKEN"));
+    assert!(
+        overrides(&found.spec.args)
+            .iter()
+            .all(|(key, _)| !key.starts_with("mcp_servers"))
+    );
+    assert!(
+        found
+            .spec
+            .env
+            .iter()
+            .all(|(name, _)| name != "FLOTI_AGENT_TOKEN")
+    );
     assert_eq!(found.spec.conversation_id, None, "Codex picks its own");
 }
 
@@ -180,10 +194,24 @@ fn the_mode_is_its_flags_and_the_prompt_comes_last() {
     )
     .unwrap();
     let words = words(&found.spec.args);
-    let tail: Vec<&str> = words.iter().rev().take(7).rev().map(String::as_str).collect();
+    let tail: Vec<&str> = words
+        .iter()
+        .rev()
+        .take(7)
+        .rev()
+        .map(String::as_str)
+        .collect();
     assert_eq!(
         tail,
-        ["-s", "workspace-write", "-a", "never", "-m", "gpt-6-luna", "first task"]
+        [
+            "-s",
+            "workspace-write",
+            "-a",
+            "never",
+            "-m",
+            "gpt-6-luna",
+            "first task"
+        ]
     );
 }
 
@@ -233,7 +261,10 @@ fn what_codex_walks_to_is_left_to_it_and_the_rest_is_developer_instructions() {
         "outside a workspace Codex keeps its own marker"
     );
     assert!(
-        std::fs::read_dir(dirs.folder("codex home")).unwrap().next().is_none(),
+        std::fs::read_dir(dirs.folder("codex home"))
+            .unwrap()
+            .next()
+            .is_none(),
         "nothing is written in Codex's config folder"
     );
     assert_eq!(
@@ -268,7 +299,13 @@ fn outside_a_repository_codex_walks_its_own_folder_alone() {
     let dirs = TestDirs::new();
     let cwd = dirs.folder("loose folder");
     let walk = walk_root(&cwd);
-    assert_eq!(walk, Walk { root: cwd, marker: None });
+    assert_eq!(
+        walk,
+        Walk {
+            root: cwd,
+            marker: None
+        }
+    );
 }
 
 #[test]
@@ -309,7 +346,10 @@ fn it_says_what_it_reads_itself_and_where_its_credentials_are() {
     let support = backend.workspace();
     assert_eq!(support.instruction_files, ["AGENTS.md"]);
     assert!(support.takes(WorkspacePart::Skills));
-    assert!(!support.takes(WorkspacePart::Codex), "its own folder is not composed");
+    assert!(
+        !support.takes(WorkspacePart::Codex),
+        "its own folder is not composed"
+    );
     let home = dirs.folder("codex home");
     assert_eq!(
         backend.credential_paths(),
@@ -317,7 +357,10 @@ fn it_says_what_it_reads_itself_and_where_its_credentials_are() {
     );
     assert!(backend.sandbox_runs_workspace_actions());
     assert_eq!(backend.status_origin(), StatusOrigin::OwnReports);
-    assert_eq!(backend.tool_rule("floti-browser", "browser_open"), "mcp__floti_browser__browser_open");
+    assert_eq!(
+        backend.tool_rule("floti-browser", "browser_open"),
+        "mcp__floti_browser__browser_open"
+    );
 }
 
 #[test]

@@ -48,7 +48,9 @@ fn script_on(line: &str) -> Option<PathBuf> {
     let lower = relative.to_ascii_lowercase();
     if relative.is_empty()
         || relative.contains('%')
-        || ![".js", ".cjs", ".mjs"].iter().any(|ext| lower.ends_with(ext))
+        || ![".js", ".cjs", ".mjs"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
     {
         return None;
     }

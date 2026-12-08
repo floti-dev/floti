@@ -1017,7 +1017,11 @@ fn codex_deny_at(outcome: &Outcome) -> Value {
 fn codex_refuses_with_exit_2_an_event_or_a_tool_input_it_cannot_read_in_every_mode() {
     let unread: [Vec<u8>; 3] = [
         b"not json".to_vec(),
-        codex_event("PreToolUse", "apply_patch", json!({ "shape": "never measured" })),
+        codex_event(
+            "PreToolUse",
+            "apply_patch",
+            json!({ "shape": "never measured" }),
+        ),
         codex_event("PermissionRequest", "Bash", json!({})),
     ];
     for input in &unread {
@@ -1047,7 +1051,11 @@ fn codex_is_refused_a_tool_call_whose_rules_it_cannot_read() {
     assert_eq!(output["permissionDecision"], "deny");
 
     let request = codex(
-        &codex_event("PermissionRequest", "Bash", json!({ "command": "git status" })),
+        &codex_event(
+            "PermissionRequest",
+            "Bash",
+            json!({ "command": "git status" }),
+        ),
         || Rules::Unreadable {
             mode: Some(PermissionMode::Manual),
         },
@@ -1070,12 +1078,20 @@ fn codex_is_refused_with_exit_2_when_the_hook_faults() {
 fn a_rules_own_ask_leaves_codex_to_its_prompt() {
     let manual = || rules(PermissionMode::Manual, RULES);
     let before = codex(
-        &codex_event("PreToolUse", "Bash", json!({ "command": "git push origin" })),
+        &codex_event(
+            "PreToolUse",
+            "Bash",
+            json!({ "command": "git push origin" }),
+        ),
         manual,
     );
     assert_eq!(before.reply, Reply::silent());
     let request = codex(
-        &codex_event("PermissionRequest", "Bash", json!({ "command": "git push origin" })),
+        &codex_event(
+            "PermissionRequest",
+            "Bash",
+            json!({ "command": "git push origin" }),
+        ),
         manual,
     );
     assert_eq!(request.reply, Reply::silent());

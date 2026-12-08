@@ -11,11 +11,11 @@
 //! cannot reach the program. On macOS and Linux a program runs as it is.
 
 pub mod batch;
-pub mod npm_shim;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+pub mod npm_shim;
 #[cfg(unix)]
 mod unix;
 #[cfg(target_os = "windows")]

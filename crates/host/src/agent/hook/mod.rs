@@ -205,8 +205,7 @@ pub trait EventFormat: Send + Sync {
 
 /// The format `floti hook <name>` reads, or `None` for a name no format has.
 pub fn format(name: &str) -> Option<&'static dyn EventFormat> {
-    let formats: [&'static dyn EventFormat; 3] =
-        [
+    let formats: [&'static dyn EventFormat; 3] = [
         &FlotiFormat,
         &claude_code::hook::ClaudeCodeFormat,
         &codex::hook::CodexFormat,

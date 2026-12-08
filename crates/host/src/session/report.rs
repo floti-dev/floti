@@ -192,7 +192,8 @@ fn keep(kept: &mut Option<ReportedStatus>, report: StatusReport, now_ms: u64) ->
     let since_ms = match kept {
         Some(last)
             if last.report.state == report.state
-                || (last.report.state == ReportState::Done && report.state == ReportState::Idle) =>
+                || (last.report.state == ReportState::Done
+                    && report.state == ReportState::Idle) =>
         {
             last.since_ms
         }

@@ -50,7 +50,10 @@ const SUBCOMMANDS: [&str; 30] = [
 
 /// One `-c key=value` override: the two arguments.
 pub fn config(key: &str, value: impl Into<Value>) -> [OsString; 2] {
-    debug_assert!(is_dotted_key(key), "{key} is not a dotted path of bare keys");
+    debug_assert!(
+        is_dotted_key(key),
+        "{key} is not a dotted path of bare keys"
+    );
     let value: Value = value.into();
     ["-c".into(), format!("{key}={value}").into()]
 }
@@ -170,7 +173,10 @@ mod tests {
         assert_eq!(flag, "-c");
         assert_eq!(
             read_back(&argument),
-            ("developer_instructions".to_owned(), Value::String(text.to_owned()))
+            (
+                "developer_instructions".to_owned(),
+                Value::String(text.to_owned())
+            )
         );
     }
 
@@ -192,7 +198,10 @@ mod tests {
             words(PermissionMode::AcceptEdits),
             "-s workspace-write -a on-request"
         );
-        assert_eq!(words(PermissionMode::DontAsk), "-s workspace-write -a never");
+        assert_eq!(
+            words(PermissionMode::DontAsk),
+            "-s workspace-write -a never"
+        );
         assert_eq!(
             words(PermissionMode::BypassPermissions),
             "--dangerously-bypass-approvals-and-sandbox"
@@ -255,7 +264,9 @@ mod tests {
 
     #[test]
     fn only_dotted_bare_keys_are_keys() {
-        assert!(is_dotted_key("mcp_servers.floti-plugin-x.tools.get.approval_mode"));
+        assert!(is_dotted_key(
+            "mcp_servers.floti-plugin-x.tools.get.approval_mode"
+        ));
         assert!(!is_dotted_key("mcp_servers.my server.url"));
         assert!(!is_dotted_key("a..b"));
         assert!(!is_bare_key("tool.name"));

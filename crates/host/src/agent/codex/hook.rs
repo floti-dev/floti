@@ -366,7 +366,10 @@ mod tests {
                 )
                 .is_err()
         };
-        assert!(bad("apply_patch", json!({ "command": "*** Begin Patch\n*** End Patch" })));
+        assert!(bad(
+            "apply_patch",
+            json!({ "command": "*** Begin Patch\n*** End Patch" })
+        ));
         assert!(bad("Bash", json!({})));
         assert!(bad("mcp__floti_sessions", json!({})));
     }

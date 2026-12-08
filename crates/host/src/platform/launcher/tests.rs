@@ -110,7 +110,11 @@ fn a_batch_file_gets_each_argument_unchanged() {
 fn an_npm_shim_runs_its_script_under_node_with_every_argument_intact() {
     let dirs = crate::testkit::TestDirs::new();
     let prefix = dirs.folder("npm prefix & 'co'");
-    let bin = prefix.join("node_modules").join("@openai").join("codex").join("bin");
+    let bin = prefix
+        .join("node_modules")
+        .join("@openai")
+        .join("codex")
+        .join("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let out = prefix.join("args.txt");
     std::fs::write(
