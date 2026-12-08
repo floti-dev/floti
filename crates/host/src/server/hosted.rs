@@ -44,10 +44,10 @@ use super::floti_agents::FAMILY;
 use super::records::{self, HostLedger, LostRow, StoppedBy};
 use super::session_tools::SESSIONS_FAMILY;
 use crate::agent::claude_code::{sanitize_session_name, unique_session_name};
-use crate::agent::transcript::parse_instant;
 use crate::agent::hook::{HookCommand, launch_rules};
 use crate::agent::launch_folder::read_status;
 use crate::agent::rules::LaunchRules;
+use crate::agent::transcript::parse_instant;
 use crate::agent::{
     AgentBackend, AgentInstructions, Composition, Launch, LaunchFolder, LaunchRequest, LiveRecord,
     Registration, ResumeRequest, StatusOrigin,
