@@ -370,7 +370,8 @@ export function NewSessionDialog({
           agent,
           rules: 'flags',
           worktree: plan?.kind === 'made' ? plan : null,
-          command: launch.command
+          command: launch.command,
+          backend: launch.backend === null ? null : { id: launch.backend, name: backendShown ?? launch.backend }
         })
 
   return (
@@ -521,30 +522,32 @@ export function NewSessionDialog({
               </Picker>
             </>
           )}
-          {launch.backends.length > 1 && (
-            <>
-              <label htmlFor={`${ids}-backend`} className="ml-2.5 text-[12px] text-fg-subtle">
-                Backend
-              </label>
-              <Picker
-                id={`${ids}-backend`}
-                value={launch.backend ?? ''}
-                onChange={(value) => setTouched((was) => ({ ...was, backend: { id: value } }))}
-                className="w-[130px]"
-              >
-                {launch.backends.map((backend) => (
-                  <option key={backend.id} value={backend.id}>
-                    {backend.name}
-                  </option>
-                ))}
-              </Picker>
-            </>
-          )}
         </div>
         {dropped !== null && (
           <p data-agent-dropped className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-muted">
             {hostName} has no agent called {dropped}, so Agent is back to No agent.
           </p>
+        )}
+        {/* A row of its own, above the choices it decides: beside Agent and
+            Profile it outgrows the dialog and wraps apart from its label. */}
+        {launch.backends.length > 1 && (
+          <div className="flex items-center gap-2">
+            <label htmlFor={`${ids}-backend`} className="w-[52px] text-[12px] text-fg-subtle">
+              Backend
+            </label>
+            <Picker
+              id={`${ids}-backend`}
+              value={launch.backend ?? ''}
+              onChange={(value) => setTouched((was) => ({ ...was, backend: { id: value } }))}
+              className="w-[190px]"
+            >
+              {launch.backends.map((backend) => (
+                <option key={backend.id} value={backend.id}>
+                  {backend.name}
+                </option>
+              ))}
+            </Picker>
+          </div>
         )}
         {plain ? (
           <p data-plain-tab className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-subtle">

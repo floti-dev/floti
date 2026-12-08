@@ -288,7 +288,8 @@ export function NewSessionPopover({
           agent,
           rules: 'named',
           worktree: plan?.kind === 'made' ? plan : null,
-          command: launch.command
+          command: launch.command,
+          backend: launch.backend === null ? null : { id: launch.backend, name: backendShown ?? launch.backend }
         })
   const KindIcon = selected === null ? null : PROJECT_KIND_ICON[selected.kind]
 
@@ -470,7 +471,13 @@ export function NewSessionPopover({
                 home,
                 profile: its,
                 permissionMode: its?.permissionMode ?? null,
-                resume: null
+                resume: null,
+                backend: its?.backend
+                  ? {
+                      id: its.backend,
+                      name: agents?.backends.find((each) => each.id === its.backend)?.name ?? its.backend
+                    }
+                  : null
               })
                 .map((part) => part.text)
                 .join('')
