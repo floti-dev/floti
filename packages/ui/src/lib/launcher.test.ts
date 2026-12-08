@@ -158,6 +158,44 @@ describe('launchSentence', () => {
     )
   })
 
+  it('names another backend and says its choices in words, never Claude Code’s program or flags', () => {
+    const other = { id: 'other-agent', name: 'Other agent' }
+    const p = profile({ name: 'dev', overlays: [WORKSPACE], agent: 'reviewer' })
+    expect(
+      read(
+        launchSentence({
+          cwd: repo('floti'),
+          home,
+          profile: p,
+          permissionMode: 'plan',
+          resume: null,
+          model: 'large',
+          effort: null,
+          backend: other
+        })
+      )
+    ).toBe('Runs Other agent in `~\\.harness\\dev\\repos\\floti` with the dev profile, composing `dev`, and model `large`, in Plan mode.')
+    expect(read(launchSentence({ cwd: repo('floti'), home, profile: null, permissionMode: null, resume: null, backend: other }))).toBe(
+      'Runs Other agent in `~\\.harness\\dev\\repos\\floti`.'
+    )
+    expect(
+      read(launchSentence({ cwd: repo('floti'), home, profile: null, permissionMode: 'dontAsk', resume: 'fix', backend: other }))
+    ).toBe('Reopens “fix” on Other agent in `~\\.harness\\dev\\repos\\floti` in Don’t ask mode.')
+    // Claude Code's sentence is the same with its backend named as without.
+    expect(
+      read(
+        launchSentence({
+          cwd: repo('floti'),
+          home,
+          profile: null,
+          permissionMode: 'plan',
+          resume: null,
+          backend: { id: 'claude-code', name: 'Claude Code' }
+        })
+      )
+    ).toBe('Runs `claude` in `~\\.harness\\dev\\repos\\floti` with `--permission-mode plan`.')
+  })
+
   it('says a conversation is being reopened, and drops the opening prompt a resume does not send', () => {
     const p = profile({ name: 'dev', overlays: [WORKSPACE], openingPrompt: '/recap' })
     expect(

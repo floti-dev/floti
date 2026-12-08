@@ -7,7 +7,7 @@ export interface FakeAgent {
   script: string
 }
 
-export type FakeBackend = 'claude-code'
+export type FakeBackend = 'claude-code' | 'other-agent'
 
 export const FAKE_AGENTS: Readonly<Record<FakeBackend, Readonly<FakeAgent>>>
 

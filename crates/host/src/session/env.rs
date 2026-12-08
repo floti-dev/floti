@@ -13,6 +13,9 @@
 //!   folder to `floti hook`, and the host sets it for each launch that runs
 //!   the hook; one the host inherited, a parent session's, is removed, so a
 //!   child never writes its status into its parent's folder.
+//! - `FLOTI_DRIVE_OTHER_AGENT` ([`DRIVE_AGENT_ENV`]) asks a host built for
+//!   tests to offer a second fake backend, as a `pnpm dev --drive` window's
+//!   host does. It is the host's to read and no session's.
 //! - The terminal is advertised as what the client renders: `xterm-256color`
 //!   with true colour and hyperlinks, and `NO_COLOR` is dropped. Claude Code
 //!   resolves colour depth from `COLORTERM` first, and writes OSC 8 links only
@@ -26,6 +29,11 @@ use std::ffi::{OsStr, OsString};
 /// The variable naming a session's launch folder to `floti hook`: where it
 /// reads the launch's rules and writes the session's status.
 pub const LAUNCH_DIR_ENV: &str = "FLOTI_LAUNCH_DIR";
+
+/// The variable a `pnpm dev --drive` window sets to give its host, when that
+/// host was built with the `testkit` feature, the other fake agent as a
+/// second backend: the folder that fake keeps its conversations in.
+pub const DRIVE_AGENT_ENV: &str = "FLOTI_DRIVE_OTHER_AGENT";
 
 /// Variables removed from every session's environment.
 pub const STRIPPED_ENV: &[&str] = &[
@@ -43,6 +51,7 @@ pub const STRIPPED_ENV: &[&str] = &[
     "CLAUDE_PID",
     "NO_COLOR",
     LAUNCH_DIR_ENV,
+    DRIVE_AGENT_ENV,
 ];
 
 /// Variables removed from every session's environment by their prefix: the
@@ -172,6 +181,18 @@ mod tests {
             pairs(&[(LAUNCH_DIR_ENV, "its own")]),
         );
         assert_eq!(value(&env, LAUNCH_DIR_ENV), ["its own"]);
+    }
+
+    #[test]
+    fn the_drive_windows_second_backend_variable_never_reaches_a_session() {
+        let env = session_env(
+            pairs(&[
+                ("FLOTI_DRIVE_OTHER_AGENT", "the fake's folder"),
+                ("floti_drive_other_agent", "the fake's folder"),
+            ]),
+            Vec::new(),
+        );
+        assert!(value(&env, DRIVE_AGENT_ENV).is_empty());
     }
 
     #[test]

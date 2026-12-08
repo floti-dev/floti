@@ -1,4 +1,5 @@
-import type { EffortLevel, PermissionMode, Profile, Project } from '@floti/core/types'
+import { CLAUDE_CODE_BACKEND, type EffortLevel, type PermissionMode, type Profile, type Project } from '@floti/core/types'
+import { AUTO_CHOICE, MODE_CHOICES } from './launchAgent'
 
 /**
  * What the new-session launcher decides before anything is drawn: which
@@ -184,6 +185,10 @@ export interface SentenceWorktree {
  *
  * An agent file with a command line (`command`) runs that line as a plain
  * tab, and the sentence says only that.
+ *
+ * On a backend other than Claude Code the program and its argv are that
+ * backend's adapter's, which the client never sees, so the sentence names the
+ * backend and says the model, effort and mode in words.
  */
 export function launchSentence(options: {
   cwd: string
@@ -199,6 +204,8 @@ export function launchSentence(options: {
   worktree?: SentenceWorktree | null
   /** The command line an agent file runs as a plain tab. */
   command?: string | null
+  /** The backend the launch runs on; Claude Code when left out. */
+  backend?: { id: string; name: string } | null
 }): SentencePart[] {
   const { cwd, home, profile, permissionMode, resume } = options
   const agent = options.agent ?? null
@@ -213,10 +220,16 @@ export function launchSentence(options: {
   }
   const rules = options.rules ?? 'flags'
   const worktree = resume === null ? (options.worktree ?? null) : null
+  // Another backend's program and argv are its adapter's, on the host: the
+  // sentence names the backend and says its choices in words.
+  const backend = options.backend ?? null
+  const other = backend !== null && backend.id !== CLAUDE_CODE_BACKEND ? backend : null
   const parts: SentencePart[] =
-    resume === null
-      ? [{ text: 'Runs ' }, { text: 'claude', mono: true }]
-      : [{ text: `Reopens “${resume}” with ` }, { text: 'claude --resume', mono: true }]
+    other !== null
+      ? [{ text: resume === null ? `Runs ${other.name}` : `Reopens “${resume}” on ${other.name}` }]
+      : resume === null
+        ? [{ text: 'Runs ' }, { text: 'claude', mono: true }]
+        : [{ text: `Reopens “${resume}” with ` }, { text: 'claude --resume', mono: true }]
   if (worktree === null) {
     parts.push({ text: ' in ' }, { text: homePath(cwd, home), mono: true })
   } else {
@@ -243,21 +256,20 @@ export function launchSentence(options: {
 
   const model = options.model === undefined ? (profile?.model ?? null) : options.model
   const effort = options.effort === undefined ? (profile?.effort ?? null) : options.effort
-  const flags = [
-    ...(model ? ['--model', model] : []),
-    ...(effort ? ['--effort', effort] : []),
-    ...(permissionMode !== null ? ['--permission-mode', permissionMode] : []),
-    ...(profile?.agent ? ['--agent', profile.agent] : [])
-  ]
   const named = agent !== null && (agent.allowedTools.length > 0 || agent.disallowedTools.length > 0)
-  if (flags.length > 0) {
-    parts.push(
-      { text: profile === null && agent === null ? ' with ' : ', and ' },
-      { text: flags.join(' '), mono: true }
-    )
-    if (named) parts.push({ text: ' and its tool rules' })
-  } else if (named) {
-    parts.push({ text: ', and its tool rules' })
+  if (other !== null) {
+    const choices: SentencePart[] = []
+    if (model) choices.push({ text: 'model ' }, { text: model, mono: true })
+    if (effort) choices.push(...(choices.length > 0 ? [{ text: ', ' }] : []), { text: 'effort ' }, { text: effort, mono: true })
+    const qualified = profile !== null || agent !== null
+    if (choices.length > 0) parts.push({ text: qualified ? ', and ' : ' with ' }, ...choices)
+    const label = permissionMode === null ? null : (MODE_LABELS.get(permissionMode) ?? permissionMode)
+    if (label !== null) {
+      parts.push({ text: `${qualified || choices.length > 0 ? ',' : ''} in ${label} mode` })
+    }
+    if (named) parts.push({ text: choices.length > 0 || label !== null ? ' and its tool rules' : ', and its tool rules' })
+  } else {
+    claudeFlags(parts, { profile, agent, model, effort, permissionMode, named })
   }
   parts.push({ text: '.' })
 
@@ -270,4 +282,39 @@ export function launchSentence(options: {
     parts.push({ text: agent.canStart ? ' It can start agents of its own.' : ' It gets no floti-agents tools.' })
   }
   return parts
+}
+
+/** Every mode's name as its picker shows it. */
+const MODE_LABELS: ReadonlyMap<PermissionMode, string> = new Map(
+  [...MODE_CHOICES, AUTO_CHOICE].map((choice) => [choice.mode, choice.label])
+)
+
+/** Claude Code's flags for a launch, exactly as its CLI takes them, appended to `parts`. */
+function claudeFlags(
+  parts: SentencePart[],
+  options: {
+    profile: Profile | null
+    agent: SentenceAgent | null
+    model: string | null
+    effort: EffortLevel | null
+    permissionMode: PermissionMode | null
+    named: boolean
+  }
+): void {
+  const { profile, agent, model, effort, permissionMode, named } = options
+  const flags = [
+    ...(model ? ['--model', model] : []),
+    ...(effort ? ['--effort', effort] : []),
+    ...(permissionMode !== null ? ['--permission-mode', permissionMode] : []),
+    ...(profile?.agent ? ['--agent', profile.agent] : [])
+  ]
+  if (flags.length > 0) {
+    parts.push(
+      { text: profile === null && agent === null ? ' with ' : ', and ' },
+      { text: flags.join(' '), mono: true }
+    )
+    if (named) parts.push({ text: ' and its tool rules' })
+  } else if (named) {
+    parts.push({ text: ', and its tool rules' })
+  }
 }

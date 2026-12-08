@@ -13,10 +13,19 @@
 //! tasks, and has no Auto of its own. It takes a workspace's portable layer
 //! as text alone: instructions and the skill index in its instructions file,
 //! and no agent's own folder.
+//!
+//! A host built with the `testkit` feature also offers it as a second backend
+//! where its environment names a folder for it in
+//! [`DRIVE_AGENT_ENV`](crate::session::env::DRIVE_AGENT_ENV), as a
+//! `pnpm dev --drive` window's does ([`OtherAgentBackend::for_drive`]). There
+//! it runs as an installed program, `other-agent`, chosen in the host's
+//! settings the way Claude Code's is.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use floti_protocol::{BackendId, WorkspacePart, WorkspaceSupport};
@@ -29,9 +38,14 @@ use crate::agent::rules::{Effect, LaunchRules, RULES_FILE};
 use crate::agent::workspace::{PortableLayer, launch_instructions};
 use crate::agent::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
-    HookBinding, HookCommand, Launch, LaunchFolder, LaunchRequest, LaunchSpec, PortableDelivery,
-    Registration, ResumeRequest, Resumer, StatusOrigin,
+    ExecutableFixes, ExecutableSetup, HookBinding, HookCommand, Launch, LaunchFolder,
+    LaunchRequest, LaunchSpec, PortableDelivery, Registration, ResumeRequest, Resumer,
+    StatusOrigin,
 };
+use crate::platform::command_shell::ShellFamily;
+use crate::platform::folders::UserEnv;
+use crate::platform::launcher::{self, ProgramLauncher};
+use crate::session::env::DRIVE_AGENT_ENV;
 
 /// The variable naming the folder the fake keeps its conversations and run
 /// logs in.
@@ -233,7 +247,7 @@ impl OtherAgent {
             id: BackendId::new(OtherAgentBackend::ID),
             agent: self.clone(),
             tools: true,
-            program_exists: true,
+            program: Program::Script,
         }
     }
 
@@ -244,7 +258,7 @@ impl OtherAgent {
             id: BackendId::new(OtherAgentBackend::MISSING_ID),
             agent: self.clone(),
             tools: true,
-            program_exists: false,
+            program: Program::Missing,
         }
     }
 
@@ -257,7 +271,7 @@ impl OtherAgent {
             id: BackendId::new(OtherAgentBackend::BARE_ID),
             agent: self.clone(),
             tools: false,
-            program_exists: true,
+            program: Program::Script,
         }
     }
 
@@ -326,6 +340,18 @@ fn script_path() -> PathBuf {
     }
 }
 
+/// What a backend running the other fake agent starts.
+#[derive(Debug, Clone)]
+enum Program {
+    /// Its script under this computer's Node, as a test runs it.
+    Script,
+    /// A program that is not on this computer: the variant that cannot start.
+    Missing,
+    /// An installed program, as a drive window's host runs it: the one chosen
+    /// in the host's settings, else [`OtherAgentBackend::PROGRAM`] on `PATH`.
+    Installed(Arc<RwLock<Option<PathBuf>>>),
+}
+
 /// A backend that runs the other fake agent.
 #[derive(Debug, Clone)]
 pub struct OtherAgentBackend {
@@ -334,9 +360,7 @@ pub struct OtherAgentBackend {
     /// Whether it takes MCP tools. The variant that does not has none, and
     /// reports its status only through its program's own reports.
     tools: bool,
-    /// Whether its program is there to run. The variant that cannot start
-    /// names one that is not.
-    program_exists: bool,
+    program: Program,
 }
 
 impl OtherAgentBackend {
@@ -346,15 +370,61 @@ impl OtherAgentBackend {
     /// The id of the variant whose program is missing.
     pub const MISSING_ID: &'static str = "other-agent-missing";
 
+    /// The program name `pnpm dev --drive` writes the fake as.
+    pub const PROGRAM: &'static str = "other-agent";
+
+    /// The fake as a second backend of a drive window's host: an installed
+    /// program, keeping its conversations in the absolute folder `env` names
+    /// in [`DRIVE_AGENT_ENV`]. `None` where it names none, or one that is not
+    /// absolute, as a host started by anything but a drive window has.
+    pub fn for_drive(env: &UserEnv) -> Option<Self> {
+        let home = PathBuf::from(env.var(DRIVE_AGENT_ENV)?);
+        if !home.is_absolute() {
+            return None;
+        }
+        Some(Self {
+            id: BackendId::new(Self::ID),
+            agent: OtherAgent {
+                script: script_path(),
+                home,
+            },
+            tools: true,
+            program: Program::Installed(Arc::default()),
+        })
+    }
+
     /// The program a launch runs and what comes before the agent's own
-    /// arguments.
-    fn command(&self) -> (OsString, Vec<OsString>) {
-        let program: OsString = if self.program_exists {
-            super::node().into()
-        } else {
-            "floti-test-program-that-is-not-installed".into()
+    /// arguments, as the OS has to start it.
+    fn command(&self, args: Vec<OsString>) -> launcher::Program {
+        let script = || self.agent.script.clone().into_os_string();
+        let (program, leading): (OsString, Vec<OsString>) = match &self.program {
+            Program::Script => (super::node().into(), vec![script()]),
+            Program::Missing => (
+                "floti-test-program-that-is-not-installed".into(),
+                vec![script()],
+            ),
+            // A batch-file install on Windows goes through `cmd.exe`.
+            Program::Installed(chosen) => {
+                let program = self.installed_program(chosen);
+                return launcher::Native.resolve(&program, &args);
+            }
         };
-        (program, vec![self.agent.script.clone().into_os_string()])
+        launcher::Program {
+            program,
+            args: leading.into_iter().chain(args).collect(),
+            env: Vec::new(),
+        }
+    }
+
+    /// The installed program launched now: the one chosen, else the one
+    /// found on `PATH`, else the bare name for the OS to refuse.
+    fn installed_program(&self, chosen: &RwLock<Option<PathBuf>>) -> OsString {
+        chosen
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+            .or_else(|| self.discovered())
+            .map_or_else(|| Self::PROGRAM.into(), PathBuf::into_os_string)
     }
 
     fn spec(
@@ -369,8 +439,7 @@ impl OtherAgentBackend {
         // A rule Floti's grammar does not read is refused before anything is
         // written; the rest are the hook's to decide, from the launch folder.
         self.check_rules(&composition.tool_lists())?;
-        let (program, mut args) = self.command();
-        args.extend(conversation_args);
+        let mut args = conversation_args;
         if let Some(model) = composition
             .model
             .as_deref()
@@ -403,14 +472,16 @@ impl OtherAgentBackend {
             }
             args.push(prompt.into());
         }
+        let command = self.command(args);
         let mut env: Vec<(OsString, OsString)> = vec![(
             OTHER_AGENT_HOME_VAR.into(),
             self.agent.home.clone().into_os_string(),
         )];
         env.extend(tools.env);
+        env.extend(command.env);
         let mut launch = Launch::plain(LaunchSpec {
-            program,
-            args,
+            program: command.program,
+            args: command.args,
             cwd: cwd.to_path_buf(),
             env,
             conversation_id: Some(conversation_id),
@@ -522,6 +593,11 @@ impl AgentBackend for OtherAgentBackend {
         Some(self)
     }
 
+    /// Only the installed program has an executable to choose.
+    fn executable(&self) -> Option<&dyn ExecutableSetup> {
+        matches!(self.program, Program::Installed(_)).then_some(self as &dyn ExecutableSetup)
+    }
+
     fn agent_tools(&self) -> Option<&dyn AgentTools> {
         self.tools.then_some(self as &dyn AgentTools)
     }
@@ -573,6 +649,60 @@ impl AgentBackend for OtherAgentBackend {
     }
 }
 
+/// `other-agent` as a drive window's host finds it: chosen in its settings,
+/// else on `PATH`.
+impl ExecutableSetup for OtherAgentBackend {
+    fn discovered(&self) -> Option<PathBuf> {
+        launcher::Native.find(Self::PROGRAM.as_ref())
+    }
+
+    fn version(&self, chosen: Option<&Path>) -> Option<String> {
+        let program = match (chosen, &self.program) {
+            (Some(chosen), _) => chosen.as_os_str().to_owned(),
+            (None, Program::Installed(current)) => self.installed_program(current),
+            (None, _) => return None,
+        };
+        let program = launcher::Native.resolve(&program, &["--version".into()]);
+        let mut command = Command::new(&program.program);
+        command
+            .args(&program.args)
+            .envs(program.env)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
+        launcher::Native.windowless(&mut command);
+        let output = command.output().ok()?;
+        output
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
+            .filter(|text| !text.is_empty())
+    }
+
+    fn version_command(&self) -> &str {
+        "other-agent --version"
+    }
+
+    fn use_executable(&self, chosen: Option<PathBuf>) {
+        if let Program::Installed(current) = &self.program {
+            *current.write().unwrap_or_else(PoisonError::into_inner) = chosen;
+        }
+    }
+
+    /// Nothing installs it but `pnpm dev --drive`, which writes it again on
+    /// every launch.
+    fn fixes(&self, _shell: ShellFamily) -> ExecutableFixes {
+        let again = "pnpm dev --drive".to_owned();
+        ExecutableFixes {
+            program: Self::PROGRAM.to_owned(),
+            looked_in: Vec::new(),
+            install: again.clone(),
+            update: again.clone(),
+            downgrade: again,
+            newer: None,
+        }
+    }
+}
+
 impl Resumer for OtherAgentBackend {
     /// `--continue <id>` in the folder history recorded, with this launch's
     /// tools and rules, and the prompt as the next turn when there is one.
@@ -611,6 +741,77 @@ mod tests {
         backend: OtherAgentBackend,
         /// Last: fields drop in order, and the folder goes only once nothing in it is open.
         dirs: TestDirs,
+    }
+
+    /// A drive window's host: the fake as an installed program, keeping its
+    /// conversations in the folder the variable names, and running the
+    /// program the host's settings choose for it.
+    #[test]
+    fn a_drive_windows_backend_runs_the_program_chosen_for_it_with_its_home_from_the_variable() {
+        let dirs = TestDirs::new();
+        let home = dirs.folder("drive other agent");
+        let mut env = dirs.user_env();
+        env.vars
+            .insert(DRIVE_AGENT_ENV.into(), home.clone().into_os_string());
+        let backend = OtherAgentBackend::for_drive(&env).expect("the variable names a folder");
+        assert_eq!(backend.id().as_str(), OtherAgentBackend::ID);
+        assert_eq!(backend.models(), OTHER_AGENT_MODELS);
+        assert!(!backend.capabilities().auto);
+
+        let bin = dirs.folder("bin");
+        let file = launcher::Native.write_wrapper_script(
+            &bin,
+            OtherAgentBackend::PROGRAM,
+            Path::new(&crate::testkit::node()),
+            &[&script_path()],
+        );
+        let program = bin.join(file);
+        let executable = backend.executable().expect("an executable to choose");
+        assert_eq!(
+            executable.version(Some(&program)).as_deref(),
+            Some("other-agent 1.4.0")
+        );
+        executable.use_executable(Some(program));
+
+        let folder = LaunchFolder::create(&dirs.data).unwrap();
+        let launch = backend
+            .launch(&request(dirs.folder("work")), &folder)
+            .unwrap();
+        let mut command = Command::new(&launch.spec.program);
+        command
+            .args(&launch.spec.args)
+            .current_dir(&launch.spec.cwd)
+            .env_remove(crate::session::LAUNCH_DIR_ENV)
+            .envs(launch.spec.env.iter().map(|(name, value)| (name, value)))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().expect("run the chosen program");
+        let _ = child.stdin.take().unwrap().write_all(b"/exit\n");
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let records = backend.agent.records();
+        assert_eq!(
+            records.len(),
+            1,
+            "one run, recorded under the variable's folder"
+        );
+        assert_eq!(records[0].received, ["/exit"]);
+        assert!(records[0].argv.iter().any(|arg| arg == "--conversation"));
+    }
+
+    #[test]
+    fn a_host_whose_environment_names_no_absolute_folder_has_no_drive_backend() {
+        let dirs = TestDirs::new();
+        let mut env = dirs.user_env();
+        assert!(OtherAgentBackend::for_drive(&env).is_none());
+        env.vars.insert(DRIVE_AGENT_ENV.into(), "".into());
+        assert!(OtherAgentBackend::for_drive(&env).is_none());
+        env.vars
+            .insert(DRIVE_AGENT_ENV.into(), "relative folder".into());
+        assert!(OtherAgentBackend::for_drive(&env).is_none());
+        // Only the installed program has an executable to choose.
+        assert!(OtherAgent::new(&dirs).backend().executable().is_none());
     }
 
     #[test]

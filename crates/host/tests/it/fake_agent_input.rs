@@ -316,3 +316,39 @@ fn a_fake_at_its_permission_prompt_takes_nothing_but_y_or_n_and_goes_on_after() 
         assert_eq!(lines(&log, "prompts"), ["after"], "{}", fake.name);
     });
 }
+
+/// The Claude Code fake says it is idle only once it reads what is typed, as
+/// the real CLI does: a host sends to an idle session at once, and on a
+/// terminal not yet raw the submit key would arrive as a line feed and submit
+/// nothing. Its start is slowed here so that a report made too soon is seen.
+#[test]
+fn the_claude_code_fake_reports_idle_only_once_it_reads_what_is_typed() {
+    let fake = &FAKES[0];
+    let dirs = TestDirs::new();
+    let home = dirs.folder(&format!("{} home", fake.name));
+    std::fs::write(home.join("fake-start-delay-ms"), "1500").expect("write the delay");
+    let run = Run::start(fake, &dirs);
+    let record = home
+        .join("sessions")
+        .join(format!("{}.json", run.child.id()));
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let idle = std::fs::read(&record)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .is_some_and(|record| record["status"] == "idle");
+        if idle {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no idle record within {PATIENCE:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let log = run.log().expect("a run log beside the record");
+    assert_eq!(
+        log["listening"], true,
+        "it reported idle before it read what is typed: {log}"
+    );
+}

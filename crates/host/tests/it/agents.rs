@@ -3936,14 +3936,24 @@ fourth line";
     )
     .await;
     assert_eq!(outcome.code, 0, "{outcome:?}");
-    let run = eventually("the child to take the turn", async || {
+    // Waited on here rather than through `eventually`, so that a child that
+    // never takes the turn says what reached it: a paste with its submit key
+    // in the same read, a submit key that came alone, or nothing at all.
+    let deadline = Instant::now() + PATIENCE;
+    let run = loop {
         let run = world.reread(&child);
-        run.prompts
-            .iter()
-            .any(|prompt| prompt == text)
-            .then_some(run)
-    })
-    .await;
+        if run.prompts.iter().any(|prompt| prompt == text) {
+            break run;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the child to take the turn within {PATIENCE:?}; pastes {:?}, submit keys {:?}, received {:?}",
+            run.pastes,
+            run.submit_keys,
+            run.received
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
     // One paste, whole, with its newlines; the submit key came apart from
     // it, and is the adapter's own.
     assert_eq!(run.pastes, [(text.to_owned(), false)]);

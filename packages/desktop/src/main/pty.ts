@@ -31,7 +31,10 @@ const STRIPPED_ENV = [
   'CLAUDE_PID',
   // A session's own launch folder, which `floti hook` writes its status into:
   // a parent session's must never reach another program.
-  'FLOTI_LAUNCH_DIR'
+  'FLOTI_LAUNCH_DIR',
+  // What asks a dev host for `pnpm dev --drive`'s second fake backend: the
+  // host's to read, no session's (`DRIVE_AGENT_ENV` in the host).
+  'FLOTI_DRIVE_OTHER_AGENT'
 ]
 
 /**

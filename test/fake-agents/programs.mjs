@@ -11,10 +11,13 @@ import { fileURLToPath } from 'node:url'
 
 /**
  * Every backend with a fake in this folder that Floti can be pointed at: the
- * program name an install gives it and the script that stands in for it.
+ * program name an install gives it and the script that stands in for it. The
+ * other agent is a backend only of a host built with the `testkit` feature
+ * whose environment asks for it, as a `pnpm dev --drive` window's does.
  */
 export const FAKE_AGENTS = Object.freeze({
-  'claude-code': Object.freeze({ program: 'claude', script: 'claude-code.mjs' })
+  'claude-code': Object.freeze({ program: 'claude', script: 'claude-code.mjs' }),
+  'other-agent': Object.freeze({ program: 'other-agent', script: 'other-agent.mjs' })
 })
 
 const HERE = dirname(fileURLToPath(import.meta.url))

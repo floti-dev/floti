@@ -8,6 +8,14 @@ afterEach(() => {
 })
 
 describe('ptyEnv', () => {
+  it("passes on neither a launch folder nor the drive window's second backend", () => {
+    vi.stubEnv('FLOTI_LAUNCH_DIR', "a parent session's launch folder")
+    vi.stubEnv('FLOTI_DRIVE_OTHER_AGENT', "the fake's folder")
+    const env = ptyEnv()
+    expect(env.FLOTI_LAUNCH_DIR).toBeUndefined()
+    expect(env.FLOTI_DRIVE_OTHER_AGENT).toBeUndefined()
+  })
+
   it('tells a hosted program the terminal shows hyperlinks, whatever Floti inherited', () => {
     expect(ptyEnv().FORCE_HYPERLINK).toBe('1')
 

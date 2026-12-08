@@ -16,12 +16,24 @@
 // the onboarding record a signed-in CLI leaves, which is all the desktop reads of a
 // sign-in, and is kept across launches so a fake conversation can be resumed;
 // `--fresh` starts it over.
+//
+// The other fake agent is a second backend, so the launcher's and the profile
+// editor's Backend pickers can be walked. Only a host built with the `testkit`
+// feature has it (`dev-host.mjs` builds the dev host so), and only where the
+// window's environment names its folder in `DRIVE_AGENT_ENV`, beside Claude
+// Code's; its program is chosen in the dev database as Claude Code's is.
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { carryHostSettingsAgain, openStore, settleWalkthrough, writeSettings, type AppSettings } from '@floti/core'
 import { FAKE_AGENTS, writeFakeAgent, type FakeBackend } from '../../../test/fake-agents/programs.mjs'
 
+/**
+ * The variable that gives a dev host the other fake agent as a second backend,
+ * naming the folder it keeps its conversations in (`DRIVE_AGENT_ENV` in the
+ * host's `session/env.rs`, which keeps it from every session).
+ */
+export const DRIVE_AGENT_ENV = 'FLOTI_DRIVE_OTHER_AGENT'
 
 export interface DriveAgent {
   backend: FakeBackend
@@ -33,6 +45,8 @@ export interface DriveAgents {
   agents: DriveAgent[]
   /** Claude Code's config folder for the dev window, beside the fakes. */
   claudeConfigDir: string
+  /** The other agent's folder for its conversations, beside the fakes. */
+  otherAgentHome: string
   /** What the dev window's environment gets, so its host and sessions get it too. */
   env: Record<string, string>
 }
@@ -54,8 +68,10 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
   if (options.fresh) rmSync(folder, { recursive: true, force: true })
   const bin = join(folder, 'bin')
   const claudeConfigDir = join(folder, 'claude')
+  const otherAgentHome = join(folder, 'other-agent')
   mkdirSync(bin, { recursive: true })
   mkdirSync(claudeConfigDir, { recursive: true })
+  mkdirSync(otherAgentHome, { recursive: true })
 
   const onboarding = join(claudeConfigDir, '.claude.json')
   if (!existsSync(onboarding)) {
@@ -86,5 +102,10 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
     store.close()
   }
 
-  return { agents, claudeConfigDir, env: { CLAUDE_CONFIG_DIR: claudeConfigDir } }
+  return {
+    agents,
+    claudeConfigDir,
+    otherAgentHome,
+    env: { CLAUDE_CONFIG_DIR: claudeConfigDir, [DRIVE_AGENT_ENV]: otherAgentHome }
+  }
 }
