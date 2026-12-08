@@ -150,9 +150,12 @@ fn parent_of(pid: u32) -> Option<u32> {
         .map(|row| row.parent_pid)
 }
 
-/// Each session's status and who stopped it, from the host's database.
+/// Each session's status and who stopped it, from the host's database, read
+/// at once: the host has closed it before its stop is over, so a lock still
+/// held on it fails the read rather than being waited out.
 fn rows(data: &Path) -> Vec<(String, Option<String>)> {
     let db = rusqlite::Connection::open(data.join("floti.db")).expect("open floti.db");
+    db.busy_timeout(Duration::ZERO).unwrap();
     let mut statement = db
         .prepare("SELECT status, stopped_by FROM sessions ORDER BY id")
         .unwrap();

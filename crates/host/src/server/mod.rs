@@ -67,7 +67,7 @@ use std::ffi::OsString;
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use floti_protocol::channels::host::HostStopReason;
@@ -94,7 +94,7 @@ use crate::platform::process_tree::{self, ProcessTree};
 use crate::platform::socket::{self, Endpoint, LocalListener, LocalSocket};
 use crate::platform::wsl::{self, WslProgram, WslSide};
 use crate::session::ClientId;
-use crate::store::Store;
+use crate::store::{self, Released, Store};
 use crate::update;
 use crate::{Error, Result};
 
@@ -497,8 +497,8 @@ pub struct Host {
     stop_requested: watch::Receiver<Option<HostStopReason>>,
     shutdown: watch::Sender<bool>,
     accepting: JoinHandle<()>,
-    /// The store, watched so a stop can wait until nothing has it open.
-    store: Weak<Mutex<Store>>,
+    /// The store, kept so a stop closes it once nothing else holds it.
+    store: Arc<Mutex<Store>>,
     /// Held for the host's life: the data folder is this host's.
     _lock: File,
 }
@@ -558,7 +558,7 @@ impl Host {
             backends: backends.clone(),
         });
         let store = Arc::new(Mutex::new(store));
-        let store_held = Arc::downgrade(&store);
+        let store_kept = Arc::clone(&store);
         let hosted = Arc::new(Hosted::new(
             store,
             folders.data.clone(),
@@ -643,7 +643,7 @@ impl Host {
             stop_requested,
             shutdown,
             accepting,
-            store: store_held,
+            store: store_kept,
             _lock: lock,
         })
     }
@@ -736,15 +736,15 @@ impl Host {
         drop(hosted);
         // Connections close on the shutdown, and the history and activity
         // workers let go of the store at the end of the pass they are in.
-        let deadline = tokio::time::Instant::now() + RELEASE_WAIT;
-        while store.strong_count() > 0 {
-            if tokio::time::Instant::now() >= deadline {
-                log_line!(
-                    "floti host: the store was still in use {RELEASE_WAIT:?} after the sessions ended"
-                );
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
+        // The stop closes it itself, so the database is closed when the stop
+        // is over: an OS ending the session may end this process at any
+        // moment after, and a new host may open the database at once.
+        match store::close_when_released(store, RELEASE_WAIT).await {
+            Released::Closed(Ok(())) => {}
+            Released::Closed(Err(err)) => log_line!("floti host: {err}"),
+            Released::StillHeld => log_line!(
+                "floti host: the store was still in use {RELEASE_WAIT:?} after the sessions ended"
+            ),
         }
         drop(lock);
         Ok(reason)
