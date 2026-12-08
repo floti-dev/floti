@@ -1,10 +1,12 @@
 //! What the host has seen of a session's turns, from its agent's own signals
 //! as the activity reader passes them: when a turn last showed, and when the
-//! session last came to rest. Typing a parent's message reads it to know
-//! whether the turn a submit key began has shown, and whether the turn a stop
-//! key stopped has ended. Nothing here comes from the session's screen.
+//! session last came to rest, and whether a turn has been seen to end. Typing a
+//! parent's message reads it to know whether the turn a submit key began has
+//! shown, whether the turn a stop key stopped has ended, and whether a child
+//! at rest had a turn to stop at all. Nothing here comes from the session's
+//! screen.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use floti_protocol::channels::sessions::SessionActivity;
@@ -19,6 +21,10 @@ pub struct TurnSigns {
     shown: AtomicU64,
     /// When the last idle a pass found began.
     rested: AtomicU64,
+    /// Whether a turn has been seen to end: a pass found a rest that began
+    /// after an earlier sign, so the session's first turn, the opening task
+    /// included, is over.
+    ended: AtomicBool,
     /// Counts the passes that moved any of the above.
     changes: watch::Sender<u64>,
 }
@@ -28,6 +34,7 @@ impl Default for TurnSigns {
         Self {
             shown: AtomicU64::new(0),
             rested: AtomicU64::new(0),
+            ended: AtomicBool::new(false),
             changes: watch::Sender::new(0),
         }
     }
@@ -45,7 +52,13 @@ impl TurnSigns {
         if activity == SessionActivity::Idle {
             if let Some(since) = since_ms {
                 moved |= self.rested.fetch_max(since, Ordering::SeqCst) < since;
-                moved |= self.shown.fetch_max(since, Ordering::SeqCst) < since;
+                let before = self.shown.fetch_max(since, Ordering::SeqCst);
+                if before < since {
+                    moved = true;
+                    if before != 0 {
+                        self.ended.store(true, Ordering::SeqCst);
+                    }
+                }
             }
         } else {
             moved |= self.shown.fetch_max(now_ms, Ordering::SeqCst) < now_ms;
@@ -65,6 +78,17 @@ impl TurnSigns {
     /// Whether the session has come to rest since `at`.
     pub fn rested_after(&self, at: u64) -> bool {
         self.rested.load(Ordering::SeqCst) > at
+    }
+
+    /// Whether a turn has been seen to end since the session started.
+    pub fn ended_a_turn(&self) -> bool {
+        self.ended.load(Ordering::SeqCst)
+    }
+
+    /// Whether the last sign the passes saw is a rest, begun before `at`.
+    pub fn resting_since_before(&self, at: u64) -> bool {
+        let rested = self.rested.load(Ordering::SeqCst);
+        rested != 0 && rested < at && self.shown.load(Ordering::SeqCst) <= rested
     }
 
     /// Changes from now on, for a wait on the next sign.
@@ -109,6 +133,29 @@ mod tests {
         // The next pass finds it idle again, since a later moment.
         signs.saw(Some(SessionActivity::Idle), Some(30), 40);
         assert!(signs.shown_after(10));
+    }
+
+    #[test]
+    fn a_turn_is_seen_to_end_only_by_a_rest_begun_after_an_earlier_sign() {
+        let signs = TurnSigns::default();
+        // The first rest, as an agent that starts idle shows it.
+        signs.saw(Some(SessionActivity::Idle), Some(10), 15);
+        assert!(!signs.ended_a_turn());
+        assert!(signs.resting_since_before(11));
+        assert!(!signs.resting_since_before(10));
+        // At work: no longer resting.
+        signs.saw(Some(SessionActivity::Busy), None, 20);
+        assert!(!signs.resting_since_before(100));
+        assert!(!signs.ended_a_turn());
+        signs.saw(Some(SessionActivity::Idle), Some(30), 40);
+        assert!(signs.ended_a_turn());
+        assert!(signs.resting_since_before(31));
+
+        // A turn too short for any pass to see at work ends it too.
+        let short = TurnSigns::default();
+        short.saw(Some(SessionActivity::Idle), Some(10), 15);
+        short.saw(Some(SessionActivity::Idle), Some(20), 25);
+        assert!(short.ended_a_turn());
     }
 
     #[test]

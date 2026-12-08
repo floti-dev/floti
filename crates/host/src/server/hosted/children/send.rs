@@ -51,13 +51,18 @@
 //! only through the gates a message passes, but the turn it gave
 //! ([`queue::may_submit_again`]): never at a prompt or dialog, never after a
 //! person typed, never into a session nothing tells the turns of, and never
-//! once another message was typed. Nothing is read from the screen.
+//! once another message was typed ([`submit_again_due`]). A plain command line
+//! declares no bound, so it is never watched and never gets its submit word
+//! twice, whatever its program reports. Nothing is read from the screen.
 //!
 //! **An interrupt waits for the stopped turn's end.** With `interrupt` the stop
 //! key is pressed first, and the text follows once the child's signals show a
 //! rest begun after it, so that it reaches an agent back at its prompt; if
-//! none shows within the same bound, it follows anyway. It waits whatever the
-//! last pass found: a turn begun a moment ago may not have shown yet. It
+//! none shows within the same bound, it follows anyway. A turn begun a moment
+//! ago may not have shown yet, so it waits unless the child is plainly idle
+//! ([`stop_waits`]): no turn in hand (none a message gave and not yet ended,
+//! and its first turn, the opening task, seen to end) and its signals at rest
+//! since before the stop key. A plain command line does not wait. The text
 //! always follows after at least the pause, so that the stop is read apart
 //! from the paste's opening.
 //!
@@ -128,6 +133,9 @@ pub(super) trait Child {
     /// just before its submit key. The mark.
     fn give_a_turn(&self) -> u64;
 
+    /// Whether a turn a message gave is in hand ([`Session::given_a_turn`]).
+    fn turn_in_hand(&self) -> bool;
+
     /// What the passes have seen of its turns.
     fn signs(&self) -> &TurnSigns;
 }
@@ -145,14 +153,18 @@ impl Child for Session {
         Session::give_a_turn(self)
     }
 
+    fn turn_in_hand(&self) -> bool {
+        self.given_a_turn()
+    }
+
     fn signs(&self) -> &TurnSigns {
         self.turn_signs()
     }
 }
 
-/// Types one turn: when `interrupt`, the stop key, its pause and the stopped
-/// turn's end (or the bound); then `text` as one paste, the pause, and the
-/// submit key. The mark of the turn it gave.
+/// Types one turn: when `interrupt`, the stop key, its pause and, unless the
+/// child is plainly idle, the stopped turn's end (or the bound); then `text`
+/// as one paste, the pause, and the submit key. The mark of the turn it gave.
 ///
 /// # Errors
 ///
@@ -171,16 +183,31 @@ pub(super) async fn type_turn(
     };
     if let Some(stop) = stop {
         let stopped = child.now();
+        let waits = stop_waits(child.turn_in_hand(), child.signs(), stopped);
         child.press(stop)?;
-        let bound = Instant::now() + input.turn_shows_within;
+        let bound = input
+            .turn_shows_within
+            .filter(|_| waits)
+            .map(|within| Instant::now() + within);
         sleep(input.pause).await;
-        shows_by(child.signs(), bound, |signs| signs.rested_after(stopped)).await;
+        if let Some(bound) = bound {
+            shows_by(child.signs(), bound, |signs| signs.rested_after(stopped)).await;
+        }
     }
     child.press(&input.paste(text))?;
     sleep(input.pause).await;
     let given = child.give_a_turn();
     child.press(&input.submit)?;
     Ok(given)
+}
+
+/// Whether a stop key pressed at `stopped` is followed by a wait for the
+/// stopped turn's end. Not for a child plainly idle: no turn a message gave is
+/// in hand (`in_hand`), its first turn has been seen to end, and the last sign
+/// is a rest begun before the stop. Any other child may have a turn that has
+/// not shown yet.
+fn stop_waits(in_hand: bool, signs: &TurnSigns, stopped: u64) -> bool {
+    in_hand || !signs.ended_a_turn() || !signs.resting_since_before(stopped)
 }
 
 /// Waits until `seen` holds of `signs`, looking again at each change, or
@@ -219,6 +246,48 @@ where
     }
     again().await;
     true
+}
+
+/// How long to watch for the turn a message's submit key began, or `None`
+/// when it is not watched: its input declares no bound (a plain command
+/// line), or nothing tells its turns (`signals`, or a status `floti hook`
+/// writes, `hook`).
+fn confirm_within(input: &AgentInput, signals: bool, hook: bool) -> Option<Duration> {
+    input.turn_shows_within.filter(|_| signals || hook)
+}
+
+/// What a second look at a child found, once no turn showed for the message
+/// typed into it: whether it has ended, the mark of the turn in hand, whether
+/// that turn has shown after all, and where it stands for the queue's gates.
+#[derive(Debug, Clone)]
+struct SecondLook {
+    ended: bool,
+    given_mark: u64,
+    shown: bool,
+    moment: Moment,
+}
+
+/// Whether the submit key of the turn marked `given` is pressed once more at
+/// `look`: the child runs, that turn is still the one in hand (no later
+/// message was typed, and it has not ended or lapsed), it has still not shown,
+/// and the queue's gates let it ([`queue::may_submit_again`]).
+fn submit_again_due(given: u64, look: &SecondLook) -> bool {
+    !look.ended && look.given_mark == given && !look.shown && queue::may_submit_again(&look.moment)
+}
+
+/// Reads the child's records afresh (`read_now`), then takes the second look
+/// (`look`) and decides on it: a look from before the read can miss a turn
+/// that has shown since the last pass.
+async fn second_look_due<R>(
+    given: u64,
+    read_now: impl FnOnce() -> R,
+    look: impl FnOnce() -> SecondLook,
+) -> bool
+where
+    R: Future<Output = ()>,
+{
+    read_now().await;
+    submit_again_due(given, &look())
 }
 
 /// The refusal of an interrupt to an agent that has no stop key.
@@ -438,17 +507,18 @@ impl Hosted {
     }
 
     /// Watches for the turn marked `given` to show in `recipient`'s signals,
-    /// and presses its submit key once more if none does in time. A child
-    /// nothing tells the turns of is not watched: no turn could show.
+    /// and presses its submit key once more if none does in time. A child is
+    /// not watched where [`confirm_within`] gives no bound.
     fn confirm_after_submit(self: &Arc<Self>, child: SessionId, recipient: &Recipient, given: u64) {
-        if !recipient.signals && !recipient.hook {
+        let Some(within) = confirm_within(&recipient.input, recipient.signals, recipient.hook)
+        else {
             return;
-        }
+        };
         let hosted = Arc::downgrade(self);
         let session = Arc::clone(&recipient.session);
         let input = recipient.input.clone();
         let (records, signals, hook) = (recipient.records, recipient.signals, recipient.hook);
-        let deadline = Instant::now() + input.turn_shows_within;
+        let deadline = Instant::now() + within;
         tokio::spawn(async move {
             confirm_turn(session.turn_signs(), given, deadline, || async {
                 if let Some(hosted) = hosted.upgrade() {
@@ -467,19 +537,24 @@ impl Hosted {
     }
 
     /// Presses child `child`'s submit key once more for the turn marked
-    /// `given`, which has not shown: only while that turn is still the one in
-    /// hand, has still not shown as of the records now, and the gates let it
-    /// ([`queue::may_submit_again`]).
+    /// `given`, which has not shown, where a second look after a fresh read of
+    /// the records says so ([`second_look_due`]).
     async fn submit_again(self: &Arc<Self>, child: SessionId, recipient: &Recipient, given: u64) {
         let turn = self.children.typing_lock(child);
         let _one_at_a_time = turn.lock().await;
-        self.read_activity_now().await;
         let session = &recipient.session;
-        if session.exit().is_some()
-            || session.given_mark() != given
-            || session.turn_signs().shown_after(given)
-            || !queue::may_submit_again(&self.moment_of(child, recipient))
-        {
+        let due = second_look_due(
+            given,
+            || self.read_activity_now(),
+            || SecondLook {
+                ended: session.exit().is_some(),
+                given_mark: session.given_mark(),
+                shown: session.turn_signs().shown_after(given),
+                moment: self.moment_of(child, recipient),
+            },
+        )
+        .await;
+        if !due {
             return;
         }
         match session.type_for_parent(&recipient.input.submit) {
@@ -713,6 +788,7 @@ mod tests {
         pressed: Mutex<Vec<(Instant, Vec<u8>)>>,
         signs: TurnSigns,
         clock: std::sync::atomic::AtomicU64,
+        in_hand: std::sync::atomic::AtomicBool,
     }
 
     impl Fake {
@@ -752,6 +828,10 @@ mod tests {
 
         fn give_a_turn(&self) -> u64 {
             self.clock.fetch_add(1, Ordering::SeqCst) + 1
+        }
+
+        fn turn_in_hand(&self) -> bool {
+            self.in_hand.load(Ordering::SeqCst)
         }
 
         fn signs(&self) -> &TurnSigns {
@@ -953,6 +1033,215 @@ mod tests {
         // Long after, nothing more: the confirmation is done.
         tokio::time::sleep(WITHIN * 10).await;
         assert_eq!(again.load(Ordering::SeqCst), 1);
+    }
+
+    /// A child whose first turn has been seen to end and that is at rest
+    /// since: two rests, a turn too short to see between them.
+    fn plainly_idle() -> Fake {
+        let child = Fake::default();
+        child.pass(SessionActivity::Idle);
+        child.pass(SessionActivity::Idle);
+        // Time goes on before anything is sent.
+        child.clock.fetch_add(5, Ordering::SeqCst);
+        child
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_of_a_plainly_idle_child_pastes_after_the_pause_without_waiting_the_bound()
+    {
+        let child = plainly_idle();
+        type_turn(&child, &input(), "instead", true).await.unwrap();
+        assert_eq!(child.sent().len(), 3);
+        assert_eq!(child.at(1) - child.at(0), PAUSE);
+        assert_eq!(child.at(2) - child.at(1), PAUSE);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_waits_for_a_turn_a_message_gave_that_has_not_shown() {
+        // Idle as far as any pass saw, but a message's turn is in hand: it may
+        // have begun a moment ago, unseen.
+        let child = plainly_idle();
+        child.in_hand.store(true, Ordering::SeqCst);
+        type_turn(&child, &input(), "instead", true).await.unwrap();
+        assert_eq!(child.at(1) - child.at(0), WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_waits_for_a_child_whose_opening_task_has_not_been_seen_to_end() {
+        // One rest only: the one it began at, before its opening task.
+        let child = Fake::default();
+        child.pass(SessionActivity::Idle);
+        type_turn(&child, &input(), "instead", true).await.unwrap();
+        assert_eq!(child.at(1) - child.at(0), WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_waits_for_a_child_last_seen_at_work() {
+        let child = plainly_idle();
+        child.pass(SessionActivity::Busy);
+        type_turn(&child, &input(), "instead", true).await.unwrap();
+        assert_eq!(child.at(1) - child.at(0), WITHIN);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_interrupt_of_a_plain_command_line_never_waits_on_signals() {
+        let child = Fake::default();
+        child.pass(SessionActivity::Busy);
+        let plain = AgentInput::from_words(Some("enter"), Some("ctrl-c"))
+            .unwrap()
+            .expect("it takes turns");
+        type_turn(&child, &plain, "instead", true).await.unwrap();
+        assert_eq!(child.at(1) - child.at(0), plain.pause);
+    }
+
+    #[test]
+    fn a_plain_command_line_is_never_watched_for_its_turn_whatever_it_reports() {
+        let plain = AgentInput::from_words(Some("enter"), None)
+            .unwrap()
+            .expect("it takes turns");
+        for (signals, hook) in [(true, false), (false, true), (true, true), (false, false)] {
+            assert_eq!(
+                confirm_within(&plain, signals, hook),
+                None,
+                "{signals} {hook}"
+            );
+        }
+        // An agent that declares a bound is watched when anything tells its
+        // turns, and not otherwise.
+        assert_eq!(confirm_within(&input(), true, false), Some(WITHIN));
+        assert_eq!(confirm_within(&input(), false, true), Some(WITHIN));
+        assert_eq!(confirm_within(&input(), false, false), None);
+    }
+
+    const GIVEN: u64 = 40;
+
+    /// A second look at which every gate lets the key be pressed again.
+    fn due() -> SecondLook {
+        SecondLook {
+            ended: false,
+            given_mark: GIVEN,
+            shown: false,
+            moment: Moment {
+                person_typed: false,
+                at_a_prompt: false,
+                activity: Some(SessionActivity::Idle),
+                begun: true,
+                signals: true,
+                given_a_turn: true,
+            },
+        }
+    }
+
+    #[test]
+    fn the_submit_key_is_pressed_again_when_every_gate_lets_it() {
+        assert!(submit_again_due(GIVEN, &due()));
+    }
+
+    #[test]
+    fn the_submit_key_is_not_pressed_again_for_a_child_that_ended() {
+        assert!(!submit_again_due(
+            GIVEN,
+            &SecondLook {
+                ended: true,
+                ..due()
+            }
+        ));
+    }
+
+    #[test]
+    fn the_submit_key_is_not_pressed_again_once_another_message_was_typed_or_the_turn_ended() {
+        // A second message's mark.
+        assert!(!submit_again_due(
+            GIVEN,
+            &SecondLook {
+                given_mark: GIVEN + 7,
+                ..due()
+            }
+        ));
+        // Its end seen, or lapsed.
+        assert!(!submit_again_due(
+            GIVEN,
+            &SecondLook {
+                given_mark: 0,
+                ..due()
+            }
+        ));
+    }
+
+    #[test]
+    fn the_submit_key_is_not_pressed_again_for_a_turn_that_showed_after_all() {
+        assert!(!submit_again_due(
+            GIVEN,
+            &SecondLook {
+                shown: true,
+                ..due()
+            }
+        ));
+    }
+
+    #[test]
+    fn the_submit_key_is_not_pressed_again_where_the_queues_gates_hold_it() {
+        let gated = |moment: Moment| SecondLook { moment, ..due() };
+        let base = due().moment;
+        // Blocked on a permission prompt or any dialog: Enter would answer it.
+        assert!(!submit_again_due(
+            GIVEN,
+            &gated(Moment {
+                at_a_prompt: true,
+                ..base
+            })
+        ));
+        assert!(!submit_again_due(
+            GIVEN,
+            &gated(Moment {
+                activity: Some(SessionActivity::Waiting),
+                ..base
+            })
+        ));
+        assert!(!submit_again_due(
+            GIVEN,
+            &gated(Moment {
+                person_typed: true,
+                ..base
+            })
+        ));
+        assert!(!submit_again_due(
+            GIVEN,
+            &gated(Moment {
+                signals: false,
+                activity: None,
+                ..base
+            })
+        ));
+    }
+
+    #[tokio::test]
+    async fn the_second_look_is_taken_after_a_fresh_read_of_the_records() {
+        // The fresh read finds the turn: a look taken before it would not.
+        let signs = TurnSigns::default();
+        let due_now = second_look_due(
+            GIVEN,
+            || async { signs.saw(Some(SessionActivity::Busy), None, GIVEN + 1) },
+            || SecondLook {
+                shown: signs.shown_after(GIVEN),
+                ..due()
+            },
+        )
+        .await;
+        assert!(!due_now);
+        // A read that finds nothing new leaves it due.
+        let quiet = TurnSigns::default();
+        assert!(
+            second_look_due(
+                GIVEN,
+                || async {},
+                || SecondLook {
+                    shown: quiet.shown_after(GIVEN),
+                    ..due()
+                },
+            )
+            .await
+        );
     }
 
     #[tokio::test(start_paused = true)]

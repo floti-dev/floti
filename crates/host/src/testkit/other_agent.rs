@@ -829,7 +829,7 @@ mod tests {
         assert_eq!(input.submit, b"\n");
         assert_eq!(input.stop.as_deref(), Some(&b"\x18"[..]));
         assert_eq!(input.pause, INPUT_PAUSE);
-        assert_eq!(input.turn_shows_within, TURN_SHOWS_WITHIN);
+        assert_eq!(input.turn_shows_within, Some(TURN_SHOWS_WITHIN));
         assert_eq!(input.paste("a\nb"), b"\x1b[200~a\nb\x1b[201~".to_vec());
     }
 

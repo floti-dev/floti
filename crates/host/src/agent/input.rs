@@ -12,7 +12,9 @@
 //! key once more when no turn shows within [`AgentInput::turn_shows_within`].
 //!
 //! A plain command line has no turns, so it declares none of this unless its
-//! agent names a submit word and a stop word ([`AgentInput::from_words`]).
+//! agent names a submit word and a stop word ([`AgentInput::from_words`]). Even
+//! then it declares no bound: whatever its program reports, nothing says it
+//! reports each turn, so its submit word is never pressed a second time.
 //!
 //! [`AgentBackend::input`]: super::AgentBackend::input
 
@@ -41,8 +43,10 @@ pub struct AgentInput {
     /// How long the agent's own signals may take to show the turn a submit
     /// key began, and the end of the turn a stop key stopped. With no turn
     /// shown in this long the host presses the submit key once more; with the
-    /// stopped turn's end not shown, it pastes anyway.
-    pub turn_shows_within: Duration,
+    /// stopped turn's end not shown, it pastes anyway. `None` for an agent
+    /// whose signals are not known to show each turn (a plain command line):
+    /// it gets neither the second key nor the wait.
+    pub turn_shows_within: Option<Duration>,
 }
 
 impl AgentInput {
@@ -61,7 +65,7 @@ impl AgentInput {
             submit: submit.to_vec(),
             stop: stop.map(<[u8]>::to_vec),
             pause,
-            turn_shows_within,
+            turn_shows_within: Some(turn_shows_within),
         }
     }
 
@@ -88,7 +92,7 @@ impl AgentInput {
             submit,
             stop,
             pause: PLAIN_PAUSE,
-            turn_shows_within: PLAIN_TURN_SHOWS_WITHIN,
+            turn_shows_within: None,
         }))
     }
 
@@ -124,11 +128,6 @@ impl AgentInput {
 /// The pause a plain command line waits between a paste and its submit key:
 /// a chosen default, as an agent has no word for it.
 pub const PLAIN_PAUSE: Duration = Duration::from_millis(100);
-
-/// How long a plain command line's turn may take to show: a chosen default,
-/// as an agent has no word for it. Only one whose program reports its status
-/// shows a turn at all.
-pub const PLAIN_TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
 
 /// The bytes a key word names, in the one place words become bytes.
 ///
@@ -243,7 +242,9 @@ mod tests {
         assert_eq!(input.paste_open, PASTE_OPEN);
         assert_eq!(input.paste_close, PASTE_CLOSE);
         assert_eq!(input.pause, PLAIN_PAUSE);
-        assert_eq!(input.turn_shows_within, PLAIN_TURN_SHOWS_WITHIN);
+        // No bound: its submit word is never pressed a second time, and an
+        // interrupt does not wait for its signals.
+        assert_eq!(input.turn_shows_within, None);
     }
 
     #[test]

@@ -424,11 +424,19 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   that message's turn is still the one in hand, never while the child is
   blocked on a permission prompt or other dialog (the key would answer it),
   never after a person has typed in its terminal, and never into a session
-  that reports no status. Nothing is read from the screen. An `interrupt`
-  waits, after the stop key, for the child's signals to show the stopped
-  turn ended before it pastes, so the text reaches an agent back at its
-  prompt; if that end does not show within the same bound, it pastes
-  anyway. Claude Code's reading of a paste and the key right after it as one
+  that reports no status. A plain command line (an agent defined by its
+  submit and stop words) declares no bound, so it gets no confirm and never
+  gets its submit word twice, whatever its program reports. Nothing is read
+  from the screen.
+- An `interrupt` presses the stop key, waits the pause, then waits for the
+  child's signals to show a rest begun after the stop key before it pastes,
+  so the text reaches an agent back at its prompt. If that rest does not
+  show within the same bound, it pastes anyway. It skips that wait, pasting
+  right after the pause, only for a child that is plainly idle: no turn a
+  message gave is in hand, its first turn (the opening task) has been seen
+  to end, and its signals show it at rest since before the stop key. A turn
+  given a moment ago that has not shown yet still gets the wait. A plain
+  command line never waits on signals. Claude Code's reading of a paste and the key right after it as one
   input is recorded at its `INPUT_PAUSE`; the other agents' behaviour there
   is unmeasured.
 - A send to an ended child
