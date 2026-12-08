@@ -17,6 +17,7 @@ mod tests;
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use rusqlite::Connection;
@@ -85,6 +86,49 @@ impl Store {
             .close()
             .map_err(|(_, err)| sql_error("close the store")(err))
     }
+}
+
+/// How often [`close_when_released`] looks whether the store's other holders
+/// have let go of it.
+const RELEASE_LOOK: Duration = Duration::from_millis(10);
+
+/// What became of a store shared between threads once it was to be closed.
+#[derive(Debug)]
+pub enum Released {
+    /// Every other holder let go, and it was closed here, with what closing
+    /// it said.
+    Closed(Result<()>),
+    /// Something still held it when the wait ran out. It closes when that
+    /// lets go of it.
+    StillHeld,
+}
+
+/// Closes `store` once every other holder has let go of it, waiting up to
+/// `within`.
+///
+/// It closes the database itself rather than leaving that to whichever
+/// holder lets go last: an `Arc`'s count reaches zero before its value is
+/// dropped, so a wait on the count alone returns while that holder is still
+/// closing, checkpointing under an exclusive lock. Whoever opens the database
+/// next meets "database is locked", and a process that exits partway through
+/// leaves the lock for the OS to release in its own time.
+pub async fn close_when_released(mut store: Arc<Mutex<Store>>, within: Duration) -> Released {
+    let deadline = tokio::time::Instant::now() + within;
+    let store = loop {
+        match Arc::try_unwrap(store) {
+            Ok(store) => break store.into_inner().unwrap_or_else(PoisonError::into_inner),
+            Err(held) => store = held,
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Released::StillHeld;
+        }
+        tokio::time::sleep(RELEASE_LOOK).await;
+    };
+    Released::Closed(
+        tokio::task::spawn_blocking(move || store.close())
+            .await
+            .unwrap_or_else(|err| Err(Error::io("close the store", io::Error::other(err)))),
+    )
 }
 
 /// Today's pragmas. WAL lets a read go ahead while a write is in flight;

@@ -681,3 +681,73 @@ fn each_migration_is_applied_in_its_own_transaction() {
     assert_eq!(tables, [JOURNAL_TABLE, "first"]);
     assert_eq!(recorded_tags(&conn).unwrap(), ["0000_first"]);
 }
+
+/// Whether `floti.db` in `data` is open anywhere else, asked without waiting:
+/// leaving WAL takes the database to itself, which no other connection may
+/// have open.
+fn open_elsewhere(data: &Path) -> bool {
+    let probe = Connection::open(data.join(DB_FILE)).unwrap();
+    probe.busy_timeout(Duration::ZERO).unwrap();
+    let left_wal = probe
+        .pragma_update_and_check(None, "journal_mode", "DELETE", |row| {
+            row.get::<_, String>(0)
+        })
+        .is_ok_and(|mode| mode.eq_ignore_ascii_case("delete"));
+    if left_wal {
+        probe
+            .pragma_update(None, "journal_mode", "WAL")
+            .expect("put the store back in WAL");
+    }
+    !left_wal
+}
+
+#[tokio::test]
+async fn a_shared_store_is_closed_once_its_other_holder_lets_go_and_before_the_wait_returns() {
+    let dirs = TestDirs::new();
+    let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
+    // Something in the WAL, so closing it has a checkpoint to make.
+    store
+        .lock()
+        .unwrap()
+        .connection()
+        .execute_batch("CREATE TABLE written (x INTEGER); INSERT INTO written VALUES (1);")
+        .unwrap();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let holder = std::thread::spawn({
+        let store = Arc::clone(&store);
+        move || {
+            released.recv().unwrap();
+            drop(store);
+        }
+    });
+    assert!(open_elsewhere(&dirs.data), "the probe sees an open store");
+
+    let closing = tokio::spawn(close_when_released(store, crate::testkit::PATIENCE));
+    release.send(()).unwrap();
+    let released = closing.await.unwrap();
+    holder.join().unwrap();
+
+    assert!(matches!(released, Released::Closed(Ok(()))), "{released:?}");
+    assert!(
+        !open_elsewhere(&dirs.data),
+        "the store is closed when the wait returns"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_store_still_held_when_the_wait_runs_out_is_left_open_for_its_holder() {
+    let dirs = TestDirs::new();
+    let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
+    let held = Arc::clone(&store);
+
+    let released = close_when_released(store, Duration::from_secs(10)).await;
+
+    assert!(matches!(released, Released::StillHeld), "{released:?}");
+    let answer: i64 = held
+        .lock()
+        .unwrap()
+        .connection()
+        .query_row("SELECT 1", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(answer, 1, "its holder still has it open");
+}
