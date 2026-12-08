@@ -53,6 +53,7 @@ import {
   returnsToFamily,
   savedGroups,
   sendBeside,
+  sessionGivenName,
   sessionLabel,
   sessionRef,
   showClosedFamilyChild,
@@ -4433,6 +4434,8 @@ export function App(): JSX.Element {
           const there = sessionAt(ref);
           if (there === null) return [];
           const label = sessionLabel(there.record);
+          // The hover hint names the session whatever its tab shows.
+          const given = sessionGivenName(there.record);
           const on = hostName(hostOf(ref));
           const status =
             there.record.status === "running"
@@ -4447,8 +4450,8 @@ export function App(): JSX.Element {
               host: on,
               hint:
                 status === null
-                  ? `${label} · ${on} · ${there.record.cwd}`
-                  : `${label} · ${on} · ${there.record.cwd}\n${status}`,
+                  ? `${given} · ${on} · ${there.record.cwd}`
+                  : `${given} · ${on} · ${there.record.cwd}\n${status}`,
               ...childTab(there.record, there.indicator),
               // Its host's link is down: a warning ring until it is back.
               away:
@@ -4461,6 +4464,7 @@ export function App(): JSX.Element {
         const session = sessionsById.get(ref.id);
         if (!session) return [];
         const label = sessionLabel(session);
+        const given = sessionGivenName(session);
         const status =
           session.status === "running"
             ? statusHint(sessionActivity.get(session.id))
@@ -4475,8 +4479,8 @@ export function App(): JSX.Element {
             // would be a second parser of a string the CLI can change freely.
             hint:
               status === null
-                ? `${label} · ${session.cwd}`
-                : `${label} · ${session.cwd}\n${status}`,
+                ? `${given} · ${session.cwd}`
+                : `${given} · ${session.cwd}\n${status}`,
             ...childTab(session, stateOf(session)),
             renamable: true,
           },

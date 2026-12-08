@@ -389,6 +389,8 @@ describe("SessionsPane: what a session's agent says it is doing", () => {
     expect(notHere.querySelector("[data-session-title]")?.textContent).toBe(
       TITLE,
     );
+    // The name stays the name: the title is drawn beside it, not in its place.
+    expect(notHere.textContent).toContain("docs");
     const build = screen.getByRole("region", { name: "build-box" });
     expect(build.querySelector("[data-session-title]")?.textContent).toBe(
       "Ship the release notes",

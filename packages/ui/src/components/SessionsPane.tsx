@@ -13,7 +13,7 @@ import {
   backendName,
   CLAUDE_CODE_BACKEND,
   isBackendId,
-  sessionLabel,
+  sessionGivenName,
 } from "@floti/core/types";
 import { cn } from "../lib/cn";
 import { shortcutLabel } from "../lib/platform";
@@ -1051,7 +1051,7 @@ function NotOpenRow({
   onEnd?: ((id: number) => void) | undefined;
 }): JSX.Element {
   const state = live === null ? "running" : stateOf(live);
-  const name = sessionLabel(record);
+  const name = sessionGivenName(record);
   return (
     <div
       data-not-open-here={record.id}
@@ -1140,7 +1140,7 @@ function Detail({
   onReveal: (path: string) => void;
 }): JSX.Element {
   const state = stateOf(session);
-  const name = record === null ? nameOf(session) : sessionLabel(record);
+  const name = record === null ? nameOf(session) : sessionGivenName(record);
   const agent = agentOf(record);
   const hostSessionId = session.hostSessionId;
   const cwd = session.cwd;
