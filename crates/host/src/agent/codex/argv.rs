@@ -304,6 +304,7 @@ mod tests {
             tool_args: &[],
             permission_args: &mode,
             model: None,
+            effort: None,
             prompt: Some("carry on"),
         });
         let words: Vec<String> = args
