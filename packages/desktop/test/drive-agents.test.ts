@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, relative, isAbsolute } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { openStore, readSettings, writeSettings, type AppSettings } from '@floti/core'
-import { prepareDriveAgents } from '../scripts/drive-agents'
+import { DRIVE_AGENT_ENV, prepareDriveAgents } from '../scripts/drive-agents'
 
 /**
  * `pnpm dev --drive` chooses the fake agents in its dev database on every
@@ -54,7 +54,7 @@ describe('the agents a driven dev window runs', () => {
 
     const drive = prepareDriveAgents(root, dataDir, { fresh: false })
 
-    expect(drive.agents.map((agent) => agent.backend)).toEqual(['claude-code'])
+    expect(drive.agents.map((agent) => agent.backend)).toEqual(['claude-code', 'other-agent'])
     const [claude] = drive.agents
     if (claude === undefined) throw new Error('no fake claude')
     expect(under(join(root, 'fake-agents'), claude.program)).toBe(true)
@@ -64,13 +64,28 @@ describe('the agents a driven dev window runs', () => {
     expect(versionOf(claude.program, drive.claudeConfigDir)).toBe('2.1.999 (Claude Code)\n')
   })
 
+  it('writes the other agent as a second fake and chooses it, with its folder named to the host', () => {
+    const { root, dataDir } = devRun()
+
+    const drive = prepareDriveAgents(root, dataDir, { fresh: false })
+
+    const other = drive.agents.find((agent) => agent.backend === 'other-agent')
+    if (other === undefined) throw new Error('no fake other agent')
+    expect(under(join(root, 'fake-agents'), other.program)).toBe(true)
+    expect(settingsIn(dataDir).backendPaths['other-agent']).toBe(other.program)
+    expect(versionOf(other.program, drive.claudeConfigDir)).toBe('other-agent 1.4.0\n')
+    expect(under(join(root, 'fake-agents'), drive.otherAgentHome)).toBe(true)
+    expect(existsSync(drive.otherAgentHome)).toBe(true)
+    expect(drive.env[DRIVE_AGENT_ENV]).toBe(drive.otherAgentHome)
+  })
+
   it('gives Claude Code a signed-in config folder of its own beside the fakes', () => {
     const { root, dataDir } = devRun()
 
     const drive = prepareDriveAgents(root, dataDir, { fresh: false })
 
     expect(under(join(root, 'fake-agents'), drive.claudeConfigDir)).toBe(true)
-    expect(drive.env).toEqual({ CLAUDE_CONFIG_DIR: drive.claudeConfigDir })
+    expect(drive.env).toEqual({ CLAUDE_CONFIG_DIR: drive.claudeConfigDir, [DRIVE_AGENT_ENV]: drive.otherAgentHome })
     expect(JSON.parse(readFileSync(join(drive.claudeConfigDir, '.claude.json'), 'utf8'))).toMatchObject({
       hasCompletedOnboarding: true
     })

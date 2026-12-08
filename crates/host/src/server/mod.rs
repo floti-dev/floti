@@ -401,7 +401,25 @@ type Adapter = fn(&UserEnv) -> Option<Arc<dyn AgentBackend>>;
 
 /// Every agent adapter this host has, in the order clients list them. The
 /// first is the default a launch that names no backend gets: Claude Code.
+#[cfg(not(feature = "testkit"))]
 const ADAPTERS: &[Adapter] = &[claude_code];
+
+/// Every agent adapter this host has, in the order clients list them. The
+/// first is the default a launch that names no backend gets: Claude Code.
+/// A host built for tests also has the other fake agent, where a
+/// `pnpm dev --drive` window asks for it ([`drive_other_agent`]); a release
+/// build, which has no `testkit` feature, cannot.
+#[cfg(feature = "testkit")]
+const ADAPTERS: &[Adapter] = &[claude_code, drive_other_agent];
+
+/// The other fake agent, as a drive window's host offers it beside Claude
+/// Code so its backend pickers can be walked: only where the window's
+/// environment names a folder for it.
+#[cfg(feature = "testkit")]
+fn drive_other_agent(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
+    crate::testkit::OtherAgentBackend::for_drive(env)
+        .map(|backend| Arc::new(backend) as Arc<dyn AgentBackend>)
+}
 
 fn claude_code(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
     let settings = ClaudeCodeSettings::from_env(env)?;
@@ -989,6 +1007,32 @@ mod registry_tests {
         assert_eq!(ids(&all), [BackendId::CLAUDE_CODE, "shell"]);
         // The first is what a launch naming no backend gets.
         assert_eq!(all[0].id(), &BackendId::claude_code());
+    }
+
+    #[test]
+    fn a_drive_windows_host_lists_the_other_fake_agent_after_claude_code_with_its_own_choices() {
+        let dirs = TestDirs::new();
+        let mut env = dirs.user_env();
+        env.vars.insert(
+            crate::session::env::DRIVE_AGENT_ENV.into(),
+            dirs.folder("drive other agent").into_os_string(),
+        );
+        let all = host_backends(&env);
+        assert_eq!(
+            ids(&all),
+            [
+                BackendId::CLAUDE_CODE,
+                crate::testkit::OtherAgentBackend::ID,
+                "shell"
+            ]
+        );
+        // Claude Code stays the default; the other agent offers its own
+        // models, no effort and no Auto.
+        assert_eq!(all[0].id(), &BackendId::claude_code());
+        let other = all[1].capabilities();
+        assert_eq!(other.models, ["small", "large"]);
+        assert!(other.efforts.is_empty());
+        assert!(!other.auto);
     }
 
     #[test]

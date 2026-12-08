@@ -2,12 +2,15 @@ import { basename, dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   asidePath,
+  BUILD_ARGS,
   buildEnv,
   clientProtocol,
   compareVersions,
   decideBuild,
+  DEV_FEATURES,
   devHostPath,
   ensureDevHost,
+  featuresPath,
   hostFiles,
   isAside,
   moveAside,
@@ -25,30 +28,40 @@ const line = (version: string, protocol: string): string => `floti ${version} pr
 
 describe('the dev host build decision', () => {
   it('builds when there is no host', () => {
-    expect(decideBuild({ exists: false, output: null, client: CLIENT })).toMatchObject({ build: true })
+    expect(decideBuild({ exists: false, output: null, features: DEV_FEATURES, client: CLIENT })).toMatchObject({ build: true })
   })
 
   it('builds when the host does not say its version', () => {
-    expect(decideBuild({ exists: true, output: null, client: CLIENT }).build).toBe(true)
-    expect(decideBuild({ exists: true, output: 'not a version line', client: CLIENT }).build).toBe(true)
+    expect(decideBuild({ exists: true, output: null, features: DEV_FEATURES, client: CLIENT }).build).toBe(true)
+    expect(decideBuild({ exists: true, output: 'not a version line', features: DEV_FEATURES, client: CLIENT }).build).toBe(true)
   })
 
   it('builds when the host speaks an older protocol than the client, major or minor', () => {
-    const major = decideBuild({ exists: true, output: line('3.0.0-preview.1', '3.1'), client: CLIENT })
+    const major = decideBuild({ exists: true, output: line('3.0.0-preview.1', '3.1'), features: DEV_FEATURES, client: CLIENT })
     expect(major).toEqual({ build: true, reason: "it speaks protocol 3.1, older than the client's 4.1" })
-    expect(decideBuild({ exists: true, output: line('3.0.0-preview.1', '4.0'), client: CLIENT }).build).toBe(true)
+    expect(decideBuild({ exists: true, output: line('3.0.0-preview.1', '4.0'), features: DEV_FEATURES, client: CLIENT }).build).toBe(true)
   })
 
   it('builds when the host is an older version than the client, prereleases in order', () => {
-    expect(decideBuild({ exists: true, output: line('2.4.1', '4.1'), client: CLIENT }).build).toBe(true)
-    expect(decideBuild({ exists: true, output: line('3.0.0-preview.0', '4.1'), client: CLIENT }).build).toBe(true)
+    expect(decideBuild({ exists: true, output: line('2.4.1', '4.1'), features: DEV_FEATURES, client: CLIENT }).build).toBe(true)
+    expect(decideBuild({ exists: true, output: line('3.0.0-preview.0', '4.1'), features: DEV_FEATURES, client: CLIENT }).build).toBe(true)
   })
 
   it('leaves a host that is as new, or newer in protocol or version, alone', () => {
-    expect(decideBuild({ exists: true, output: line('3.0.0-preview.1', '4.1'), client: CLIENT }).build).toBe(false)
-    expect(decideBuild({ exists: true, output: line('3.0.0', '4.1'), client: CLIENT }).build).toBe(false)
-    expect(decideBuild({ exists: true, output: line('3.0.0-preview.1', '4.2'), client: CLIENT }).build).toBe(false)
-    expect(decideBuild({ exists: true, output: line('3.0.0-preview.1', '5.0'), client: CLIENT }).build).toBe(false)
+    const features = DEV_FEATURES
+    expect(decideBuild({ exists: true, output: line('3.0.0-preview.1', '4.1'), features, client: CLIENT }).build).toBe(false)
+    expect(decideBuild({ exists: true, output: line('3.0.0', '4.1'), features, client: CLIENT }).build).toBe(false)
+    expect(decideBuild({ exists: true, output: line('3.0.0-preview.1', '4.2'), features, client: CLIENT }).build).toBe(false)
+    expect(decideBuild({ exists: true, output: line('3.0.0-preview.1', '5.0'), features, client: CLIENT }).build).toBe(false)
+  })
+
+  it('builds a current host that was not built with the testkit feature, which --drive needs', () => {
+    const current = line('3.0.0-preview.1', '4.1')
+    expect(decideBuild({ exists: true, output: current, features: null, client: CLIENT })).toEqual({
+      build: true,
+      reason: 'it was not built with the testkit feature, which gives --drive its second agent'
+    })
+    expect(decideBuild({ exists: true, output: current, features: '', client: CLIENT }).build).toBe(true)
   })
 })
 
@@ -76,6 +89,11 @@ describe('the pieces it reads', () => {
     expect(compareVersions('2.4.1-preview.12', '3.0.0-preview.1')).toBe(-1)
     expect(compareVersions('3.0.0', '3.0.0')).toBe(0)
     expect(compareVersions('dev', '3.0.0')).toBeNull()
+  })
+
+  it('builds the floti binary alone, with the testkit feature', () => {
+    expect(BUILD_ARGS).toEqual(['build', '-p', 'floti-host', '--bin', 'floti', '--features', 'testkit'])
+    expect(featuresPath(join('/t', 'debug', 'floti.exe'))).toBe(join('/t', 'debug', 'floti.exe.features'))
   })
 
   it('builds with at most 4 jobs, fewer when asked for fewer', () => {
@@ -159,16 +177,21 @@ describe('ensureDevHost', () => {
   const deps = join('/t', 'debug', 'deps', 'floti.exe')
 
   /** A disk of host files, what `floti version` answers, and a build that fakes cargo. */
-  function world(hostOutput: string | null, options: { buildStatus?: number; disk?: string[]; renameFails?: boolean } = {}) {
+  function world(
+    hostOutput: string | null,
+    options: { buildStatus?: number; disk?: string[]; renameFails?: boolean; features?: string | null } = {}
+  ) {
     const said: string[] = []
     const builds: Record<string, string | undefined>[] = []
     const disk = new Set(options.disk ?? (hostOutput === null ? [] : [host, deps]))
     const order: string[] = []
+    const stamps: [string, string][] = []
     return {
       said,
       builds,
       disk,
       order,
+      stamps,
       run: () =>
         ensureDevHost({
           repoRoot: '/repo',
@@ -181,6 +204,11 @@ describe('ensureDevHost', () => {
           },
           exists: (path) => disk.has(path),
           version: () => hostOutput,
+          features: () => (options.features === undefined ? DEV_FEATURES : options.features),
+          stamp: (path, text) => {
+            order.push('stamp')
+            stamps.push([path, text])
+          },
           list: (folder) => [...disk].filter((file) => dirname(file) === folder).map((file) => basename(file)),
           rename: (from, to) => {
             if (options.renameFails === true) throw new Error('EACCES')
@@ -212,14 +240,20 @@ describe('ensureDevHost', () => {
   it('moves a running host aside before it builds, so the build writes over nothing that is held', () => {
     const w = world(line('2.4.1-preview.11', '3.1'))
     w.run()
-    expect(w.order).toEqual(['rename', 'rename', 'build'])
+    expect(w.order).toEqual(['rename', 'rename', 'build', 'stamp'])
     expect(w.disk).toEqual(new Set([`${host}.old-42`, `${deps}.old-42`]))
   })
 
   it('builds when there is no host, with nothing to move aside', () => {
     const w = world(null)
     expect(w.run().built).toBe(true)
-    expect(w.order).toEqual(['build'])
+    expect(w.order).toEqual(['build', 'stamp'])
+  })
+
+  it('builds a current host with no testkit stamp, and stamps the features it built with', () => {
+    const w = world(line('3.0.0-preview.1', '4.1'), { features: null })
+    expect(w.run()).toMatchObject({ built: true })
+    expect(w.stamps).toEqual([[`${host}.features`, 'testkit']])
   })
 
   it('does not build, or move anything, for a current host', () => {
@@ -239,6 +273,7 @@ describe('ensureDevHost', () => {
   it('fails with the build failure, so no window opens, when the build fails', () => {
     const w = world(line('2.4.1-preview.11', '3.1'), { buildStatus: 101 })
     expect(() => w.run()).toThrow(/host build failed \(cargo exited 101\)/)
+    expect(w.stamps).toEqual([])
   })
 
   it('stops before building, saying what failed, when a running copy cannot be moved aside', () => {

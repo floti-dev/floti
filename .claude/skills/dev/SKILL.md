@@ -12,9 +12,12 @@ pnpm dev --drive    # a remote debugging port for drive-dev.mjs, and only the fa
 ```
 
 - Before it opens a window, `pnpm dev` checks the floti in `CARGO_TARGET_DIR`
-  (else `target/`) and runs `cargo build -p floti-host --bin floti` (at most 4
-  jobs) when it is missing or older than the client in protocol or version. A
-  failed build stops it with cargo's error and opens nothing.
+  (else `target/`) and runs `cargo build -p floti-host --bin floti --features
+  testkit` (at most 4 jobs) when it is missing, older than the client in
+  protocol or version, or not stamped as built with `testkit`
+  (`floti.exe.features` beside it). A failed build stops it with cargo's error
+  and opens nothing. A dev host still running from an earlier window keeps
+  running the build it started from, and its environment.
 - The data directory is `%LOCALAPPDATA%\Floti Dev\dev\floti-data`, seeded each launch
   from a `VACUUM INTO` copy of the real database. Anything changed in dev,
   settings included, is gone at the next launch. A second `pnpm dev` gets
@@ -24,6 +27,12 @@ pnpm dev --drive    # a remote debugging port for drive-dev.mjs, and only the fa
   database, and Claude Code's config folder is `fake-agents/claude`. A new
   session, a restore, a History resume and an agent-started child all run a
   fake, and the console names each program. `--fresh` starts that folder over.
+- `--drive` offers two backends: Claude Code (the default) and the other fake
+  agent (`other-agent`, "Other agent"), whose conversations are kept in
+  `fake-agents/other-agent`. So the launcher's and the profile editor's
+  Backend pickers show, and a session can be started on either. The host
+  offers the second only because it was built with `testkit` and the window
+  sets `FLOTI_DRIVE_OTHER_AGENT`; plain `pnpm dev` lists Claude Code alone.
 - Without `--drive`, `~/.claude` and `claude` are the real ones, because
   `CLAUDE_CONFIG_DIR` moves credentials and a dev app that cannot sign in
   cannot host a session. Those dev sessions land in the real

@@ -690,6 +690,12 @@ it writes `<home>/fake-agent/<pid>.json` in the shared run-log shape, with
   one, in the folder it was recorded in.
 - It declares MCP tools, and neither moves a long call to the background nor
   supports MCP tasks.
+- `pnpm dev --drive` writes it as a program, `other-agent`, beside the Claude
+  Code fake and chooses it in the dev database, so the window has two
+  backends to pick from. The dev host is built with the `testkit` feature and
+  offers it (`OtherAgentBackend::for_drive`) only where the window's
+  environment names its home in `FLOTI_DRIVE_OTHER_AGENT`, which no session
+  inherits. A release build has no `testkit` and cannot offer it.
 
 At its prompt: `/exit` ends it with 0 and `/crash [code]` with the code given
 (3 when none; `/crash -1073741819` ends 0xC0000005 on Windows); `/busy <ms>`

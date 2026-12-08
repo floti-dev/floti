@@ -8,13 +8,30 @@
 //
 // The decision is `decideBuild` and has no side effects; `ensureDevHost` carries
 // it out through the functions it is handed, so a test drives it with fakes.
+//
+// The dev host is built with the `testkit` feature, which gives a
+// `pnpm dev --drive` window the other fake agent as a second backend
+// (`drive-agents.ts`). A release build (`stage-floti.mjs`) has no features. A
+// stamp beside the binary, `<floti>.features`, says which features the build
+// that wrote it had; a binary newer than its stamp was built by something else.
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
 /** The most jobs a build here may use (`CLAUDE.local.md`: builds are kept small on this machine). */
 export const BUILD_JOBS = 4
+
+/** The cargo features the dev host is built with, as `--features` takes them. */
+export const DEV_FEATURES = 'testkit'
+
+/** The cargo arguments that build the dev host. */
+export const BUILD_ARGS = Object.freeze(['build', '-p', 'floti-host', '--bin', 'floti', '--features', DEV_FEATURES])
+
+/** The stamp beside the host saying which features built it. */
+export function featuresPath(path) {
+  return `${path}.features`
+}
 
 /**
  * Where the dev host is, the way `carriedFloti` resolves it for an unpackaged
@@ -75,9 +92,10 @@ export function compareVersions(a, b) {
 /**
  * Whether the dev host has to be built, and why. `exists` is whether the file
  * is there, `output` what `floti version` printed (`null` when it did not
- * run); `client` is `{ protocol, version }`.
+ * run), `features` what its stamp says (`null` when there is none, or the
+ * binary is newer than it); `client` is `{ protocol, version }`.
  */
-export function decideBuild({ exists, output, client }) {
+export function decideBuild({ exists, output, features, client }) {
   if (!exists) return { build: true, reason: 'there is no host build yet' }
   const found = output === null ? null : parseVersionLine(output)
   if (found === null) return { build: true, reason: 'its version could not be read' }
@@ -92,6 +110,9 @@ export function decideBuild({ exists, output, client }) {
   const order = compareVersions(found.version, client.version)
   if (order !== null && order < 0) {
     return { build: true, reason: `it is floti ${found.version}, older than ${client.version}` }
+  }
+  if (features !== DEV_FEATURES) {
+    return { build: true, reason: `it was not built with the ${DEV_FEATURES} feature, which gives --drive its second agent` }
   }
   return { build: false, reason: `floti ${found.version} protocol ${String(found.protocol.major)}.${String(found.protocol.minor)} is current` }
 }
@@ -175,15 +196,18 @@ export function buildEnv(env) {
  * that cannot connect.
  *
  * `read(path)` answers a file's text, `exists(path)` whether it is there,
- * `version(path)` what `floti version` printed (or `null`), `list(folder)` the
+ * `version(path)` what `floti version` printed (or `null`), `features(path)`
+ * what the host's features stamp says (or `null`, as `decideBuild` takes it),
+ * `stamp(path, text)` writes that stamp, `list(folder)` the
  * names in a folder, `rename(from, to)` and `remove(path)` change the disk,
  * `now()` a number that makes names of this run's own, `build(env)` runs the
  * build and answers its exit status, `say(line)` shows a line.
  *
  * Copies put aside by an earlier build are deleted first, at every check. A
- * build that is needed moves the host files aside before it starts.
+ * build that is needed moves the host files aside before it starts, and one
+ * that succeeds stamps the features it built with.
  */
-export function ensureDevHost({ repoRoot, env, platform, read, exists, version, list, rename, remove, now, build, say }) {
+export function ensureDevHost({ repoRoot, env, platform, read, exists, version, features, stamp, list, rename, remove, now, build, say }) {
   const protocol = clientProtocol(read(join(repoRoot, 'crates', 'floti-protocol', 'generated', 'floti-protocol.generated.ts')))
   const app = JSON.parse(read(join(repoRoot, 'packages', 'desktop', 'package.json')))
   if (protocol === null) throw new Error("the client's protocol version could not be read from the generated declarations")
@@ -194,19 +218,21 @@ export function ensureDevHost({ repoRoot, env, platform, read, exists, version, 
   const decision = decideBuild({
     exists: present,
     output: present ? version(path) : null,
+    features: present ? features(path) : null,
     client: { protocol, version: app.version }
   })
   if (!decision.build) {
     say(`host ${path}: ${decision.reason}`)
     return { built: false, reason: decision.reason }
   }
-  say(`host ${path}: ${decision.reason}; building it (cargo build -p floti-host --bin floti, ${buildEnv(env).CARGO_BUILD_JOBS} jobs)`)
+  say(`host ${path}: ${decision.reason}; building it (cargo ${BUILD_ARGS.join(' ')}, ${buildEnv(env).CARGO_BUILD_JOBS} jobs)`)
   const moved = moveAside({ path, exists, rename, stamp: now() })
   if (moved.length > 0) say(`a running host keeps running from ${String(moved.length)} renamed cop${moved.length === 1 ? 'y' : 'ies'} (.old-*); they are deleted once nothing runs them`)
   const status = build(buildEnv(env))
   if (status !== 0) {
     throw new Error(`the host build failed (cargo exited ${String(status)}), so there is no host for the window to connect to`)
   }
+  stamp(featuresPath(path), DEV_FEATURES)
   return { built: true, reason: decision.reason }
 }
 
@@ -233,8 +259,18 @@ export function ensureDevHostForReal({ env = process.env, platform = process.pla
       const ran = spawnSync(path, ['version'], { encoding: 'utf8', windowsHide: true, timeout: 20_000 })
       return ran.status === 0 && typeof ran.stdout === 'string' ? ran.stdout : null
     },
+    features: (path) => {
+      try {
+        const stamp = featuresPath(path)
+        if (statSync(stamp).mtimeMs < statSync(path).mtimeMs) return null
+        return readFileSync(stamp, 'utf8').trim()
+      } catch {
+        return null
+      }
+    },
+    stamp: (path, text) => writeFileSync(path, `${text}\n`),
     build: (buildEnvironment) =>
-      spawnSync('cargo', ['build', '-p', 'floti-host', '--bin', 'floti'], {
+      spawnSync('cargo', [...BUILD_ARGS], {
         cwd: repoRoot,
         stdio: 'inherit',
         env: buildEnvironment
