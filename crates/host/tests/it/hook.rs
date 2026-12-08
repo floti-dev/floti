@@ -325,13 +325,21 @@ fn it_reads_and_answers_codexs_events_as_codex_sent_them() {
     assert_eq!(status.conversation_id.as_deref(), Some("01a252c7-407f"));
 
     // Before a tool only a refusal is printed: Codex takes no other answer.
-    let (printed, code) = hook("codex", Some(&folder), event("PreToolUse", "rm -rf x").as_bytes());
+    let (printed, code) = hook(
+        "codex",
+        Some(&folder),
+        event("PreToolUse", "rm -rf x").as_bytes(),
+    );
     assert_eq!(code, 0);
     let output: Value = serde_json::from_str(&printed).unwrap();
     assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "deny");
     for command in ["git status", "git push", "make"] {
         assert_eq!(
-            hook("codex", Some(&folder), event("PreToolUse", command).as_bytes()),
+            hook(
+                "codex",
+                Some(&folder),
+                event("PreToolUse", command).as_bytes()
+            ),
             (String::new(), 0),
             "{command}"
         );
@@ -340,8 +348,11 @@ fn it_reads_and_answers_codexs_events_as_codex_sent_them() {
     // At a permission request the rules' allow and deny are printed; what
     // they ask about or do not name is left to Codex's prompt.
     for (command, behavior) in [("git status", "allow"), ("rm -rf x", "deny")] {
-        let (printed, code) =
-            hook("codex", Some(&folder), event("PermissionRequest", command).as_bytes());
+        let (printed, code) = hook(
+            "codex",
+            Some(&folder),
+            event("PermissionRequest", command).as_bytes(),
+        );
         assert_eq!(code, 0);
         let output: Value = serde_json::from_str(&printed).unwrap();
         assert_eq!(
@@ -352,7 +363,11 @@ fn it_reads_and_answers_codexs_events_as_codex_sent_them() {
     }
     for command in ["git push", "make"] {
         assert_eq!(
-            hook("codex", Some(&folder), event("PermissionRequest", command).as_bytes()),
+            hook(
+                "codex",
+                Some(&folder),
+                event("PermissionRequest", command).as_bytes()
+            ),
             (String::new(), 0),
             "{command}"
         );
@@ -371,7 +386,11 @@ fn it_reads_and_answers_codexs_events_as_codex_sent_them() {
     );
     let no_rules = dirs.folder("launches/no rules");
     for name in ["PreToolUse", "PermissionRequest"] {
-        let (printed, code) = hook("codex", Some(&no_rules), event(name, "git status").as_bytes());
+        let (printed, code) = hook(
+            "codex",
+            Some(&no_rules),
+            event(name, "git status").as_bytes(),
+        );
         assert_eq!(code, 0);
         let output: Value = serde_json::from_str(&printed).unwrap();
         let refused = &output["hookSpecificOutput"];
@@ -382,7 +401,10 @@ fn it_reads_and_answers_codexs_events_as_codex_sent_them() {
     }
     let (printed, code) = hook("codex", None, event("PreToolUse", "git status").as_bytes());
     assert_eq!(code, 0);
-    assert!(printed.contains("\"deny\""), "with no launch folder: {printed}");
+    assert!(
+        printed.contains("\"deny\""),
+        "with no launch folder: {printed}"
+    );
 }
 
 /// The hook as a Codex launch gives it, its command line read back from the
@@ -415,9 +437,16 @@ fn codexs_hook_command_line_runs_from_paths_holding_spaces_ampersands_and_quotes
         .collect();
     let value = args[1].split_once('=').unwrap().1;
     let table: toml::Table = format!("v = {value}").parse().unwrap();
-    let line = table["v"][0]["hooks"][0]["command"].as_str().unwrap().to_owned();
+    let line = table["v"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
-    let shell = NativeShell.run_line(&dirs.user_env(), &|name| NativeLauncher.find(std::ffi::OsStr::new(name)), &line);
+    let shell = NativeShell.run_line(
+        &dirs.user_env(),
+        &|name| NativeLauncher.find(std::ffi::OsStr::new(name)),
+        &line,
+    );
     let mut command = Command::new(&shell.program);
     command
         .args(&shell.args)

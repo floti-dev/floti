@@ -46,7 +46,10 @@ fn protocol_4_5_adds_one_optional_descriptor_field_and_nothing_else() {
         .remove(FIELD)
         .unwrap_or_else(|| panic!("4.5 adds BackendDescriptor.{FIELD}"));
     if let Some(required) = changed.get("required").and_then(Value::as_array) {
-        assert!(!required.iter().any(|each| each == FIELD), "{FIELD} is optional");
+        assert!(
+            !required.iter().any(|each| each == FIELD),
+            "{FIELD} is optional"
+        );
     }
     assert_eq!(before["types"]["BackendDescriptor"], changed);
 }

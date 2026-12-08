@@ -483,10 +483,7 @@ pub fn hook_args(
     handler.insert("command".into(), Value::String(hook.command_line(shell)));
     handler.insert("timeout".into(), Value::Integer(HOOK_TIMEOUT_SECS));
     let mut group = toml::Table::new();
-    group.insert(
-        "hooks".into(),
-        Value::Array(vec![Value::Table(handler)]),
-    );
+    group.insert("hooks".into(), Value::Array(vec![Value::Table(handler)]));
     let value = Value::Array(vec![Value::Table(group)]);
     let mut args: Vec<OsString> = HOOK_EVENTS
         .iter()
@@ -497,7 +494,11 @@ pub fn hook_args(
 }
 
 impl AgentTools for CodexBackend {
-    fn register(&self, servers: &[AgentToolServer], _folder: &LaunchFolder) -> Result<Registration> {
+    fn register(
+        &self,
+        servers: &[AgentToolServer],
+        _folder: &LaunchFolder,
+    ) -> Result<Registration> {
         self.tool_arguments(servers, &Composition::default())
     }
 

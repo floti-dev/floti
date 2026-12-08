@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
-use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::agent::codex::server_name;
+use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::testkit::{FakeCodex, OtherAgent, OtherAgentRecord, TestDirs};
 use serde_json::Value;
 
