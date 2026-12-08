@@ -572,7 +572,11 @@ is: tests never launch a real agent. The pattern every fake follows:
   every fake shares (`RunLog` in `common.mjs`): `backend`, `argv`, `cwd`,
   `settings` (each source in load order), `instructionFiles` (outermost
   first), `composedInstructions`, `openingPrompt`, `mcpServers`, `received`,
-  `shell` and `exitCode`, then fields of the backend's own.
+  `shell` and `exitCode`, then fields of the backend's own. A line a fake
+  took from a paste it read with its submit key ends in that key, as a line
+  break, and the host's second press submits it; a test compares a typed
+  line through `common::typed::is_line`, never exactly, since a loaded
+  runner makes that read on any send.
 - **It exits once the test process that owns it is gone**: the one a
   `test-owner` file names in its config folder or a folder above it
   (`watchOwner` in `common.mjs`), which a world and a `TestDirs` write. It
