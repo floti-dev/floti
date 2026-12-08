@@ -79,6 +79,10 @@ impl Subject for ClaudeCode {
     fn turn_end_hook_hold(&self) -> Option<PathBuf> {
         None
     }
+
+    fn report_version(&self, version: &str) {
+        std::fs::write(self.config.join("fake-version"), version).expect("write fake-version");
+    }
 }
 
 /// A run of the fake `claude`: its instructions are the files its own walk
@@ -167,6 +171,8 @@ fn claude_run(log: &Value) -> Run {
         submit_keys: strings(&log["submitKeys"]),
         interrupts: log["interrupts"].as_u64().unwrap_or(0),
         listening: log["listening"].as_bool().unwrap_or(false),
+        model: option_value(&log["argv"], "--model"),
+        effort: option_value(&log["argv"], "--effort"),
         instructions,
         skills,
         skill_folders,
@@ -220,18 +226,43 @@ fn claude_event(event: &str) -> Option<&'static str> {
 // ---------------------------------------------------------------------------
 
 /// Codex, running `test/fake-agents/codex.mjs` through npm's layout with a
-/// `CODEX_HOME` of the test's own.
+/// `CODEX_HOME` of the test's own. Its catalog is the one 0.174.0 printed
+/// with one more listed model, which takes only the lower levels: the
+/// models 0.174.0 lists all take every level, and the suite needs one that
+/// lacks a level to see it refused.
 pub struct Codex {
     install: FakeCodex,
+}
+
+/// A model of the catalog `codex debug models` prints.
+fn catalog_model(slug: &str, visibility: &str, priority: u32, levels: &[&str]) -> Value {
+    serde_json::json!({
+        "slug": slug,
+        "display_name": slug,
+        "default_reasoning_level": "medium",
+        "supported_reasoning_levels": levels
+            .iter()
+            .map(|effort| serde_json::json!({ "effort": effort, "description": effort }))
+            .collect::<Vec<_>>(),
+        "visibility": visibility,
+        "priority": priority,
+    })
 }
 
 impl Subject for Codex {
     const ID: &'static str = "codex";
 
     fn new(dirs: &TestDirs) -> Self {
-        Self {
-            install: FakeCodex::install(dirs),
-        }
+        let install = FakeCodex::install(dirs);
+        let every = ["low", "medium", "high", "xhigh", "max"];
+        install.use_catalog(&serde_json::json!({ "models": [
+            catalog_model("gpt-reserve", "hide", 1, &every),
+            catalog_model("gpt-6-luna", "list", 2, &every),
+            catalog_model("gpt-5.6-luna", "list", 4, &every),
+            catalog_model("codex-auto-review", "hide", 5, &every),
+            catalog_model("fake-narrow", "list", 6, &["low", "medium"]),
+        ]}));
+        Self { install }
     }
 
     fn backend(&self) -> Arc<dyn AgentBackend> {
@@ -262,6 +293,10 @@ impl Subject for Codex {
     /// Its status is its own reports.
     fn turn_end_hook_hold(&self) -> Option<PathBuf> {
         None
+    }
+
+    fn report_version(&self, version: &str) {
+        self.install.report_version(version);
     }
 }
 
@@ -325,6 +360,8 @@ fn codex_run(log: &Value) -> Run {
         submit_keys: strings(&log["submitKeys"]),
         interrupts: log["interrupts"].as_u64().unwrap_or(0),
         listening: log["listening"].as_bool().unwrap_or(false),
+        model: log["model"].as_str().map(str::to_owned),
+        effort: log["effort"].as_str().map(str::to_owned),
         instructions,
         skills,
         skill_folders: Vec::new(),
@@ -402,6 +439,9 @@ impl Subject for OtherAgentSubject {
     fn turn_end_hook_hold(&self) -> Option<PathBuf> {
         Some(self.agent.home().join("hold-turn-end-hook"))
     }
+
+    /// It has no tested range, so it is never asked.
+    fn report_version(&self, _version: &str) {}
 }
 
 /// A run of the other fake: its instructions are its instructions file, and
@@ -427,6 +467,9 @@ fn other_run(record: &OtherAgentRecord) -> Run {
         submit_keys: record.submit_keys.clone(),
         interrupts: u64::from(record.interrupts),
         listening: record.listening,
+        model: record.model.clone(),
+        // It has no effort setting.
+        effort: None,
         instructions,
         skills,
         skill_folders: Vec::new(),
@@ -460,6 +503,15 @@ fn other_run(record: &OtherAgentRecord) -> Run {
         launch_dir: record.launch_dir.as_deref().map(PathBuf::from),
         hook_events: record.hooks.iter().map(|ran| ran.event.clone()).collect(),
     }
+}
+
+/// The value `argv` gives the option `name`, the last time it gives one.
+fn option_value(argv: &Value, name: &str) -> Option<String> {
+    strings(argv)
+        .windows(2)
+        .rev()
+        .find(|pair| pair[0] == name)
+        .map(|pair| pair[1].clone())
 }
 
 /// Each skill a skill index in `instructions` lists, "- `<name>`:

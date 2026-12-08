@@ -51,7 +51,7 @@ use floti_host::setup::{
     RUNNING_LINE, START_ON_CONNECT_FILE, START_ON_CONNECT_LINE, SetupOptions, SetupOutcome,
     WHEN_NEEDED_LINE, parse, setup,
 };
-use floti_host::testkit::{FakeAgent, PATIENCE, RunningHost, TestDirs, run_floti};
+use floti_host::testkit::{FakeAgent, FakeCodex, PATIENCE, RunningHost, TestDirs, run_floti};
 use floti_host::this_computer::{Finding, SETUP_FIX, sign_in_finding, start_at_sign_in};
 use floti_host::update::signature::TEST_UPDATE_MARKER;
 use floti_host::version::FLOTI_VERSION;
@@ -1169,7 +1169,7 @@ fn fake_claude() -> PathBuf {
 
 /// The test's user with the fake CLI installed as `claude` in their
 /// `~/.local/bin`, where the backend looks before `PATH`, reporting
-/// `version`.
+/// `version`, and signed in with a key.
 fn user_with_claude(dirs: &TestDirs, version: &str) -> UserEnv {
     let bin = dirs.home.join(".local").join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -1189,15 +1189,25 @@ fn user_with_claude(dirs: &TestDirs, version: &str) -> UserEnv {
     let mut env = user(dirs);
     env.vars
         .insert("CLAUDE_CONFIG_DIR".into(), config.into_os_string());
+    env.vars
+        .insert("ANTHROPIC_API_KEY".into(), "set for the test".into());
     env
 }
 
+/// What setup says of the agent `name` names, of all it says.
+fn sentences_of(env: &UserEnv, name: &str) -> Vec<String> {
+    agent_sentences(env)
+        .into_iter()
+        .filter(|sentence| sentence.starts_with(name))
+        .collect()
+}
+
 #[test]
-fn setup_says_nothing_of_claude_code_inside_the_tested_range() {
+fn setup_lists_claude_code_inside_the_tested_range_and_says_nothing_more_of_it() {
     let dirs = TestDirs::new();
     assert_eq!(
-        agent_sentences(&user_with_claude(&dirs, "2.1.300")),
-        Vec::<String>::new()
+        sentences_of(&user_with_claude(&dirs, "2.1.300"), "Claude Code"),
+        ["Claude Code 2.1.300 is installed and signed in."]
     );
 }
 
@@ -1205,19 +1215,76 @@ fn setup_says_nothing_of_claude_code_inside_the_tested_range() {
 fn setup_says_in_one_sentence_what_to_run_for_claude_code_outside_the_tested_range() {
     let dirs = TestDirs::new();
     assert_eq!(
-        agent_sentences(&user_with_claude(&dirs, "2.0.9")),
+        sentences_of(&user_with_claude(&dirs, "2.0.9"), "Claude Code"),
         [
+            "Claude Code 2.0.9 is installed and signed in.",
             "Claude Code 2.0.9 is older than Floti was tested with 2.1.277 up to but not including 2.2.0; to fix it, run: claude update"
         ]
     );
     let dirs = TestDirs::new();
-    let [newer] = <[String; 1]>::try_from(agent_sentences(&user_with_claude(&dirs, "2.3.1")))
-        .expect("one sentence, for Claude Code");
+    let [_listed, newer] = <[String; 2]>::try_from(sentences_of(
+        &user_with_claude(&dirs, "2.3.1"),
+        "Claude Code",
+    ))
+    .expect("its line, then one sentence");
     assert!(
         newer.starts_with("Claude Code 2.3.1 is newer than Floti was tested with")
             && newer.ends_with("; to fix it, run: claude install 2.1.277 --force")
             && !newer.contains('\n'),
         "{newer}"
+    );
+}
+
+/// The test's user with the fake Codex installed as npm installs it, in a
+/// folder on their `PATH`, with its own `CODEX_HOME`, beside the fake
+/// Claude Code, so setup asks no real agent.
+fn user_with_codex(dirs: &TestDirs) -> (UserEnv, FakeCodex) {
+    let codex = FakeCodex::install(dirs);
+    let mut env = user_with_claude(dirs, "2.1.300");
+    env.vars
+        .insert("PATH".into(), codex.bin_folder().as_os_str().to_owned());
+    env.vars
+        .insert("CODEX_HOME".into(), codex.home().as_os_str().to_owned());
+    (env, codex)
+}
+
+#[test]
+fn setup_lists_codex_with_its_version_and_that_codex_login_status_says_it_is_signed_in() {
+    let dirs = TestDirs::new();
+    let (env, _codex) = user_with_codex(&dirs);
+    assert_eq!(
+        sentences_of(&env, "Codex"),
+        ["Codex 0.174.0 is installed and signed in."]
+    );
+}
+
+#[test]
+fn setup_says_what_to_run_for_codex_signed_out_and_outside_the_tested_range() {
+    let dirs = TestDirs::new();
+    let (env, codex) = user_with_codex(&dirs);
+    codex.sign_out();
+    codex.report_version("0.175.2");
+    assert_eq!(
+        sentences_of(&env, "Codex"),
+        [
+            "Codex 0.175.2 is installed.",
+            "Codex 0.175.2 is newer than Floti was tested with 0.174.0 up to but not including 0.175.0; it still launches; to fix it, run: npm install -g @openai/codex@0.174.0",
+            "Codex is not signed in; to fix it, run: codex login",
+        ]
+    );
+}
+
+/// Codex is an agent the user may add beside Claude Code: one that is not
+/// installed is said to be, as a line that is no problem.
+#[test]
+fn setup_says_codex_is_not_installed_as_no_problem_beside_claude_code() {
+    let dirs = TestDirs::new();
+    assert_eq!(
+        agent_sentences(&user_with_claude(&dirs, "2.1.300")),
+        [
+            "Claude Code 2.1.300 is installed and signed in.",
+            "Codex is not installed.",
+        ]
     );
 }
 

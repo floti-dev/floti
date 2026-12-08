@@ -23,8 +23,8 @@ use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
 use floti_protocol::channels::sessions::{
-    LaunchSessionRequest, LaunchedSession, SessionActivity, SessionActivityState, SessionLaunch,
-    SessionList,
+    EffortLevel, LaunchChoices, LaunchSessionRequest, LaunchedSession, SessionActivity,
+    SessionActivityState, SessionLaunch, SessionList,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::{BackendFeature, BackendId, Payload};
@@ -32,7 +32,10 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use super::subject::{Run, Subject, resolved};
-use super::world::{BODY, BRIEFED, RULED, Session, World, text};
+use super::subjects::ClaudeCode;
+use super::world::{
+    BODY, BRIEFED, CHOOSING, LACKING, RULED, Session, World, choice, lacking, text,
+};
 use crate::common::typed::is_line;
 
 /// Says on standard error that `scenario` is not run for `S`, and why.
@@ -766,6 +769,258 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
         (world.row_text(child.id(), "status").as_deref() != Some("running")).then_some(())
     })
     .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// A child from an agent file, under a parent on Claude Code
+// ---------------------------------------------------------------------------
+
+/// A session on Claude Code starts a child from a Floti agent whose backend
+/// line names the backend under test, giving it the model and effort
+/// [`choice`] picks for it; the child runs on that backend in its unattended
+/// mode with that model and effort, takes its task and a text sent to it as
+/// turns, its parent's wait hears of it, and a stop ends it. The parent is
+/// Claude Code's own fake, beside the backend under test, or the backend
+/// itself when that is Claude Code.
+pub async fn child_from_an_agent_file<S: Subject>() {
+    let world = World::<S>::new();
+    let claude = ClaudeCode::new(&world.dirs);
+    let beside = if S::ID == ClaudeCode::ID {
+        Vec::new()
+    } else {
+        vec![claude.backend()]
+    };
+    let host = world.host_with(beside).await;
+    let backend = world.backend();
+    let mut request = world.request(&world.project("family"), "parent");
+    request.backend = Some(BackendId::new(ClaudeCode::ID));
+    let parent = world.start_on(&claude, request).await;
+    assert_eq!(parent.record.backend, BackendId::new(ClaudeCode::ID));
+
+    parent
+        .agents(
+            "agents_start",
+            json!({ "task": "first task", "name": "kid", "agent": CHOOSING }),
+        )
+        .await
+        .done();
+    let child = world.child_of(&parent, "kid", &[]).await;
+    assert_eq!(child.record.backend, BackendId::new(S::ID));
+    assert_eq!(child.run.opening_prompt.as_deref(), Some("first task"));
+    let (model, effort) = choice(backend.as_ref());
+    assert_eq!(child.run.model, model);
+    assert_eq!(child.run.effort, effort.map(effort_word));
+    let unattended = backend.unattended_mode().map(|mode| {
+        serde_json::to_value(mode)
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_owned()
+    });
+    assert_eq!(world.row_text(child.id(), "permission_mode"), unattended);
+
+    world
+        .until("the child to read its terminal", &child, |run| {
+            run.listening.then_some(())
+        })
+        .await;
+    parent
+        .agents(
+            "agents_send",
+            json!({ "child": "kid", "text": "second task" }),
+        )
+        .await
+        .done();
+    world
+        .until("the child to take the text sent to it", &child, |run| {
+            run.prompts
+                .iter()
+                .any(|prompt| is_line(prompt, "second task"))
+                .then_some(())
+        })
+        .await;
+    // The child reports to its parent through its own floti-agents tools,
+    // which is news on every backend; a turn's end alone is news only where
+    // a pass happens to see the turn at work.
+    let report = json!({ "state": "done", "text": "all done" });
+    parent
+        .agents(
+            "agents_send",
+            json!({ "child": "kid", "text": format!("/mcp floti-agents agents_report {report}") }),
+        )
+        .await
+        .done();
+    // Each wait answers the news it has; the parent waits again, as a parent
+    // does, until its child's report is among it.
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    let mut heard = Vec::new();
+    while !heard
+        .iter()
+        .any(|news: &Value| news.to_string().contains("all done"))
+    {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the child's report within {PATIENCE:?}; heard {heard:?}"
+        );
+        heard.push(
+            parent
+                .agents("agents_wait", json!({ "children": ["kid"] }))
+                .await
+                .done(),
+        );
+    }
+
+    parent
+        .agents("agents_stop", json!({ "child": "kid" }))
+        .await
+        .done();
+    world.gone(&child).await;
+    eventually("the child's row to end", || {
+        (world.row_text(child.id(), "status").as_deref() != Some("running")).then_some(())
+    })
+    .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// A model and an effort, and the tested range
+// ---------------------------------------------------------------------------
+
+/// `effort` as a launch and the agents' own options spell it.
+fn effort_word(effort: EffortLevel) -> String {
+    serde_json::to_value(effort)
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// A launch in `folder` named `name` that names no agent.
+fn plain_launch<S: Subject>(world: &World<S>, folder: &Path, name: &str) -> LaunchSessionRequest {
+    let mut request = world.launch_request(folder, name, BRIEFED, PermissionMode::Manual);
+    request.agent = None;
+    request
+}
+
+/// A model and an effort the backend offers reach its agent, spelled as its
+/// own options take them, from each place a launch takes them: the
+/// launcher's choice, a profile and a Floti agent. Where the backend has a
+/// model that lacks one of its levels, a launch giving that model that level
+/// is refused before anything starts, in a sentence naming both.
+pub async fn model_and_effort<S: Subject>() {
+    let world = World::<S>::new();
+    let backend = world.backend();
+    let (model, effort) = choice(backend.as_ref());
+    if model.is_none() && effort.is_none() {
+        return skipped::<S>("a model and an effort", "it offers neither");
+    }
+    let host = world.host().await;
+    let folder = world.project("choices");
+    let reached = |session: &Session, from: &str| {
+        assert_eq!(session.run.model, model, "the model from {from}");
+        assert_eq!(
+            session.run.effort,
+            effort.map(effort_word),
+            "the effort from {from}"
+        );
+    };
+
+    let mut chosen = plain_launch(&world, &folder, "chosen");
+    chosen.chosen = Some(LaunchChoices {
+        model: model.clone(),
+        effort,
+    });
+    reached(&world.launch(chosen).await, "the launcher");
+
+    let profile = world.profile_choosing("choosing", &world.work.clone(), model.as_deref(), effort);
+    let mut profiled = plain_launch(&world, &folder, "profiled");
+    profiled.profile_id = Some(profile);
+    reached(&world.launch(profiled).await, "a profile");
+
+    let as_agent = world.launch_request(&folder, "as agent", CHOOSING, PermissionMode::Manual);
+    reached(&world.launch(as_agent).await, "a Floti agent");
+
+    match lacking(backend.as_ref()) {
+        None => skipped::<S>(
+            "an effort a model lacks",
+            "every model it offers takes every level it has",
+        ),
+        Some((narrow, level)) => {
+            // Refused by name, and nothing started, from wherever the pair
+            // comes.
+            let refused = async |request: LaunchSessionRequest, from: &str| {
+                let runs = world.subject.runs().len();
+                let answer = world
+                    .client()
+                    .await
+                    .request::<SessionLaunch>(&request)
+                    .await;
+                let said = format!("{answer:?}");
+                assert!(answer.is_err(), "refused from {from}: {said}");
+                assert!(
+                    said.contains(&narrow) && said.contains(&effort_word(level)),
+                    "{from}: {said}"
+                );
+                assert_eq!(
+                    world.subject.runs().len(),
+                    runs,
+                    "nothing started from {from}"
+                );
+            };
+            let mut chosen = plain_launch(&world, &folder, "refused");
+            chosen.chosen = Some(LaunchChoices {
+                model: Some(narrow.clone()),
+                effort: Some(level),
+            });
+            refused(chosen, "the launcher").await;
+
+            let profile =
+                world.profile_choosing("lacking", &world.work.clone(), Some(&narrow), Some(level));
+            let mut profiled = plain_launch(&world, &folder, "refused by its profile");
+            profiled.profile_id = Some(profile);
+            refused(profiled, "a profile").await;
+
+            let as_agent =
+                world.launch_request(&folder, "refused as agent", LACKING, PermissionMode::Manual);
+            refused(as_agent, "a Floti agent").await;
+        }
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// An agent that reports a version past its backend's tested range is
+/// launched with a warning naming the version, and runs.
+pub async fn untested_version<S: Subject>() {
+    let world = World::<S>::new();
+    let Some(range) = world.backend().tested_range() else {
+        return skipped::<S>(
+            "a version outside the tested range",
+            "it has no tested range",
+        );
+    };
+    let past = range.below.to_string();
+    world.subject.report_version(&past);
+    let host = world.host().await;
+    let launched = world
+        .client()
+        .await
+        .request::<SessionLaunch>(&plain_launch(
+            &world,
+            &world.project("untested"),
+            "untested",
+        ))
+        .await
+        .unwrap_or_else(|err| panic!("{} launches past its range: {err:?}", S::ID));
+    assert!(
+        launched
+            .warnings
+            .iter()
+            .any(|warning| warning.contains(&past) && warning.contains("still launch")),
+        "{:?}",
+        launched.warnings
+    );
+    world.session_of(launched.session, &[]).await;
     host.stop(HostStopReason::Stop).await;
 }
 

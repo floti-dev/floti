@@ -232,8 +232,8 @@ fn floti_host_command(dirs: &TestDirs) -> Command {
         // is the user's.
         .env("HOME", &dirs.home)
         .env("USERPROFILE", &dirs.home)
-        // Never the real `claude`: Claude Code is the default backend.
-        .env("PATH", floti_host::testkit::path_without_claude())
+        // Never a real agent: Claude Code is the default backend.
+        .envs(dirs.floti_env())
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("SSH_CONNECTION")
         .env_remove("SSH_CLIENT")
@@ -2967,4 +2967,52 @@ async fn a_host_log_past_its_limit_is_rotated_when_floti_host_starts_and_only_th
         log_names(&dirs),
         ["host.log", "host.log.1", "host.log.2", "host.log.3"]
     );
+}
+
+// ---------------------------------------------------------------------------
+// A Codex that does not answer
+// ---------------------------------------------------------------------------
+
+/// A Codex whose `codex debug models` never answers holds up neither the
+/// host's start nor its welcome: a client is welcomed, with Codex offering
+/// no model yet, while that Codex still runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_that_never_answers_its_catalog_holds_up_neither_the_hosts_start_nor_its_welcome() {
+    let dirs = TestDirs::new();
+    let codex = floti_host::testkit::FakeCodex::install(&dirs);
+    codex.hang_on_catalog();
+    let endpoint = dirs.endpoint();
+    let config = HostConfig {
+        run: Default::default(),
+        folders: dirs.folders(),
+        endpoint: endpoint.clone(),
+        backends: vec![Arc::new(codex.backend()) as Arc<dyn AgentBackend>],
+        inherited_env: std::env::vars_os().collect(),
+    };
+    let host = RunningHost::start(config);
+    let client = TestClient::connect(&endpoint, TERMINAL).await;
+    let listed = client
+        .welcome
+        .backends
+        .iter()
+        .find(|backend| backend.id.as_str() == "codex")
+        .expect("Codex in the welcome");
+    assert!(listed.models.is_empty(), "{:?}", listed.models);
+    let pids = floti_host::testkit::eventually("the hung read's pids", || codex.hung_pids()).await;
+    assert!(
+        pids.iter()
+            .any(|pid| NativeTree.is_alive(*pid) == floti_protocol::Knowable::Known(true)),
+        "welcomed while Codex still ran"
+    );
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+    // The host's start ended what it started; what a stop leaves is ended
+    // here, so nothing outlives the test.
+    let _ = NativeTree.end_tree(pids[0], floti_host::platform::process_tree::Ending::Forced);
+    floti_host::testkit::eventually("the hung read ended", || {
+        pids.iter()
+            .all(|pid| NativeTree.is_alive(*pid) == floti_protocol::Knowable::Known(false))
+            .then_some(())
+    })
+    .await;
 }

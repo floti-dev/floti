@@ -5,7 +5,8 @@
 //! tell".
 //!
 //! - [`agent`], for every agent the host has an adapter for
-//!   ([`agents_here`]): whether it is installed and its version is in the
+//!   ([`agents_here`]; an agent other than the default is left out when it
+//!   is not installed): whether it is installed and its version is in the
 //!   range its backend was tested with, found the backend's own way (for
 //!   Claude Code its user program folders, then `PATH`) and asked with its
 //!   version command, which prints no credential. Nothing here opens or reads
@@ -14,7 +15,11 @@
 //!   update for a version older than the range, or the first tested version
 //!   for one newer; outside the range it still launches, as it does in the
 //!   desktop. It is asked as the backend launches it, so the check and a
-//!   launch agree.
+//!   launch agree. Where the backend has a sign-in check, whether the agent
+//!   is signed in ([`signed_in`]), by the backend's own check (for Codex its
+//!   `codex login status`), whose fix is the line that signs it in. Every
+//!   installed agent is listed ([`Finding::Listed`]) with its version and,
+//!   where it has a check, whether it is signed in.
 //! - [`start_at_sign_in`]: whether the host's start-at-sign-in entry is
 //!   registered, looked at by setup's own registration code
 //!   ([`is_registered`]), or, in a WSL distro whose systemd user manager does
@@ -24,13 +29,15 @@
 //! - [`floti_on_path`]: whether this floti's folder is on the `PATH` the
 //!   user's next terminal gets ([`UserPath`]), not only this process's.
 //!
-//! Setup checks only the agents, and says what to run when something is
-//! wrong; doctor checks all three ([`findings_here`]). Neither starts,
+//! Setup checks only the agents, lists each installed one and says what to
+//! run when something is wrong; doctor checks all three ([`findings_here`]). Neither starts,
 //! registers, writes or changes anything to look.
 
 use std::path::Path;
 
-use crate::agent::{ExecutableSetup, TestedVersions, VersionCheck};
+use floti_protocol::Knowable;
+
+use crate::agent::{AgentBackend, ExecutableSetup, SignIn, TestedVersions, Version, VersionCheck};
 use crate::connect::START_ON_CONNECT_FILE;
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
@@ -47,6 +54,9 @@ pub const SETUP_FIX: &str = "floti setup";
 pub enum Finding {
     /// Nothing wrong.
     Fine,
+    /// Nothing wrong, and worth listing: a clause, such as an agent that is
+    /// installed with its version.
+    Listed(String),
     /// Something wrong, as a clause, and the one line that fixes it.
     Problem { problem: String, fix: String },
     /// `what` could not be told, and why.
@@ -70,6 +80,7 @@ impl Finding {
     pub fn sentence(&self) -> Option<String> {
         match self {
             Self::Fine => None,
+            Self::Listed(what) => Some(format!("{}.", capitalized(what))),
             Self::Problem { problem, fix } => {
                 Some(capitalized(&format!("{problem}; to fix it, run: {fix}")))
             }
@@ -94,6 +105,17 @@ pub fn agent(
     range: Option<TestedVersions>,
     shell: ShellFamily,
 ) -> Finding {
+    asked(name, executable, range, shell).1
+}
+
+/// [`agent`]'s finding, and what the executable said its version is when it
+/// is installed and answered.
+fn asked(
+    name: &str,
+    executable: &dyn ExecutableSetup,
+    range: Option<TestedVersions>,
+    shell: ShellFamily,
+) -> (Option<String>, Finding) {
     let fixes = executable.fixes(shell);
     let Some(path) = executable.discovered() else {
         let folders: Vec<String> = fixes
@@ -106,33 +128,39 @@ pub fn agent(
         } else {
             format!("on PATH or in {}", folders.join(" or "))
         };
-        return Finding::Problem {
-            problem: format!(
-                "{name} is not installed: there is no {} {where_}",
-                fixes.program
-            ),
-            fix: fixes.install,
-        };
+        return (
+            None,
+            Finding::Problem {
+                problem: format!(
+                    "{name} is not installed: there is no {} {where_}",
+                    fixes.program
+                ),
+                fix: fixes.install,
+            },
+        );
     };
     // Asked as the backend launches it, so this check and a launch agree.
     let Some(said) = executable.version(None) else {
-        return Finding::Problem {
-            problem: format!(
-                "{name} at {} did not answer `{}`",
-                path.display(),
-                executable.version_command()
-            ),
-            fix: fixes.install,
-        };
+        return (
+            None,
+            Finding::Problem {
+                problem: format!(
+                    "{name} at {} did not answer `{}`",
+                    path.display(),
+                    executable.version_command()
+                ),
+                fix: fixes.install,
+            },
+        );
     };
     let Some(range) = range else {
-        return Finding::Fine;
+        return (Some(said), Finding::Fine);
     };
     let tested = format!(
         "Floti was tested with {} up to but not including {}",
         range.min, range.below
     );
-    match range.check(&said) {
+    let finding = match range.check(&said) {
         VersionCheck::Tested(_) => Finding::Fine,
         VersionCheck::Untested { version, .. } if version < range.min => Finding::Problem {
             problem: format!("{name} {version} is older than {tested}"),
@@ -157,12 +185,69 @@ pub fn agent(
                 executable.version_command()
             ),
         ),
+    };
+    (Some(said), finding)
+}
+
+/// Whether the agent `name` names is signed in, as its own check answered
+/// (`answer`), with `command` the line that signs it in: fine, a problem
+/// whose fix is that line, or could not tell, with the check's reason.
+pub fn signed_in(name: &str, answer: &SignIn, command: &str) -> Finding {
+    match answer.signed_in {
+        Knowable::Known(true) => Finding::Fine,
+        Knowable::Known(false) => Finding::Problem {
+            problem: format!("{name} is not signed in"),
+            fix: command.to_owned(),
+        },
+        Knowable::Unknown => Finding::could_not_tell(
+            &format!("whether {name} is signed in"),
+            answer.signal.clone(),
+        ),
     }
 }
 
-/// [`agent`] for every agent the host has an adapter for, in the order the
-/// host lists them, each found as the host's backend finds it, for the user
-/// `env` describes. A backend with no executable to find is left out.
+/// What setup and doctor say of `backend`'s agent, found by `executable`:
+/// a line listing it with its version and, where it has a sign-in check,
+/// whether it is signed in, once it is installed and answers its version;
+/// then [`agent`]'s finding and [`signed_in`]'s, each when it is not fine.
+fn agent_findings(
+    backend: &dyn AgentBackend,
+    executable: &dyn ExecutableSetup,
+    shell: ShellFamily,
+) -> Vec<Finding> {
+    let name = backend.name();
+    let (said, version) = asked(name, executable, backend.tested_range(), shell);
+    let Some(said) = said else {
+        return vec![version];
+    };
+    let sign_in = backend
+        .sign_in()
+        .map(|check| (check.signed_in(), check.sign_in_command().to_owned()));
+    let version_text = Version::find_in(&said).map_or_else(
+        || format!("{name} is installed"),
+        |version| format!("{name} {version} is installed"),
+    );
+    // Not signed in, or not known to be, is a finding of its own below.
+    let listed = match sign_in.as_ref().map(|(answer, _)| &answer.signed_in) {
+        Some(Knowable::Known(true)) => format!("{version_text} and signed in"),
+        _ => version_text,
+    };
+    let mut findings = vec![Finding::Listed(listed)];
+    findings.extend((version != Finding::Fine).then_some(version));
+    if let Some((answer, command)) = sign_in {
+        let finding = signed_in(name, &answer, &command);
+        findings.extend((finding != Finding::Fine).then_some(finding));
+    }
+    findings
+}
+
+/// What [`agent_findings`] finds of every agent the host has an adapter
+/// for, in the order the host lists them, each found as the host's backend
+/// finds it, for the user `env` describes. A backend with no executable to
+/// find is left out. Only the first agent, the default a launch naming none
+/// gets, is one Floti needs: missing, it is a problem. Any other is an agent
+/// the user may add: one that is not installed is listed as not installed,
+/// which fails nothing.
 pub fn agents_here(env: &UserEnv, shell: ShellFamily) -> Vec<Finding> {
     if env.home.is_none() {
         return vec![Finding::could_not_tell(
@@ -172,15 +257,19 @@ pub fn agents_here(env: &UserEnv, shell: ShellFamily) -> Vec<Finding> {
     }
     agent_backends(env)
         .iter()
-        .filter_map(|backend| {
+        .enumerate()
+        .filter_map(|(index, backend)| {
             let executable = backend.executable()?;
-            Some(agent(
-                backend.name(),
-                executable,
-                backend.tested_range(),
-                shell,
-            ))
+            let optional = index > 0;
+            if optional && executable.discovered().is_none() {
+                return Some(vec![Finding::Listed(format!(
+                    "{} is not installed",
+                    backend.name()
+                ))]);
+            }
+            Some(agent_findings(backend.as_ref(), executable, shell))
         })
+        .flatten()
         .collect()
 }
 

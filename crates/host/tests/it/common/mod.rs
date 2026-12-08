@@ -1,9 +1,11 @@
 //! What the tests of `floti update` and `floti add` share: an HTTP server on
 //! a loopback port serving a release, and a minisign key made for the test
-//! to sign it with. The typing tests share [`typed`].
+//! to sign it with. The typing tests share [`typed`], and tests that compare
+//! a folder with one a process reports share [`paths`].
 
 #![allow(dead_code)]
 
+pub mod paths;
 pub mod typed;
 
 use std::collections::HashMap;

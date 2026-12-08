@@ -1050,3 +1050,48 @@ fn a_read_only_host_with_neither_folder_serves_the_shipped_agents_and_writes_non
         .collect();
     assert_eq!(names, ["mine"]);
 }
+
+// ---------------------------------------------------------------------------
+// An effort held to the agent's own model's levels
+// ---------------------------------------------------------------------------
+
+/// One model of a fake Codex catalog, listed, taking `levels`.
+fn codex_model(slug: &str, priority: u32, levels: &[&str]) -> serde_json::Value {
+    serde_json::json!({
+        "slug": slug,
+        "display_name": slug,
+        "default_reasoning_level": levels[0],
+        "supported_reasoning_levels": levels
+            .iter()
+            .map(|effort| serde_json::json!({ "effort": effort, "description": effort }))
+            .collect::<Vec<_>>(),
+        "visibility": "list",
+        "priority": priority,
+    })
+}
+
+#[test]
+fn an_agent_is_refused_on_codex_naming_its_model_when_that_model_lacks_its_effort() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.use_catalog(&serde_json::json!({ "models": [
+        codex_model("wide", 1, &["low", "medium", "high"]),
+        codex_model("narrow", 2, &["low"]),
+    ]}));
+    let backend = codex.backend();
+    let mut agent = AgentDefinition::new("picky", [BackendId::new("codex")]);
+    agent.efforts.insert("codex".into(), EffortLevel::High);
+    // With no model named, a level some listed model takes is accepted, and
+    // Codex picks a model.
+    assert_eq!(agent.refusal_on(&backend, None), None);
+    agent.models.insert("codex".into(), "wide".into());
+    assert_eq!(agent.refusal_on(&backend, None), None);
+    agent.models.insert("codex".into(), "narrow".into());
+    let refusal = agent
+        .refusal_on(&backend, None)
+        .expect("narrow takes no high");
+    assert_eq!(
+        refusal,
+        "The agent picky gives the effort high for the model narrow on codex, which has no such level"
+    );
+}

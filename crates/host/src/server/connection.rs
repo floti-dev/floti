@@ -220,7 +220,7 @@ pub(crate) struct ConnectionContext {
     /// Where the client is counted as attached, with its device.
     pub hosted: Arc<Hosted>,
     pub admission: Admission,
-    pub identity: Arc<HostIdentity>,
+    pub identity: Arc<super::Identity>,
     pub stopper: Stopper,
     pub shutdown: watch::Receiver<bool>,
 }
@@ -261,9 +261,12 @@ pub(crate) async fn serve(
             return;
         }
     };
+    // Read for each client: an agent's choices read since the last client
+    // reach this one.
+    let identity = context.identity.now().await;
     if entry == Entry::Shell {
         if let Some(sealed) = Sealed::new(stream, transport, &rest) {
-            let serving = (&*context.identity, &context.admission, &mut shutdown);
+            let serving = (&identity, &context.admission, &mut shutdown);
             let sessions = || context.hosted.list();
             let control = ShellControl {
                 sessions: &sessions,
@@ -282,7 +285,7 @@ pub(crate) async fn serve(
         opener,
         decoder: FrameDecoder::new(),
         client,
-        protocol: context.identity.protocol,
+        protocol: identity.protocol,
         device,
         away,
         features: context.features,
@@ -302,7 +305,7 @@ pub(crate) async fn serve(
     }
     let Some((channels, name)) = connection
         .hello(
-            &context.identity,
+            &identity,
             &context.hosted,
             device,
             context.admission.hello_deadline,

@@ -832,6 +832,8 @@ fn codex(world: &Claude) -> CodexBackend {
         config_dir: world.dirs.home.join(".codex"),
         pass_config_dir: true,
         search_first: Vec::new(),
+        path: None,
+        ask_within: crate::agent::codex::ask::ASK_WITHIN,
     })
 }
 

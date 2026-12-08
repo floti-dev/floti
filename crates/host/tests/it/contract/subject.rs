@@ -36,6 +36,10 @@ pub trait Subject: Send + Sync + Sized + 'static {
     /// that has already told its status, or `None` for a backend whose
     /// status does not come from its hook.
     fn turn_end_hook_hold(&self) -> Option<PathBuf>;
+
+    /// Makes the fake report `version` when it is asked its own, from its
+    /// next start. Only a backend with a tested range is asked.
+    fn report_version(&self, version: &str);
 }
 
 /// One run of a fake, in Floti's terms, whichever fake it was.
@@ -65,6 +69,10 @@ pub struct Run {
     pub interrupts: u64,
     /// Whether it reads its terminal yet.
     pub listening: bool,
+    /// The model it was started on, as its own option names it.
+    pub model: Option<String>,
+    /// The effort it was started with, as its own option spells it.
+    pub effort: Option<String>,
     /// Every instruction it ends up with, in the order it gets them.
     pub instructions: String,
     /// Each skill it can use by name, and the `SKILL.md` that name reaches.
@@ -106,16 +114,7 @@ pub struct Acted {
     pub asked: bool,
 }
 
-/// `path` with links resolved, in the form a process reports its own folder
-/// in (no `\\?\` on Windows).
-pub fn resolved(path: &Path) -> PathBuf {
-    let canonical = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let text = canonical.to_string_lossy();
-    match text.strip_prefix(r"\\?\") {
-        Some(plain) => PathBuf::from(plain),
-        None => canonical,
-    }
-}
+pub use crate::common::paths::resolved;
 
 /// The fake CLI `script` in `test/fake-agents`, with links resolved.
 pub fn fake_script(script: &str) -> PathBuf {

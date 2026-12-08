@@ -197,7 +197,8 @@ impl AgentDefinition {
     /// Why `backend` cannot run this agent's children in `mode`, as a
     /// fragment of a sentence, or `None` when it can: its adapter enforces
     /// the agent's permission and tool rules, it has an effort setting where
-    /// the agent gives it an effort, and it takes instructions where the
+    /// the agent gives it an effort, and the agent's model for it takes that
+    /// level, and it takes instructions where the
     /// agent has a body. A plain command line takes no task, so none can.
     pub fn refusal_on(
         &self,
@@ -221,13 +222,25 @@ impl AgentDefinition {
                     backend.id()
                 ));
             }
-            if !backend.efforts().contains(&effort) {
-                return Some(format!(
-                    "The agent {} gives the effort {} for {}, which has no such level",
-                    self.name,
-                    effort_word(effort),
-                    backend.id()
-                ));
+            // The model's own levels where the agent names one: a backend's
+            // models may differ in the levels they take.
+            let model = self.model_for(backend.id());
+            let takes = model.map_or_else(|| backend.efforts(), |model| backend.efforts_of(model));
+            if !takes.contains(&effort) {
+                return Some(match model {
+                    Some(model) => format!(
+                        "The agent {} gives the effort {} for the model {model} on {}, which has no such level",
+                        self.name,
+                        effort_word(effort),
+                        backend.id()
+                    ),
+                    None => format!(
+                        "The agent {} gives the effort {} for {}, which has no such level",
+                        self.name,
+                        effort_word(effort),
+                        backend.id()
+                    ),
+                });
             }
         }
         if !self.instructions.is_empty() && !backend.takes_instructions() {

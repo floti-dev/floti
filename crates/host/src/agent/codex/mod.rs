@@ -33,6 +33,16 @@
 //!   conversation, which Codex picks and the hook's `SessionStart` reports.
 //! - A conversation reopens with `codex resume <id> -C <folder>` and this
 //!   launch's options, and History reads Codex's rollouts ([`history`]).
+//! - Its models and their effort levels are its own catalog, `codex debug
+//!   models` ([`models`]), read off the host's start on a thread of its own
+//!   ([`catalogs`]), and its version is `codex --version`, each kept for
+//!   each executable it runs once Codex has answered. Every question put to
+//!   Codex is bounded, and its process tree ended past the bound ([`ask`]). A launch names a model with `-m` and
+//!   an effort with `-c model_reasoning_effort`; an effort the model lacks
+//!   is refused before it starts, naming both. A version outside
+//!   [`TESTED_VERSIONS`] is a warning, and the launch goes ahead.
+//! - Whether it is signed in is what `codex login status` says
+//!   ([`sign_in`]).
 //!
 //! On Windows Codex is an npm shim (`codex.cmd`), which the platform
 //! launcher runs as Node on its script, so no argument passes through
@@ -40,18 +50,22 @@
 //! named in [`AgentBackend::credential_paths`] and never opened.
 
 pub mod argv;
+pub mod ask;
+pub mod catalogs;
 pub mod history;
 pub mod hook;
+pub mod models;
 pub mod server_name;
+pub mod sign_in;
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::{BackendId, WorkspacePart, WorkspaceSupport};
+use floti_protocol::channels::sessions::EffortLevel;
+use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 use toml::Value;
 
 use super::rules::Rule;
@@ -60,7 +74,8 @@ use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
     ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
     LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration,
-    ResumeRequest, Resumer, StatusOrigin, TestedVersions, ToolRule, Transcript, Version,
+    ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions, ToolRule,
+    Transcript, Version, VersionCheck,
 };
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{Native as NativeShell, ShellFamily};
@@ -115,6 +130,13 @@ pub struct CodexSettings {
     /// Folders `program`, when it is a bare name, is looked for in before
     /// `PATH`.
     pub search_first: Vec<PathBuf>,
+    /// The `PATH` the user's environment gives, which a bare `program` is
+    /// looked for on after `search_first`; `None` looks on none, as for an
+    /// environment that names no `PATH`.
+    pub path: Option<OsString>,
+    /// How long one question put to Codex may take before its tree is
+    /// ended: [`ask::ASK_WITHIN`].
+    pub ask_within: Duration,
 }
 
 impl CodexSettings {
@@ -131,6 +153,8 @@ impl CodexSettings {
             config_dir,
             pass_config_dir,
             search_first: launcher::Native.user_bin_folders(home),
+            path: env.var_any_case("PATH").cloned(),
+            ask_within: ask::ASK_WITHIN,
         })
     }
 }
@@ -142,14 +166,22 @@ pub struct CodexBackend {
     /// The executable the user chose in setup, run in place of the one
     /// `settings` name.
     chosen: RwLock<Option<PathBuf>>,
+    /// The version the executable launched last reported, and that
+    /// executable.
+    version: Mutex<Option<(OsString, VersionCheck)>>,
+    /// The catalog of the executable launched last.
+    catalogs: Arc<catalogs::Catalogs>,
 }
 
 impl CodexBackend {
     pub fn new(settings: CodexSettings) -> Self {
+        let catalogs = catalogs::Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER);
         Self {
             id: BackendId::new(ID),
             settings,
             chosen: RwLock::new(None),
+            version: Mutex::new(None),
+            catalogs,
         }
     }
 
@@ -160,12 +192,80 @@ impl CodexBackend {
     /// The executable launched now: the one the user chose, else the one
     /// setup finds, else the bare name for the OS to refuse.
     fn executable_now(&self) -> OsString {
+        self.executable_found()
+            .map_or_else(|| self.settings.program.clone(), PathBuf::into_os_string)
+    }
+
+    /// The one the user chose, else the one setup finds; `None` when there
+    /// is neither, and nothing is run to ask it anything.
+    fn executable_found(&self) -> Option<PathBuf> {
         self.chosen
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .or_else(|| self.discovered())
-            .map_or_else(|| self.settings.program.clone(), PathBuf::into_os_string)
+    }
+
+    /// Runs `executable` with `args` as a launch runs it, within the
+    /// settings' bound.
+    fn ask(&self, executable: &OsStr, args: &[&str]) -> ask::Asked {
+        ask::ask(
+            &executable.to_owned(),
+            args,
+            &self.session_env(),
+            self.settings.ask_within,
+        )
+    }
+
+    /// The installed version against [`TESTED_VERSIONS`], kept for each
+    /// executable launched once Codex has answered; Unknown with none to
+    /// ask, or one that did not answer, which is asked again next time.
+    pub fn version_check(&self) -> VersionCheck {
+        let Some(executable) = self.executable_found() else {
+            return VersionCheck::Unknown;
+        };
+        once_for(
+            &self.version,
+            executable.into_os_string(),
+            |executable| match self.ask(executable, &["--version"]) {
+                ask::Asked::Answered(answer) if answer.succeeded => {
+                    Some(TESTED_VERSIONS.check(&answer.stdout))
+                }
+                ask::Asked::Answered(_) => Some(VersionCheck::Unknown),
+                ask::Asked::TimedOut | ask::Asked::NotStarted => None,
+            },
+        )
+        .unwrap_or(VersionCheck::Unknown)
+    }
+
+    /// Its catalog, as `codex debug models` printed it, waiting for it to be
+    /// read; `None` with none to ask, one that printed no catalog, or one
+    /// that did not answer.
+    pub fn catalog(&self) -> Option<models::Catalog> {
+        let executable = self.executable_found()?.into_os_string();
+        self.catalogs.read(&executable, self.session_env())
+    }
+
+    /// Its catalog as far as it has been read, without waiting; a read is
+    /// started where none has been.
+    fn catalog_known(&self) -> Option<models::Catalog> {
+        let executable = self.executable_found()?.into_os_string();
+        self.catalogs.read_ahead(&executable, self.session_env());
+        self.catalogs.known(&executable)
+    }
+
+    /// Why a launch of `model` cannot be given `effort`, or `None` when it
+    /// can: the model's own levels, or with no model named those of every
+    /// model Codex lists.
+    fn effort_refused(&self, model: Option<&str>, effort: EffortLevel) -> Option<String> {
+        let model = model.map(str::trim).filter(|model| !model.is_empty());
+        let takes = match model {
+            Some(model) => self.efforts_of(model),
+            None => self
+                .catalog()
+                .map_or_else(|| models::LADDER.to_vec(), |catalog| catalog.efforts()),
+        };
+        models::refusal(model, effort, &takes)
     }
 
     /// `codex` with `args`, as the OS has to start it: an npm shim on
@@ -201,6 +301,14 @@ impl CodexBackend {
         folder: &LaunchFolder,
     ) -> Result<Launch> {
         let mut warnings = Vec::new();
+        if let Some(effort) = composition.effort
+            && let Some(refused) = self.effort_refused(composition.model.as_deref(), effort)
+        {
+            return Err(Error::Refused(refused));
+        }
+        if let VersionCheck::Untested { warning, .. } = self.version_check() {
+            warnings.push(warning);
+        }
         let overlays = existing(&composition.overlays, |path| {
             warnings.push(format!(
                 "Overlay skipped - {} is not there any more.",
@@ -234,6 +342,7 @@ impl CodexBackend {
             tool_args: &registration.args,
             permission_args: &permission_args,
             model: composition.model.as_deref(),
+            effort: composition.effort.map(models::word_of),
             prompt,
         });
         let program = self.program(&args);
@@ -433,7 +542,51 @@ impl AgentBackend for CodexBackend {
         Some(self)
     }
 
-    /// `auth.json` and the sandbox's own secrets, `.sandbox-secrets`.
+    fn sign_in(&self) -> Option<&dyn SignInCheck> {
+        Some(self)
+    }
+
+    /// The models its picker lists, in its order, from its catalog as far
+    /// as it has been read: none until it has.
+    fn models(&self) -> Vec<String> {
+        self.catalog_known()
+            .map(|catalog| catalog.listed())
+            .unwrap_or_default()
+    }
+
+    /// The levels some listed model takes, from its catalog as far as it has
+    /// been read; the whole ladder until it has, or when there is no catalog
+    /// to read, and Codex decides.
+    fn efforts(&self) -> Vec<EffortLevel> {
+        self.catalog_known()
+            .map_or_else(|| models::LADDER.to_vec(), |catalog| catalog.efforts())
+    }
+
+    /// The model's own levels, listed or hidden, waiting for the catalog to
+    /// be read; those of every listed model for one the catalog does not
+    /// know, and the whole ladder with no catalog.
+    fn efforts_of(&self, model: &str) -> Vec<EffortLevel> {
+        let Some(catalog) = self.catalog() else {
+            return models::LADDER.to_vec();
+        };
+        catalog
+            .model(model)
+            .map_or_else(|| catalog.efforts(), |known| known.efforts.clone())
+    }
+
+    fn read_choices_ahead(&self) {
+        let _ = self.catalog_known();
+    }
+
+    fn choices_read_within(&self, within: Duration) {
+        if let Some(executable) = self.executable_found() {
+            self.catalogs.wait(&executable.into_os_string(), within);
+        }
+    }
+
+    /// `auth.json`, and the sandbox's own secrets, `.sandbox-secrets`. A
+    /// sign-in Codex keeps in the OS's keyring is never read either: Floti
+    /// asks `codex login status` ([`sign_in`]).
     fn credential_paths(&self) -> Vec<PathBuf> {
         vec![
             self.settings.config_dir.join("auth.json"),
@@ -559,6 +712,51 @@ pub fn hook_args(
     args
 }
 
+/// `codex login status`, run as a launch runs Codex.
+impl SignInCheck for CodexBackend {
+    fn signed_in(&self) -> SignIn {
+        let Some(executable) = self.executable_found() else {
+            return SignIn {
+                signed_in: Knowable::Unknown,
+                signal: "codex was not found, so it could not be asked".to_owned(),
+            };
+        };
+        sign_in::from_status(
+            self.ask(executable.as_os_str(), &["login", "status"])
+                .answer()
+                .map(|answer| {
+                    (
+                        answer.succeeded,
+                        format!("{}\n{}", answer.stdout, answer.stderr),
+                    )
+                }),
+        )
+    }
+
+    fn sign_in_command(&self) -> &str {
+        sign_in::SIGN_IN_COMMAND
+    }
+}
+
+/// `read` for `executable`, kept in `cell` once it answers `Some` and read
+/// again only for another executable; a `None` is not kept, and is read
+/// again next time.
+fn once_for<T: Clone>(
+    cell: &Mutex<Option<(OsString, T)>>,
+    executable: OsString,
+    read: impl FnOnce(&OsStr) -> Option<T>,
+) -> Option<T> {
+    let mut kept = cell.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((for_executable, value)) = kept.as_ref()
+        && *for_executable == executable
+    {
+        return Some(value.clone());
+    }
+    let value = read(&executable)?;
+    *kept = Some((executable, value.clone()));
+    Some(value)
+}
+
 impl AgentTools for CodexBackend {
     fn register(
         &self,
@@ -603,35 +801,30 @@ impl ExecutableSetup for CodexBackend {
         let program = &self.settings.program;
         let bare =
             Path::new(program).components().count() == 1 && !Path::new(program).is_absolute();
-        if bare
-            && let Some(found) = self
-                .settings
-                .search_first
-                .iter()
-                .find_map(|folder| launcher::Native.find(folder.join(program).as_os_str()))
-        {
-            return Some(found);
+        if !bare {
+            return launcher::Native.find(program);
         }
-        launcher::Native.find(program)
+        let on_path = self
+            .settings
+            .path
+            .iter()
+            .flat_map(std::env::split_paths)
+            .filter(|folder| folder.is_absolute());
+        self.settings
+            .search_first
+            .iter()
+            .cloned()
+            .chain(on_path)
+            .find_map(|folder| launcher::Native.find(folder.join(program).as_os_str()))
     }
 
     fn version(&self, chosen: Option<&Path>) -> Option<String> {
-        let executable = chosen.map_or_else(|| self.executable_now(), |path| path.into());
-        let program = launcher::Native.resolve(&executable, &["--version".into()]);
-        let mut command = Command::new(&program.program);
-        command
-            .args(&program.args)
-            .envs(self.session_env())
-            .envs(program.env)
-            .stdin(Stdio::null())
-            .stderr(Stdio::null());
-        launcher::Native.windowless(&mut command);
-        let output = command.output().ok()?;
-        output
-            .status
-            .success()
-            .then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-            .filter(|text| !text.is_empty())
+        let executable = chosen
+            .map(Path::to_path_buf)
+            .or_else(|| self.executable_found())?;
+        let answer = self.ask(executable.as_os_str(), &["--version"]).answer()?;
+        let said = answer.stdout.trim();
+        (answer.succeeded && !said.is_empty()).then(|| said.to_owned())
     }
 
     fn version_command(&self) -> &str {

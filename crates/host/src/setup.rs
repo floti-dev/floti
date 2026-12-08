@@ -37,13 +37,17 @@
 //! sudo, and a refusal fails setup before anything is registered.
 //!
 //! First it checks every agent the host has an adapter for, Claude Code
-//! first: that it is installed and its version is in the range its backend
-//! was tested with, found and asked (for Claude Code, `claude --version`) the
-//! backend's own way and without reading a credential
-//! ([`this_computer::agents_here`]). For each that is not, or where that
-//! could not be told, setup says so on standard output in one sentence naming
-//! what to run, and goes on with everything else: an agent missing or out of
-//! range changes neither what setup does nor its exit status.
+//! first: that it is installed, its version is in the range its backend
+//! was tested with and, where its backend can ask, that it is signed in,
+//! found and asked (for Claude Code, `claude --version`; for Codex,
+//! `codex --version` and `codex login status`) the backend's own way and
+//! without reading a credential ([`this_computer::agents_here`]). It lists
+//! each installed agent with its version, and whether it is signed in, in a
+//! line of its own. Claude Code, the default, missing is a problem; another
+//! agent that is not installed is said to be, which is no problem. For each problem, or where something could not be told,
+//! setup says so on standard output in one sentence naming what to run, and
+//! goes on with everything else: an agent missing, out of range or signed
+//! out changes neither what setup does nor its exit status.
 //!
 //! Then, when this floti is the one in the user's own folder, where the
 //! install scripts and `floti install-self` put it
@@ -337,9 +341,10 @@ fn native_desktop(choice: DesktopChoice, signed_in: bool) {
 }
 
 /// What setup says of every agent the host has an adapter for, for the user
-/// `env` describes: one sentence naming what to run for each that is missing
-/// or outside its tested range, in the order the host lists them, and none
-/// for one that is installed and in its range.
+/// `env` describes, in the order the host lists them: one sentence listing
+/// each installed agent with its version (and that it is signed in, where
+/// its backend can ask), and one sentence naming what to run for each that
+/// is missing, outside its tested range or not signed in.
 pub fn agent_sentences(env: &UserEnv) -> Vec<String> {
     this_computer::agents_here(env, NativeShell.family())
         .iter()

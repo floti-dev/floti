@@ -186,8 +186,8 @@ fn floti_command(dirs: &TestDirs, runtime: &Path) -> Command {
         .env(LOG_DIR_VAR, &dirs.logs)
         .env(CONFIG_DIR_VAR, &dirs.config)
         .env(RUNTIME_DIR_VAR, runtime)
-        // Never the real `claude` for a host it starts: Claude Code is the default backend.
-        .env("PATH", floti_host::testkit::path_without_claude())
+        // Never a real agent for a host it starts.
+        .envs(dirs.floti_env())
         .env("HOME", &dirs.home)
         .env("USERPROFILE", &dirs.home)
         .env("FAKE_SSH_FLOTI", env!("CARGO_BIN_EXE_floti"))
@@ -1392,6 +1392,15 @@ enum Claude {
     Missing,
 }
 
+/// The Codex doctor finds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Codex {
+    /// The fake, on its `PATH`, signed in and reporting 0.174.0.
+    Installed,
+    /// None anywhere it looks.
+    Missing,
+}
+
 /// The fake Claude Code CLI.
 fn fake_claude() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1416,17 +1425,29 @@ fn not_looked_at() -> [String; 2] {
 /// `fail` as the fake ssh's failure and the fake Claude Code installed, and
 /// waits for it to end.
 async fn doctor(dirs: &TestDirs, args: &[&str], stdin: &[u8], fail: Option<&str>) -> Doctored {
-    doctor_with(dirs, args, stdin, fail, Claude::Installed(None)).await
+    doctor_with(
+        dirs,
+        args,
+        stdin,
+        fail,
+        Claude::Installed(None),
+        Codex::Installed,
+    )
+    .await
 }
 
-/// [`doctor`] with `claude` as the Claude Code it finds. Its `PATH` is one
-/// empty folder, so the only `claude` it can find is the test's.
+/// [`doctor`] with `claude` as the Claude Code it finds, signed in by a key
+/// in its environment, and `codex` as the Codex. Its `PATH` is one empty
+/// folder and, with Codex installed, the fake Codex's, so the only `claude`
+/// it can find is the test's, and the only `codex` the fake, which is signed
+/// in.
 async fn doctor_with(
     dirs: &TestDirs,
     args: &[&str],
     stdin: &[u8],
     fail: Option<&str>,
     claude: Claude,
+    codex: Codex,
 ) -> Doctored {
     let bin = dirs.home.join(".local").join("bin");
     let nothing = dirs.root().join("no programs");
@@ -1436,10 +1457,19 @@ async fn doctor_with(
         std::fs::remove_file(entry.unwrap().path()).unwrap();
     }
     let mut command = floti_command(dirs, &dirs.runtime);
+    // Its own version, whatever `FAKE_AGENT_VERSION` says for Claude Code.
+    dirs.floti_codex().report_version("0.174.0");
+    let codex_bin = dirs.floti_codex().bin_folder();
+    let folders = match codex {
+        Codex::Installed => vec![nothing.as_path(), codex_bin],
+        Codex::Missing => vec![nothing.as_path()],
+    };
+    let path = std::env::join_paths(folders).expect("a PATH");
     command
         .arg("doctor")
         .args(args)
-        .env("PATH", &nothing)
+        .env("PATH", path)
+        .env("ANTHROPIC_API_KEY", "not-a-real-key")
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("FAKE_AGENT_VERSION");
     if let Claude::Installed(version) = claude {
@@ -1518,6 +1548,23 @@ fn answers(line: &str, name: &str) -> bool {
 /// How many lines doctor says of how this computer's host stands.
 const STANDING: usize = 5;
 
+/// The line doctor lists the fake Codex on.
+const CODEX_LISTED: &str = "This PC: Codex 0.174.0 is installed and signed in";
+
+/// The line doctor says of a Codex it finds nowhere, which fails nothing.
+const CODEX_MISSING: &str = "This PC: Codex is not installed";
+
+/// Asserts `lines` list the fake Claude Code, then the fake Codex, each
+/// installed and signed in.
+fn agents_listed(lines: &[&str]) {
+    assert!(
+        matches!(lines, [claude, codex] if claude.starts_with("This PC: Claude Code ")
+            && claude.ends_with(" is installed and signed in")
+            && *codex == CODEX_LISTED),
+        "{lines:?}"
+    );
+}
+
 /// Asserts `lines` are how the test host stands, as doctor asks it and says
 /// it through the status module `desktop_status` uses: its floti and
 /// protocol, its folders, no agent CLI to find (the fake agent runs as a
@@ -1568,24 +1615,26 @@ async fn s6_floti_doctor_prints_one_line_per_host_and_fails_when_any_does_not_an
     let checked = doctor(dirs, &[], b"", Some("denied")).await;
     assert_eq!(checked.code, Some(1), "{checked:?}");
     let lines: Vec<&str> = checked.stdout.lines().collect();
-    assert_eq!(lines.len(), 6 + STANDING, "{checked:?}");
+    assert_eq!(lines.len(), 8 + STANDING, "{checked:?}");
     assert!(answers(lines[0], "This PC"), "{checked:?}");
     // Then how this computer's host stands, which is no problem.
     stands(&lines[1..=STANDING], dirs);
     let lines = [&lines[..1], &lines[1 + STANDING..]].concat();
-    // Beside this computer's host, what it could not tell here; Claude Code
-    // is in the tested range, so nothing is said of it.
+    // Beside this computer's host, what it could not tell here, and the
+    // agents listed: each in the tested range and signed in, so nothing more
+    // is said of them.
     assert_eq!(lines[1..3], not_looked_at(), "{checked:?}");
-    assert!(answers(lines[3], "box"), "{checked:?}");
+    agents_listed(&lines[3..5]);
+    assert!(answers(lines[5], "box"), "{checked:?}");
     assert_eq!(
-        lines[4],
+        lines[6],
         format!(
             "build-box: does not answer: {TARGET}: Permission denied (publickey,password). | try by hand: {}",
             tried_by_hand(&ssh_transport())
         )
     );
     assert!(
-        lines[5].starts_with("new-box: not added yet:"),
+        lines[7].starts_with("new-box: not added yet:"),
         "{checked:?}"
     );
     assert!(checked.stderr.is_empty(), "{checked:?}");
@@ -1616,7 +1665,7 @@ async fn s6_floti_doctor_prints_one_line_per_host_and_fails_when_any_does_not_an
     );
     let checked = doctor(dirs, &[], b"", None).await;
     assert_eq!(checked.code, Some(0), "{checked:?}");
-    assert_eq!(checked.stdout.lines().count(), 4 + STANDING, "{checked:?}");
+    assert_eq!(checked.stdout.lines().count(), 6 + STANDING, "{checked:?}");
     world.stop().await;
 }
 
@@ -1632,10 +1681,10 @@ async fn floti_doctor_reports_claude_code_missing_or_out_of_range_on_one_line_wi
         .map(|folder| folder.display().to_string())
         .collect();
 
-    let missing = doctor_with(dirs, &[], b"", None, Claude::Missing).await;
+    let missing = doctor_with(dirs, &[], b"", None, Claude::Missing, Codex::Installed).await;
     assert_eq!(missing.code, Some(1), "{missing:?}");
     let lines: Vec<&str> = missing.stdout.lines().collect();
-    assert_eq!(lines.len(), 4 + STANDING, "{missing:?}");
+    assert_eq!(lines.len(), 5 + STANDING, "{missing:?}");
     assert!(answers(lines[0], "This PC"), "{missing:?}");
     stands(&lines[1..=STANDING], dirs);
     let lines = [&lines[..1], &lines[1 + STANDING..]].concat();
@@ -1647,26 +1696,86 @@ async fn floti_doctor_reports_claude_code_missing_or_out_of_range_on_one_line_wi
             looked_in.join(" or ")
         )
     );
+    assert_eq!(lines[4], CODEX_LISTED, "{missing:?}");
 
-    let older = doctor_with(dirs, &[], b"", None, Claude::Installed(Some("2.0.3"))).await;
+    // Outside the range, it is listed, then the version is a problem with
+    // its fix, and Codex is listed after.
+    let older = doctor_with(
+        dirs,
+        &[],
+        b"",
+        None,
+        Claude::Installed(Some("2.0.3")),
+        Codex::Installed,
+    )
+    .await;
     assert_eq!(older.code, Some(1), "{older:?}");
+    let lines: Vec<&str> = older.stdout.lines().rev().take(3).collect();
     assert_eq!(
-        older.stdout.lines().last(),
-        Some(
-            "This PC: Claude Code 2.0.3 is older than Floti was tested with 2.1.277 up to but not including 2.2.0 | fix: claude update"
-        ),
+        lines,
+        [
+            CODEX_LISTED,
+            "This PC: Claude Code 2.0.3 is older than Floti was tested with 2.1.277 up to but not including 2.2.0 | fix: claude update",
+            "This PC: Claude Code 2.0.3 is installed and signed in",
+        ],
         "{older:?}"
     );
 
-    let newer = doctor_with(dirs, &[], b"", None, Claude::Installed(Some("2.4.0"))).await;
+    let newer = doctor_with(
+        dirs,
+        &[],
+        b"",
+        None,
+        Claude::Installed(Some("2.4.0")),
+        Codex::Installed,
+    )
+    .await;
     assert_eq!(newer.code, Some(1), "{newer:?}");
+    let lines: Vec<&str> = newer.stdout.lines().rev().take(2).collect();
     assert!(
-        newer.stdout.lines().last().is_some_and(|line| line
-            .starts_with("This PC: Claude Code 2.4.0 is newer than")
-            && line.ends_with(" | fix: claude install 2.1.277 --force")),
+        matches!(lines.as_slice(), [codex, version] if *codex == CODEX_LISTED
+            && version.starts_with("This PC: Claude Code 2.4.0 is newer than")
+            && version.ends_with(" | fix: claude install 2.1.277 --force")),
         "{newer:?}"
     );
     assert!(newer.stderr.is_empty(), "{newer:?}");
+    world.stop().await;
+}
+
+/// Codex is an agent the user may add: doctor says it is not installed,
+/// and that fails nothing beside a Claude Code that is fine, while a
+/// missing Claude Code still fails doctor on its own line.
+#[tokio::test(flavor = "multi_thread")]
+async fn floti_doctor_says_codex_is_not_installed_and_fails_only_for_a_missing_claude_code() {
+    let world = World::start();
+    let dirs = &world.dirs;
+
+    let beside_claude = doctor_with(
+        dirs,
+        &[],
+        b"",
+        None,
+        Claude::Installed(None),
+        Codex::Missing,
+    )
+    .await;
+    assert_eq!(beside_claude.code, Some(0), "{beside_claude:?}");
+    let lines: Vec<&str> = beside_claude.stdout.lines().rev().take(2).collect();
+    assert!(
+        matches!(lines.as_slice(), [codex, claude] if *codex == CODEX_MISSING
+            && claude.starts_with("This PC: Claude Code ")
+            && claude.ends_with(" is installed and signed in")),
+        "{beside_claude:?}"
+    );
+
+    let alone = doctor_with(dirs, &[], b"", None, Claude::Missing, Codex::Missing).await;
+    assert_eq!(alone.code, Some(1), "{alone:?}");
+    let lines: Vec<&str> = alone.stdout.lines().rev().take(2).collect();
+    assert!(
+        matches!(lines.as_slice(), [codex, claude] if *codex == CODEX_MISSING
+            && claude.starts_with("This PC: Claude Code is not installed: ")),
+        "{alone:?}"
+    );
     world.stop().await;
 }
 
@@ -1676,14 +1785,16 @@ async fn s6_floti_doctor_starts_no_host_and_says_none_is_running_on_this_compute
     let checked = doctor(&dirs, &[], b"", None).await;
     assert_eq!(checked.code, Some(1), "{checked:?}");
     let [entry, path] = not_looked_at();
+    let lines: Vec<&str> = checked.stdout.lines().collect();
     assert_eq!(
-        checked.stdout.lines().collect::<Vec<_>>(),
+        lines[..3],
         [
             "This PC: does not answer: no Floti host has started on this computer yet.",
             entry.as_str(),
             path.as_str(),
         ]
     );
+    agents_listed(&lines[3..]);
     // It started none: there is still no host key in the data folder.
     assert!(host_public_key(&dirs.data).unwrap().is_none());
 }
@@ -1721,8 +1832,8 @@ impl UnitHost {
             .env(RUNTIME_DIR_VAR, &dirs.runtime)
             .env("HOME", &dirs.home)
             .env("USERPROFILE", &dirs.home)
-            // Never the real `claude`: Claude Code is the default backend.
-            .env("PATH", floti_host::testkit::path_without_claude())
+            // Never a real agent: Claude Code is the default backend.
+            .envs(dirs.floti_env())
             // The shell sessions run where `%COMSPEC%` is not set, rather
             // than the user's own and whatever its start-up files print.
             .env("SHELL", "/bin/sh")

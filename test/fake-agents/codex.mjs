@@ -23,8 +23,19 @@
 //   `SessionStart` with `source: "resume"` and the same id, its
 //   `transcript_path` spelled with `\\?\` in front on Windows. An id with no
 //   rollout is refused at startup.
-// - `--version` (`codex-cli 0.174.0`; `FAKE_AGENT_VERSION` changes it) and
-//   `--help`, which lists `--approve-for-me` as 0.174.0's does.
+// - `--version` (`codex-cli 0.174.0`; a `fake-version` file in `CODEX_HOME`,
+//   else `FAKE_AGENT_VERSION`, changes it) and `--help`, which
+//   lists `--approve-for-me` as 0.174.0's does.
+// - `login status`, as 0.174.0 answers it on its standard error: `Logged in
+//   using ChatGPT` (exit 0), or `Not logged in` (exit 1) while a
+//   `fake-signed-out` file is in `CODEX_HOME`.
+// - `debug models`, its catalog as JSON on one line: the models 0.174.0
+//   printed on the proof's machine (two listed, three hidden), each cut to
+//   the fields Floti reads and a few beside them, or what a
+//   `fake-models.json` file in `CODEX_HOME` holds. While a `fake-models-hang`
+//   file is there it never answers, and starts a process of its own that
+//   holds its output open, as a Codex waiting on its sandbox's setup does;
+//   it writes its own pid and that process's to `fake-models-hang.pids`.
 // - `-c key=value`, any number: the value is read as TOML, and as a literal
 //   string where it is not TOML, as Codex reads it; each is logged in
 //   `config` with what it read. It takes `hooks.<Event>`,
@@ -34,7 +45,8 @@
 // - `-a on-request|never`, `-s read-only|workspace-write|danger-full-access`,
 //   `--approve-for-me` (its own reviewer approves every escalation),
 //   `--dangerously-bypass-approvals-and-sandbox`, `--add-dir <dir>` (more
-//   writable folders), `-m <model>`, `-C <dir>`, and the opening prompt as one
+//   writable folders), `-m <model>` and `-c model_reasoning_effort=<level>`
+//   (logged as `model` and `effort`), `-C <dir>`, and the opening prompt as one
 //   positional argument, the first turn. Unset, `-a` is `on-request` and `-s`
 //   `workspace-write`.
 // - Hooks given with `-c` run only with `--dangerously-bypass-hook-trust`;
@@ -91,7 +103,7 @@
 //                key; logged in `mcpCalls`.
 //   anything else  a prompt: a turn, recorded and answered
 
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -108,7 +120,6 @@ import {
 } from './common.mjs'
 
 const BACKEND = 'codex'
-const VERSION = fakeVersion('0.174.0')
 const argv = process.argv.slice(2)
 const out = (text) => process.stdout.write(text)
 const onWindows = process.platform === 'win32'
@@ -159,6 +170,21 @@ if (parsed.command === 'resume') {
 }
 const opts = parsed.options
 
+const home = (process.env.CODEX_HOME ?? '').trim()
+const homeFile = (name) => (home === '' ? null : join(home, name))
+
+/**
+ * The version it reports: its `fake-version` file, else `FAKE_AGENT_VERSION`,
+ * else 0.174.0. The file is its own, so it wins over the variable every fake
+ * reads, which a test may set for another agent beside it.
+ */
+function reportedVersion() {
+  const file = homeFile('fake-version')
+  const written = file !== null && existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
+  return written === '' ? fakeVersion('0.174.0') : written
+}
+const VERSION = reportedVersion()
+
 if (opts.version) {
   out(`codex-cli ${VERSION}\n`)
   process.exit(0)
@@ -190,8 +216,67 @@ if (opts.help) {
   process.exit(0)
 }
 
+/** Refuses to go on without `CODEX_HOME`, so nothing it does reaches `~/.codex`. */
+function requireHome() {
+  if (home === '') {
+    process.stderr.write('error: the fake codex runs only with CODEX_HOME set, so it never reads ~/.codex\n')
+    process.exit(1)
+  }
+}
+
+// The catalog `codex debug models` printed for 0.174.0, each model cut to the
+// fields Floti reads and a few beside them.
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max']
+const catalogModel = (slug, displayName, visibility, priority, levels = LEVELS) => ({
+  slug,
+  display_name: displayName,
+  description: `${displayName} (fake)`,
+  default_reasoning_level: 'medium',
+  supported_reasoning_levels: levels.map((effort) => ({ effort, description: `${effort} reasoning` })),
+  shell_type: 'unified_exec',
+  visibility,
+  supported_in_api: true,
+  priority
+})
+const CATALOG = {
+  models: [
+    catalogModel('gpt-reserve', 'GPT-Reserve', 'hide', 1),
+    catalogModel('gpt-6-luna', 'GPT-6-Luna', 'list', 2),
+    catalogModel('gpt-5.6-terra', 'GPT-5.6-Terra', 'hide', 3, [...LEVELS, 'ultra']),
+    catalogModel('gpt-5.6-luna', 'GPT-5.6-Luna', 'list', 4),
+    catalogModel('codex-auto-review', 'Codex Auto Review', 'hide', 5)
+  ]
+}
+
+if (parsed.command === 'login' && parsed.rest.length === 1 && parsed.rest[0] === 'status') {
+  requireHome()
+  if (existsSync(homeFile('fake-signed-out'))) {
+    process.stderr.write('Not logged in\n')
+    process.exit(1)
+  }
+  process.stderr.write('Logged in using ChatGPT\n')
+  process.exit(0)
+}
+
+if (parsed.command === 'debug' && parsed.rest.length === 1 && parsed.rest[0] === 'models') {
+  requireHome()
+  if (existsSync(homeFile('fake-models-hang'))) {
+    const held = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60000)'], {
+      stdio: ['ignore', 'inherit', 'inherit'],
+      windowsHide: true,
+    })
+    writeFileSync(homeFile('fake-models-hang.pids'), `${process.pid}\n${held.pid}\n`)
+    // Never answers: nothing after this runs.
+    await new Promise(() => setInterval(() => {}, 60000))
+  } else {
+    const file = homeFile('fake-models.json')
+    out(existsSync(file) ? `${readFileSync(file, 'utf8').trim()}\n` : `${JSON.stringify(CATALOG)}\n`)
+    process.exit(0)
+  }
+}
+
 if (parsed.command !== null) {
-  process.stderr.write(`error: the fake codex has no '${parsed.command}' subcommand\n`)
+  process.stderr.write(`error: the fake codex has no '${[parsed.command, ...parsed.rest].join(' ')}' subcommand\n`)
   process.exit(2)
 }
 
@@ -200,11 +285,7 @@ if (parsed.positionals.length > 1) {
   process.exit(2)
 }
 
-const home = (process.env.CODEX_HOME ?? '').trim()
-if (home === '') {
-  process.stderr.write('error: the fake codex runs only with CODEX_HOME set, so it never reads ~/.codex\n')
-  process.exit(1)
-}
+requireHome()
 
 if (opts.cd !== undefined) process.chdir(resolve(opts.cd))
 const cwd = process.cwd()
@@ -467,6 +548,7 @@ const runLog = new RunLog(home, {
   conversation,
   resumed: resumeId !== null,
   model: opts.model ?? null,
+  effort: typeof config.model_reasoning_effort === 'string' ? config.model_reasoning_effort : null,
   approval,
   sandbox,
   approveForMe: opts.approveForMe === true,

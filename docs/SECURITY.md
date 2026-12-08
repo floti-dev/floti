@@ -15,16 +15,36 @@ together. The agent tools listener's token and origin rules are in
   own status command where it has one, by an artefact existing where it does
   not, and is Unknown otherwise. For Claude Code that is an artefact existing
   (`.credentials.json`, `ANTHROPIC_API_KEY`, the onboarding record in
-  `.claude.json`). Never open those, `hosts.yml`, an agent's or GitHub's
+  `.claude.json`). For Codex it is `codex login status`
+  (`agent/codex/sign_in.rs`): its credentials are `auth.json` and
+  `.sandbox-secrets` in its config folder (`$CODEX_HOME`, else `~/.codex`),
+  or its entry in the OS's keyring where its config keeps the sign-in there,
+  and none of them is opened. For a key, `codex login status` follows the way
+  it signed in with a masked part of the key (its first and last few
+  characters). Floti keeps the way only when it is one it knows (ChatGPT, an
+  API key) and otherwise says just that it is signed in, so nothing else
+  Codex printed is kept, logged or passed on. Never open those, `hosts.yml`, an agent's or GitHub's
   keyring entry or `GH_TOKEN`,
   and never run a command that prints a credential. The remedy for "not signed
   in" is a sentence naming the agent's login command (`claude` for Claude
-  Code).
+  Code, `codex login` for Codex).
 - `~/.claude/sessions` keeps a `<pid>.<sha256>.key` credential beside every
   `<pid>.json`. The host's Claude Code status reader
   (`agent/claude_code/status.rs`) reads `.json` files only; never widen it.
 - `CLAUDE_CONFIG_DIR` moves credentials too, so a session pointed at a fixture
   home cannot sign in.
+
+## Agent hooks
+
+- Every Codex launch passes `--dangerously-bypass-hook-trust`, which is what
+  lets Floti's own `floti hook codex`, given with `-c hooks.<Event>`, run at
+  all. It skips Codex's review of every enabled hook layer for that launch,
+  not Floti's alone: the user's own hooks in `~/.codex`, those of the
+  plugins the user enabled, and a project's `.codex` hooks where the user
+  trusted that folder in Codex. A folder the user has not trusted in Codex
+  loads no `.codex` of its own, with or without the flag. So in a folder the
+  user trusted, a hook a repository adds or changes later runs in a Floti
+  launch without Codex asking first, as a project's hooks do in Claude Code.
 
 ## Browser pane
 

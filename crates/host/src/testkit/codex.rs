@@ -16,6 +16,7 @@ use crate::agent::codex::{CodexBackend, CodexSettings};
 use crate::platform::launcher::{self, ProgramLauncher};
 
 /// The fake Codex, installed under a test's folders.
+#[derive(Debug)]
 pub struct FakeCodex {
     program: PathBuf,
     home: PathBuf,
@@ -25,8 +26,18 @@ impl FakeCodex {
     /// Installs it under `dirs`: the package in a folder named like an npm
     /// prefix, and an empty `CODEX_HOME`.
     pub fn install(dirs: &TestDirs) -> Self {
-        let prefix = dirs.folder("npm prefix");
-        let home = dirs.folder("codex home");
+        Self::install_at(dirs.folder("npm prefix"), dirs.folder("codex home"))
+    }
+
+    /// Installs another under `dirs`, its folders named after `name`.
+    pub fn install_as(dirs: &TestDirs, name: &str) -> Self {
+        Self::install_at(
+            dirs.folder(&format!("{name} npm prefix")),
+            dirs.folder(&format!("{name} home")),
+        )
+    }
+
+    fn install_at(prefix: PathBuf, home: PathBuf) -> Self {
         Self {
             program: install_package(&prefix),
             home,
@@ -35,12 +46,19 @@ impl FakeCodex {
 
     /// The backend, running this install with its `CODEX_HOME`.
     pub fn backend(&self) -> CodexBackend {
-        CodexBackend::new(CodexSettings {
+        CodexBackend::new(self.settings())
+    }
+
+    /// What [`FakeCodex::backend`] is made with, for a test that changes one.
+    pub fn settings(&self) -> CodexSettings {
+        CodexSettings {
             program: self.program.clone().into_os_string(),
             config_dir: self.home.clone(),
             pass_config_dir: true,
             search_first: Vec::new(),
-        })
+            path: None,
+            ask_within: crate::agent::codex::ask::ASK_WITHIN,
+        }
     }
 
     /// Its `CODEX_HOME`.
@@ -51,6 +69,55 @@ impl FakeCodex {
     /// The program a launch names: the shim, or the script on macOS and Linux.
     pub fn program(&self) -> &Path {
         &self.program
+    }
+
+    /// The folder its program is in, which a `PATH` names to find it.
+    pub fn bin_folder(&self) -> &Path {
+        self.program.parent().expect("the program is in a folder")
+    }
+
+    /// Makes `codex --version` report `version`.
+    pub fn report_version(&self, version: &str) {
+        std::fs::write(self.home.join("fake-version"), version).expect("write fake-version");
+    }
+
+    /// Makes `codex login status` say it is not logged in.
+    pub fn sign_out(&self) {
+        std::fs::write(self.home.join("fake-signed-out"), "").expect("write fake-signed-out");
+    }
+
+    /// Makes `codex debug models` print `catalog` in place of the one
+    /// 0.174.0 printed.
+    pub fn use_catalog(&self, catalog: &Value) {
+        std::fs::write(self.home.join("fake-models.json"), catalog.to_string())
+            .expect("write fake-models.json");
+    }
+
+    /// Makes `codex debug models` never answer, with a process of its own
+    /// holding its output open.
+    pub fn hang_on_catalog(&self) {
+        std::fs::write(self.home.join("fake-models-hang"), "").expect("write fake-models-hang");
+    }
+
+    /// Makes `codex debug models` answer again.
+    pub fn answer_catalog(&self) {
+        std::fs::remove_file(self.home.join("fake-models-hang")).expect("remove fake-models-hang");
+    }
+
+    /// The pids of the last `codex debug models` that hung and of the
+    /// process it started, once it has written both.
+    pub fn hung_pids(&self) -> Option<[u32; 2]> {
+        let written = std::fs::read_to_string(self.home.join("fake-models-hang.pids")).ok()?;
+        let pids: Vec<u32> = written
+            .lines()
+            .filter_map(|line| line.parse().ok())
+            .collect();
+        <[u32; 2]>::try_from(pids).ok()
+    }
+
+    /// Forgets the pids of the last `codex debug models` that hung.
+    pub fn forget_hung_pids(&self) {
+        let _ = std::fs::remove_file(self.home.join("fake-models-hang.pids"));
     }
 
     /// Every run log the fake has written, in no order.

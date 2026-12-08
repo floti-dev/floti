@@ -92,8 +92,8 @@ fn floti_host_command(dirs: &TestDirs) -> Command {
         .env(RUNTIME_DIR_VAR, &dirs.runtime)
         .env("HOME", &dirs.home)
         .env("USERPROFILE", &dirs.home)
-        // Never the real `claude`: Claude Code is the default backend.
-        .env("PATH", floti_host::testkit::path_without_claude())
+        // Never a real agent: Claude Code is the default backend.
+        .envs(dirs.floti_env())
         .env_remove("CLAUDE_CONFIG_DIR")
         .env_remove("SSH_CONNECTION")
         .env_remove("SSH_CLIENT")

@@ -73,8 +73,8 @@ async fn update_stop(dirs: &TestDirs, folder: &Path, step: &str) -> Output {
         .env(LOG_DIR_VAR, &dirs.logs)
         .env(CONFIG_DIR_VAR, &dirs.config)
         .env(RUNTIME_DIR_VAR, &dirs.runtime)
-        // Never the real `claude` for a host it starts: Claude Code is the default backend.
-        .env("PATH", floti_host::testkit::path_without_claude())
+        // Never a real agent for a host it starts.
+        .envs(dirs.floti_env())
         .env("HOME", &dirs.home)
         .env("USERPROFILE", &dirs.home)
         .stdin(Stdio::null())

@@ -55,9 +55,36 @@ fn holds_claude(folder: &Path) -> bool {
 }
 
 impl TestDirs {
+    /// The fake Codex a `floti` this tree starts finds first on its `PATH`,
+    /// installed the first time it is asked for.
+    pub fn floti_codex(&self) -> &super::FakeCodex {
+        self.floti_codex
+            .get_or_init(|| super::FakeCodex::install_as(self, "floti's codex"))
+    }
+
+    /// The `PATH` and `CODEX_HOME` a `floti` a test starts is given, so the
+    /// host it runs finds no real agent: a `PATH` with no `claude`, which
+    /// finds [`TestDirs::floti_codex`] before any other `codex`, and that
+    /// fake's own `CODEX_HOME`. A real `codex` shares its folder with Node
+    /// on some computers, so it is put behind the fake rather than taken
+    /// off.
+    pub fn floti_env(&self) -> [(&'static str, OsString); 2] {
+        let codex = self.floti_codex();
+        let path = std::env::join_paths(
+            std::iter::once(codex.bin_folder().to_path_buf())
+                .chain(std::env::split_paths(&path_without_claude())),
+        )
+        .expect("a PATH");
+        [
+            ("PATH", path),
+            ("CODEX_HOME", codex.home().as_os_str().to_owned()),
+        ]
+    }
+
     /// The `floti` executable at `exe` with every folder in this tree and
     /// its home here, nothing it would read from the user's environment that
-    /// could reach a real session, and its output piped.
+    /// could reach a real session or agent ([`TestDirs::floti_env`]), and
+    /// its output piped.
     pub fn floti_command(&self, exe: impl AsRef<OsStr>) -> Command {
         let mut command = Command::new(exe);
         command
@@ -67,7 +94,7 @@ impl TestDirs {
             .env(RUNTIME_DIR_VAR, &self.runtime)
             .env("HOME", &self.home)
             .env("USERPROFILE", &self.home)
-            .env("PATH", path_without_claude())
+            .envs(self.floti_env())
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("SSH_CONNECTION")
             .env_remove("SSH_CLIENT")
