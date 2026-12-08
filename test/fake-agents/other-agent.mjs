@@ -30,7 +30,10 @@
 //   tool. Each run is logged in `hooks` as `{ event, answer }`. With a hook it
 //   writes no status reports of its own (OSC 7501) as its turns move: its
 //   status is the hook's. Without one, or with `--status-reports`, it reports
-//   each move itself.
+//   each move itself; at a turn's end it runs its hook first and reports idle
+//   after, once it is back at its prompt and reads what is typed. A number in
+//   `<home>/hook-delay-ms` makes each hook run take that much longer, as a
+//   slow hook program does: the agent reads nothing meanwhile.
 // - `--conversation <id>` names a new conversation; `--continue <id>` reopens
 //   one, and succeeds only in the folder it was recorded in. A prompt given
 //   with `--continue` is the next turn: it is answered and logged as
@@ -290,6 +293,15 @@ log.openingPrompt = parsed.positionals[0] ?? null
 // The hook
 // ---------------------------------------------------------------------------
 
+/** How much longer each hook run takes: `<home>/hook-delay-ms`, or none. */
+function hookDelayMs() {
+  try {
+    return Number(readFileSync(join(home, 'hook-delay-ms'), 'utf8').trim()) || 0
+  } catch {
+    return 0
+  }
+}
+
 /**
  * Runs the hook for `event` (Floti's format: `{ event, ... }`, to which the
  * conversation and its pid are added) and answers what it said: `allow`,
@@ -305,6 +317,9 @@ function runHook(event) {
     env: process.env,
     windowsHide: true
   })
+  const delay = hookDelayMs()
+  // Blocks as the hook program would: nothing typed is read meanwhile.
+  if (delay > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay)
   let answer = 'none'
   if (ran.error === undefined && ran.status === 0) {
     const printed = (ran.stdout ?? '').trim()
@@ -380,8 +395,8 @@ function endTurn(turn, text) {
   runningTurns.splice(at, 1)
   if (turn.timer !== null) clearTimeout(turn.timer)
   if (runningTurns.length === 0) {
-    reportStatus(['state=idle'])
     runHook({ event: 'turn-end' })
+    reportStatus(['state=idle'])
   }
   answer(text)
   drainQueue()
@@ -442,8 +457,8 @@ function useTool(tool, describe, entry, perform, settle) {
     const close = (result) => {
       if (carried) runHook({ event: 'after-tool' })
       toolTurn = false
-      reportStatus(['state=idle'])
       runHook({ event: 'turn-end' })
+      reportStatus(['state=idle'])
       settle(outcome, result)
       drainQueue()
     }
@@ -590,8 +605,8 @@ function run(line) {
   }
   if (command === '/wait') {
     ask('Allow fake tool?', (yes) => {
-      reportStatus(['state=idle'])
       runHook({ event: 'turn-end' })
+      reportStatus(['state=idle'])
       answer(yes ? 'Allowed.' : 'Denied.')
     })
     return

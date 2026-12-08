@@ -4110,6 +4110,38 @@ async fn a_send_right_after_a_prompt_appears_in_the_childs_records_is_queued_wit
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_message_queued_for_a_child_that_reports_its_own_status_is_taken_when_its_turn_ends_though_its_hook_is_slow()
+ {
+    let world = World::new();
+    // Each run of the child's hook takes far longer than the pause between
+    // a paste and its submit key.
+    std::fs::write(world.other.home().join("hook-delay-ms"), "1000")
+        .expect("slow the fake's hook");
+    let host = world.host().await;
+    let folder = world.project("send-slow-hook");
+    let parent = world.session(CLAUDE, &folder, "parent").await;
+    parent
+        .start(json!({ "task": "work", "name": "reporter", "backend": BARE }))
+        .await
+        .done();
+    let child = world.child_of(&parent, "reporter").await;
+    let _watch = world.hold_busy(&child).await;
+    assert_queued(
+        parent.send("reporter", "after the slow hook").await,
+        "reporter",
+        0,
+        "person_typed",
+    );
+
+    // Its turn ends: the child says it is idle only once it reads its
+    // terminal again, so the message is a turn of its own, not a paste left
+    // unsubmitted at its prompt.
+    world.release(&child).await;
+    world.took(&child, "after the slow hook").await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_send_goes_through_after_a_person_typed_a_line_whose_turn_was_over_before_any_pass_saw_it()
  {
     let world = World::new();
