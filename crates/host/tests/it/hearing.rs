@@ -4115,8 +4115,7 @@ async fn a_message_queued_for_a_child_that_reports_its_own_status_is_taken_when_
     let world = World::new();
     // Each run of the child's hook takes far longer than the pause between
     // a paste and its submit key.
-    std::fs::write(world.other.home().join("hook-delay-ms"), "1000")
-        .expect("slow the fake's hook");
+    std::fs::write(world.other.home().join("hook-delay-ms"), "1000").expect("slow the fake's hook");
     let host = world.host().await;
     let folder = world.project("send-slow-hook");
     let parent = world.session(CLAUDE, &folder, "parent").await;
