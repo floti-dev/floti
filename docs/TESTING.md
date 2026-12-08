@@ -677,7 +677,11 @@ in the shared run-log shape, with `conversation` (a UUID it picks), `config`
   while a `fake-signed-out` file is there (`FakeCodex::sign_out`).
   `debug models` prints the catalog 0.174.0 printed (two listed models and
   three hidden ones, each cut to a few fields), or a `fake-models.json` there
-  (`FakeCodex::use_catalog`); the contract's subject adds a listed model
+  (`FakeCodex::use_catalog`). While a `fake-models-hang` file is there it
+  never answers and starts a process of its own that holds its output open,
+  writing both pids to `fake-models-hang.pids` (`FakeCodex::hang_on_catalog`,
+  `hung_pids`), for the tests that a Codex that does not answer holds up
+  neither the host nor a launch past its bound. The contract's subject adds a listed model
   that lacks the upper levels, so the refusal of an effort a model lacks is
   driven. `-m` and `-c model_reasoning_effort` are logged as `model` and
   `effort`.

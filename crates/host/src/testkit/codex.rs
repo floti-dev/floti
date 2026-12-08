@@ -46,13 +46,19 @@ impl FakeCodex {
 
     /// The backend, running this install with its `CODEX_HOME`.
     pub fn backend(&self) -> CodexBackend {
-        CodexBackend::new(CodexSettings {
+        CodexBackend::new(self.settings())
+    }
+
+    /// What [`FakeCodex::backend`] is made with, for a test that changes one.
+    pub fn settings(&self) -> CodexSettings {
+        CodexSettings {
             program: self.program.clone().into_os_string(),
             config_dir: self.home.clone(),
             pass_config_dir: true,
             search_first: Vec::new(),
             path: None,
-        })
+            ask_within: crate::agent::codex::ask::ASK_WITHIN,
+        }
     }
 
     /// Its `CODEX_HOME`.
@@ -85,6 +91,33 @@ impl FakeCodex {
     pub fn use_catalog(&self, catalog: &Value) {
         std::fs::write(self.home.join("fake-models.json"), catalog.to_string())
             .expect("write fake-models.json");
+    }
+
+    /// Makes `codex debug models` never answer, with a process of its own
+    /// holding its output open.
+    pub fn hang_on_catalog(&self) {
+        std::fs::write(self.home.join("fake-models-hang"), "").expect("write fake-models-hang");
+    }
+
+    /// Makes `codex debug models` answer again.
+    pub fn answer_catalog(&self) {
+        std::fs::remove_file(self.home.join("fake-models-hang")).expect("remove fake-models-hang");
+    }
+
+    /// The pids of the last `codex debug models` that hung and of the
+    /// process it started, once it has written both.
+    pub fn hung_pids(&self) -> Option<[u32; 2]> {
+        let written = std::fs::read_to_string(self.home.join("fake-models-hang.pids")).ok()?;
+        let pids: Vec<u32> = written
+            .lines()
+            .filter_map(|line| line.parse().ok())
+            .collect();
+        <[u32; 2]>::try_from(pids).ok()
+    }
+
+    /// Forgets the pids of the last `codex debug models` that hung.
+    pub fn forget_hung_pids(&self) {
+        let _ = std::fs::remove_file(self.home.join("fake-models-hang.pids"));
     }
 
     /// Every run log the fake has written, in no order.

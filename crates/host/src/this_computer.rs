@@ -246,7 +246,8 @@ fn agent_findings(
 /// finds it, for the user `env` describes. A backend with no executable to
 /// find is left out. Only the first agent, the default a launch naming none
 /// gets, is one Floti needs: missing, it is a problem. Any other is an agent
-/// the user may add, and one that is not installed is not mentioned.
+/// the user may add: one that is not installed is listed as not installed,
+/// which fails nothing.
 pub fn agents_here(env: &UserEnv, shell: ShellFamily) -> Vec<Finding> {
     if env.home.is_none() {
         return vec![Finding::could_not_tell(
@@ -261,7 +262,10 @@ pub fn agents_here(env: &UserEnv, shell: ShellFamily) -> Vec<Finding> {
             let executable = backend.executable()?;
             let optional = index > 0;
             if optional && executable.discovered().is_none() {
-                return None;
+                return Some(vec![Finding::Listed(format!(
+                    "{} is not installed",
+                    backend.name()
+                ))]);
             }
             Some(agent_findings(backend.as_ref(), executable, shell))
         })

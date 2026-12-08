@@ -33,7 +33,9 @@ use serde_json::{Value, json};
 
 use super::subject::{Run, Subject, resolved};
 use super::subjects::ClaudeCode;
-use super::world::{BODY, BRIEFED, CHOOSING, RULED, Session, World, choice, text};
+use super::world::{
+    BODY, BRIEFED, CHOOSING, LACKING, RULED, Session, World, choice, lacking, text,
+};
 use crate::common::typed::is_line;
 
 /// Says on standard error that `scenario` is not run for `S`, and why.
@@ -939,38 +941,49 @@ pub async fn model_and_effort<S: Subject>() {
     let as_agent = world.launch_request(&folder, "as agent", CHOOSING, PermissionMode::Manual);
     reached(&world.launch(as_agent).await, "a Floti agent");
 
-    let lacking = backend.models().into_iter().find_map(|model| {
-        let takes = backend.efforts_of(&model);
-        backend
-            .efforts()
-            .into_iter()
-            .find(|level| !takes.contains(level))
-            .map(|level| (model, level))
-    });
-    match lacking {
+    match lacking(backend.as_ref()) {
         None => skipped::<S>(
             "an effort a model lacks",
             "every model it offers takes every level it has",
         ),
         Some((narrow, level)) => {
-            let runs = world.subject.runs().len();
-            let mut refused = plain_launch(&world, &folder, "refused");
-            refused.chosen = Some(LaunchChoices {
+            // Refused by name, and nothing started, from wherever the pair
+            // comes.
+            let refused = async |request: LaunchSessionRequest, from: &str| {
+                let runs = world.subject.runs().len();
+                let answer = world
+                    .client()
+                    .await
+                    .request::<SessionLaunch>(&request)
+                    .await;
+                let said = format!("{answer:?}");
+                assert!(answer.is_err(), "refused from {from}: {said}");
+                assert!(
+                    said.contains(&narrow) && said.contains(&effort_word(level)),
+                    "{from}: {said}"
+                );
+                assert_eq!(
+                    world.subject.runs().len(),
+                    runs,
+                    "nothing started from {from}"
+                );
+            };
+            let mut chosen = plain_launch(&world, &folder, "refused");
+            chosen.chosen = Some(LaunchChoices {
                 model: Some(narrow.clone()),
                 effort: Some(level),
             });
-            let answer = world
-                .client()
-                .await
-                .request::<SessionLaunch>(&refused)
-                .await;
-            let said = format!("{answer:?}");
-            assert!(answer.is_err(), "{said}");
-            assert!(
-                said.contains(&narrow) && said.contains(&effort_word(level)),
-                "{said}"
-            );
-            assert_eq!(world.subject.runs().len(), runs, "nothing started");
+            refused(chosen, "the launcher").await;
+
+            let profile =
+                world.profile_choosing("lacking", &world.work.clone(), Some(&narrow), Some(level));
+            let mut profiled = plain_launch(&world, &folder, "refused by its profile");
+            profiled.profile_id = Some(profile);
+            refused(profiled, "a profile").await;
+
+            let as_agent =
+                world.launch_request(&folder, "refused as agent", LACKING, PermissionMode::Manual);
+            refused(as_agent, "a Floti agent").await;
         }
     }
     host.stop(HostStopReason::Stop).await;

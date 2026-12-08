@@ -1392,6 +1392,15 @@ enum Claude {
     Missing,
 }
 
+/// The Codex doctor finds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Codex {
+    /// The fake, on its `PATH`, signed in and reporting 0.174.0.
+    Installed,
+    /// None anywhere it looks.
+    Missing,
+}
+
 /// The fake Claude Code CLI.
 fn fake_claude() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1416,19 +1425,29 @@ fn not_looked_at() -> [String; 2] {
 /// `fail` as the fake ssh's failure and the fake Claude Code installed, and
 /// waits for it to end.
 async fn doctor(dirs: &TestDirs, args: &[&str], stdin: &[u8], fail: Option<&str>) -> Doctored {
-    doctor_with(dirs, args, stdin, fail, Claude::Installed(None)).await
+    doctor_with(
+        dirs,
+        args,
+        stdin,
+        fail,
+        Claude::Installed(None),
+        Codex::Installed,
+    )
+    .await
 }
 
 /// [`doctor`] with `claude` as the Claude Code it finds, signed in by a key
-/// in its environment. Its `PATH` is one empty folder and the fake Codex's,
-/// so the only `claude` it can find is the test's, and the only `codex` the
-/// fake, which is signed in.
+/// in its environment, and `codex` as the Codex. Its `PATH` is one empty
+/// folder and, with Codex installed, the fake Codex's, so the only `claude`
+/// it can find is the test's, and the only `codex` the fake, which is signed
+/// in.
 async fn doctor_with(
     dirs: &TestDirs,
     args: &[&str],
     stdin: &[u8],
     fail: Option<&str>,
     claude: Claude,
+    codex: Codex,
 ) -> Doctored {
     let bin = dirs.home.join(".local").join("bin");
     let nothing = dirs.root().join("no programs");
@@ -1440,8 +1459,12 @@ async fn doctor_with(
     let mut command = floti_command(dirs, &dirs.runtime);
     // Its own version, whatever `FAKE_AGENT_VERSION` says for Claude Code.
     dirs.floti_codex().report_version("0.174.0");
-    let path =
-        std::env::join_paths([nothing.as_path(), dirs.floti_codex().bin_folder()]).expect("a PATH");
+    let codex_bin = dirs.floti_codex().bin_folder();
+    let folders = match codex {
+        Codex::Installed => vec![nothing.as_path(), codex_bin],
+        Codex::Missing => vec![nothing.as_path()],
+    };
+    let path = std::env::join_paths(folders).expect("a PATH");
     command
         .arg("doctor")
         .args(args)
@@ -1527,6 +1550,9 @@ const STANDING: usize = 5;
 
 /// The line doctor lists the fake Codex on.
 const CODEX_LISTED: &str = "This PC: Codex 0.174.0 is installed and signed in";
+
+/// The line doctor says of a Codex it finds nowhere, which fails nothing.
+const CODEX_MISSING: &str = "This PC: Codex is not installed";
 
 /// Asserts `lines` list the fake Claude Code, then the fake Codex, each
 /// installed and signed in.
@@ -1655,7 +1681,7 @@ async fn floti_doctor_reports_claude_code_missing_or_out_of_range_on_one_line_wi
         .map(|folder| folder.display().to_string())
         .collect();
 
-    let missing = doctor_with(dirs, &[], b"", None, Claude::Missing).await;
+    let missing = doctor_with(dirs, &[], b"", None, Claude::Missing, Codex::Installed).await;
     assert_eq!(missing.code, Some(1), "{missing:?}");
     let lines: Vec<&str> = missing.stdout.lines().collect();
     assert_eq!(lines.len(), 5 + STANDING, "{missing:?}");
@@ -1674,7 +1700,15 @@ async fn floti_doctor_reports_claude_code_missing_or_out_of_range_on_one_line_wi
 
     // Outside the range, it is listed, then the version is a problem with
     // its fix, and Codex is listed after.
-    let older = doctor_with(dirs, &[], b"", None, Claude::Installed(Some("2.0.3"))).await;
+    let older = doctor_with(
+        dirs,
+        &[],
+        b"",
+        None,
+        Claude::Installed(Some("2.0.3")),
+        Codex::Installed,
+    )
+    .await;
     assert_eq!(older.code, Some(1), "{older:?}");
     let lines: Vec<&str> = older.stdout.lines().rev().take(3).collect();
     assert_eq!(
@@ -1687,7 +1721,15 @@ async fn floti_doctor_reports_claude_code_missing_or_out_of_range_on_one_line_wi
         "{older:?}"
     );
 
-    let newer = doctor_with(dirs, &[], b"", None, Claude::Installed(Some("2.4.0"))).await;
+    let newer = doctor_with(
+        dirs,
+        &[],
+        b"",
+        None,
+        Claude::Installed(Some("2.4.0")),
+        Codex::Installed,
+    )
+    .await;
     assert_eq!(newer.code, Some(1), "{newer:?}");
     let lines: Vec<&str> = newer.stdout.lines().rev().take(2).collect();
     assert!(
@@ -1697,6 +1739,43 @@ async fn floti_doctor_reports_claude_code_missing_or_out_of_range_on_one_line_wi
         "{newer:?}"
     );
     assert!(newer.stderr.is_empty(), "{newer:?}");
+    world.stop().await;
+}
+
+/// Codex is an agent the user may add: doctor says it is not installed,
+/// and that fails nothing beside a Claude Code that is fine, while a
+/// missing Claude Code still fails doctor on its own line.
+#[tokio::test(flavor = "multi_thread")]
+async fn floti_doctor_says_codex_is_not_installed_and_fails_only_for_a_missing_claude_code() {
+    let world = World::start();
+    let dirs = &world.dirs;
+
+    let beside_claude = doctor_with(
+        dirs,
+        &[],
+        b"",
+        None,
+        Claude::Installed(None),
+        Codex::Missing,
+    )
+    .await;
+    assert_eq!(beside_claude.code, Some(0), "{beside_claude:?}");
+    let lines: Vec<&str> = beside_claude.stdout.lines().rev().take(2).collect();
+    assert!(
+        matches!(lines.as_slice(), [codex, claude] if *codex == CODEX_MISSING
+            && claude.starts_with("This PC: Claude Code ")
+            && claude.ends_with(" is installed and signed in")),
+        "{beside_claude:?}"
+    );
+
+    let alone = doctor_with(dirs, &[], b"", None, Claude::Missing, Codex::Missing).await;
+    assert_eq!(alone.code, Some(1), "{alone:?}");
+    let lines: Vec<&str> = alone.stdout.lines().rev().take(2).collect();
+    assert!(
+        matches!(lines.as_slice(), [codex, claude] if *codex == CODEX_MISSING
+            && claude.starts_with("This PC: Claude Code is not installed: ")),
+        "{alone:?}"
+    );
     world.stop().await;
 }
 

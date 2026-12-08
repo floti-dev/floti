@@ -42,6 +42,23 @@ pub const BODY: &str = "Answer in one line.";
 /// [`choice`] picks.
 pub const CHOOSING: &str = "choosing";
 
+/// The Floti agent that gives the backend under test a model and an effort
+/// that model lacks, where [`lacking`] finds one.
+pub const LACKING: &str = "lacking";
+
+/// A model the backend offers and a level it has that the model does not
+/// take, where it has one.
+pub fn lacking(backend: &dyn AgentBackend) -> Option<(String, EffortLevel)> {
+    backend.models().into_iter().find_map(|model| {
+        let takes = backend.efforts_of(&model);
+        backend
+            .efforts()
+            .into_iter()
+            .find(|level| !takes.contains(level))
+            .map(|level| (model, level))
+    })
+}
+
 /// A model the backend offers and an effort that model takes, each where
 /// the backend has any: its first model, and that model's highest level.
 pub fn choice(backend: &dyn AgentBackend) -> (Option<String>, Option<EffortLevel>) {
@@ -78,8 +95,13 @@ impl<S: Subject> World<S> {
     }
 
     /// The backend under test, as the scenarios ask it what it has.
+    /// The backend under test, with the choices it reads from its agent
+    /// read.
     pub fn backend(&self) -> Arc<dyn AgentBackend> {
-        self.subject.backend()
+        let backend = self.subject.backend();
+        backend.read_choices_ahead();
+        backend.choices_read_within(PATIENCE);
+        backend
     }
 
     fn config(&self, beside: Vec<Arc<dyn AgentBackend>>) -> HostConfig {
@@ -130,16 +152,23 @@ impl<S: Subject> World<S> {
         ruled.disallowed_tools = vec![RULED_DENIES.to_owned()];
         let mut briefed = AgentDefinition::new(BRIEFED, backend.clone());
         briefed.instructions = BODY.to_owned();
-        let mut choosing = AgentDefinition::new(CHOOSING, backend);
-        let (model, effort) = choice(self.backend().as_ref());
+        let mut choosing = AgentDefinition::new(CHOOSING, backend.clone());
+        let under_test = self.backend();
+        let (model, effort) = choice(under_test.as_ref());
         if let Some(model) = model {
             choosing.models.insert(S::ID.to_owned(), model);
         }
         if let Some(effort) = effort {
             choosing.efforts.insert(S::ID.to_owned(), effort);
         }
-        let source: Arc<dyn DefinitionSource> =
-            Arc::new(FixedDefinitions(vec![ruled, briefed, choosing]));
+        let mut definitions = vec![ruled, briefed, choosing];
+        if let Some((model, level)) = lacking(under_test.as_ref()) {
+            let mut agent = AgentDefinition::new(LACKING, backend);
+            agent.models.insert(S::ID.to_owned(), model);
+            agent.efforts.insert(S::ID.to_owned(), level);
+            definitions.push(agent);
+        }
+        let source: Arc<dyn DefinitionSource> = Arc::new(FixedDefinitions(definitions));
         let config = self.config(beside);
         let (host, ()) = RunningHost::start_with(config, move |host| host.use_agents(source));
         // A client is welcomed once the host serves.

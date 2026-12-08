@@ -21,8 +21,9 @@ together. The agent tools listener's token and origin rules are in
   or its entry in the OS's keyring where its config keeps the sign-in there,
   and none of them is opened. For a key, `codex login status` follows the way
   it signed in with a masked part of the key (its first and last few
-  characters); Floti keeps only the words before it and drops the rest of
-  the answer unread. Never open those, `hosts.yml`, an agent's or GitHub's
+  characters). Floti keeps the way only when it is one it knows (ChatGPT, an
+  API key) and otherwise says just that it is signed in, so nothing else
+  Codex printed is kept, logged or passed on. Never open those, `hosts.yml`, an agent's or GitHub's
   keyring entry or `GH_TOKEN`,
   and never run a command that prints a credential. The remedy for "not signed
   in" is a sentence naming the agent's login command (`claude` for Claude

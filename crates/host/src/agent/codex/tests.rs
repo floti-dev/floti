@@ -22,6 +22,7 @@ fn backend(dirs: &TestDirs) -> CodexBackend {
         pass_config_dir: true,
         search_first: Vec::new(),
         path: None,
+        ask_within: crate::agent::codex::ask::ASK_WITHIN,
     })
 }
 
@@ -379,4 +380,106 @@ fn the_config_folder_is_codex_home_when_set_and_dot_codex_otherwise() {
     let found = CodexSettings::from_env(&env).unwrap();
     assert_eq!(found.config_dir, elsewhere);
     assert!(found.pass_config_dir);
+}
+
+// ---------------------------------------------------------------------------
+// A Codex that does not answer
+// ---------------------------------------------------------------------------
+
+/// Polls `check` until it answers, within the shared patience.
+fn polled<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = std::time::Instant::now() + crate::testkit::PATIENCE;
+    loop {
+        if let Some(found) = check() {
+            return found;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{what} within the patience"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Whether every process `pids` names has ended.
+fn all_ended(pids: [u32; 2]) -> bool {
+    use crate::platform::process_tree::{Native, ProcessTree};
+    pids.iter()
+        .all(|pid| Native.is_alive(*pid) == Knowable::Known(false))
+}
+
+/// The descriptor a host's welcome lists Codex with is made while a `codex
+/// debug models` that never answers is still running: no model yet, and
+/// the whole ladder for Codex to decide.
+#[test]
+fn a_catalog_codex_never_answers_holds_up_no_descriptor() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.hang_on_catalog();
+    let backend = codex.backend();
+    let descriptor = backend.capabilities();
+    assert!(descriptor.models.is_empty(), "{:?}", descriptor.models);
+    assert_eq!(descriptor.efforts, models::LADDER);
+    let pids = polled("the hung read's pids", || codex.hung_pids());
+    assert!(
+        !all_ended(pids),
+        "the descriptor was made while Codex still ran"
+    );
+    // Ended here, so nothing outlives the test.
+    use crate::platform::process_tree::{Ending, Native, ProcessTree};
+    Native.end_tree(pids[0], Ending::Forced).unwrap();
+    polled("the hung read ended", || all_ended(pids).then_some(()));
+}
+
+/// A launch waits for the catalog no longer than the ask's bound, and the
+/// whole tree of a Codex that did not answer is ended, the process holding
+/// its output with it.
+#[test]
+fn a_catalog_codex_never_answers_is_given_up_at_the_bound_with_its_whole_tree_ended() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.hang_on_catalog();
+    let mut settings = codex.settings();
+    settings.ask_within = Duration::from_secs(1);
+    let backend = CodexBackend::new(settings);
+    assert_eq!(backend.catalog(), None);
+    let pids = codex
+        .hung_pids()
+        .expect("the read that hung wrote its pids");
+    polled("the hung read's tree ended", || {
+        all_ended(pids).then_some(())
+    });
+    // The effort refusal waits on the same read, and refuses nothing it
+    // cannot know.
+    assert_eq!(
+        backend.effort_refused(Some("gpt-6-luna"), EffortLevel::Max),
+        None
+    );
+}
+
+/// A catalog read that went unanswered is asked again once its retry is
+/// due, and kept once Codex answers.
+#[test]
+fn a_catalog_read_that_went_unanswered_is_asked_again() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    let executable = codex.program().as_os_str().to_owned();
+    let env = vec![(
+        OsString::from("CODEX_HOME"),
+        codex.home().as_os_str().to_owned(),
+    )];
+    let catalogs = catalogs::Catalogs::new(Duration::from_secs(1), Duration::ZERO);
+    codex.hang_on_catalog();
+    assert_eq!(catalogs.read(&executable, env.clone()), None);
+    let pids = codex
+        .hung_pids()
+        .expect("the read that hung wrote its pids");
+    polled("the hung read's tree ended", || {
+        all_ended(pids).then_some(())
+    });
+    codex.answer_catalog();
+    let read = catalogs
+        .read(&executable, env)
+        .expect("the catalog, asked again");
+    assert_eq!(read.listed(), ["gpt-6-luna", "gpt-5.6-luna"]);
 }

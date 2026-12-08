@@ -44,7 +44,7 @@
 //! without reading a credential ([`this_computer::agents_here`]). It lists
 //! each installed agent with its version, and whether it is signed in, in a
 //! line of its own. Claude Code, the default, missing is a problem; another
-//! agent that is not installed is not mentioned. For each problem, or where something could not be told,
+//! agent that is not installed is said to be, which is no problem. For each problem, or where something could not be told,
 //! setup says so on standard output in one sentence naming what to run, and
 //! goes on with everything else: an agent missing, out of range or signed
 //! out changes neither what setup does nor its exit status.

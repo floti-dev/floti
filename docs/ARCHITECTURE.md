@@ -653,9 +653,19 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   program folders, then on the `PATH` of the environment the host was given
   (a test's names none, so no test finds a real one).
 - How Codex binds to the rest of the contract (`agent/codex`):
+  - Asking Codex: every question put to it (`--version`, `debug models`,
+    `login status`) runs as the root of a process tree of its own and is
+    bounded (`ask.rs`, ten seconds); past the bound the whole tree is ended,
+    a process Codex started that still holds its output included, and the
+    question has no answer. Nothing that went unanswered is kept.
   - Models and effort: its own catalog, `codex debug models` (`models.rs`),
-    read once for each executable it runs, when the host first builds its
-    descriptor. The launchers offer the models Codex's picker lists
+    read for each executable it runs on a thread of its own, started as the
+    host starts (`catalogs.rs`); nothing the host serves waits for it. Each
+    client's welcome is made as it connects, waiting up to three seconds for
+    a read still in flight, so a client that connects later is offered a
+    catalog read since. A read that went unanswered is asked again a minute
+    later; one Codex answered is kept. A launch waits for the read, within
+    its bound. The launchers offer the models Codex's picker lists
     (`visibility: list`), in its order, and the levels of Floti's ladder
     some listed model takes; with no catalog to read they offer no model and
     the whole ladder, and Codex decides. A launch passes `-m <slug>` and
@@ -664,13 +674,15 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     (`AgentBackend::efforts_of`, hidden models included) is refused before
     anything starts, in a sentence naming the model, the level and what the
     model takes.
-  - Version: `codex --version` against `TESTED_VERSIONS` (0.174.0), once for
-    each executable; outside it the launch says so in its warnings and goes
-    ahead.
+  - Version: `codex --version` against `TESTED_VERSIONS` (0.174.0), kept for
+    each executable once Codex answers; outside it the launch says so in its
+    warnings and goes ahead.
   - Sign-in: what `codex login status` says ("Logged in using …" is signed
-    in, "Not logged in" is not, anything else Unknown), keeping only the
-    words before the way it signed in; `auth.json`, `.sandbox-secrets` and a
-    sign-in in the OS keyring are never opened.
+    in, "Not logged in" is not, anything else Unknown). It names the way it
+    signed in only for a way Floti knows (ChatGPT, an API key), and says just
+    "signed in" for any other, keeping nothing else Codex printed;
+    `auth.json`, `.sandbox-secrets` and a sign-in in the OS keyring are never
+    opened.
   - Children and turns: as every backend's ([AGENT-TOOLS.md](AGENT-TOOLS.md),
     floti-agents). A child runs unattended in Auto, Codex's own reviewer
     (`--approve-for-me`), so `-a` and `-s` are always given and Codex shows
@@ -681,7 +693,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     from Codex's own reports.
   - Setup and `floti doctor` list it with its version and sign-in
     (`this_computer.rs`), and the desktop's setup view shows the same
-    (`workspace/setup.rs`).
+    (`workspace/setup.rs`). Codex is an agent the user may add: where it is
+    not installed they say so in a line that fails nothing. Only Claude
+    Code, the default, missing is a problem.
 - Every backend resumes in the directory history recorded, with the command
   its descriptor names (`resume_command`, protocol 4.6): `claude --resume`
   for Claude Code, `codex resume <id> -C <folder>` for Codex, each with this

@@ -295,6 +295,18 @@ pub trait AgentBackend: Send + Sync {
         self.efforts()
     }
 
+    /// Starts reading, off the caller's thread, what [`AgentBackend::models`]
+    /// and [`AgentBackend::efforts`] come from where the agent has to be
+    /// asked for it; until it has been read they answer without it. Nothing
+    /// by default: an agent whose choices are fixed asks nothing.
+    fn read_choices_ahead(&self) {}
+
+    /// Waits up to `within` for a read [`AgentBackend::read_choices_ahead`]
+    /// started to settle. Nothing to wait for by default.
+    fn choices_read_within(&self, within: std::time::Duration) {
+        let _ = within;
+    }
+
     /// Whether the agent has an effort setting a launch can pass, which is
     /// whether it takes any level. An agent that gives an effort for a
     /// backend without one is refused, naming the effort and the backend,

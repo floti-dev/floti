@@ -1274,14 +1274,17 @@ fn setup_says_what_to_run_for_codex_signed_out_and_outside_the_tested_range() {
     );
 }
 
-/// Codex is an agent the user may add beside Claude Code, so one that is
-/// not installed is no problem and setup says nothing of it.
+/// Codex is an agent the user may add beside Claude Code: one that is not
+/// installed is said to be, as a line that is no problem.
 #[test]
-fn setup_says_nothing_of_codex_where_none_is_on_the_users_path() {
+fn setup_says_codex_is_not_installed_as_no_problem_beside_claude_code() {
     let dirs = TestDirs::new();
     assert_eq!(
         agent_sentences(&user_with_claude(&dirs, "2.1.300")),
-        ["Claude Code 2.1.300 is installed and signed in."]
+        [
+            "Claude Code 2.1.300 is installed and signed in.",
+            "Codex is not installed.",
+        ]
     );
 }
 

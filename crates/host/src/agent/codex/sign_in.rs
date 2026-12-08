@@ -4,10 +4,11 @@
 //! OS's keyring where its config says so, and its sandbox's own secrets in
 //! `.sandbox-secrets`. Floti opens none of them: it asks Codex. The answer's
 //! first words are all it reads ("Logged in using ChatGPT", "Not logged
-//! in"). For a key Codex prints part of it after the way it signed in
-//! ("Logged in using an API key - sk-…"), so everything after that way is
-//! dropped unread, and nothing else Codex printed is kept, logged or passed
-//! on.
+//! in"). The way it signed in is kept only when it is one Floti knows
+//! ([`KNOWN_WAYS`]); any other is just "signed in". For a key Codex prints
+//! part of it after the way ("Logged in using an API key - sk-…"), so
+//! nothing Codex printed past a known way's own words is kept, logged or
+//! passed on.
 
 use floti_protocol::Knowable;
 
@@ -19,6 +20,10 @@ pub const SIGN_IN_COMMAND: &str = "codex login";
 /// The sentence for "no": what to run to sign in.
 pub const NOT_SIGNED_IN: &str = "Codex is not signed in. Run codex login in a terminal.";
 
+/// The ways of signing in Floti names, as `codex login status` spells them
+/// after "Logged in using ".
+pub const KNOWN_WAYS: [&str; 2] = ["ChatGPT", "an API key"];
+
 /// The answer `codex login status` gave: its exit status and everything it
 /// printed, or `None` when it would not run.
 pub fn from_status(answer: Option<(bool, String)>) -> SignIn {
@@ -29,14 +34,19 @@ pub fn from_status(answer: Option<(bool, String)>) -> SignIn {
         };
     };
     for line in printed.lines().map(str::trim) {
-        if let Some(way) = line.strip_prefix("Logged in using ") {
-            let way = way.split(" - ").next().unwrap_or_default().trim();
+        if let Some(said) = line.strip_prefix("Logged in using ") {
+            let way = KNOWN_WAYS.into_iter().find(|way| {
+                said.strip_prefix(way)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+            });
             return SignIn {
                 signed_in: Knowable::Known(succeeded),
-                signal: if succeeded {
-                    format!("codex login status says it is logged in using {way}")
-                } else {
-                    "codex login status failed".to_owned()
+                signal: match (succeeded, way) {
+                    (true, Some(way)) => {
+                        format!("codex login status says it is logged in using {way}")
+                    }
+                    (true, None) => "codex login status says it is signed in".to_owned(),
+                    (false, _) => "codex login status failed".to_owned(),
                 },
             };
         }
@@ -73,6 +83,25 @@ mod tests {
         assert_eq!(key.signed_in, Knowable::Known(true));
         assert!(!key.signal.contains("sk-"), "{}", key.signal);
         assert!(key.signal.ends_with("an API key"), "{}", key.signal);
+    }
+
+    #[test]
+    fn a_way_floti_does_not_know_is_just_signed_in_with_none_of_its_words() {
+        for printed in [
+            "Logged in using a token sk-secret-1234
+",
+            "Logged in using ChatGPTsk-secret
+",
+            "Logged in using an API keysk-secret
+",
+        ] {
+            let other = said(true, printed);
+            assert_eq!(other.signed_in, Knowable::Known(true), "{printed}");
+            assert_eq!(
+                other.signal, "codex login status says it is signed in",
+                "{printed}"
+            );
+        }
     }
 
     #[test]

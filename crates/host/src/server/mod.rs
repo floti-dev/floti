@@ -547,13 +547,15 @@ impl Host {
             .keeper
             .clone()
             .map(|program| Arc::new(Keeper::new(program, &folders, inherited_env.clone())));
-        let identity = Arc::new(HostIdentity {
+        // What an agent has to be asked for its choices is read from here on,
+        // on threads of its own: nothing the host serves waits for it.
+        for backend in &backends {
+            backend.read_choices_ahead();
+        }
+        let identity = Arc::new(Identity {
             protocol: host_protocol(&folders.data),
             host_version: host_version(&folders.data),
-            backends: backends
-                .iter()
-                .map(|backend| backend.capabilities())
-                .collect(),
+            backends: backends.clone(),
         });
         let store = Arc::new(Mutex::new(store));
         let store_held = Arc::downgrade(&store);
@@ -906,9 +908,49 @@ struct Accepted {
     features: Arc<Features>,
     hosted: Arc<Hosted>,
     admission: Admission,
-    identity: Arc<HostIdentity>,
+    identity: Arc<Identity>,
     stopper: Stopper,
     shutdown: watch::Receiver<bool>,
+}
+
+/// What the host says of itself in a welcome, read again for each client:
+/// an agent's choices that had to be read from the agent are offered once
+/// they have been.
+pub(crate) struct Identity {
+    protocol: floti_protocol::ProtocolVersion,
+    host_version: String,
+    backends: Vec<Arc<dyn AgentBackend>>,
+}
+
+impl Identity {
+    /// How long a welcome waits for an agent's choices still being read: a
+    /// client connecting as the host starts is offered them, and one that
+    /// never answers holds a welcome no longer than this.
+    const CHOICES_WITHIN: Duration = Duration::from_secs(3);
+
+    /// The identity now, read off the runtime's threads.
+    pub(crate) async fn now(self: &Arc<Self>) -> HostIdentity {
+        let identity = Arc::clone(self);
+        match tokio::task::spawn_blocking(move || identity.read(Self::CHOICES_WITHIN)).await {
+            Ok(read) => read,
+            Err(_) => self.read(Duration::ZERO),
+        }
+    }
+
+    fn read(&self, within: Duration) -> HostIdentity {
+        for backend in &self.backends {
+            backend.choices_read_within(within);
+        }
+        HostIdentity {
+            protocol: self.protocol,
+            host_version: self.host_version.clone(),
+            backends: self
+                .backends
+                .iter()
+                .map(|backend| backend.capabilities())
+                .collect(),
+        }
+    }
 }
 
 /// Accepts clients on `listener` until the host stops; `away` says it is

@@ -32,7 +32,10 @@
 // - `debug models`, its catalog as JSON on one line: the models 0.174.0
 //   printed on the proof's machine (two listed, three hidden), each cut to
 //   the fields Floti reads and a few beside them, or what a
-//   `fake-models.json` file in `CODEX_HOME` holds.
+//   `fake-models.json` file in `CODEX_HOME` holds. While a `fake-models-hang`
+//   file is there it never answers, and starts a process of its own that
+//   holds its output open, as a Codex waiting on its sandbox's setup does;
+//   it writes its own pid and that process's to `fake-models-hang.pids`.
 // - `-c key=value`, any number: the value is read as TOML, and as a literal
 //   string where it is not TOML, as Codex reads it; each is logged in
 //   `config` with what it read. It takes `hooks.<Event>`,
@@ -100,7 +103,7 @@
 //                key; logged in `mcpCalls`.
 //   anything else  a prompt: a turn, recorded and answered
 
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -257,9 +260,19 @@ if (parsed.command === 'login' && parsed.rest.length === 1 && parsed.rest[0] ===
 
 if (parsed.command === 'debug' && parsed.rest.length === 1 && parsed.rest[0] === 'models') {
   requireHome()
-  const file = homeFile('fake-models.json')
-  out(existsSync(file) ? `${readFileSync(file, 'utf8').trim()}\n` : `${JSON.stringify(CATALOG)}\n`)
-  process.exit(0)
+  if (existsSync(homeFile('fake-models-hang'))) {
+    const held = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60000)'], {
+      stdio: ['ignore', 'inherit', 'inherit'],
+      windowsHide: true,
+    })
+    writeFileSync(homeFile('fake-models-hang.pids'), `${process.pid}\n${held.pid}\n`)
+    // Never answers: nothing after this runs.
+    await new Promise(() => setInterval(() => {}, 60000))
+  } else {
+    const file = homeFile('fake-models.json')
+    out(existsSync(file) ? `${readFileSync(file, 'utf8').trim()}\n` : `${JSON.stringify(CATALOG)}\n`)
+    process.exit(0)
+  }
 }
 
 if (parsed.command !== null) {
