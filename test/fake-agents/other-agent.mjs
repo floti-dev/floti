@@ -33,7 +33,13 @@
 //   each move itself; at a turn's end it runs its hook first and reports idle
 //   after, once it is back at its prompt and reads what is typed. A number in
 //   `<home>/hook-delay-ms` makes each hook run take that much longer, as a
-//   slow hook program does: the agent reads nothing meanwhile.
+//   slow hook program does: the agent reads nothing meanwhile. While
+//   `<home>/hold-turn-end-hook` exists, a turn-end hook that has run does not
+//   return, as a hook program that is slow to exit after it has told its
+//   status. While `<home>/hold-reading` exists, each time a turn has ended, its
+//   hook has run and it has said it is idle, it reads nothing more until the
+//   file is gone, as a loaded machine that does not schedule it at once. Either
+//   way what is typed meanwhile arrives in one read.
 // - `--conversation <id>` names a new conversation; `--continue <id>` reopens
 //   one, and succeeds only in the folder it was recorded in. A prompt given
 //   with `--continue` is the next turn: it is answered and logged as
@@ -111,6 +117,7 @@ import { join, resolve } from 'node:path'
 import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
+  holdWhile,
   InputReader,
   parseArgv,
   RunLog,
@@ -320,6 +327,7 @@ function runHook(event) {
   const delay = hookDelayMs()
   // Blocks as the hook program would: nothing typed is read meanwhile.
   if (delay > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay)
+  if (event.event === 'turn-end') holdWhile(join(home, 'hold-turn-end-hook'))
   let answer = 'none'
   if (ran.error === undefined && ran.status === 0) {
     const printed = (ran.stdout ?? '').trim()
@@ -385,6 +393,17 @@ const reportStatus = (fields) => {
   if (hookCommand === null || opts.statusReports) writeReport(fields)
 }
 
+/**
+ * A turn is over: its hook runs, then it says it is idle (with `report`, as a
+ * turn that said it was working does), then it is back at its prompt, once
+ * `<home>/hold-reading` lets it.
+ */
+function turnEnded({ report = true } = {}) {
+  runHook({ event: 'turn-end' })
+  if (report) reportStatus(['state=idle'])
+  holdWhile(join(home, 'hold-reading'))
+}
+
 /** Whether a turn is in progress, so a line typed now waits for it. */
 const busy = () => runningTurns.length > 0 || toolTurn
 
@@ -395,8 +414,7 @@ function endTurn(turn, text) {
   runningTurns.splice(at, 1)
   if (turn.timer !== null) clearTimeout(turn.timer)
   if (runningTurns.length === 0) {
-    runHook({ event: 'turn-end' })
-    reportStatus(['state=idle'])
+    turnEnded()
   }
   answer(text)
   drainQueue()
@@ -457,8 +475,7 @@ function useTool(tool, describe, entry, perform, settle) {
     const close = (result) => {
       if (carried) runHook({ event: 'after-tool' })
       toolTurn = false
-      runHook({ event: 'turn-end' })
-      reportStatus(['state=idle'])
+      turnEnded()
       settle(outcome, result)
       drainQueue()
     }
@@ -605,8 +622,7 @@ function run(line) {
   }
   if (command === '/wait') {
     ask('Allow fake tool?', (yes) => {
-      runHook({ event: 'turn-end' })
-      reportStatus(['state=idle'])
+      turnEnded()
       answer(yes ? 'Allowed.' : 'Denied.')
     })
     return
@@ -638,7 +654,7 @@ function run(line) {
   saveLog()
   runHook({ event: 'prompt' })
   answer(`Noted: ${line}`)
-  runHook({ event: 'turn-end' })
+  turnEnded({ report: false })
 }
 
 /** Ctrl-X, its stop key: it ends the oldest turn in progress. */

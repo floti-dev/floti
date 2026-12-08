@@ -26,6 +26,16 @@ pub trait Subject: Send + Sync + Sized + 'static {
     /// the turn `line`: an agent that writes its conversation only as turns
     /// are taken has to have written it before it is ended.
     fn kept(&self, conversation: &str, line: &str) -> bool;
+
+    /// The file that, while it exists, keeps the fake from reading its
+    /// terminal from the moment it is next idle at its prompt, as a loaded
+    /// machine does: what is typed meanwhile arrives in one read.
+    fn reading_hold(&self) -> PathBuf;
+
+    /// The file that, while it exists, keeps the fake inside a turn-end hook
+    /// that has already told its status, or `None` for a backend whose
+    /// status does not come from its hook.
+    fn turn_end_hook_hold(&self) -> Option<PathBuf>;
 }
 
 /// One run of a fake, in Floti's terms, whichever fake it was.
