@@ -838,20 +838,36 @@ pub async fn child_from_an_agent_file<S: Subject>() {
                 .then_some(())
         })
         .await;
-    // Each fake reports to its parent on `/report`, which is news on every
-    // backend; a turn's end is news only where the fake shows it working.
+    // The child reports to its parent through its own floti-agents tools,
+    // which is news on every backend; a turn's end alone is news only where
+    // a pass happens to see the turn at work.
+    let report = json!({ "state": "done", "text": "all done" });
     parent
         .agents(
             "agents_send",
-            json!({ "child": "kid", "text": "/report done all done" }),
+            json!({ "child": "kid", "text": format!("/mcp floti-agents agents_report {report}") }),
         )
         .await
         .done();
-    let heard = parent
-        .agents("agents_wait", json!({ "children": ["kid"] }))
-        .await
-        .done();
-    assert!(heard.to_string().contains("kid"), "{heard}");
+    // Each wait answers the news it has; the parent waits again, as a parent
+    // does, until its child's report is among it.
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    let mut heard = Vec::new();
+    while !heard
+        .iter()
+        .any(|news: &Value| news.to_string().contains("all done"))
+    {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the child's report within {PATIENCE:?}; heard {heard:?}"
+        );
+        heard.push(
+            parent
+                .agents("agents_wait", json!({ "children": ["kid"] }))
+                .await
+                .done(),
+        );
+    }
 
     parent
         .agents("agents_stop", json!({ "child": "kid" }))
