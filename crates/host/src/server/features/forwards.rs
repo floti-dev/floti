@@ -19,11 +19,16 @@
 //! computer, whatever the port is also bound to.
 //!
 //! Every stream carried for a session closes, with a sentence, when the
-//! session ends. There is no general tunnel: nothing here names a host, and
+//! session ends, and so does one still being opened: ending a session ends
+//! its servers, so a connection that fails while it ends failed because it
+//! ended, and says so. There is no general tunnel: nothing here names a host, and
 //! no address but loopback is ever dialled.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use floti_protocol::channel::Router;
@@ -101,25 +106,29 @@ impl Inner {
             self.checked().remove(&(id, port));
             return Err(not_running(id, port));
         }
-        let socket = match TcpStream::connect(target).await {
+        let mut ended: Ended = Box::pin(session_ended(
+            exits,
+            Arc::downgrade(&self.hosted),
+            session,
+            id,
+        ));
+        let connected = connect_unless_ended(
+            TcpStream::connect(target),
+            &mut ended,
+            || running(&self.hosted, session),
+            id,
+            port,
+        )
+        .await;
+        let socket = match connected {
             Ok(socket) => socket,
-            Err(err) => {
+            Err(why) => {
                 self.checked().remove(&(id, port));
-                return Err(format!(
-                    "Could not connect to port {port} on this host's loopback address: {err}."
-                ));
+                return Err(why);
             }
         };
         self.checked().insert((id, port), target);
-        Ok(StreamAttachment::Socket(SocketAttachment {
-            socket,
-            ended: Box::pin(session_ended(
-                exits,
-                Arc::downgrade(&self.hosted),
-                session,
-                id,
-            )),
-        }))
+        Ok(StreamAttachment::Socket(SocketAttachment { socket, ended }))
     }
 
     /// Where session `id`'s port `port` is reached on this host's loopback,
@@ -192,6 +201,53 @@ pub(crate) fn loopback_target(addresses: &[String], port: u16) -> Option<SocketA
     Some(SocketAddr::new(ip, port))
 }
 
+/// What a forward's session ending is heard as: it settles with the
+/// sentence the forward closes with.
+type Ended = Pin<Box<dyn Future<Output = String> + Send>>;
+
+/// The sentence a forward closes with when session `id` has ended.
+fn ended_sentence(id: u64) -> String {
+    format!("Session {id} has ended, so its forwarded connection is closed.")
+}
+
+/// Waits for `connecting` to session `id`'s port `port`, unless the session
+/// ends first.
+///
+/// The session's end wins over the connection. Ending a session ends its
+/// servers, and the connection may have been made and then reset by that,
+/// with its result read only afterwards; so a connection that fails once the
+/// session's end has been heard, or once the session no longer runs, closes
+/// with the session's sentence. One that fails while the session runs says
+/// it could not connect.
+async fn connect_unless_ended<T>(
+    connecting: impl Future<Output = io::Result<T>>,
+    ended: &mut Ended,
+    still_running: impl FnOnce() -> bool,
+    id: u64,
+    port: u16,
+) -> Result<T, String> {
+    let err = tokio::select! {
+        biased;
+        why = &mut *ended => return Err(why),
+        connected = connecting => match connected {
+            Ok(connection) => return Ok(connection),
+            Err(err) => err,
+        },
+    };
+    // Heard since the connection failed, or not yet but already true.
+    tokio::select! {
+        biased;
+        why = &mut *ended => return Err(why),
+        () = std::future::ready(()) => {}
+    }
+    if !still_running() {
+        return Err(ended_sentence(id));
+    }
+    Err(format!(
+        "Could not connect to port {port} on this host's loopback address: {err}."
+    ))
+}
+
 /// Settles once session `session` (row `id`) has ended, with the sentence
 /// its forwarded streams close with.
 async fn session_ended(
@@ -200,7 +256,7 @@ async fn session_ended(
     session: SessionId,
     id: u64,
 ) -> String {
-    let sentence = format!("Session {id} has ended, so its forwarded connection is closed.");
+    let sentence = ended_sentence(id);
     loop {
         match exits.recv().await {
             Ok(notice) if notice.session == session => return sentence,
@@ -264,6 +320,96 @@ mod tests {
         assert_eq!(
             target(&["192.168.1.20", "127.0.0.1"]).as_deref(),
             Some("127.0.0.1:5173")
+        );
+    }
+
+    const ENDED: &str = "Session 7 has ended, so its forwarded connection is closed.";
+
+    /// An end not heard yet: it settles only once `heard` is sent.
+    fn end_heard_on(heard: tokio::sync::oneshot::Receiver<()>) -> Ended {
+        Box::pin(async move {
+            let _ = heard.await;
+            ended_sentence(7)
+        })
+    }
+
+    fn reset() -> io::Error {
+        io::Error::from(io::ErrorKind::ConnectionReset)
+    }
+
+    // The order a forward met on Linux: its connection was made, the session
+    // ended and its server with it, and the reset was read only after the
+    // end had been heard.
+    #[tokio::test]
+    async fn a_connection_reset_read_after_the_sessions_end_was_heard_closes_with_the_end() {
+        let (heard, on) = tokio::sync::oneshot::channel();
+        let mut ended = end_heard_on(on);
+        let (reset_now, reset_read) = tokio::sync::oneshot::channel::<()>();
+        let connecting = async move {
+            let _ = reset_read.await;
+            Err::<(), _>(reset())
+        };
+        heard.send(()).unwrap();
+        reset_now.send(()).unwrap();
+        let why = connect_unless_ended(connecting, &mut ended, || true, 7, 5173)
+            .await
+            .unwrap_err();
+        assert_eq!(why, ENDED);
+    }
+
+    // The reset read before the end is heard, the session no longer running.
+    #[tokio::test]
+    async fn a_connection_that_fails_once_the_session_no_longer_runs_closes_with_the_end() {
+        let (_heard, on) = tokio::sync::oneshot::channel();
+        let mut ended = end_heard_on(on);
+        let connecting = std::future::ready(Err::<(), _>(reset()));
+        let why = connect_unless_ended(connecting, &mut ended, || false, 7, 5173)
+            .await
+            .unwrap_err();
+        assert_eq!(why, ENDED);
+    }
+
+    #[tokio::test]
+    async fn a_session_that_ends_while_its_forward_connects_closes_it_with_the_end() {
+        let (heard, on) = tokio::sync::oneshot::channel();
+        let mut ended = end_heard_on(on);
+        heard.send(()).unwrap();
+        let why = connect_unless_ended(
+            std::future::pending::<io::Result<()>>(),
+            &mut ended,
+            || true,
+            7,
+            5173,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(why, ENDED);
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_fails_while_the_session_runs_says_it_could_not_connect() {
+        let (_heard, on) = tokio::sync::oneshot::channel();
+        let mut ended = end_heard_on(on);
+        let connecting = std::future::ready(Err::<(), _>(io::Error::from(
+            io::ErrorKind::ConnectionRefused,
+        )));
+        let why = connect_unless_ended(connecting, &mut ended, || true, 7, 5173)
+            .await
+            .unwrap_err();
+        assert!(
+            why.starts_with("Could not connect to port 5173 on this host's loopback address: "),
+            "{why}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_connection_made_while_the_session_runs_is_carried() {
+        let (_heard, on) = tokio::sync::oneshot::channel();
+        let mut ended = end_heard_on(on);
+        let connecting = std::future::ready(Ok::<_, io::Error>("connected"));
+        assert_eq!(
+            connect_unless_ended(connecting, &mut ended, || true, 7, 5173).await,
+            Ok("connected")
         );
     }
 
