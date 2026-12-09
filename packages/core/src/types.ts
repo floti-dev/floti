@@ -810,7 +810,7 @@ export interface SessionResources {
  * (CLAUDE.md "Boundaries").
  */
 export function sessionLabel(session: Pick<SessionRecord, 'name' | 'label' | 'title' | 'parentId'>): string {
-  if (session.label !== null) return session.label
+  if (session.label !== null && session.label !== undefined) return session.label
   const child = session.parentId !== undefined && session.parentId !== null
   return !child && session.title !== undefined && session.title !== '' ? session.title : session.name
 }

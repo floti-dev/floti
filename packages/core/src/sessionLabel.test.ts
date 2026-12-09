@@ -17,6 +17,13 @@ describe('sessionLabel', () => {
     expect(sessionLabel({ name: 'floti', label: null, title: '' })).toBe('floti')
   })
 
+  it('treats a session with no label field like one with a null label', () => {
+    const { label: _label, ...unlabelled } = titled
+    expect(sessionLabel(unlabelled as Parameters<typeof sessionLabel>[0])).toBe('Tabs: show the agent title')
+    expect(sessionLabel({ name: 'floti' } as Parameters<typeof sessionLabel>[0])).toBe('floti')
+    expect(sessionLabel({ name: 'reviewer', parentId: 4, title: 'x' } as Parameters<typeof sessionLabel>[0])).toBe('reviewer')
+  })
+
   it('keeps the name a parent gave its child, over the child agent title', () => {
     expect(sessionLabel({ ...titled, name: 'reviewer', parentId: 4 })).toBe('reviewer')
     expect(sessionLabel({ ...titled, name: 'reviewer', parentId: 4, label: 'second look' })).toBe('second look')
