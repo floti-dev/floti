@@ -660,7 +660,7 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
         .done();
     let child = world.child_of(&parent, "kid", &[]).await;
     assert_eq!(child.record.backend, BackendId::new(S::ID));
-    assert_eq!(child.run.opening_prompt.as_deref(), Some("first task"));
+    assert_eq!(started_with(&world, &child).await, "first task");
 
     // Nobody is at its terminal, so it runs in the mode that asks nobody.
     let unattended = backend.unattended_mode().map(|mode| {
@@ -798,6 +798,13 @@ pub async fn child_from_an_agent_file<S: Subject>() {
     let parent = world.start_on(&claude, request).await;
     assert_eq!(parent.record.backend, BackendId::new(ClaudeCode::ID));
 
+    // A fake whose hook names its conversation may be read between that
+    // hook and its recording the task it was started with; a slow hook
+    // makes that the order every time.
+    let slowed = world.subject.hook_delay();
+    if let Some(delay) = &slowed {
+        std::fs::write(delay, "1000").expect("slow the child's hooks");
+    }
     parent
         .agents(
             "agents_start",
@@ -807,7 +814,10 @@ pub async fn child_from_an_agent_file<S: Subject>() {
         .done();
     let child = world.child_of(&parent, "kid", &[]).await;
     assert_eq!(child.record.backend, BackendId::new(S::ID));
-    assert_eq!(child.run.opening_prompt.as_deref(), Some("first task"));
+    assert_eq!(started_with(&world, &child).await, "first task");
+    if let Some(delay) = &slowed {
+        std::fs::remove_file(delay).expect("let the child's hooks run at speed");
+    }
     let (model, effort) = choice(backend.as_ref());
     assert_eq!(child.run.model, model);
     assert_eq!(child.run.effort, effort.map(effort_word));
@@ -881,6 +891,19 @@ pub async fn child_from_an_agent_file<S: Subject>() {
     })
     .await;
     host.stop(HostStopReason::Stop).await;
+}
+
+/// The task `child` was started with, once its fake has recorded it: a fake
+/// records its run when it starts and the task it was given after that, so
+/// a run read as soon as the child is known may not hold it yet.
+async fn started_with<S: Subject>(world: &World<S>, child: &Session) -> String {
+    world
+        .until(
+            "the child to record the task it was started with",
+            child,
+            |run| run.opening_prompt.clone(),
+        )
+        .await
 }
 
 // ---------------------------------------------------------------------------

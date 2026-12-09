@@ -331,6 +331,8 @@ impl Drop for TestDirs {
 /// saying so.
 pub struct RunningHost {
     stopper: Stopper,
+    /// Where it listens, which a crash waits for it to let go of.
+    endpoint: Endpoint,
     /// Sent, the host's runtime goes with nothing stopped ([`Self::crash`]).
     crash: Option<tokio::sync::oneshot::Sender<()>>,
     /// `None` once the host has been waited for.
@@ -404,6 +406,7 @@ impl RunningHost {
         if config.run.keeper.is_none() {
             config.run.keeper = floti_exe();
         }
+        let endpoint = config.endpoint.clone();
         let (started_tx, started) = mpsc::channel::<Result<(Stopper, T)>>();
         let (done_tx, done) = mpsc::channel();
         let (crash, crashed) = tokio::sync::oneshot::channel::<()>();
@@ -424,19 +427,21 @@ impl RunningHost {
                     }
                 };
                 // The host binds its socket and starts accepting on the
-                // runtime it starts in.
+                // runtime it starts in, and is looked at inside it.
                 let started_host = {
                     let _entered = runtime.enter();
-                    Host::start(config)
+                    Host::start(config).map(|host| {
+                        let looked = look(&host);
+                        (host, looked)
+                    })
                 };
-                let host = match started_host {
-                    Ok(host) => host,
+                let (host, looked) = match started_host {
+                    Ok(started) => started,
                     Err(err) => {
                         let _ = started_tx.send(Err(err));
                         return;
                     }
                 };
-                let looked = look(&host);
                 let _ = started_tx.send(Ok((host.stopper(), looked)));
                 let ended = run_until_crash(runtime, host.run_until_stopped(), crashed);
                 let _ = done_tx.send(ended);
@@ -446,6 +451,7 @@ impl RunningHost {
             Ok(Ok((stopper, looked))) => (
                 Self {
                     stopper,
+                    endpoint,
                     crash: Some(crash),
                     running: Some(HostThread { done, thread }),
                 },
@@ -471,7 +477,7 @@ impl RunningHost {
     /// Ends the host as a crash of its feature code would: its runtime goes,
     /// and everything it ran in this process with it, with nothing stopped
     /// or recorded, so what its session keeper holds runs on for the next
-    /// host. Returns once the host has gone.
+    /// host. Returns once the host has gone, its socket included.
     pub async fn crash(mut self) {
         let running = self.running.take().expect("a host is waited for once");
         if let Some(crash) = self.crash.take() {
@@ -482,6 +488,7 @@ impl RunningHost {
             .expect("wait for the host")
             .unwrap_or_else(|problem| panic!("{problem}"));
         assert_eq!(ended, None, "the host stopped before it could crash");
+        let_go(&self.endpoint).await;
     }
 
     /// Waits for the host to finish stopping, however it was asked, without
@@ -492,6 +499,33 @@ impl RunningHost {
             .await
             .expect("wait for the host")
             .unwrap_or_else(|problem| panic!("{problem}"))
+    }
+}
+
+/// Waits until a crashed host has let go of `endpoint` and the relay beside
+/// it, as a crashed host's process has once it is gone: until each can be
+/// bound again, as the next host binds it.
+///
+/// A host's runtime can go before its socket does. On Windows a pipe
+/// instance dropped with a connect still pending is closed only once the
+/// runtime's I/O driver has taken the cancelled connect, and the driver
+/// outlives the runtime for as long as anything holds a handle of it: a
+/// thread of the host's that has not ended yet, say. A host started in this
+/// process meanwhile would be refused the socket as one already running.
+async fn let_go(endpoint: &Endpoint) {
+    for endpoint in [endpoint.clone(), endpoint.relay()] {
+        eventually(
+            &format!("the gone host to let go of its socket at {endpoint}"),
+            || match NativeSocket.bind(&endpoint) {
+                Ok(listener) => {
+                    drop(listener);
+                    Some(())
+                }
+                Err(crate::Error::AlreadyRunning(_)) => None,
+                Err(err) => panic!("bind {endpoint} again: {err}"),
+            },
+        )
+        .await;
     }
 }
 

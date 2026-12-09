@@ -105,7 +105,11 @@ and ends with `stop(..).await`, which ends the host's sessions and lets go of
 its store. Dropping one unstopped, a panicking test's unwind included, stops
 it the same way and waits for it before the `TestDirs` goes, so a failing test
 leaves nothing behind and fails with its own message; a test that ends without
-stopping its host still fails, saying so, once the host is stopped. A test that kills the
+stopping its host still fails, saying so, once the host is stopped.
+`crash().await` ends an in-process host as a crash would and returns only once
+its socket can be bound again, as a crashed process's can: on Windows a pipe
+outlives its runtime while anything holds a handle of that runtime, and a host
+started meanwhile would be refused as one already running. A test that kills the
 `floti host` executable kills that process alone, as a crash would: the host
 takes everything it started with it (a job object on Windows, a guard process
 on macOS and Linux). The test lists those processes before the kill

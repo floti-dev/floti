@@ -37,6 +37,11 @@ pub trait Subject: Send + Sync + Sized + 'static {
     /// status does not come from its hook.
     fn turn_end_hook_hold(&self) -> Option<PathBuf>;
 
+    /// The file that, holding a number of milliseconds, keeps the fake that
+    /// much longer in each hook run after the hook has told the host what it
+    /// had to, or `None` for a fake that cannot be slowed so.
+    fn hook_delay(&self) -> Option<PathBuf>;
+
     /// Makes the fake report `version` when it is asked its own, from its
     /// next start. Only a backend with a tested range is asked.
     fn report_version(&self, version: &str);

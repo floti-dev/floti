@@ -80,6 +80,10 @@ impl Subject for ClaudeCode {
         None
     }
 
+    fn hook_delay(&self) -> Option<PathBuf> {
+        None
+    }
+
     fn report_version(&self, version: &str) {
         std::fs::write(self.config.join("fake-version"), version).expect("write fake-version");
     }
@@ -295,6 +299,10 @@ impl Subject for Codex {
         None
     }
 
+    fn hook_delay(&self) -> Option<PathBuf> {
+        Some(self.install.home().join("hook-delay-ms"))
+    }
+
     fn report_version(&self, version: &str) {
         self.install.report_version(version);
     }
@@ -438,6 +446,10 @@ impl Subject for OtherAgentSubject {
 
     fn turn_end_hook_hold(&self) -> Option<PathBuf> {
         Some(self.agent.home().join("hold-turn-end-hook"))
+    }
+
+    fn hook_delay(&self) -> Option<PathBuf> {
+        Some(self.agent.home().join("hook-delay-ms"))
     }
 
     /// It has no tested range, so it is never asked.
