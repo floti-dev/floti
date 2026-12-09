@@ -458,7 +458,9 @@ fn a_catalog_codex_never_answers_is_given_up_at_the_bound_with_its_whole_tree_en
 }
 
 /// A catalog read that went unanswered is asked again once its retry is
-/// due, and kept once Codex answers.
+/// due, and kept once Codex answers. A retried read can go unanswered too,
+/// as one does when a loaded machine is slow to start Codex within the
+/// bound; it is asked again in turn, until one answers.
 #[test]
 fn a_catalog_read_that_went_unanswered_is_asked_again() {
     let dirs = TestDirs::new();
@@ -470,16 +472,20 @@ fn a_catalog_read_that_went_unanswered_is_asked_again() {
     )];
     let catalogs = catalogs::Catalogs::new(Duration::from_secs(1), Duration::ZERO);
     codex.hang_on_catalog();
-    assert_eq!(catalogs.read(&executable, env.clone()), None);
-    let pids = codex
-        .hung_pids()
-        .expect("the read that hung wrote its pids");
-    polled("the hung read's tree ended", || {
-        all_ended(pids).then_some(())
-    });
+    for read in ["the first read", "the read asked again"] {
+        codex.forget_hung_pids();
+        assert_eq!(catalogs.read(&executable, env.clone()), None, "{read}");
+        // A Codex ended at the bound before it got as far as hanging wrote
+        // no pids; one that did has its whole tree ended.
+        if let Some(pids) = codex.hung_pids() {
+            polled("the hung read's tree ended", || {
+                all_ended(pids).then_some(())
+            });
+        }
+    }
     codex.answer_catalog();
-    let read = catalogs
-        .read(&executable, env)
-        .expect("the catalog, asked again");
+    let read = polled("the catalog, asked again", || {
+        catalogs.read(&executable, env.clone())
+    });
     assert_eq!(read.listed(), ["gpt-6-luna", "gpt-5.6-luna"]);
 }

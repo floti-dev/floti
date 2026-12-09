@@ -497,6 +497,54 @@ mod tests {
         drop(client);
     }
 
+    /// A listener dropped with its connect pending, as a crashed host's is
+    /// when its runtime shuts down, keeps the pipe's name until the runtime's
+    /// I/O driver has taken the cancelled connect. The driver outlives the
+    /// runtime for as long as anything holds a handle of it, and a host bound
+    /// meanwhile is refused as one already running; once the handle goes, so
+    /// does the pipe.
+    #[test]
+    fn a_pipe_dropped_with_its_connect_pending_is_held_while_its_runtimes_driver_lives() {
+        let dirs = TestDirs::new();
+        let endpoint = dirs.endpoint();
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let held = runtime.handle().clone();
+        runtime.block_on(async {
+            let mut listener = Native.bind(&endpoint).expect("bind");
+            let mut accepting = Box::pin(async move {
+                let _ = listener.accept().await;
+            });
+            // Polled once, its connect is under way, and it waits there as an
+            // accept loop with no client does.
+            let pending = accepting
+                .as_mut()
+                .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
+            assert!(pending.is_pending(), "no client has connected");
+            tokio::spawn(accepting);
+        });
+        runtime.shutdown_timeout(crate::testkit::PATIENCE);
+
+        let probe = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime to bind in");
+        let _entered = probe.enter();
+        let refused = Native.bind(&endpoint).err();
+        assert!(
+            matches!(&refused, Some(Error::AlreadyRunning(why)) if why.contains("listening at")),
+            "the pipe is held while its runtime's driver lives: {refused:?}"
+        );
+        drop(held);
+        drop(
+            Native
+                .bind(&endpoint)
+                .expect("the pipe went with the driver"),
+        );
+    }
+
     #[tokio::test]
     async fn the_pipe_refuses_remote_clients() {
         let dirs = TestDirs::new();
