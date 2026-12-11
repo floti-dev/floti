@@ -14,6 +14,44 @@ A version with no section here does not release: the workflow fails rather than
 publishing an empty body, because the step a person can skip is the step that
 gets skipped.
 
+## 3.2.0-preview.1
+
+A preview, not a release: nothing offers it as an update.
+
+**Codex**
+
+- Codex runs as a session beside Claude Code. Pick it in the launcher's new
+  Backend picker, which shows when the host has more than one agent
+  installed, or give a profile Codex as its backend. Model and Effort list
+  what your Codex offers, read from Codex itself, so a model Codex adds shows
+  once Codex is updated and Floti's host restarts.
+- Floti's permission modes map onto Codex's own approval policy and sandbox,
+  and Floti's rules apply to Codex through Floti's hook. Codex's sandbox runs
+  whatever stays inside the workspace without asking, so in Ask and Accept
+  edits it asks only before leaving it; the launcher says so under the
+  pickers.
+- A Codex session gets Floti's tools (browser, sessions, agents, Floti's
+  views and plugins), your workspace's instructions and skills, and its
+  status in its tab.
+- Codex conversations show in History, resume from it, and come back after a
+  restart, as Claude Code's do.
+- A session can start Codex children, and send to, read and wait on them as
+  it does Claude Code children.
+- Nothing is written into `~/.codex`: everything a Codex session gets is
+  passed for that launch alone. Floti works as before where Codex is not
+  installed.
+
+**Sessions**
+
+- A session's tab, pane header and tree row show the title its agent gives
+  the conversation until you name the session yourself. A child keeps the
+  name its parent gave it.
+- Floti's rules for a launch now reach Claude Code through Floti's hook
+  instead of its command line. Claude Code's own mode and your own Claude Code
+  settings still decide everything the rules leave unnamed.
+- Text a session sends to its child is taken as the child's turn even when
+  the child is slow to read it.
+
 ## 3.1.1
 
 - Terminal text is drawn in the terminal's font again. In 3.1.0 every
