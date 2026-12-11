@@ -35,8 +35,10 @@
 //!   launch's options, and History reads Codex's rollouts ([`history`]).
 //! - Its models and their effort levels are its own catalog, `codex debug
 //!   models` ([`models`]), read off the host's start on a thread of its own
-//!   ([`catalogs`]), and its version is `codex --version`, each kept for
-//!   each executable it runs once Codex has answered. Every question put to
+//!   ([`catalogs`]) and kept for the executable and the version
+//!   `codex --version` reports, so an update in place reads it afresh. The
+//!   version's check against [`TESTED_VERSIONS`] is kept for each
+//!   executable it runs once Codex has answered. Every question put to
 //!   Codex is bounded, and its process tree ended past the bound ([`ask`]). A launch names a model with `-m` and
 //!   an effort with `-c model_reasoning_effort`; an effort the model lacks
 //!   is refused before it starts, naming both. A version outside
@@ -169,13 +171,18 @@ pub struct CodexBackend {
     /// The version the executable launched last reported, and that
     /// executable.
     version: Mutex<Option<(OsString, VersionCheck)>>,
-    /// The catalog of the executable launched last.
+    /// The catalog of the executable launched last, for the version it
+    /// reports.
     catalogs: Arc<catalogs::Catalogs>,
 }
 
 impl CodexBackend {
     pub fn new(settings: CodexSettings) -> Self {
-        let catalogs = catalogs::Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER);
+        let catalogs = catalogs::Catalogs::new(
+            settings.ask_within,
+            catalogs::RETRY_AFTER,
+            catalogs::RECHECK_AFTER,
+        );
         Self {
             id: BackendId::new(ID),
             settings,
@@ -824,7 +831,13 @@ impl ExecutableSetup for CodexBackend {
             .or_else(|| self.executable_found())?;
         let answer = self.ask(executable.as_os_str(), &["--version"]).answer()?;
         let said = answer.stdout.trim();
-        (answer.succeeded && !said.is_empty()).then(|| said.to_owned())
+        if !(answer.succeeded && !said.is_empty()) {
+            return None;
+        }
+        // Setup and the status checks ask afresh; a catalog kept for another
+        // version is not served after this one has been seen.
+        self.catalogs.reported(&executable.into_os_string(), said);
+        Some(said.to_owned())
     }
 
     fn version_command(&self) -> &str {
