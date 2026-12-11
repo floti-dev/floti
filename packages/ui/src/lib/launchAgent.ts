@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react'
 import {
   CLAUDE_CODE_BACKEND,
   PLAIN_BACKEND,
@@ -9,8 +8,7 @@ import {
   type LaunchAgents,
   type PermissionMode,
   type Profile,
-  type Project,
-  type WorkspacePart
+  type Project
 } from '@floti/core/types'
 
 /**
@@ -198,32 +196,6 @@ export function plainTabNote(agent: string): string {
   return `${agent} runs its command line as a plain tab: no tools, rules, history or workspace parts.`
 }
 
-/** What each workspace part is called where a launch says it is not taken. */
-const PART_NAMES: Readonly<Record<WorkspacePart, string>> = {
-  instructions: 'instructions',
-  skills: 'skills',
-  commands: 'slash commands',
-  subagents: 'subagents',
-  workflows: 'workflows',
-  claudeSkills: 'Claude Code skills',
-  codex: 'Codex folder',
-  pi: 'Pi folder',
-  agentsPlugins: 'Antigravity plugins'
-}
-
-/**
- * The line that says, before a launch, what of the profile's overlays the
- * backend chosen will not take, and that it still starts: "Claude Code will
- * not take the Codex folder in this profile's projects; it starts without
- * it." None when it takes everything.
- */
-export function notTakenNote(backend: string, parts: readonly WorkspacePart[]): string | null {
-  if (parts.length === 0) return null
-  const named = listed(parts.map((part) => PART_NAMES[part]))
-  const them = parts.length === 1 ? 'it' : 'them'
-  return `${backend} will not take the ${named} in this profile’s projects; it starts without ${them}.`
-}
-
 /**
  * The line that says, before a launch on a backend whose sandbox decides
  * what stays inside the workspace, that those actions run unasked: in Ask
@@ -373,38 +345,4 @@ function sameName(a: string, b: string): boolean {
 function keyed<V>(map: Readonly<Record<string, V>>, backend: string): V | undefined {
   const found = Object.keys(map).find((key) => key.toLowerCase() === backend.toLowerCase())
   return found === undefined ? undefined : map[found]
-}
-
-/** How a launcher asks its host what a launch would not take (`session:notTaken`). */
-export type ReadNotTaken = (backend: string, profileId: number | null) => Promise<readonly WorkspacePart[]>
-
-/**
- * What the host says a launch on `backend` with profile `profileId` would not
- * take, read again whenever either changes; nothing while it is read, when
- * there is no backend to ask about, or when the host cannot say.
- */
-export function useNotTaken(
-  read: ReadNotTaken | undefined,
-  backend: string | null,
-  profileId: number | null
-): readonly WorkspacePart[] {
-  const asked = backend === null || read === undefined ? null : `${backend}
-${String(profileId)}`
-  const [answer, setAnswer] = useState<{ asked: string; parts: readonly WorkspacePart[] } | null>(null)
-  useEffect(() => {
-    if (asked === null || backend === null || read === undefined) return
-    let live = true
-    read(backend, profileId).then(
-      (parts) => {
-        if (live) setAnswer({ asked, parts })
-      },
-      () => {
-        if (live) setAnswer({ asked, parts: [] })
-      }
-    )
-    return () => {
-      live = false
-    }
-  }, [asked, backend, profileId, read])
-  return answer !== null && answer.asked === asked ? answer.parts : []
 }

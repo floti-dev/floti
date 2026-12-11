@@ -798,11 +798,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   only Claude Code reads, for Claude Code alone; a value they hold is kept
   while hidden. A 4.3 client knows no backend: a profile it saves keeps the
   backend the host has stored for it, and a new one has none.
-- Before a launch, the launcher asks `session:notTaken` (protocol 4.4) what a
-  launch on the chosen backend with the chosen profile would leave out of the
-  profile's projects, the parts a launch's `notTaken` would name, and says so
-  under the pickers. It is asked again whenever either changes; a host that
-  cannot answer says nothing.
+- The host answers `session:notTaken` (protocol 4.4): the parts a launch on a
+  backend with a profile would leave out of the profile's projects, as a
+  launch's `notTaken` names them. The desktop does not ask it and shows
+  neither: a launch says nothing about the parts it leaves out.
 - A session's row, the sessions pane and History name the backend that ran it
   where it is not Claude Code, and History's preview names it always, with
   the command it resumes with (`resumeCommand`). A plain

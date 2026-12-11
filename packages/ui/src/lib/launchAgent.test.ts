@@ -11,7 +11,6 @@ import {
   agentOptions,
   agentValuesNote,
   modeChoices,
-  notTakenNote,
   plainTabNote,
   resolveLaunch,
   runnableAgent,
@@ -266,18 +265,6 @@ describe('modeChoices', () => {
     expect(modeChoices(OTHER)).toHaveLength(5)
     expect(modeChoices(CLAUDE).at(-1)).toEqual({ mode: 'auto', label: 'Auto' })
     expect(modeChoices(null)).toHaveLength(5)
-  })
-})
-
-describe('notTakenNote', () => {
-  it('names each part the backend will not take, and nothing when it takes them all', () => {
-    expect(notTakenNote('Other Agent', [])).toBeNull()
-    expect(notTakenNote('Other Agent', ['commands'])).toBe(
-      'Other Agent will not take the slash commands in this profile’s projects; it starts without it.'
-    )
-    expect(notTakenNote('Claude Code', ['codex', 'pi'])).toBe(
-      'Claude Code will not take the Codex folder and Pi folder in this profile’s projects; it starts without them.'
-    )
   })
 })
 

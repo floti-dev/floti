@@ -26,10 +26,7 @@ import {
 import {
   agentOptions,
   agentValuesNote,
-  notTakenNote,
   sandboxNote,
-  type ReadNotTaken,
-  useNotTaken,
   plainTabNote,
   resolveLaunch,
   runnableAgent,
@@ -110,12 +107,6 @@ export interface NewSessionDialogProps {
    * they could not be, which offers No agent alone.
    */
   agents?: LaunchAgents | null | undefined
-  /**
-   * What a launch on `backend` with profile `profileId` would not take of the
-   * profile's projects (`session:notTaken`), asked again whenever either
-   * changes. Absent, or rejecting, says nothing.
-   */
-  readNotTaken?: ReadNotTaken | undefined
 }
 
 /** A host the launcher can start a session on. */
@@ -197,8 +188,7 @@ export function NewSessionDialog({
   hosts,
   host,
   onHostChange,
-  agents = null,
-  readNotTaken
+  agents = null
 }: NewSessionDialogProps): JSX.Element {
   const ids = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -305,8 +295,6 @@ export function NewSessionDialog({
   const options = agentOptions(agents, hostName)
   const plain = launch.command !== null
   const backendShown = launch.backends.find((each) => each.id === launch.backend)?.name ?? launch.backend
-  const notTaken = useNotTaken(readNotTaken, plain || resume !== null ? null : launch.backend, profile?.id ?? null)
-  const notTakenLine = backendShown === null ? null : notTakenNote(backendShown, notTaken)
   const sandboxLine = plain ? null : sandboxNote(launch.backends.find((each) => each.id === launch.backend) ?? null, mode)
   const launchedOn = launch.backend === null ? null : { id: launch.backend, name: backendShown ?? launch.backend }
   // A conversation reopens on the backend that ran it, as its descriptor says.
@@ -623,11 +611,6 @@ export function NewSessionDialog({
         {note !== null && (
           <p data-agent-note className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-subtle">
             {note}
-          </p>
-        )}
-        {notTakenLine !== null && (
-          <p data-not-taken className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-warn">
-            {notTakenLine}
           </p>
         )}
         {sandboxLine !== null && (

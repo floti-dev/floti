@@ -83,7 +83,6 @@ import type {
   RemoteHostConnection,
   SshConfigHosts,
   WalkthroughStep,
-  WorkspacePart,
   WslDistroList
 } from '@floti/core/types'
 
@@ -1327,13 +1326,6 @@ export interface IpcRequests {
    */
   'session:launch': { request: LaunchSessionRequest; response: LaunchedSession }
   /**
-   * The parts of a workspace a launch on `backend`, with the profile
-   * `profileId`'s overlays, would not give its session: what the launch's
-   * `notTaken` would name, asked before it is made. A host before protocol
-   * 4.4 has no answer, and rejects.
-   */
-  'session:notTaken': { request: { backend: string; profileId: number | null }; response: WorkspacePart[] }
-  /**
    * The sessions the last run was hosting when it stopped without shutting
    * down, or null when there are none or they have been answered for.
    */
@@ -2414,7 +2406,6 @@ export const REQUEST_CHANNELS = Object.keys({
   'shell:showItem': true,
   'session:start': true,
   'session:launch': true,
-  'session:notTaken': true,
   'session:restorable': true,
   'session:restore': true,
   'session:close': true,
