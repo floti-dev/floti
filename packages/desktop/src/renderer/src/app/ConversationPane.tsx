@@ -94,6 +94,7 @@ export function ConversationPane({
     <ConversationTab
       title={tab.title}
       agent={tab.agent}
+      backend={tab.backend}
       project={tab.project}
       facts={facts}
       conversation={conversation}

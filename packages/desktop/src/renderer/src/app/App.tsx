@@ -2439,6 +2439,7 @@ export function App(): JSX.Element {
         title: historyTitle(session),
         project: session.project,
         ...(session.agent === undefined ? {} : { agent: session.agent }),
+        ...(session.backend === undefined ? {} : { backend: session.backend }),
         ...(historyHost === LOCAL_HOST_KEY ? {} : { host: historyHost }),
         ...(at === null ? {} : { at: at.uuid }),
         ...(find === "" ? {} : { find }),

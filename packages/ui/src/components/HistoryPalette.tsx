@@ -643,7 +643,7 @@ function BlockedBody({
         title="Unknown"
         action={{ label: 'Try again', icon: <RefreshIcon width={12} height={12} />, secondary: true, onClick: onRetry }}
       >
-        Floti couldn't open Claude Code's records.
+        Floti couldn't open the agents' session records.
         <span data-history-reason className="mt-1 block break-words">
           {reason}
         </span>

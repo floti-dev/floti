@@ -75,6 +75,8 @@ export interface ConversationRef {
   project: string
   /** The agent it was started as, which Resume composes again. */
   agent?: string
+  /** The backend that recorded it, by the host's id, which names who speaks its agent turns. */
+  backend?: string
   host?: string
   at?: string
   find?: string

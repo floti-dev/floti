@@ -69,6 +69,18 @@ describe('a conversation read back', () => {
     expect(document.querySelector('[data-transcript-tools]')?.textContent).toBe('Read ×2 · Grep')
   })
 
+  it('names its agent turns for the backend that recorded them, and says Agent where none is known', () => {
+    renderTab({ backend: 'codex' })
+    const speakers = [...document.querySelectorAll('[data-transcript-message="assistant"]')].map((el) => el.textContent ?? '')
+    expect(speakers.length).toBeGreaterThan(0)
+    expect(speakers.every((text) => text.startsWith('Codex ·'))).toBe(true)
+  })
+
+  it('calls an agent turn Agent when the host did not name the backend', () => {
+    renderTab()
+    expect(document.querySelector('[data-transcript-message="assistant"]')?.textContent).toMatch(/^Agent ·/)
+  })
+
   it('opens at the line it was asked for, counts the matches, and steps through them', async () => {
     renderTab({ find: 'rate limit', at: 'a2' })
     expect(document.querySelector('[data-conversation-count]')?.textContent).toBe('3 of 3')
