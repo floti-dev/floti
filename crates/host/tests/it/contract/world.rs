@@ -233,10 +233,25 @@ impl<S: Subject> World<S> {
                 .unwrap()
                 .to_owned()
         });
+        // Each is kept under the backend it is for, as the editor saves it.
+        let keyed = |value: Option<String>| {
+            serde_json::to_string(
+                &value
+                    .map(|value| (S::ID.to_owned(), value))
+                    .into_iter()
+                    .collect::<std::collections::BTreeMap<_, _>>(),
+            )
+            .unwrap()
+        };
         db.execute(
-            "INSERT INTO profiles (name, root, overlays, access, model, effort) \
+            "INSERT INTO profiles (name, root, overlays, access, models, efforts) \
              VALUES (?1, ?2, '[]', '[]', ?3, ?4)",
-            rusqlite::params![name, text(root), model, effort],
+            rusqlite::params![
+                name,
+                text(root),
+                keyed(model.map(str::to_owned)),
+                keyed(effort)
+            ],
         )
         .expect("insert a profile");
         u64::try_from(db.last_insert_rowid()).unwrap()

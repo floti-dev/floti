@@ -93,7 +93,8 @@ impl World {
             leading_args: vec![fake_claude().into_os_string()],
             config_dir: self.claude.clone(),
             pass_config_dir: true,
-            api_key_set: false,
+            // Signed in, as an agent's child takes only a backend that is.
+            api_key_set: true,
         };
         let backends: Vec<Arc<dyn AgentBackend>> = vec![
             Arc::new(ClaudeCodeBackend::new(claude, Arc::new(NativeTree))),

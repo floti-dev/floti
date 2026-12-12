@@ -41,6 +41,7 @@
 //! those reports.
 
 pub mod ask;
+pub mod availability;
 pub mod claude_code;
 pub mod codex;
 pub mod guidance;

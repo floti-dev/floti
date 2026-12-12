@@ -1,0 +1,188 @@
+use floti_protocol::BackendId;
+
+use super::*;
+use crate::Result;
+use crate::agent::{Launch, LaunchFolder, LaunchRequest};
+
+use Availability::{Missing, Ready, SignedOut, Unknown};
+
+/// A backend that is only its id and name: what it can do and whether it can
+/// run here are the test's.
+struct Cli(BackendId, &'static str);
+
+impl AgentBackend for Cli {
+    fn id(&self) -> &BackendId {
+        &self.0
+    }
+
+    fn name(&self) -> &str {
+        self.1
+    }
+
+    fn launch(&self, _request: &LaunchRequest, _folder: &LaunchFolder) -> Result<Launch> {
+        unreachable!("the choice launches nothing")
+    }
+}
+
+fn backends() -> Vec<Arc<dyn AgentBackend>> {
+    vec![
+        Arc::new(Cli(BackendId::new("claude-code"), "Claude Code")),
+        Arc::new(Cli(BackendId::new("codex"), "Codex")),
+        Arc::new(Cli(BackendId::new("other"), "Other")),
+    ]
+}
+
+fn state(state: Availability) -> BackendAvailability {
+    BackendAvailability {
+        state,
+        executable: None,
+        chosen_gone: None,
+        sign_in: None,
+        sign_in_command: (state == SignedOut).then(|| "cli login".to_owned()),
+    }
+}
+
+/// The agent lists the backends in the order given, each with whether it
+/// can run the agent (`None`) or why not, and its state here.
+fn candidates<'a>(
+    backends: &'a [Arc<dyn AgentBackend>],
+    each: &[(Option<&str>, Availability)],
+) -> Vec<Candidate<'a>> {
+    backends
+        .iter()
+        .zip(each)
+        .map(|(backend, (refusal, availability))| Candidate {
+            backend,
+            refusal: refusal.map(str::to_owned),
+            availability: state(*availability),
+        })
+        .collect()
+}
+
+fn chosen(candidates: &[Candidate<'_>], starter: Starter) -> Result<String, String> {
+    automatic(candidates, starter)
+        .expect("there are candidates")
+        .map(|backend| backend.id().to_string())
+}
+
+#[test]
+fn a_child_takes_the_first_ready_backend_in_the_agents_order() {
+    let host = backends();
+    let both = candidates(&host, &[(None, Ready), (None, Ready), (None, Ready)]);
+    assert_eq!(chosen(&both, Starter::Child).unwrap(), "claude-code");
+    // A Codex-only host: Claude Code is missing, and never advertised.
+    let codex_only = candidates(&host, &[(None, Missing), (None, Ready), (None, Missing)]);
+    assert_eq!(chosen(&codex_only, Starter::Child).unwrap(), "codex");
+    let listed: Vec<String> = runnable(&codex_only)
+        .iter()
+        .map(|each| each.backend.id().to_string())
+        .collect();
+    assert_eq!(listed, ["codex"]);
+}
+
+#[test]
+fn a_ready_backend_comes_before_one_whose_sign_in_could_not_be_told() {
+    let host = backends();
+    let found = candidates(&host, &[(None, Unknown), (None, SignedOut), (None, Ready)]);
+    assert_eq!(chosen(&found, Starter::Child).unwrap(), "other");
+    let order: Vec<String> = runnable(&found)
+        .iter()
+        .map(|each| each.backend.id().to_string())
+        .collect();
+    assert_eq!(
+        order,
+        ["other", "claude-code"],
+        "the order a start takes them"
+    );
+    let unknown_only = candidates(
+        &host,
+        &[(None, SignedOut), (None, Unknown), (None, Missing)],
+    );
+    assert_eq!(chosen(&unknown_only, Starter::Child).unwrap(), "codex");
+}
+
+#[test]
+fn what_a_backend_can_do_and_the_agents_policy_come_before_its_state() {
+    let host = backends();
+    let found = candidates(
+        &host,
+        &[
+            (Some("claude-code cannot enforce the rules"), Ready),
+            (None, Unknown),
+            (None, Ready),
+        ],
+    );
+    assert_eq!(chosen(&found, Starter::Child).unwrap(), "other");
+    // None capable: the first one's refusal, whatever the states.
+    let none = candidates(
+        &host,
+        &[
+            (
+                Some("The agent gives an effort for claude-code, which has no such level"),
+                Ready,
+            ),
+            (Some("codex cannot"), Ready),
+            (Some("other cannot"), Ready),
+        ],
+    );
+    assert_eq!(
+        chosen(&none, Starter::Child).unwrap_err(),
+        "The agent gives an effort for claude-code, which has no such level, so no agent was started."
+    );
+}
+
+#[test]
+fn a_child_with_no_capable_backend_that_can_run_here_is_refused_naming_each_reason() {
+    let host = backends();
+    let found = candidates(
+        &host,
+        &[
+            (None, Missing),
+            (None, SignedOut),
+            (Some("other cannot"), Ready),
+        ],
+    );
+    assert_eq!(
+        chosen(&found, Starter::Child).unwrap_err(),
+        "No backend that can run it can run here now: Claude Code is not installed on this host; \
+         Codex is not signed in on this host (run cli login there to sign in), so no agent was started."
+    );
+}
+
+#[test]
+fn a_person_falls_to_the_first_capable_backend_that_is_there_and_then_the_first() {
+    let host = backends();
+    let signed_out = candidates(
+        &host,
+        &[(None, Missing), (None, SignedOut), (None, Missing)],
+    );
+    assert_eq!(chosen(&signed_out, Starter::Person).unwrap(), "codex");
+    let missing = candidates(
+        &host,
+        &[(Some("no"), Ready), (None, Missing), (None, Missing)],
+    );
+    assert_eq!(chosen(&missing, Starter::Person).unwrap(), "codex");
+    // Ready still comes first for a person.
+    let ready = candidates(&host, &[(None, SignedOut), (None, Ready), (None, Unknown)]);
+    assert_eq!(chosen(&ready, Starter::Person).unwrap(), "codex");
+}
+
+#[test]
+fn no_candidates_is_left_to_the_caller_to_word() {
+    assert!(automatic(&[], Starter::Child).is_none());
+}
+
+#[test]
+fn a_named_backend_that_cannot_run_here_is_refused_with_its_reason_and_never_replaced() {
+    let codex = Cli(BackendId::new("codex"), "Codex");
+    assert_eq!(
+        named(&codex, &state(SignedOut)).unwrap_err(),
+        "Codex is not signed in on this host (run cli login there to sign in), so no agent was started on codex."
+    );
+    assert_eq!(
+        named(&codex, &state(Missing)).unwrap_err(),
+        "Codex is not installed on this host, so no agent was started on codex."
+    );
+    assert!(named(&codex, &state(Ready)).is_ok());
+    assert!(named(&codex, &state(Unknown)).is_ok());
+}

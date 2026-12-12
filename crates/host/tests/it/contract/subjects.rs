@@ -40,7 +40,8 @@ impl Subject for ClaudeCode {
             leading_args: vec![fake_script("claude-code.mjs").into_os_string()],
             config_dir: self.config.clone(),
             pass_config_dir: true,
-            api_key_set: false,
+            // Signed in, as an agent's child takes only a backend that is.
+            api_key_set: true,
         };
         Arc::new(ClaudeCodeBackend::new(settings, Arc::new(NativeTree)))
     }

@@ -22,13 +22,14 @@ use floti_host::agent_cli::{
     SendText as SendCommand, Start as StartCommand, Stop as StopCommand,
 };
 use floti_host::agent_definitions::{AgentDefinition, DefinitionSource, FixedDefinitions};
+use floti_host::platform::launcher::{Native as NativeLauncher, ProgramLauncher};
 use floti_host::platform::links::{FolderLinks, Native as NativeLinks};
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{
-    GitRepo, OtherAgent, OtherAgentRecord, PATIENCE, RunningHost, ShellRun, TestClient, TestDirs,
-    link_folder,
+    FakeCodex, GitRepo, OtherAgent, OtherAgentRecord, PATIENCE, RunningHost, ShellRun, TestClient,
+    TestDirs, link_folder,
 };
 use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::agent_desktop::{
@@ -130,7 +131,8 @@ impl World {
             leading_args: vec![fake_claude().into_os_string()],
             config_dir: self.claude.clone(),
             pass_config_dir: true,
-            api_key_set: false,
+            // Signed in, as an agent's child takes only a backend that is.
+            api_key_set: true,
         };
         let mut backends: Vec<Arc<dyn AgentBackend>> = vec![
             Arc::new(ClaudeCodeBackend::new(claude, Arc::new(NativeTree))),
@@ -169,9 +171,13 @@ impl World {
 
     /// As [`Self::host`], with `extra` backends after the two fakes.
     async fn host_with(&self, extra: Vec<Arc<dyn AgentBackend>>) -> RunningHost {
+        self.host_on(self.config_with(extra)).await
+    }
+
+    /// As [`Self::host`], with the backends `config` gives.
+    async fn host_on(&self, config: HostConfig) -> RunningHost {
         let source: Arc<dyn DefinitionSource> = Arc::new(FixedDefinitions(agents()));
-        let (host, ()) =
-            RunningHost::start_with(self.config_with(extra), move |host| host.use_agents(source));
+        let (host, ()) = RunningHost::start_with(config, move |host| host.use_agents(source));
         // A client is welcomed once the host serves.
         drop(self.client().await);
         let known: i64 = self
@@ -2481,6 +2487,126 @@ async fn s23_an_agent_listing_a_missing_backend_and_an_installed_one_runs_on_the
         .done();
     let plain = world.child_of(&parent, "plain").await;
     assert_eq!(plain.record.backend, BackendId::new(CLAUDE));
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// The agent `name` as `agents_available` answers it.
+fn available_entry(available: &Value, name: &str) -> Value {
+    available["agents"]
+        .as_array()
+        .expect("agents")
+        .iter()
+        .find(|agent| agent["name"] == name)
+        .unwrap_or_else(|| panic!("{name} is listed: {available}"))
+        .clone()
+}
+
+/// A host where Claude Code is not installed and Codex is: a child that names
+/// no backend starts on Codex, Claude Code is never offered as a backend a
+/// start may take, and a start naming it is refused naming it. Codex signed
+/// out is never offered and a start naming it is refused; Codex signed in
+/// again, and Claude Code installed, are each seen on the next call, with no
+/// host restart.
+#[tokio::test(flavor = "multi_thread")]
+async fn s23_a_child_runs_only_on_a_backend_that_is_installed_and_signed_in_as_it_is_now() {
+    let world = World::new();
+    // Claude Code under a name no folder on PATH holds, looked for first in
+    // a folder that is empty until it is installed there.
+    let user_bin = world.dirs.folder("user bin");
+    let claude_name = "floti-test-claude-installed-later";
+    let claude = ClaudeCodeSettings {
+        search_first: vec![user_bin.clone()],
+        program: claude_name.into(),
+        leading_args: Vec::new(),
+        config_dir: world.claude.clone(),
+        pass_config_dir: true,
+        api_key_set: true,
+    };
+    let codex = FakeCodex::install(&world.dirs);
+    let mut config = world.config_with(Vec::new());
+    config.backends = vec![
+        Arc::new(ClaudeCodeBackend::new(claude, Arc::new(NativeTree))),
+        Arc::new(codex.backend()),
+        Arc::new(world.other.backend()),
+    ];
+    let host = world.host_on(config).await;
+    let parent = world
+        .session(OTHER, &world.project("codex only"), "parent")
+        .await;
+    let available = async || parent.call("agents_available", json!({})).await.done();
+    let backends = |available: &Value, agent: &str| -> Vec<String> {
+        strings(&available_entry(available, agent)["backends"])
+    };
+
+    let listed = available().await;
+    assert_eq!(backends(&listed, "default"), ["codex", OTHER]);
+    let states = available_entry(&listed, "default")["states"].clone();
+    assert_eq!(
+        states[0],
+        json!({
+            "backend": CLAUDE,
+            "state": "missing",
+            "reason": "Claude Code is not installed on this host",
+        })
+    );
+    assert_eq!(states[1]["state"], "ready");
+    assert!(backends(&listed, "careful").is_empty(), "{listed}");
+
+    // No backend named: the first the agent lists that is ready.
+    let started = parent
+        .start(json!({ "task": "work", "name": "coder" }))
+        .await
+        .done();
+    assert_eq!(started["backend"], "codex", "{started}");
+    let coder = world.child_id(parent.id(), "coder").expect("coder's row");
+    // Named and missing: refused, never moved to another backend.
+    assert_eq!(
+        parent
+            .start(json!({ "task": "work", "backend": CLAUDE }))
+            .await
+            .refused(),
+        "Claude Code is not installed on this host, so no agent was started on claude-code."
+    );
+    let refused = parent
+        .start(json!({ "task": "work", "agent": "careful" }))
+        .await;
+    assert!(
+        refused.refused().starts_with(
+            "No backend that can run it can run here now: Claude Code is not installed on this host"
+        ),
+        "{refused:?}"
+    );
+
+    // Signed out: never offered, and refused when named.
+    codex.sign_out();
+    let listed = available().await;
+    assert_eq!(backends(&listed, "default"), [OTHER]);
+    let codex_state = available_entry(&listed, "default")["states"][1].clone();
+    assert_eq!(codex_state["state"], "signed-out", "{codex_state}");
+    assert_eq!(
+        parent
+            .start(json!({ "task": "work", "backend": "codex" }))
+            .await
+            .refused(),
+        "Codex is not signed in on this host (run codex login there to sign in), so no agent was started on codex."
+    );
+
+    // Signed in again and Claude Code installed: both seen with no restart.
+    std::fs::remove_file(codex.home().join("fake-signed-out")).expect("sign Codex in");
+    assert_eq!(backends(&available().await, "default"), ["codex", OTHER]);
+    NativeLauncher.write_wrapper_script(
+        &user_bin,
+        claude_name,
+        floti_host::testkit::node(),
+        &[&fake_claude()],
+    );
+    let listed = available().await;
+    assert_eq!(backends(&listed, "default"), [CLAUDE, "codex", OTHER]);
+    assert_eq!(backends(&listed, "careful"), [CLAUDE]);
+
+    assert_eq!(world.children_made(), 1, "only coder started");
+    world.close(&parent).await;
+    world.ended("coder to end with its parent", &[coder]).await;
     host.stop(HostStopReason::Stop).await;
 }
 

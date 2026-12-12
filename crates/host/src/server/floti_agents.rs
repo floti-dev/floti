@@ -65,6 +65,7 @@ use super::hosted::{
     Holding, Hosted, ReadChild, RunCommand, SendChild, StartChild, WaitEnd, WaitFor, WaitRequest,
     Waited, off_runtime,
 };
+use crate::agent::availability::Availability;
 use crate::agent_tools::{
     CallToolResult, Caller, ContentBlock, Delivery, GrantScope, JsonObject, Tool, ToolFamily,
     ToolFuture,
@@ -999,9 +1000,24 @@ fn available_text(listed: &AgentsAvailable) -> String {
 fn agent_text(agent: &AgentEntry) -> String {
     let yes_no = |flag: bool| if flag { "yes" } else { "no" };
     let backends = if agent.backends.is_empty() {
-        "none installed here can run it".to_owned()
+        "none that can run here now".to_owned()
     } else {
-        agent.backends.join(", ")
+        agent
+            .backends
+            .iter()
+            .map(|backend| {
+                let unknown = agent
+                    .states
+                    .iter()
+                    .any(|each| &each.backend == backend && each.state == Availability::Unknown);
+                if unknown {
+                    format!("{backend} (sign-in could not be told)")
+                } else {
+                    backend.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     };
     let mut text = format!(
         "{name}  worktree {worktree}  may start agents {can_start}  runs on {backends}",
@@ -1011,6 +1027,9 @@ fn agent_text(agent: &AgentEntry) -> String {
     );
     if !agent.description.is_empty() {
         text.push_str(&format!("\n  {}", agent.description));
+    }
+    for reason in agent.states.iter().filter_map(|each| each.reason.as_ref()) {
+        text.push_str(&format!("\n  Cannot run here now: {reason}."));
     }
     for line in &agent.unused_lines {
         text.push_str(&format!("\n  {}", unused_line_text(&agent.name, line)));
@@ -1031,6 +1050,11 @@ fn available_json(listed: &AgentsAvailable) -> Value {
             "worktree": agent.worktree,
             "canStart": agent.can_start,
             "backends": agent.backends,
+            "states": agent.states.iter().map(|each| json!({
+                "backend": each.backend,
+                "state": each.state.word(),
+                "reason": each.reason,
+            })).collect::<Vec<_>>(),
             "unusedLines": agent.unused_lines.iter().map(|line| json!({
                 "line": line,
                 "text": unused_line_text(&agent.name, line),
@@ -1206,7 +1230,7 @@ pub(crate) mod allowances {
 mod tests {
     use super::*;
     use crate::agent_definitions::BadDefinition;
-    use crate::server::hosted::{EventKind, Facts, News};
+    use crate::server::hosted::{BackendState, EventKind, Facts, News};
 
     fn arguments(value: Value) -> JsonObject {
         value.as_object().expect("an object").clone()
@@ -1544,6 +1568,26 @@ mod tests {
                     worktree: false,
                     can_start: false,
                     backends: vec!["claude-code".into(), "other-agent".into()],
+                    states: vec![
+                        BackendState {
+                            backend: "claude-code".into(),
+                            state: Availability::Ready,
+                            reason: None,
+                        },
+                        BackendState {
+                            backend: "codex".into(),
+                            state: Availability::SignedOut,
+                            reason: Some(
+                                "Codex is not signed in on this host (run codex login there to sign in)"
+                                    .into(),
+                            ),
+                        },
+                        BackendState {
+                            backend: "other-agent".into(),
+                            state: Availability::Unknown,
+                            reason: None,
+                        },
+                    ],
                     unused_lines: vec![],
                 },
                 AgentEntry {
@@ -1552,6 +1596,11 @@ mod tests {
                     worktree: true,
                     can_start: true,
                     backends: vec![],
+                    states: vec![BackendState {
+                        backend: "claude-code".into(),
+                        state: Availability::Missing,
+                        reason: Some("Claude Code is not installed on this host".into()),
+                    }],
                     unused_lines: vec!["class".into()],
                 },
             ],
@@ -1569,8 +1618,10 @@ mod tests {
         let text = available_text(&listed_agents());
         assert_eq!(
             text,
-            "agent  worktree no  may start agents no  runs on claude-code, other-agent\n\
-             scout  worktree yes  may start agents yes  runs on none installed here can run it\n  Looks around.\n  \
+            "agent  worktree no  may start agents no  runs on claude-code, other-agent (sign-in could not be told)\n  \
+             Cannot run here now: Codex is not signed in on this host (run codex login there to sign in).\n\
+             scout  worktree yes  may start agents yes  runs on none that can run here now\n  Looks around.\n  \
+             Cannot run here now: Claude Code is not installed on this host.\n  \
              The class line in scout.md is no longer used and is ignored; it can be deleted.\n\
              Agent files that cannot be used:\n\
              typo.md: the key disalowed_tools is not an agent field"
@@ -1585,6 +1636,15 @@ mod tests {
                         "worktree": false,
                         "canStart": false,
                         "backends": ["claude-code", "other-agent"],
+                        "states": [
+                            { "backend": "claude-code", "state": "ready", "reason": null },
+                            {
+                                "backend": "codex",
+                                "state": "signed-out",
+                                "reason": "Codex is not signed in on this host (run codex login there to sign in)",
+                            },
+                            { "backend": "other-agent", "state": "unknown", "reason": null },
+                        ],
                         "unusedLines": [],
                     },
                     {
@@ -1593,6 +1653,11 @@ mod tests {
                         "worktree": true,
                         "canStart": true,
                         "backends": [],
+                        "states": [{
+                            "backend": "claude-code",
+                            "state": "missing",
+                            "reason": "Claude Code is not installed on this host",
+                        }],
                         "unusedLines": [{
                             "line": "class",
                             "text": "The class line in scout.md is no longer used and is ignored; it can be deleted.",

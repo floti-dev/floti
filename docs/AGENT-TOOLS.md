@@ -750,6 +750,22 @@ The queue below also carries the peer messages of `sessions_send`
   launch that names a profile for it is refused. It keeps no
   conversation, so a resume of one is refused; and it takes no task, so
   `agents_start` refuses it (`agents_available` lists no backend for it).
+- A child's backend (`backend_for` in `server/hosted/children.rs`,
+  `children/choice.rs`) is chosen among the backends its agent lists that
+  the host has, from what each can do (its rules, effort and instructions)
+  and whether it can run here now (`agent/availability.rs`, read fresh for
+  each start and each `agents_available`). A start that names none takes the
+  first that can run it and is Ready, then the first whose sign-in could not
+  be told; a missing or signed-out one is never taken. A start that names one
+  that is missing or signed out is refused with that reason in one sentence
+  naming its CLI, and never moved to another. `agents_available` lists for
+  each agent the backends a start may take, in the order it takes them, and
+  marks every backend that can run the agent `ready`, `signed-out`,
+  `missing` or `unknown`, with the reason for one that cannot run here. A
+  person's launch or reopen as an agent takes the same order, then falls to
+  the first capable backend that is installed, and runs a backend it names
+  whatever its state: its terminal says what is missing or lets the person
+  sign in.
 - Claude Code's own agents (its `agents/` files, chosen with `--agent`) are
   its subagents, and Floti calls them Subagents wherever it shows them (the
   profile editor and its view of what a profile composes), so the two never
