@@ -17,7 +17,7 @@ use floti_protocol::channels::sessions::{BackgroundSessionRequest, OpenBackgroun
 
 use super::children::commands::PLAIN_BACKEND;
 use super::{Hosted, Plan};
-use crate::agent::codex::ask::{self, Asked};
+use crate::agent::ask::{self, Asked};
 use crate::agent::{AgentBackend, AgentCommand, Composition, LiveRecord, PlainCommandBackend};
 use crate::platform::launcher::{self, ProgramLauncher};
 use crate::session::{ClientId, SessionOrigin, TermSize};
@@ -89,11 +89,6 @@ impl Hosted {
             .background()
             .ok_or_else(|| no_background(backend.as_ref()))?;
         let AgentCommand { program, args, env } = jobs.stop(&request.job_id);
-        let args: Vec<String> = args
-            .iter()
-            .map(|arg| arg.to_string_lossy().into_owned())
-            .collect();
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         // `ask` runs an agent's command as the root of its own tree, with no
         // window and nothing on its input, and ends the tree past its bound.
         match ask::ask(&program, &args, &env, STOP_WITHIN) {

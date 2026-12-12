@@ -40,6 +40,7 @@
 //! program writes with the hook's record naming its conversation, or only
 //! those reports.
 
+pub mod ask;
 pub mod claude_code;
 pub mod codex;
 pub mod guidance;

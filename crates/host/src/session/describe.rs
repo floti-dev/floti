@@ -347,8 +347,8 @@ pub fn describe_session_listing(
             let hosted = match (session.host_session_id, &session.background) {
                 (Some(id), _) => format!("yes, in Floti tab {id}"),
                 (None, Some(job)) => format!(
-                    "no - Background: its agent runs it with no terminal of its own (job {}), which the person can open in a tab or stop from Floti's Sessions page",
-                    job.job_id
+                    "no - Background: its agent runs it, {}, and the person can open it in a tab or stop it from Floti's Sessions page",
+                    shown_in(job.attached)
                 ),
                 (None, None) => "no - started somewhere else on this machine, so Floti knows only what Claude Code publishes about it".to_owned(),
             };
@@ -513,15 +513,7 @@ pub fn describe_session_detail(input: SessionDetailInput<'_>) -> String {
                 .unwrap_or("version not published")
         ));
         if let Some(job) = &session.background {
-            lines.push(format!(
-                "Background   job {}, {}",
-                job.job_id,
-                if job.attached {
-                    "shown in a terminal now"
-                } else {
-                    "shown in no terminal"
-                }
-            ));
+            lines.push(format!("Background   yes, {}", shown_in(job.attached)));
         }
         lines.push(String::new());
         lines.push("Floti did not start this session, so there is nothing else to know about it: no branch, no profile, no overlays, no process tree and no ports. Everything above comes from the record Claude Code writes for every session on this machine.".to_owned());
@@ -566,4 +558,15 @@ pub fn describe_session_gone(pid: u32) -> String {
         "No Claude Code session with pid {pid} is running on this machine.\n\n\
          It may have ended since you listed - a session that exits removes its own record, and the host drops one whose process it cannot prove is alive. Call sessions_list again for what is running now."
     )
+}
+
+/// Whether a terminal shows a background session now. Its job id is never
+/// said: it is the start of the session's conversation id, and the handle
+/// the agent's own `attach` and `logs` take.
+fn shown_in(attached: bool) -> &'static str {
+    if attached {
+        "shown in a terminal now"
+    } else {
+        "shown in no terminal"
+    }
 }
