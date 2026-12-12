@@ -639,9 +639,14 @@ pub async fn every_tool_family<S: Subject>() {
 // A child given a task and stopped
 // ---------------------------------------------------------------------------
 
+/// A task over several lines holding the characters a command line on
+/// Windows treats specially: quotes, `%`, `&`, `^` and a trailing backslash.
+const QUOTED_TASK: &str = "Reply with \"ready\" and nothing else.\nIt's 100% a launch check & no %PATH% ^ here.\nEnds in C:\\dir\\";
+
 /// A parent on the backend starts a child on it with a task, which is its
-/// first turn; the child runs in the mode a child with nobody at its
-/// terminal runs in on this backend; a text sent to it arrives as one paste
+/// first turn, intact over several lines and through quotes and `%`; the
+/// child runs in the mode a child with nobody at its terminal runs in on
+/// this backend; a text sent to it arrives as one paste
 /// and its agent's own submit key, an interrupting send presses its own stop
 /// key first, and a stop ends it.
 pub async fn child_given_a_task_and_stopped<S: Subject>() {
@@ -654,13 +659,13 @@ pub async fn child_given_a_task_and_stopped<S: Subject>() {
     parent
         .agents(
             "agents_start",
-            json!({ "task": "first task", "name": "kid", "backend": S::ID }),
+            json!({ "task": QUOTED_TASK, "name": "kid", "backend": S::ID }),
         )
         .await
         .done();
     let child = world.child_of(&parent, "kid", &[]).await;
     assert_eq!(child.record.backend, BackendId::new(S::ID));
-    assert_eq!(started_with(&world, &child).await, "first task");
+    assert_eq!(started_with(&world, &child).await, QUOTED_TASK);
 
     // Nobody is at its terminal, so it runs in the mode that asks nobody.
     let unattended = backend.unattended_mode().map(|mode| {

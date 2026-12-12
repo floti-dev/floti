@@ -496,6 +496,7 @@ impl Hosted {
             (None, false) => folders::profile_holding(&self.ledger.store(), &folder)
                 .map_err(|err| err.to_string())?,
         };
+        let profile = profile.map(|profile| compose::profile_for_child(profile, backend.id()));
 
         let mode = child_mode(
             agent
@@ -804,6 +805,7 @@ impl Hosted {
                     .ok()
                     .flatten()
             });
+        let profile = profile.map(|profile| compose::profile_for_child(profile, backend.id()));
         let mode = child_mode(
             child.permission_mode,
             facts.permission_mode,

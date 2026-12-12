@@ -73,7 +73,9 @@ pub fn is_bare_key(word: &str) -> bool {
 }
 
 /// The arguments that run Codex in `mode`: its approval policy and sandbox,
-/// as the design maps Floti's modes to its own.
+/// as the design maps Floti's modes to its own. Auto is `--approve-for-me`
+/// alone: it runs in the workspace-write sandbox and asks its own reviewer,
+/// and Codex refuses to start (exit 2) when `-s` or `-a` is given with it.
 pub fn permission_args(mode: PermissionMode) -> Vec<OsString> {
     let words: &[&str] = match mode {
         PermissionMode::Plan => &["-s", "read-only", "-a", "never"],
@@ -82,13 +84,7 @@ pub fn permission_args(mode: PermissionMode) -> Vec<OsString> {
         }
         PermissionMode::DontAsk => &["-s", "workspace-write", "-a", "never"],
         PermissionMode::BypassPermissions => &["--dangerously-bypass-approvals-and-sandbox"],
-        PermissionMode::Auto => &[
-            "-s",
-            "workspace-write",
-            "-a",
-            "on-request",
-            "--approve-for-me",
-        ],
+        PermissionMode::Auto => &["--approve-for-me"],
     };
     words.iter().map(OsString::from).collect()
 }
@@ -229,10 +225,7 @@ mod tests {
             words(PermissionMode::BypassPermissions),
             "--dangerously-bypass-approvals-and-sandbox"
         );
-        assert_eq!(
-            words(PermissionMode::Auto),
-            "-s workspace-write -a on-request --approve-for-me"
-        );
+        assert_eq!(words(PermissionMode::Auto), "--approve-for-me");
     }
 
     #[test]

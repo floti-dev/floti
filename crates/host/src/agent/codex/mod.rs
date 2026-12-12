@@ -91,10 +91,11 @@ use crate::{Error, Result};
 pub const ID: &str = "codex";
 
 /// The versions this backend was tested against: 0.174.0, the version the
-/// proof was recorded on.
+/// proof was recorded on, through 0.177.3, on which a child started by a
+/// Claude Code session ran its task.
 pub const TESTED_VERSIONS: TestedVersions = TestedVersions {
     min: Version(0, 174, 0),
-    below: Version(0, 175, 0),
+    below: Version(0, 178, 0),
 };
 
 /// The events `floti hook` is run at: the session's start, which names its
