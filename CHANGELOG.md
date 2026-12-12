@@ -14,6 +14,20 @@ A version with no section here does not release: the workflow fails rather than
 publishing an empty body, because the step a person can skip is the step that
 gets skipped.
 
+## 3.2.0-preview.2
+
+A preview, not a release: nothing offers it as an update.
+
+**Codex**
+
+- Effort offers the levels the chosen model has, read from Codex itself,
+  including those past max such as ultra. Claude Code keeps its five. A
+  profile or agent keeps whichever level you pick.
+- After you update Codex, the launcher lists its new models the next time it
+  opens, with no restart.
+- The launcher no longer says which parts of a profile's projects a backend
+  will not take.
+
 ## 3.2.0-preview.1
 
 A preview, not a release: nothing offers it as an update.
