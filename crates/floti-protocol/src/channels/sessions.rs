@@ -75,6 +75,8 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<SessionList>()
         .request::<SessionEndings>()
         .request::<SessionRename>()
+        .request::<SessionOpenBackground>()
+        .request::<SessionStopBackground>()
         .request::<SessionRemove>()
         .request::<SessionResize>()
         .request::<SessionSize>()
@@ -158,6 +160,23 @@ request_channel! {
 request_channel! {
     /// Renames a session's tab. Answers with the row as the host now holds it.
     SessionRename = "session:rename", RenameSessionRequest => SessionRecord
+}
+
+request_channel! {
+    /// Shows a session its agent runs in the background in a new session
+    /// tab, in the folder its record names: the tab runs the agent's own
+    /// attach (`claude attach <job>`) and Floti draws nothing of its own.
+    /// Fails with a sentence when no live record names the job or its
+    /// backend has no background sessions. Added in 4.9.
+    SessionOpenBackground = "session:openBackground", OpenBackgroundRequest => SessionRecord
+}
+
+request_channel! {
+    /// Ends a session its agent runs in the background through the agent's
+    /// own stop (`claude stop <job>`), which keeps its conversation, run with
+    /// no window. Fails with a sentence, in the agent's own words where it
+    /// gave some, when the stop did not succeed. Added in 4.9.
+    SessionStopBackground = "session:stopBackground", BackgroundSessionRequest => ()
 }
 
 request_channel! {
@@ -862,6 +881,41 @@ pub struct LiveSession {
     #[ts(type = "number | null")]
     pub started_at_ms: Option<u64>,
     pub conversation_id: Option<String>,
+    /// A session its agent runs in the background, with no terminal of its
+    /// own (Claude Code's `claude --bg`); absent for any other, and from a
+    /// host before 4.9.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub background: Option<BackgroundSession>,
+}
+
+/// What an agent's record says of a session it runs in the background.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundSession {
+    /// The agent's own id for it, which its attach and stop take.
+    pub job_id: String,
+    /// Whether a terminal is showing it now.
+    pub attached: bool,
+}
+
+/// A background session, by the backend whose records list it and its job.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundSessionRequest {
+    pub backend: BackendId,
+    pub job_id: String,
+}
+
+/// A background session to show in a new tab, with the grid of the pane it
+/// lands in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct OpenBackgroundRequest {
+    pub backend: BackendId,
+    pub job_id: String,
+    pub cols: u16,
+    pub rows: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

@@ -55,7 +55,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::{EffortLevel, SessionActivity};
+use floti_protocol::channels::sessions::{BackgroundSession, EffortLevel, SessionActivity};
 use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{
     BackendDescriptor, BackendFeature, BackendId, Knowable, WorkspacePart, WorkspaceSupport,
@@ -141,6 +141,13 @@ pub trait AgentBackend: Send + Sync {
 
     /// Whether the agent is signed in, decided without opening a credential.
     fn sign_in(&self) -> Option<&dyn SignInCheck> {
+        None
+    }
+
+    /// The sessions the agent runs in the background, which its own CLI
+    /// shows in a terminal and stops; `None`, the default, for an agent that
+    /// has none.
+    fn background(&self) -> Option<&dyn BackgroundSessions> {
         None
     }
 
@@ -444,6 +451,31 @@ pub trait Resumer: Send + Sync {
     /// in the agent's own CLI in its folder: `claude --resume`. History and
     /// the restore offer show it, from the backend's descriptor.
     fn command(&self) -> &'static str;
+}
+
+/// Sessions an agent runs in the background, with no terminal of their own,
+/// which its records list ([`LiveRecord::background`]) and its own CLI shows
+/// and stops. Floti runs these commands and draws nothing of its own.
+pub trait BackgroundSessions: Send + Sync {
+    /// What to run in a session tab, in the session's folder, to show
+    /// background session `job`: the agent's own attach.
+    fn attach(&self, job: &str) -> AgentCommand;
+
+    /// What to run, with no terminal and no window, to end background
+    /// session `job` and keep its conversation: the agent's own stop.
+    fn stop(&self, job: &str) -> AgentCommand;
+}
+
+/// One of the agent's own commands, as the backend would run it: its
+/// program, its arguments and the variables it needs, before the OS's way of
+/// starting it ([`launcher::ProgramLauncher::resolve`]).
+///
+/// [`launcher::ProgramLauncher::resolve`]: crate::platform::launcher::ProgramLauncher::resolve
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentCommand {
+    pub program: OsString,
+    pub args: Vec<OsString>,
+    pub env: Vec<(OsString, OsString)>,
 }
 
 /// Reads what a running session is doing from the agent's own records.
@@ -955,6 +987,9 @@ pub struct LiveRecord {
     pub waiting_for: Option<String>,
     /// When the status was last published.
     pub status_since_ms: Option<u64>,
+    /// The job, for a session the agent runs in the background; `None` for
+    /// any other.
+    pub background: Option<BackgroundSession>,
 }
 
 /// What the host knows about one of its sessions, as a key into an agent's

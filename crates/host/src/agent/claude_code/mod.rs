@@ -44,12 +44,12 @@ use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 use super::rules::{Kind, Rule};
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
-    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Conversation,
-    Delivery, EventFormat, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding,
-    HookCommand, Launch, LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery,
-    PromptRecord, PromptTail, Registration, ResumeRequest, Resumer, SessionRef, SignIn,
-    SignInCheck, StatusSource, TestedVersions, ToolRule, ToolSupport, Transcript, Version,
-    VersionCheck,
+    AgentBackend, AgentCommand, AgentInput, AgentToolServer, AgentTools, BackgroundSessions,
+    Composition, ConfigSource, Conversation, Delivery, EventFormat, ExecutableFixes,
+    ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch, LaunchFolder, LaunchRequest,
+    LaunchSpec, Permissions, PortableDelivery, PromptRecord, PromptTail, Registration,
+    ResumeRequest, Resumer, SessionRef, SignIn, SignInCheck, StatusSource, TestedVersions,
+    ToolRule, ToolSupport, Transcript, Version, VersionCheck,
 };
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
@@ -548,6 +548,10 @@ impl AgentBackend for ClaudeCodeBackend {
         Some(self)
     }
 
+    fn background(&self) -> Option<&dyn BackgroundSessions> {
+        Some(self)
+    }
+
     fn executable(&self) -> Option<&dyn ExecutableSetup> {
         Some(self)
     }
@@ -669,6 +673,35 @@ impl Resumer for ClaudeCodeBackend {
 
     fn command(&self) -> &'static str {
         "claude --resume"
+    }
+}
+
+/// `claude --bg` sessions: `claude attach <job>` shows one in a terminal and
+/// `claude stop <job>` ends it, keeping its conversation. Its records say
+/// which sessions are these (`status::parse_record`).
+impl BackgroundSessions for ClaudeCodeBackend {
+    fn attach(&self, job: &str) -> AgentCommand {
+        self.own_command(["attach", job])
+    }
+
+    fn stop(&self, job: &str) -> AgentCommand {
+        self.own_command(["stop", job])
+    }
+}
+
+impl ClaudeCodeBackend {
+    /// `claude` with `args` after its leading ones, and the variables every
+    /// launch of it carries, before the OS's way of starting it.
+    fn own_command<const N: usize>(&self, args: [&str; N]) -> AgentCommand {
+        let (program, leading) = self.command();
+        AgentCommand {
+            program,
+            args: leading
+                .into_iter()
+                .chain(args.into_iter().map(OsString::from))
+                .collect(),
+            env: self.session_env(),
+        }
     }
 }
 

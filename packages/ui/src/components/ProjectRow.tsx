@@ -291,7 +291,10 @@ export interface SessionRowProps {
   note: string
   /** Hover text - where it is running, and the CLI's own sentence if it is waiting. */
   hint: string
-  /** Not one of Floti's: a `claude` started in a terminal, in this folder. */
+  /**
+   * Not one of Floti's: a `claude` started in a terminal, or one its agent
+   * runs in the background, in this folder. Its `note` says which.
+   */
   outside: boolean
   /** In front of the focused pane, in front of the other one, or neither. */
   shown: 'focused' | 'visible' | null
@@ -461,7 +464,7 @@ Runs on ${runsOn}`} className="relative">
         aria-current={shown === 'focused' ? 'true' : undefined}
         aria-haspopup={peekable ? 'dialog' : undefined}
         aria-expanded={peekable ? peeking : undefined}
-        aria-label={`${label}, ${state === null ? 'state unknown' : (command || plain) && note !== '' ? note : SESSION_STATE_LABEL[state]}${runsOn === undefined ? '' : `, on ${runsOn}`}${agent === undefined ? '' : `, started as the ${agent} agent`}${outside ? ', outside Floti' : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions waiting for you`}`}
+        aria-label={`${label}, ${state === null ? 'state unknown' : (command || plain) && note !== '' ? note : SESSION_STATE_LABEL[state]}${runsOn === undefined ? '' : `, on ${runsOn}`}${agent === undefined ? '' : `, started as the ${agent} agent`}${outside ? `, ${note === '' ? 'outside Floti' : note}` : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions waiting for you`}`}
         onClick={() => onOpen(id)}
         style={{ paddingLeft: indent }}
         className={cn(

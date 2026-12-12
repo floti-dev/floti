@@ -43,6 +43,7 @@ impl World {
             entrypoint: Some("cli".into()),
             started_at_ms: Some(1_000),
             conversation_id: Some("conversation-of-alpha".into()),
+            background: None,
         }
     }
 }

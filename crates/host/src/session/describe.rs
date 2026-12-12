@@ -344,9 +344,13 @@ pub fn describe_session_listing(
         .map(|session| {
             let is_caller =
                 caller_host_session_id.is_some() && session.host_session_id == caller_host_session_id;
-            let hosted = match session.host_session_id {
-                None => "no - started somewhere else on this machine, so Floti knows only what Claude Code publishes about it".to_owned(),
-                Some(id) => format!("yes, in Floti tab {id}"),
+            let hosted = match (session.host_session_id, &session.background) {
+                (Some(id), _) => format!("yes, in Floti tab {id}"),
+                (None, Some(job)) => format!(
+                    "no - Background: its agent runs it with no terminal of its own (job {}), which the person can open in a tab or stop from Floti's Sessions page",
+                    job.job_id
+                ),
+                (None, None) => "no - started somewhere else on this machine, so Floti knows only what Claude Code publishes about it".to_owned(),
             };
             [
                 format!(
@@ -508,6 +512,17 @@ pub fn describe_session_detail(input: SessionDetailInput<'_>) -> String {
                 .as_deref()
                 .unwrap_or("version not published")
         ));
+        if let Some(job) = &session.background {
+            lines.push(format!(
+                "Background   job {}, {}",
+                job.job_id,
+                if job.attached {
+                    "shown in a terminal now"
+                } else {
+                    "shown in no terminal"
+                }
+            ));
+        }
         lines.push(String::new());
         lines.push("Floti did not start this session, so there is nothing else to know about it: no branch, no profile, no overlays, no process tree and no ports. Everything above comes from the record Claude Code writes for every session on this machine.".to_owned());
         return lines.join("\n");

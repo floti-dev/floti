@@ -377,6 +377,18 @@ export interface CloseSessionResult {
   closed: boolean
 }
 
+/** A background session, by the backend whose record lists it and its job id. */
+export interface BackgroundSessionRequest {
+  backend: string
+  jobId: string
+}
+
+/** A background session to show in a new tab, with the grid of the pane it lands in. */
+export interface OpenBackgroundRequest extends BackgroundSessionRequest {
+  cols: number
+  rows: number
+}
+
 /**
  * Renaming a session's tab.
  *
@@ -1387,6 +1399,19 @@ export interface IpcRequests {
    * validator normalised cannot drift from what was stored.
    */
   'session:rename': { request: RenameSessionRequest; response: SessionRecord }
+  /**
+   * Shows a session its agent runs in the background in a new tab, in the
+   * session's folder: the tab runs the agent's own attach (`claude attach
+   * <job>`) and draws nothing of its own. Rejects with a sentence when the
+   * session is no longer running or its backend has no background sessions.
+   */
+  'session:openBackground': { request: OpenBackgroundRequest; response: SessionRecord }
+  /**
+   * Ends a background session through the agent's own stop (`claude stop
+   * <job>`), which keeps its conversation, with no window. Rejects with the
+   * agent's own words when the stop failed.
+   */
+  'session:stopBackground': { request: BackgroundSessionRequest; response: void }
 
   /**
    * The project shell - a plain terminal under the project pane, opened in
@@ -2422,6 +2447,8 @@ export const REQUEST_CHANNELS = Object.keys({
   'sessions:overview': true,
   'sessions:resources': true,
   'session:rename': true,
+  'session:openBackground': true,
+  'session:stopBackground': true,
   'pterm:open': true,
   'pterm:close': true,
   'pterm:shells': true,

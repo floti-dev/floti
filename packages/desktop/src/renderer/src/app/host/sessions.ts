@@ -581,6 +581,20 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         return overview
       },
       'sessions:resources': () => resources.snapshots(),
+      'session:openBackground': async (req) => {
+        const row = await (
+          await act()
+        ).request('session:openBackground', {
+          backend: req.backend,
+          jobId: req.jobId,
+          cols: req.cols,
+          rows: req.rows
+        })
+        return adopt(sessionFromHost(row))
+      },
+      'session:stopBackground': async (req) => {
+        await (await act()).request('session:stopBackground', { backend: req.backend, jobId: req.jobId })
+      },
       'session:rename': async (req) => {
         const entry = records.get(req.id)
         if (entry === undefined) throw new Error('That session is not running in the local host.')

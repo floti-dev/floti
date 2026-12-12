@@ -283,6 +283,7 @@ fn live(pid: u32, conversation: &str, proc_start: Option<&str>) -> LiveRecord {
         activity: None,
         waiting_for: None,
         status_since_ms: None,
+        background: None,
     }
 }
 

@@ -2,7 +2,8 @@ use std::collections::HashSet;
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::sessions::{
-    LiveSession, SessionActivity, SessionPort, SessionProcess, SessionResources, SessionsOverview,
+    BackgroundSession, LiveSession, SessionActivity, SessionPort, SessionProcess, SessionResources,
+    SessionsOverview,
 };
 
 use super::{
@@ -36,6 +37,7 @@ fn live() -> LiveSession {
         entrypoint: Some("cli".to_owned()),
         started_at_ms: Some(READ_AT - 600_000),
         conversation_id: Some("fcbc98b5-5d39-41eb-aa14-e2379c06d662".to_owned()),
+        background: None,
     }
 }
 
@@ -167,6 +169,39 @@ fn the_listing_lists_a_session_the_host_did_not_start_and_says_that_is_what_it_i
     assert!(
         text.contains("started somewhere else on this machine"),
         "{text}"
+    );
+}
+
+#[test]
+fn the_listing_and_the_detail_say_a_background_session_is_one_and_never_that_it_started_elsewhere()
+{
+    let background = LiveSession {
+        pid: 300,
+        host_session_id: None,
+        name: Some("survival-overhaul 3".to_owned()),
+        background: Some(BackgroundSession {
+            job_id: "84fd6118".to_owned(),
+            attached: false,
+        }),
+        ..live()
+    };
+    let text = describe_session_listing(&overview(vec![background.clone()]), None);
+    assert!(
+        text.contains("hosted       no - Background: its agent runs it with no terminal of its own (job 84fd6118)"),
+        "{text}"
+    );
+    assert!(!text.contains("started somewhere else"), "{text}");
+
+    let detail = describe_session_detail(SessionDetailInput {
+        session: &background,
+        hosted: None,
+        holding: None,
+        read_at_ms: READ_AT,
+        is_caller: false,
+    });
+    assert!(
+        detail.contains("Background   job 84fd6118, shown in no terminal"),
+        "{detail}"
     );
 }
 

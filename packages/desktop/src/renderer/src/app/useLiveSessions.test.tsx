@@ -20,7 +20,8 @@ function live(pid: number, hostSessionId: number | null): LiveSession {
     version: null,
     entrypoint: null,
     startedAtMs: null,
-    claudeSessionId: null
+    claudeSessionId: null,
+    background: null
   }
 }
 

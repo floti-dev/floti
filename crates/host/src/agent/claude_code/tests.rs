@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use floti_protocol::channels::common::PermissionMode;
-use floti_protocol::channels::sessions::{EffortLevel, SessionActivity};
+use floti_protocol::channels::sessions::{BackgroundSession, EffortLevel, SessionActivity};
 use floti_protocol::channels::workspace::ConfigFileKind;
 use floti_protocol::{BackendFeature, Knowable, WorkspacePart};
 use serde_json::{Value, json};
@@ -216,6 +216,33 @@ impl World {
     }
 
     fn run_spec(&self, spec: &LaunchSpec, input: &str) -> (Output, Value) {
+        let (output, pid) = self.run_spec_with_pid(spec, input);
+        (output, self.run_log(pid))
+    }
+
+    /// Runs `spec` to its end with `input` typed, for a command that may
+    /// leave no run log of its own.
+    fn run_spec_output(&self, spec: &LaunchSpec, input: &str) -> Output {
+        self.run_spec_with_pid(spec, input).0
+    }
+
+    /// Every run the fake logged.
+    fn runs(&self) -> Vec<Value> {
+        let Ok(entries) = std::fs::read_dir(self.config.join("fake-agent")) else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                if path.extension()? != "json" {
+                    return None;
+                }
+                serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+            })
+            .collect()
+    }
+
+    fn run_spec_with_pid(&self, spec: &LaunchSpec, input: &str) -> (Output, u32) {
         let mut child = self
             .command(spec)
             .stdin(Stdio::piped())
@@ -227,7 +254,7 @@ impl World {
         // A run that fails at once has closed its input already.
         let _ = child.stdin.take().unwrap().write_all(input.as_bytes());
         let output = child.wait_with_output().unwrap();
-        (output, self.run_log(pid))
+        (output, pid)
     }
 
     fn run_log(&self, pid: u32) -> Value {
@@ -810,6 +837,103 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
 fn own_folder_deny(folder: &LaunchFolder) -> String {
     let own = claude_path(&folder.path().to_string_lossy());
     format!("Edit({own}/**)")
+}
+
+/// A background session's record, as `claude --bg` writes one, for a process
+/// that is running: this test's own.
+fn background_record(world: &World, job: &str, folder: &Path, name: &str) -> PathBuf {
+    let sessions = world.config.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let pid = std::process::id();
+    let file = sessions.join(format!("{pid}.json"));
+    let record = json!({
+        "pid": pid,
+        "sessionId": format!("{job}-da77-41ec-a7f6-bfbfe678140c"),
+        "cwd": text(folder),
+        "startedAt": 1_797_029_724_418_u64,
+        "version": "2.1.346",
+        "kind": "bg",
+        "entrypoint": "cli",
+        "name": name,
+        "jobId": job,
+        "status": "idle",
+        "statusUpdatedAt": 1_797_049_731_303_u64,
+        "unwatched": true,
+    });
+    write(&file, record.to_string());
+    file
+}
+
+/// Runs one of Claude Code's own commands in `folder` with `input` typed, as
+/// the fake answers it, with the test's home and nothing of this machine's.
+fn run_own(world: &World, command: &AgentCommand, folder: &Path, input: &str) -> Output {
+    world.run_spec_output(
+        &LaunchSpec {
+            program: command.program.clone(),
+            args: command.args.clone(),
+            cwd: folder.to_path_buf(),
+            env: command.env.clone(),
+            conversation_id: None,
+            launch_folder: None,
+        },
+        input,
+    )
+}
+
+#[test]
+fn a_background_session_is_read_from_its_record_and_attached_and_stopped_by_claude_codes_own_commands()
+ {
+    let world = World::native();
+    let folder = world.folder("survival");
+    let file = background_record(&world, "84fd6118", &folder, "survival-overhaul 3");
+
+    let Knowable::Known(records) = world.backend.registry() else {
+        panic!("the records could not be read")
+    };
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        records[0].background,
+        Some(BackgroundSession {
+            job_id: "84fd6118".into(),
+            attached: false,
+        })
+    );
+
+    let jobs = world
+        .backend
+        .background()
+        .expect("Claude Code runs sessions in the background");
+    let leading = world.backend.settings().leading_args.len();
+    let attach = jobs.attach("84fd6118");
+    assert_eq!(attach.args[leading..], ["attach", "84fd6118"]);
+    // The config folder every launch is given goes with it.
+    assert!(
+        attach
+            .env
+            .iter()
+            .any(|(name, value)| name == "CLAUDE_CONFIG_DIR"
+                && value.as_os_str() == world.config.as_os_str()),
+        "{attach:?}"
+    );
+    let output = run_own(&world, &attach, &folder, "/exit\n");
+    succeeded(&output);
+    let attached = world
+        .runs()
+        .into_iter()
+        .find(|run| run["attached"] == "84fd6118")
+        .expect("the attach logged the job it showed");
+    assert_eq!(attached["cwd"], text(&folder));
+
+    let stop = jobs.stop("84fd6118");
+    assert_eq!(stop.args[leading..], ["stop", "84fd6118"]);
+    let output = run_own(&world, &stop, &folder, "");
+    succeeded(&output);
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("Stopped 84fd6118"),
+        "{output:?}"
+    );
+    assert!(!file.exists(), "the stop ended the background run");
+    assert_eq!(world.backend.registry(), Knowable::Known(Vec::new()));
 }
 
 #[test]

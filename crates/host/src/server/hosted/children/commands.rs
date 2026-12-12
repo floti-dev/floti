@@ -43,7 +43,7 @@ use crate::server::hosted::{Hosted, Plan};
 use crate::session::{ParentLink, SessionId, SessionOrigin, TermSize, find_shell};
 
 /// The plain backend's id: what a plain terminal and a command child record.
-pub(super) const PLAIN_BACKEND: &str = "shell";
+pub(in crate::server::hosted) const PLAIN_BACKEND: &str = "shell";
 
 /// What `floti agent run` asked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

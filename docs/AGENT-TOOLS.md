@@ -242,7 +242,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - Listing is machine-wide. Detail of a session the host did not spawn gives
   its pid, name, folder, status and version and says so; its Floti tab, start
   time, branch, profile, overlays, process tree and ports are only for
-  sessions it spawned.
+  sessions it spawned. A session its agent runs in the background says
+  Background with its job, never that it was started elsewhere.
   A status it could not read is "unknown", never omitted. No tool takes a
   session id.
 - `floti-sessions` is awareness plus the caller's own title: it sends a

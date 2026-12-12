@@ -11,6 +11,10 @@
 //! beside the ones the host runs. [`registry`] hands back every live one;
 //! joining them to the host's sessions is `join_record`, one layer up.
 //!
+//! A session run with `claude --bg` has a record too, saying `"kind": "bg"`
+//! with its `jobId`, and `"unwatched": true` while no terminal shows it: such
+//! a record carries its job ([`LiveRecord::background`]).
+//!
 //! **`.json` files only.** Beside each record the CLI writes
 //! `<pid>.<sha256>.key`, holding a bearer token for its own
 //! session-to-session channel. Those are credentials: this reader skips them
@@ -19,7 +23,7 @@
 use std::path::Path;
 
 use floti_protocol::Knowable;
-use floti_protocol::channels::sessions::SessionActivity;
+use floti_protocol::channels::sessions::{BackgroundSession, SessionActivity};
 use serde_json::Value;
 
 use crate::agent::{LiveRecord, SessionRef};
@@ -159,6 +163,27 @@ fn parse_record(file: &str, bytes: &[u8]) -> Option<LiveRecord> {
         activity: text("status").as_deref().and_then(activity),
         waiting_for: text("waitingFor"),
         status_since_ms: number("statusUpdatedAt"),
+        background: background(row),
+    })
+}
+
+/// The job of a session run with `claude --bg`: a record of `"kind": "bg"`
+/// with a `jobId`, shown in a terminal unless it says `"unwatched": true`.
+/// `None` for any other record, and for a `bg` one with no job to name.
+fn background(row: &serde_json::Map<String, Value>) -> Option<BackgroundSession> {
+    if row.get("kind").and_then(Value::as_str) != Some("bg") {
+        return None;
+    }
+    let job_id = row
+        .get("jobId")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|job| !job.is_empty())?
+        .to_owned();
+    let unwatched = row.get("unwatched").and_then(Value::as_bool) == Some(true);
+    Some(BackgroundSession {
+        job_id,
+        attached: !unwatched,
     })
 }
 
@@ -197,6 +222,43 @@ mod tests {
             parsed(r#"{"pid":7,"status":"thinking"}"#).unwrap().activity,
             None
         );
+    }
+
+    #[test]
+    fn a_background_record_carries_its_job_and_whether_a_terminal_shows_it() {
+        // The shape Claude Code 2.1.345 writes for `claude --bg`.
+        let record = parsed(
+            r#"{"pid":42852,"sessionId":"84fd6118-da77-41ec-a7f6-bfbfe678140c","cwd":"C:\\work",
+                "kind":"bg","entrypoint":"cli","name":"survival-overhaul 3","jobId":"84fd6118",
+                "status":"idle","unwatched":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            record.background,
+            Some(BackgroundSession {
+                job_id: "84fd6118".into(),
+                attached: false,
+            })
+        );
+        assert_eq!(record.activity, Some(SessionActivity::Idle));
+
+        let watched = parsed(r#"{"pid":7,"kind":"bg","jobId":"abc12345"}"#).unwrap();
+        assert_eq!(
+            watched.background,
+            Some(BackgroundSession {
+                job_id: "abc12345".into(),
+                attached: true,
+            })
+        );
+        for other in [
+            r#"{"pid":7,"entrypoint":"cli"}"#,
+            r#"{"pid":7,"kind":"interactive","jobId":"abc12345"}"#,
+            r#"{"pid":7,"kind":"bg"}"#,
+            r#"{"pid":7,"kind":"bg","jobId":"  "}"#,
+            r#"{"pid":7,"kind":"bg","jobId":12}"#,
+        ] {
+            assert_eq!(parsed(other).unwrap().background, None, "{other}");
+        }
     }
 
     #[test]
