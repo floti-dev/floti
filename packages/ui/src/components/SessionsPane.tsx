@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 import type {
   HostFlotiVerdict,
   LaunchedAs,
@@ -110,6 +110,16 @@ export interface SessionsPaneProps {
   notOpenHere?: readonly SessionRecord[] | undefined;
   /** Ends a session, after the confirmation naming its host. */
   onEndSession?: ((id: number) => void) | undefined;
+  /**
+   * Shows a session its agent runs in the background in a new tab, through
+   * the agent's own attach. Rejects with a sentence when it could not.
+   */
+  onOpenBackground?: ((session: LiveSession) => Promise<void>) | undefined;
+  /**
+   * Ends a background session through the agent's own stop, which keeps its
+   * conversation. Rejects with a sentence when it could not.
+   */
+  onStopBackground?: ((session: LiveSession) => Promise<void>) | undefined;
   onReveal: (path: string) => void;
   /** The empty state's New session: this PC's launcher. */
   onNewSession?: (() => void) | undefined;
@@ -290,6 +300,8 @@ export function SessionsPane({
   onOpenSession,
   notOpenHere = [],
   onEndSession,
+  onOpenBackground,
+  onStopBackground,
   onReveal,
   onNewSession,
   listError = null,
@@ -309,6 +321,10 @@ export function SessionsPane({
     (session) => !elsewhere.has(session.hostSessionId!),
   );
   const foreign = sessions.filter((session) => session.hostSessionId === null);
+  // A session its agent runs in the background is listed as what it is, not
+  // as one somebody started outside Floti.
+  const background = foreign.filter((session) => session.background !== null);
+  const outside = foreign.filter((session) => session.background === null);
 
   /*
    * Directories with more than one live session in them.
@@ -466,9 +482,26 @@ export function SessionsPane({
               heading has a different set of knowable facts, and a
               heading is how a list says that once instead of on every
               row. */}
-          {foreign.length > 0 && (
-            <Section label="Elsewhere on this machine" count={foreign.length}>
-              {foreign.map((session) => (
+          {background.length > 0 && (
+            <Section label="In the background" count={background.length}>
+              {background.map((session) => (
+                <Row
+                  key={session.pid}
+                  session={session}
+                  selected={session.pid === selectedPid}
+                  crowded={
+                    session.cwd !== null &&
+                    crowded.has(session.cwd.toLowerCase())
+                  }
+                  onSelect={onSelect}
+                />
+              ))}
+            </Section>
+          )}
+
+          {outside.length > 0 && (
+            <Section label="Elsewhere on this machine" count={outside.length}>
+              {outside.map((session) => (
                 <Row
                   key={session.pid}
                   session={session}
@@ -506,7 +539,13 @@ export function SessionsPane({
               ? "Reading the sessions…"
               : sessions.length === 0
             ? "No Claude Code session is running on this machine"
-            : `${describeCount(hosted.length, "in Floti")} · ${describeCount(foreign.length, "outside Floti")}`}
+            : [
+                describeCount(hosted.length, "in Floti"),
+                ...(background.length === 0
+                  ? []
+                  : [describeCount(background.length, "in the background")]),
+                describeCount(outside.length, "outside Floti"),
+              ].join(" · ")}
         </p>
         <span className="flex-1" />
         {readAtMs !== null && (
@@ -620,6 +659,8 @@ export function SessionsPane({
                       : (resources.get(selected.hostSessionId) ?? null)
                   }
                   {...(onOpenSession ? { onOpenSession } : {})}
+                  onOpenBackground={onOpenBackground}
+                  onStopBackground={onStopBackground}
                   onReveal={onReveal}
                 />
               )}
@@ -1011,6 +1052,15 @@ function Row({
             starting
           </Chip>
         )}
+        {session.background !== null && (
+          <Chip
+            tone="neutral"
+            dense
+            title={backgroundHint(session.background.attached)}
+          >
+            {BACKGROUND_LABEL}
+          </Chip>
+        )}
       </span>
     </button>
   );
@@ -1089,6 +1139,95 @@ function NotOpenRow({
   );
 }
 
+/** What a background session is called wherever it is listed. */
+const BACKGROUND_LABEL = "Background";
+
+/** A background session's tooltip: what it is, and whether a terminal shows it now. */
+function backgroundHint(attached: boolean): string {
+  return attached
+    ? "Runs in the background; a terminal is showing it now"
+    : "Runs in the background, with no terminal showing it";
+}
+
+/**
+ * A background session's two actions: Open shows it in a tab here through its
+ * agent's own attach, and Stop ends it through its agent's own stop. Each
+ * says it is working while it runs, and a failure stays under the buttons in
+ * the agent's or the host's own words until the next press.
+ */
+function BackgroundActions({
+  session,
+  onOpen,
+  onStop,
+}: {
+  session: LiveSession;
+  onOpen?: ((session: LiveSession) => Promise<void>) | undefined;
+  onStop?: ((session: LiveSession) => Promise<void>) | undefined;
+}): JSX.Element | null {
+  const [busy, setBusy] = useState<"open" | "stop" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  if (onOpen === undefined && onStop === undefined) return null;
+  const run = (
+    which: "open" | "stop",
+    action: (session: LiveSession) => Promise<void>,
+  ): void => {
+    setBusy(which);
+    setProblem(null);
+    action(session).then(
+      () => setBusy(null),
+      (error: unknown) => {
+        setBusy(null);
+        setProblem(error instanceof Error ? error.message : String(error));
+      },
+    );
+  };
+  const name = nameOf(session);
+  return (
+    <span data-background-actions className="flex shrink-0 flex-col items-end gap-1">
+      <span className="flex items-center gap-2">
+        {onOpen !== undefined && (
+          <button
+            type="button"
+            data-background-open
+            aria-label={`Open ${name}`}
+            disabled={busy !== null}
+            onClick={() => run("open", onOpen)}
+            className={cn(
+              "flex shrink-0 items-center gap-2 rounded-well border border-border-strong px-3 py-1",
+              "text-[12px] text-fg transition-colors hover:bg-hover disabled:opacity-50",
+            )}
+          >
+            <TerminalIcon width={13} height={13} className="text-accent" />
+            {busy === "open" ? "Opening…" : "Open"}
+          </button>
+        )}
+        {onStop !== undefined && (
+          // Danger in the text and the hover wash, never a fill (DESIGN.md).
+          <button
+            type="button"
+            data-background-stop
+            aria-label={`Stop ${name}`}
+            disabled={busy !== null}
+            onClick={() => run("stop", onStop)}
+            className="shrink-0 rounded-well border border-danger/50 px-3 py-1 text-[12px] text-danger transition-colors hover:bg-danger/10 disabled:opacity-50"
+          >
+            {busy === "stop" ? "Stopping…" : "Stop"}
+          </button>
+        )}
+      </span>
+      {problem !== null && (
+        <span
+          role="alert"
+          data-background-problem
+          className="max-w-[320px] text-right text-[11px] text-danger"
+        >
+          {problem}
+        </span>
+      )}
+    </span>
+  );
+}
+
 function NothingSelected({ count }: { count: number }): JSX.Element {
   return (
     <EmptyState
@@ -1113,6 +1252,8 @@ function Detail({
   profileNames,
   resources,
   onOpenSession,
+  onOpenBackground,
+  onStopBackground,
   onReveal,
 }: {
   session: LiveSession;
@@ -1120,6 +1261,8 @@ function Detail({
   profileNames: ReadonlyMap<number, string> | undefined;
   resources: SessionResources | null;
   onOpenSession?: ((id: number) => void) | undefined;
+  onOpenBackground?: ((session: LiveSession) => Promise<void>) | undefined;
+  onStopBackground?: ((session: LiveSession) => Promise<void>) | undefined;
   onReveal: (path: string) => void;
 }): JSX.Element {
   const state = stateOf(session);
@@ -1151,11 +1294,26 @@ function Detail({
           message={session.activity === "error" ? session.message : null}
         />
         {hostSessionId === null && (
-          <span className="shrink-0 rounded-full border border-border-strong px-2.5 py-0.5 text-[10px] text-fg-muted">
-            outside Floti
+          <span
+            data-session-origin
+            title={
+              session.background === null
+                ? undefined
+                : backgroundHint(session.background.attached)
+            }
+            className="shrink-0 rounded-full border border-border-strong px-2.5 py-0.5 text-[10px] text-fg-muted"
+          >
+            {session.background === null ? "outside Floti" : BACKGROUND_LABEL}
           </span>
         )}
         <span className="flex-1" />
+        {hostSessionId === null && session.background !== null && (
+          <BackgroundActions
+            session={session}
+            onOpen={onOpenBackground}
+            onStop={onStopBackground}
+          />
+        )}
         {hostSessionId !== null && onOpenSession && (
           <button
             type="button"
@@ -1277,10 +1435,11 @@ function Detail({
       {hostSessionId === null ? (
         <Group label="What Floti knows">
           <p className="text-[11.5px] leading-[1.6] text-fg-subtle">
-            Floti did not start this session, so it has no branch, no profile, no
-            argv, no process tree and no ports for it. Everything above is what
-            Claude Code recorded about it, and that is the whole of what is
-            knowable from here.
+            {session.background === null
+              ? "Floti did not start this session, so it has no branch, no profile, no argv, no process tree and no ports for it."
+              : "This session runs in the background, with no terminal of its own. Open shows it in a tab here; Stop ends it and keeps its conversation."}{" "}
+            Everything above is what Claude Code recorded about it, and that is
+            the whole of what is knowable from here.
           </p>
         </Group>
       ) : (

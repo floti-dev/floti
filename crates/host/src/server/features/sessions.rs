@@ -51,9 +51,10 @@ use floti_protocol::channels::sessions::{
     PtermTerminal, RemovedSessions, SessionActivate, SessionActivityChanged, SessionActivityState,
     SessionClose, SessionConfirm, SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest,
     SessionConfirmed, SessionEndings, SessionExit, SessionFocus, SessionLaunch, SessionList,
-    SessionNotTaken, SessionNotify, SessionRemove, SessionRename, SessionResize, SessionRestorable,
-    SessionRestore, SessionSize, SessionSizeResult, SessionStart, SessionStreamOpen,
-    SessionTerminal, SessionsOverview, SessionsOverviewChanged,
+    SessionNotTaken, SessionNotify, SessionOpenBackground, SessionRemove, SessionRename,
+    SessionResize, SessionRestorable, SessionRestore, SessionSize, SessionSizeResult, SessionStart,
+    SessionStopBackground, SessionStreamOpen, SessionTerminal, SessionsOverview,
+    SessionsOverviewChanged,
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 
@@ -437,6 +438,26 @@ impl Feature for Sessions {
                 let renamed = hosted.rename(request);
                 self.moved();
                 renamed
+            })
+            .handle::<SessionOpenBackground>(move |request| {
+                let opened = hosted.open_background(client, request);
+                self.moved();
+                opened
+            })
+            .handle_later::<SessionStopBackground>(|request| {
+                // The stop waits for the agent's own command to exit, so it
+                // runs off the connection's task.
+                let hosted = Arc::clone(&self.hosted);
+                let nudge = self.nudge.clone();
+                Ok(Box::pin(async move {
+                    let stopped =
+                        tokio::task::spawn_blocking(move || hosted.stop_background(&request))
+                            .await
+                            .map_err(|err| format!("The stop did not finish: {err}"))?;
+                    // Its record is gone once it stopped: the lists say so now.
+                    let _ = nudge.send(());
+                    stopped
+                }))
             })
             .handle::<SessionRemove>(|request| {
                 let removed = hosted.remove_kept(&request.ids);

@@ -26,13 +26,14 @@ use floti_protocol::channel::from_payload;
 use floti_protocol::channels::common::{EndedBy, PermissionMode, SessionRecord, SessionStatus};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
-    CloseSessionRequest, EffortLevel, HistoryResume, LaunchProfileRequest, LaunchSessionRequest,
-    LiveSession, ProfileLaunch, PtermClose, PtermCloseRequest, PtermOpen, PtermOpenRequest,
-    PtermResize, PtermResizeRequest, PtermShells, PtermStreamOpen, RenameSessionRequest,
-    ResumeSessionRequest, SessionActivity, SessionActivityState, SessionClose,
-    SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest, SessionConfirmed, SessionExit,
-    SessionFocus, SessionFocusRequest, SessionLaunch, SessionList, SessionNotify, SessionRename,
-    SessionStart, SessionsOverview, StartSessionRequest,
+    BackgroundSession, BackgroundSessionRequest, CloseSessionRequest, EffortLevel, HistoryResume,
+    LaunchProfileRequest, LaunchSessionRequest, LiveSession, OpenBackgroundRequest, ProfileLaunch,
+    PtermClose, PtermCloseRequest, PtermOpen, PtermOpenRequest, PtermResize, PtermResizeRequest,
+    PtermShells, PtermStreamOpen, RenameSessionRequest, ResumeSessionRequest, SessionActivity,
+    SessionActivityState, SessionClose, SessionConfirmAnswer, SessionConfirmKind,
+    SessionConfirmRequest, SessionConfirmed, SessionExit, SessionFocus, SessionFocusRequest,
+    SessionLaunch, SessionList, SessionNotify, SessionOpenBackground, SessionRename, SessionStart,
+    SessionStopBackground, SessionsOverview, StartSessionRequest,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, ReadSetupStatus, WriteSettings};
 use floti_protocol::{BackendId, Knowable, Message};
@@ -1783,6 +1784,105 @@ async fn the_overview_is_every_live_agent_session_on_the_machine_with_the_hosts_
     })
     .await;
     assert_eq!(names(&after), [Some("elsewhere".to_owned())]);
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_background_session_is_listed_as_one_opened_in_a_tab_through_attach_and_stopped_through_stop()
+ {
+    let world = ClaudeWorld::new();
+    let sessions = world.config.join("sessions");
+    let folder = world.folder("survival");
+    std::fs::create_dir_all(&sessions).unwrap();
+    // `claude --bg`'s record, for a process that is running: this test's own.
+    let pid = std::process::id();
+    let record = sessions.join(format!("{pid}.json"));
+    std::fs::write(
+        &record,
+        json!({
+            "pid": pid,
+            "sessionId": "84fd6118-da77-41ec-a7f6-bfbfe678140c",
+            "cwd": text(&folder),
+            "startedAt": 1_797_029_724_418_u64,
+            "version": "2.1.346",
+            "kind": "bg",
+            "entrypoint": "cli",
+            "name": "survival-overhaul 3",
+            "jobId": "84fd6118",
+            "status": "idle",
+            "statusUpdatedAt": 1_797_049_731_303_u64,
+            "unwatched": true,
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let host = world.host();
+    let mut client = world.client().await;
+    let first: SessionsOverview = match client.subscribe_on(9, "sessions:overview").await {
+        Message::Snapshot(snapshot) => from_payload(&snapshot.state).unwrap(),
+        other => panic!("no snapshot: {other:?}"),
+    };
+    assert_eq!(first.sessions.len(), 1, "{first:?}");
+    assert_eq!(first.sessions[0].host_session_id, None);
+    assert_eq!(
+        first.sessions[0].background,
+        Some(BackgroundSession {
+            job_id: "84fd6118".into(),
+            attached: false,
+        })
+    );
+
+    // A job no record names is refused, and nothing runs.
+    let request = |job: &str| BackgroundSessionRequest {
+        backend: BackendId::claude_code(),
+        job_id: job.into(),
+    };
+    let refused = client
+        .request::<SessionStopBackground>(&request("0000dead"))
+        .await
+        .unwrap_err();
+    assert!(refused.message.contains("no longer running"), "{refused:?}");
+
+    // Open: a tab in its folder, named as its record names it, running the
+    // agent's own attach, which shows it as watched.
+    let opened = client
+        .request::<SessionOpenBackground>(&OpenBackgroundRequest {
+            backend: BackendId::claude_code(),
+            job_id: "84fd6118".into(),
+            cols: 100,
+            rows: 30,
+        })
+        .await
+        .unwrap();
+    assert_eq!(opened.cwd, text(&folder));
+    assert_eq!(opened.name, "survival-overhaul 3");
+    let attach = world.run(|argv| argv.first().map(String::as_str) == Some("attach"));
+    assert_eq!(attach["attached"], "84fd6118");
+    assert_eq!(argv_of(&attach), ["attach", "84fd6118"]);
+    next_on(&mut client, 9, |overview: &SessionsOverview| {
+        overview.sessions.iter().any(|session| {
+            session
+                .background
+                .as_ref()
+                .is_some_and(|background| background.attached)
+        })
+    })
+    .await;
+
+    // Stop: the agent's own stop, and it leaves the lists.
+    client
+        .request::<SessionStopBackground>(&request("84fd6118"))
+        .await
+        .unwrap();
+    assert!(!record.exists(), "the stop ran");
+    next_on(&mut client, 9, |overview: &SessionsOverview| {
+        overview
+            .sessions
+            .iter()
+            .all(|session| session.background.is_none())
+    })
+    .await;
     host.stop(HostStopReason::Stop).await;
 }
 

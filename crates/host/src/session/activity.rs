@@ -247,6 +247,8 @@ impl ActivityTracker {
                     entrypoint: None,
                     started_at_ms: session.started_at_ms,
                     conversation_id: hooked.or_else(|| session.conversation_id.clone()),
+                    // The host runs none of its sessions in the background.
+                    background: None,
                 });
                 continue;
             };
@@ -288,6 +290,7 @@ impl ActivityTracker {
                 entrypoint: found.entrypoint.clone(),
                 started_at_ms: found.started_at_ms.or(session.started_at_ms),
                 conversation_id: found.conversation_id.clone(),
+                background: None,
             });
         }
 
@@ -314,6 +317,7 @@ impl ActivityTracker {
                     entrypoint: record.entrypoint.clone(),
                     started_at_ms: record.started_at_ms,
                     conversation_id: record.conversation_id.clone(),
+                    background: record.background.clone(),
                 });
             }
         }
@@ -368,6 +372,7 @@ mod tests {
             activity,
             waiting_for: None,
             status_since_ms: Some(5),
+            background: None,
         }
     }
 

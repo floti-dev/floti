@@ -24,6 +24,8 @@ pub struct PlainCommandBackend {
     name: String,
     program: OsString,
     args: Vec<OsString>,
+    /// Variables its program needs beyond the session's own.
+    env: Vec<(OsString, OsString)>,
     input: Option<AgentInput>,
 }
 
@@ -40,8 +42,18 @@ impl PlainCommandBackend {
             name: name.into(),
             program: program.into(),
             args: args.into_iter().map(Into::into).collect(),
+            env: Vec::new(),
             input: None,
         }
+    }
+
+    /// The same command line, run with `env` beside the session's own
+    /// variables: what an agent's own command needs, such as the config
+    /// folder its sessions are kept in.
+    #[must_use]
+    pub fn with_env(mut self, env: Vec<(OsString, OsString)>) -> Self {
+        self.env = env;
+        self
     }
 
     /// The same command line taking turns with the keys an agent names: its
@@ -89,7 +101,7 @@ impl AgentBackend for PlainCommandBackend {
             program: self.program.clone(),
             args: self.args.clone(),
             cwd: request.folder.clone(),
-            env: Vec::new(),
+            env: self.env.clone(),
             conversation_id: None,
             launch_folder: Some(folder.path().to_path_buf()),
         });

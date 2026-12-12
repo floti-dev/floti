@@ -175,7 +175,12 @@ function liveFromHost(session: P.LiveSession): LiveSession {
     version: session.version,
     entrypoint: session.entrypoint,
     startedAtMs: session.startedAtMs,
-    claudeSessionId: session.conversationId
+    claudeSessionId: session.conversationId,
+    // A host before protocol 4.9 says nothing of background sessions.
+    background:
+      session.background == null
+        ? null
+        : { backend: session.backend, jobId: session.background.jobId, attached: session.background.attached }
   }
 }
 

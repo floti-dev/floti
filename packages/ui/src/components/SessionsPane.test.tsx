@@ -30,6 +30,7 @@ function live(
     entrypoint: "cli",
     startedAtMs: Date.now() - 60_000,
     claudeSessionId: null,
+    background: null,
     ...over,
   };
 }
@@ -325,6 +326,90 @@ describe("SessionsPane", () => {
     expect(
       screen.queryByRole("button", { name: "Show the terminal" }),
     ).toBeNull();
+  });
+});
+
+describe("SessionsPane: a session its agent runs in the background", () => {
+  const BACKGROUND = live({
+    pid: 42852,
+    cwd: "C:\\work\\survival",
+    name: "survival-overhaul 3",
+    background: { backend: "claude-code", jobId: "84fd6118", attached: false },
+  });
+
+  it("lists it as Background in its own group, not as outside Floti, and counts it apart", () => {
+    renderPane({ sessions: [SHOP, OUTSIDE, BACKGROUND] });
+    const group = screen.getByRole("region", { name: "In the background" });
+    const row = within(group).getByRole("button", {
+      name: /^survival-overhaul 3/,
+    });
+    expect(row.textContent).toContain("Background");
+    expect(row.textContent).toContain("C:\\work\\survival");
+    const elsewhere = screen.getByRole("region", {
+      name: "Elsewhere on this machine",
+    });
+    expect(
+      within(elsewhere).queryByRole("button", { name: /^survival-overhaul 3/ }),
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        "1 session in Floti · 1 session in the background · 1 session outside Floti",
+      ),
+    ).toBeDefined();
+  });
+
+  it("says Background in its detail, with Open and Stop, each calling its action with the session", async () => {
+    const onOpenBackground = vi.fn(() => Promise.resolve());
+    const onStopBackground = vi.fn(() => Promise.resolve());
+    renderPane({
+      sessions: [SHOP, BACKGROUND],
+      selectedPid: BACKGROUND.pid,
+      onOpenBackground,
+      onStopBackground,
+    });
+    const origin = document.querySelector("[data-session-origin]");
+    expect(origin?.textContent).toBe("Background");
+    expect(
+      screen.getByRole("region", { name: "What Floti knows" }).textContent,
+    ).toContain("runs in the background");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Open survival-overhaul 3" }),
+    );
+    expect(onOpenBackground).toHaveBeenCalledWith(BACKGROUND);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Stop survival-overhaul 3" }),
+    );
+    expect(onStopBackground).toHaveBeenCalledWith(BACKGROUND);
+  });
+
+  it("says why a Stop failed, in the words it was refused with", async () => {
+    renderPane({
+      sessions: [BACKGROUND],
+      selectedPid: BACKGROUND.pid,
+      onOpenBackground: () => Promise.resolve(),
+      onStopBackground: () =>
+        Promise.reject(new Error("No background session 84fd6118.")),
+    });
+    await userEvent.click(
+      screen.getByRole("button", { name: "Stop survival-overhaul 3" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "No background session 84fd6118.",
+    );
+  });
+
+  it("keeps outside Floti, and no Open or Stop, for a session somebody started in a terminal", () => {
+    renderPane({
+      selectedPid: OUTSIDE.pid,
+      onOpenBackground: () => Promise.resolve(),
+      onStopBackground: () => Promise.resolve(),
+    });
+    expect(document.querySelector("[data-session-origin]")?.textContent).toBe(
+      "outside Floti",
+    );
+    expect(screen.queryByRole("button", { name: /^Open terminal/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Stop terminal/ })).toBeNull();
   });
 });
 

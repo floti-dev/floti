@@ -59,6 +59,16 @@
 //   folder otherwise. `doctor` prints a report and exits 0, or prints and
 //   exits with what `<config>/fake-doctor.json` says ({ output, exitCode,
 //   held }).
+// - `--bg` runs a background session as the real CLI's does, as far as its
+//   record shows: a record with `"kind": "bg"`, a `jobId` (the first eight
+//   characters of its conversation id) and `"unwatched": true`, and no
+//   prompt. It runs until its record is gone or its owner has exited.
+//   `attach <job|name>` shows one in its terminal: it marks the record
+//   watched, logs `attached` (the job) in its run log, prints a line naming
+//   it, and exits on `/exit`, at the end of its input, or once the record is
+//   gone. `stop <job>` removes the record, which ends the background run, and
+//   prints `Stopped <job>`; either exits 1 with the real CLI's sentence when
+//   no record names the job. Both read the `.json` records only.
 //
 // Everything it was given, loaded and received is written to
 // `<config>/fake-agent/<pid>.json` in the shared run-log shape (`common.mjs`),
@@ -241,6 +251,7 @@ const OPTION_SPEC = (() => {
   add(['-c', '--continue'], 'continue', 'flag')
   add(['--verbose'], 'verbose', 'flag')
   add(['--dangerously-skip-permissions'], 'skipPermissions', 'flag')
+  add(['--bg', '--background'], 'background', 'flag')
   add(['--strict-mcp-config'], 'strictMcpConfig', 'flag')
   add(['--fork-session'], 'forkSession', 'flag')
   add(['--ide'], 'ide', 'flag')
@@ -271,7 +282,10 @@ const OPTION_SPEC = (() => {
   add(['--disallowedTools', '--disallowed-tools'], 'disallowedTools', 'variadic')
   add(['--tools'], 'tools', 'variadic')
   add(['--betas'], 'betas', 'variadic')
-  return { options, commands: ['mcp', 'config', 'doctor', 'update', 'install', 'plugin', 'setup-token'] }
+  return {
+    options,
+    commands: ['mcp', 'config', 'doctor', 'update', 'install', 'plugin', 'setup-token', 'attach', 'stop']
+  }
 })()
 
 let parsed
@@ -408,6 +422,104 @@ if (parsed.command === 'doctor') {
   }
   out(`${report.output}\n`)
   process.exit(report.exitCode ?? 0)
+}
+
+// `claude attach <job|name>` and `claude stop <job>`: the background session
+// whose record names the job (or, for attach, the name), read from the
+// `.json` records alone. The `.key` credential beside each is never opened.
+if (parsed.command === 'attach' || parsed.command === 'stop') {
+  const config = configHome || join(homedir(), '.claude')
+  const folder = join(config, 'sessions')
+  const wanted = (parsed.rest[0] ?? '').trim()
+  const found = (() => {
+    let files
+    try {
+      files = readdirSync(folder).filter((file) => file.endsWith('.json'))
+    } catch {
+      return null
+    }
+    for (const file of files) {
+      try {
+        const record = JSON.parse(readFileSync(join(folder, file), 'utf8'))
+        if (record?.kind !== 'bg' || wanted === '') continue
+        const named = parsed.command === 'attach' && record.name === wanted
+        if (record.jobId === wanted || named) return { file: join(folder, file), record }
+      } catch {
+        // A record mid-write is skipped, as the real CLI skips one.
+      }
+    }
+    return null
+  })()
+  if (found === null) {
+    process.stderr.write(`No background session matches "${wanted}".\n`)
+    process.exit(1)
+  }
+  if (parsed.command === 'stop') {
+    rmSync(found.file, { force: true })
+    out(`Stopped ${found.record.jobId}. Its conversation is kept: claude attach ${found.record.jobId} resumes it.\n`)
+    process.exit(0)
+  }
+  const attachLog = new RunLog(config, { backend: BACKEND, argv, attached: found.record.jobId })
+  attachLog.save()
+  const mark = (unwatched) => {
+    if (!existsSync(found.file)) return
+    writeJsonAtomically(found.file, { ...found.record, unwatched })
+  }
+  mark(false)
+  out(`Attached to ${found.record.name ?? found.record.jobId} (${found.record.jobId}). Type /exit to detach.\r\n`)
+  const detach = () => {
+    mark(true)
+    process.exit(0)
+  }
+  let typed = ''
+  process.stdin.on('data', (chunk) => {
+    typed += chunk.toString()
+    if (/\/exit\s*[\r\n]/.test(typed)) detach()
+  })
+  process.stdin.on('end', detach)
+  const gone = setInterval(() => {
+    if (!existsSync(found.file)) process.exit(0)
+  }, 100)
+  gone.unref()
+  watchOwner(process.cwd(), () => process.exit(0))
+  process.stdin.resume()
+  // Nothing below runs: it lives on its input and its timers until it exits.
+  await new Promise(() => {})
+}
+
+if (opts.background) {
+  // `claude --bg`: a background session's record and nothing on screen, run
+  // until a stop removes the record or the test that owns it has exited.
+  const config = configHome || join(homedir(), '.claude')
+  const conversation = opts.sessionId ?? randomUUID()
+  const job = conversation.slice(0, 8)
+  const file = join(config, 'sessions', `${String(process.pid)}.json`)
+  const at = Date.now()
+  mkdirSync(dirname(file), { recursive: true })
+  writeJsonAtomically(file, {
+    pid: process.pid,
+    sessionId: conversation,
+    cwd: process.cwd(),
+    startedAt: at,
+    version: VERSION,
+    kind: 'bg',
+    entrypoint: 'cli',
+    ...(opts.name === undefined ? {} : { name: opts.name }),
+    jobId: job,
+    status: 'idle',
+    statusUpdatedAt: at,
+    unwatched: true
+  })
+  out(`Started background session ${job}.\n`)
+  const stopped = setInterval(() => {
+    if (!existsSync(file)) process.exit(0)
+  }, 100)
+  watchOwner(process.cwd(), () => {
+    clearInterval(stopped)
+    rmSync(file, { force: true })
+    process.exit(0)
+  })
+  await new Promise(() => {})
 }
 
 // Any other command and a `-p` run answer nothing and succeed.

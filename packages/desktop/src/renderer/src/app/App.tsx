@@ -2296,6 +2296,44 @@ export function App(): JSX.Element {
     },
     [sessionState, adoptThere, placeSession],
   );
+  /**
+   * A background session's Open and Stop, from the Sessions page. Open shows
+   * it in a new tab running its agent's own attach, placed like a resume;
+   * Stop ends it through its agent's own stop, and its row leaves the lists
+   * on the next pass. Each rejects with a readable sentence.
+   */
+  const openBackground = useCallback(
+    async (live: LiveSession) => {
+      if (live.background === null) return;
+      const { cols, rows } = historyGrid();
+      try {
+        const record = await bridgeFor(LOCAL_HOST_KEY).invoke(
+          "session:openBackground",
+          {
+            backend: live.background.backend,
+            jobId: live.background.jobId,
+            cols,
+            rows,
+          },
+        );
+        adoptResumed(LOCAL_HOST_KEY, record);
+      } catch (err: unknown) {
+        throw new Error(readable(err), { cause: err });
+      }
+    },
+    [historyGrid, adoptResumed],
+  );
+  const stopBackground = useCallback(async (live: LiveSession) => {
+    if (live.background === null) return;
+    try {
+      await bridgeFor(LOCAL_HOST_KEY).invoke("session:stopBackground", {
+        backend: live.background.backend,
+        jobId: live.background.jobId,
+      });
+    } catch (err: unknown) {
+      throw new Error(readable(err), { cause: err });
+    }
+  }, []);
   /** One resume at a time, from the palette, its Stopped group or a conversation tab. */
   const historyResume = useConversationResume({
     grid: historyGrid,
@@ -3905,9 +3943,12 @@ export function App(): JSX.Element {
           id: `pid:${String(live.pid)}`,
           label: live.name ?? "claude",
           state: live.activity,
-          note: "outside Floti",
+          // A background session is what it is, not one started outside Floti.
+          note: live.background === null ? "outside Floti" : "Background",
           hint:
-            `Started outside Floti, in ${live.cwd ?? project.path}` +
+            (live.background === null
+              ? `Started outside Floti, in ${live.cwd ?? project.path}`
+              : `Runs in the background, in ${live.cwd ?? project.path}`) +
             (statusHint(live) === null ? "" : `\n${statusHint(live)}`),
           outside: true,
           shown: null,
@@ -4361,13 +4402,18 @@ export function App(): JSX.Element {
     const all = machineSessions.sessions;
     if (machineSessions.readAtMs === null) return "Reading…";
     if (all.length === 0) return "Nothing running on this machine";
-    const outside = all.filter(
-      (session) => session.hostSessionId === null,
+    const foreign = all.filter((session) => session.hostSessionId === null);
+    const background = foreign.filter(
+      (session) => session.background !== null,
     ).length;
+    const outside = foreign.length - background;
     const count = `${String(all.length)} on this machine`;
-    return outside === 0
-      ? `${count} · all in Floti`
-      : `${count} · ${String(outside)} outside Floti`;
+    if (foreign.length === 0) return `${count} · all in Floti`;
+    return [
+      count,
+      ...(background === 0 ? [] : [`${String(background)} in the background`]),
+      ...(outside === 0 ? [] : [`${String(outside)} outside Floti`]),
+    ].join(" · ");
   })();
 
   /**
@@ -5775,6 +5821,8 @@ export function App(): JSX.Element {
             onOpenSession={openSession}
             notOpenHere={notOpen}
             onEndSession={closeSession}
+            onOpenBackground={openBackground}
+            onStopBackground={stopBackground}
             onReveal={launcher.reveal}
             onNewSession={openLocalLauncher}
             listError={machineSessions.error}

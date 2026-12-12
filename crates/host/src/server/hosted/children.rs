@@ -41,7 +41,7 @@
 //! ([`end_children_at_exit`]); a host that starts after parents ended while
 //! it was away ends the children they left ([`Hosted::end_orphans`]).
 
-mod commands;
+pub(in crate::server::hosted) mod commands;
 mod compose;
 mod folders;
 mod inbox;

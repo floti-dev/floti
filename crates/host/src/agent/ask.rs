@@ -1,10 +1,11 @@
-//! Asking Codex one of its own commands (`--version`, `debug models`,
-//! `login status`) and reading what it printed, within a bound.
+//! Running one of an agent's own commands (Codex's `--version` or
+//! `debug models`, Claude Code's `stop <job>`) with no window and reading
+//! what it printed, within a bound.
 //!
-//! Codex is a Node program that may wait on the network, on a sandbox it
-//! sets up or on anything else, and a process it starts can outlive it with
-//! its output still open. So an ask is started as the root of a tree of its
-//! own, answers only once Codex has exited and its output has closed, and
+//! An agent CLI may wait on the network, on a sandbox it sets up or on
+//! anything else, and a process it starts can outlive it with its output
+//! still open. So an ask is started as the root of a tree of its own,
+//! answers only once the program has exited and its output has closed, and
 //! past its bound ends the whole tree and answers that it timed out. The
 //! output is read on threads of their own, and a pipe that something outside
 //! the tree still holds once the tree is ended is left to them: the ask
@@ -22,14 +23,14 @@ use crate::platform::process_tree::{self, Ending, ProcessTree};
 /// How long one ask may take before its tree is ended.
 pub const ASK_WITHIN: Duration = Duration::from_secs(10);
 
-/// How long an ask whose tree was ended, or whose Codex has exited, waits
+/// How long an ask whose tree was ended, or whose program has exited, waits
 /// for its output to close before it answers without the rest.
 const OUTPUT_GRACE: Duration = Duration::from_secs(2);
 
-/// How often the ask looks whether Codex has exited.
+/// How often the ask looks whether the program has exited.
 const POLL: Duration = Duration::from_millis(10);
 
-/// What Codex printed and how it exited.
+/// What the program printed and how it exited.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     pub succeeded: bool,
@@ -40,11 +41,11 @@ pub struct Answer {
 /// How an ask ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asked {
-    /// Codex exited and this is what it printed.
+    /// The program exited and this is what it printed.
     Answered(Answer),
-    /// Codex did not exit within the bound, and its tree was ended.
+    /// The program did not exit within the bound, and its tree was ended.
     TimedOut,
-    /// Codex could not be started.
+    /// The program could not be started.
     NotStarted,
 }
 
@@ -64,12 +65,11 @@ impl Asked {
 /// once `within` has passed.
 pub fn ask(
     executable: &OsString,
-    args: &[&str],
+    args: &[OsString],
     env: &[(OsString, OsString)],
     within: Duration,
 ) -> Asked {
-    let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-    let program = launcher::Native.resolve(executable, &args);
+    let program = launcher::Native.resolve(executable, args);
     let mut command = Command::new(&program.program);
     command
         .args(&program.args)
@@ -100,7 +100,7 @@ pub fn ask(
         let _ = child.wait();
         return Asked::TimedOut;
     };
-    // Codex has exited; something it started may still hold its output.
+    // The program has exited; something it started may still hold its output.
     let deadline = Instant::now() + OUTPUT_GRACE;
     let stdout = stdout.recv_timeout(deadline.saturating_duration_since(Instant::now()));
     let stderr = stderr.recv_timeout(deadline.saturating_duration_since(Instant::now()));

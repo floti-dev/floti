@@ -22,7 +22,7 @@ fn backend(dirs: &TestDirs) -> CodexBackend {
         pass_config_dir: true,
         search_first: Vec::new(),
         path: None,
-        ask_within: crate::agent::codex::ask::ASK_WITHIN,
+        ask_within: crate::agent::ask::ASK_WITHIN,
     })
 }
 
@@ -524,7 +524,7 @@ fn a_catalog_is_read_again_only_when_the_file_codex_runs_changes() {
         OsString::from("CODEX_HOME"),
         codex.home().as_os_str().to_owned(),
     )];
-    let catalogs = catalogs::Catalogs::new(ask::ASK_WITHIN, Duration::ZERO);
+    let catalogs = catalogs::Catalogs::new(crate::agent::ask::ASK_WITHIN, Duration::ZERO);
     codex.report_version("0.177.2");
     codex.use_catalog(&catalog_listing("gpt-6.2"));
     let read = catalogs

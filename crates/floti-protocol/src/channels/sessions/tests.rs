@@ -36,6 +36,8 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("session:list", REQUEST, None),
     ("session:endings", REQUEST, None),
     ("session:rename", REQUEST, None),
+    ("session:openBackground", REQUEST, None),
+    ("session:stopBackground", REQUEST, None),
     ("session:remove", REQUEST, None),
     ("session:resize", REQUEST, Some(Capability::Terminal)),
     ("session:size", REQUEST, None),
@@ -611,6 +613,22 @@ fn session_requests_and_answers_round_trip_over_cbor() {
         },
         record(12),
     );
+    exchange::<SessionOpenBackground>(
+        OpenBackgroundRequest {
+            backend: BackendId::claude_code(),
+            job_id: "84fd6118".into(),
+            cols: 120,
+            rows: 40,
+        },
+        record(12),
+    );
+    exchange::<SessionStopBackground>(
+        BackgroundSessionRequest {
+            backend: BackendId::claude_code(),
+            job_id: "84fd6118".into(),
+        },
+        (),
+    );
     exchange::<SessionRemove>(
         RemoveSessionsRequest { ids: vec![12, 14] },
         RemovedSessions { removed: 1 },
@@ -675,6 +693,10 @@ fn session_events_and_state_round_trip_over_cbor() {
                 entrypoint: Some("cli".into()),
                 started_at_ms: Some(1_761_550_000_000),
                 conversation_id: Some("0b9c".into()),
+                background: Some(BackgroundSession {
+                    job_id: "84fd6118".into(),
+                    attached: false,
+                }),
             },
             LiveSession {
                 host_session_id: None,
@@ -691,6 +713,7 @@ fn session_events_and_state_round_trip_over_cbor() {
                 entrypoint: None,
                 started_at_ms: None,
                 conversation_id: None,
+                background: None,
             },
         ],
         read_at_ms: 1_761_560_000_000,

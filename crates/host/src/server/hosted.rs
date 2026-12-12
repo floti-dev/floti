@@ -66,6 +66,7 @@ use crate::workspace::worktrees::Made;
 use crate::{Error, Result};
 
 mod as_agent;
+mod background;
 mod children;
 mod launch_backend;
 

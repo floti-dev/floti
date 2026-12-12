@@ -580,6 +580,19 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   agent has reported anything. Stale records are filtered by liveness at
   read time (a hook's record by the agent's pid it names), and anything that
   cannot be interpreted degrades to the plain tab.
+- A session an agent runs in the background (Claude Code's `claude --bg`)
+  has a record that says so: `"kind": "bg"`, a `jobId`, and `"unwatched":
+  true` while no terminal shows it. The status reader takes those three from
+  the `.json` record alone, and the overview carries them as the session's
+  `background`. It is listed as Background, not as outside Floti, in the
+  tree, the Sessions page and `sessions_list`. A backend with background
+  sessions says what shows and stops one (`AgentBackend::background`,
+  `BackgroundSessions`); Codex has none. Open (`session:openBackground`)
+  starts a plain tab in the record's folder running the agent's own attach
+  (`claude attach <job>`), and Floti draws nothing of it. Stop
+  (`session:stopBackground`) runs the agent's own stop (`claude stop
+  <job>`), which keeps the conversation, with no window and a bound. Both act
+  only on a job a live record of that backend names.
 - `floti hook <format>` is the one program that applies a launch's rules
   inside an agent (`crates/host/src/agent/hook`). The agent runs it at a
   session's start, before each tool, when it is blocked and when a turn ends,

@@ -1588,6 +1588,40 @@
       ],
       "type": "object"
     },
+    "BackgroundSession": {
+      "description": "What an agent's record says of a session it runs in the background.",
+      "properties": {
+        "attached": {
+          "description": "Whether a terminal is showing it now.",
+          "type": "boolean"
+        },
+        "jobId": {
+          "description": "The agent's own id for it, which its attach and stop take.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "jobId",
+        "attached"
+      ],
+      "type": "object"
+    },
+    "BackgroundSessionRequest": {
+      "description": "A background session, by the backend whose records list it and its job.",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/BackendId"
+        },
+        "jobId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "backend",
+        "jobId"
+      ],
+      "type": "object"
+    },
     "BadAgentFile": {
       "description": "A file in the agents folder that is not an agent.",
       "properties": {
@@ -5737,6 +5771,17 @@
           "$ref": "#/$defs/BackendId",
           "description": "The backend whose records list it."
         },
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackgroundSession"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A session its agent runs in the background, with no terminal of its\nown (Claude Code's `claude --bg`); absent for any other, and from a\nhost before 4.9."
+        },
         "conversationId": {
           "type": [
             "string",
@@ -6179,6 +6224,36 @@
           "type": "string"
         }
       ]
+    },
+    "OpenBackgroundRequest": {
+      "description": "A background session to show in a new tab, with the grid of the pane it\nlands in.",
+      "properties": {
+        "backend": {
+          "$ref": "#/$defs/BackendId"
+        },
+        "cols": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "jobId": {
+          "type": "string"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "backend",
+        "jobId",
+        "cols",
+        "rows"
+      ],
+      "type": "object"
     },
     "PermissionMode": {
       "description": "How a session asks before it acts. The values are the ones the launcher\noffers; each backend maps them to its own flags.",
@@ -13286,6 +13361,17 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "session:openBackground",
+      "request": {
+        "$ref": "#/$defs/OpenBackgroundRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/SessionRecord"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "session:remove",
       "request": {
         "$ref": "#/$defs/RemoveSessionsRequest"
@@ -13365,6 +13451,17 @@
       },
       "response": {
         "$ref": "#/$defs/SessionRecord"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "session:stopBackground",
+      "request": {
+        "$ref": "#/$defs/BackgroundSessionRequest"
+      },
+      "response": {
+        "type": "null"
       }
     },
     {
@@ -13712,5 +13809,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.8"
+  "x-protocolVersion": "4.9"
 }

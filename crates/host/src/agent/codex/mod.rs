@@ -52,7 +52,6 @@
 //! named in [`AgentBackend::credential_paths`] and never opened.
 
 pub mod argv;
-pub mod ask;
 pub mod catalogs;
 pub mod history;
 pub mod hook;
@@ -79,6 +78,7 @@ use super::{
     ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions, ToolRule,
     Transcript, Version, VersionCheck,
 };
+use crate::agent::ask;
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{Native as NativeShell, ShellFamily};
 use crate::platform::folders::UserEnv;
@@ -212,9 +212,10 @@ impl CodexBackend {
     /// Runs `executable` with `args` as a launch runs it, within the
     /// settings' bound.
     fn ask(&self, executable: &OsStr, args: &[&str]) -> ask::Asked {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
         ask::ask(
             &executable.to_owned(),
-            args,
+            &args,
             &self.session_env(),
             self.settings.ask_within,
         )

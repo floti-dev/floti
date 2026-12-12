@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 8 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 9 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -815,6 +815,24 @@ signInSignal: string,
  * What went wrong locating or running the executable, if anything.
  */
 error: string | null, };
+
+/**
+ * What an agent's record says of a session it runs in the background.
+ */
+export type BackgroundSession = { 
+/**
+ * The agent's own id for it, which its attach and stop take.
+ */
+jobId: string, 
+/**
+ * Whether a terminal is showing it now.
+ */
+attached: boolean, };
+
+/**
+ * A background session, by the backend whose records list it and its job.
+ */
+export type BackgroundSessionRequest = { backend: BackendId, jobId: string, };
 
 /**
  * A file in the agents folder that is not an agent.
@@ -2309,7 +2327,13 @@ version: string | null,
 /**
  * How the agent was run, in its own words, such as `cli`.
  */
-entrypoint: string | null, startedAtMs: number | null, conversationId: string | null, };
+entrypoint: string | null, startedAtMs: number | null, conversationId: string | null, 
+/**
+ * A session its agent runs in the background, with no terminal of its
+ * own (Claude Code's `claude --bg`); absent for any other, and from a
+ * host before 4.9.
+ */
+background?: BackgroundSession, };
 
 /**
  * An executable for a backend, as the client's file picker produced it.
@@ -2357,6 +2381,12 @@ export type NoticeKind = "needs-you" | "limit" | "error";
  * The limit that refused a start.
  */
 export type NoticeLimit = "children" | "sessions" | "depth" | "starts";
+
+/**
+ * A background session to show in a new tab, with the grid of the pane it
+ * lands in.
+ */
+export type OpenBackgroundRequest = { backend: BackendId, jobId: string, cols: number, rows: number, };
 
 /**
  * How a session asks before it acts. The values are the ones the launcher
@@ -4607,6 +4637,7 @@ export interface RequestChannels {
   "session:launch": { request: LaunchSessionRequest; response: LaunchedSession; capability: null };
   "session:list": { request: null; response: Array<SessionRecord>; capability: null };
   "session:notTaken": { request: NotTakenRequest; response: Array<WorkspacePart>; capability: null };
+  "session:openBackground": { request: OpenBackgroundRequest; response: SessionRecord; capability: null };
   "session:remove": { request: RemoveSessionsRequest; response: RemovedSessions; capability: null };
   "session:rename": { request: RenameSessionRequest; response: SessionRecord; capability: null };
   "session:resize": { request: SessionResizeRequest; response: null; capability: "terminal" };
@@ -4614,6 +4645,7 @@ export interface RequestChannels {
   "session:restore": { request: RestoreSessionsRequest; response: RestoreSessionsResult; capability: null };
   "session:size": { request: SessionSizeRequest; response: SessionSizeResult; capability: null };
   "session:start": { request: StartSessionRequest; response: SessionRecord; capability: null };
+  "session:stopBackground": { request: BackgroundSessionRequest; response: null; capability: null };
   "sessions:watch": { request: SessionsWatchRequest; response: null; capability: null };
   "settings:read": { request: null; response: HostSettings; capability: null };
   "settings:write": { request: HostSettingsPatch; response: HostSettings; capability: null };
@@ -4805,6 +4837,7 @@ export const CHANNELS = [
   { name: "session:list", kind: "request", capability: null },
   { name: "session:notTaken", kind: "request", capability: null },
   { name: "session:notify", kind: "event", capability: null },
+  { name: "session:openBackground", kind: "request", capability: null },
   { name: "session:remove", kind: "request", capability: null },
   { name: "session:rename", kind: "request", capability: null },
   { name: "session:resize", kind: "request", capability: "terminal" },
@@ -4812,6 +4845,7 @@ export const CHANNELS = [
   { name: "session:restore", kind: "request", capability: null },
   { name: "session:size", kind: "request", capability: null },
   { name: "session:start", kind: "request", capability: null },
+  { name: "session:stopBackground", kind: "request", capability: null },
   { name: "sessions:overview", kind: "event", capability: null },
   { name: "sessions:port", kind: "stream", capability: null },
   { name: "sessions:resources", kind: "event", capability: null },

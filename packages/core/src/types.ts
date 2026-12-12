@@ -669,6 +669,22 @@ export interface LiveSession {
   startedAtMs: number | null
   /** The conversation id the registry is reporting under. */
   claudeSessionId: string | null
+  /**
+   * A session its agent runs in the background, with no terminal of its own
+   * (Claude Code's `claude --bg`), or null for any other. Open shows it in a
+   * tab through the agent's own attach, and Stop ends it through its own stop.
+   */
+  background: BackgroundJob | null
+}
+
+/** A session an agent runs in the background, as its record names it. */
+export interface BackgroundJob {
+  /** The backend whose record lists it, which attaches and stops it. */
+  backend: string
+  /** The agent's own id for it, which its attach and stop take. */
+  jobId: string
+  /** Whether a terminal is showing it now. */
+  attached: boolean
 }
 
 /** Every live session on the machine, as one pass saw them. */

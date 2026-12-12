@@ -25,8 +25,8 @@ use std::ffi::OsString;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use super::ask::{self, Asked};
 use super::models::Catalog;
+use crate::agent::ask::{self, Asked};
 use crate::platform::launcher::FileIdentity;
 
 /// How long after a read that timed out the catalog is asked for again.
@@ -140,7 +140,7 @@ impl Catalogs {
         env: &[(OsString, OsString)],
         checking: Option<Kept>,
     ) -> Reading {
-        let version = match ask::ask(executable, &["--version"], env, self.within) {
+        let version = match ask::ask(executable, &[OsString::from("--version")], env, self.within) {
             Asked::Answered(answer) => answer
                 .succeeded
                 .then(|| answer.stdout.trim().to_owned())
@@ -161,7 +161,12 @@ impl Catalogs {
             // served while this one's is read.
             self.drop_checked(executable);
         }
-        match ask::ask(executable, &["debug", "models"], env, self.within) {
+        match ask::ask(
+            executable,
+            &[OsString::from("debug"), OsString::from("models")],
+            env,
+            self.within,
+        ) {
             Asked::Answered(answer) => Reading::Read(Kept {
                 version,
                 catalog: answer
