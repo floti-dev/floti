@@ -58,14 +58,15 @@ export interface ProfileEditorProps {
   /** Discovered projects, for the overlay and access pickers. */
   projects: Project[]
   /**
-   * What a session at `root` with `overlays` would resolve.
+   * What a session on `backend` at `root` with `overlays` would resolve, read
+   * through that backend's own config.
    *
-   * Asked again whenever either changes - both are edited in this form, so the
-   * prediction is about the composition being typed rather than the one on
-   * disk. The editor owns the debounce and discards answers to questions it has
-   * stopped asking.
+   * Asked again whenever any of them changes - all three are edited in this
+   * form, so the prediction is about the composition being typed rather than
+   * the one on disk - and only while a picker it fills is shown. The editor
+   * owns the debounce and discards answers to questions it has stopped asking.
    */
-  predict: (root: string, overlays: string[]) => Promise<ProfilePrediction>
+  predict: (root: string, overlays: string[], backend: string) => Promise<ProfilePrediction>
   /** Problems from the last save attempt. */
   problems?: readonly string[] | undefined
   saving?: boolean | undefined
@@ -119,8 +120,10 @@ type Answer = { key: string } & (
  * **The backend decides what the other pickers offer.** Model, Effort and
  * Permission mode list what the chosen backend's descriptor takes (Default is
  * the host's default agent CLI, and says which; with no descriptor they offer
- * Default and the five modes only), and Subagent and MCP, which only Claude Code
- * reads, show for Claude Code alone; a value they hold is kept while hidden.
+ * Default and the five modes only). Subagent and MCP show only for a backend
+ * whose launch applies them, which is Claude Code alone: Codex has no agent to
+ * start a session as, and no launch applies the MCP list. They are filled from
+ * the chosen backend's own config, and a value they hold is kept while hidden.
  * A saved value the backend does not list is kept and shown as such. Model
  * and Effort are each backend's own: the profile keeps every backend's, so
  * picking another backend shows its choices, or Default, and picking the
@@ -167,6 +170,20 @@ export function ProfileEditor({
   const nameRef = useRef<HTMLInputElement>(null)
   useEffect(() => nameRef.current?.focus(), [])
 
+  // What the chosen backend offers. Default is what the host runs for a
+  // launch that names none: its default agent CLI where installed, else the
+  // first it has. While the host's backends are read, or when it cannot say,
+  // there is no descriptor, and the pickers offer Default and the five modes
+  // only.
+  const offered = backends ?? []
+  const onDefault = defaultLaunchBackend(offered, defaultBackend)
+  const defaultId = onDefault?.id ?? defaultBackend ?? CLAUDE_CODE_BACKEND
+  const defaultLabel = `Default (${onDefault?.name ?? backendName(defaultId)})`
+  const chosen = backend === '' ? defaultId : backend
+  const descriptor = offered.find((each) => each.id === chosen) ?? null
+  const backendUnlisted = offered.length > 0 && backend !== '' && !offered.some((each) => each.id === backend)
+  const claude = chosen === CLAUDE_CODE_BACKEND
+
   // ---------------------------------------------------------------------
   // What this composition would resolve
   // ---------------------------------------------------------------------
@@ -179,16 +196,18 @@ export function ProfileEditor({
    * slow answer lands after the root has moved on.
    */
   const [answer, setAnswer] = useState<Answer | null>(null)
-  const question = `${root.trim()} ${JSON.stringify(overlays)}`
+  const question = `${chosen} ${root.trim()} ${JSON.stringify(overlays)}`
 
   useEffect(() => {
     const trimmed = root.trim()
-    if (trimmed === '') return
+    // Only Claude Code's launch applies what the pickers choose, so only
+    // there is there anything to predict.
+    if (trimmed === '' || !claude) return
     let live = true
     // Debounced: the root is a path somebody types one character at a time, and
     // each answer walks three `.claude` trees plus every overlay's.
     const timer = setTimeout(() => {
-      predict(trimmed, overlays)
+      predict(trimmed, overlays, chosen)
         .then((value) => {
           if (live) setAnswer({ key: question, ok: true, value })
         })
@@ -206,7 +225,7 @@ export function ProfileEditor({
       live = false
       clearTimeout(timer)
     }
-  }, [root, overlays, question, predict])
+  }, [root, overlays, chosen, claude, question, predict])
 
   const prediction = useMemo<Prediction>(() => {
     if (root.trim() === '') return { state: 'no-root' }
@@ -286,27 +305,14 @@ export function ProfileEditor({
           )
     // Anything already chosen stays on screen regardless of the filter, so a
     // narrowed list cannot hide a selection the user is about to save.
-    const chosen = projects.filter(
+    const selected = projects.filter(
       (project) =>
         (has(overlays, project.path) || has(access, project.path)) &&
         !matching.some((m) => m.path === project.path)
     )
-    return [...chosen, ...matching]
+    return [...selected, ...matching]
   }, [projects, filter, overlays, access])
 
-  // What the chosen backend offers. Default is what the host runs for a
-  // launch that names none: its default agent CLI where installed, else the
-  // first it has. While the host's backends are read, or when it cannot say,
-  // there is no descriptor, and the pickers offer Default and the five modes
-  // only.
-  const offered = backends ?? []
-  const onDefault = defaultLaunchBackend(offered, defaultBackend)
-  const defaultId = onDefault?.id ?? defaultBackend ?? CLAUDE_CODE_BACKEND
-  const defaultLabel = `Default (${onDefault?.name ?? backendName(defaultId)})`
-  const chosen = backend === '' ? defaultId : backend
-  const descriptor = offered.find((each) => each.id === chosen) ?? null
-  const backendUnlisted = offered.length > 0 && backend !== '' && !offered.some((each) => each.id === backend)
-  const claude = chosen === CLAUDE_CODE_BACKEND
   const model = entryFor(models, chosen) ?? ''
   const effort: string = entryFor(efforts, chosen) ?? ''
   const setEffort = (next: string): void =>

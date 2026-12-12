@@ -12,12 +12,14 @@ use std::sync::{Arc, Mutex};
 
 use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
+use floti_host::agent::codex::{CodexBackend, CodexSettings};
 use floti_host::agent_config::{ConfigReader, NO_AGENT_CONFIG, normalize};
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::{HostConfig, backends, shell_backend};
 use floti_host::store::Store;
 use floti_host::testkit::{PATIENCE, RunningHost, TestClient, TestDirs};
+use floti_protocol::BackendId;
 use floti_protocol::channel::to_payload;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::workspace::{
@@ -119,9 +121,9 @@ impl World {
             claude_settings(&claude),
             Arc::new(NativeTree),
         ));
-        let agent = backend.agent_config();
         let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
-        let reader = ConfigReader::new(backend, agent, Arc::clone(&store));
+        let reader = ConfigReader::of(&[backend as Arc<dyn AgentBackend>], Arc::clone(&store))
+            .expect("Claude Code has config files");
         Self {
             _dirs: dirs,
             claude,
@@ -228,6 +230,126 @@ fn a_scope_tree_lists_its_config_files_and_a_credential_file_by_name_only() {
     assert_eq!(project.scope.kind, ConfigScopeKind::Project);
 }
 
+/// Claude Code and Codex on one host: each one's config folder is a scope
+/// of its own, a project is read in both shapes, and the effective view is
+/// the one a launch on the backend asked about would be given. Nothing is
+/// written into either config folder, and Codex's credential is not opened.
+#[test]
+fn each_agents_config_folder_is_a_scope_and_a_project_is_read_in_every_agents_shape() {
+    let dirs = TestDirs::new();
+    let claude = dirs.home.join(".claude");
+    let codex_home = dirs.folder("codex home");
+    let project = dirs.folder("my project");
+    put(&claude.join("agents/helper.md"), "---\nname: helper\n---\n");
+    put(
+        &codex_home.join("agents/reviewer.toml"),
+        "description = \"Reviews.\"\n",
+    );
+    put(
+        &codex_home.join("config.toml"),
+        "[mcp_servers.docs]\ncommand = \"docs-server\"\n",
+    );
+    put(&codex_home.join("auth.json"), "{\"secret\":true}");
+    put(&project.join(".claude/settings.json"), "{}\n");
+    put(&project.join(".codex/config.toml"), "model = \"m\"\n");
+    put(&project.join(".agents/skills/plan/SKILL.md"), "---\n---\n");
+    let before = (contents(&claude), contents(&codex_home));
+
+    let claude_backend: Arc<dyn AgentBackend> = Arc::new(ClaudeCodeBackend::new(
+        claude_settings(&claude),
+        Arc::new(NativeTree),
+    ));
+    let codex: Arc<dyn AgentBackend> = Arc::new(CodexBackend::new(CodexSettings {
+        program: "floti-no-such-codex".into(),
+        config_dir: codex_home.clone(),
+        pass_config_dir: true,
+        search_first: Vec::new(),
+        path: None,
+        ask_within: std::time::Duration::from_secs(5),
+    }));
+    let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
+    add_profile(store.lock().unwrap().connection(), "Work", &project, &[]);
+    let reader = ConfigReader::of(&[claude_backend, codex], store).unwrap();
+
+    let scopes = reader.scopes().unwrap();
+    let listed: Vec<(ConfigScopeKind, Option<&str>)> = scopes
+        .iter()
+        .map(|scope| (scope.kind, scope.backend.as_ref().map(BackendId::as_str)))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (ConfigScopeKind::User, Some("claude-code")),
+            (ConfigScopeKind::User, Some("codex")),
+            (ConfigScopeKind::Project, None),
+        ]
+    );
+    assert!(same(&scopes[1].path, &codex_home));
+
+    let codex_tree = reader.tree(&scope(&codex_home)).unwrap();
+    assert_eq!(codex_tree.scope.backend, Some(BackendId::new("codex")));
+    let rel: Vec<&str> = codex_tree
+        .files
+        .iter()
+        .map(|f| f.rel_path.as_str())
+        .collect();
+    assert_eq!(rel, ["config.toml", "agents/reviewer.toml"]);
+
+    let project_tree = reader.tree(&scope(&project)).unwrap();
+    assert!(project_tree.errors.is_empty(), "{:?}", project_tree.errors);
+    let mut rel: Vec<&str> = project_tree
+        .files
+        .iter()
+        .map(|f| f.rel_path.as_str())
+        .collect();
+    rel.sort_unstable();
+    assert_eq!(
+        rel,
+        [
+            ".agents/skills/plan/SKILL.md",
+            ".claude/settings.json",
+            ".codex/config.toml"
+        ],
+        "each file once, in whichever agent's shape it is"
+    );
+
+    let on = |backend: Option<&str>| {
+        reader.effective(&EffectiveViewRequest {
+            profile_id: None,
+            cwd: Some(project.display().to_string()),
+            overlays: Vec::new(),
+            backend: backend.map(BackendId::new),
+        })
+    };
+    let first = on(None).unwrap();
+    let agents = |view: &floti_protocol::channels::workspace::EffectiveView| {
+        view.agents
+            .iter()
+            .map(|entry| entry.invocation.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        agents(&first),
+        ["helper"],
+        "Claude Code's, first on the host"
+    );
+    assert_eq!(agents(&on(Some("claude-code")).unwrap()), ["helper"]);
+    let codex_view = on(Some("codex")).unwrap();
+    assert_eq!(agents(&codex_view), ["reviewer"]);
+    let servers: Vec<&str> = codex_view
+        .mcp_servers
+        .iter()
+        .map(|server| server.name.as_str())
+        .collect();
+    assert_eq!(servers, ["docs"]);
+    assert_eq!(
+        on(Some("gemini")).unwrap_err(),
+        "gemini has no config files Floti can read on this host."
+    );
+
+    assert_eq!((contents(&claude), contents(&codex_home)), before);
+}
+
 #[test]
 fn the_effective_view_takes_each_setting_from_the_nearest_layer_and_writes_nothing() {
     let world = World::new();
@@ -257,6 +379,7 @@ fn the_effective_view_takes_each_setting_from_the_nearest_layer_and_writes_nothi
             profile_id: None,
             cwd: Some(world.project.display().to_string()),
             overlays: Vec::new(),
+            backend: None,
         })
         .unwrap();
     let model = view
@@ -292,6 +415,7 @@ fn the_effective_view_takes_each_setting_from_the_nearest_layer_and_writes_nothi
             profile_id: Some(id),
             cwd: None,
             overlays: Vec::new(),
+            backend: None,
         })
         .unwrap();
     assert_eq!(by_profile.profile_id, Some(id));
@@ -302,12 +426,14 @@ fn the_effective_view_takes_each_setting_from_the_nearest_layer_and_writes_nothi
         profile_id: Some(id + 1),
         cwd: None,
         overlays: Vec::new(),
+        backend: None,
     });
     assert_eq!(gone.unwrap_err(), "That profile no longer exists.");
     let neither = world.reader.effective(&EffectiveViewRequest {
         profile_id: None,
         cwd: Some("  ".to_owned()),
         overlays: Vec::new(),
+        backend: None,
     });
     assert!(
         neither
@@ -452,6 +578,7 @@ async fn a_client_reads_scopes_trees_and_the_effective_view() {
             profile_id: None,
             cwd: Some(served.project.display().to_string()),
             overlays: Vec::new(),
+            backend: None,
         })
         .await
         .unwrap();
@@ -529,6 +656,7 @@ async fn a_host_whose_agents_have_no_config_files_says_so_on_every_config_channe
             profile_id: None,
             cwd: Some(served.project.display().to_string()),
             overlays: Vec::new(),
+            backend: None,
         })
         .await
         .unwrap_err();

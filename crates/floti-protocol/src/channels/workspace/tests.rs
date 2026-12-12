@@ -978,6 +978,7 @@ fn config_scope_and_tree_payloads_survive_the_wire() {
         claude_dir: "C:\\work\\hub\\.claude".into(),
         label: "hub".into(),
         exists: true,
+        backend: None,
     };
     exchange::<ListConfigScopes>((), vec![scope.clone()]);
     exchange::<ReadConfigTree>(
@@ -1026,6 +1027,7 @@ fn effective_view_payloads_survive_the_wire() {
             profile_id: None,
             cwd: Some("C:\\work\\api".into()),
             overlays: vec!["C:\\work\\dev".into()],
+            backend: Some(crate::BackendId::new("codex")),
         },
         EffectiveView {
             cwd: "C:\\work\\api".into(),

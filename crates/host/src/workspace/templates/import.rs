@@ -3,45 +3,45 @@
 //! skill brought whole, each mapped to where a workspace made from the
 //! template expects it.
 //!
-//! The scope is read through the backend's own tree, so nothing the config
-//! console would not list - a credential file above all - can be named into
-//! a template.
+//! The scope is read through the agents' own trees, so nothing a tree would
+//! not list - a credential file above all - can be named into a template. An
+//! agent's config folder is read through that agent, and each file lands
+//! where that agent keeps it in a project
+//! ([`ConfigSource::in_project`](crate::agent::ConfigSource::in_project)); a
+//! project keeps every agent's files where they are.
 
 use std::collections::HashSet;
 use std::path::Path;
 
-use floti_protocol::channels::workspace::{ConfigFile, ConfigScopeKind, ImportIntoTemplateRequest};
+use floti_protocol::channels::workspace::{ConfigFile, ImportIntoTemplateRequest};
 
 use super::authoring::ImportFile;
 use super::below;
-use crate::agent::AgentBackend;
-use crate::agent_config::{
-    NO_AGENT_CONFIG, config_unit, normalize, project_scope, read_tree, user_scope,
-};
+use crate::agent_config::{ConfigAgents, NO_AGENT_CONFIG, config_unit, normalize};
 
 /// The files `request` names, resolved against its scope's tree, and a
 /// sentence for each one that was skipped. An `Err` is a refusal of the
 /// whole request.
 pub fn resolve_import(
-    backend: &dyn AgentBackend,
+    agents: &ConfigAgents,
     request: &ImportIntoTemplateRequest,
 ) -> Result<(Vec<ImportFile>, Vec<String>), String> {
-    let console = backend
-        .config()
-        .and_then(|config| config.agent_config())
-        .ok_or_else(|| NO_AGENT_CONFIG.to_owned())?;
+    if agents.is_empty() {
+        return Err(NO_AGENT_CONFIG.to_owned());
+    }
     let wanted = normalize(Path::new(&request.scope_path));
-    let scope = if wanted
-        .as_os_str()
-        .eq_ignore_ascii_case(normalize(&console.config_dir).as_os_str())
-    {
-        user_scope(&console.config_dir)
-    } else {
-        project_scope(&wanted, ConfigScopeKind::Project, None)
-    };
-    let tree = read_tree(backend, &scope);
-    let claude_dir = Path::new(&scope.claude_dir);
+    let owner = agents.owning(&wanted);
+    let scope = agents.scope(&wanted);
+    let tree = agents.tree(&scope);
     let base = Path::new(&scope.path);
+    let markers = agents.project_markers();
+    let target_for = |file: &ConfigFile| match owner {
+        Some(agent) => agent
+            .backend
+            .config()
+            .and_then(|source| source.in_project(&file.rel_path)),
+        None => in_template(file, base, &markers),
+    };
 
     let mut files = Vec::new();
     let mut problems = Vec::new();
@@ -63,7 +63,14 @@ pub fn resolve_import(
             if !seen.insert(member.path.to_lowercase()) {
                 continue;
             }
-            match target_for(member, claude_dir, base) {
+            if agents.is_credential(Path::new(&member.path)) {
+                problems.push(format!(
+                    "{} holds a credential, which Floti never opens, so it was skipped.",
+                    member.rel_path
+                ));
+                continue;
+            }
+            match target_for(member) {
                 Some(target) => files.push(ImportFile {
                     source: Path::new(&member.path).to_path_buf(),
                     target,
@@ -78,20 +85,17 @@ pub fn resolve_import(
     Ok((files, problems))
 }
 
-/// Where `file` lands in a template: under `.claude/` when it is in the
-/// scope's `.claude` folder, under `.agents/` when it is in the shared
-/// shape's `.agents` folder, at the top when it sits directly in the scope's
-/// folder (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`), and nowhere otherwise.
-fn target_for(file: &ConfigFile, claude_dir: &Path, base: &Path) -> Option<String> {
-    let path = Path::new(&file.path);
-    if let Some(parts) = below(claude_dir, path) {
-        return Some(format!(".claude/{}", parts.join("/")));
-    }
-    if let Some(parts) = below(&base.join(".agents"), path) {
-        return Some(format!(".agents/{}", parts.join("/")));
-    }
-    match below(base, path) {
-        Some(parts) if parts.len() == 1 => parts.into_iter().next(),
-        _ => None,
-    }
+/// Where a project's `file` lands in a template: where it is, when it sits
+/// directly in the project's folder (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`)
+/// or under a folder one of the agents keeps there (`.claude`, `.agents`,
+/// `.codex`), and nowhere otherwise.
+fn in_template(file: &ConfigFile, base: &Path, markers: &[String]) -> Option<String> {
+    let parts = below(base, Path::new(&file.path))?;
+    let kept = parts.len() == 1
+        || parts.first().is_some_and(|top| {
+            markers
+                .iter()
+                .any(|marker| marker.eq_ignore_ascii_case(top))
+        });
+    kept.then(|| parts.join("/"))
 }

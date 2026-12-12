@@ -53,6 +53,7 @@
 
 pub mod argv;
 pub mod catalogs;
+mod config;
 pub mod history;
 pub mod hook;
 mod lines;
@@ -67,14 +68,15 @@ use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::EffortLevel;
+use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 use toml::Value;
 
 use super::rules::Rule;
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
-    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
-    ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Delivery,
+    EventFormat, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
     LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration,
     ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions, ToolRule,
     Transcript, Version, VersionCheck,
@@ -650,6 +652,32 @@ impl AgentBackend for CodexBackend {
 
     fn workspace(&self) -> WorkspaceSupport {
         workspace_support()
+    }
+
+    fn config(&self) -> Option<&dyn ConfigSource> {
+        Some(self)
+    }
+}
+
+/// Codex's own config, read and never written ([`config`]).
+impl ConfigSource for CodexBackend {
+    fn config_files(&self, project: Option<&Path>) -> Result<Vec<ConfigFile>> {
+        config::config_files(&self.settings.config_dir, project, &self.credential_paths())
+    }
+
+    fn agent_config(&self) -> Option<crate::agent_config::AgentConfig> {
+        Some(CodexBackend::agent_config(self))
+    }
+
+    fn effective_view(
+        &self,
+        input: &crate::agent_config::EffectiveInput,
+    ) -> Option<floti_protocol::channels::workspace::EffectiveView> {
+        Some(config::effective_view(self, input))
+    }
+
+    fn in_project(&self, rel_path: &str) -> Option<String> {
+        config::in_project(rel_path)
     }
 }
 

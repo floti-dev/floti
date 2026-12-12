@@ -29,13 +29,14 @@ pub fn user_scope(config_dir: &Path) -> ConfigScope {
         claude_dir: dir,
         label: "User".to_owned(),
         exists: is_dir(config_dir),
+        backend: None,
     }
 }
 
 /// A project's scope: its `.claude` folder and the `CLAUDE.md` and
-/// `.mcp.json` beside it. It exists when the folder holds config in either
-/// shape: a `.claude/` or a `CLAUDE.md`, or the shared shape's `.agents/` or
-/// `AGENTS.md`.
+/// `.mcp.json` beside it, Codex's `.codex`, and the shared shape's
+/// `AGENTS.md` and `.agents`. It exists when the folder holds config in any
+/// of them.
 pub fn project_scope(path: &Path, kind: ConfigScopeKind, label: Option<&str>) -> ConfigScope {
     let base = normalize(path);
     let claude_dir = base.join(".claude");
@@ -52,9 +53,11 @@ pub fn project_scope(path: &Path, kind: ConfigScopeKind, label: Option<&str>) ->
         exists: is_dir(&claude_dir)
             || is_file(&base.join("CLAUDE.md"))
             || is_dir(&base.join(".agents"))
-            || is_file(&base.join("AGENTS.md")),
+            || is_file(&base.join("AGENTS.md"))
+            || is_dir(&base.join(".codex")),
         path: base.display().to_string(),
         claude_dir: claude_dir.display().to_string(),
+        backend: None,
     }
 }
 

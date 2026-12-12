@@ -278,7 +278,9 @@ export function effectiveRequestForHost(request: EffectiveViewRequest): P.Effect
   return {
     profileId: request.profileId ?? null,
     cwd: request.cwd ?? null,
-    overlays: request.overlays ?? []
+    overlays: request.overlays ?? [],
+    // Only when named: a host before protocol 4.12 has no such field.
+    ...(request.backend ? { backend: request.backend } : {})
   }
 }
 

@@ -22,6 +22,7 @@ use tokio::sync::broadcast;
 use super::super::{Caller, Features};
 use crate::agent::AgentBackend;
 use crate::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
+use crate::agent::codex::{CodexBackend, CodexSettings};
 use crate::platform::process_tree;
 use crate::server::events::Publication;
 use crate::server::hosted::Hosted;
@@ -32,7 +33,7 @@ use crate::testkit::{FakeAgent, TestDirs, link_folder};
 use crate::workspace::templates::seed::SHIPPED_TEMPLATES;
 
 /// A host's features over a store of their own, with the shell-like fake
-/// agent first and Claude Code second.
+/// agent first, Claude Code second and Codex third.
 struct World {
     features: Features,
     /// Last: fields drop in order, and the folder goes only once nothing in it is open.
@@ -68,9 +69,18 @@ impl World {
             },
             Arc::new(process_tree::Native),
         ));
+        let codex = Arc::new(CodexBackend::new(CodexSettings {
+            program: "floti-no-such-codex".into(),
+            config_dir: codex_home(&dirs),
+            pass_config_dir: true,
+            search_first: Vec::new(),
+            path: None,
+            ask_within: crate::agent::ask::ASK_WITHIN,
+        }));
         let backends: Vec<Arc<dyn AgentBackend>> = vec![
             Arc::new(FakeAgent::new("fake agent", &dirs).backend(Vec::<String>::new())),
             claude,
+            codex,
         ];
         let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
         let hosted =
@@ -141,6 +151,16 @@ impl World {
         })
         .unwrap()
     }
+}
+
+/// Codex's config folder, `CODEX_HOME`, under the test's home.
+fn codex_home(dirs: &TestDirs) -> PathBuf {
+    dirs.home.join(".codex")
+}
+
+fn put(path: &Path, content: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, content).unwrap();
 }
 
 fn templates_of(dirs: &TestDirs) -> PathBuf {
@@ -482,6 +502,160 @@ async fn an_import_of_a_file_the_scope_no_longer_lists_says_so_and_copies_nothin
             text(&gone)
         )]
     );
+}
+
+#[tokio::test]
+async fn copies_from_codexs_own_folder_into_where_a_project_keeps_each_file_for_codex() {
+    let world = World::after(|dirs| {
+        let home = codex_home(dirs);
+        put(&home.join("AGENTS.md"), "# mine\n");
+        put(&home.join("config.toml"), "model = \"m\"\n");
+        put(
+            &home.join("skills/review/SKILL.md"),
+            "---\nname: review\n---\n",
+        );
+        put(&home.join("skills/review/checklist.md"), "- one\n");
+        put(
+            &home.join("agents/reviewer.toml"),
+            "description = \"Reviews.\"\n",
+        );
+        put(&home.join("auth.json"), "{\"secret\":true}");
+    });
+    let home = codex_home(&world.dirs);
+    let _: TemplateWriteResult = world
+        .ask::<CreateTemplate>(&CreateTemplateRequest {
+            name: "kit".into(),
+            label: None,
+            description: None,
+        })
+        .unwrap();
+
+    let result: TemplateImportResult = world
+        .ask::<ImportIntoTemplate>(&ImportIntoTemplateRequest {
+            template: "kit".into(),
+            scope_path: text(&home),
+            paths: [
+                "AGENTS.md",
+                "config.toml",
+                "skills/review/SKILL.md",
+                "agents/reviewer.toml",
+            ]
+            .iter()
+            .map(|rel| text(&home.join(rel)))
+            .collect(),
+        })
+        .unwrap();
+
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    let mut created = result.created.clone();
+    created.sort();
+    assert_eq!(
+        created,
+        [
+            ".agents/skills/review/SKILL.md",
+            ".agents/skills/review/checklist.md",
+            ".codex/agents/reviewer.toml",
+            ".codex/config.toml",
+            "AGENTS.md"
+        ]
+    );
+    let kit = world.templates().join("kit");
+    assert_eq!(
+        std::fs::read_to_string(kit.join(".codex/config.toml")).unwrap(),
+        "model = \"m\"\n"
+    );
+    assert!(!kit.join("auth.json").exists());
+}
+
+#[tokio::test]
+async fn copies_a_projects_codex_folder_where_it_is_beside_claude_codes() {
+    let world = World::new();
+    let project = world.dirs.folder("project");
+    put(&project.join(".codex/config.toml"), "model = \"m\"\n");
+    put(&project.join(".codex/agents/helper.toml"), "\n");
+    put(&project.join(".claude/settings.json"), "{}\n");
+    let _: TemplateWriteResult = world
+        .ask::<CreateTemplate>(&CreateTemplateRequest {
+            name: "kit".into(),
+            label: None,
+            description: None,
+        })
+        .unwrap();
+
+    let result: TemplateImportResult = world
+        .ask::<ImportIntoTemplate>(&ImportIntoTemplateRequest {
+            template: "kit".into(),
+            scope_path: text(&project),
+            paths: [
+                ".codex/config.toml",
+                ".codex/agents/helper.toml",
+                ".claude/settings.json",
+            ]
+            .iter()
+            .map(|rel| text(&project.join(rel)))
+            .collect(),
+        })
+        .unwrap();
+
+    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    let mut created = result.created.clone();
+    created.sort();
+    assert_eq!(
+        created,
+        [
+            ".claude/settings.json",
+            ".codex/agents/helper.toml",
+            ".codex/config.toml"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_credential_named_in_an_import_is_skipped_and_never_copied() {
+    let world = World::after(|dirs| {
+        put(
+            &dirs.home.join(".claude/.credentials.json"),
+            "{\"secret\":true}",
+        );
+        put(&codex_home(dirs).join("auth.json"), "{\"secret\":true}");
+    });
+    let claude = world.dirs.home.join(".claude");
+    let home = codex_home(&world.dirs);
+    let _: TemplateWriteResult = world
+        .ask::<CreateTemplate>(&CreateTemplateRequest {
+            name: "kit".into(),
+            label: None,
+            description: None,
+        })
+        .unwrap();
+
+    // Claude Code's tree names its credential file, so a request can name it.
+    let claude_result: TemplateImportResult = world
+        .ask::<ImportIntoTemplate>(&ImportIntoTemplateRequest {
+            template: "kit".into(),
+            scope_path: text(&claude),
+            paths: vec![text(&claude.join(".credentials.json"))],
+        })
+        .unwrap();
+    assert!(!claude_result.ok);
+    assert_eq!(
+        claude_result.problems,
+        [".credentials.json holds a credential, which Floti never opens, so it was skipped."]
+    );
+    // Codex's does not list one at all.
+    let codex_result: TemplateImportResult = world
+        .ask::<ImportIntoTemplate>(&ImportIntoTemplateRequest {
+            template: "kit".into(),
+            scope_path: text(&home),
+            paths: vec![text(&home.join("auth.json"))],
+        })
+        .unwrap();
+    assert!(!codex_result.ok);
+    assert!(codex_result.created.is_empty());
+
+    let kit = world.templates().join("kit");
+    assert!(!kit.join(".claude/.credentials.json").exists());
+    assert!(!kit.join(".codex/auth.json").exists());
 }
 
 #[tokio::test]

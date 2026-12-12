@@ -1,14 +1,14 @@
 //! What composition reads of an agent's config: `config:scopes`,
 //! `config:tree` and `config:effective`.
 //!
-//! The reader is built for the first backend whose config source says where
+//! The reader reads through every backend whose config source says where
 //! the agent keeps its config
-//! ([`ConfigSource::agent_config`](crate::agent::ConfigSource::agent_config)),
-//! the way history is indexed from the first backend that declares history.
-//! Every channel is served whether or not such a backend exists; with none,
-//! each is answered with a sentence saying so. None of them writes anything.
-
-use std::sync::Arc;
+//! ([`ConfigSource::agent_config`](crate::agent::ConfigSource::agent_config)):
+//! each one's own config folder is a scope, a project is read in every
+//! one's shape, and the effective view is the one a launch on the backend
+//! the request names would be given. Every channel is served whether or not
+//! such a backend exists; with none, each is answered with a sentence saying
+//! so. None of them writes anything.
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::workspace::{ListConfigScopes, ReadConfigTree, ReadEffectiveView};
@@ -23,14 +23,10 @@ pub(crate) struct Config {
 
 impl Config {
     pub fn new(context: &FeatureContext) -> crate::Result<Self> {
-        let reader = context
-            .hosted
-            .backends()
-            .iter()
-            .find_map(|backend| Some((Arc::clone(backend), backend.config()?.agent_config()?)))
-            .map(|(backend, agent)| {
-                ConfigReader::new(backend, agent, context.hosted.ledger().shared_store())
-            });
+        let reader = ConfigReader::of(
+            context.hosted.backends(),
+            context.hosted.ledger().shared_store(),
+        );
         Ok(Self { reader })
     }
 
