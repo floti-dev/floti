@@ -361,6 +361,7 @@ import { useLauncher } from "./useLauncher";
 import { useProfiles } from "./useProfiles";
 import { useInstalledBackends } from "./useInstalledBackends";
 import { useLaunchBackends } from "./useLaunchBackends";
+import { useStartFailure } from "./useStartFailure";
 import { launchTarget } from "./launchTarget";
 import { useLiveSessions } from "./useLiveSessions";
 import { useNewSession } from "./useNewSession";
@@ -2077,14 +2078,15 @@ export function App(): JSX.Element {
     [commit, open.focused],
   );
 
-  /** The project on this PC whose launch from the tree or its page was the last, for the line over the panes. */
-  const [localLaunch, setLocalLaunch] = useState<{
-    path: string;
-    name: string;
-  } | null>(null);
+  /** What the last start from a project's row or page left: each start clears what the one before it did. */
+  const startFailure = useStartFailure({
+    error: sessionState.launchError,
+    dismiss: sessionState.dismissLaunchError,
+  });
+  const { begin: beginStart, fail: failStart } = startFailure;
   const launch = useCallback(
     async (project: Project) => {
-      setLocalLaunch({ path: project.path, name: project.name });
+      beginStart({ path: project.path, name: project.name });
       setLaunchingPath(project.path);
       try {
         const id = await sessionState.launch(
@@ -2096,15 +2098,13 @@ export function App(): JSX.Element {
         setLaunchingPath(null);
       }
     },
-    [sessionState, placeSession, open.focused],
+    [sessionState, placeSession, open.focused, beginStart],
   );
 
   /**
    * A project's `+` or Start on a host on another computer: started there
    * through its own bridge, and given a tab here like any launch.
    */
-  const [remoteLaunchError, setRemoteLaunchError] =
-    useState<TreeLaunchFailure | null>(null);
   const { adopt: adoptThere, forget: forgetThere } = hostWork;
   const launchOn = useCallback(
     async (host: string, project: Project) => {
@@ -2113,7 +2113,7 @@ export function App(): JSX.Element {
         return;
       }
       setLaunchingPath(project.path);
-      setRemoteLaunchError(null);
+      beginStart();
       try {
         const { cols, rows } = estimateGrid(
           bodyRefs.current.get(open.focused) ?? null,
@@ -2128,7 +2128,7 @@ export function App(): JSX.Element {
         adoptThere(host, record);
         placeSession(record.id, false, undefined, host);
       } catch (err: unknown) {
-        setRemoteLaunchError({
+        failStart({
           host,
           path: project.path,
           name: project.name,
@@ -2138,7 +2138,7 @@ export function App(): JSX.Element {
         setLaunchingPath(null);
       }
     },
-    [launch, adoptThere, placeSession, open.focused],
+    [launch, adoptThere, placeSession, open.focused, beginStart, failStart],
   );
 
   /**
@@ -2149,7 +2149,7 @@ export function App(): JSX.Element {
   const launchPicked = useCallback(
     async (host: string, project: Project, backend: string) => {
       setLaunchingPath(project.path);
-      setRemoteLaunchError(null);
+      beginStart();
       try {
         const { cols, rows } = estimateGrid(
           bodyRefs.current.get(open.focused) ?? null,
@@ -2169,7 +2169,7 @@ export function App(): JSX.Element {
         else adoptThere(host, launched.session);
         placeSession(launched.session.id, false, undefined, host);
       } catch (err: unknown) {
-        setRemoteLaunchError({
+        failStart({
           host,
           path: project.path,
           name: project.name,
@@ -2179,7 +2179,7 @@ export function App(): JSX.Element {
         setLaunchingPath(null);
       }
     },
-    [sessionState, adoptThere, placeSession, open.focused],
+    [sessionState, adoptThere, placeSession, open.focused, beginStart, failStart],
   );
 
   /**
@@ -5210,13 +5210,7 @@ export function App(): JSX.Element {
             void launchPicked(LOCAL_HOST_KEY, p, backend)
           }
           launching={launchingPath === project.path}
-          launchError={
-            remoteLaunchError !== null &&
-            remoteLaunchError.host === LOCAL_HOST_KEY &&
-            remoteLaunchError.path === project.path
-              ? remoteLaunchError.text
-              : sessionState.launchError
-          }
+          launchError={startFailure.textFor(LOCAL_HOST_KEY, project.path)}
           liveHere={here.length === 0 ? EMPTY_LIVE : here}
           onSaveAsProfile={(p) => {
             setSaveProblems([]);
@@ -5738,13 +5732,7 @@ export function App(): JSX.Element {
                 onOpenFiles={(p) => openFilesAt(p, host)}
                 onSaveAsProfile={(p) => saveAsProfileOn(host, p)}
                 launching={launchingPath === project.path}
-                launchError={
-                  remoteLaunchError !== null &&
-                  remoteLaunchError.host === host &&
-                  remoteLaunchError.path === project.path
-                    ? remoteLaunchError.text
-                    : null
-                }
+                launchError={startFailure.textFor(host, project.path)}
               />
             </ProjectColumn>
           ) : null;
@@ -6962,21 +6950,14 @@ export function App(): JSX.Element {
    * launcher while it is open; this is for a launch with nowhere else to say it
    * - a new workspace's first session, a profile from the sidebar.
    */
-  const treeLaunch: TreeLaunchFailure | null =
-    remoteLaunchError ??
-    (sessionState.launchError !== null && localLaunch !== null
-      ? { host: LOCAL_HOST_KEY, ...localLaunch, text: sessionState.launchError }
-      : null);
+  const treeLaunch: TreeLaunchFailure | null = startFailure.failure;
   const frontGroup = groupById(open, open.focused);
   const treeNotice = treeLaunchNotice(
     treeLaunch,
     frontGroup === undefined ? null : activeRef(frontGroup),
     hostName,
   );
-  const dismissTreeLaunch = (): void => {
-    setRemoteLaunchError(null);
-    sessionState.dismissLaunchError();
-  };
+  const dismissTreeLaunch = startFailure.dismiss;
   const toast: { text: string; failed: boolean; dismiss: () => void } | null =
     browsers.error !== null
       ? { text: browsers.error, failed: true, dismiss: browsers.dismissError }

@@ -1,6 +1,6 @@
 import { useState, type JSX } from 'react'
 import type { Project } from '@floti/core'
-import { backendName, type InstalledBackend } from '@floti/core/types'
+import type { InstalledBackend } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import type { PopupAnchor } from '../lib/popup'
 import { PROJECT_KIND_ICON } from '../lib/projectIcons'
@@ -8,7 +8,7 @@ import { ROW_SELECTED, ROW_SELECTED_GROUP } from '../lib/rows'
 import { SESSION_STATE_DOT, SESSION_STATE_LABEL, commandTone, type SessionState } from '../lib/sessionstate'
 import { AgentTag } from './AgentTag'
 import { Menu, type MenuEntry } from './Menu'
-import { BackendIcon, CaretIcon, CommandChildIcon, FolderIcon, PinIcon, TerminalIcon } from './icons'
+import { agentCliName, BackendIcon, CaretIcon, CommandChildIcon, FolderIcon, PinIcon, TerminalIcon } from './icons'
 
 /** The caret's column: 16px, so a row with nothing to expand keeps its icon in line. */
 const CARET_PX = 16
@@ -446,7 +446,7 @@ export function SessionRow({
   const rule = 'absolute border-l border-border-strong'
   // A row with a caret has the caret's column before its mark.
   const lead = folds ? { marginLeft: CARET_DOT_SHIFT_PX } : undefined
-  const runsOn = backend === undefined ? undefined : backendName(backend)
+  const runsOn = backend === undefined ? undefined : agentCliName(backend)
   return (
     // The hover text sits on a wrapper because this button is inside the
     // tree's `nav`: a `title` on it would make it one of the rows the drivers'

@@ -9,7 +9,7 @@ import {
   type SessionState
 } from '../lib/sessionstate'
 import { AgentTag } from './AgentTag'
-import { BackendIcon, CloseIcon, CommandChildIcon, PlusIcon } from './icons'
+import { agentCliName, BackendIcon, CloseIcon, CommandChildIcon, PlusIcon } from './icons'
 import { Menu, type MenuAnchor, type MenuEntry } from './Menu'
 
 /**
@@ -458,10 +458,10 @@ export function TabBar({
                       tab.indicator === undefined
                         ? undefined
                         : tab.away === true
-                          ? `${tab.title}, connection lost${startedBySuffix(tab)}`
-                          : `${tab.title}, ${tab.stateWord ?? SESSION_STATE_LABEL[tab.indicator]}${startedBySuffix(tab)}`
+                          ? `${tab.title}, connection lost${runsOnSuffix(tab)}${startedBySuffix(tab)}`
+                          : `${tab.title}, ${tab.stateWord ?? SESSION_STATE_LABEL[tab.indicator]}${runsOnSuffix(tab)}${startedBySuffix(tab)}`
                     }
-                    title={tab.hint}
+                    title={hoverOf(tab)}
                     onClick={() => onActivate(tab.id)}
                     // Double-click, not a menu and not a pencil on hover: the tab
                     // is the thing being named, and it costs the strip no pixels.
@@ -580,6 +580,29 @@ export function TabBar({
 }
 
 /** The dot, or the kind icon where there is no dot. */
+/**
+ * The agent CLI whose mark the tab draws, by name: the mark is drawn, not
+ * read, so the accessible name and the hover text say it. Nothing for a tab
+ * that draws no mark (a command child's glyph, or a tab of no session).
+ */
+function runsOn(tab: Tab): string | null {
+  if (tab.indicator === undefined || tab.backend === undefined || tab.backend === null) return null
+  if (tab.command === true && tab.away !== true) return null
+  return agentCliName(tab.backend)
+}
+
+function runsOnSuffix(tab: Tab): string {
+  const name = runsOn(tab)
+  return name === null ? '' : `, on ${name}`
+}
+
+/** The tab's hover text, ending with the agent CLI it runs on where it draws a mark. */
+function hoverOf(tab: Tab): string | undefined {
+  const name = runsOn(tab)
+  if (name === null) return tab.hint
+  return tab.hint === undefined ? `Runs on ${name}` : `${tab.hint}\nRuns on ${name}`
+}
+
 /** Who or what the tab's session was started by, ending its accessible name. */
 function startedBySuffix(tab: Tab): string {
   if (tab.startedBy !== undefined) return `, started by ${tab.startedBy}`

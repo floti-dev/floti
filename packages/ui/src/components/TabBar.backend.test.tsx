@@ -29,16 +29,30 @@ describe('TabBar backend marks', () => {
       { id: 'session:3', title: 'later', indicator: 'idle', backend: 'other-agent' },
       { id: 'session:4', title: 'older', indicator: 'idle', backend: null }
     ])
-    expect(markOf('api, working')?.getAttribute('data-backend-mark')).toBe('claude-code')
-    expect(markOf('port, ready')?.getAttribute('data-backend-mark')).toBe('codex')
-    expect(markOf('later, ready')?.getAttribute('data-backend-mark')).toBe('generic')
+    expect(markOf('api, working, on Claude Code')?.getAttribute('data-backend-mark')).toBe('claude-code')
+    expect(markOf('port, ready, on Codex')?.getAttribute('data-backend-mark')).toBe('codex')
+    expect(markOf('later, ready, on other-agent')?.getAttribute('data-backend-mark')).toBe('generic')
+    // A tab whose host did not say draws the generic icon and names no CLI.
     expect(markOf('older, ready')?.getAttribute('data-backend-mark')).toBe('generic')
     // The status signal stays: the dot follows the mark, in its state's tone.
-    const mark = markOf('api, working')!
+    const mark = markOf('api, working, on Claude Code')!
     expect(mark.nextElementSibling?.className).toContain('rounded-full')
     // In the theme's colours: a text token, never a colour of its own.
     expect(mark.getAttribute('fill')).toBe('currentColor')
     expect(mark.getAttribute('class')).toMatch(/\btext-fg(-subtle)?\b/)
+  })
+
+  it('names the backend in the tab’s hover text, after its own', () => {
+    renderBar([
+      { id: 'session:1', title: 'port', indicator: 'idle', backend: 'codex', hint: 'port · C:\\work\\shop' },
+      { id: 'session:2', title: 'api', indicator: 'idle', backend: 'claude-code', away: true }
+    ])
+    expect(screen.getByRole('tab', { name: 'port, ready, on Codex' }).getAttribute('title')).toBe(
+      'port · C:\\work\\shop\nRuns on Codex'
+    )
+    expect(screen.getByRole('tab', { name: 'api, connection lost, on Claude Code' }).getAttribute('title')).toBe(
+      'Runs on Claude Code'
+    )
   })
 
   it('keeps a command child’s glyph and a tab with no session’s icon as they are', () => {

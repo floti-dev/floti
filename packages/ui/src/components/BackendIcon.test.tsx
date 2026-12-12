@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { BackendIcon } from './icons'
+import { agentCliName, BackendIcon } from './icons'
 
 const svg = (container: HTMLElement): SVGSVGElement => container.querySelector('svg')!
 
@@ -27,6 +27,22 @@ describe('BackendIcon', () => {
       expect(svg(container).getAttribute('data-backend-mark')).toBe('generic')
       unmount()
     }
+  })
+
+  it('draws no mark for an id that names a property of every object', () => {
+    for (const backend of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      const { container, unmount } = render(<BackendIcon backend={backend} labelled />)
+      expect(svg(container).getAttribute('data-backend-mark')).toBe('generic')
+      expect(svg(container).getAttribute('aria-label')).toBe(backend)
+      unmount()
+    }
+  })
+
+  it('names Codex and Claude Code by their names, and any other backend as the host does', () => {
+    expect(agentCliName('codex')).toBe('Codex')
+    expect(agentCliName('claude-code')).toBe('Claude Code')
+    expect(agentCliName('shell')).toBe('Plain tab')
+    expect(agentCliName('other-agent')).toBe('other-agent')
   })
 
   it('knows a backend id in any case', () => {

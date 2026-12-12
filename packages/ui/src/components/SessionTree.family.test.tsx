@@ -479,7 +479,7 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
     expect(plain.getAttribute('aria-label')).toBe('watcher, plain tab')
     const mark = (id: number): Element | null => rowOf(id).querySelector('[data-session-backend]')
     expect(mark(2)?.getAttribute('data-backend-mark')).toBe('codex')
-    expect(rowOf(2).getAttribute('aria-label')).toBe('porting, working, on codex')
+    expect(rowOf(2).getAttribute('aria-label')).toBe('porting, working, on Codex')
     expect(mark(3)?.getAttribute('data-backend-mark')).toBe('claude-code')
     expect(rowOf(3).getAttribute('aria-label')).toBe('shop, ready, on Claude Code')
     expect(rowOf(3).parentElement?.getAttribute('title')).toContain('Runs on Claude Code')

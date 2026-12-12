@@ -574,7 +574,7 @@ describe("SessionsPane backends", () => {
     expect(marks.map((each) => each.getAttribute("aria-label"))).toEqual([
       "Plain tab",
       "Claude Code",
-      "codex",
+      "Codex",
     ]);
     expect(build.textContent).not.toContain("Plain tab");
     expect(build.textContent).not.toContain("Claude Code");
