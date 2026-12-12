@@ -1097,3 +1097,17 @@ fn an_agent_is_refused_on_codex_naming_its_model_when_that_model_lacks_its_effor
         "The agent picky gives the effort high for the model narrow on codex, which has no such level"
     );
 }
+
+/// A level only Codex defines is read as written, beside Claude Code's.
+#[test]
+fn an_agent_file_keeps_a_level_only_codex_defines() {
+    let agent = good(
+        "a",
+        "---\nbackend: claude-code, codex\neffort:\n  claude-code: max\n  codex: Ultra\n---\nbody\n",
+    );
+    assert_eq!(agent.efforts.get("codex"), Some(&EffortLevel::new("ultra")));
+    assert_eq!(
+        agent.efforts.get("claude-code"),
+        Some(&EffortLevel::new("max"))
+    );
+}
