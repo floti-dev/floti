@@ -742,12 +742,7 @@ impl ClaudeCodeBackend {
             .disallowed_tools
             .iter()
             .flat_map(|rule| deny_backstop(rule))
-            .chain(
-                WRITE_TOOLS
-                    .iter()
-                    .filter(|_| launch)
-                    .map(|tool| format!("{tool}({own})")),
-            )
+            .chain(launch.then(|| format!("{WRITE_PATH_TOOL}({own})")))
             .map(OsString::from)
             .collect();
         if !denied.is_empty() {
@@ -780,9 +775,16 @@ impl HookBinding for ClaudeCodeBackend {
 /// The rule names Floti's grammar gives its own kinds.
 const FLOTI_KINDS: [&str; 5] = ["read(", "write(", "command(", "web(", "tool("];
 
-/// The tools a write rule is spelled for in Claude Code's own rules, each
-/// named, so the deny holds for every tool that writes a file.
+/// The tools a write rule on every path is spelled for in Claude Code's own
+/// rules, each named, so the deny holds for every tool that writes a file.
 const WRITE_TOOLS: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
+
+/// The one tool a write rule on a path is spelled for. Claude Code applies
+/// an `Edit(<path>)` rule to every built-in tool that edits files (`Write`
+/// and `NotebookEdit` too), in every tested version, and from 2.1.346 it
+/// warns at the top of the session that a `Write(<path>)` or
+/// `NotebookEdit(<path>)` deny never matches.
+const WRITE_PATH_TOOL: &str = "Edit";
 
 /// A deny rule as Claude Code's own `--disallowedTools` spells it, for the
 /// backstop that still refuses when floti cannot start (Claude Code takes a
@@ -791,8 +793,9 @@ const WRITE_TOOLS: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
 ///
 /// A rule written in Claude Code's spelling is passed as it was written, as
 /// it always was. One in Floti's grammar is spelled in Claude Code's: a read
-/// as `Read`, a write as `Edit`, `Write` and `NotebookEdit` each, with the
-/// path in Claude Code's form ([`claude_path`]) unless it is `**`; a command
+/// as `Read`, a write as `Edit` alone ([`WRITE_PATH_TOOL`]), with the path
+/// in Claude Code's form ([`claude_path`]), or as `Edit`, `Write` and
+/// `NotebookEdit` each when the path is `**`; a command
 /// by its leading words; the web by search, fetch or one host; and a tool by
 /// its name. A pattern Claude Code's rules cannot hold is left to the hook
 /// alone.
@@ -813,7 +816,8 @@ pub fn deny_backstop(rule: &str) -> Vec<String> {
     let one = |text: String| vec![text];
     match parsed.kind() {
         Kind::Read => path_rules(&["Read"], subject),
-        Kind::Write => path_rules(&WRITE_TOOLS, subject),
+        Kind::Write if subject == "**" => path_rules(&WRITE_TOOLS, subject),
+        Kind::Write => path_rules(&[WRITE_PATH_TOOL], subject),
         Kind::Command => match subject.strip_suffix(" *") {
             _ if subject == "*" => one("Bash".to_owned()),
             Some(words) if plain(words) => one(format!("Bash({words}:*)")),

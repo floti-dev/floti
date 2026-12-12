@@ -448,7 +448,7 @@ fn a_launch_runs_in_its_folder_with_the_flags_today_passes_and_the_prompt_last()
             "--disallowedTools".into(),
         ]
         .into_iter()
-        .chain(own_folder_denies(&folder))
+        .chain([own_folder_deny(&folder)])
         .chain([
             "--model".into(),
             "opus".into(),
@@ -499,7 +499,7 @@ fn a_choice_left_empty_passes_no_flag() {
             "--disallowedTools".into(),
         ]
         .into_iter()
-        .chain(own_folder_denies(&folder))
+        .chain([own_folder_deny(&folder)])
         .collect::<Vec<String>>()
     );
 }
@@ -536,11 +536,11 @@ fn the_prompt_arrives_as_the_prompt_after_every_variadic_list() {
     let at = args.iter().position(|arg| arg == "--mcp-config").unwrap();
     let denied = [
         vec!["--disallowedTools".to_owned()],
-        own_folder_denies(&folder).to_vec(),
+        vec![own_folder_deny(&folder)],
     ]
     .concat();
-    assert_eq!(args[at + 2..at + 6], denied);
-    assert_eq!(&args[at + 6..], ["--", "/recap"]);
+    assert_eq!(args[at + 2..at + 4], denied);
+    assert_eq!(&args[at + 4..], ["--", "/recap"]);
 
     let (output, log) = world.run(&launch, "/exit\n");
     succeeded(&output);
@@ -729,7 +729,7 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
     let args = world.args(&launch);
     // Nothing is allowed by a flag: what is allowed is the hook's to decide.
     assert!(!args.contains(&"--allowedTools".to_owned()), "{args:?}");
-    let own = own_folder_denies(&folder);
+    let own = own_folder_deny(&folder);
     let denied = args
         .iter()
         .position(|arg| arg == "--disallowedTools")
@@ -737,8 +737,8 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
     // The agent's deny rules, then the launch folder's own, which every
     // launch's rules end with.
     assert_eq!(args[denied + 1..denied + 3], ["Bash(rm:*)", "WebFetch"]);
-    assert_eq!(args[denied + 3..denied + 6], own);
-    assert_eq!(args[denied + 6], "--model");
+    assert_eq!(args[denied + 3], own);
+    assert_eq!(args[denied + 4], "--model");
     for flag in ["--disallowedTools", "--permission-mode"] {
         assert_eq!(args.iter().filter(|arg| *arg == flag).count(), 1, "{flag}");
     }
@@ -772,7 +772,7 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
         strings(&log, "disallowedTools"),
         [
             vec!["Bash(rm:*)".to_owned(), "WebFetch".to_owned()],
-            own.to_vec()
+            vec![own]
         ]
         .concat()
     );
@@ -801,14 +801,15 @@ fn an_agents_allow_rules_are_the_hooks_alone_and_its_deny_rules_back_the_hook_up
         .iter()
         .position(|arg| arg == "--disallowedTools")
         .unwrap();
-    assert_eq!(args[denied + 1..denied + 4], own_folder_denies(&folder));
+    assert_eq!(args[denied + 1..denied + 2], [own_folder_deny(&folder)]);
 }
 
 /// The deny of every write into `folder`, the launch folder, as Claude
-/// Code's own rules spell it for the backstop.
-fn own_folder_denies(folder: &LaunchFolder) -> [String; 3] {
+/// Code's own rules spell it for the backstop: `Edit` alone, which Claude
+/// Code applies to every tool that edits a file.
+fn own_folder_deny(folder: &LaunchFolder) -> String {
     let own = claude_path(&folder.path().to_string_lossy());
-    ["Edit", "Write", "NotebookEdit"].map(|tool| format!("{tool}({own}/**)"))
+    format!("Edit({own}/**)")
 }
 
 #[test]
@@ -820,24 +821,30 @@ fn the_launch_folders_own_deny_holds_in_claude_code_without_the_hook() {
         ..LaunchRequest::default()
     });
     let rules = folder.path().join("rules.json");
+    let notebook = folder.path().join("rules.ipynb");
     let notes = world.folder("work").join("notes.md");
-    // No hook runs here: Claude Code's own deny rules alone refuse a write
-    // into its launch folder, and nothing else.
+    // No hook runs here: Claude Code's own deny rule, `Edit` on the launch
+    // folder, alone refuses a Write and a NotebookEdit into it, and nothing
+    // else.
     let (output, log) = world.run(
         &launch,
-        // The second asks, in Claude Code's default mode, and is declined.
+        // The third asks, in Claude Code's default mode, and is declined.
         &format!(
-            "/act write {}\n/act write {}\nn/exit\n",
+            "/act write {}\n/act notebook {}\n/act write {}\nn/exit\n",
             text(&rules),
+            text(&notebook),
             text(&notes)
         ),
     );
     succeeded(&output);
     let actions = log["actions"].as_array().unwrap();
-    assert_eq!(actions[0]["answer"], "none", "{log}");
-    assert_eq!(actions[0]["outcome"], "refused", "{log}");
+    for refused in &actions[..2] {
+        assert_eq!(refused["answer"], "none", "{log}");
+        assert_eq!(refused["outcome"], "refused", "{log}");
+    }
     assert!(!rules.exists());
-    assert_eq!(actions[1]["outcome"], "declined", "{log}");
+    assert!(!notebook.exists());
+    assert_eq!(actions[2]["outcome"], "declined", "{log}");
 }
 
 #[test]
@@ -854,16 +861,10 @@ fn a_deny_rule_backs_the_hook_up_in_claude_codes_own_spelling_where_it_can_say_i
         ("read(**)", &["Read"][..]),
         ("write(**)", &["Edit", "Write", "NotebookEdit"][..]),
         // A path, in Claude Code's own form for it.
-        (
-            "write(./**)",
-            &["Edit(./**)", "Write(./**)", "NotebookEdit(./**)"][..],
-        ),
+        ("write(./**)", &["Edit(./**)"][..]),
         ("read(~/.ssh/**)", &["Read(~/.ssh/**)"][..]),
         ("read(/etc/passwd)", &["Read(//etc/passwd)"][..]),
-        (
-            "write(*.env)",
-            &["Edit(*.env)", "Write(*.env)", "NotebookEdit(*.env)"][..],
-        ),
+        ("write(*.env)", &["Edit(*.env)"][..]),
         ("command(*)", &["Bash"][..]),
         ("command(git push *)", &["Bash(git push:*)"][..]),
         ("command(git push)", &["Bash(git push)"][..]),
@@ -1136,7 +1137,7 @@ fn a_conversation_resumes_in_the_folder_its_transcript_recorded() {
             "--disallowedTools".into(),
         ]
         .into_iter()
-        .chain(own_folder_denies(&launch_folder))
+        .chain([own_folder_deny(&launch_folder)])
         .chain(["--permission-mode".into(), "plan".into()])
         .collect::<Vec<String>>()
     );
@@ -3350,7 +3351,7 @@ fn a_launch_with_the_agents_family_allows_start_send_wait_read_and_stop_each_on_
         values_after(&args, "--disallowedTools"),
         [
             vec!["Bash(floti agent send:*)".to_owned()],
-            own_folder_denies(&folder).to_vec()
+            vec![own_folder_deny(&folder)]
         ]
         .concat()
     );
