@@ -576,8 +576,18 @@ in a run that publishes nothing their concurrency group is `main`'s, which a
 newer push's run cancels, and in a run that publishes (an untagged version, or
 a dispatched preview) it is the run's own, which nothing cancels. Two pushes
 in a row that both find a bumped version untagged both build it; their
-`publish` jobs take turns on the tag, and the second finds the release out
-and publishes nothing.
+`publish` jobs share a group per tag that cancels nothing, so they never
+publish at once, and the second finds the release out and publishes nothing.
+Its `add-desktop` and `floti-dev` run only when its own `publish` published
+(`publish`'s output `published`), so the second run stops there. The two
+runs' `sdk` jobs share a group the same way, and the second finds the SDK
+version on npm.
+
+Every job after `assemble` says `!cancelled()` and asks for its direct needs'
+results by name, as the build jobs and `assemble` do: GitHub's implicit
+`success()` looks at the whole chain of needs, so a skipped `check` (every
+dispatched preview) or skipped Mac and Linux builds (a Windows preview) would
+otherwise skip signing and publishing too.
 
 ### A dispatched preview
 
@@ -611,7 +621,12 @@ on `main` cuts a preview from `main` as it is:
   branch does, and may run on any branch (`--ref <branch>`). A preview that
   publishes is dispatched on `main` alone; a dispatch without
   `-f preview=true` fails at the gate.
-- Dispatched previews wait for each other, so two never take the same number.
+- Dispatched previews share one concurrency group that cancels nothing, so
+  two never run at once and never take the same number. GitHub keeps one run
+  waiting per group: a preview dispatched while another runs waits, and a
+  third dispatched meanwhile cancels the one waiting, so the newest waiting
+  dispatch runs next. Dispatch again for a preview that was cancelled
+  waiting.
 
 | Job | Does |
 |---|---|

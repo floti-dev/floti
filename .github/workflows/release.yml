@@ -108,9 +108,12 @@ on:
 # reason to abandon a tag halfway. So a push to main is in a group of its own
 # here, and whether a newer push cancels its `check` and `floti` is decided by
 # those jobs, once the gate has said whether the run publishes. Dispatched
-# previews wait for each other, so two never take the same N; a dispatched dry
-# run, like a push to a dry-run branch, is replaced by a newer one on its ref,
-# since it publishes nothing.
+# previews share one group that cancels nothing, so two never run at once and
+# never take the same N. GitHub keeps one run waiting per group: a preview
+# dispatched while another runs waits, and one dispatched while a third is
+# already waiting cancels that waiting one, so the newest waiting dispatch is
+# the one that runs next. A dispatched dry run, like a push to a dry-run
+# branch, is replaced by a newer one on its ref, since it publishes nothing.
 concurrency:
   group: >-
     ${{ github.event_name == 'workflow_dispatch'
@@ -868,7 +871,9 @@ jobs:
   # nothing would show the signatures are ones floti update accepts.
   sign:
     needs: [version, assemble]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run != 'true'
+    if: >-
+      !cancelled() && needs.assemble.result == 'success'
+      && needs.version.outputs.release == 'true' && needs.version.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
     environment: release
     env:
@@ -999,7 +1004,9 @@ jobs:
   # what the dry run leaves behind as `release-files`.
   sign-dry-run:
     needs: [version, assemble]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true'
+    if: >-
+      !cancelled() && needs.assemble.result == 'success'
+      && needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true'
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -1151,7 +1158,9 @@ jobs:
   # files to check.
   floti-dev-dry-run:
     needs: [version, sign-dry-run]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true' && needs.version.outputs.platforms == 'all'
+    if: >-
+      !cancelled() && needs.sign-dry-run.result == 'success'
+      && needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true' && needs.version.outputs.platforms == 'all'
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -1224,7 +1233,9 @@ jobs:
   # install scripts.
   install-dry-run:
     needs: [version, assemble]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true' && needs.version.outputs.platforms == 'all'
+    if: >-
+      !cancelled() && needs.assemble.result == 'success'
+      && needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true' && needs.version.outputs.platforms == 'all'
     strategy:
       fail-fast: false
       matrix:
@@ -1339,7 +1350,9 @@ jobs:
   # (try-uninstall.ps1), which must also remove the app. Publishes nothing.
   installer-dry-run:
     needs: [version, assemble]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true'
+    if: >-
+      !cancelled() && needs.assemble.result == 'success'
+      && needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1384,7 +1397,9 @@ jobs:
   # `install-dry-run` (try-uninstall.sh). Not for a Windows preview.
   install-dry-run-debian:
     needs: [version, assemble]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true' && needs.version.outputs.platforms == 'all'
+    if: >-
+      !cancelled() && needs.assemble.result == 'success'
+      && needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true' && needs.version.outputs.platforms == 'all'
     runs-on: ubuntu-latest
     container: debian:stable-slim
     env:
@@ -1459,10 +1474,13 @@ jobs:
   # ran is checked as the install scripts' is. A Linux runner has no display;
   # add asks only whether DISPLAY is set, and the AppImage is never started,
   # so DISPLAY is set to one that is not there. Publishes and pushes nothing,
-  # and reads no secret. A Windows preview is added on Windows alone.
+  # and reads no secret. A Windows preview is added on Windows alone. Only the
+  # run whose `publish` published the release runs it.
   add-desktop:
     needs: [version, publish]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'false'
+    if: >-
+      !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.published == 'true'
+      && needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'false'
     strategy:
       fail-fast: false
       matrix:
@@ -1508,15 +1526,25 @@ jobs:
   # never runs in a dry run.
   #
   # Two pushes to main in a row both find a bumped version untagged, and both
-  # runs build it, since neither is cancelled. Their publish jobs take turns on
-  # the tag, and the second finds the release out and stops there.
+  # runs build it, since neither is cancelled. Their publish jobs share a
+  # group per tag that cancels nothing, so they never publish at once: the
+  # second finds the release out and stops there, and its output `published`
+  # is false, which keeps that run's `add-desktop` and `floti-dev` from
+  # running against the first run's release. With a third such run, GitHub
+  # cancels the publish job still waiting in favour of the newest, which would
+  # have published nothing either.
   publish:
     needs: [version, sign]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run != 'true'
+    if: >-
+      !cancelled() && needs.sign.result == 'success'
+      && needs.version.outputs.release == 'true' && needs.version.outputs.dry_run != 'true'
     concurrency:
       group: release-publish-${{ needs.version.outputs.tag }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    outputs:
+      # Whether this run published the release, rather than finding it out.
+      published: ${{ steps.earlier.outputs.published == 'false' }}
     permissions:
       contents: write
       # GitHub's build attestations: a token for Sigstore, and the right to
@@ -1719,7 +1747,9 @@ jobs:
   # nothing else.
   floti-dev:
     needs: [version, publish]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'false' && needs.version.outputs.preview == 'false'
+    if: >-
+      !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.published == 'true'
+      && needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'false' && needs.version.outputs.preview == 'false'
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -1860,10 +1890,17 @@ jobs:
   #
   # Only a push to main publishes it, never a dispatched preview. A newer push
   # that cancels this run's `check` skips it here; that push's own run finds
-  # the version unpublished and publishes it.
+  # the version unpublished and publishes it. Two runs that both find the
+  # version unpublished share a group that cancels nothing, so they never
+  # publish at once, and the second finds it on npm, or, when the registry has
+  # not caught up yet, sees npm refuse the version it already has and stops
+  # there.
   sdk:
     needs: [version, check]
     if: github.event_name == 'push' && needs.version.outputs.dry_run != 'true'
+    concurrency:
+      group: release-sdk
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1936,5 +1973,12 @@ jobs:
             exit 1
           fi
 
-          npm publish --provenance --access public
+          if ! npm publish --provenance --access public; then
+            if [[ $(npm view "$NAME@$VERSION" version 2>/dev/null || true) == "$VERSION" ]]; then
+              echo "$NAME@$VERSION was published by an earlier run while this one waited; this run publishes nothing."
+              echo "**SDK not published.** \`$NAME@$VERSION\` was published by an earlier run." >>"$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            exit 1
+          fi
           echo "**Published [\`$NAME@$VERSION\`](https://www.npmjs.com/package/$NAME/v/$VERSION)** with provenance." >>"$GITHUB_STEP_SUMMARY"

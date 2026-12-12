@@ -59,8 +59,10 @@ since the last `v*` tag. It runs no `check` (main's own run did), signs in the
 It builds for Windows alone - the setup and portable exes and the two Windows
 flotis the app carries - unless `-f platforms=all` asks for every platform.
 `-f dry_run=true` does all of it but publish and tag, and runs on any branch
-(`--ref <branch>`). Dispatched previews wait for each other, so two never take
-the same number. Run `pnpm test:e2e` locally first; CI does not run the
+(`--ref <branch>`). Two dispatched previews never run at once, so they never
+take the same number. GitHub keeps one waiting: a third dispatched while one
+runs and one waits cancels the waiting one, so dispatch again if that was the
+one you wanted. Run `pnpm test:e2e` locally first; CI does not run the
 end-to-end tests.
 
 **A stable release** is a version bump merged to `main`:
