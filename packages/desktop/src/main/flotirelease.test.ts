@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, inject, it } from 'vitest'
 import { RUN_ROOT } from '../../../../test/run-root'
 import {
+  PLATFORM_SETS,
   RELEASE_TARGETS,
   STAGED_ARM64_NAME,
   STAGED_SUMS_NAME,
@@ -16,6 +17,7 @@ import {
   releaseFileName,
   releaseFileNames,
   releaseFilesProblem,
+  releaseTargets,
   sha256Of,
   stagePrebuilt,
   stageWindowsArm64,
@@ -102,6 +104,18 @@ describe('the floti files a release carries', () => {
     // floti's third-party notices are a release file too, written after the sums, which list the five builds alone.
     expect(noticesFileName(VERSION)).toBe('floti-3.0.0-THIRD-PARTY-NOTICES.txt')
     expect(releaseFileNames(VERSION)).not.toContain(noticesFileName(VERSION))
+  })
+
+  it('names the two Windows builds alone for a Windows preview, since the Windows desktop carries both', () => {
+    expect(PLATFORM_SETS).toEqual(['all', 'windows'])
+    expect(releaseTargets().map((target) => target.name)).toEqual(RELEASE_TARGETS.map((target) => target.name))
+    expect(releaseTargets('windows').map((target) => target.name)).toEqual(['windows-x64', 'windows-arm64'])
+    expect(releaseFileNames(VERSION, 'windows')).toEqual([
+      'floti-3.0.0-SHA256SUMS',
+      'floti-3.0.0-windows-arm64.exe',
+      'floti-3.0.0-windows-x64.exe'
+    ])
+    expect(() => releaseTargets('linux')).toThrow('no set of platforms is named linux; they are all, windows')
   })
 
   it('finds the build for the platform this desktop runs on, and none for one no release carries', () => {
@@ -202,6 +216,18 @@ describe('S2: the release carries the five builds with their SHA-256s, or nothin
     const listed = parseSums(readFileSync(file, 'utf8'))
     expect(listed.map((entry) => entry.name)).toEqual([...contents.keys()].sort())
     for (const entry of listed) expect(entry.sha256).toBe(sha256Of(Buffer.from(contents.get(entry.name)!)))
+  })
+
+  it("lists the two Windows builds for a Windows preview, and refuses another OS's build beside them", async () => {
+    const folder = await mkdtemp(join(inject(RUN_ROOT), 'floti release windows '))
+    for (const target of releaseTargets('windows')) writeFileSync(join(folder, releaseFileName(VERSION, target)), target.name)
+    const listed = parseSums(readFileSync(writeSums(folder, VERSION, 'windows'), 'utf8'))
+    expect(listed.map((entry) => entry.name)).toEqual(['floti-3.0.0-windows-arm64.exe', 'floti-3.0.0-windows-x64.exe'])
+
+    const builds = releaseFileNames(VERSION).filter((name) => name !== sumsFileName(VERSION))
+    expect(releaseFilesProblem(builds, VERSION, { withSums: false, platforms: 'windows' })).toBe(
+      'not a release file: floti-3.0.0-linux-arm64, floti-3.0.0-linux-x64, floti-3.0.0-macos-arm64'
+    )
   })
 })
 

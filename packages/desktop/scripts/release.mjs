@@ -10,31 +10,48 @@
 //     already tagged. A version already tagged is not built, except in a dry
 //     run, which builds everything and publishes nothing.
 //
-//   node release.mjs names <version> [--unsigned]
+//   node release.mjs preview-version <version> < tags
+//     prints the version a dispatched preview is cut as, from the desktop's
+//     <version> and the same tag list: `<base>-preview.<N>`, where <base> is
+//     <version> without its pre-release part, or the next minor when that is
+//     already tagged, and N is one more than the highest preview of <base>
+//     tagged. The gate then judges it as it judges any version.
+//
+//   node release.mjs set-version <version>
+//     writes <version> into packages/desktop/package.json, on a runner only:
+//     a dispatched preview's version is never committed. floti's build
+//     (crates/host/build.rs), electron-builder and every script read it there.
+//
+//   node release.mjs names <version> [--unsigned] [--platforms <set>]
 //     prints every file a release of <version> carries, one per line, sorted:
 //     each signed file and its `.minisig` signature beside it. With
 //     --unsigned, only the signed files.
 //
-//   node release.mjs check <folder> <version> [--unsigned]
+//   node release.mjs check <folder> <version> [--unsigned] [--platforms <set>]
 //     refuses a folder that does not hold exactly those files, or holds two
 //     whose names are equal ignoring case (GitHub's asset names ignore it),
 //     and prints a Markdown table of each with its size and SHA-256 for the
 //     step summary.
 //
-//   node release.mjs desktop-sums <folder> <version>
+//   node release.mjs desktop-sums <folder> <version> [--platforms <set>]
 //     writes `Floti-<version>-desktop-SHA256SUMS` into <folder>: the SHA-256 of each of
-//     the five desktop files there, in sha256sum's format, which `floti add
+//     the desktop files there, in sha256sum's format, which `floti add
 //     desktop` checks a download against. The app carries floti's own list,
 //     so that list cannot hold the app; this one is the desktop files'. Its
 //     name says `desktop` because floti's is `floti-<version>-SHA256SUMS`,
 //     and GitHub's asset names ignore case.
+//
+// --platforms is `all`, the default and what a stable release always is, or
+// `windows`, a Windows preview: the setup and portable exes and the two
+// Windows flotis, with the lists, notices and protocol types every release
+// carries (PLATFORM_SETS in floti-release.mjs).
 
 import { createHash } from 'node:crypto'
 import { createReadStream, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
-import { formatSums, noticesFileName, releaseFileNames } from './floti-release.mjs'
+import { formatSums, noticesFileName, releaseFileNames, releaseTargets } from './floti-release.mjs'
 
 // Semver 2.0.0 without build metadata: a `+` part is ignored in precedence, so
 // two versions differing only there would be two tags no comparison can order.
@@ -131,15 +148,45 @@ export function gate({ version, lsRemote, dryRun }) {
   return { ...decision, release: true, reason: `${tag} is not tagged yet, ${after}.` }
 }
 
-/** The desktop files a release of `version` carries. */
-export function desktopFileNames(version) {
-  return [
-    `Floti-${version}-portable.exe`,
-    `Floti-${version}-setup.exe`,
-    `Floti-${version}-arm64.dmg`,
-    `Floti-${version}-arm64-mac.zip`,
-    `Floti-${version}-linux-x64.AppImage`
-  ]
+/**
+ * The version a dispatched preview is cut as: `<base>-preview.<N>`. <base> is
+ * `version` without its pre-release part, or the next minor when <base> is
+ * already tagged, since a preview of a released version would sort below it.
+ * N is one more than the highest `v<base>-preview.<N>` tagged, or 1.
+ */
+export function previewVersion({ version, lsRemote }) {
+  const parsed = parseVersion(version)
+  if (parsed === null) {
+    throw new Error(`version '${version}' is not <major>.<minor>.<patch> with an optional -<pre-release> part`)
+  }
+  const { versions } = taggedVersions(lsRemote)
+  let base = `${parsed.major}.${parsed.minor}.${parsed.patch}`
+  if (versions.includes(base)) base = `${parsed.major}.${parsed.minor + 1}.0`
+  let highest = 0
+  for (const each of versions) {
+    const { major, minor, patch, pre } = parseVersion(each)
+    if (`${major}.${minor}.${patch}` !== base || pre.length !== 2 || pre[0] !== 'preview' || !isNumeric(pre[1])) continue
+    highest = Math.max(highest, Number(pre[1]))
+  }
+  return `${base}-preview.${highest + 1}`
+}
+
+/**
+ * The text of a package.json with its top-level version set to `version`,
+ * the rest left as it was. Refuses a text whose version it cannot find.
+ */
+export function withVersion(packageJson, version) {
+  if (parseVersion(version) === null) throw new Error(`version '${version}' is not a version`)
+  const changed = packageJson.replace(/^(\s*"version"\s*:\s*)"[^"]*"/m, (_, key) => `${key}"${version}"`)
+  if (JSON.parse(changed).version !== version) throw new Error('the package.json names no version to replace')
+  return changed
+}
+
+/** The desktop files a release of `version` built for `platforms` carries. */
+export function desktopFileNames(version, platforms = 'all') {
+  const windows = [`Floti-${version}-portable.exe`, `Floti-${version}-setup.exe`]
+  const others = [`Floti-${version}-arm64.dmg`, `Floti-${version}-arm64-mac.zip`, `Floti-${version}-linux-x64.AppImage`]
+  return releaseTargets(platforms).some((target) => target.os !== 'windows') ? [...windows, ...others] : windows
 }
 
 /**
@@ -152,13 +199,13 @@ export function desktopSumsName(version) {
 }
 
 /**
- * Writes `Floti-<version>-desktop-SHA256SUMS` into `folder`, listing each of the five
- * desktop files there, sorted, and returns its path. A desktop file missing
- * from `folder` is an error.
+ * Writes `Floti-<version>-desktop-SHA256SUMS` into `folder`, listing each
+ * desktop file of `platforms` there, sorted, and returns its path. A desktop
+ * file missing from `folder` is an error.
  */
-export async function writeDesktopSums(folder, version) {
+export async function writeDesktopSums(folder, version, platforms = 'all') {
   const entries = []
-  for (const name of [...desktopFileNames(version)].sort()) {
+  for (const name of [...desktopFileNames(version, platforms)].sort()) {
     entries.push({ name, sha256: await sha256Of(join(folder, name)) })
   }
   const file = join(folder, desktopSumsName(version))
@@ -177,17 +224,17 @@ export function signatureName(name) {
 }
 
 /**
- * The files of a release of `version` that are signed, sorted as jq and
- * `LC_ALL=C sort` sort them: the desktop files and their SHA-256 list, the
- * protocol types, the floti files and their SHA-256 list, and floti's
- * third-party notices.
+ * The files of a release of `version` built for `platforms` that are signed,
+ * sorted as jq and `LC_ALL=C sort` sort them: the desktop files and their
+ * SHA-256 list, the protocol types, the floti files and their SHA-256 list,
+ * and floti's third-party notices.
  */
-export function signedFileNames(version) {
+export function signedFileNames(version, platforms = 'all') {
   return [
-    ...desktopFileNames(version),
+    ...desktopFileNames(version, platforms),
     desktopSumsName(version),
     protocolFileName(version),
-    ...releaseFileNames(version),
+    ...releaseFileNames(version, platforms),
     noticesFileName(version)
   ].sort()
 }
@@ -197,8 +244,8 @@ export function signedFileNames(version) {
  * sort them: each signed file and its signature. With `signed: false`, the
  * signed files alone, as they are before signing.
  */
-export function releaseAssetNames(version, { signed = true } = {}) {
-  const names = signedFileNames(version)
+export function releaseAssetNames(version, { signed = true, platforms = 'all' } = {}) {
+  const names = signedFileNames(version, platforms)
   return signed ? names.flatMap((name) => [name, signatureName(name)]).sort() : names
 }
 
@@ -226,8 +273,8 @@ export function caseCollisions(names) {
  * they are. Two names equal ignoring case are a problem too, whether the
  * release expects them or not: GitHub would refuse the second.
  */
-export function assetsProblem(names, version, { signed = true } = {}) {
-  const expected = releaseAssetNames(version, { signed })
+export function assetsProblem(names, version, { signed = true, platforms = 'all' } = {}) {
+  const expected = releaseAssetNames(version, { signed, platforms })
   const have = new Set(names)
   const missing = expected.filter((name) => !have.has(name))
   const extra = [...have].filter((name) => !expected.includes(name)).sort()
@@ -252,38 +299,62 @@ async function sha256Of(file) {
   return hash.digest('hex')
 }
 
-async function check(folder, version, { signed }) {
+async function check(folder, version, { signed, platforms }) {
   const names = readdirSync(folder)
-  const problem = assetsProblem(names, version, { signed })
+  const problem = assetsProblem(names, version, { signed, platforms })
   if (problem !== null) {
-    throw new Error(`${folder} is not the files a release of ${version} carries${signed ? '' : ' before signing'}: ${problem}`)
+    throw new Error(`${folder} is not the files a release of ${version} for ${platforms} carries${signed ? '' : ' before signing'}: ${problem}`)
   }
   const rows = []
-  for (const name of releaseAssetNames(version, { signed })) {
+  for (const name of releaseAssetNames(version, { signed, platforms })) {
     const file = join(folder, name)
     rows.push({ name, size: statSync(file).size, sha256: await sha256Of(file) })
   }
   return summaryTable(rows)
 }
 
+/**
+ * A command's words and the flags it was given: `--unsigned` and `--dry-run`
+ * on their own, `--platforms` with the set after it (`all` when absent).
+ */
+function readArgs(given) {
+  const words = []
+  const flags = { unsigned: false, dryRun: false, platforms: 'all' }
+  for (let i = 0; i < given.length; i++) {
+    const word = given[i]
+    if (word === '--unsigned') flags.unsigned = true
+    else if (word === '--dry-run') flags.dryRun = true
+    else if (word === '--platforms' && i + 1 < given.length) flags.platforms = given[++i]
+    else words.push(word)
+  }
+  // An unknown set is refused before anything is read or written.
+  releaseTargets(flags.platforms)
+  return { words, ...flags }
+}
+
+const PACKAGE_JSON = resolve(import.meta.dirname, '..', 'package.json')
+
 async function main(args) {
   const [command, ...given] = args
-  // `--unsigned` is a flag of `names` and `check` only; `gate` sees its arguments as given.
-  const unsigned = (command === 'names' || command === 'check') && given.at(-1) === '--unsigned'
-  const rest = unsigned ? given.slice(0, -1) : given
+  const { words, unsigned, dryRun, platforms } = readArgs(given)
   const signed = !unsigned
-  if (command === 'gate' && (rest.length === 1 || (rest.length === 2 && rest[1] === '--dry-run'))) {
-    const decision = gate({ version: rest[0], lsRemote: readFileSync(0, 'utf8'), dryRun: rest[1] === '--dry-run' })
-    console.log(JSON.stringify(decision))
-  } else if (command === 'names' && rest.length === 1) {
-    for (const name of releaseAssetNames(rest[0], { signed })) console.log(name)
-  } else if (command === 'check' && rest.length === 2) {
-    process.stdout.write(await check(rest[0], rest[1], { signed }))
-  } else if (command === 'desktop-sums' && given.length === 2) {
-    console.log(await writeDesktopSums(given[0], given[1]))
+  const only = (allowed) => (!unsigned || allowed.unsigned) && (!dryRun || allowed.dryRun) && (platforms === 'all' || allowed.platforms)
+  if (command === 'gate' && words.length === 1 && only({ dryRun: true })) {
+    console.log(JSON.stringify(gate({ version: words[0], lsRemote: readFileSync(0, 'utf8'), dryRun })))
+  } else if (command === 'preview-version' && words.length === 1 && only({})) {
+    console.log(previewVersion({ version: words[0], lsRemote: readFileSync(0, 'utf8') }))
+  } else if (command === 'set-version' && words.length === 1 && only({})) {
+    writeFileSync(PACKAGE_JSON, withVersion(readFileSync(PACKAGE_JSON, 'utf8'), words[0]))
+    console.log(`packages/desktop/package.json now names ${words[0]}`)
+  } else if (command === 'names' && words.length === 1 && only({ unsigned: true, platforms: true })) {
+    for (const name of releaseAssetNames(words[0], { signed, platforms })) console.log(name)
+  } else if (command === 'check' && words.length === 2 && only({ unsigned: true, platforms: true })) {
+    process.stdout.write(await check(words[0], words[1], { signed, platforms }))
+  } else if (command === 'desktop-sums' && words.length === 2 && only({ platforms: true })) {
+    console.log(await writeDesktopSums(words[0], words[1], platforms))
   } else {
     console.error(
-      'usage: node release.mjs gate <version> [--dry-run] < tags | names <version> [--unsigned] | check <folder> <version> [--unsigned] | desktop-sums <folder> <version>'
+      'usage: node release.mjs gate <version> [--dry-run] < tags | preview-version <version> < tags | set-version <version> | names <version> [--unsigned] [--platforms <set>] | check <folder> <version> [--unsigned] [--platforms <set>] | desktop-sums <folder> <version> [--platforms <set>]'
     )
     return 2
   }

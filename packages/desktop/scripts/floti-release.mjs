@@ -13,9 +13,11 @@
 //     runs it and refuses unless `--version` and `version` name this version,
 //     this OS and this CPU.
 //
-//   node floti-release.mjs sums <folder> <version>
-//     refuses a folder that does not hold exactly the five release files, and
-//     writes their SHA-256 list beside them.
+//   node floti-release.mjs sums <folder> <version> [<platforms>]
+//     refuses a folder that does not hold exactly the release's builds, and
+//     writes their SHA-256 list beside them. <platforms> is `all` (the five,
+//     and the default) or `windows` (Windows x64 and arm64, what a Windows
+//     preview carries: PLATFORM_SETS).
 //
 // scripts/stage-floti.mjs uses `stagePrebuilt` to put one of these files in
 // the desktop's resources in place of a local build, and on Windows
@@ -39,6 +41,21 @@ export const RELEASE_TARGETS = Object.freeze([
   { name: 'linux-x64', os: 'linux', cpu: 'x64', triple: 'x86_64-unknown-linux-gnu', platform: 'linux', arch: 'x64' },
   { name: 'linux-arm64', os: 'linux', cpu: 'arm64', triple: 'aarch64-unknown-linux-gnu', platform: 'linux', arch: 'arm64' }
 ])
+
+/**
+ * The sets of platforms a release can be built for: `all`, every target, which
+ * a stable release always is, and `windows`, the two Windows targets, which a
+ * dispatched preview is by default. The Windows desktop carries both Windows
+ * flotis, so neither set holds one without the other.
+ */
+export const PLATFORM_SETS = Object.freeze(['all', 'windows'])
+
+/** The targets a release built for `platforms` carries, or an error naming the sets there are. */
+export function releaseTargets(platforms = 'all') {
+  if (platforms === 'all') return RELEASE_TARGETS
+  if (platforms === 'windows') return RELEASE_TARGETS.filter((target) => target.os === 'windows')
+  throw new Error(`no set of platforms is named ${platforms}; they are ${PLATFORM_SETS.join(', ')}`)
+}
 
 const DESKTOP_DIR = resolve(import.meta.dirname, '..')
 
@@ -82,9 +99,9 @@ export function noticesFileName(version) {
   return `floti-${version}-THIRD-PARTY-NOTICES.txt`
 }
 
-/** Every file a release of `version` carries for floti, sorted: the five builds and their sums. */
-export function releaseFileNames(version) {
-  return [...RELEASE_TARGETS.map((target) => releaseFileName(version, target)), sumsFileName(version)].sort()
+/** Every file a release of `version` built for `platforms` carries for floti, sorted: its builds and their sums. */
+export function releaseFileNames(version, platforms = 'all') {
+  return [...releaseTargets(platforms).map((target) => releaseFileName(version, target)), sumsFileName(version)].sort()
 }
 
 const PE_MACHINES = { 0x8664: 'x64', 0xaa64: 'arm64', 0x014c: 'x86', 0x01c4: 'arm' }
@@ -210,10 +227,11 @@ export function parseSums(text) {
 
 /**
  * Why a folder's file names are not a release's floti files, or null when
- * they are exactly the five builds of `version`, with or without their sums.
+ * they are exactly the builds of `version` for `platforms`, with or without
+ * their sums.
  */
-export function releaseFilesProblem(names, version, { withSums }) {
-  const expected = releaseFileNames(version).filter((name) => withSums || name !== sumsFileName(version))
+export function releaseFilesProblem(names, version, { withSums, platforms = 'all' }) {
+  const expected = releaseFileNames(version, platforms).filter((name) => withSums || name !== sumsFileName(version))
   const have = new Set(names)
   const missing = expected.filter((name) => !have.has(name))
   const extra = [...have].filter((name) => !expected.includes(name)).sort()
@@ -225,12 +243,12 @@ export function releaseFilesProblem(names, version, { withSums }) {
 
 /**
  * Writes `floti-<version>-SHA256SUMS` into `folder`, which must hold exactly
- * the five builds of `version`, and returns its path.
+ * the builds of `version` for `platforms`, and returns its path.
  */
-export function writeSums(folder, version) {
-  const problem = releaseFilesProblem(readdirSync(folder), version, { withSums: false })
-  if (problem !== null) throw new Error(`${folder} is not the five floti builds of ${version}: ${problem}`)
-  const entries = RELEASE_TARGETS.map((target) => releaseFileName(version, target))
+export function writeSums(folder, version, platforms = 'all') {
+  const problem = releaseFilesProblem(readdirSync(folder), version, { withSums: false, platforms })
+  if (problem !== null) throw new Error(`${folder} is not the floti builds of ${version} for ${platforms}: ${problem}`)
+  const entries = releaseTargets(platforms).map((target) => releaseFileName(version, target))
     .sort()
     .map((name) => ({ name, sha256: sha256Of(readFileSync(join(folder, name))) }))
   const file = join(folder, sumsFileName(version))
@@ -332,12 +350,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     if (command === 'check' && rest.length === 2) {
       check(rest[0], rest[1])
-    } else if (command === 'sums' && rest.length === 2) {
-      const file = writeSums(rest[0], rest[1])
+    } else if (command === 'sums' && (rest.length === 2 || rest.length === 3)) {
+      const file = writeSums(rest[0], rest[1], rest[2] ?? 'all')
       console.log(`Wrote ${file}:`)
       process.stdout.write(readFileSync(file, 'utf8'))
     } else {
-      console.error('usage: node floti-release.mjs check <file> <target> | sums <folder> <version>')
+      console.error('usage: node floti-release.mjs check <file> <target> | sums <folder> <version> [<platforms>]')
       process.exit(2)
     }
   } catch (error) {
