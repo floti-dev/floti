@@ -35,6 +35,7 @@ describe('ProjectPane Start', () => {
     const { onLaunch, onLaunchOn } = renderPane([CODEX, CLAUDE_CODE])
     const start = screen.getByRole('button', { name: 'Start Codex here' })
     expect(start.querySelector('[data-backend-mark]')?.getAttribute('data-backend-mark')).toBe('codex')
+    expect(screen.getByText('Runs Codex with this folder as the working directory.')).toBeTruthy()
 
     await userEvent.click(start)
     expect(onLaunch).toHaveBeenCalledWith(PROJECT)

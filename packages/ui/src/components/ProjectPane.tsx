@@ -237,7 +237,7 @@ export function ProjectPane({
             </button>
           )}
           <span className="text-[11px] text-fg-subtle">
-            Runs <code className="font-mono">claude</code> with this folder as the working directory.
+            {`Runs ${backends[0]?.name ?? 'the default agent CLI'} with this folder as the working directory.`}
           </span>
           {/* Pushed to the far end, and a ghost rather than an outline: it goes
               somewhere, the two on the left do something. One more bordered
