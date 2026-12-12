@@ -1,21 +1,23 @@
 name: CI
 
 on:
-  # `main` is deliberately absent, and so are the release dry-run branches.
-  # Every push to either runs `Release`, which calls this workflow as its gate -
-  # so each is checked exactly once per push rather than twice. A second run of
-  # the same commit on the same three runners would buy nothing.
-  push:
-    branches-ignore: [main, 'release-dry-run/**']
+  # No push trigger: a push to a branch runs nothing, because nobody reads
+  # that answer; the branch's worker runs the tests for what it changed. A push
+  # to main or a release dry-run branch runs `Release`, which calls this
+  # workflow as its gate. A pull request runs it, and so does a person, on any
+  # branch, with `gh workflow run ci.yml --ref <branch>`.
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 concurrency:
-  # Scoped by workflow as well as ref. Called from `Release`, this workflow
-  # sees the *caller's* `github.workflow`, so the release gate does not share a
-  # cancellation group with anything else that might run on the same ref.
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Called from `Release`, this workflow sees the *caller's*
+  # `github.workflow`, and its group is that run's alone: whether a newer push
+  # to main cancels it is decided by the `check` job that calls it, which
+  # knows whether the run publishes (release.yml). Otherwise a newer run on
+  # the same ref replaces an older one.
+  group: ci-${{ github.workflow == 'Release' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.workflow != 'Release' }}
 
 # CI runs the gate - `pnpm check`: typecheck, lint, unit and integration tests -
 # on Windows, macOS and Linux, then builds. Once work happens on a Mac, nothing

@@ -1,16 +1,39 @@
 name: Release
 
-# Cutting a release is bumping the version in packages/desktop/package.json and
-# merging it to main. Nothing else - no tag to push by hand, no button.
+# Cutting a stable release is bumping the version in packages/desktop/package.json
+# and merging it to main, with a `## <version>` section in CHANGELOG.md. Nothing
+# else - no tag to push by hand, no button.
 #
-# The plugin SDK is published to npm the same way, on its own version in
-# packages/plugin-sdk/package.json: see the `sdk` job.
+# Cutting a preview is one command and no commit:
 #
-# Why the trigger is a version bump and not every merge (decided 2026-08-10):
-# releasing on every merge burns a release on a typo fix in a doc and makes two
-# merges in a row collide on the same tag. Why it is not a manual dispatch: the
-# step a person can skip is the step that gets skipped, which is what put a
-# hand-built exe from a dirty tree in front of people once already.
+#   gh workflow run release.yml -f preview=true
+#
+# on main. The run names it `<base>-preview.<N>` (scripts/release.mjs
+# `preview-version`): <base> is package.json's version without its pre-release
+# part, or the next minor once that is tagged, and N is one more than the
+# highest preview of <base> tagged. It writes that version into package.json on
+# its runners only, never in a commit, and the gate judges it as any version.
+# Its notes are the first-parent merges since the last v* tag, so it needs no
+# CHANGELOG section. It runs no `check`, which main's own run already did. It is
+# built for Windows alone (the setup and portable exes and the two Windows
+# flotis the app carries) unless `-f platforms=all` asks for every platform, and
+# `-f dry_run=true` does all of it but publish and tag, from any branch.
+#
+# Every push to main also runs `check` and `floti`: they are main's CI. A newer
+# push to main cancels them in an older run that publishes nothing; a run that
+# publishes - an untagged version on main, or a dispatched preview - is never
+# cancelled (the job-level `concurrency` of `check` and `floti`).
+#
+# The plugin SDK is published to npm on a push to main too, on its own version
+# in packages/plugin-sdk/package.json: see the `sdk` job.
+#
+# Why a stable release is a version bump and not every merge (decided
+# 2026-08-10): releasing on every merge burns a release on a typo fix in a doc
+# and makes two merges in a row collide on the same tag. Why it is not a manual
+# dispatch: the step a person can skip is the step that gets skipped, which is
+# what put a hand-built exe from a dirty tree in front of people once already.
+# A preview is dispatched because nothing in it is a step a person writes: the
+# version, the notes and the build all come from main as it is.
 #
 # The gate is "does this tag exist yet", not "did this commit change the
 # version". Diffing against the parent commit is a different answer after a
@@ -42,8 +65,8 @@ name: Release
 # to create, after the release is already published. A preview copies
 # nothing.
 #
-# A push to a branch named `release-dry-run/<name>` runs all of it - the
-# checks, floti, the Windows, macOS and Linux builds, the protocol types, the
+# A push to a branch named `release-dry-run/<name>`, or a preview dispatched
+# with `dry_run`, runs all of it - the checks (not for the dispatch), floti, the Windows, macOS and Linux builds, the protocol types, the
 # notes, the signatures and every check of the files that needs no published
 # release - and publishes nothing: no tag, no release, no attestation, no npm
 # and nothing on floti.dev. It signs with a key made for that
@@ -65,13 +88,35 @@ name: Release
 on:
   push:
     branches: [main, 'release-dry-run/**']
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: Cut a preview. A dispatched run cuts nothing else; a stable release is a version bump merged to main.
+        type: boolean
+        default: false
+      dry_run:
+        description: Build, check and sign everything, and publish and tag nothing.
+        type: boolean
+        default: false
+      platforms:
+        description: windows (the setup and portable exes and the Windows flotis) or all (every platform, as a stable release).
+        type: choice
+        options: [windows, all]
+        default: windows
 
 # Never cancel a release that is already uploading. `main` moving on is not a
-# reason to abandon a tag halfway. A dry run publishes nothing, so a newer push
-# to its branch replaces it.
+# reason to abandon a tag halfway. So a push to main is in a group of its own
+# here, and whether a newer push cancels its `check` and `floti` is decided by
+# those jobs, once the gate has said whether the run publishes. Dispatched
+# previews wait for each other, so two never take the same N; a dispatched dry
+# run, like a push to a dry-run branch, is replaced by a newer one on its ref,
+# since it publishes nothing.
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: >-
+    ${{ github.event_name == 'workflow_dispatch'
+        && (inputs.dry_run && format('release-dispatch-dry-run-{0}', github.ref) || 'release-dispatch')
+        || (github.ref == 'refs/heads/main' && format('release-main-{0}', github.run_id) || format('release-{0}', github.ref)) }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || github.event_name == 'push' && github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -84,7 +129,10 @@ jobs:
   # Outputs: `version` and `tag`; `preview`, whether the version has a
   # pre-release part; `release`, whether the build runs (false only for a
   # version already tagged, outside a dry run); `dry_run`, whether this run
-  # publishes nothing. A run on any branch but main is a dry run.
+  # publishes nothing; `publishes`, whether it does (`release` and not
+  # `dry_run`); `platforms`, `all` or `windows` (PLATFORM_SETS in
+  # floti-release.mjs). A push to any branch but main is a dry run, and a
+  # dispatched run is one when asked.
   version:
     runs-on: ubuntu-latest
     outputs:
@@ -93,6 +141,8 @@ jobs:
       release: ${{ steps.gate.outputs.release }}
       preview: ${{ steps.gate.outputs.preview }}
       dry_run: ${{ steps.gate.outputs.dry_run }}
+      publishes: ${{ steps.gate.outputs.publishes }}
+      platforms: ${{ steps.gate.outputs.platforms }}
     steps:
       - uses: actions/checkout@v5
 
@@ -103,12 +153,38 @@ jobs:
       - id: gate
         shell: bash
         env:
-          DRY_RUN: ${{ github.ref != 'refs/heads/main' }}
+          DISPATCHED: ${{ github.event_name == 'workflow_dispatch' }}
+          PREVIEW_INPUT: ${{ inputs.preview }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
+          PLATFORMS_INPUT: ${{ inputs.platforms }}
         run: |
           set -euo pipefail
 
-          version=$(jq -er .version packages/desktop/package.json)
+          committed=$(jq -er .version packages/desktop/package.json)
           tags=$(git ls-remote --tags origin 'refs/tags/v*')
+
+          # A dispatched run cuts a preview, named from the committed version
+          # and the tags; a push builds the committed version.
+          if [[ $DISPATCHED == true ]]; then
+            if [[ $PREVIEW_INPUT != true ]]; then
+              echo "::error::A dispatched run cuts a preview, so it needs -f preview=true. A stable release is a version bump and a CHANGELOG section merged to main."
+              exit 1
+            fi
+            DRY_RUN=$DRY_RUN_INPUT
+            if [[ $DRY_RUN != true && $GITHUB_REF != refs/heads/main ]]; then
+              echo "::error::A preview is published from main alone; dispatch it on main, or add -f dry_run=true to build $GITHUB_REF_NAME and publish nothing."
+              exit 1
+            fi
+            platforms=$PLATFORMS_INPUT
+            if ! version=$(node packages/desktop/scripts/release.mjs preview-version "$committed" <<<"$tags" 2>"$RUNNER_TEMP/gate.err"); then
+              echo "::error file=packages/desktop/package.json::$(cat "$RUNNER_TEMP/gate.err")"
+              exit 1
+            fi
+          else
+            if [[ $GITHUB_REF != refs/heads/main ]]; then DRY_RUN=true; else DRY_RUN=false; fi
+            platforms=all
+            version=$committed
+          fi
           args=("$version")
           if [[ $DRY_RUN == true ]]; then args+=(--dry-run); fi
 
@@ -125,18 +201,22 @@ jobs:
             echo "$key=$(jq -r ".$key" <<<"$decision")" >>"$GITHUB_OUTPUT"
           done
           echo "dry_run=$DRY_RUN" >>"$GITHUB_OUTPUT"
+          echo "platforms=$platforms" >>"$GITHUB_OUTPUT"
           jq -r '.ignored[] | "::warning::\(.) is not a v<version> tag; the version gate ignores it"' <<<"$decision"
 
           tag=$(jq -r .tag <<<"$decision")
           release=$(jq -r .release <<<"$decision")
           reason=$(jq -r .reason <<<"$decision")
+          if [[ $release == true && $DRY_RUN != true ]]; then publishes=true; else publishes=false; fi
+          echo "publishes=$publishes" >>"$GITHUB_OUTPUT"
           if [[ $(jq -r .preview <<<"$decision") == true ]]; then kind="a preview: a public pre-release, never latest"; else kind="a release: latest"; fi
+          if [[ $DISPATCHED == true ]]; then kind="$kind, dispatched on \`$GITHUB_REF_NAME\` at $(git rev-parse --short HEAD), for $platforms"; fi
 
           # The decision goes to stdout as well as the summary. When the build
           # jobs are skipped there are two possible reasons - this gate said no,
           # or something they depend on failed - and telling them apart
           # afterwards should not require re-deriving the gate from the tag list.
-          echo "GATE: release=$release dry_run=$DRY_RUN - $reason"
+          echo "GATE: release=$release dry_run=$DRY_RUN platforms=$platforms - $reason"
           if [[ $DRY_RUN == true ]]; then
             echo "**Dry run of \`$tag\`**, $kind, from \`$GITHUB_REF_NAME\`: everything is built and checked, and nothing is published. $reason" >>"$GITHUB_STEP_SUMMARY"
           elif [[ $release == true ]]; then
@@ -146,21 +226,40 @@ jobs:
           fi
 
   # Runs on every push to main, released or not - this is `main`'s only CI, by
-  # design. ci.yml skips pushes to main, and to dry-run branches, precisely so
-  # this is not a second copy of the same run. It runs `pnpm check` and the
-  # build on Windows, macOS and Linux, and a failure on any one of them fails
-  # it, which skips every build, the tag, the release and the SDK publish.
+  # design: ci.yml has no push trigger. It runs `pnpm check` and the build on
+  # Windows, macOS and Linux, and a failure on any one of them fails it, which
+  # skips every build, the tag, the release and the SDK publish. A dispatched
+  # preview skips it: the push that put its commit on main ran it.
+  #
+  # A newer push to main cancels it in an older run that publishes nothing,
+  # whose answer nobody waits for once main has moved on; a run that publishes
+  # has a group of its own, which nothing cancels.
   check:
+    needs: version
+    if: github.event_name == 'push'
+    concurrency:
+      group: release-check-${{ needs.version.outputs.publishes == 'true' && github.run_id || github.ref }}
+      cancel-in-progress: ${{ needs.version.outputs.publishes != 'true' }}
     uses: ./.github/workflows/ci.yml
 
   # floti for Windows x64 and arm64, macOS Apple Silicon and static Linux x64
   # and arm64, each checked on its own runner, and their SHA-256 list, as the
-  # `floti-release` artifact. Like `check`, it runs on every push to main, and
-  # a failure skips the release: a version is never published without all
-  # five. The desktop's jobs carry the file for their own platform rather than
-  # building floti again, so the floti in the app is the one the release lists.
+  # `floti-release` artifact; for a Windows preview, the two Windows builds
+  # alone. Like `check`, it runs on every push to main, is cancelled as `check`
+  # is, and a failure skips the release: a version is never published without
+  # every build it names. The desktop's jobs carry the file for their own
+  # platform rather than building floti again, so the floti in the app is the
+  # one the release lists.
   floti:
+    needs: version
+    concurrency:
+      group: release-floti-${{ (github.event_name == 'workflow_dispatch' || needs.version.outputs.publishes == 'true') && github.run_id || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' && needs.version.outputs.publishes != 'true' }}
     uses: ./.github/workflows/floti.yml
+    with:
+      platforms: ${{ needs.version.outputs.platforms }}
+      # A dispatched preview's version is written on each runner; a push builds package.json's.
+      version: ${{ github.event_name == 'workflow_dispatch' && needs.version.outputs.version || '' }}
 
   # The generated protocol types (crates/floti-protocol/generated) as one
   # archive, `floti-protocol-<version>.tar.gz`: the JSON Schema, the frame
@@ -211,15 +310,28 @@ jobs:
 
   # The Windows artefacts, on a clean windows-latest runner. Like the macOS
   # and Linux jobs it publishes nothing: it hands its files to `assemble`.
+  #
+  # `check` is skipped in a dispatched preview, and a skipped need skips the
+  # jobs after it unless they say otherwise, so these jobs ask for each need's
+  # result themselves: `!cancelled()` and nothing else would build after a
+  # failure.
   release-windows:
     needs: [version, check, floti]
-    if: needs.version.outputs.release == 'true'
+    if: >-
+      !cancelled() && needs.version.outputs.release == 'true' && needs.floti.result == 'success'
+      && (needs.check.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.check.result == 'skipped'))
     runs-on: windows-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
 
     steps:
       - uses: actions/checkout@v5
+
+      # A dispatched preview's version, on this runner only.
+      - name: Build the version this release names
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: node packages/desktop/scripts/release.mjs set-version "$VERSION"
 
       - uses: pnpm/action-setup@v4
         # Version comes from `packageManager` in package.json; see ci.yml.
@@ -294,16 +406,25 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  # The macOS artefacts, built where electron-builder can make a dmg.
+  # The macOS artefacts, built where electron-builder can make a dmg. Not for
+  # a Windows preview.
   release-mac:
     needs: [version, check, floti]
-    if: needs.version.outputs.release == 'true'
+    if: >-
+      !cancelled() && needs.version.outputs.release == 'true' && needs.version.outputs.platforms == 'all'
+      && needs.floti.result == 'success' && (needs.check.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.check.result == 'skipped'))
     runs-on: macos-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
 
     steps:
       - uses: actions/checkout@v5
+
+      # A dispatched preview's version, on this runner only.
+      - name: Build the version this release names
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: node packages/desktop/scripts/release.mjs set-version "$VERSION"
 
       - uses: pnpm/action-setup@v4
 
@@ -370,10 +491,12 @@ jobs:
   # So it is built in Ubuntu 22.04 (glibc 2.35), not on the runner's own
   # newer system, and verify-linux-artifact.mjs refuses any file in the
   # AppImage that needs a glibc newer than 2.34, the floor better-sqlite3's
-  # prebuild already sets.
+  # prebuild already sets. Not for a Windows preview.
   release-linux:
     needs: [version, check, floti]
-    if: needs.version.outputs.release == 'true'
+    if: >-
+      !cancelled() && needs.version.outputs.release == 'true' && needs.version.outputs.platforms == 'all'
+      && needs.floti.result == 'success' && (needs.check.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.check.result == 'skipped'))
     runs-on: ubuntu-latest
     container:
       image: ubuntu:22.04
@@ -402,6 +525,11 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+
+      # A dispatched preview's version, on this runner only.
+      - name: Build the version this release names
+        if: github.event_name == 'workflow_dispatch'
+        run: node packages/desktop/scripts/release.mjs set-version "$VERSION"
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -453,17 +581,25 @@ jobs:
   # `sign-dry-run`, and the notes to `publish`.
   assemble:
     needs: [version, check, floti, protocol, release-windows, release-mac, release-linux]
-    # No always()/!cancelled() here, deliberately: a failed check or build
-    # must skip this job and `publish` after it, and the default `needs`
-    # behaviour is what does that. A version is never published with half its
-    # downloads.
-    if: needs.version.outputs.release == 'true'
+    # Every need's result is asked for by name: a failed check or build must
+    # skip this job and `publish` after it, and only the jobs a release of
+    # these platforms runs may be skipped (`check` in a dispatched preview, the
+    # Mac and Linux builds in a Windows one). A version is never published
+    # with half its downloads.
+    if: >-
+      !cancelled() && needs.version.outputs.release == 'true'
+      && needs.floti.result == 'success' && needs.protocol.result == 'success' && needs.release-windows.result == 'success'
+      && (needs.check.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.check.result == 'skipped'))
+      && (needs.version.outputs.platforms == 'windows'
+          || (needs.release-mac.result == 'success' && needs.release-linux.result == 'success'))
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
       PREVIEW: ${{ needs.version.outputs.preview }}
       DRY_RUN: ${{ needs.version.outputs.dry_run }}
+      PLATFORMS: ${{ needs.version.outputs.platforms }}
+      DISPATCHED: ${{ github.event_name == 'workflow_dispatch' }}
 
     steps:
       - uses: actions/checkout@v5
@@ -495,7 +631,40 @@ jobs:
           name: protocol-types
           path: ${{ runner.temp }}/release
 
+      # A dispatched preview's notes are the merges onto main since the last
+      # v* tag, preview or stable, by their subjects: a preview is cut without
+      # a commit, so it has no CHANGELOG section, and the people who take one
+      # read what merged. The top is release-body.md's, as the next step
+      # writes it for a release.
+      - name: Compose a dispatched preview's notes
+        if: env.DISPATCHED == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/notes"
+          notes="$RUNNER_TEMP/notes/notes.md"
+          sed '/^<!--$/,/^-->$/d' .github/release-body.md \
+            | sed '/./,$!d' \
+            | sed "s/\${VERSION}/$VERSION/g" >"$notes"
+
+          previous=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
+          merges=$(git log --first-parent --merges --format='- %s' ${previous:+"$previous..HEAD"})
+          if [[ -z $merges ]]; then
+            echo "::error::nothing has merged to $GITHUB_REF_NAME since ${previous:-the beginning}, so there is nothing to preview"
+            exit 1
+          fi
+          {
+            echo
+            echo "$merges"
+            if [[ -n $previous ]]; then
+              echo
+              echo "**Full changelog:** https://github.com/$GITHUB_REPOSITORY/compare/$previous...$TAG"
+            fi
+          } >>"$notes"
+          echo "$(wc -l <<<"$merges") merge(s) since ${previous:-the beginning}."
+
       - name: Compose the release notes
+        if: env.DISPATCHED != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -598,20 +767,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node packages/desktop/scripts/release.mjs desktop-sums "$RUNNER_TEMP/release" "$VERSION"
+          node packages/desktop/scripts/release.mjs desktop-sums "$RUNNER_TEMP/release" "$VERSION" --platforms "$PLATFORMS"
           cd "$RUNNER_TEMP/release"
           sha256sum --check --strict "Floti-$VERSION-desktop-SHA256SUMS"
 
-      # Exactly the files the release signs - the five desktop files and
-      # their list, the protocol types, the five floti files, their list and
-      # floti's third-party notices - and nothing else, no two with names equal ignoring case, which GitHub
-      # would refuse at upload. The signing job lists them, signatures and
-      # all, in the summary.
+      # Exactly the files the release signs - the desktop files and their
+      # list, the protocol types, the floti files, their list and floti's
+      # third-party notices, for these platforms - and nothing else, no two
+      # with names equal ignoring case, which GitHub would refuse at upload.
+      # The signing job lists them, signatures and all, in the summary.
       - name: Confirm the release's files
         shell: bash
         run: |
           set -euo pipefail
-          node packages/desktop/scripts/release.mjs check "$RUNNER_TEMP/release" "$VERSION" --unsigned
+          node packages/desktop/scripts/release.mjs check "$RUNNER_TEMP/release" "$VERSION" --unsigned --platforms "$PLATFORMS"
           {
             echo
             echo "<details><summary>Release notes for \`$TAG\`</summary>"
@@ -627,8 +796,11 @@ jobs:
       # (decision I13), so a preview's dry run writes the one a stable
       # release of the same number would, its files renamed, to check that
       # form. A dry run also writes the scripts again, downloading from the
-      # local server `install-dry-run` serves the run's files from.
+      # local server `install-dry-run` serves the run's files from. A Windows
+      # preview writes none: the install scripts list every platform's floti,
+      # and a preview copies nothing to floti.dev.
       - name: Write the floti.dev files
+        if: env.PLATFORMS == 'all'
         shell: bash
         run: |
           set -euo pipefail
@@ -656,6 +828,7 @@ jobs:
           retention-days: 1
 
       - uses: actions/upload-artifact@v4
+        if: env.PLATFORMS == 'all'
         with:
           name: floti-dev-unsigned
           path: ${{ runner.temp }}/floti-dev/
@@ -663,7 +836,7 @@ jobs:
           retention-days: 1
 
       - uses: actions/upload-artifact@v4
-        if: env.DRY_RUN == 'true'
+        if: env.DRY_RUN == 'true' && env.PLATFORMS == 'all'
         with:
           name: install-scripts-local
           path: ${{ runner.temp }}/floti-dev-local/
@@ -702,6 +875,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
       PREVIEW: ${{ needs.version.outputs.preview }}
+      PLATFORMS: ${{ needs.version.outputs.platforms }}
       PUBLIC_KEY: crates/host/src/update/minisign.pub
 
     steps:
@@ -717,7 +891,9 @@ jobs:
           name: release-unsigned
           path: ${{ runner.temp }}/release
 
+      # A Windows preview has none.
       - name: Fetch the floti.dev files
+        if: env.PLATFORMS == 'all'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: floti-dev-unsigned
@@ -732,7 +908,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          node packages/desktop/scripts/release.mjs names "$VERSION" --unsigned | sed "s|^|$RUNNER_TEMP/release/|" >"$RUNNER_TEMP/to-sign"
+          node packages/desktop/scripts/release.mjs names "$VERSION" --unsigned --platforms "$PLATFORMS" | sed "s|^|$RUNNER_TEMP/release/|" >"$RUNNER_TEMP/to-sign"
           manifest="$RUNNER_TEMP/floti-dev/update.json"
           if [[ $PREVIEW == false && ! -s $manifest ]]; then
             echo "::error::assemble wrote no update.json for the stable release $VERSION"
@@ -785,7 +961,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          table=$(node packages/desktop/scripts/release.mjs check "$RUNNER_TEMP/release" "$VERSION")
+          table=$(node packages/desktop/scripts/release.mjs check "$RUNNER_TEMP/release" "$VERSION" --platforms "$PLATFORMS")
           {
             echo
             echo "### The files \`$TAG\` carries"
@@ -808,8 +984,9 @@ jobs:
       # scripts, and for a stable release update.json and its signature.
       # Kept 90 days, so `floti-dev` can be re-run long after the release,
       # once a missing PAGES_DEPLOY_KEY exists: a re-run of a failed job
-      # fetches what this run's `sign` uploaded.
+      # fetches what this run's `sign` uploaded. A Windows preview has none.
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.PLATFORMS == 'all'
         with:
           name: floti-dev
           path: ${{ runner.temp }}/floti-dev/
@@ -827,6 +1004,7 @@ jobs:
     env:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
+      PLATFORMS: ${{ needs.version.outputs.platforms }}
 
     steps:
       - uses: actions/checkout@v5
@@ -841,7 +1019,9 @@ jobs:
           name: release-unsigned
           path: ${{ runner.temp }}/release
 
+      # A Windows preview has none, and signs no update.json.
       - name: Fetch the floti.dev files
+        if: env.PLATFORMS == 'all'
         uses: actions/download-artifact@v4
         with:
           name: floti-dev-unsigned
@@ -853,7 +1033,10 @@ jobs:
       # the key, so that step runs nothing but the signing.
       - name: List the files to sign
         shell: bash
-        run: node packages/desktop/scripts/release.mjs names "$VERSION" --unsigned | sed "s|^|$RUNNER_TEMP/release/|" >"$RUNNER_TEMP/to-sign"
+        run: |
+          set -euo pipefail
+          node packages/desktop/scripts/release.mjs names "$VERSION" --unsigned --platforms "$PLATFORMS" | sed "s|^|$RUNNER_TEMP/release/|" >"$RUNNER_TEMP/to-sign"
+          if [[ $PLATFORMS == all ]]; then echo "$RUNNER_TEMP/floti-dev/update.json" >"$RUNNER_TEMP/manifest-to-sign"; else : >"$RUNNER_TEMP/manifest-to-sign"; fi
 
       # The secret half lives for this step alone. It reaches minisign.mjs the
       # way the release's does, as MINISIGN_SECRET_KEY, so the dry run signs
@@ -869,9 +1052,11 @@ jobs:
           trap 'rm -f "$keys/minisign.key"' EXIT
           minisign -G -W -p "$keys/minisign.pub" -s "$keys/minisign.key" >/dev/null
           mapfile -t files <"$RUNNER_TEMP/to-sign"
+          mapfile -t manifest <"$RUNNER_TEMP/manifest-to-sign"
           MINISIGN_SECRET_KEY=$(<"$keys/minisign.key") node packages/desktop/scripts/minisign.mjs sign --comment "floti $VERSION {name}" "${files[@]}"
-          MINISIGN_SECRET_KEY=$(<"$keys/minisign.key") node packages/desktop/scripts/minisign.mjs sign --comment "floti update.json" \
-            "$RUNNER_TEMP/floti-dev/update.json"
+          if (( ${#manifest[@]} > 0 )); then
+            MINISIGN_SECRET_KEY=$(<"$keys/minisign.key") node packages/desktop/scripts/minisign.mjs sign --comment "floti update.json" "${manifest[@]}"
+          fi
 
       - name: Check every signature against this run's public key
         shell: bash
@@ -880,15 +1065,17 @@ jobs:
           keys="$RUNNER_TEMP/dry-run-key"
           [[ ! -e $keys/minisign.key ]] || { echo "::error::the dry run's secret key outlived the step that made it"; exit 1; }
           mapfile -t files <"$RUNNER_TEMP/to-sign"
+          mapfile -t manifest <"$RUNNER_TEMP/manifest-to-sign"
           node packages/desktop/scripts/minisign.mjs verify --public-key "$keys/minisign.pub" --comment "floti $VERSION {name}" "${files[@]}"
-          node packages/desktop/scripts/minisign.mjs verify --public-key "$keys/minisign.pub" --comment "floti update.json" \
-            "$RUNNER_TEMP/floti-dev/update.json"
+          if (( ${#manifest[@]} > 0 )); then
+            node packages/desktop/scripts/minisign.mjs verify --public-key "$keys/minisign.pub" --comment "floti update.json" "${manifest[@]}"
+          fi
 
       - name: Confirm the release's files
         shell: bash
         run: |
           set -euo pipefail
-          table=$(node packages/desktop/scripts/release.mjs check "$RUNNER_TEMP/release" "$VERSION")
+          table=$(node packages/desktop/scripts/release.mjs check "$RUNNER_TEMP/release" "$VERSION" --platforms "$PLATFORMS")
           public=$(tail -n1 "$RUNNER_TEMP/dry-run-key/minisign.pub")
           {
             echo
@@ -910,8 +1097,10 @@ jobs:
           retention-days: 7
 
       # The four files a stable release copies to floti.dev, as `sign` hands
-      # them to `floti-dev`, with update.json signed by this run's key.
+      # them to `floti-dev`, with update.json signed by this run's key. These
+      # and the files `floti-dev-dry-run` checks are for every platform alone.
       - name: List the floti.dev files
+        if: env.PLATFORMS == 'all'
         shell: bash
         run: |
           set -euo pipefail
@@ -927,6 +1116,7 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
+        if: env.PLATFORMS == 'all'
         with:
           name: floti-dev
           path: ${{ runner.temp }}/floti-dev/
@@ -936,6 +1126,7 @@ jobs:
       # The SHA-256 list, its signature and this run's public key, which
       # `floti-dev-dry-run` checks as `floti-dev` checks a release's.
       - name: Gather the SHA-256 list, its signature and the run's public key
+        if: env.PLATFORMS == 'all'
         shell: bash
         run: |
           set -euo pipefail
@@ -945,6 +1136,7 @@ jobs:
           cp "$RUNNER_TEMP/dry-run-key/minisign.pub" "$RUNNER_TEMP/dry-run-sums/dry-run-minisign.pub"
 
       - uses: actions/upload-artifact@v4
+        if: env.PLATFORMS == 'all'
         with:
           name: dry-run-sums
           path: ${{ runner.temp }}/dry-run-sums/
@@ -955,10 +1147,11 @@ jobs:
   # against the run's SHA-256 list, after its signature is checked by the same
   # published-sums action, here against the public key of the pair
   # `sign-dry-run` made. A preview's dry run checks them too, although a
-  # preview copies nothing to floti.dev.
+  # preview copies nothing to floti.dev. A Windows preview has no floti.dev
+  # files to check.
   floti-dev-dry-run:
     needs: [version, sign-dry-run]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true'
+    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true' && needs.version.outputs.platforms == 'all'
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -1027,10 +1220,11 @@ jobs:
   # Last, try-uninstall.sh or try-uninstall.ps1 runs `floti uninstall`, which
   # must take off what was installed and keep the data, then `--purge`, which
   # must remove the data, then `floti uninstall` again, which must find
-  # nothing. Publishes nothing.
+  # nothing. Publishes nothing. Not for a Windows preview, which writes no
+  # install scripts.
   install-dry-run:
     needs: [version, assemble]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true'
+    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true' && needs.version.outputs.platforms == 'all'
     strategy:
       fail-fast: false
       matrix:
@@ -1187,10 +1381,10 @@ jobs:
   # ordinary user in what setup takes for a WSL distro (`WSL_DISTRO_NAME`
   # set), where no systemd runs, setup leaves the start-on-connect marker.
   # After each, the same uninstall, purge and second uninstall as
-  # `install-dry-run` (try-uninstall.sh).
+  # `install-dry-run` (try-uninstall.sh). Not for a Windows preview.
   install-dry-run-debian:
     needs: [version, assemble]
-    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true'
+    if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true' && needs.version.outputs.platforms == 'all'
     runs-on: ubuntu-latest
     container: debian:stable-slim
     env:
@@ -1265,20 +1459,17 @@ jobs:
   # ran is checked as the install scripts' is. A Linux runner has no display;
   # add asks only whether DISPLAY is set, and the AppImage is never started,
   # so DISPLAY is set to one that is not there. Publishes and pushes nothing,
-  # and reads no secret.
+  # and reads no secret. A Windows preview is added on Windows alone.
   add-desktop:
     needs: [version, publish]
     if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'false'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: windows-latest
-            target: windows-x64
-          - runner: macos-latest
-            target: macos-arm64
-          - runner: ubuntu-latest
-            target: linux-x64
+        include: >-
+          ${{ fromJSON(needs.version.outputs.platforms == 'windows'
+              && '[{"runner": "windows-latest", "target": "windows-x64"}]'
+              || '[{"runner": "windows-latest", "target": "windows-x64"}, {"runner": "macos-latest", "target": "macos-arm64"}, {"runner": "ubuntu-latest", "target": "linux-x64"}]') }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -1315,9 +1506,16 @@ jobs:
 
   # The only job that writes to the repository or makes an attestation, and it
   # never runs in a dry run.
+  #
+  # Two pushes to main in a row both find a bumped version untagged, and both
+  # runs build it, since neither is cancelled. Their publish jobs take turns on
+  # the tag, and the second finds the release out and stops there.
   publish:
     needs: [version, sign]
     if: needs.version.outputs.release == 'true' && needs.version.outputs.dry_run != 'true'
+    concurrency:
+      group: release-publish-${{ needs.version.outputs.tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -1330,6 +1528,7 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TAG: ${{ needs.version.outputs.tag }}
       PREVIEW: ${{ needs.version.outputs.preview }}
+      PLATFORMS: ${{ needs.version.outputs.platforms }}
 
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -1338,13 +1537,30 @@ jobs:
         with:
           node-version: 22
 
+      # A draft is a run's own leftover and `Publish` clears it; a published
+      # release of this tag is an earlier run's, which this one leaves alone.
+      - name: Stop if an earlier run published this version
+        id: earlier
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ $(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true) == false ]]; then
+            echo "$TAG was published by an earlier run while this one built it; this run publishes nothing."
+            echo "**\`$TAG\` was already published by an earlier run**; this run publishes nothing." >>"$GITHUB_STEP_SUMMARY"
+            echo "published=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "published=false" >>"$GITHUB_OUTPUT"
+          fi
+
       - name: Fetch the release's files
+        if: steps.earlier.outputs.published == 'false'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-files
           path: ${{ runner.temp }}/release
 
       - name: Fetch the release notes
+        if: steps.earlier.outputs.published == 'false'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-notes
@@ -1352,17 +1568,20 @@ jobs:
 
       # What is attested and uploaded is exactly what `sign` checked.
       - name: Confirm the release's files
+        if: steps.earlier.outputs.published == 'false'
         shell: bash
-        run: node packages/desktop/scripts/release.mjs check "$RUNNER_TEMP/release" "$VERSION" >/dev/null
+        run: node packages/desktop/scripts/release.mjs check "$RUNNER_TEMP/release" "$VERSION" --platforms "$PLATFORMS" >/dev/null
 
       # One attestation naming every file, signatures included, made before
       # the release exists, so a failure here publishes nothing.
       - name: Attest every file
+        if: steps.earlier.outputs.published == 'false'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ runner.temp }}/release/*
 
       - name: Publish
+        if: steps.earlier.outputs.published == 'false'
         shell: bash
         run: |
           set -euo pipefail
@@ -1407,14 +1626,14 @@ jobs:
           fi
 
       - name: Confirm the preview is a published pre-release with its files, and not latest
-        if: env.PREVIEW == 'true'
+        if: steps.earlier.outputs.published == 'false' && env.PREVIEW == 'true'
         shell: bash
         run: |
           set -euo pipefail
 
           release=$(gh release view "$TAG" --json isDraft,isPrerelease,assets)
           assets=$(jq -r '[.assets[].name] | sort | join(", ")' <<<"$release")
-          expected=$(node packages/desktop/scripts/release.mjs names "$VERSION" | paste -sd , - | sed 's/,/, /g')
+          expected=$(node packages/desktop/scripts/release.mjs names "$VERSION" --platforms "$PLATFORMS" | paste -sd , - | sed 's/,/, /g')
           latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
 
           [[ $(jq -r .isDraft <<<"$release") == false ]]     || { echo "::error::$TAG is still a draft"; exit 1; }
@@ -1429,7 +1648,7 @@ jobs:
           } >>"$GITHUB_STEP_SUMMARY"
 
       - name: Confirm /releases/latest answers with it
-        if: env.PREVIEW != 'true'
+        if: steps.earlier.outputs.published == 'false' && env.PREVIEW != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -1461,13 +1680,15 @@ jobs:
       # or CPU fetches when Settings > Hosts installs it there, with the
       # signature floti update checks it by. Each is fetched here with no
       # token at all, as they would fetch it, and must answer 200 with the
-      # bytes this run built.
+      # bytes this run built. A Windows preview's floti is fetched for Windows.
       - name: Confirm the files download without a sign-in
+        if: steps.earlier.outputs.published == 'false'
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/fetched"
-          for name in "Floti-$VERSION-setup.exe" "floti-$VERSION-linux-x64" "floti-$VERSION-linux-x64.minisig"; do
+          if [[ $PLATFORMS == all ]]; then floti="floti-$VERSION-linux-x64"; else floti="floti-$VERSION-windows-x64.exe"; fi
+          for name in "Floti-$VERSION-setup.exe" "$floti" "$floti.minisig"; do
             url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$name"
             code=$(env -u GH_TOKEN -u GITHUB_TOKEN curl --silent --show-error --location \
               --fail --retry 3 --retry-all-errors --output "$RUNNER_TEMP/fetched/$name" --write-out '%{http_code}' "$url" || true)
@@ -1636,9 +1857,13 @@ jobs:
   # npm offers that only for a package that already exists, which is why the
   # first version was published by hand and why a package npm has never heard
   # of is skipped here rather than failed.
+  #
+  # Only a push to main publishes it, never a dispatched preview. A newer push
+  # that cancels this run's `check` skips it here; that push's own run finds
+  # the version unpublished and publishes it.
   sdk:
     needs: [version, check]
-    if: needs.version.outputs.dry_run != 'true'
+    if: github.event_name == 'push' && needs.version.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

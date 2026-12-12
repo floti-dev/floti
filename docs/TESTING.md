@@ -18,9 +18,14 @@ checks.
 | Playwright | the end-to-end tests | `pnpm test:e2e` |
 
 CI runs the unit and integration tests, as `pnpm check` and the host tests, on
-Windows, macOS and Linux runners on every push. A failure on any one fails the
-run and, from the release workflow, stops the release; the owner reads CI on
-all three before a release. A branch merges on the tests for what it changed,
+Windows, macOS and Linux runners on every push to `main` and every pull
+request: `pnpm check` from the release workflow, which calls `ci.yml`, and the
+host tests from `host.yml` when the change touches what the host builds from.
+A push to any other branch runs no workflow, because nobody reads that answer;
+`gh workflow run ci.yml --ref <branch>` (or `floti.yml`, `host.yml`) runs one
+by hand, as a worker short of memory does to build on CI. A failure on any
+one fails the run and, from the release workflow, stops the release; the
+owner reads CI on all three before a release. A branch merges on the tests for what it changed,
 run once locally by its worker, and a review that reads their results: nobody
 waits on CI to merge. The end-to-end tier runs locally only, never in CI.
 
@@ -38,8 +43,8 @@ memory. `cargo check -p <crate>` finds compile errors without linking
 anything. A test that passed is run again only once the code it covers has
 changed. A full suite, every test of every crate and package, `pnpm check`
 and `pnpm test` included, is a regression check that runs on CI, on every
-push and on all three OSes, and nobody runs one locally unless the owner
-asks. A review reads the worker's commands and results, and runs only a test
+push to `main` and every pull request and on all three OSes, and nobody runs
+one locally unless the owner asks. A review reads the worker's commands and results, and runs only a test
 it doubts or one the worker skipped. Nobody waits on CI to merge.
 
 An agent's session enforces this. `.claude/settings.json` runs
