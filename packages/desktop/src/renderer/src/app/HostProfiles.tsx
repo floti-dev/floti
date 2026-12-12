@@ -66,8 +66,8 @@ export function HostProfiles({
     [state, paneSize, onLaunched]
   )
 
-  const predict = useCallback(async (root: string, overlays: string[]): Promise<ProfilePrediction> => {
-    const view = await bridgeFor(host).invoke('config:effective', { cwd: root, overlays })
+  const predict = useCallback(async (root: string, overlays: string[], backend: string): Promise<ProfilePrediction> => {
+    const view = await bridgeFor(host).invoke('config:effective', { cwd: root, overlays, backend })
     return { agents: view.agents, mcpServers: view.mcpServers }
   }, [host])
 

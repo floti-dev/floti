@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::Millis;
+use crate::BackendId;
 
 request_channel!(ListConfigScopes = "config:scopes", () => Vec<ConfigScope>);
 request_channel!(ReadConfigTree = "config:tree", ConfigScopeRef => ConfigTree);
@@ -37,12 +38,20 @@ pub enum ConfigScopeKind {
 #[serde(rename_all = "camelCase")]
 pub struct ConfigScope {
     pub kind: ConfigScopeKind,
-    /// The folder config resolves from; for `user`, the home folder.
+    /// The folder config resolves from; for `user`, the agent CLI's config
+    /// folder.
     pub path: String,
-    /// The `.claude` folder.
+    /// The `.claude` folder; for `user`, the agent CLI's config folder.
     pub claude_dir: String,
     pub label: String,
     pub exists: bool,
+    /// The agent CLI whose config folder a user scope is. Null for a
+    /// project or workspace scope, a folder every agent CLI reads in its own
+    /// shape, and from a host before protocol 4.12, whose one user scope is
+    /// Claude Code's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub backend: Option<BackendId>,
 }
 
 /// A config scope, by its base folder.
@@ -349,6 +358,12 @@ pub struct EffectiveViewRequest {
     pub cwd: Option<String>,
     #[serde(default)]
     pub overlays: Vec<String>,
+    /// The agent CLI whose config the view is read through, as a launch on
+    /// it would be given. Null reads the first of the host's agent CLIs that
+    /// has config files, as a host before protocol 4.12 did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub backend: Option<BackendId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

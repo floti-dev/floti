@@ -2374,13 +2374,19 @@ export type ConfigScopeKind = 'user' | 'workspace' | 'project'
 
 export interface ConfigScope {
   kind: ConfigScopeKind
-  /** The directory config resolves from. For `user`, the home directory. */
+  /** The directory config resolves from. For `user`, the agent CLI's config directory. */
   path: string
   /** The `.claude` directory. Equal to `path` for the user scope. */
   claudeDir: string
   label: string
   /** Present so the switcher can say so rather than showing an empty tree. */
   exists: boolean
+  /**
+   * The agent CLI whose config directory a `user` scope is. Absent for a
+   * project or workspace, which every agent CLI reads in its own shape, and
+   * from a host before protocol 4.12, whose one user scope is Claude Code's.
+   */
+  backend?: string | null
 }
 
 /**

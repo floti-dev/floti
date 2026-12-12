@@ -44,6 +44,7 @@ pub mod ask;
 pub mod availability;
 pub mod claude_code;
 pub mod codex;
+pub(crate) mod config_listing;
 pub mod guidance;
 pub mod hook;
 pub mod input;
@@ -708,6 +709,33 @@ pub trait ConfigSource: Send + Sync {
     /// Where the agent keeps its config - its config folder and its global
     /// config - when it has them.
     fn agent_config(&self) -> Option<crate::agent_config::AgentConfig> {
+        None
+    }
+
+    /// What a launch on the agent would be given for `input`, read from its
+    /// files; `None` for an agent whose config Floti does not read.
+    fn effective_view(
+        &self,
+        input: &crate::agent_config::EffectiveInput,
+    ) -> Option<floti_protocol::channels::workspace::EffectiveView> {
+        let _ = input;
+        None
+    }
+
+    /// Where a file of the agent's config folder, by its path from that
+    /// folder (`skills/plan/SKILL.md`), goes in a project the agent reads,
+    /// forward-slashed from the project's folder; `None` for one a project
+    /// cannot hold.
+    fn in_project(&self, rel_path: &str) -> Option<String> {
+        let _ = rel_path;
+        None
+    }
+
+    /// Why a file of the agent's config folder, by its path from that
+    /// folder, is never copied out of it, such as a settings file that can
+    /// hold secrets; `None` for one that may be.
+    fn kept_out(&self, rel_path: &str) -> Option<&'static str> {
+        let _ = rel_path;
         None
     }
 }

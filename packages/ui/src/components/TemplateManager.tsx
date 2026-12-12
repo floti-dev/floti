@@ -7,6 +7,9 @@ import type {
   TemplateChoice,
   TemplateDetail
 } from '@floti/core'
+// A value import, so from `@floti/core/types`, the entry point with no `node:`
+// imports behind it.
+import { backendName, CLAUDE_CODE_BACKEND } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { ROW_SELECTED } from '../lib/rows'
 import { formatAge, formatBytes } from '../lib/time'
@@ -37,8 +40,8 @@ import { Overlay } from './Overlay'
  *   badges it, names the four variables in a help line, and offers the rename
  *   that opts a file in.
  * - **A skill you already wrote is somewhere Floti can see.** The import picker
- *   is `config:scopes` and `config:tree` with checkboxes on it - every
- *   `.claude` tree the host lists, `~/.claude` included, read only.
+ *   is `config:scopes` and `config:tree` with checkboxes on it - each agent
+ *   CLI's own config folder and every project the host lists, read only.
  * - **`template.yaml` is metadata, not a file to edit.** Two fields and a Save,
  *   because a text box full of YAML is a text box in which `label:` can be
  *   misspelled and the template silently drops out of the picker.
@@ -615,11 +618,23 @@ function FileList({
 }
 
 /**
- * Copying a skill, command, agent, `CLAUDE.md` or `settings.json` in.
+ * How a scope reads in the picker: an agent CLI's own config folder by that
+ * agent's name (a host before protocol 4.12 names none, and its one is
+ * Claude Code's), a project by its name, each with its folder.
+ */
+function scopeLabel(scope: ConfigScope): string {
+  const name = scope.kind === 'user' ? backendName(scope.backend ?? CLAUDE_CODE_BACKEND) : scope.label
+  return `${name} · ${scope.path}`
+}
+
+/**
+ * Copying a skill, command, agent, instructions or settings in.
  *
- * The sources are `config:scopes` - every `.claude` tree the host lists, the
- * user's own `~/.claude` included, because importing a skill you wrote
- * for yourself is the obvious case and reading is all Floti does there anyway.
+ * The sources are `config:scopes` - each agent CLI's own config folder
+ * (`~/.claude`, `~/.codex`) and every project the host lists, which is read
+ * in every agent's shape - because importing a skill you wrote for yourself
+ * is the obvious case and reading is all Floti does there anyway. A file
+ * from an agent's folder lands where that agent keeps it in a project.
  * `ClaudeInventory` could not feed this: it is counts and carries no names.
  *
  * What lands is a **plain copy**. A template travels - mailed, cloned,
@@ -654,7 +669,7 @@ function ImportPicker({
       data-template-import
       className="rounded-raised border border-border bg-surface-raised px-4 py-3.5"
     >
-      <h3 className={cn(LABEL, 'mb-2.5')}>Copy in from a .claude tree</h3>
+      <h3 className={cn(LABEL, 'mb-2.5')}>Copy in from an agent&rsquo;s config</h3>
 
       {/* The platform arrow is replaced by the system's own caret, matching the
           `Select` in `ProfileEditor` and `SettingsPane`. Still a native
@@ -672,9 +687,7 @@ function ImportPicker({
           <option value="">Choose a scope…</option>
           {scopes.map((scope) => (
             <option key={scope.path} value={scope.path}>
-              {scope.kind === 'user'
-                ? `${scope.label} · ~/.claude`
-                : `${scope.label} · ${scope.path}`}
+              {scopeLabel(scope)}
             </option>
           ))}
         </select>

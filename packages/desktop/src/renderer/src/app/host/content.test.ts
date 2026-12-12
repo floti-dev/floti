@@ -148,6 +148,9 @@ describe('what composition reads of an agent’s config, over the window’s own
     expect(connection.payloads('config:tree')).toEqual([{ scopePath: ALPHA }])
     await expect(ask(adapter, 'config:effective', { cwd: ALPHA, overlays: [HUB] })).resolves.toMatchObject({ cwd: ALPHA })
     expect(connection.payloads('config:effective')).toEqual([{ profileId: null, cwd: ALPHA, overlays: [HUB] }])
+    // A backend goes to the host only when one is named: a 4.11 host has no such field.
+    await ask(adapter, 'config:effective', { cwd: ALPHA, overlays: [], backend: 'codex' })
+    expect(connection.payloads('config:effective')[1]).toEqual({ profileId: null, cwd: ALPHA, overlays: [], backend: 'codex' })
   })
 
   it('says the link’s sentence when the host cannot be reached, never no scopes or an empty tree', async () => {

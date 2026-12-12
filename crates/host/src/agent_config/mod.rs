@@ -9,6 +9,7 @@
 //! ([`SnapshotWriter`]) is the one a note's save and a template's authoring
 //! go through, each with its own [`PathGuard`].
 
+mod agents;
 mod effective;
 mod files;
 mod folders;
@@ -30,6 +31,7 @@ use rusqlite::params;
 use crate::agent::AgentBackend;
 use crate::store::Store;
 
+pub use agents::{ConfigAgent, ConfigAgents};
 pub use effective::{EffectiveInput, effective_view};
 pub use files::{PathGuard, hash_content, mtime_ms, normalize, read_file, snapshot_key};
 pub use folders::AgentConfigFolders;
@@ -104,26 +106,20 @@ impl Profile {
     }
 }
 
-/// An agent's config, read for composition: the scopes a template imports
-/// from, their trees, and what a launch would be given.
+/// The host's agents' config, read for composition: the scopes a template
+/// imports from, their trees, and what a launch on one of them would be
+/// given.
 pub struct ConfigReader {
-    backend: Arc<dyn AgentBackend>,
-    agent: AgentConfig,
+    agents: ConfigAgents,
     store: Arc<Mutex<Store>>,
 }
 
 impl ConfigReader {
-    /// The reader for `backend`, reading the saved profiles from `store`.
-    pub fn new(
-        backend: Arc<dyn AgentBackend>,
-        agent: AgentConfig,
-        store: Arc<Mutex<Store>>,
-    ) -> Self {
-        Self {
-            backend,
-            agent,
-            store,
-        }
+    /// The reader for every one of `backends` that has config files,
+    /// reading the saved profiles from `store`; `None` when none has.
+    pub fn of(backends: &[Arc<dyn AgentBackend>], store: Arc<Mutex<Store>>) -> Option<Self> {
+        let agents = ConfigAgents::of(backends);
+        (!agents.is_empty()).then_some(Self { agents, store })
     }
 
     fn store(&self) -> MutexGuard<'_, Store> {
@@ -160,13 +156,13 @@ impl ConfigReader {
         }
     }
 
-    /// The scopes a client can choose between: the user's, then every folder
-    /// a saved profile runs in or composes, each once. A profile's folders
-    /// decide what its sessions see whether or not they are anywhere else.
+    /// The scopes a client can choose between: each agent's own config
+    /// folder, in the host's order, then every folder a saved profile runs
+    /// in or composes, each once. A profile's folders decide what its
+    /// sessions see whether or not they are anywhere else.
     pub fn scopes(&self) -> Result<Vec<ConfigScope>, String> {
-        let user = user_scope(&self.agent.config_dir);
-        let mut seen = vec![user.path.to_lowercase()];
-        let mut out = vec![user];
+        let mut out: Vec<ConfigScope> = self.agents.iter().map(ConfigAgent::user_scope).collect();
+        let mut seen: Vec<String> = out.iter().map(|scope| scope.path.to_lowercase()).collect();
         for profile in self.profiles()? {
             for path in std::iter::once(&profile.root).chain(&profile.overlays) {
                 let scope = project_scope(path, ConfigScopeKind::Project, None);
@@ -180,32 +176,19 @@ impl ConfigReader {
         Ok(out)
     }
 
-    /// The scope at `scope_path`: a listed one, or a project scope for a
-    /// folder no profile names.
-    fn scope_for(&self, scope_path: &str) -> Result<ConfigScope, String> {
-        let wanted = normalize(Path::new(scope_path))
-            .display()
-            .to_string()
-            .to_lowercase();
-        Ok(self
-            .scopes()?
-            .into_iter()
-            .find(|scope| scope.path.to_lowercase() == wanted)
-            .unwrap_or_else(|| {
-                project_scope(Path::new(scope_path), ConfigScopeKind::Project, None)
-            }))
-    }
-
+    /// The tree of the scope at `scope_path`: an agent's config folder, or
+    /// a project, listed or not.
     pub fn tree(&self, scope_path: &str) -> Result<ConfigTree, String> {
-        Ok(read_tree(
-            self.backend.as_ref(),
-            &self.scope_for(scope_path)?,
-        ))
+        let path = normalize(Path::new(scope_path));
+        Ok(self.agents.tree(&self.agents.scope(&path)))
     }
 
     /// The effective view for a saved profile, read from the store so it is
-    /// that composition's and no other, or for a folder and overlays.
+    /// that composition's and no other, or for a folder and overlays, as a
+    /// launch on the agent the request names would be given it (the first
+    /// with config files when it names none).
     pub fn effective(&self, request: &EffectiveViewRequest) -> Result<EffectiveView, String> {
+        let agent = self.agents.agent(request.backend.as_ref())?;
         let input = match request.profile_id {
             Some(id) => {
                 let profile = self
@@ -234,6 +217,15 @@ impl ConfigReader {
                 }
             }
         };
-        Ok(effective_view(self.backend.as_ref(), &self.agent, &input))
+        agent
+            .backend
+            .config()
+            .and_then(|source| source.effective_view(&input))
+            .ok_or_else(|| {
+                format!(
+                    "{} has no config files Floti can read.",
+                    agent.backend.name()
+                )
+            })
     }
 }

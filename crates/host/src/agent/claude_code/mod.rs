@@ -1002,6 +1002,22 @@ impl ConfigSource for ClaudeCodeBackend {
     fn agent_config(&self) -> Option<crate::agent_config::AgentConfig> {
         Some(ClaudeCodeBackend::agent_config(self))
     }
+
+    fn effective_view(
+        &self,
+        input: &crate::agent_config::EffectiveInput,
+    ) -> Option<floti_protocol::channels::workspace::EffectiveView> {
+        Some(crate::agent_config::effective_view(
+            self,
+            &ClaudeCodeBackend::agent_config(self),
+            input,
+        ))
+    }
+
+    /// Everything in `~/.claude` has its place in a project's `.claude`.
+    fn in_project(&self, rel_path: &str) -> Option<String> {
+        Some(format!(".claude/{rel_path}"))
+    }
 }
 
 impl SignInCheck for ClaudeCodeBackend {

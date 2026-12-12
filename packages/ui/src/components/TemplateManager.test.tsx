@@ -41,6 +41,14 @@ const DETAIL: TemplateDetail = {
 }
 
 const USER: ConfigScope = { kind: 'user', path: 'C:\\Users\\me\\.claude', claudeDir: 'C:\\Users\\me\\.claude', label: 'User', exists: true }
+const CODEX: ConfigScope = {
+  kind: 'user',
+  path: 'C:\\Users\\me\\.codex',
+  claudeDir: 'C:\\Users\\me\\.codex',
+  label: 'User',
+  exists: true,
+  backend: 'codex'
+}
 const HUB: ConfigScope = { kind: 'workspace', path: 'C:\\work\\hub', claudeDir: 'C:\\work\\hub\\.claude', label: 'hub', exists: true }
 
 const configFile = (relPath: string, kind: ConfigFile['kind'], name: string): ConfigFile => ({
@@ -73,7 +81,7 @@ function renderManager(overrides: Partial<TemplateManagerProps> = {}) {
     selected: null,
     onSelect: vi.fn(),
     detail: null,
-    scopes: [USER, HUB],
+    scopes: [USER, CODEX, HUB],
     importScope: null,
     onImportScopeChange: vi.fn(),
     importTree: null,
@@ -169,12 +177,15 @@ describe('TemplateManager', () => {
     expect(props.onMakeSubstitutable).toHaveBeenCalledWith('tools/run.mjs')
   })
 
-  it('copies in from the host’s config scopes, the user’s ~/.claude included', async () => {
+  it('copies in from the host’s config scopes, each agent CLI’s own folder by its name', async () => {
     const props = renderManager({ selected: 'client', detail: DETAIL })
+    expect(screen.getByText('Copy in from an agent’s config')).toBeTruthy()
     const scope = screen.getByRole('combobox', { name: 'Where to copy from' })
+    // USER names no backend, as a host before protocol 4.12 sends it: Claude Code's.
     expect(within(scope).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'Choose a scope…',
-      'User · ~/.claude',
+      'Claude Code · C:\\Users\\me\\.claude',
+      'Codex · C:\\Users\\me\\.codex',
       'hub · C:\\work\\hub'
     ])
     await userEvent.selectOptions(scope, USER.path)
@@ -190,6 +201,33 @@ describe('TemplateManager', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Copy think' }))
     await userEvent.click(screen.getByRole('button', { name: 'Copy 1 in' }))
     expect(props.onImport).toHaveBeenCalledWith([USER_TREE.files[0]?.path])
+  })
+
+  it('offers what Codex keeps in its own folder', () => {
+    const codexTree: ConfigTree = {
+      ...USER_TREE,
+      scope: CODEX,
+      files: [
+        configFile('AGENTS.md', 'agents-md', 'AGENTS.md'),
+        configFile('config.toml', 'settings', 'config.toml'),
+        configFile('skills/review/SKILL.md', 'skill', 'review'),
+        configFile('prompts/draft.md', 'command', 'prompts:draft'),
+        configFile('agents/reviewer.toml', 'agent', 'reviewer'),
+        configFile('rules/default.rules', 'rule', 'default'),
+        configFile('skills/review/checklist.md', 'other', 'review/checklist.md')
+      ]
+    }
+    renderManager({ selected: 'client', detail: DETAIL, importScope: CODEX.path, importTree: codexTree })
+    expect(
+      screen.getAllByRole('checkbox', { name: /^Copy / }).map((box) => box.getAttribute('aria-label'))
+    ).toEqual([
+      'Copy AGENTS.md',
+      'Copy config.toml',
+      'Copy review',
+      'Copy prompts:draft',
+      'Copy reviewer',
+      'Copy default'
+    ])
   })
 
   it('offers a shared-shape scope’s AGENTS.md and its .agents/skills', () => {

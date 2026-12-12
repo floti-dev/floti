@@ -272,7 +272,8 @@ describe('ProfileEditor', () => {
     tick('Compose tools')
     await settle()
     expect(optionsOf('Subagent')).toEqual(['Default', 'planner', 'tools:reviewer'])
-    expect(props.predict).toHaveBeenLastCalledWith(HUB, [TOOLS])
+    // Asked of the backend the profile runs on: Claude Code, the default.
+    expect(props.predict).toHaveBeenLastCalledWith(HUB, [TOOLS], 'claude-code')
   })
 
   it('lists the root’s MCP servers as checkboxes, and has no free-text MCP field', async () => {
@@ -401,6 +402,30 @@ describe('ProfileEditor', () => {
       expect(props.onSave).toHaveBeenCalledWith(
         expect.objectContaining({ backend: 'other-agent', models: { 'other-agent': 'large' }, agent: 'helper', mcp: ['github'] })
       )
+    })
+
+    it('shows Codex neither Subagent nor MCP, which a Codex launch does not apply, and asks it nothing', async () => {
+      const CODEX: InstalledBackend = {
+        id: 'codex',
+        name: 'Codex',
+        models: ['gpt-6.3-astra'],
+        efforts: ['low', 'high'],
+        auto: false
+      }
+      const props = renderEditor({
+        backends: [CLAUDE, CODEX],
+        initial: { ...BLANK, name: 'Hub', root: HUB, backend: 'codex', agent: 'helper', mcp: ['github'] }
+      })
+      await settle()
+      expect(screen.queryByRole('combobox', { name: 'Subagent' })).toBeNull()
+      expect(screen.queryByText('MCP servers')).toBeNull()
+      expect(props.predict).not.toHaveBeenCalled()
+
+      // Back on Claude Code, the pickers are filled from Claude Code's config.
+      choose('Backend', 'claude-code')
+      await settle()
+      expect(optionsOf('Subagent')).toContain('planner')
+      expect(props.predict).toHaveBeenLastCalledWith(HUB, [], 'claude-code')
     })
 
     it('offers a Codex model’s own levels, keeps a Codex-only level across a save, and shows Default for a model that lacks it', () => {

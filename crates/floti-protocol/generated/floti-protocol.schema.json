@@ -2390,8 +2390,19 @@
     "ConfigScope": {
       "description": "One config tree.",
       "properties": {
+        "backend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackendId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The agent CLI whose config folder a user scope is. Null for a\nproject or workspace scope, a folder every agent CLI reads in its own\nshape, and from a host before protocol 4.12, whose one user scope is\nClaude Code's."
+        },
         "claudeDir": {
-          "description": "The `.claude` folder.",
+          "description": "The `.claude` folder; for `user`, the agent CLI's config folder.",
           "type": "string"
         },
         "exists": {
@@ -2404,7 +2415,7 @@
           "type": "string"
         },
         "path": {
-          "description": "The folder config resolves from; for `user`, the home folder.",
+          "description": "The folder config resolves from; for `user`, the agent CLI's config\nfolder.",
           "type": "string"
         }
       },
@@ -3816,6 +3827,17 @@
     },
     "EffectiveViewRequest": {
       "properties": {
+        "backend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackendId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The agent CLI whose config the view is read through, as a launch on\nit would be given. Null reads the first of the host's agent CLIs that\nhas config files, as a host before protocol 4.12 did."
+        },
         "cwd": {
           "default": null,
           "description": "Or for a plain folder, with the overlays passed alongside.",
@@ -13923,5 +13945,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.11"
+  "x-protocolVersion": "4.12"
 }

@@ -23,7 +23,7 @@ use floti_protocol::channels::workspace::{
 
 use super::config::off_the_workers;
 use super::{Caller, Feature, FeatureContext};
-use crate::agent_config::{NO_AGENT_CONFIG, normalize};
+use crate::agent_config::{ConfigAgents, normalize};
 use crate::server::hosted::Hosted;
 use crate::workspace::discovery::add_roots;
 use crate::workspace::settings::SettingsService;
@@ -97,16 +97,8 @@ impl Templates {
             replaced: Vec::new(),
             problems,
         };
-        let backends = self.hosted.backends();
-        let Some(backend) = backends.iter().find(|backend| {
-            backend
-                .config()
-                .and_then(|config| config.agent_config())
-                .is_some()
-        }) else {
-            return refused(vec![NO_AGENT_CONFIG.to_owned()]);
-        };
-        let (files, skipped) = match resolve_import(backend.as_ref(), request) {
+        let agents = ConfigAgents::of(self.hosted.backends());
+        let (files, skipped) = match resolve_import(&agents, request) {
             Ok(resolved) => resolved,
             Err(problem) => return refused(vec![problem]),
         };

@@ -428,6 +428,8 @@ export interface EffectiveViewRequest {
   /** Or for a plain directory, with whatever overlays are passed alongside. */
   cwd?: string | null
   overlays?: string[]
+  /** The agent CLI whose config it is read through; the host's first with config files when absent. */
+  backend?: string | null
 }
 
 /**

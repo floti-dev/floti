@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 11 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 12 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1145,13 +1145,21 @@ export type ConfigFileKind = "skill" | "command" | "agent" | "workflow" | "hook"
  */
 export type ConfigScope = { kind: ConfigScopeKind, 
 /**
- * The folder config resolves from; for `user`, the home folder.
+ * The folder config resolves from; for `user`, the agent CLI's config
+ * folder.
  */
 path: string, 
 /**
- * The `.claude` folder.
+ * The `.claude` folder; for `user`, the agent CLI's config folder.
  */
-claudeDir: string, label: string, exists: boolean, };
+claudeDir: string, label: string, exists: boolean, 
+/**
+ * The agent CLI whose config folder a user scope is. Null for a
+ * project or workspace scope, a folder every agent CLI reads in its own
+ * shape, and from a host before protocol 4.12, whose one user scope is
+ * Claude Code's.
+ */
+backend?: BackendId | null, };
 
 /**
  * Where a config tree sits in the precedence chain.
@@ -1534,7 +1542,13 @@ profileId: number | null,
 /**
  * Or for a plain folder, with the overlays passed alongside.
  */
-cwd: string | null, overlays: Array<string>, };
+cwd: string | null, overlays: Array<string>, 
+/**
+ * The agent CLI whose config the view is read through, as a launch on
+ * it would be given. Null reads the first of the host's agent CLIs that
+ * has config files, as a host before protocol 4.12 did.
+ */
+backend?: BackendId | null, };
 
 /**
  * How hard the agent thinks: a word its backend defines, spelled as the

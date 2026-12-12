@@ -2768,13 +2768,19 @@ export function App(): JSX.Element {
 
   /**
    * What the profile editor's agent and MCP pickers offer: `config:effective`,
-   * asked about the composition being *typed* rather than a saved one.
+   * asked about the composition being *typed* rather than a saved one, of the
+   * backend it is for.
    */
   const predictProfile = useCallback(
-    async (root: string, overlays: string[]): Promise<ProfilePrediction> => {
+    async (
+      root: string,
+      overlays: string[],
+      backend: string,
+    ): Promise<ProfilePrediction> => {
       const view = await desktop.invoke("config:effective", {
         cwd: root,
         overlays,
+        backend,
       });
       return { agents: view.agents, mcpServers: view.mcpServers };
     },
