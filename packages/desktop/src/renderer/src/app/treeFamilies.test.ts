@@ -62,13 +62,13 @@ describe('backendRow', () => {
     })
   })
 
-  it('keeps what a plain tab’s program reports, and names it a plain tab beside it', () => {
-    expect(backendRow(record({ backend: 'shell' }), 'busy')).toEqual({ backend: 'Plain tab' })
+  it('keeps what a plain tab’s program reports, with the plain backend for its mark', () => {
+    expect(backendRow(record({ backend: 'shell' }), 'busy')).toEqual({ backend: 'shell' })
   })
 
-  it('names any backend but Claude Code, and nothing for a command child or a record that does not say', () => {
-    expect(backendRow(record({ backend: 'other-agent' }), 'idle')).toEqual({ backend: 'other-agent' })
-    expect(backendRow(record({ backend: 'claude-code' }), 'idle')).toBeNull()
+  it('gives every agent backend by its id for its mark, and nothing for a command child or a record that does not say', () => {
+    expect(backendRow(record({ backend: 'codex' }), 'idle')).toEqual({ backend: 'codex' })
+    expect(backendRow(record({ backend: 'claude-code' }), 'idle')).toEqual({ backend: 'claude-code' })
     expect(backendRow(record({ backend: 'shell', command: 'pnpm test' }), 'running')).toBeNull()
     expect(backendRow(record({}), 'idle')).toBeNull()
   })

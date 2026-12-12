@@ -67,7 +67,7 @@ export {
   type LauncherHost,
   type NewSessionDialogProps
 } from './components/NewSessionDialog'
-export { NewTabMenu, type NewTabMenuProps } from './components/NewTabMenu'
+export { NewTabMenu, sessionBackends, type NewTabMenuProps } from './components/NewTabMenu'
 export {
   SaveAsTemplateDialog,
   type SaveAsTemplateDialogProps

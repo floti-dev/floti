@@ -123,22 +123,25 @@ describe('History with nothing typed', () => {
     expect(options()[0]?.querySelector('[data-agent-tag="researcher"]')).not.toBeNull()
   })
 
-  it('names the backend that recorded a conversation on its row unless it is Claude Code, and in its preview always', () => {
+  it('marks each row with the brand mark of the backend that recorded it, and names it in its preview', () => {
     renderPalette({
       recent: answer([
         historySession({ sessionId: 'a', backend: 'shell' }),
         historySession({ sessionId: 'b', backend: 'claude-code' }),
-        historySession({ sessionId: 'c', backend: 'other-agent' })
+        historySession({ sessionId: 'c', backend: 'codex' }),
+        historySession({ sessionId: 'd' })
       ])
     })
-    const plain = options()[0]?.querySelector('[data-history-backend]')
-    expect(plain?.textContent).toBe('Plain tab')
-    expect(plain?.className).not.toContain('font-mono')
-    expect(options()[1]?.querySelector('[data-history-backend]')).toBeNull()
-    // A backend Floti has no name for is named by its id, in mono.
-    const unknown = options()[2]?.querySelector('[data-history-backend]')
-    expect(unknown?.textContent).toBe('other-agent')
-    expect(unknown?.className).toContain('font-mono')
+    const mark = (row: number): Element | null | undefined => options()[row]?.querySelector('[data-history-backend]')
+    // A plain tab has no brand: the generic agent icon, announced by its name.
+    expect(mark(0)?.getAttribute('data-backend-mark')).toBe('generic')
+    expect(mark(0)?.getAttribute('aria-label')).toBe('Plain tab')
+    expect(mark(1)?.getAttribute('data-backend-mark')).toBe('claude-code')
+    expect(mark(1)?.getAttribute('aria-label')).toBe('Claude Code')
+    expect(mark(2)?.getAttribute('data-backend-mark')).toBe('codex')
+    // No backend name is spelled out on a row, and a host that did not say draws none.
+    expect(options()[1]?.textContent).not.toContain('Claude Code')
+    expect(mark(3)).toBeNull()
     expect(preview()).toContain('Plain tab')
   })
 

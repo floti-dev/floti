@@ -112,7 +112,8 @@ export const BACKEND_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
  */
 export function backendName(id: string): string {
   if (id === PLAIN_BACKEND) return PLAIN_TAB_NAME
-  return AGENT_FIXES[id]?.name ?? id
+  // Own keys only: an id the host sends is never looked up on the prototype.
+  return Object.hasOwn(AGENT_FIXES, id) ? AGENT_FIXES[id]!.name : id
 }
 
 /** What a row calls the plain backend. */

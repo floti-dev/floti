@@ -1,8 +1,13 @@
-import { useState, type JSX, type ReactNode } from 'react'
+import { useRef, useState, type JSX, type ReactNode } from 'react'
 import type { AgentWorktree, AgentWorktreeRemoval, Workspace, LiveSession, Project } from '@floti/core'
+import type { InstalledBackend } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import type { PopupAnchor } from '../lib/popup'
 import { GitChip } from './GitChip'
+import { Menu, type MenuEntry } from './Menu'
 import {
+  BackendIcon,
+  CaretIcon,
   DocIcon,
   CloseIcon,
   LayersIcon,
@@ -37,8 +42,20 @@ export interface ProjectPaneProps {
    * host's, and everything started from here runs there. Absent for this PC.
    */
   host?: string | undefined
-  /** Opens a Claude Code session with this project as the working directory. */
+  /**
+   * Starts a session with this project as the working directory, on the
+   * agent CLI the host picks for a start that names none (its default).
+   */
   onLaunch: (project: Project) => void
+  /**
+   * The agent CLIs installed on the folder's host, in the order the "+" menu
+   * lists them (`sessionBackends`): first the one a start that names none
+   * runs on, which the button names. With more than one, its chevron lists
+   * each. Absent or empty while they are read, the button names none.
+   */
+  backends?: readonly InstalledBackend[] | undefined
+  /** The chevron's pick: a session here on that agent CLI, by its backend id. */
+  onLaunchOn?: ((project: Project, backend: string) => void) | undefined
   /** Shown in place of the button while a launch is in flight. */
   launching?: boolean | undefined
   /** Why the last launch failed, if it did. */
@@ -114,6 +131,8 @@ export function ProjectPane({
   workspace = null,
   onReveal,
   onLaunch,
+  backends = [],
+  onLaunchOn,
   launching = false,
   launchError = null,
   liveHere,
@@ -182,21 +201,13 @@ export function ProjectPane({
         )}
 
         <div className="mt-4 flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => onLaunch(project)}
-            disabled={launching}
-            className={cn(
-              // Outlined in the accent, never filled (DESIGN.md "no solid
-              // accent fills") - the tint arrives on hover, not at rest.
-              'flex items-center gap-2 rounded-well border border-accent px-3.5 py-1.5',
-              'text-[12px] font-medium text-accent-text transition-colors',
-              launching ? 'cursor-default opacity-60' : 'hover:bg-accent-soft active:bg-active'
-            )}
-          >
-            <TerminalIcon width={14} height={14} />
-            {launching ? 'Starting…' : 'Start session here'}
-          </button>
+<StartButton
+            project={project}
+            backends={backends}
+            launching={launching}
+            onLaunch={onLaunch}
+            onLaunchOn={onLaunchOn}
+          />
           {onSaveAsProfile && (
             <button
               type="button"
@@ -226,7 +237,7 @@ export function ProjectPane({
             </button>
           )}
           <span className="text-[11px] text-fg-subtle">
-            Runs <code className="font-mono">claude</code> with this folder as the working directory.
+            {`Runs ${backends[0]?.name ?? 'the default agent CLI'} with this folder as the working directory.`}
           </span>
           {/* Pushed to the far end, and a ghost rather than an outline: it goes
               somewhere, the two on the left do something. One more bordered
@@ -722,4 +733,95 @@ function Muted({
   className?: string | undefined
 }): JSX.Element {
   return <p className={cn('text-[12px] text-fg-subtle', className)}>{children}</p>
+}
+
+/**
+ * The page's Start: a split button. The main part starts a session on the
+ * agent CLI a start that names none runs on, and names it ("Start Codex
+ * here") with its mark; the chevron, drawn only while the host has more than
+ * one installed, lists each with its mark and starts the one picked.
+ */
+function StartButton({
+  project,
+  backends,
+  launching,
+  onLaunch,
+  onLaunchOn
+}: {
+  project: Project
+  backends: readonly InstalledBackend[]
+  launching: boolean
+  onLaunch: (project: Project) => void
+  onLaunchOn: ((project: Project, backend: string) => void) | undefined
+}): JSX.Element {
+  const [menu, setMenu] = useState<PopupAnchor | null>(null)
+  const groupRef = useRef<HTMLDivElement | null>(null)
+  const chevronRef = useRef<HTMLButtonElement | null>(null)
+  const first = backends[0]
+  const choosing = backends.length > 1 && onLaunchOn !== undefined
+  // Outlined in the accent, never filled (DESIGN.md "no solid accent fills") -
+  // the tint arrives on hover, not at rest.
+  const part = cn(
+    'flex items-center text-[12px] font-medium text-accent-text transition-colors',
+    launching ? 'cursor-default opacity-60' : 'hover:bg-accent-soft active:bg-active'
+  )
+  return (
+    <div ref={groupRef} data-start-session className="flex items-stretch rounded-well border border-accent">
+      <button
+        type="button"
+        onClick={() => onLaunch(project)}
+        disabled={launching}
+        data-start-backend={first?.id}
+        className={cn(part, 'gap-2 px-3.5 py-1.5', choosing ? 'rounded-l-[inherit]' : 'rounded-[inherit]')}
+      >
+        {first === undefined ? <TerminalIcon width={14} height={14} /> : <BackendIcon backend={first.id} width={14} height={14} />}
+        {launching ? 'Starting…' : first === undefined ? 'Start session here' : `Start ${first.name} here`}
+      </button>
+      {choosing && (
+        <>
+          <span aria-hidden className="w-px bg-accent" />
+          <button
+            ref={chevronRef}
+            type="button"
+            aria-label="Start a session on another agent CLI"
+            aria-haspopup="menu"
+            aria-expanded={menu !== null}
+            disabled={launching}
+            data-start-choices
+            onClick={() => {
+              if (menu !== null) {
+                setMenu(null)
+                return
+              }
+              const rect = groupRef.current?.getBoundingClientRect()
+              if (rect !== undefined) setMenu({ below: rect })
+            }}
+            className={cn(part, 'rounded-r-[inherit] px-2')}
+          >
+            <CaretIcon width={9} height={9} className="rotate-90" />
+          </button>
+        </>
+      )}
+      {menu !== null && choosing && (
+        <Menu
+          label="Start a session on"
+          at={menu}
+          anchorRef={chevronRef}
+          entries={backends.map(
+            (backend): MenuEntry => ({
+              kind: 'item',
+              id: backend.id,
+              label: backend.name,
+              icon: <BackendIcon backend={backend.id} width={13} height={13} />
+            })
+          )}
+          onSelect={(id) => {
+            setMenu(null)
+            onLaunchOn?.(project, id)
+          }}
+          onDismiss={() => setMenu(null)}
+        />
+      )}
+    </div>
+  )
 }

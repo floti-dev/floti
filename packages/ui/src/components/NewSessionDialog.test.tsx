@@ -502,6 +502,8 @@ describe('NewSessionDialog: the Agent picker', () => {
     })
     expect(picker('Backend').value).toBe('codex')
     expect(sentence()).toBe('Runs Codex in ~\\.harness\\dev\\repos\\floti.')
+    // Beside its value, the chosen CLI's brand mark.
+    expect(picker('Backend').parentElement?.querySelector('[data-backend-mark]')?.getAttribute('data-backend-mark')).toBe('codex')
     expect(sentence().toLowerCase()).not.toContain('claude')
     await userEvent.keyboard('{Enter}')
     expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'codex', agent: null }))

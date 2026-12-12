@@ -9,12 +9,7 @@ import type {
   SessionRecord,
   SessionResources,
 } from "@floti/core";
-import {
-  backendName,
-  CLAUDE_CODE_BACKEND,
-  isBackendId,
-  sessionGivenName,
-} from "@floti/core/types";
+import { sessionGivenName } from "@floti/core/types";
 import { cn } from "../lib/cn";
 import { shortcutLabel } from "../lib/platform";
 import { ROW_SELECTED } from "../lib/rows";
@@ -29,6 +24,7 @@ import { Chip } from "./Chip";
 import { EmptyState } from "./EmptyState";
 import { PaneBack } from "./PaneBack";
 import {
+  BackendIcon,
   BranchIcon,
   GlobeIcon,
   PlugIcon,
@@ -228,21 +224,10 @@ function agentOf(
 }
 
 /**
- * The backend a row names after the session's name: any but Claude Code, the
- * launcher's default, which every row would otherwise repeat. A plain tab
- * says it is one.
- */
-function shownBackend(backend: string | undefined): string | undefined {
-  return backend === undefined || backend === CLAUDE_CODE_BACKEND
-    ? undefined
-    : backendName(backend);
-}
-
-/**
- * A row's name, and beside it, muted, what the session's agent says it is
- * doing (`session_title`). The name is what the user calls it and stays
- * whole while it can; the title gives way first, and is not drawn at all
- * until the agent has set one.
+ * A row's name, after the brand mark of the agent CLI running it, and beside
+ * it, muted, what the session's agent says it is doing (`session_title`).
+ * The name is what the user calls it and stays whole while it can; the title
+ * gives way first, and is not drawn at all until the agent has set one.
  */
 function SessionName({
   name,
@@ -254,33 +239,31 @@ function SessionName({
   title: string | undefined;
   /** The agent it was started as: its agent tag follows the name. */
   agent?: string | undefined;
-  /** The backend running it, by the host's id: named after the name unless it is Claude Code. */
+  /** The backend running it, by the host's id: its mark leads the name. None where the host did not say. */
   backend?: string | undefined;
 }): JSX.Element {
-  const on = shownBackend(backend);
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-2">
+      {backend !== undefined && (
+        <BackendIcon
+          backend={backend}
+          labelled
+          width={12}
+          height={12}
+          data-session-backend={backend}
+          className="shrink-0 self-center text-fg-muted"
+        />
+      )}
       <span
         className={cn(
           "min-w-0 truncate text-[12.5px] text-fg",
-          title === undefined && agent === undefined && on === undefined
+          title === undefined && agent === undefined
             ? "flex-1"
             : "max-w-[60%] shrink-0",
         )}
       >
         {name}
       </span>
-      {on !== undefined && (
-        <span
-          data-session-backend={on}
-          className={cn(
-            "shrink-0 truncate text-[11px] text-fg-subtle",
-            isBackendId(on) && "font-mono",
-          )}
-        >
-          {on}
-        </span>
-      )}
       {agent !== undefined && (
         <AgentTag name={agent} className="max-w-[96px] self-center" />
       )}

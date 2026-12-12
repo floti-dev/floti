@@ -422,8 +422,15 @@ overrides the gate; keep it.
   the same three rules and beside the star. It is the exception the overhaul
   was for rather than a crack in the rule: the tree is sessions first, starting
   one is the commonest thing anybody does in it, and making it a page and a
-  button away - the project's page, then "Start session here" - put the common
+  button away - the project's page, then its Start - put the common
   action behind the rare one. The row's own click still opens the page.
+- **Agent marks**: a session names the agent CLI it runs on by that CLI's brand
+  mark (`BackendIcon`), never by a word: on its tab before the state dot, on
+  its rows in the tree, the sessions pane and History, and on every launcher's
+  choice of CLI. The marks are one colour, filled with `currentColor` like
+  every icon, so a theme's text token colours them and their shapes alone tell
+  them apart; no brand colour is drawn. A CLI with no mark gets the generic
+  agent icon.
 - **Source pills**: a list that draws rows from more than one place carries the
   place on the row, as a hairline `border-strong` pill at the head of the second
   line. This is the one outlined pill allowed at row density, and it earns the

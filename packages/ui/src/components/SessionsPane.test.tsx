@@ -524,7 +524,7 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
 });
 
 describe("SessionsPane backends", () => {
-  it("names the backend a session of another computer runs on, and nothing for Claude Code", () => {
+  it("marks each session with its backend's brand mark, announced by name, and spells no backend in text", () => {
     renderPane({
       remoteHosts: [
         {
@@ -549,7 +549,13 @@ describe("SessionsPane backends", () => {
             {
               key: "h-build:9",
               name: "port",
-              backend: "other-agent",
+              backend: "codex",
+              cwd: "/srv/infra",
+              state: "idle",
+            },
+            {
+              key: "h-build:10",
+              name: "older",
               cwd: "/srv/infra",
               state: "idle",
             },
@@ -558,16 +564,20 @@ describe("SessionsPane backends", () => {
       ],
     });
     const build = screen.getByRole("region", { name: "build-box" });
-    const named = Array.from(build.querySelectorAll("[data-session-backend]"));
-    expect(named.map((each) => each.textContent)).toEqual([
+    const marks = Array.from(build.querySelectorAll("[data-session-backend]"));
+    // One per session the host named a backend for: none for "older".
+    expect(marks.map((each) => each.getAttribute("data-backend-mark"))).toEqual([
+      "generic",
+      "claude-code",
+      "codex",
+    ]);
+    expect(marks.map((each) => each.getAttribute("aria-label"))).toEqual([
       "Plain tab",
-      "other-agent",
+      "Claude Code",
+      "Codex",
     ]);
-    // A backend Floti has no name for is named by its id, in mono.
-    expect(named.map((each) => each.className.includes("font-mono"))).toEqual([
-      false,
-      true,
-    ]);
+    expect(build.textContent).not.toContain("Plain tab");
+    expect(build.textContent).not.toContain("Claude Code");
   });
 });
 

@@ -1,12 +1,14 @@
-import type { JSX } from 'react'
+import { useState, type JSX } from 'react'
 import type { Project } from '@floti/core'
-import { isBackendId } from '@floti/core/types'
+import type { InstalledBackend } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import type { PopupAnchor } from '../lib/popup'
 import { PROJECT_KIND_ICON } from '../lib/projectIcons'
 import { ROW_SELECTED, ROW_SELECTED_GROUP } from '../lib/rows'
 import { SESSION_STATE_DOT, SESSION_STATE_LABEL, commandTone, type SessionState } from '../lib/sessionstate'
 import { AgentTag } from './AgentTag'
-import { CaretIcon, CommandChildIcon, FolderIcon, PinIcon, TerminalIcon } from './icons'
+import { Menu, type MenuEntry } from './Menu'
+import { agentCliName, BackendIcon, CaretIcon, CommandChildIcon, FolderIcon, PinIcon, TerminalIcon } from './icons'
 
 /** The caret's column: 16px, so a row with nothing to expand keeps its icon in line. */
 const CARET_PX = 16
@@ -30,8 +32,20 @@ export interface ProjectRowProps {
   pinned?: boolean | undefined
   /** Omitted, the row carries no star at all. */
   onTogglePin?: ((project: Project) => void) | undefined
-  /** The terminal button that starts a session here without opening the project's page. */
+  /**
+   * The terminal button that starts a session here without opening the
+   * project's page, on the agent CLI the host picks for a start that names
+   * none (its default).
+   */
   onLaunch?: ((project: Project) => void) | undefined
+  /**
+   * The agent CLIs installed on the project's host, the one a start that
+   * names none runs on first (`sessionBackends`). With more than one, the
+   * terminal button's right-click menu offers "Start <CLI>" for each.
+   */
+  launchBackends?: readonly InstalledBackend[] | undefined
+  /** That menu's pick: a session here on that agent CLI, by its backend id. */
+  onLaunchOn?: ((project: Project, backend: string) => void) | undefined
   /** A session is starting here right now. */
   launching?: boolean | undefined
 }
@@ -68,8 +82,12 @@ export function ProjectRow({
   pinned = false,
   onTogglePin,
   onLaunch,
+  launchBackends = [],
+  onLaunchOn,
   launching = false
 }: ProjectRowProps): JSX.Element {
+  const [launchMenu, setLaunchMenu] = useState<PopupAnchor | null>(null)
+  const choosing = launchBackends.length > 1 && onLaunchOn !== undefined
   const KindIcon = PROJECT_KIND_ICON[project.kind]
   const branch = project.git?.branch ?? null
   const hasActions = onLaunch !== undefined || onTogglePin !== undefined
@@ -161,8 +179,16 @@ export function ProjectRow({
               type="button"
               data-launch-project={project.path}
               aria-label={`Start a session in ${project.name}`}
+              aria-haspopup={choosing ? 'menu' : undefined}
               disabled={launching}
               onClick={() => onLaunch(project)}
+              onContextMenu={(event) => {
+                if (!choosing) return
+                event.preventDefault()
+                // The tree's own right-click menu is not this one.
+                event.stopPropagation()
+                setLaunchMenu({ x: event.clientX, y: event.clientY })
+              }}
               className={cn(
                 'grid size-5 place-items-center rounded-well bg-active text-fg transition-colors',
                 'hover:bg-accent-soft hover:text-accent-text disabled:opacity-50'
@@ -170,6 +196,25 @@ export function ProjectRow({
             >
               <TerminalIcon width={12} height={12} />
             </button>
+          )}
+          {launchMenu !== null && choosing && (
+            <Menu
+              label={`Start a session in ${project.name}`}
+              at={launchMenu}
+              entries={launchBackends.map(
+                (backend): MenuEntry => ({
+                  kind: 'item',
+                  id: backend.id,
+                  label: `Start ${backend.name}`,
+                  icon: <BackendIcon backend={backend.id} width={13} height={13} />
+                })
+              )}
+              onSelect={(id) => {
+                setLaunchMenu(null)
+                onLaunchOn?.(project, id)
+              }}
+              onDismiss={() => setLaunchMenu(null)}
+            />
           )}
           {onTogglePin !== undefined && (
             <PinButton
@@ -289,8 +334,9 @@ export interface SessionRowProps {
    */
   plain?: boolean | undefined
   /**
-   * The backend running it, by name, where it is not the launcher's default:
-   * said after the name, in the hover text and in the accessible name.
+   * The agent CLI running it, by the host's backend id: its brand mark
+   * (`BackendIcon`) leads the name, and its name is in the hover text and the
+   * accessible name. Absent where the host did not say.
    */
   backend?: string | undefined
   /**
@@ -400,21 +446,22 @@ export function SessionRow({
   const rule = 'absolute border-l border-border-strong'
   // A row with a caret has the caret's column before its mark.
   const lead = folds ? { marginLeft: CARET_DOT_SHIFT_PX } : undefined
+  const runsOn = backend === undefined ? undefined : agentCliName(backend)
   return (
     // The hover text sits on a wrapper because this button is inside the
     // tree's `nav`: a `title` on it would make it one of the rows the drivers'
     // `aside nav button[title]` means as "a project". The wrapper is also what
     // the caret is placed against, so the row's own button holds nothing but
     // the row.
-    <div title={backend === undefined ? hint : `${hint}
-Runs on ${backend}`} className="relative">
+    <div title={runsOn === undefined ? hint : `${hint}
+Runs on ${runsOn}`} className="relative">
       <button
         type="button"
         data-session-row={id}
         aria-current={shown === 'focused' ? 'true' : undefined}
         aria-haspopup={peekable ? 'dialog' : undefined}
         aria-expanded={peekable ? peeking : undefined}
-        aria-label={`${label}, ${state === null ? 'state unknown' : (command || plain) && note !== '' ? note : SESSION_STATE_LABEL[state]}${backend === undefined ? '' : `, on ${backend}`}${agent === undefined ? '' : `, started as the ${agent} agent`}${outside ? ', outside Floti' : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions waiting for you`}`}
+        aria-label={`${label}, ${state === null ? 'state unknown' : (command || plain) && note !== '' ? note : SESSION_STATE_LABEL[state]}${runsOn === undefined ? '' : `, on ${runsOn}`}${agent === undefined ? '' : `, started as the ${agent} agent`}${outside ? ', outside Floti' : ''}${parentName === undefined ? '' : `, started by ${parentName}`}${needs === 0 ? '' : `, ${String(needs)} of its sessions waiting for you`}`}
         onClick={() => onOpen(id)}
         style={{ paddingLeft: indent }}
         className={cn(
@@ -506,6 +553,15 @@ Runs on ${backend}`} className="relative">
             )}
           />
         )}
+        {backend !== undefined && (
+          <BackendIcon
+            backend={backend}
+            width={12}
+            height={12}
+            data-session-backend={backend}
+            className={cn('shrink-0', shown === 'focused' || waiting ? 'text-fg' : 'text-fg-subtle', outside && 'opacity-70')}
+          />
+        )}
         <span
           className={cn(
             'min-w-0 truncate text-[12.5px] leading-[15px]',
@@ -521,14 +577,6 @@ Runs on ${backend}`} className="relative">
             </span>
           )}
         </span>
-        {backend !== undefined && (
-          <span
-            data-session-backend={backend}
-            className={cn('shrink-0 truncate text-[11px] leading-[15px] text-fg-subtle', isBackendId(backend) && 'font-mono')}
-          >
-            {backend}
-          </span>
-        )}
         {agent !== undefined && <AgentTag name={agent} className="max-w-[96px]" />}
         {expanded === false && summary !== null && summary !== undefined && (
           <span

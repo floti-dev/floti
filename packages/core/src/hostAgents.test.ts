@@ -65,6 +65,9 @@ describe('a backend as a row names it', () => {
     expect(backendName('claude-code')).toBe('Claude Code')
     expect(backendName('shell')).toBe('Plain tab')
     expect(backendName('other-agent')).toBe('other-agent')
+    // An id that names a property of every object is still just an id.
+    expect(backendName('constructor')).toBe('constructor')
+    expect(backendName('__proto__')).toBe('__proto__')
     expect(isBackendId(backendName('claude-code'))).toBe(false)
     expect(isBackendId(backendName('shell'))).toBe(false)
     expect(isBackendId(backendName('other-agent'))).toBe(true)

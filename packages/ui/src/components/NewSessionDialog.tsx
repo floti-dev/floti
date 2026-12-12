@@ -40,7 +40,7 @@ import { ROW_SELECTED } from '../lib/rows'
 import { SEGMENT_ON } from '../lib/segmented'
 import { formatAge, formatMoment } from '../lib/time'
 import { AgentPicker } from './AgentPicker'
-import { HistoryIcon, LayersIcon, TerminalIcon } from './icons'
+import { BackendIcon, HistoryIcon, LayersIcon, TerminalIcon } from './icons'
 import { LaunchSentence, RunningHere } from './LaunchNotes'
 import { KeyButton } from './KeyButton'
 import { Overlay } from './Overlay'
@@ -672,7 +672,8 @@ export function NewSessionDialog({
 
 /**
  * The Backend picker the launchers share: the backends a launch can run on,
- * by name. A launcher draws it only while there is more than one to choose.
+ * by name, with the chosen one's brand mark beside its value. A launcher
+ * draws it only while there is more than one to choose.
  */
 export function BackendPicker({
   id,
@@ -688,7 +689,13 @@ export function BackendPicker({
   className: string
 }): JSX.Element {
   return (
-    <Picker id={id} value={value ?? ''} onChange={onChange} className={className}>
+    <Picker
+      id={id}
+      icon={<BackendIcon backend={value ?? backends[0]?.id} width={13} height={13} className="text-fg-muted" />}
+      value={value ?? ''}
+      onChange={onChange}
+      className={className}
+    >
       {backends.map((backend) => (
         <option key={backend.id} value={backend.id}>
           {backend.name}
