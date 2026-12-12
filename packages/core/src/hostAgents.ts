@@ -99,6 +99,13 @@ export const CLAUDE_CODE_BACKEND = 'claude-code'
 export const PLAIN_BACKEND = 'shell'
 
 /**
+ * The shape of a backend's id as a setting may name one (`defaultBackend`):
+ * a letter or digit, then letters, digits, dots, underscores and dashes, 64
+ * at most. The host's ids (`claude-code`, `codex`) all fit it.
+ */
+export const BACKEND_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+
+/**
  * What a session's row, the sessions list and History call the backend that
  * ran it, where no descriptor is at hand: the agent's name Floti knows, a
  * plain tab for the plain backend, else the host's id for it.

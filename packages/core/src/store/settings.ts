@@ -43,6 +43,8 @@ import {
   WORKSPACE_TABS_MAX,
   HOST_SETTING_KEYS,
   LEGACY_CLAUDE_PATH_KEY,
+  BACKEND_ID_PATTERN,
+  PLAIN_BACKEND,
   type AppSettings,
   type HostSettingKey
 } from '../types'
@@ -653,6 +655,18 @@ export const SETTING_VALIDATORS: SettingValidators = {
   agentStartsPerParent: boundedInteger(AGENT_STARTS_PER_PARENT),
   agentCommandsPerParent: boundedInteger(AGENT_COMMANDS_PER_PARENT),
   showChildrenInParentTab: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
+
+  /**
+   * A backend's id. The plain backend is not one: it runs a command line, not
+   * an agent CLI, and a launch with nothing to run would start nothing.
+   */
+  defaultBackend: (value) => {
+    if (typeof value !== 'string' || !BACKEND_ID_PATTERN.test(value)) {
+      return `expected an agent backend's id, got ${describe(value)}`
+    }
+    if (value === PLAIN_BACKEND) return `expected an agent backend's id, got the plain backend's`
+    return null
+  },
 
   /**
    * What quitting does, by host: a plain object of host keys to `end` or

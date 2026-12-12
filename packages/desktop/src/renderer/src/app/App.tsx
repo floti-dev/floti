@@ -1338,6 +1338,9 @@ export function App(): JSX.Element {
   const showChildren =
     settings?.showChildrenInParentTab ??
     DEFAULT_SETTINGS.showChildrenInParentTab;
+  /** The agent CLI the launchers start on until one is picked (Settings > Sessions). */
+  const defaultBackend =
+    settings?.defaultBackend ?? DEFAULT_SETTINGS.defaultBackend;
   const roomOf = useFamilyRoomOf();
   const family = useMemo<FamilyScope | null>(
     () =>
@@ -5472,6 +5475,10 @@ export function App(): JSX.Element {
           settings?.showChildrenInParentTab ??
           DEFAULT_SETTINGS.showChildrenInParentTab
         }
+        defaultBackend={defaultBackend}
+        onDefaultBackendChange={(next) =>
+          writeSettings({ defaultBackend: next })
+        }
         onShowChildrenInParentTabChange={(showChildrenInParentTab) =>
           writeSettings({ showChildrenInParentTab })
         }
@@ -7223,6 +7230,7 @@ export function App(): JSX.Element {
             initialAgent={newSession.initialAgent}
             resumable={newSession.resumable}
             agents={newSession.agents}
+            defaultBackend={defaultBackend}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}
@@ -7275,6 +7283,7 @@ export function App(): JSX.Element {
             initialPath={newTab.folder}
             resumable={newSession.resumable}
             agents={newSession.agents}
+            defaultBackend={defaultBackend}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}

@@ -1,6 +1,6 @@
 import type { JSX } from 'react'
 import { useMemo, useRef, useState } from 'react'
-import type { Profile, Project } from '@floti/core/types'
+import { DEFAULT_SETTINGS, type InstalledBackend, type Profile, type Project } from '@floti/core/types'
 import { folderName, homePath, profilesInOrder, rankProjects } from '../lib/launcher'
 import { agentOptions } from '../lib/launchAgent'
 import { shortcutLabel } from '../lib/platform'
@@ -11,7 +11,8 @@ import { Menu, type MenuEntry } from './Menu'
 import type { LauncherHost } from './NewSessionDialog'
 import { NewSessionPopover, type NewSessionPopoverProps } from './NewSessionPopover'
 
-export interface NewTabMenuProps extends Omit<NewSessionPopoverProps, 'at' | 'anchorRef' | 'hostName'> {
+export interface NewTabMenuProps
+  extends Omit<NewSessionPopoverProps, 'at' | 'anchorRef' | 'hostName' | 'initialAgent' | 'initialBackend'> {
   /** The `+` that was pressed. Everything here hangs from it. */
   anchor: HTMLElement
   /** One click on a profile starts it, in its own folder. */
@@ -35,6 +36,19 @@ export interface NewTabMenuProps extends Omit<NewSessionPopoverProps, 'at' | 'an
 
 /** A host entry's id in the first step's list; no kind's id starts so. */
 const HOST_ENTRY = 'host:'
+/** A session row's id for one agent CLI, by its backend's id; no kind's id starts so. */
+const BACKEND_ENTRY = 'backend:'
+
+/**
+ * The agent CLIs a session row is offered for, the default first and the rest
+ * in the host's order. A default the host does not have leaves the host's
+ * order as it is, so its first backend is the one Ctrl+N starts on.
+ */
+export function sessionBackends(installed: readonly InstalledBackend[], defaultBackend: string): InstalledBackend[] {
+  const wanted = defaultBackend.toLowerCase()
+  const first = installed.find((backend) => backend.id.toLowerCase() === wanted)
+  return first === undefined ? [...installed] : [first, ...installed.filter((backend) => backend !== first)]
+}
 
 type Stage = 'kind' | 'session' | 'profile' | 'agent' | 'terminal'
 
@@ -43,7 +57,11 @@ type Stage = 'kind' | 'session' | 'profile' | 'agent' | 'terminal'
  * needs - all of it hanging from the `+`, the way a browser's new-tab button
  * works, and all of it landing in the pane the `+` belongs to.
  *
- * - **Session** becomes the new-session popover (`NewSessionPopover`).
+ * - **Session** is one row per agent CLI installed on the host, by its name
+ *   ("Claude Code", "Codex"), the default agent CLI first with Ctrl+N's hint.
+ *   Each becomes the new-session popover (`NewSessionPopover`) on that
+ *   backend. While the host's backends are being read, or where it listed
+ *   none, it is one Session row, and the popover opens on the default.
  * - **Profile session** becomes the list of profiles; one click starts one in
  *   its own folder, which is the launch the Profiles view's rows make.
  * - **Agent session** becomes the host's agents, each with its description,
@@ -73,6 +91,8 @@ export function NewTabMenu({
   const [stage, setStage] = useState<Stage>('kind')
   /** The agent Agent session's list picked, which the popover opens with. */
   const [pickedAgent, setPickedAgent] = useState<string | null>(null)
+  /** The agent CLI a session row picked, which the popover opens on. */
+  const [pickedBackend, setPickedBackend] = useState<string | null>(null)
   // Measured once, when it opens. A strip that moves under it closes it anyway:
   // a resize is a dismissal.
   const [at] = useState<PopupAnchor>(() => ({ below: anchor.getBoundingClientRect() }))
@@ -99,6 +119,7 @@ export function NewTabMenu({
         onDismiss={onDismiss}
         hostName={on?.remote === true ? on.name : undefined}
         initialAgent={pickedAgent}
+        initialBackend={pickedBackend}
       />
     )
   }
@@ -188,14 +209,22 @@ export function NewTabMenu({
     )
   }
 
+  const ctrlN = shortcutLabel('N', { separator: ' ' })
+  const backends = sessionBackends(session.agents?.backends ?? [], session.defaultBackend ?? DEFAULT_SETTINGS.defaultBackend)
+  const sessionRows: MenuEntry[] =
+    backends.length === 0
+      ? [{ kind: 'item', id: 'session', label: 'Session', icon: <TerminalIcon width={13} height={13} />, hint: ctrlN }]
+      : backends.map(
+          (backend, index): MenuEntry => ({
+            kind: 'item',
+            id: `${BACKEND_ENTRY}${backend.id}`,
+            label: backend.name,
+            icon: <TerminalIcon width={13} height={13} />,
+            ...(index === 0 ? { hint: ctrlN } : {})
+          })
+        )
   const kinds: MenuEntry[] = [
-    {
-      kind: 'item',
-      id: 'session',
-      label: 'Session',
-      icon: <TerminalIcon width={13} height={13} />,
-      hint: shortcutLabel('N', { separator: ' ' })
-    },
+    ...sessionRows,
     {
       kind: 'item',
       id: 'profile',
@@ -254,6 +283,9 @@ export function NewTabMenu({
         if (id.startsWith(HOST_ENTRY)) {
           const chosen = id.slice(HOST_ENTRY.length)
           if (chosen !== host) onHostChange?.(chosen)
+        } else if (id.startsWith(BACKEND_ENTRY)) {
+          setPickedBackend(id.slice(BACKEND_ENTRY.length))
+          setStage('session')
         } else if (id === 'browser') {
           onBrowser()
           onDismiss()

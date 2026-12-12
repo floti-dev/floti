@@ -807,10 +807,21 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`EffortLevel::known_at`, and `efforts_known_at` on every channel in
   `EFFORT_CHANNELS`): another level reads as none, and a profile it saves
   with none keeps the level it was not shown.
-- A launcher's Backend picker lists the agent backends of the host it starts
-  on, in the host's order, and shows only with two or more; it chooses the
-  person's pick, then the profile's backend, then Claude Code
-  (`resolveLaunch` in `ui/src/lib/launchAgent.ts`). Model, Effort and
+- No launcher prefers one agent CLI. The default agent CLI is the
+  `defaultBackend` setting (Settings > Sessions, kept on the device, Claude
+  Code out of the box), and a pane's `+` menu has one session row per
+  backend installed on the host it opens on, by name, the default first with
+  Ctrl+N's hint; each opens the session popover on its backend. While the
+  host's backends are being read the menu has one Session row, and the
+  launchers start on the default and name it.
+- A launcher's Backend picker (Ctrl+N's, and the session popover's between
+  Agent and Profile) lists the agent backends of the host it starts on, in
+  the host's order, and shows only with two or more; it chooses the
+  person's pick, then the profile's backend, then the default agent CLI with
+  no agent, then the first offered, so a default the host lacks falls
+  through (`resolveLaunch` in `ui/src/lib/launchAgent.ts`). A reopened
+  conversation is sent with the backend that ran it, whatever is picked.
+  Model, Effort and
   Permissions offer what the chosen backend's descriptor takes: its models
   (a model it does not list is kept, since the host passes any on), the
   chosen model's effort levels (`effortsOf`), and Plan, Ask, Accept edits,

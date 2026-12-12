@@ -2030,6 +2030,17 @@ export interface AppSettings {
    * On by default, because watching children work is what starting them is for.
    */
   showChildrenInParentTab: boolean
+  /**
+   * The agent backend a launcher starts on when nobody picked one: the "+"
+   * menu's first row, the session popover and Ctrl+N. A backend's id, such as
+   * `claude-code` or `codex`. One the host a launch goes to does not have
+   * falls through to the first backend it does (`resolveLaunch`).
+   *
+   * Kept on this device: it is a preference about the launchers this window
+   * draws, and governs nothing a host runs. Claude Code by default, so a
+   * device that never sets it starts where it always did.
+   */
+  defaultBackend: string
 
   /**
    * What quitting the desktop does to the sessions it started on a host, by host:
@@ -2281,6 +2292,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentStartsPerParent: AGENT_STARTS_PER_PARENT.default,
   agentCommandsPerParent: AGENT_COMMANDS_PER_PARENT.default,
   showChildrenInParentTab: true,
+  // `CLAUDE_CODE_BACKEND`, written out: this module is loaded before the one
+  // that declares it is evaluated.
+  defaultBackend: 'claude-code',
   // Empty: this PC's host then ends the sessions the desktop started when it quits,
   // which is what a session on your own computer usually wants, and a host on
   // another computer keeps them running (`quitChoice`).

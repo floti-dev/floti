@@ -1,4 +1,4 @@
-import { CLAUDE_CODE_BACKEND, type EffortLevel, type PermissionMode, type Profile, type Project } from '@floti/core/types'
+import { backendName, CLAUDE_CODE_BACKEND, type EffortLevel, type PermissionMode, type Profile, type Project } from '@floti/core/types'
 import { AUTO_CHOICE, MODE_CHOICES } from './launchAgent'
 
 /**
@@ -226,11 +226,14 @@ export function launchSentence(options: {
   const worktree = resume === null ? (options.worktree ?? null) : null
   // Another backend's program and argv are its adapter's, on the host: the
   // sentence names the backend and says its choices in words.
-  const backend = options.backend ?? null
-  const other = backend !== null && backend.id !== CLAUDE_CODE_BACKEND ? backend : null
+  const backend: { id: string; name: string; resumeCommand?: string | undefined } = options.backend ?? {
+    id: CLAUDE_CODE_BACKEND,
+    name: backendName(CLAUDE_CODE_BACKEND)
+  }
+  const other = backend.id !== CLAUDE_CODE_BACKEND ? backend : null
   const reopening = (): SentencePart[] =>
-    backend?.resumeCommand === undefined
-      ? [{ text: `Reopens “${resume ?? ''}” on ${backend?.name ?? 'Claude Code'}` }]
+    backend.resumeCommand === undefined
+      ? [{ text: `Reopens “${resume ?? ''}” on ${backend.name}` }]
       : [{ text: `Reopens “${resume ?? ''}” with ` }, { text: backend.resumeCommand, mono: true }]
   const parts: SentencePart[] =
     resume !== null
