@@ -7,8 +7,10 @@
 //! not list - a credential file above all - can be named into a template. An
 //! agent's config folder is read through that agent, and each file lands
 //! where that agent keeps it in a project
-//! ([`ConfigSource::in_project`](crate::agent::ConfigSource::in_project)); a
-//! project keeps every agent's files where they are.
+//! ([`ConfigSource::in_project`](crate::agent::ConfigSource::in_project)),
+//! except a file the agent keeps out of templates
+//! ([`ConfigSource::kept_out`](crate::agent::ConfigSource::kept_out)), which
+//! is reported instead; a project keeps every agent's files where they are.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -68,6 +70,13 @@ pub fn resolve_import(
                     "{} holds a credential, which Floti never opens, so it was skipped.",
                     member.rel_path
                 ));
+                continue;
+            }
+            if let Some(reason) = owner
+                .and_then(|agent| agent.backend.config())
+                .and_then(|source| source.kept_out(&member.rel_path))
+            {
+                problems.push(reason.to_owned());
                 continue;
             }
             match target_for(member) {

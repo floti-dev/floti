@@ -820,10 +820,15 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   each file once. `config:effective` is the view a launch on the backend the
   request names would be given (`EffectiveViewRequest.backend`; the first with
   config when it names none), from that backend's `ConfigSource::effective_view`.
+  Codex's view keeps, from the moment a `config.toml` is parsed, only the
+  settings on an allow-list (`SHOWN_SETTINGS`) and each MCP server's name with
+  its `command` or `url`, since secrets can sit anywhere in that file.
   A template import copies a file of an agent's own folder to where that
   agent keeps it in a project (`ConfigSource::in_project`: Codex's skills to
-  `.agents/skills`, its `config.toml`, agents and rules to `.codex/`), a
-  project's file where it is, and never a credential. The profile editor
+  `.agents/skills`, its agents and rules to `.codex/`), a project's file
+  where it is, and never a credential. A file the agent's source keeps out
+  (`ConfigSource::kept_out`), the user's own Codex `config.toml`, is left out
+  with a problem line saying why; a project's `.codex/config.toml` copies. The profile editor
   shows Subagent and MCP only for a backend whose launch applies them, Claude
   Code alone, and asks the prediction of the chosen backend.
 - A workspace has two layers (`agent/workspace.rs`). The portable one,

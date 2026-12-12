@@ -730,6 +730,14 @@ pub trait ConfigSource: Send + Sync {
         let _ = rel_path;
         None
     }
+
+    /// Why a file of the agent's config folder, by its path from that
+    /// folder, is never copied out of it, such as a settings file that can
+    /// hold secrets; `None` for one that may be.
+    fn kept_out(&self, rel_path: &str) -> Option<&'static str> {
+        let _ = rel_path;
+        None
+    }
 }
 
 /// Whether the agent is signed in.

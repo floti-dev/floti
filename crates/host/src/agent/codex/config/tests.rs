@@ -370,7 +370,7 @@ fn a_config_that_is_not_toml_is_a_warning_not_a_failure() {
 fn a_file_of_codex_home_goes_where_a_project_keeps_it_for_codex() {
     for (from, to) in [
         ("AGENTS.md", Some("AGENTS.md")),
-        ("config.toml", Some(".codex/config.toml")),
+        ("config.toml", None),
         (
             "skills/review/SKILL.md",
             Some(".agents/skills/review/SKILL.md"),
@@ -387,4 +387,86 @@ fn a_file_of_codex_home_goes_where_a_project_keeps_it_for_codex() {
     ] {
         assert_eq!(in_project(from).as_deref(), to, "{from}");
     }
+}
+
+#[test]
+fn the_users_own_config_toml_is_kept_out_of_templates_and_says_why() {
+    let reason = kept_out("config.toml").expect("config.toml is kept out");
+    assert!(reason.contains("secrets"), "{reason}");
+    for kept in [
+        "AGENTS.md",
+        "skills/review/SKILL.md",
+        "agents/reviewer.toml",
+        "rules/default.rules",
+        "skills/config.toml",
+    ] {
+        assert_eq!(kept_out(kept), None, "{kept}");
+    }
+}
+
+#[test]
+fn the_effective_view_shows_only_allowed_settings_and_never_a_secret() {
+    let dirs = TestDirs::new();
+    let home = dirs.folder("codex home");
+    let project = dirs.folder("project");
+    // A secret in every place config.toml can hold one, and in a table
+    // Codex might add later.
+    let secrets = "model = \"a-model\"\n\
+         approval_policy = \"on-request\"\n\
+         experimental_secret = \"secret-top-level\"\n\
+         [sandbox_workspace_write]\nnetwork_access = true\nwritable_roots = [\"secret-root\"]\n\
+         [shell_environment_policy.set]\nAPI_KEY = \"secret-shell-env\"\n\
+         [otel.exporter.otlp-http]\nendpoint = \"https://otel.example.com\"\n\
+         [otel.exporter.otlp-http.headers]\nAuthorization = \"secret-otel-header\"\n\
+         [model_providers.corp]\nbase_url = \"https://llm.example.com\"\nenv_key = \"secret-env-key\"\n\
+         [model_providers.corp.http_headers]\nX-Key = \"secret-provider-header\"\n\
+         [future_table]\ntoken = \"secret-future\"\n\
+         [mcp_servers.docs]\ncommand = \"docs-server\"\nargs = [\"--token\", \"secret-arg\"]\n\
+         bearer_token = \"secret-bearer\"\nenv_http_headers = { X = \"secret-env-header\" }\n\
+         [mcp_servers.docs.env]\nDOCS_TOKEN = \"secret-mcp-env\"\n\
+         [mcp_servers.docs.http_headers]\nAuthorization = \"secret-mcp-header\"\n\
+         [mcp_servers.search]\nurl = \"https://search.example.com/mcp\"\n\
+         experimental_bearer_token = \"secret-experimental-bearer\"\n";
+    put(&home.join("config.toml"), secrets);
+    put(&project.join(".codex/config.toml"), secrets);
+
+    let view = backend(&home)
+        .effective_view(&EffectiveInput {
+            cwd: project,
+            ..EffectiveInput::default()
+        })
+        .unwrap();
+
+    let sent = serde_json::to_string(&view).unwrap();
+    assert!(
+        !sent.contains("secret-"),
+        "a secret reached the view: {sent}"
+    );
+    let mut keys: Vec<&str> = view.settings.iter().map(|s| s.key.as_str()).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "approval_policy",
+            "model",
+            "sandbox_workspace_write.network_access"
+        ]
+    );
+    let servers: Vec<(&str, &str)> = view
+        .mcp_servers
+        .iter()
+        .filter(|server| server.scope == McpScope::User)
+        .map(|server| (server.name.as_str(), server.config.as_str()))
+        .collect();
+    assert_eq!(
+        servers,
+        [
+            ("docs", "{\n  \"command\": \"docs-server\"\n}"),
+            (
+                "search",
+                "{\n  \"url\": \"https://search.example.com/mcp\"\n}"
+            ),
+        ]
+    );
+    assert!(view.settings_layers.iter().all(|layer| layer.keys == 3));
 }

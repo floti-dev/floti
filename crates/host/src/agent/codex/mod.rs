@@ -679,6 +679,10 @@ impl ConfigSource for CodexBackend {
     fn in_project(&self, rel_path: &str) -> Option<String> {
         config::in_project(rel_path)
     }
+
+    fn kept_out(&self, rel_path: &str) -> Option<&'static str> {
+        config::kept_out(rel_path)
+    }
 }
 
 /// How Codex takes a workspace: it reads `AGENTS.md` itself, and the

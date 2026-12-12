@@ -16,8 +16,15 @@
 //! MCP servers are the `[mcp_servers.<name>]` tables of the user's
 //! `config.toml` and of the project's `.codex/config.toml`, which Codex
 //! loads only in a project the user trusted (`[projects."<folder>"]
-//! trust_level = "trusted"` in the user's file). A server's environment,
-//! headers and token are left out of what is shown of it.
+//! trust_level = "trusted"` in the user's file).
+//!
+//! A `config.toml` can hold secrets anywhere: a server's environment,
+//! headers and token, `shell_environment_policy.set`, an exporter's headers,
+//! and whatever Codex adds next. So what is shown of one is chosen when it
+//! is parsed, by an allow-list: the settings in [`SHOWN_SETTINGS`], each
+//! server's name with its `command` or `url`, and which folders the user
+//! trusts, which is used and never shown. Nothing else is kept. For the same
+//! reason the user's own `config.toml` is never copied into a template.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -278,26 +285,56 @@ fn read_toml(path: &Path) -> std::result::Result<Option<Table>, String> {
     }
 }
 
-/// Keys whose values are secrets or the user's machine, never shown: a
-/// server's environment, headers and token, and the tables `config.toml`
-/// keeps of folders and providers.
-const HIDDEN_KEYS: &[&str] = &[
-    "env",
-    "http_headers",
-    "bearer_token",
-    "experimental_bearer_token",
+/// The settings shown of a `config.toml`, by their dotted path: Codex's
+/// documented settings that hold no secret and name nothing of the user's
+/// machine. A table is never shown whole, so a key Codex adds to one later
+/// stays hidden until it is listed here.
+const SHOWN_SETTINGS: &[&str] = &[
+    "model",
+    "model_provider",
+    "model_reasoning_effort",
+    "model_reasoning_summary",
+    "model_verbosity",
+    "model_context_window",
+    "model_max_output_tokens",
+    "model_auto_compact_token_limit",
+    "model_supports_reasoning_summaries",
+    "approval_policy",
+    "sandbox_mode",
+    "sandbox_workspace_write.network_access",
+    "sandbox_workspace_write.exclude_tmpdir_env_var",
+    "sandbox_workspace_write.exclude_slash_tmp",
+    "profile",
+    "file_opener",
+    "hide_agent_reasoning",
+    "show_raw_agent_reasoning",
+    "disable_response_storage",
+    "project_doc_max_bytes",
+    "history.persistence",
+    "tools.web_search",
+    "tools.view_image",
+    "tui.notifications",
 ];
-const HIDDEN_TABLES: &[&str] = &["mcp_servers", "projects", "model_providers"];
 
-/// One `config.toml`, as a layer of settings.
+/// What is kept of one MCP server: its name and how it is reached.
+struct Server {
+    name: String,
+    command: Option<String>,
+    url: Option<String>,
+}
+
+/// One `config.toml`, as a layer of settings, holding only what may be
+/// shown (and the folders it trusts) from the moment it is parsed.
 struct Layer {
     kind: SettingsLayerKind,
     file: PathBuf,
     exists: bool,
-    table: Option<Table>,
     error: Option<String>,
-    /// Leaf path to the JSON of its value, in the file's order.
+    /// Each shown setting's path to the JSON of its value.
     values: Vec<(String, String)>,
+    servers: Vec<Server>,
+    /// The folders `[projects]` trusts, folded as [`fold_key`] does.
+    trusted: Vec<String>,
 }
 
 impl Layer {
@@ -306,21 +343,55 @@ impl Layer {
             Ok(table) => (table, None),
             Err(error) => (None, Some(error)),
         };
-        let mut values = Vec::new();
-        if let Some(table) = &table {
-            for (key, value) in table {
-                if !HIDDEN_TABLES.contains(&key.as_str()) {
-                    flatten(value, key, &mut values);
-                }
-            }
-        }
+        let exists = table.is_some() || error.is_some();
+        let table = table.unwrap_or_default();
+        let values = SHOWN_SETTINGS
+            .iter()
+            .filter_map(|key| {
+                let value = lookup(&table, key)?;
+                (!value.is_table()).then(|| ((*key).to_owned(), json_of(value).to_string()))
+            })
+            .collect();
+        let servers = table
+            .get("mcp_servers")
+            .and_then(Value::as_table)
+            .map(|servers| {
+                servers
+                    .iter()
+                    .filter_map(|(name, server)| {
+                        let server = server.as_table()?;
+                        let text =
+                            |key: &str| server.get(key).and_then(Value::as_str).map(str::to_owned);
+                        Some(Server {
+                            name: name.clone(),
+                            command: text("command"),
+                            url: text("url"),
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let trusted = table
+            .get("projects")
+            .and_then(Value::as_table)
+            .map(|projects| {
+                projects
+                    .iter()
+                    .filter(|(_, entry)| {
+                        entry.get("trust_level").and_then(Value::as_str) == Some("trusted")
+                    })
+                    .map(|(folder, _)| fold_key(folder))
+                    .collect()
+            })
+            .unwrap_or_default();
         Self {
             kind,
             file,
-            exists: table.is_some() || error.is_some(),
-            table,
+            exists,
             error,
             values,
+            servers,
+            trusted,
         }
     }
 
@@ -330,42 +401,20 @@ impl Layer {
             .find(|(name, _)| name == key)
             .map(|(_, value)| value.as_str())
     }
-
-    fn servers(&self) -> Vec<(&String, &Table)> {
-        self.table
-            .as_ref()
-            .and_then(|table| table.get("mcp_servers"))
-            .and_then(Value::as_table)
-            .map(|servers| {
-                servers
-                    .iter()
-                    .filter_map(|(name, server)| Some((name, server.as_table()?)))
-                    .collect()
-            })
-            .unwrap_or_default()
-    }
 }
 
-/// Tables are descended into; an array is a leaf, as Codex takes a list
-/// whole. A hidden key is left out with all it holds.
-fn flatten(value: &Value, path: &str, into: &mut Vec<(String, String)>) {
-    if path
-        .rsplit('.')
-        .next()
-        .is_some_and(|key| HIDDEN_KEYS.contains(&key))
-    {
-        return;
+/// The value at a dotted path of `table`.
+fn lookup<'a>(table: &'a Table, path: &str) -> Option<&'a Value> {
+    let mut parts = path.split('.');
+    let mut value = table.get(parts.next()?)?;
+    for part in parts {
+        value = value.as_table()?.get(part)?;
     }
-    match value {
-        Value::Table(table) if !table.is_empty() => {
-            for (key, child) in table {
-                flatten(child, &format!("{path}.{key}"), into);
-            }
-        }
-        _ => into.push((path.to_owned(), json_of(value).to_string())),
-    }
+    Some(value)
 }
 
+/// A shown setting's value as JSON. Only scalars and lists of them reach
+/// here: [`SHOWN_SETTINGS`] names no table.
 fn json_of(value: &Value) -> serde_json::Value {
     match value {
         Value::String(text) => serde_json::Value::String(text.clone()),
@@ -374,13 +423,7 @@ fn json_of(value: &Value) -> serde_json::Value {
         Value::Boolean(flag) => serde_json::Value::Bool(*flag),
         Value::Datetime(at) => serde_json::Value::String(at.to_string()),
         Value::Array(items) => serde_json::Value::Array(items.iter().map(json_of).collect()),
-        Value::Table(table) => serde_json::Value::Object(
-            table
-                .iter()
-                .filter(|(key, _)| !HIDDEN_KEYS.contains(&key.as_str()))
-                .map(|(key, child)| (key.clone(), json_of(child)))
-                .collect(),
-        ),
+        Value::Table(_) => serde_json::Value::Null,
     }
 }
 
@@ -411,16 +454,7 @@ fn fold_key(path: &str) -> String {
 /// `.codex/config.toml` Codex loads.
 fn trusted(user: &Layer, cwd: &Path) -> bool {
     let wanted = fold_key(&cwd.display().to_string());
-    user.table
-        .as_ref()
-        .and_then(|table| table.get("projects"))
-        .and_then(Value::as_table)
-        .is_some_and(|projects| {
-            projects.iter().any(|(folder, entry)| {
-                fold_key(folder) == wanted
-                    && entry.get("trust_level").and_then(Value::as_str) == Some("trusted")
-            })
-        })
+    user.trusted.contains(&wanted)
 }
 
 /// Every MCP server a session in `cwd` could load: the project's, which
@@ -434,7 +468,8 @@ fn effective_mcp(project: &Layer, user: &Layer, cwd: &Path) -> Vec<EffectiveMcpS
         McpScope::User | McpScope::Local => "user",
     };
     for (layer, scope) in [(project, McpScope::Project), (user, McpScope::User)] {
-        for (name, server) in layer.servers() {
+        for server in &layer.servers {
+            let name = &server.name;
             let shadowed_by = seen.get(name).map(|first| scope_name(*first).to_owned());
             seen.entry(name.clone()).or_insert(scope);
             let (approved, approved_by) = if scope == McpScope::Project {
@@ -445,13 +480,19 @@ fn effective_mcp(project: &Layer, user: &Layer, cwd: &Path) -> Vec<EffectiveMcpS
             } else {
                 (None, None)
             };
-            let config = json_of(&Value::Table(server.clone()));
+            let mut config = serde_json::Map::new();
+            if let Some(command) = &server.command {
+                config.insert("command".to_owned(), command.clone().into());
+            }
+            if let Some(url) = &server.url {
+                config.insert("url".to_owned(), url.clone().into());
+            }
             rows.push(EffectiveMcpServer {
                 name: name.clone(),
                 scope,
                 file: layer.file.display().to_string(),
                 config: serde_json::to_string_pretty(&config).unwrap_or_default(),
-                transport: if server.contains_key("url") {
+                transport: if server.url.is_some() {
                     "http".to_owned()
                 } else {
                     "stdio".to_owned()
@@ -687,17 +728,27 @@ pub(super) fn effective_view(backend: &CodexBackend, input: &EffectiveInput) -> 
 
 /// Where a file of `$CODEX_HOME` goes in a project Codex reads: its
 /// `AGENTS.md` at the top, its skills in the shared `.agents/skills`, and
-/// its `config.toml`, agents and rules in the project's `.codex`. Its
-/// prompts have no place in a project, and nothing else is configuration.
+/// its agents and rules in the project's `.codex`. Its `config.toml` is
+/// never copied (see [`kept_out`]), its prompts have no place in a project,
+/// and nothing else is configuration.
 pub(super) fn in_project(rel_path: &str) -> Option<String> {
     let (top, rest) = rel_path.split_once('/').unwrap_or((rel_path, ""));
     match (top, rest) {
         ("AGENTS.md" | "AGENTS.override.md", "") => Some(top.to_owned()),
-        (CONFIG_FILE, "") => Some(format!(".codex/{CONFIG_FILE}")),
         ("skills", rest) if !rest.is_empty() => Some(format!(".agents/skills/{rest}")),
         ("agents" | "rules", rest) if !rest.is_empty() => Some(format!(".codex/{rel_path}")),
         _ => None,
     }
+}
+
+/// Why a file of `$CODEX_HOME` is never copied out of it: the user's own
+/// `config.toml` can hold tokens, environment, headers and the folders they
+/// trust, and a template seeds folders that get committed.
+pub(super) fn kept_out(rel_path: &str) -> Option<&'static str> {
+    (rel_path == CONFIG_FILE).then_some(
+        "config.toml was left out: a user's own Codex config can hold secrets \
+         (tokens, environment, headers), so Floti never copies it into a template.",
+    )
 }
 
 #[cfg(test)]

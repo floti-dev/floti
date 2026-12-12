@@ -546,7 +546,14 @@ async fn copies_from_codexs_own_folder_into_where_a_project_keeps_each_file_for_
         })
         .unwrap();
 
-    assert!(result.problems.is_empty(), "{:?}", result.problems);
+    // The user's own config.toml can hold secrets, so it is never copied.
+    assert_eq!(result.problems.len(), 1, "{:?}", result.problems);
+    assert!(
+        result.problems[0].starts_with("config.toml was left out")
+            && result.problems[0].contains("secrets"),
+        "{:?}",
+        result.problems
+    );
     let mut created = result.created.clone();
     created.sort();
     assert_eq!(
@@ -555,16 +562,82 @@ async fn copies_from_codexs_own_folder_into_where_a_project_keeps_each_file_for_
             ".agents/skills/review/SKILL.md",
             ".agents/skills/review/checklist.md",
             ".codex/agents/reviewer.toml",
-            ".codex/config.toml",
             "AGENTS.md"
         ]
     );
     let kit = world.templates().join("kit");
-    assert_eq!(
-        std::fs::read_to_string(kit.join(".codex/config.toml")).unwrap(),
-        "model = \"m\"\n"
-    );
+    assert!(!kit.join(".codex/config.toml").exists());
     assert!(!kit.join("auth.json").exists());
+}
+
+#[tokio::test]
+async fn no_secret_of_codexs_own_config_reaches_a_template() {
+    const TOKEN: &str = "sk-fixture-token-never-copied";
+    let world = World::after(|dirs| {
+        let home = codex_home(dirs);
+        put(&home.join("AGENTS.md"), "# mine\n");
+        put(
+            &home.join("config.toml"),
+            &format!(
+                "model = \"m\"\n[mcp_servers.docs]\nurl = \"https://docs.example.com/mcp\"\n\
+                 bearer_token = \"{TOKEN}\"\n[mcp_servers.docs.env]\nDOCS_TOKEN = \"{TOKEN}\"\n"
+            ),
+        );
+        put(
+            &home.join("skills/review/SKILL.md"),
+            "---\nname: review\n---\n",
+        );
+        put(
+            &home.join("agents/reviewer.toml"),
+            "description = \"Reviews.\"\n",
+        );
+    });
+    let home = codex_home(&world.dirs);
+    let _: TemplateWriteResult = world
+        .ask::<CreateTemplate>(&CreateTemplateRequest {
+            name: "kit".into(),
+            label: None,
+            description: None,
+        })
+        .unwrap();
+
+    // Everything the user could tick in Codex's folder.
+    let _: TemplateImportResult = world
+        .ask::<ImportIntoTemplate>(&ImportIntoTemplateRequest {
+            template: "kit".into(),
+            scope_path: text(&home),
+            paths: [
+                "AGENTS.md",
+                "config.toml",
+                "skills/review/SKILL.md",
+                "agents/reviewer.toml",
+            ]
+            .iter()
+            .map(|rel| text(&home.join(rel)))
+            .collect(),
+        })
+        .unwrap();
+
+    let mut pending = vec![world.templates().join("kit")];
+    let mut read = 0;
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let entry = entry.unwrap();
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                pending.push(entry.path());
+            } else if kind.is_file() {
+                let bytes = std::fs::read(entry.path()).unwrap();
+                assert!(
+                    !String::from_utf8_lossy(&bytes).contains(TOKEN),
+                    "{} holds the token",
+                    entry.path().display()
+                );
+                read += 1;
+            }
+        }
+    }
+    assert!(read >= 3, "the import copied the other files ({read} read)");
 }
 
 #[tokio::test]
