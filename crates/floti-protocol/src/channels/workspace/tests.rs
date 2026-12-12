@@ -266,6 +266,22 @@ fn inventory() -> ClaudeInventory {
         mcp: false,
         agents_md: true,
         agents_dir: true,
+        backends: Some(vec![
+            BackendInventory {
+                backend: BackendId::claude_code(),
+                files: vec![".claude/".into(), "CLAUDE.md".into()],
+                skills: 4,
+                commands: Some(20),
+                agents: Some(1),
+            },
+            BackendInventory {
+                backend: BackendId::new("codex"),
+                files: vec!["AGENTS.md".into(), ".agents/".into()],
+                skills: 2,
+                commands: None,
+                agents: None,
+            },
+        ]),
     }
 }
 
@@ -739,7 +755,7 @@ fn an_inventory_without_the_shared_shape_is_read_and_sent_as_before_protocol_4_2
     let read: ClaudeInventory = serde_json::from_value(before.clone()).unwrap();
     assert!(!read.agents_md && !read.agents_dir);
     // A folder with neither is sent in the shape an older client knows.
-    assert_eq!(serde_json::to_value(read).unwrap(), before);
+    assert_eq!(serde_json::to_value(&read).unwrap(), before);
     let shared = ClaudeInventory {
         agents_md: true,
         agents_dir: true,

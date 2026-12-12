@@ -10,18 +10,27 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use floti_protocol::channels::workspace::{
-    ClaudeInventory, DiscoveryError, DiscoveryResult, GitState, HostSettingsPatch, Millis, Project,
-    ProjectKind,
+    BackendInventory, ClaudeInventory, DiscoveryError, DiscoveryResult, GitState,
+    HostSettingsPatch, Millis, Project, ProjectKind,
 };
+use floti_protocol::{BackendId, WorkspaceSupport};
 
 use super::git::parse_git_status;
-use super::inventory::read_inventory;
+use super::inventory::{AgentProjects, read_inventory};
 use super::scan::{disproved_project_paths, orphaned_project_paths, scan};
 use super::suggest::{find_enclosing_workspace, suggest_roots};
 use super::*;
+use crate::agent::claude_code;
+use crate::platform::links::{FolderLinks, Native};
 use crate::store::Store;
 use crate::store::projects::EMPTY_INVENTORY;
 use crate::testkit::{GitRepo, TestDirs};
+
+/// Claude Code and Codex, in the host's order, as a host with both reads
+/// what a project holds.
+fn agents() -> AgentProjects {
+    AgentProjects::claude_code_and_codex()
+}
 
 fn state(branch: Option<&str>, detached: bool, dirty: u32, ahead: u32, behind: u32) -> GitState {
     GitState {
@@ -303,7 +312,7 @@ fn workspace_folder(root: &Path) -> PathBuf {
 
 /// What the scan made of `dev`: its name, template and the names of its repos.
 fn read_back(dev: &Path) -> (String, Option<String>, Vec<String>) {
-    let result = scan(&[dev.to_string_lossy().into_owned()], false);
+    let result = scan(&[dev.to_string_lossy().into_owned()], false, &agents());
     assert_eq!(result.workspaces.len(), 1, "{result:?}");
     let workspace = &result.workspaces[0];
     let dev_row = result
@@ -431,7 +440,7 @@ impl World {
         let dirs = TestDirs::new();
         let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
         let settings = Arc::new(SettingsService::new(Arc::clone(&store)));
-        let service = DiscoveryService::new(store, Arc::clone(&settings), None);
+        let service = DiscoveryService::new(store, Arc::clone(&settings), None, agents());
         let first = dirs.folder("projects");
         for name in ["alpha", "beta"] {
             std::fs::create_dir_all(first.join(name).join(".git")).unwrap();
@@ -459,7 +468,7 @@ impl World {
             })
             .unwrap();
         let ticket = self.service.begin_scan().unwrap();
-        let result = scan(&ticket.roots, false);
+        let result = scan(&ticket.roots, false, &agents());
         (ticket, result)
     }
 
@@ -592,8 +601,13 @@ impl Fixtures {
     /// The fixtures under `relative` (each a folder in this test's root)
     /// scanned as the roots, without git.
     fn scan_of(&self, relative: &[&str]) -> DiscoveryResult {
+        self.scan_with(relative, &agents())
+    }
+
+    /// The same, read by a host whose agent CLIs are `agents`.
+    fn scan_with(&self, relative: &[&str], agents: &AgentProjects) -> DiscoveryResult {
         let roots: Vec<String> = relative.iter().map(|path| self.text(path)).collect();
-        scan(&roots, false)
+        scan(&roots, false, agents)
     }
 }
 
@@ -939,7 +953,7 @@ fn inventory_of(files: &[(&str, &str)]) -> ClaudeInventory {
     for (path, content) in files {
         world.file(&format!("project/{path}"), content);
     }
-    read_inventory(&world.path("project"))
+    read_inventory(&world.path("project"), &agents())
 }
 
 #[test]
@@ -956,6 +970,7 @@ fn reports_nothing_for_a_directory_with_no_claude_folder_and_no_claude_md() {
             mcp: false,
             agents_md: false,
             agents_dir: false,
+            backends: Some(Vec::new()),
         }
     );
 }
@@ -1062,7 +1077,7 @@ fn a_mcp_json_counts_with_no_claude_folder_beside_it() {
 fn an_agents_folder_alone_is_seen_with_nothing_in_it() {
     let world = Fixtures::new();
     world.dir("project/.agents");
-    let inventory = read_inventory(&world.path("project"));
+    let inventory = read_inventory(&world.path("project"), &agents());
     assert!(inventory.agents_dir);
     assert!(!inventory.agents_md);
     assert_eq!(inventory.skills, 0);
@@ -1085,4 +1100,152 @@ fn a_starter_workspace_is_scanned_with_its_agents_md() {
     assert!(hub.inventory.agents_md && hub.inventory.agents_dir);
     assert_eq!(hub.inventory.skills, 1);
     assert!(!hub.has_claude_dir);
+}
+
+// ---------------------------------------------------------------------------
+// What each agent CLI keeps in a project, from its backend's workspace
+// support: the markers that make a folder a project, and what is counted.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_folder_with_only_a_codex_projects_files_and_no_git_is_a_project() {
+    let world = Fixtures::new();
+    world.dir("repos/beta");
+    for marker in [
+        "alpha/AGENTS.md",
+        "alpha/.agents/skills/plan/SKILL.md",
+        "alpha/.codex/config.toml",
+    ] {
+        let _ = std::fs::remove_dir_all(world.path("repos/alpha"));
+        world.file(&format!("repos/{marker}"), "");
+        let result = world.scan_of(&["repos"]);
+        assert_eq!(names(&result), sorted(&["alpha", "beta"]), "{marker}");
+        assert!(!world.path("repos/alpha/.git").exists());
+    }
+}
+
+#[test]
+fn a_file_only_another_agent_cli_keeps_marks_nothing_on_a_host_without_it() {
+    let world = Fixtures::new();
+    world.file("repos/alpha/AGENTS.md", "");
+    world.dir("repos/beta");
+    let claude_only =
+        AgentProjects::new([(BackendId::claude_code(), claude_code::workspace_support())]);
+    assert_eq!(names(&world.scan_with(&["repos"], &claude_only)), ["repos"]);
+    assert_eq!(
+        names(&world.scan_of(&["repos"])),
+        sorted(&["alpha", "beta"])
+    );
+}
+
+#[test]
+fn a_backend_that_keeps_nothing_in_a_project_is_not_one_of_them() {
+    let plain = AgentProjects::new([(BackendId::new("shell"), WorkspaceSupport::default())]);
+    let world = Fixtures::new();
+    world.file("project/AGENTS.md", "");
+    assert_eq!(
+        read_inventory(&world.path("project"), &plain).backends,
+        Some(Vec::new())
+    );
+}
+
+#[test]
+fn a_codex_project_is_counted_for_codex_alone_with_no_commands_or_subagents() {
+    let inventory = inventory_of(&[
+        ("AGENTS.md", "# rules"),
+        (".agents/skills/plan/SKILL.md", ""),
+        (".agents/skills/review/SKILL.md", ""),
+        (".codex/config.toml", ""),
+    ]);
+    assert_eq!(
+        inventory.backends,
+        Some(vec![BackendInventory {
+            backend: BackendId::new("codex"),
+            files: vec!["AGENTS.md".into(), ".agents/".into(), ".codex/".into()],
+            skills: 2,
+            commands: None,
+            agents: None,
+        }])
+    );
+}
+
+#[test]
+fn a_claude_project_is_counted_for_claude_code_alone() {
+    let inventory = inventory_of(&[
+        ("CLAUDE.md", "# rules"),
+        (".claude/skills/notes/SKILL.md", ""),
+        (".claude/commands/spec/plan.md", ""),
+        (".claude/agents/reviewer.md", ""),
+        (".claude/settings.local.json", "{}"),
+        (".mcp.json", "{}"),
+    ]);
+    assert_eq!(
+        inventory.backends,
+        Some(vec![BackendInventory {
+            backend: BackendId::claude_code(),
+            files: vec![
+                ".claude/".into(),
+                "CLAUDE.md".into(),
+                ".claude/settings.local.json".into(),
+                ".mcp.json".into(),
+            ],
+            skills: 1,
+            commands: Some(1),
+            agents: Some(1),
+        }])
+    );
+}
+
+#[test]
+fn a_folder_holding_both_is_counted_for_each_in_the_hosts_order() {
+    let inventory = inventory_of(&[
+        ("AGENTS.md", ""),
+        ("CLAUDE.md", ""),
+        (".claude/skills/notes/SKILL.md", ""),
+        (".agents/skills/plan/SKILL.md", ""),
+    ]);
+    let kept = inventory.backends.unwrap();
+    let by: Vec<(&str, &[String], u32)> = kept
+        .iter()
+        .map(|each| (each.backend.as_str(), each.files.as_slice(), each.skills))
+        .collect();
+    // Claude Code is given both skills folders; Codex the shared one.
+    assert_eq!(
+        by,
+        [
+            (
+                "claude-code",
+                &[".claude/".to_owned(), "CLAUDE.md".to_owned()][..],
+                2
+            ),
+            (
+                "codex",
+                &["AGENTS.md".to_owned(), ".agents/".to_owned()][..],
+                1
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_skills_folder_linked_from_elsewhere_is_not_walked_into() {
+    let world = Fixtures::new();
+    world.file("elsewhere/skills/far/SKILL.md", "");
+    world.file("project/AGENTS.md", "");
+    world.file("project/.agents/skills/near/SKILL.md", "");
+    Native
+        .link_folder(
+            &world.path("elsewhere/skills"),
+            &world.path("project/.agents/skills/linked"),
+        )
+        .unwrap();
+
+    let inventory = read_inventory(&world.path("project"), &agents());
+
+    assert_eq!(inventory.backends.unwrap()[0].skills, 1);
+    // The link is removed by itself, never through it.
+    Native
+        .unlink_folder(&world.path("project/.agents/skills/linked"))
+        .unwrap();
+    assert!(world.path("elsewhere/skills/far/SKILL.md").exists());
 }

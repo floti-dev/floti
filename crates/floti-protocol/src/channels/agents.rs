@@ -29,11 +29,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::BackendDescriptor;
 use crate::channel::Catalogue;
 use crate::channels::common::PermissionMode;
 use crate::channels::sessions::EffortLevel;
 use crate::channels::workspace::RenderedMarkdown;
+use crate::{BackendDescriptor, BackendId};
 
 pub fn declare(catalogue: &mut Catalogue) {
     catalogue
@@ -114,6 +114,12 @@ pub struct AgentsListing {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub installed: Option<Vec<BackendDescriptor>>,
+    /// The backend a start that names none, and no profile that names one,
+    /// runs on now, by the host's order: its default agent CLI where that is
+    /// ready, else the first that is. Null from a host before protocol 4.11.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub starts_on: Option<BackendId>,
 }
 
 /// One agent, as a listing shows it.

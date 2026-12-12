@@ -909,6 +909,18 @@
             "$ref": "#/$defs/ShippedAgent"
           },
           "type": "array"
+        },
+        "startsOn": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackendId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The backend a start that names none, and no profile that names one,\nruns on now, by the host's order: its default agent CLI where that is\nready, else the first that is. Null from a host before protocol 4.11."
         }
       },
       "required": [
@@ -1507,6 +1519,51 @@
       "description": "Names an agent backend, such as `claude-code`.\n\nOpen-ended on purpose: a new backend on the host must not need a new\nclient to decode the sessions it runs.",
       "type": "string"
     },
+    "BackendInventory": {
+      "description": "What one agent CLI keeps in a project, read through its backend's\nworkspace support (`WorkspaceSupport::project_files` and the parts it\ntakes).",
+      "properties": {
+        "agents": {
+          "description": "Its subagent definitions; null for an agent CLI that takes none from\na project.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "backend": {
+          "$ref": "#/$defs/BackendId"
+        },
+        "commands": {
+          "description": "Its commands; null for an agent CLI that takes none from a project.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "files": {
+          "description": "Its project files the folder holds, as its workspace support names\nthem (`.claude/`, `CLAUDE.md`, `.claude/settings.json`), in that\norder. Never empty.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "skills": {
+          "description": "The skills a session on it is given from the project.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "backend",
+        "files",
+        "skills"
+      ],
+      "type": "object"
+    },
     "BackendStatus": {
       "description": "What the host found out about one backend's executable.\n\nCarries no credential. Whether the backend is signed in is decided from a\nsign-in artefact existing, never from opening one, and the remedy for \"no\"\nis a sentence naming the backend's own command.",
       "properties": {
@@ -2094,7 +2151,7 @@
       "type": "object"
     },
     "ClaudeInventory": {
-      "description": "What a project holds in either shape a workspace is written in: Claude's\n(`CLAUDE.md` and `.claude/`) and the shared one (`AGENTS.md` and\n`.agents/skills`), counted the way a launch composes them.",
+      "description": "What a project holds in either shape a workspace is written in: Claude's\n(`CLAUDE.md` and `.claude/`) and the shared one (`AGENTS.md` and\n`.agents/skills`), counted the way a launch composes them, and what each\nagent CLI the host runs keeps there.",
       "properties": {
         "agents": {
           "format": "uint32",
@@ -2108,6 +2165,16 @@
         "agentsMd": {
           "description": "An `AGENTS.md` in the project: the shared shape's instructions file.\nAbsent reads false, as it does from a host before protocol 4.2.",
           "type": "boolean"
+        },
+        "backends": {
+          "description": "What each of the host's agent CLIs keeps in the project, in the\nhost's order, one for each that has any of its project files there.\n`[]` is a folder none of them keeps anything in. Null is a host before\nprotocol 4.11, or a row cached before it, which did not look.",
+          "items": {
+            "$ref": "#/$defs/BackendInventory"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "claudeMd": {
           "type": "boolean"
@@ -11690,6 +11757,13 @@
           },
           "type": "array"
         },
+        "projectFiles": {
+          "description": "What it keeps in a project, each a path from the project's folder,\na folder's ending in `/`, in the order a project page lists them\n(`.claude/`, `CLAUDE.md`, `.claude/settings.json`). One at the\nfolder's top level marks a folder as a project. Empty for a backend\nthat keeps nothing there, and from a host before protocol 4.11.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "takes": {
           "description": "The parts that reach it.",
           "items": {
@@ -13849,5 +13923,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.10"
+  "x-protocolVersion": "4.11"
 }

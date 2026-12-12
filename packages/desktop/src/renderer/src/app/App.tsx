@@ -237,7 +237,6 @@ import {
   type HostChoice,
   type HostChoiceHost,
   AddHostDialog,
-  sessionBackends,
 } from "@floti/ui";
 import { sidebarFor, type SidebarView } from "./sidebarFor";
 import { viewRailItems } from "./railViews";
@@ -361,6 +360,7 @@ import { ConversationPane } from "./ConversationPane";
 import { useLauncher } from "./useLauncher";
 import { useProfiles } from "./useProfiles";
 import { useInstalledBackends } from "./useInstalledBackends";
+import { startOrder } from "./launchBackends";
 import { useLaunchBackends } from "./useLaunchBackends";
 import { useStartFailure } from "./useStartFailure";
 import { launchTarget } from "./launchTarget";
@@ -1366,10 +1366,12 @@ export function App(): JSX.Element {
   );
   /**
    * What the tree's `+` and a project page's Start offer on `host`: its
-   * installed agent CLIs, the one a start that names none runs on first.
+   * installed agent CLIs, the one a start that names none runs on first:
+   * the host's pick from its order and what is ready, or its default agent
+   * CLI from a host that does not say.
    */
   const launchBackendsOn = (host: string) =>
-    sessionBackends(installedOn.get(host) ?? [], defaultBackendOn(host));
+    startOrder(installedOn.get(host), defaultBackendOn(host));
   const roomOf = useFamilyRoomOf();
   const family = useMemo<FamilyScope | null>(
     () =>

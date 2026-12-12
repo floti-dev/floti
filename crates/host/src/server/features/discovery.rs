@@ -24,7 +24,7 @@ use floti_protocol::channels::workspace::{
 use super::config::off_the_workers;
 use super::{Caller, Feature, FeatureContext};
 use crate::server::events::Events;
-use crate::workspace::discovery::{DiscoveryService, GitStates, ScanTicket, scan};
+use crate::workspace::discovery::{AgentProjects, DiscoveryService, GitStates, ScanTicket, scan};
 
 pub(crate) struct Discovery {
     scanner: Arc<Scanner>,
@@ -54,6 +54,7 @@ impl Discovery {
             context.hosted.ledger().shared_store(),
             Arc::clone(&workspace.settings),
             workspace.run.home.clone(),
+            AgentProjects::of(context.hosted.backends()),
         );
         context.events.serve_state_from::<DiscoveryUpdated>(&None)?;
         context
@@ -79,7 +80,13 @@ impl Discovery {
 }
 
 fn first_scan(scanner: &Weak<Scanner>, ticket: &ScanTicket) {
-    let result = scan::scan(&ticket.roots, true);
+    let Some(agents) = scanner
+        .upgrade()
+        .map(|scanner| scanner.service.agents().clone())
+    else {
+        return;
+    };
+    let result = scan::scan(&ticket.roots, true, &agents);
     let Some(scanner) = scanner.upgrade() else {
         return;
     };

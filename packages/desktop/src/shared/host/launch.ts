@@ -86,6 +86,7 @@ export function launchAgentsFromHost(
     // A host from 4.7 lists its backends as they are now (an agent CLI
     // updated since the connection was made); an older one's welcome stands.
     backends: installedBackends(listing.installed ?? backends, setup),
+    ...(listing.startsOn === undefined || listing.startsOn === null ? {} : { startsOn: listing.startsOn }),
     folder: listing.folder,
     readOnly: listing.readOnly,
     shipped: listing.shipped.map(({ name, description }) => ({ name, description }))

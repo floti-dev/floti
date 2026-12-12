@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::Millis;
+use crate::BackendId;
 
 request_channel!(
     /// Rows from the last scan, for painting before a fresh one finishes.
@@ -65,8 +66,9 @@ pub enum ProjectKind {
 
 /// What a project holds in either shape a workspace is written in: Claude's
 /// (`CLAUDE.md` and `.claude/`) and the shared one (`AGENTS.md` and
-/// `.agents/skills`), counted the way a launch composes them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+/// `.agents/skills`), counted the way a launch composes them, and what each
+/// agent CLI the host runs keeps there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeInventory {
     /// The skills in `.claude/skills` and `.agents/skills`, a skill folder
@@ -89,6 +91,33 @@ pub struct ClaudeInventory {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub agents_dir: bool,
+    /// What each of the host's agent CLIs keeps in the project, in the
+    /// host's order, one for each that has any of its project files there.
+    /// `[]` is a folder none of them keeps anything in. Null is a host before
+    /// protocol 4.11, or a row cached before it, which did not look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub backends: Option<Vec<BackendInventory>>,
+}
+
+/// What one agent CLI keeps in a project, read through its backend's
+/// workspace support (`WorkspaceSupport::project_files` and the parts it
+/// takes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BackendInventory {
+    pub backend: BackendId,
+    /// Its project files the folder holds, as its workspace support names
+    /// them (`.claude/`, `CLAUDE.md`, `.claude/settings.json`), in that
+    /// order. Never empty.
+    pub files: Vec<String>,
+    /// The skills a session on it is given from the project.
+    pub skills: u32,
+    /// Its commands; null for an agent CLI that takes none from a project.
+    pub commands: Option<u32>,
+    /// Its subagent definitions; null for an agent CLI that takes none from
+    /// a project.
+    pub agents: Option<u32>,
 }
 
 /// A working tree's summary, for a project's chips.

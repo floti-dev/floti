@@ -2,7 +2,8 @@
 //!
 //! - [`scan`]: walking the roots into workspaces and projects, and which
 //!   cached rows a scan or a removed root proves wrong.
-//! - [`inventory`]: what a project's `.claude/` holds.
+//! - [`inventory`]: what a project holds, and what each agent CLI keeps
+//!   there.
 //! - [`git`]: a working tree's branch and change counts, by running `git`.
 //! - [`suggest`]: first-run guesses for a scan root.
 //!
@@ -18,6 +19,8 @@ pub mod git;
 pub mod inventory;
 pub mod scan;
 pub mod suggest;
+
+pub use inventory::AgentProjects;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -58,6 +61,8 @@ struct Scans {
 pub struct DiscoveryService {
     store: Arc<Mutex<Store>>,
     settings: Arc<SettingsService>,
+    /// What each of the host's agent CLIs keeps in a project.
+    agents: AgentProjects,
     /// Where suggestions look for `~/.harness`.
     home: Option<PathBuf>,
     scans: Mutex<Scans>,
@@ -74,10 +79,12 @@ impl DiscoveryService {
         store: Arc<Mutex<Store>>,
         settings: Arc<SettingsService>,
         home: Option<PathBuf>,
+        agents: AgentProjects,
     ) -> Self {
         Self {
             store,
             settings,
+            agents,
             home,
             scans: Mutex::new(Scans::default()),
             refreshing: Mutex::new(()),
@@ -91,6 +98,12 @@ impl DiscoveryService {
         read_cached_projects(lock(&self.store).connection())
     }
 
+    /// What each of the host's agent CLIs keeps in a project, as scans read
+    /// it.
+    pub fn agents(&self) -> &AgentProjects {
+        &self.agents
+    }
+
     /// The last scan's result, if one has landed.
     pub fn last(&self) -> Option<DiscoveryResult> {
         lock(&self.scans).last.clone()
@@ -100,7 +113,7 @@ impl DiscoveryService {
     /// result.
     pub fn scan(&self, include_git: bool) -> Result<DiscoveryResult> {
         let ticket = self.begin_scan()?;
-        let result = scan::scan(&ticket.roots, include_git);
+        let result = scan::scan(&ticket.roots, include_git, &self.agents);
         self.finish_scan(&ticket, result)
     }
 

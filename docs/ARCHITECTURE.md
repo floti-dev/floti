@@ -796,6 +796,20 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   launch takes it; the launch warns of it only when the two are different
   folders, not one folder linked into both. None of them writes into the
   folder.
+- What each agent CLI keeps in a project is its backend's to say, as
+  `WorkspaceSupport.project_files` (protocol 4.11): Claude Code's `.claude/`
+  (and the settings and hooks in it), `CLAUDE.md` and `.mcp.json`; Codex's
+  `AGENTS.md`, `.agents/` and `.codex/`. Discovery takes a folder as a project
+  for `.git` or any of those at its top level, from every backend the host
+  runs (`discovery/inventory.rs`, `AgentProjects`), and never lists inside a
+  marker. The inventory carries one `BackendInventory` for each backend with
+  any of its files there, in the host's order: those files, and the skills,
+  commands and subagents a session on it would be given, counted by the parts
+  it takes (null where it takes none). The project page shows one
+  Configuration group per entry, and a host before 4.11 (no `backends`) the
+  Claude-shaped flags it always had. Its Start names the backend
+  `agents:list`'s `startsOn` gives: the host's own launch order with what is
+  ready now (`server/hosted/launch_backend.rs`).
 - A workspace has two layers (`agent/workspace.rs`). The portable one,
   instructions (`CLAUDE.md`, `AGENTS.md`) and skills (`.agents/skills`),
   reaches every full backend, from the workspace's overlays and from the

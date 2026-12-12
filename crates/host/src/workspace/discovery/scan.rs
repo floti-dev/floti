@@ -25,7 +25,7 @@ use floti_protocol::channels::workspace::{
 use serde_yaml_ng::Value;
 
 use super::git::read_git_states;
-use super::inventory::{has_claude_dir, read_inventory};
+use super::inventory::{AgentProjects, has_claude_dir, read_inventory};
 use crate::agent_config::normalize;
 use crate::agent_config::time::now_iso;
 
@@ -45,12 +45,6 @@ const REPOS_DIRNAME: &str = "repos";
 /// How deep below a root workspaces are looked for: 1 finds
 /// `<root>/<workspace>`.
 const MAX_DEPTH: usize = 1;
-
-/// What makes a folder a project in its own right rather than a container
-/// of them: exactly the things the host has something to say about (the git
-/// chip, the `.claude/` flag and the instruction file), and no list of
-/// ecosystems' manifests that would be wrong for every one not on it.
-const PROJECT_MARKERS: [&str; 3] = [".git", ".claude", "CLAUDE.md"];
 
 /// Folders that are never projects, skipped before any reading is spent on
 /// them.
@@ -158,7 +152,12 @@ fn list_dirs(path: &Path) -> std::io::Result<Vec<String>> {
     Ok(names)
 }
 
-fn describe_project(path: &Path, kind: ProjectKind, workspace_path: Option<&Path>) -> Project {
+fn describe_project(
+    path: &Path,
+    kind: ProjectKind,
+    workspace_path: Option<&Path>,
+    agents: &AgentProjects,
+) -> Project {
     Project {
         path: text(path),
         name: path
@@ -167,14 +166,14 @@ fn describe_project(path: &Path, kind: ProjectKind, workspace_path: Option<&Path
         kind,
         workspace_path: workspace_path.map(text),
         has_claude_dir: has_claude_dir(path),
-        inventory: read_inventory(path),
+        inventory: read_inventory(path, agents),
         git: None,
     }
 }
 
 /// A workspace and every project in its repos folder. The workspace is itself a
 /// project: it has its own `.claude/` and is where a session launches from.
-fn scan_workspace(path: &Path) -> (Workspace, Vec<Project>) {
+fn scan_workspace(path: &Path, agents: &AgentProjects) -> (Workspace, Vec<Project>) {
     let manifest = read_workspace_manifest(path);
     let repos_dir = repos_dir_of(path, manifest.as_ref());
     let repo_names = if is_directory(&repos_dir) {
@@ -183,11 +182,16 @@ fn scan_workspace(path: &Path) -> (Workspace, Vec<Project>) {
         Vec::new()
     };
     let repo_paths: Vec<PathBuf> = repo_names.iter().map(|name| repos_dir.join(name)).collect();
-    let mut projects = vec![describe_project(path, ProjectKind::Workspace, Some(path))];
+    let mut projects = vec![describe_project(
+        path,
+        ProjectKind::Workspace,
+        Some(path),
+        agents,
+    )];
     projects.extend(
         repo_paths
             .iter()
-            .map(|repo| describe_project(repo, ProjectKind::Repo, Some(path))),
+            .map(|repo| describe_project(repo, ProjectKind::Repo, Some(path), agents)),
     );
     let manifest = manifest.unwrap_or_default();
     let workspace = Workspace {
@@ -200,23 +204,30 @@ fn scan_workspace(path: &Path) -> (Workspace, Vec<Project>) {
     (workspace, projects)
 }
 
-/// Whether `path` carries any of [`PROJECT_MARKERS`]. Existence only, not
-/// kind: a git worktree's `.git` is a file.
-fn looks_like_project(path: &Path) -> bool {
-    PROJECT_MARKERS
-        .iter()
-        .any(|marker| std::fs::metadata(path.join(marker)).is_ok())
-}
-
-#[derive(Default)]
-struct Walk {
+/// What makes a folder a project in its own right rather than a container
+/// of them is exactly what the host has something to say about: `.git` for
+/// the git chip, and each agent CLI's own project files
+/// ([`AgentProjects::marks_project`]). No list of ecosystems' manifests,
+/// which would be wrong for every one not on it.
+struct Walk<'a> {
+    agents: &'a AgentProjects,
     workspaces: Vec<Workspace>,
     projects: Vec<Project>,
     errors: Vec<DiscoveryError>,
     seen: HashSet<String>,
 }
 
-impl Walk {
+impl Walk<'_> {
+    fn new(agents: &AgentProjects) -> Walk<'_> {
+        Walk {
+            agents,
+            workspaces: Vec::new(),
+            projects: Vec::new(),
+            errors: Vec::new(),
+            seen: HashSet::new(),
+        }
+    }
+
     fn add(&mut self, found: Vec<Project>) {
         for project in found {
             if self.seen.insert(project.path.to_lowercase()) {
@@ -227,14 +238,19 @@ impl Walk {
 
     fn visit(&mut self, path: &Path, depth: usize) {
         if is_workspace(path) {
-            let (workspace, found) = scan_workspace(path);
+            let (workspace, found) = scan_workspace(path, self.agents);
             self.workspaces.push(workspace);
             self.add(found);
             return;
         }
         if depth >= MAX_DEPTH {
             // Out of budget to look deeper: what we stand on is a project.
-            self.add(vec![describe_project(path, ProjectKind::Folder, None)]);
+            self.add(vec![describe_project(
+                path,
+                ProjectKind::Folder,
+                None,
+                self.agents,
+            )]);
             return;
         }
         let children = match list_dirs(path) {
@@ -264,29 +280,37 @@ impl Walk {
         // project, and only a child that looks like a project says which.
         // Never the converse: a folder of repositories with a CLAUDE.md at
         // its top is still a container.
-        if !children.iter().any(|child| looks_like_project(child)) {
-            self.add(vec![describe_project(path, ProjectKind::Folder, None)]);
+        if !children
+            .iter()
+            .any(|child| self.agents.marks_project(child))
+        {
+            self.add(vec![describe_project(
+                path,
+                ProjectKind::Folder,
+                None,
+                self.agents,
+            )]);
             return;
         }
-        self.add(
-            children
-                .iter()
-                .map(|child| describe_project(child, ProjectKind::Folder, None))
-                .collect(),
-        );
+        let found = children
+            .iter()
+            .map(|child| describe_project(child, ProjectKind::Folder, None, self.agents))
+            .collect();
+        self.add(found);
     }
 }
 
-/// Walks `roots`, reading each project's git state when `include_git`.
-/// A root that is not a folder, or a folder that cannot be listed, is an
-/// error in the result rather than a failure.
-pub fn scan(roots: &[String], include_git: bool) -> DiscoveryResult {
+/// Walks `roots`, reading each project's git state when `include_git`, and
+/// what each of `agents` keeps in it. A root that is not a folder, or a
+/// folder that cannot be listed, is an error in the result rather than a
+/// failure.
+pub fn scan(roots: &[String], include_git: bool, agents: &AgentProjects) -> DiscoveryResult {
     let started = Instant::now();
     let roots: Vec<PathBuf> = roots
         .iter()
         .map(|root| normalize(Path::new(root)))
         .collect();
-    let mut walk = Walk::default();
+    let mut walk = Walk::new(agents);
     for root in &roots {
         if !is_directory(root) {
             walk.errors.push(DiscoveryError {

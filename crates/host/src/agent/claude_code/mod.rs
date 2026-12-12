@@ -631,22 +631,36 @@ impl AgentBackend for ClaudeCodeBackend {
         ))
     }
 
-    /// It reads `CLAUDE.md` and `AGENTS.md` itself; the portable skills and
-    /// its own `.claude` skills, commands, subagents and workflows come
-    /// through the overlay. Every other agent's own folder is not taken.
     fn workspace(&self) -> WorkspaceSupport {
-        WorkspaceSupport::taking(
-            ["CLAUDE.md", "AGENTS.md"],
-            [
-                WorkspacePart::Instructions,
-                WorkspacePart::Skills,
-                WorkspacePart::ClaudeSkills,
-                WorkspacePart::Commands,
-                WorkspacePart::Subagents,
-                WorkspacePart::Workflows,
-            ],
-        )
+        workspace_support()
     }
+}
+
+/// How Claude Code takes a workspace. It reads `CLAUDE.md` and `AGENTS.md`
+/// itself; the portable skills and its own `.claude` skills, commands,
+/// subagents and workflows come through the overlay. Every other agent's own
+/// folder is not taken. What it keeps in a project is its `.claude/` (and the
+/// settings and hooks in it), `CLAUDE.md` and the project's `.mcp.json`.
+pub fn workspace_support() -> WorkspaceSupport {
+    WorkspaceSupport::taking(
+        ["CLAUDE.md", "AGENTS.md"],
+        [
+            WorkspacePart::Instructions,
+            WorkspacePart::Skills,
+            WorkspacePart::ClaudeSkills,
+            WorkspacePart::Commands,
+            WorkspacePart::Subagents,
+            WorkspacePart::Workflows,
+        ],
+    )
+    .keeping([
+        ".claude/",
+        "CLAUDE.md",
+        ".claude/settings.json",
+        ".claude/settings.local.json",
+        ".claude/hooks/",
+        ".mcp.json",
+    ])
 }
 
 impl Resumer for ClaudeCodeBackend {

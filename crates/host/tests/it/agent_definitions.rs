@@ -3014,6 +3014,44 @@ async fn s19_a_client_lists_the_hosts_agents_its_bad_files_retired_lines_and_mis
     host.stop(HostStopReason::Stop).await;
 }
 
+/// A listing names the backend a start that names none runs on, by the
+/// host's order as it is now: Claude Code where it is ready, and the next
+/// agent CLI that is where Claude Code is not installed.
+#[tokio::test(flavor = "multi_thread")]
+async fn s19_a_listing_names_the_backend_a_start_that_names_none_runs_on() {
+    let world = World::new();
+    let host = world.host().await;
+    let mut client = world.client().await;
+    assert_eq!(
+        listed(&mut client).await.starts_on,
+        Some(BackendId::new(CLAUDE))
+    );
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+
+    let missing = World::new();
+    let mut config = missing.config();
+    config.backends[0] = Arc::new(ClaudeCodeBackend::new(
+        ClaudeCodeSettings {
+            search_first: Vec::new(),
+            program: "floti-test-claude-not-installed".into(),
+            leading_args: Vec::new(),
+            config_dir: missing.claude.clone(),
+            pass_config_dir: true,
+            sign_in_var: Some("ANTHROPIC_API_KEY"),
+        },
+        Arc::new(NativeTree),
+    ));
+    let host = missing.host_on(config).await;
+    let mut client = missing.client().await;
+    assert_eq!(
+        listed(&mut client).await.starts_on,
+        Some(BackendId::new(OTHER))
+    );
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn s19_an_agent_a_client_writes_is_what_the_next_agents_start_runs_with_no_restart() {
     let world = World::new();

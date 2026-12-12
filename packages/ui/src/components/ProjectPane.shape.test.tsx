@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { EMPTY_INVENTORY, type ClaudeInventory, type Project } from '@floti/core/types'
+import { EMPTY_INVENTORY, type BackendInventory, type ClaudeInventory, type Project } from '@floti/core/types'
 import { ProjectPane } from './ProjectPane'
 
 const project = (hasClaudeDir: boolean, inventory: Partial<ClaudeInventory>): Project => ({
@@ -30,7 +30,7 @@ function stat(label: string): string | null {
   return screen.getByText(label).parentElement?.textContent?.replace(label, '') ?? null
 }
 
-describe('ProjectPane - a workspace in either shape', () => {
+describe('ProjectPane - a workspace in either shape, from a host before protocol 4.11', () => {
   it('names AGENTS.md and .agents/ and counts their skills, as it does CLAUDE.md and .claude/', () => {
     renderPane(project(false, { agentsMd: true, agentsDir: true, skills: 2 }))
     expect(configuration()).toEqual([
@@ -56,5 +56,77 @@ describe('ProjectPane - a workspace in either shape', () => {
       '.mcp.jsonabsent'
     ])
     expect(stat('skills')).toBe('2')
+  })
+})
+
+const CLAUDE: BackendInventory = {
+  backend: 'claude-code',
+  files: ['.claude/', 'CLAUDE.md', '.mcp.json'],
+  skills: 3,
+  commands: 5,
+  agents: 1
+}
+const CODEX: BackendInventory = {
+  backend: 'codex',
+  files: ['AGENTS.md', '.agents/'],
+  skills: 2,
+  commands: null,
+  agents: null
+}
+
+/** The Configuration panel's groups: each agent CLI's name and its lines. */
+function groups(): { name: string; lines: string[] }[] {
+  const panel = screen.getByText('Configuration').closest('section') ?? document.body
+  return Array.from(panel.querySelectorAll<HTMLElement>('[data-project-backend]')).map((group) => ({
+    name: group.firstElementChild?.textContent ?? '',
+    lines: within(group)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent ?? '')
+  }))
+}
+
+/** Each agent CLI's counts in the contribution panel, as `label value` pairs. */
+function contribution(backend: string): string[] {
+  const group = document.querySelector(`[data-contribution-backend="${backend}"]`)
+  if (group === null) return []
+  return Array.from(group.querySelectorAll('dl > div')).map(
+    (stat) => `${stat.querySelector('dt')?.textContent ?? ''} ${stat.querySelector('dd')?.textContent ?? ''}`
+  )
+}
+
+describe('ProjectPane - what each agent CLI keeps in the folder', () => {
+  it('shows a Codex project its own files and counts, with no .claude or CLAUDE.md lines', () => {
+    renderPane(project(false, { agentsMd: true, agentsDir: true, skills: 2, backends: [CODEX] }))
+    expect(groups()).toEqual([{ name: 'Codex', lines: ['AGENTS.mdpresent', '.agents/present'] }])
+    expect(screen.queryByText('.claude/')).toBeNull()
+    expect(screen.queryByText('CLAUDE.md')).toBeNull()
+    // Codex takes skills from a project, and no commands or subagents.
+    expect(contribution('codex')).toEqual(['skills 2'])
+    // One CLI counted: no heading over its numbers.
+    expect(screen.getAllByText('Codex')).toHaveLength(1)
+  })
+
+  it('shows a Claude Code project its own files and counts', () => {
+    renderPane(project(true, { claudeMd: true, skills: 3, commands: 5, agents: 1, backends: [CLAUDE] }))
+    expect(groups()).toEqual([
+      { name: 'Claude Code', lines: ['.claude/present', 'CLAUDE.mdpresent', '.mcp.jsonpresent'] }
+    ])
+    expect(contribution('claude-code')).toEqual(['skills 3', 'agents 1', 'commands 5'])
+  })
+
+  it('shows a folder holding both as one group for each, in the host’s order, each counted under its name', () => {
+    renderPane(project(true, { claudeMd: true, agentsMd: true, backends: [CLAUDE, CODEX] }))
+    expect(groups().map((group) => group.name)).toEqual(['Claude Code', 'Codex'])
+    expect(contribution('claude-code')).toEqual(['skills 3', 'agents 1', 'commands 5'])
+    expect(contribution('codex')).toEqual(['skills 2'])
+    // Named over its numbers too, once in each panel.
+    expect(screen.getAllByText('Codex')).toHaveLength(2)
+  })
+
+  it('says no agent CLI keeps anything in a folder with none of their files', () => {
+    renderPane(project(false, { backends: [] }))
+    expect(screen.getByText('No agent CLI keeps anything in this folder.')).toBeTruthy()
+    expect(screen.getByText(/Nothing to compose/)).toBeTruthy()
+    expect(screen.queryByText('skills')).toBeNull()
   })
 })

@@ -328,8 +328,8 @@ describe('SettingsPane - Sessions: Default agent CLI', () => {
     cleanup()
 
     renderPane({ section: 'sessions', defaultBackend: 'codex', agents: null })
-    // Unread, Codex has no name to show: the host's id for it stands in.
-    expect(options('Default agent CLI')).toEqual(['codex'])
+    // Unread, the host has not named Codex: Floti's own name for it stands in.
+    expect(options('Default agent CLI')).toEqual(['Codex'])
   })
 })
 
