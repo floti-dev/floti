@@ -101,7 +101,7 @@ describe('useProfiles', () => {
       expect(await launched).toEqual(SESSION)
     })
     expect(result.current.launching).toEqual([])
-    expect(result.current.notice).toBe('Composed tools: with their CLAUDE.md instructions')
+    expect(result.current.notice).toBe('Composed tools: with their instructions')
     expect(result.current.error).toBeNull()
   })
 

@@ -555,7 +555,7 @@ export function BrowserPane({
                   id: 'share-none',
                   label: 'No session to share with',
                   disabled: true,
-                  title: 'A Claude session Floti started while its browser tools were on can be given this page.'
+                  title: 'An agent session Floti started while its browser tools were on can be given this page.'
                 }
               ]
             : shareMenu.targets.map(

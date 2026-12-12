@@ -194,7 +194,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
           </Select>
         </Field>
       </div>
-      <Field label="Allowed tools" problems={problemOf('allowed_tools')} hint="Used without asking. Written as Claude Code's permission rules.">
+      <Field label="Allowed tools" problems={problemOf('allowed_tools')} hint="Used without asking. Written in Floti's permission rules; Claude Code's spelling is accepted.">
         <RuleWell
           field="allowed_tools"
           rules={fields.allowedTools}
