@@ -619,6 +619,167 @@ fn a_catalog_read_for_an_older_version_is_never_served_once_a_newer_one_is_repor
     assert_eq!(backend.capabilities().models, ["gpt-6.3-astra"]);
 }
 
+/// What a launch warns, what setup and doctor say of Codex, and the models
+/// the launcher offers, for one backend as it is now.
+struct Seen {
+    launch_warnings: Vec<String>,
+    setup_semver: Option<String>,
+    setup_tested: bool,
+    doctor: crate::this_computer::Finding,
+    models: Vec<String>,
+}
+
+fn seen(backend: &CodexBackend, cwd: &Path, folder: &LaunchFolder) -> Seen {
+    // The launch first, so its version is not one setup or doctor has just
+    // asked for it.
+    let launch_warnings = backend
+        .launch(
+            &LaunchRequest {
+                folder: cwd.to_path_buf(),
+                name: "a session".into(),
+                prompt: None,
+                composition: Composition::default(),
+            },
+            folder,
+        )
+        .expect("a launch")
+        .warnings;
+    backend.read_choices_ahead();
+    backend.choices_read_within(crate::testkit::PATIENCE);
+    let models = backend.capabilities().models;
+    let status = crate::workspace::setup::backend_status(backend, None).expect("a status");
+    let doctor = crate::this_computer::agent(
+        "Codex",
+        backend,
+        Some(TESTED_VERSIONS),
+        ShellFamily::PowerShell,
+    );
+    Seen {
+        launch_warnings,
+        setup_semver: status.semver,
+        setup_tested: status.tested,
+        doctor,
+        models,
+    }
+}
+
+/// Codex updated past the tested range in place, then downgraded below it,
+/// keeping its path: each time the launch warns of the version it runs now,
+/// setup and doctor name it, and the launcher offers its catalog, with the
+/// same backend and no host restart.
+#[test]
+fn an_update_or_downgrade_in_place_reaches_launches_setup_doctor_and_models_together() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.report_version("0.177.2");
+    codex.use_catalog(&catalog_listing("gpt-6.2"));
+    let backend = codex.backend();
+    let cwd = dirs.folder("my project");
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+
+    let tested = seen(&backend, &cwd, &folder);
+    assert!(
+        !tested.launch_warnings.iter().any(|w| w.contains("0.177")),
+        "{:?}",
+        tested.launch_warnings
+    );
+    assert_eq!(tested.setup_semver.as_deref(), Some("0.177.2"));
+    assert!(tested.setup_tested);
+    assert_eq!(tested.doctor, crate::this_computer::Finding::Fine);
+    assert_eq!(tested.models, ["gpt-6.2"]);
+
+    for (version, model, word) in [
+        ("0.178.0", "gpt-6.4", "newer"),
+        ("0.173.0", "gpt-6.1", "older"),
+    ] {
+        codex.use_catalog(&catalog_listing(model));
+        codex.update_in_place(version);
+        let now = seen(&backend, &cwd, &folder);
+        assert!(
+            now.launch_warnings.iter().any(|w| w.contains(version)),
+            "{version}: {:?}",
+            now.launch_warnings
+        );
+        assert_eq!(now.setup_semver.as_deref(), Some(version));
+        assert!(!now.setup_tested, "{version}");
+        assert!(
+            matches!(&now.doctor, crate::this_computer::Finding::Problem { problem, .. }
+                if problem.contains(version) && problem.contains(word)),
+            "{version}: {:?}",
+            now.doctor
+        );
+        assert_eq!(now.models, [model], "{version}");
+    }
+}
+
+/// While the file Codex runs is unchanged, the version a launch checks is
+/// the one it was told, and nothing is run to ask again: a Codex that would
+/// now say another version, or not answer at all, is not asked.
+#[test]
+fn the_version_a_launch_checks_is_kept_while_the_file_codex_runs_is_unchanged() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.report_version("0.177.2");
+    let mut settings = codex.settings();
+    settings.ask_within = Duration::from_secs(1);
+    let backend = CodexBackend::new(settings);
+    assert_eq!(
+        backend.version_check(),
+        VersionCheck::Tested(Version(0, 177, 2))
+    );
+
+    codex.report_version("0.178.0");
+    codex.hang_on_version();
+    assert_eq!(
+        backend.version_check(),
+        VersionCheck::Tested(Version(0, 177, 2)),
+        "asked again with the file unchanged"
+    );
+    codex.answer_version();
+}
+
+/// A Codex that does not say its version within the bound is Unknown, and
+/// a launch goes ahead with no version warning; nothing of it is kept, so
+/// the next launch asks again and finds the version once Codex answers.
+#[test]
+fn a_version_codex_did_not_say_in_time_is_asked_again() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.report_version("0.178.0");
+    codex.hang_on_version();
+    let mut settings = codex.settings();
+    settings.ask_within = Duration::from_secs(1);
+    let backend = CodexBackend::new(settings);
+    assert_eq!(backend.version_check(), VersionCheck::Unknown);
+
+    codex.answer_version();
+    assert!(
+        matches!(
+            backend.version_check(),
+            VersionCheck::Untested { version, .. } if version == Version(0, 178, 0)
+        ),
+        "asked again once Codex answers"
+    );
+}
+
+/// A chosen executable that has gone is not asked, and a launch does not
+/// run the one setup finds in its place: the version and catalog follow the
+/// executable availability names.
+#[test]
+fn a_chosen_codex_that_has_gone_is_not_replaced_by_the_one_found() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    let backend = codex.backend();
+    let gone = dirs.folder("removed").join("codex.cmd");
+    backend.use_executable(Some(gone.clone()));
+    assert_eq!(backend.executable_found(), None);
+    assert_eq!(backend.version_check(), VersionCheck::Unknown);
+    assert_eq!(backend.executable_now(), gone.into_os_string());
+
+    backend.use_executable(None);
+    assert_eq!(backend.executable_found().as_deref(), Some(codex.program()));
+}
+
 // ---------------------------------------------------------------------------
 // Codex's own effort levels
 // ---------------------------------------------------------------------------

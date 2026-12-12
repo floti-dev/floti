@@ -39,8 +39,9 @@
 //!   models` ([`models`]), each model's levels in Codex's own words, read off the host's start on a thread of its own
 //!   ([`catalogs`]) and kept for the executable and the version
 //!   `codex --version` reports, so an update in place reads it afresh. The
-//!   version's check against [`TESTED_VERSIONS`] is kept for each
-//!   executable it runs once Codex has answered. Every question put to
+//!   version a launch checks against [`TESTED_VERSIONS`] is kept beside it,
+//!   for the same executable and file, so launch warnings, setup, doctor
+//!   and the model choices follow an update or a downgrade together. Every question put to
 //!   Codex is bounded, and its process tree ended past the bound ([`ask`]). A launch names a model with `-m` and
 //!   an effort with `-c model_reasoning_effort`; an effort the model lacks
 //!   is refused before it starts, naming both. A version outside
@@ -66,7 +67,7 @@ pub mod sign_in;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
@@ -75,6 +76,7 @@ use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 use toml::Value;
 
+use super::availability;
 use super::rules::Rule;
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
@@ -98,7 +100,9 @@ pub const ID: &str = "codex";
 
 /// The versions this backend was tested against: 0.174.0, the version the
 /// proof was recorded on, through 0.177.3, on which a child started by a
-/// Claude Code session ran its task.
+/// Claude Code session ran its task and `pnpm codex-check` found every flag,
+/// the sign-in line, the catalog's fields and the `-c` overrides Floti uses
+/// (0.177.3 calls `-c` deprecated, and still applies it).
 pub const TESTED_VERSIONS: TestedVersions = TestedVersions {
     min: Version(0, 174, 0),
     below: Version(0, 178, 0),
@@ -175,11 +179,8 @@ pub struct CodexBackend {
     /// The executable the user chose in setup, run in place of the one
     /// `settings` name.
     chosen: RwLock<Option<PathBuf>>,
-    /// The version the executable launched last reported, and that
-    /// executable.
-    version: Mutex<Option<(OsString, VersionCheck)>>,
-    /// The catalog of the executable launched last, for the version it
-    /// reports.
+    /// The catalog and version of the executable launched last, for the
+    /// file it runs.
     catalogs: Arc<catalogs::Catalogs>,
     /// Its own records of its live sessions, read on their own cadence.
     registry: registry::Cached,
@@ -196,7 +197,6 @@ impl CodexBackend {
             id: BackendId::new(ID),
             settings,
             chosen: RwLock::new(None),
-            version: Mutex::new(None),
             catalogs,
             registry,
         }
@@ -206,21 +206,33 @@ impl CodexBackend {
         &self.settings
     }
 
-    /// The executable launched now: the one the user chose, else the one
-    /// setup finds, else the bare name for the OS to refuse.
+    /// The executable launched now: the one [`Self::executable_found`]
+    /// names, else a chosen one that has gone, for the OS to refuse rather
+    /// than run another in its place, else the bare name.
     fn executable_now(&self) -> OsString {
         self.executable_found()
+            .or_else(|| self.chosen())
             .map_or_else(|| self.settings.program.clone(), PathBuf::into_os_string)
     }
 
-    /// The one the user chose, else the one setup finds; `None` when there
-    /// is neither, and nothing is run to ask it anything.
-    fn executable_found(&self) -> Option<PathBuf> {
+    /// The executable the user chose in setup, there or not.
+    fn chosen(&self) -> Option<PathBuf> {
         self.chosen
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
-            .or_else(|| self.discovered())
+    }
+
+    /// The executable a launch runs, as availability names it
+    /// ([`availability::executable_of`]): the one the user chose while it is
+    /// there, else the one setup finds. `None` when the chosen one has gone
+    /// or there is none, and nothing is run to ask it anything.
+    fn executable_found(&self) -> Option<PathBuf> {
+        let chosen = self.chosen();
+        let chosen = chosen.as_deref().map(Path::to_string_lossy);
+        availability::executable_of(self, chosen.as_deref())
+            .0
+            .map(|(path, _)| path)
     }
 
     /// Runs `executable` with `args` as a launch runs it, within the
@@ -235,25 +247,19 @@ impl CodexBackend {
         )
     }
 
-    /// The installed version against [`TESTED_VERSIONS`], kept for each
-    /// executable launched once Codex has answered; Unknown with none to
-    /// ask, or one that did not answer, which is asked again next time.
+    /// The installed version against [`TESTED_VERSIONS`]: what the
+    /// executable a launch runs reported, kept while the file it runs is
+    /// unchanged and asked again once it changes ([`catalogs::Catalogs::version`]).
+    /// Unknown with none to ask, or one that did not answer, which is asked
+    /// again next time.
     pub fn version_check(&self) -> VersionCheck {
         let Some(executable) = self.executable_found() else {
             return VersionCheck::Unknown;
         };
-        once_for(
-            &self.version,
-            executable.into_os_string(),
-            |executable| match self.ask(executable, &["--version"]) {
-                ask::Asked::Answered(answer) if answer.succeeded => {
-                    Some(TESTED_VERSIONS.check(&answer.stdout))
-                }
-                ask::Asked::Answered(_) => Some(VersionCheck::Unknown),
-                ask::Asked::TimedOut | ask::Asked::NotStarted => None,
-            },
-        )
-        .unwrap_or(VersionCheck::Unknown)
+        let identity = FileIdentity::of(&executable);
+        self.catalogs
+            .version(&executable.into_os_string(), identity, &self.session_env())
+            .map_or(VersionCheck::Unknown, |said| TESTED_VERSIONS.check(&said))
     }
 
     /// Its catalog, as `codex debug models` printed it, waiting for it to be
@@ -819,25 +825,6 @@ impl SignInCheck for CodexBackend {
     }
 }
 
-/// `read` for `executable`, kept in `cell` once it answers `Some` and read
-/// again only for another executable; a `None` is not kept, and is read
-/// again next time.
-fn once_for<T: Clone>(
-    cell: &Mutex<Option<(OsString, T)>>,
-    executable: OsString,
-    read: impl FnOnce(&OsStr) -> Option<T>,
-) -> Option<T> {
-    let mut kept = cell.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some((for_executable, value)) = kept.as_ref()
-        && *for_executable == executable
-    {
-        return Some(value.clone());
-    }
-    let value = read(&executable)?;
-    *kept = Some((executable, value.clone()));
-    Some(value)
-}
-
 impl AgentTools for CodexBackend {
     fn register(
         &self,
@@ -908,9 +895,12 @@ impl ExecutableSetup for CodexBackend {
         if !(answer.succeeded && !said.is_empty()) {
             return None;
         }
-        // Setup and the status checks ask afresh; a catalog kept for another
-        // version is not served after this one has been seen.
-        self.catalogs.reported(&executable.into_os_string(), said);
+        // Setup and the status checks ask afresh; what they hear is the
+        // version a launch checks, and a catalog kept for another version is
+        // not served after this one has been seen.
+        let identity = FileIdentity::of(&executable);
+        self.catalogs
+            .reported(&executable.into_os_string(), identity, said);
         Some(said.to_owned())
     }
 

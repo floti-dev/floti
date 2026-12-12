@@ -1,5 +1,5 @@
-//! Codex's catalog, read off the caller's thread and kept per executable and
-//! the version it reports.
+//! Codex's catalog and version, read off the caller's thread and kept per
+//! executable and the file it runs.
 //!
 //! The host's welcome lists Codex's models, and the host must answer its
 //! first client however long `codex debug models` takes or whether it ever
@@ -20,6 +20,14 @@
 //! launcher starts no process. A version reported anywhere else in the host
 //! ([`Catalogs::reported`]) drops a catalog kept for another. A catalog read
 //! for one version is never served once another has been seen.
+//!
+//! The version a launch checks against the tested range is kept the same
+//! way ([`Catalogs::version`]): for the executable a launch runs, the one
+//! [`crate::agent::availability`] names, and the identity of the file it
+//! runs. Whatever asks `codex --version` (a catalog read, setup, doctor, a
+//! launch) records the answer here, so launch warnings, setup, doctor and
+//! the model choices follow an update or a downgrade in place together, with
+//! no host restart, and nothing is run while the file is unchanged.
 
 use std::ffi::OsString;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -35,6 +43,15 @@ pub const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// How long past its bound a read may take: the time a tree ended at its
 /// bound takes to let go of its output.
 const AFTER_BOUND: Duration = Duration::from_secs(5);
+
+/// What `codex --version` printed for one executable, while it runs the file
+/// it ran then.
+#[derive(Debug, Clone)]
+struct Said {
+    executable: OsString,
+    identity: FileIdentity,
+    version: String,
+}
 
 /// A catalog Codex answered, and the version it was read for.
 #[derive(Debug, Clone)]
@@ -68,6 +85,8 @@ enum Reading {
 #[derive(Debug)]
 pub struct Catalogs {
     state: Mutex<Option<(OsString, Reading)>>,
+    /// The version the executable asked last reported, for the file it ran.
+    said: Mutex<Option<Said>>,
     changed: Condvar,
     /// How long one read may take before Codex's tree is ended.
     within: Duration,
@@ -81,6 +100,7 @@ impl Catalogs {
     pub fn new(within: Duration, retry_after: Duration) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(None),
+            said: Mutex::new(None),
             changed: Condvar::new(),
             within,
             retry_after,
@@ -141,10 +161,16 @@ impl Catalogs {
         checking: Option<Kept>,
     ) -> Reading {
         let version = match ask::ask(executable, &[OsString::from("--version")], env, self.within) {
-            Asked::Answered(answer) => answer
-                .succeeded
-                .then(|| answer.stdout.trim().to_owned())
-                .filter(|said| !said.is_empty()),
+            Asked::Answered(answer) => {
+                let said = answer
+                    .succeeded
+                    .then(|| answer.stdout.trim().to_owned())
+                    .filter(|said| !said.is_empty());
+                if let Some(said) = &said {
+                    self.remember(executable, identity.clone(), said);
+                }
+                said
+            }
             // A Codex too slow to say its version keeps the catalog it has,
             // with the identity it was read for, so the next read asks
             // again; one without a catalog is read regardless.
@@ -202,11 +228,14 @@ impl Catalogs {
         self.changed.notify_all();
     }
 
-    /// Records that `executable` reported `version` (what `codex --version`
-    /// printed), asked anywhere in the host: a catalog kept for another
-    /// version is dropped, and the next read reads it afresh. A read in
-    /// flight is left to find the version itself.
-    pub fn reported(&self, executable: &OsString, version: &str) {
+    /// Records that `executable`, running the file `identity` names,
+    /// reported `version` (what `codex --version` printed), asked anywhere
+    /// in the host: it is what [`Catalogs::version`] answers while that file
+    /// is unchanged, and a catalog kept for another version is dropped, so
+    /// the next read reads it afresh. A read in flight is left to find the
+    /// version itself.
+    pub fn reported(&self, executable: &OsString, identity: Option<FileIdentity>, version: &str) {
+        self.remember(executable, identity, version);
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((for_executable, Reading::Read(kept))) = state.as_ref()
             && for_executable == executable
@@ -215,6 +244,49 @@ impl Catalogs {
             *state = None;
             self.changed.notify_all();
         }
+    }
+
+    /// Keeps `version` as what `executable` says while it runs the file
+    /// `identity` names; with no identity to tell a change by, nothing is
+    /// kept and the version is asked every time.
+    fn remember(&self, executable: &OsString, identity: Option<FileIdentity>, version: &str) {
+        *self.said.lock().unwrap_or_else(PoisonError::into_inner) = identity.map(|identity| Said {
+            executable: executable.clone(),
+            identity,
+            version: version.trim().to_owned(),
+        });
+    }
+
+    /// What `executable` says its version is (`codex --version`, trimmed),
+    /// with `env` added to its environment: the answer kept while the file
+    /// it runs (`identity`) is unchanged, else asked now within the bound
+    /// and kept. `None` when it would not start, did not answer within the
+    /// bound, failed or printed nothing; none of that is kept, and the next
+    /// call asks again.
+    pub fn version(
+        &self,
+        executable: &OsString,
+        identity: Option<FileIdentity>,
+        env: &[(OsString, OsString)],
+    ) -> Option<String> {
+        if let Some(identity) = &identity {
+            let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some(said) = said.as_ref()
+                && said.executable == *executable
+                && said.identity == *identity
+            {
+                return Some(said.version.clone());
+            }
+        }
+        let answer = ask::ask(executable, &[OsString::from("--version")], env, self.within)
+            .answer()
+            .filter(|answer| answer.succeeded)?;
+        let said = answer.stdout.trim();
+        if said.is_empty() {
+            return None;
+        }
+        self.reported(executable, identity, said);
+        Some(said.to_owned())
     }
 
     /// `executable`'s catalog as far as it has been read, without waiting:

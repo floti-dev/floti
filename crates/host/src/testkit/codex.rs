@@ -144,6 +144,17 @@ impl FakeCodex {
         let _ = std::fs::remove_file(self.home.join("fake-models-hold"));
     }
 
+    /// Makes `codex --version` never answer.
+    pub fn hang_on_version(&self) {
+        std::fs::write(self.home.join("fake-version-hang"), "").expect("write fake-version-hang");
+    }
+
+    /// Makes `codex --version` answer again.
+    pub fn answer_version(&self) {
+        std::fs::remove_file(self.home.join("fake-version-hang"))
+            .expect("remove fake-version-hang");
+    }
+
     /// Makes `codex debug models` answer again.
     pub fn answer_catalog(&self) {
         std::fs::remove_file(self.home.join("fake-models-hang")).expect("remove fake-models-hang");

@@ -69,4 +69,8 @@ to pass them before a change is done. Each runs in its own data directory under
 | `pnpm claude-check` | does the real `claude` CLI behave inside Floti's terminal |
 | `pnpm packaging-check` | first run, the built artefacts and the personal-path audit; only when the owner asks |
 
+`pnpm codex-check` drives no window: it runs the real `codex` CLI as the host
+starts it and compares it with the backend and the fake (docs/TESTING.md,
+"Checking the real Codex CLI").
+
 Most take `--only=<group>`; the `GROUPS` constant in each driver is the list.
