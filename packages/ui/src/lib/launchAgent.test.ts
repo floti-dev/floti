@@ -16,7 +16,9 @@ import {
   resolveLaunch,
   runnableAgent,
   sandboxNote,
-  worktreePlan
+  worktreePlan,
+  type ResolvedLaunch,
+  type Touched
 } from './launchAgent'
 
 function agent(name: string, patch: Partial<LaunchAgent> = {}): LaunchAgent {
@@ -48,8 +50,8 @@ function profile(id: number, name: string, patch: Partial<Profile> = {}): Profil
     root: 'C:\\work',
     overlays: [],
     access: [],
-    model: null,
-    effort: null,
+    models: {},
+    efforts: {},
     permissionMode: null,
     agent: null,
     mcp: [],
@@ -67,8 +69,12 @@ const researchLead = agent('research-lead', {
   permission: 'plan',
   profile: 'studio-docs'
 })
-const docs = profile(1, 'studio-docs', { model: 'haiku' })
-const folders = profile(2, 'orbit', { model: 'sonnet', effort: 'low', permissionMode: 'auto' })
+const docs = profile(1, 'studio-docs', { models: { 'claude-code': 'haiku' } })
+const folders = profile(2, 'orbit', {
+  models: { 'claude-code': 'sonnet' },
+  efforts: { 'claude-code': 'low' },
+  permissionMode: 'auto'
+})
 /** The default agent CLI as a device that never set it has it. */
 const CLAUDE_CODE = 'claude-code'
 const CLAUDE: InstalledBackend = {
@@ -132,13 +138,17 @@ describe('resolveLaunch', () => {
       installed: [CLAUDE],
       profiles: [docs, folders],
       folderProfile: folders,
-      touched: { profile: { id: folders.id }, effort: { effort: null }, mode: { mode: 'acceptEdits' } }
+      touched: {
+        profile: { id: folders.id },
+        effort: { effort: null, backend: 'claude-code' },
+        mode: { mode: 'acceptEdits' }
+      }
     })
     expect(launch).toMatchObject({ profile: folders, model: 'opus', effort: null, mode: 'acceptEdits' })
     expect(launch.fromAgent).toEqual(['model'])
   })
 
-  it('reads an agent’s model for the backend picked, and falls back to the profile’s where it gives none', () => {
+  it('reads an agent’s model for the backend picked, and the profile’s for that backend where it gives none', () => {
     const lead = agent('lead', { backends: ['claude-code', 'other-agent'], models: { 'Other-Agent': 'small' } })
     const onOther = resolveLaunch({ defaultBackend: CLAUDE_CODE,
       agent: lead,
@@ -147,8 +157,10 @@ describe('resolveLaunch', () => {
       folderProfile: folders,
       touched: { backend: { id: 'other-agent' } }
     })
-    // Other Agent has no Auto, so the profile's Auto is not what it starts with.
-    expect(onOther).toMatchObject({ backend: 'other-agent', model: 'small', effort: 'low', mode: null })
+    // Other Agent has no Auto, so the profile's Auto is not what it starts
+    // with, and the profile keeps no effort for it, so its Claude Code
+    // effort is not either.
+    expect(onOther).toMatchObject({ backend: 'other-agent', model: 'small', effort: null, mode: null })
     const onClaude = resolveLaunch({ defaultBackend: CLAUDE_CODE,
       agent: lead,
       installed: [CLAUDE, OTHER],
@@ -157,6 +169,72 @@ describe('resolveLaunch', () => {
       touched: {}
     })
     expect(onClaude).toMatchObject({ backend: 'claude-code', model: 'sonnet' })
+  })
+})
+
+describe('resolveLaunch keeps each backend’s choices to itself', () => {
+  const installed = [CLAUDE, OTHER]
+  const both = profile(6, 'both', {
+    models: { 'claude-code': 'opus', 'other-agent': 'large' },
+    efforts: { 'claude-code': 'max', 'other-agent': 'medium' }
+  })
+  const launch = (touched: Touched, chosen: Profile = both, resumeBackend: string | null = null): ResolvedLaunch =>
+    resolveLaunch({
+      defaultBackend: CLAUDE_CODE,
+      agent: null,
+      installed,
+      profiles: [chosen],
+      folderProfile: chosen,
+      touched,
+      resumeBackend
+    })
+
+  it('switching the backend shows that backend’s model and effort, and switching back restores the first’s', () => {
+    expect(launch({})).toMatchObject({ backend: 'claude-code', model: 'opus', effort: 'max' })
+    expect(launch({ backend: { id: 'other-agent' } })).toMatchObject({
+      backend: 'other-agent',
+      model: 'large',
+      effort: 'medium'
+    })
+    expect(launch({ backend: { id: 'claude-code' } })).toMatchObject({ model: 'opus', effort: 'max' })
+  })
+
+  it('a Claude Code profile gives Other Agent its defaults, and an Other Agent profile gives Claude Code none of its', () => {
+    expect(launch({ backend: { id: 'other-agent' } }, folders)).toMatchObject({ model: null, effort: null })
+    const others = profile(7, 'others', {
+      backend: 'other-agent',
+      models: { 'other-agent': 'small' },
+      efforts: { 'other-agent': 'high' }
+    })
+    expect(launch({}, others)).toMatchObject({ backend: 'other-agent', model: 'small', effort: 'high' })
+    expect(launch({ backend: { id: 'claude-code' } }, others)).toMatchObject({ model: null, effort: null })
+  })
+
+  it('a model or effort the person picked holds on the backend it was picked on and no other', () => {
+    const touched: Touched = {
+      model: { model: 'haiku', backend: 'claude-code' },
+      effort: { effort: 'xhigh', backend: 'claude-code' }
+    }
+    expect(launch(touched)).toMatchObject({ model: 'haiku', effort: 'xhigh' })
+    expect(launch({ ...touched, backend: { id: 'other-agent' } })).toMatchObject({ model: 'large', effort: 'medium' })
+    // A cleared choice stays cleared on its backend.
+    expect(launch({ model: { model: null, backend: 'claude-code' } })).toMatchObject({ model: null, effort: 'max' })
+  })
+
+  it('a conversation picked to reopen locks its recorded backend and shows that backend’s choices', () => {
+    const resumed = launch({ backend: { id: 'claude-code' } }, both, 'other-agent')
+    expect(resumed).toMatchObject({ backend: 'other-agent', model: 'large', effort: 'medium', mode: null })
+    expect(resumed.backends).toEqual([OTHER])
+    expect(resumed.modes.map((choice) => choice.mode)).not.toContain('auto')
+    // A Claude Code profile reopening an Other Agent conversation sends none of its choices.
+    expect(launch({}, folders, 'other-agent')).toMatchObject({ backend: 'other-agent', model: null, effort: null })
+    // One reopening on Claude Code takes the profile's Claude Code choices.
+    expect(launch({ backend: { id: 'other-agent' } }, folders, 'claude-code')).toMatchObject({
+      backend: 'claude-code',
+      model: 'sonnet',
+      effort: 'low',
+      mode: 'auto'
+    })
   })
 })
 
@@ -214,7 +292,11 @@ describe('resolveLaunch with two backends installed', () => {
   })
 
   it('starts a profile on its own backend, and one without a backend on Claude Code', () => {
-    const onOther = profile(3, 'other work', { backend: 'other-agent', model: 'large', effort: 'xhigh' })
+    const onOther = profile(3, 'other work', {
+      backend: 'other-agent',
+      models: { 'other-agent': 'large' },
+      efforts: { 'other-agent': 'xhigh' }
+    })
     const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: null, installed, profiles: [onOther], folderProfile: onOther, touched: {} })
     // An effort level Other Agent lacks is sent as Default.
     expect(launch).toMatchObject({ backend: 'other-agent', model: 'large', effort: null })
@@ -278,7 +360,7 @@ describe('resolveLaunch with two backends installed', () => {
       installed,
       profiles: [],
       folderProfile: null,
-      touched: { backend: { id: 'other-agent' }, model: { model: 'custom-7' } }
+      touched: { backend: { id: 'other-agent' }, model: { model: 'custom-7', backend: 'other-agent' } }
     })
     expect(launch.model).toBe('custom-7')
     expect(launch.models).toEqual(['small', 'large', 'custom-7'])

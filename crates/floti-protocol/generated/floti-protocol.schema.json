@@ -8032,7 +8032,16 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The effort of the profile's own backend: its entry in `efforts`, for\na client before protocol 4.10."
+        },
+        "efforts": {
+          "additionalProperties": {
+            "$ref": "#/$defs/EffortLevel"
+          },
+          "default": {},
+          "description": "The effort each backend runs it with, by backend id (protocol 4.10),\nas `models` is.",
+          "type": "object"
         },
         "id": {
           "format": "uint64",
@@ -8047,10 +8056,19 @@
           "type": "array"
         },
         "model": {
+          "description": "The model of the profile's own backend (`backend`, Claude Code when\nit names none): its entry in `models`, for a client before protocol\n4.10.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "models": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "The model each backend runs it with, by backend id (protocol 4.10).\nA launch takes the entry of the backend it runs on and no other, so\na profile switched to another backend and back keeps each one's. A\nhost before 4.10 sends none: `model` is then its backend's.",
+          "type": "object"
         },
         "name": {
           "type": "string"
@@ -8191,6 +8209,17 @@
             }
           ]
         },
+        "efforts": {
+          "additionalProperties": {
+            "$ref": "#/$defs/EffortLevel"
+          },
+          "default": null,
+          "description": "Every backend's effort, by backend id, as `models` is.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "mcp": {
           "items": {
             "type": "string"
@@ -8200,6 +8229,17 @@
         "model": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "models": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": null,
+          "description": "Every backend's model, by backend id, replacing what the profile\nholds (protocol 4.10); `model` is then not read. A client before\n4.10 sends none: `model` is its backend's (`backend`, Claude Code\nwhen it names none), and the other backends' stay as stored.",
+          "type": [
+            "object",
             "null"
           ]
         },
@@ -13809,5 +13849,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.9"
+  "x-protocolVersion": "4.10"
 }

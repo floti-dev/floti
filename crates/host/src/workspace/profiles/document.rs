@@ -8,10 +8,16 @@
 //! the root, so a profile that has been through the file is the profile that
 //! went in.
 //!
+//! `model` and `effort` are written as one value when only the profile's own
+//! backend has one, and as a mapping by backend id (`model: { codex:
+//! gpt-6.3 }`, as an agent file writes them) when another backend has one
+//! too. Either is read back.
+//!
 //! The pin order is not part of the document. It is where this launcher puts
 //! the profile in its own list, not anything about the launch, so imports
 //! arrive unpinned.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use floti_protocol::BackendId;
@@ -21,7 +27,28 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_yaml_ng::Value;
 
+use super::choices::{entry, own_backend, saved_choices};
 use crate::agent_config::normalize;
+
+/// A choice as the document writes it: the profile's own backend's alone,
+/// or every backend's by id.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum Choice<T> {
+    One(T),
+    ByBackend(BTreeMap<String, T>),
+}
+
+/// `map` as the document writes it: none, the own backend's value, or
+/// the mapping when any other backend has one.
+fn choice<T: Clone>(map: &BTreeMap<String, T>, own: &BackendId) -> Option<Choice<T>> {
+    let only_own = map.keys().all(|key| key.eq_ignore_ascii_case(own.as_str()));
+    if only_own {
+        entry(map, own).cloned().map(Choice::One)
+    } else {
+        Some(Choice::ByBackend(map.clone()))
+    }
+}
 
 /// The document written to disk, in the order a person reads it. An unset
 /// key is written as `null` rather than left out: the export doubles as the
@@ -33,8 +60,8 @@ struct Document<'a> {
     overlays: Vec<String>,
     access: Vec<String>,
     backend: Option<&'a str>,
-    model: Option<&'a str>,
-    effort: Option<EffortLevel>,
+    model: Option<Choice<String>>,
+    effort: Option<Choice<EffortLevel>>,
     permission_mode: Option<PermissionMode>,
     agent: Option<&'a str>,
     mcp: &'a [String],
@@ -48,14 +75,16 @@ struct Document<'a> {
 /// absolute.
 pub fn profile_to_yaml(profile: &ProfileDraft, home: Option<&Path>) -> String {
     let root = normalize(Path::new(&profile.root));
+    let own = own_backend(profile.backend.as_ref());
+    let (models, efforts) = saved_choices(profile, None);
     let document = Document {
         name: &profile.name,
         root: contract_home(&root, home),
         overlays: contract_all(&profile.overlays, &root, home),
         access: contract_all(&profile.access, &root, home),
         backend: profile.backend.as_ref().map(BackendId::as_str),
-        model: profile.model.as_deref(),
-        effort: profile.effort.clone(),
+        model: choice(&models, &own),
+        effort: choice(&efforts, &own),
         permission_mode: profile.permission_mode,
         agent: profile.agent.as_deref(),
         mcp: &profile.mcp,
@@ -102,6 +131,8 @@ pub fn profile_from_yaml(text: &str, home: Option<&Path>) -> Result<ProfileDraft
         access: paths("access"),
         model: nullable_string(parsed.get("model")),
         effort: nullable_string(parsed.get("effort")).and_then(|word| EffortLevel::parse(&word)),
+        models: by_backend(parsed.get("model"), |text| Some(text.to_owned())),
+        efforts: by_backend(parsed.get("effort"), EffortLevel::parse),
         permission_mode: named(parsed.get("permission_mode")),
         agent: nullable_string(parsed.get("agent")),
         mcp: string_list(parsed.get("mcp")),
@@ -140,6 +171,8 @@ pub fn profile_draft(profile: &Profile) -> ProfileDraft {
         session_agents: profile.session_agents,
         remote_control: profile.remote_control,
         backend: profile.backend.clone(),
+        models: Some(profile.models.clone()),
+        efforts: Some(profile.efforts.clone()),
     }
 }
 
@@ -233,6 +266,31 @@ fn nullable_string(value: Option<&Value>) -> Option<String> {
     }
 }
 
+/// A choice written as a mapping by backend id, each value read by `read`
+/// and one it cannot read left out; `None` for a choice written as one value
+/// or not at all, which is the profile's own backend's.
+fn by_backend<T>(
+    value: Option<&Value>,
+    read: impl Fn(&str) -> Option<T>,
+) -> Option<BTreeMap<String, T>> {
+    let Some(Value::Mapping(entries)) = value else {
+        return None;
+    };
+    Some(
+        entries
+            .iter()
+            .filter_map(|(backend, item)| {
+                let backend = backend.as_str()?.trim();
+                let text = item.as_str()?.trim();
+                if backend.is_empty() || text.is_empty() {
+                    return None;
+                }
+                Some((backend.to_owned(), read(text)?))
+            })
+            .collect(),
+    )
+}
+
 fn string_list(value: Option<&Value>) -> Vec<String> {
     match value {
         Some(Value::Sequence(items)) => items
@@ -306,6 +364,8 @@ mod tests {
             session_agents: None,
             remote_control: None,
             backend: Some(BackendId::new("other-agent")),
+            models: None,
+            efforts: None,
         }
     }
 
@@ -419,6 +479,8 @@ mod tests {
             session_agents: None,
             remote_control: None,
             backend: None,
+            models: None,
+            efforts: None,
         };
         assert_eq!(
             profile_from_yaml(&profile_to_yaml(&bare, home), home).unwrap(),

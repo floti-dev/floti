@@ -6,6 +6,7 @@ import type {
   GitState,
   LiveSession,
   Profile,
+  ProfileDraft,
   RestorableSession,
   RestoreOffer,
   SavedPaneLayout,
@@ -25,7 +26,14 @@ import type {
   ScanStatus
 } from '../../ipc'
 import type * as P from '../protocol'
-import { HOST_SETTING_KEYS, HOST_WORKSPACE_KEYS, type HostSettingKey, type HostWorkspaceKey } from '@floti/core/types'
+import {
+  HOST_SETTING_KEYS,
+  HOST_WORKSPACE_KEYS,
+  profileBackend,
+  profileChoices,
+  type HostSettingKey,
+  type HostWorkspaceKey
+} from '@floti/core/types'
 
 export {
   historyPageFromHost,
@@ -123,8 +131,8 @@ export function profileFromHost(profile: P.Profile): Profile {
     root: profile.root,
     overlays: profile.overlays,
     access: profile.access,
-    model: profile.model,
-    effort: profile.effort,
+    models: choicesFromHost(profile.models, profile, profile.model),
+    efforts: choicesFromHost(profile.efforts, profile, profile.effort),
     permissionMode: profile.permissionMode,
     agent: profile.agent,
     mcp: profile.mcp,
@@ -139,6 +147,32 @@ export function profileFromHost(profile: P.Profile): Profile {
     createdAt: profile.createdAt,
     updatedAt: profile.updatedAt
   }
+}
+
+/**
+ * A profile's choices by backend as the host sends them. A host before
+ * protocol 4.10 sends none, and its one value is the profile's own backend's.
+ */
+function choicesFromHost<T>(
+  byBackend: { [backend: string]: T | undefined } | undefined,
+  profile: Pick<P.Profile, 'backend'>,
+  one: T | null
+): Record<string, T> {
+  const kept: Record<string, T> = {}
+  for (const [backend, value] of Object.entries(byBackend ?? {})) if (value !== undefined) kept[backend] = value
+  if (byBackend === undefined && one !== null) kept[profileBackend(profile)] = one
+  return kept
+}
+
+/**
+ * A draft as the host takes it: every backend's choices, which replace what
+ * the profile holds, and its own backend's as the one model and effort a
+ * host before 4.10 reads.
+ */
+export function profileDraftToHost(draft: ProfileDraft): P.ProfileDraft {
+  const own = profileChoices(draft, profileBackend(draft))
+  const { models, efforts, ...rest } = draft
+  return { ...rest, model: own.model, effort: own.effort, models, efforts }
 }
 
 export function launchedProfileFromHost(launched: P.LaunchedProfile): LaunchedProfile {

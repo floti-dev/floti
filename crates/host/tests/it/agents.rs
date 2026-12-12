@@ -215,9 +215,9 @@ impl World {
     fn profile(&self, name: &str, root: &Path, mode: Option<&str>, agents: Option<bool>) -> u64 {
         let db = self.db();
         db.execute(
-            "INSERT INTO profiles (name, root, overlays, access, model, effort, permission_mode, \
+            "INSERT INTO profiles (name, root, overlays, access, permission_mode, \
              agent, opening_prompt, session_agents) \
-             VALUES (?1, ?2, '[]', '[]', NULL, NULL, ?3, NULL, NULL, ?4)",
+             VALUES (?1, ?2, '[]', '[]', ?3, NULL, NULL, ?4)",
             rusqlite::params![name, text(root), mode, agents],
         )
         .expect("insert a profile");

@@ -27,7 +27,7 @@ use std::time::Duration;
 use floti_protocol::channels::common::{ChildReport, LaunchedAs, PermissionMode, SessionRecord};
 use floti_protocol::channels::host::{DeviceSession, HostStopReason};
 use floti_protocol::channels::sessions::{
-    AlreadyRunning, CloseSessionRequest, HistorySession, LaunchProfileRequest,
+    AlreadyRunning, CloseSessionRequest, HistorySession, LaunchChoices, LaunchProfileRequest,
     LaunchSessionRequest, LaunchedProfile, LaunchedSession, NotTakenRequest, Profile,
     PtermOpenRequest, PtermOpened, RenameSessionRequest, RestorableSession, RestoreOffer,
     RestoreSessionsRequest, RestoreSessionsResult, RestoredSession, ResumeSessionRequest,
@@ -62,6 +62,7 @@ use crate::session::{
 };
 use crate::store::Store;
 use crate::workspace::discovery::git::read_git_branch;
+use crate::workspace::profiles::choices;
 use crate::workspace::worktrees::Made;
 use crate::{Error, Result};
 
@@ -619,7 +620,7 @@ impl Hosted {
     ) -> std::result::Result<LaunchedSession, String> {
         let profile = request.profile_id.map(|id| self.profile(id)).transpose()?;
         let backend = self.backend(request.backend.as_ref(), profile.as_ref())?;
-        let mut composition = composition_of(profile.as_ref());
+        let mut composition = composition_of(profile.as_ref(), backend.id());
         if let Some(overlays) = request.overlays {
             composition.overlays = paths(&overlays);
         }
@@ -768,14 +769,13 @@ impl Hosted {
                 (as_agent.composition, as_agent.families_off, as_agent.file)
             }
             None => {
-                let mut composition = composition_of(profile.as_ref());
+                let mut composition = composition_of(profile.as_ref(), backend.id());
                 composition.permission_mode = mode;
                 (composition, Vec::new(), None)
             }
         };
         if let Some(chosen) = request.chosen {
-            composition.model = non_empty(chosen.model);
-            composition.effort = chosen.effort;
+            narrow_chosen(&mut composition, chosen, backend.as_ref(), &self.backends);
         }
         let (folder, name, prompt) = match &history {
             Some(history) => (PathBuf::from(&history.project), history_name(history), None),
@@ -844,7 +844,7 @@ impl Hosted {
     ) -> std::result::Result<LaunchedProfile, String> {
         let profile = self.profile(request.profile_id)?;
         let backend = self.backend(None, Some(&profile))?;
-        let composition = composition_of(Some(&profile));
+        let composition = composition_of(Some(&profile), backend.id());
         let launched = self.run(
             Plan {
                 backend,
@@ -888,7 +888,7 @@ impl Hosted {
     ) -> std::result::Result<Vec<WorkspacePart>, String> {
         let backend = self.named_backend(&request.backend)?;
         let profile = request.profile_id.map(|id| self.profile(id)).transpose()?;
-        let composition = composition_of(profile.as_ref());
+        let composition = composition_of(profile.as_ref(), backend.id());
         Ok(crate::agent::parts_not_taken(
             &backend.workspace(),
             &composition.overlays,
@@ -1704,7 +1704,7 @@ impl Hosted {
                 )
             })?,
         };
-        let mut composition = composition_of(profile.as_ref());
+        let mut composition = composition_of(profile.as_ref(), backend.id());
         composition.permission_mode = row.permission_mode;
         let mut families_off = Vec::new();
         let mut agent = None;
@@ -1919,18 +1919,20 @@ fn take_back(
     Ok(taken)
 }
 
-/// What a profile gives a launch: its overlays, its access as further
-/// folders, its model, effort, permission mode and agent. No profile gives
-/// nothing.
-fn composition_of(profile: Option<&Profile>) -> Composition {
+/// What a profile gives a launch on `backend`: its overlays, its access as
+/// further folders, its permission mode and agent, and the model and effort
+/// it keeps for that backend. Another backend's model and effort are never
+/// given, so one provider's choices never reach another's CLI. No profile
+/// gives nothing.
+fn composition_of(profile: Option<&Profile>, backend: &BackendId) -> Composition {
     let Some(profile) = profile else {
         return Composition::default();
     };
     Composition {
         overlays: paths(&profile.overlays),
         extra_folders: paths(&profile.access),
-        model: profile.model.clone(),
-        effort: profile.effort.clone(),
+        model: choices::entry(&profile.models, backend).cloned(),
+        effort: choices::entry(&profile.efforts, backend).cloned(),
         permission_mode: profile.permission_mode,
         agent: profile.agent.clone(),
         // Granted per launch, in `run`: a profile names no token.
@@ -1950,12 +1952,52 @@ fn composition_of(profile: Option<&Profile>) -> Composition {
     }
 }
 
+/// The launcher's model and effort (`chosen`) over `composition`, what the
+/// profile and the agent give for `backend`, narrowed to what `backend`
+/// takes. A null passes no flag. A model another of the host's backends
+/// lists and `backend` does not is that provider's, not this one's, so the
+/// composition's stays; a model nobody lists is one typed by hand and is
+/// passed on. An effort the model on `backend` lacks leaves the
+/// composition's where the model takes it, and none otherwise.
+fn narrow_chosen(
+    composition: &mut Composition,
+    chosen: LaunchChoices,
+    backend: &dyn AgentBackend,
+    backends: &[Arc<dyn AgentBackend>],
+) {
+    let model = non_empty(chosen.model).map(|model| model.trim().to_owned());
+    composition.model = match model {
+        Some(model) if belongs_elsewhere(&model, backend, backends) => composition.model.take(),
+        model => model,
+    };
+    let takes = match composition.model.as_deref() {
+        Some(model) => backend.efforts_of(model),
+        None => backend.efforts_for_start(),
+    };
+    let previous = composition.effort.take();
+    composition.effort = match chosen.effort {
+        None => None,
+        Some(effort) if takes.contains(&effort) => Some(effort),
+        Some(_) => previous.filter(|effort| takes.contains(effort)),
+    };
+}
+
+/// Whether `model` is another backend's: one of `backends` other than
+/// `backend` lists it, and `backend` does not.
+fn belongs_elsewhere(model: &str, backend: &dyn AgentBackend, backends: &[Arc<dyn AgentBackend>]) -> bool {
+    let lists = |each: &dyn AgentBackend| each.models().iter().any(|listed| listed.eq_ignore_ascii_case(model));
+    !lists(backend)
+        && backends
+            .iter()
+            .any(|other| other.id() != backend.id() && lists(other.as_ref()))
+}
+
 /// What a launch of `agent`, an agent file with a command line, carries:
 /// no profile, the mode, and the agent's tool rules and body.
 /// A plain command line takes none of the rules or the body, so carrying them
 /// makes its launch refuse rather than start without them.
 fn command_composition(agent: &AgentDefinition, mode: Option<PermissionMode>) -> Composition {
-    let mut composition = composition_of(None);
+    let mut composition = Composition::default();
     composition.permission_mode = mode;
     composition.allowed_tools.clone_from(&agent.allowed_tools);
     composition

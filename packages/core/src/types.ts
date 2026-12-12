@@ -121,6 +121,7 @@ export * from './hostInstall'
 export * from './hostAdd'
 export * from './hostFailure'
 export * from './hostAgents'
+export * from './profileChoices'
 export * from './sshConfig'
 
 /**
@@ -1363,8 +1364,14 @@ export interface Profile {
   overlays: string[]
   /** Project paths passed to `--add-dir`. */
   access: string[]
-  model: string | null
-  effort: EffortLevel | null
+  /**
+   * The model each backend runs it with, by backend id. A launch takes the
+   * entry of the backend it runs on and no other (`profileChoices`), so a
+   * profile switched to another backend and back keeps each one's.
+   */
+  models: Record<string, string>
+  /** The effort each backend runs it with, by backend id, as `models` is. */
+  efforts: Record<string, EffortLevel>
   permissionMode: PermissionMode | null
   agent: string | null
   /**

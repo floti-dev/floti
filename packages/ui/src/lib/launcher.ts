@@ -1,4 +1,12 @@
-import { backendName, CLAUDE_CODE_BACKEND, type EffortLevel, type PermissionMode, type Profile, type Project } from '@floti/core/types'
+import {
+  backendName,
+  CLAUDE_CODE_BACKEND,
+  profileChoices,
+  type EffortLevel,
+  type PermissionMode,
+  type Profile,
+  type Project
+} from '@floti/core/types'
 import { AUTO_CHOICE, MODE_CHOICES } from './launchAgent'
 
 /**
@@ -265,8 +273,10 @@ export function launchSentence(options: {
     if (extra.length > 0) parts.push({ text: ', with access to ' }, ...listOf(extra))
   }
 
-  const model = options.model === undefined ? (profile?.model ?? null) : options.model
-  const effort = options.effort === undefined ? (profile?.effort ?? null) : options.effort
+  // What the profile gives this backend, never another backend's.
+  const saved = profileChoices(profile, backend.id)
+  const model = options.model === undefined ? saved.model : options.model
+  const effort = options.effort === undefined ? saved.effort : options.effort
   const named = agent !== null && (agent.allowedTools.length > 0 || agent.disallowedTools.length > 0)
   if (other !== null) {
     const choices: SentencePart[] = []

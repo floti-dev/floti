@@ -11,6 +11,7 @@
 //!   does them. The save and open dialogs stay in the client: an export is
 //!   the document, and an import is given one.
 
+pub mod choices;
 pub mod document;
 pub mod store;
 #[cfg(test)]
@@ -53,6 +54,16 @@ pub fn save(conn: &Connection, request: &SaveProfileRequest) -> Result<SaveProfi
             clash.name
         )]));
     }
+
+    // A draft that sends no choices by backend changes its own backend's
+    // and keeps the others the profile holds.
+    let stored = match request.id {
+        Some(id) => store::read(conn, id)?,
+        None => None,
+    };
+    let (models, efforts) = choices::saved_choices(&draft, stored.as_ref());
+    draft.models = Some(models);
+    draft.efforts = Some(efforts);
 
     let saved = match request.id {
         None => Some(store::create(conn, &draft)?),

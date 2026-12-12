@@ -97,6 +97,8 @@ impl HostWorld {
             session_agents: None,
             remote_control: None,
             backend: None,
+            models: None,
+            efforts: None,
         }
     }
 

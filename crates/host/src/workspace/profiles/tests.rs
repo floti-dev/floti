@@ -1,6 +1,7 @@
 //! The profile rows in a store of the test's own, and what a save, export and
 //! import answer over them.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use floti_protocol::BackendId;
@@ -60,6 +61,10 @@ impl World {
             session_agents: None,
             remote_control: None,
             backend: None,
+            // As the store keeps them: a profile that names no backend
+            // keeps its one model and effort as Claude Code's.
+            models: Some([(BackendId::CLAUDE_CODE.to_owned(), "opus".to_owned())].into()),
+            efforts: Some([(BackendId::CLAUDE_CODE.to_owned(), EffortLevel::new("high"))].into()),
         }
     }
 
@@ -134,6 +139,8 @@ fn a_profile_updates_in_place_and_stamps_updated_at() {
         &ProfileDraft {
             model: Some("sonnet".into()),
             mcp: Vec::new(),
+            models: None,
+            efforts: None,
             ..world.draft()
         },
     )
@@ -448,6 +455,8 @@ fn a_profile_keeps_its_own_name_when_it_is_saved_again() {
             id: Some(created.id),
             draft: ProfileDraft {
                 model: Some("haiku".into()),
+                models: None,
+                efforts: None,
                 ..world.draft()
             },
         },
@@ -455,6 +464,163 @@ fn a_profile_keeps_its_own_name_when_it_is_saved_again() {
     .unwrap();
     assert_eq!(saved.problems, Vec::<String>::new());
     assert_eq!(saved.profile.unwrap().model.as_deref(), Some("haiku"));
+}
+
+// choices by backend
+
+#[test]
+fn a_save_that_sends_one_model_changes_its_own_backends_and_keeps_the_others() {
+    let world = World::new();
+    let both = save(
+        world.conn(),
+        &SaveProfileRequest {
+            id: None,
+            draft: ProfileDraft {
+                models: Some(
+                    [
+                        ("claude-code".to_owned(), "opus".to_owned()),
+                        ("codex".to_owned(), " gpt-6.3 ".to_owned()),
+                        ("other-agent".to_owned(), "  ".to_owned()),
+                    ]
+                    .into(),
+                ),
+                efforts: Some([("codex".to_owned(), EffortLevel::new("ultra"))].into()),
+                ..world.draft()
+            },
+        },
+    )
+    .unwrap()
+    .profile
+    .unwrap();
+    // A blank model is none; the profile's own backend is Claude Code's.
+    assert_eq!(
+        both.models,
+        [
+            ("claude-code".to_owned(), "opus".to_owned()),
+            ("codex".to_owned(), "gpt-6.3".to_owned()),
+        ]
+        .into()
+    );
+    assert_eq!((both.model.as_deref(), both.effort.as_ref()), (Some("opus"), None));
+
+    // A client before 4.10 sends its backend's one model and none of the
+    // maps: Codex's stay.
+    let older = save(
+        world.conn(),
+        &SaveProfileRequest {
+            id: Some(both.id),
+            draft: ProfileDraft {
+                model: Some("sonnet".into()),
+                effort: Some(EffortLevel::new("low")),
+                models: None,
+                efforts: None,
+                ..world.draft()
+            },
+        },
+    )
+    .unwrap()
+    .profile
+    .unwrap();
+    assert_eq!(
+        older.models,
+        [
+            ("claude-code".to_owned(), "sonnet".to_owned()),
+            ("codex".to_owned(), "gpt-6.3".to_owned()),
+        ]
+        .into()
+    );
+    assert_eq!(
+        older.efforts,
+        [
+            ("claude-code".to_owned(), EffortLevel::new("low")),
+            ("codex".to_owned(), EffortLevel::new("ultra")),
+        ]
+        .into()
+    );
+
+    // Switched to Codex, its one model is Codex's, and clearing it clears
+    // Codex's alone.
+    let switched = save(
+        world.conn(),
+        &SaveProfileRequest {
+            id: Some(both.id),
+            draft: ProfileDraft {
+                backend: Some(BackendId::new("codex")),
+                model: None,
+                effort: Some(EffortLevel::new("ultra")),
+                models: None,
+                efforts: None,
+                ..world.draft()
+            },
+        },
+    )
+    .unwrap()
+    .profile
+    .unwrap();
+    assert_eq!(
+        switched.models,
+        [("claude-code".to_owned(), "sonnet".to_owned())].into()
+    );
+    assert_eq!((switched.model, switched.effort), (None, Some(EffortLevel::new("ultra"))));
+
+    // A save that sends the maps replaces every backend's.
+    let replaced = save(
+        world.conn(),
+        &SaveProfileRequest {
+            id: Some(both.id),
+            draft: ProfileDraft {
+                models: Some(BTreeMap::new()),
+                efforts: Some(BTreeMap::new()),
+                ..world.draft()
+            },
+        },
+    )
+    .unwrap()
+    .profile
+    .unwrap();
+    assert!(replaced.models.is_empty() && replaced.efforts.is_empty());
+}
+
+#[test]
+fn a_profile_with_choices_for_two_backends_exports_them_by_backend_and_imports_them_back() {
+    let world = World::new();
+    let created = store::create(
+        world.conn(),
+        &ProfileDraft {
+            backend: Some(BackendId::new("codex")),
+            models: Some(
+                [
+                    ("claude-code".to_owned(), "opus".to_owned()),
+                    ("codex".to_owned(), "gpt-6.3".to_owned()),
+                ]
+                .into(),
+            ),
+            efforts: Some([("codex".to_owned(), EffortLevel::new("ultra"))].into()),
+            ..world.draft()
+        },
+    )
+    .unwrap();
+    let document = export(world.conn(), created.id, world.home())
+        .unwrap()
+        .unwrap();
+    assert!(
+        document
+            .yaml
+            .contains("model:\n  claude-code: opus\n  codex: gpt-6.3\n"),
+        "{}",
+        document.yaml
+    );
+    // Only Codex has an effort, and Codex is the profile's own: one value.
+    assert!(document.yaml.contains("effort: ultra\n"), "{}", document.yaml);
+    assert!(store::delete(world.conn(), created.id).unwrap());
+
+    let imported = import(world.conn(), &document, world.home())
+        .unwrap()
+        .profile
+        .unwrap();
+    assert_eq!(imported.models, created.models);
+    assert_eq!(imported.efforts, created.efforts);
+    assert_eq!(imported.model.as_deref(), Some("gpt-6.3"));
 }
 
 // export and import

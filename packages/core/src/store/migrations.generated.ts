@@ -291,5 +291,16 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
     "statements": [
       "ALTER TABLE `agent_messages` ADD `peer` integer DEFAULT false NOT NULL;"
     ]
+  },
+  {
+    "tag": "0038_profile_choices_by_backend",
+    "statements": [
+      "-- A profile's model and effort are kept per backend. What a profile holds goes to its own backend, or to Claude Code where it names none.\nALTER TABLE `profiles` ADD `models` text DEFAULT '{}' NOT NULL;",
+      "ALTER TABLE `profiles` ADD `efforts` text DEFAULT '{}' NOT NULL;",
+      "UPDATE `profiles` SET `models` = json_object(COALESCE(NULLIF(trim(`backend`), ''), 'claude-code'), trim(`model`)) WHERE trim(COALESCE(`model`, '')) <> '';",
+      "UPDATE `profiles` SET `efforts` = json_object(COALESCE(NULLIF(trim(`backend`), ''), 'claude-code'), trim(`effort`)) WHERE trim(COALESCE(`effort`, '')) <> '';",
+      "ALTER TABLE `profiles` DROP COLUMN `model`;",
+      "ALTER TABLE `profiles` DROP COLUMN `effort`;"
+    ]
   }
 ]

@@ -1,5 +1,7 @@
 //! Profiles: saved launch compositions.
 
+use std::collections::BTreeMap;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -123,7 +125,12 @@ pub struct Profile {
     pub overlays: Vec<String>,
     /// Folders the session may also touch.
     pub access: Vec<String>,
+    /// The model of the profile's own backend (`backend`, Claude Code when
+    /// it names none): its entry in `models`, for a client before protocol
+    /// 4.10.
     pub model: Option<String>,
+    /// The effort of the profile's own backend: its entry in `efforts`, for
+    /// a client before protocol 4.10.
     pub effort: Option<EffortLevel>,
     pub permission_mode: Option<PermissionMode>,
     pub agent: Option<String>,
@@ -153,6 +160,16 @@ pub struct Profile {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub backend: Option<BackendId>,
+    /// The model each backend runs it with, by backend id (protocol 4.10).
+    /// A launch takes the entry of the backend it runs on and no other, so
+    /// a profile switched to another backend and back keeps each one's. A
+    /// host before 4.10 sends none: `model` is then its backend's.
+    #[serde(default)]
+    pub models: BTreeMap<String, String>,
+    /// The effort each backend runs it with, by backend id (protocol 4.10),
+    /// as `models` is.
+    #[serde(default)]
+    pub efforts: BTreeMap<String, EffortLevel>,
     /// ISO 8601.
     pub created_at: String,
     /// ISO 8601.
@@ -192,6 +209,17 @@ pub struct ProfileDraft {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub backend: Option<BackendId>,
+    /// Every backend's model, by backend id, replacing what the profile
+    /// holds (protocol 4.10); `model` is then not read. A client before
+    /// 4.10 sends none: `model` is its backend's (`backend`, Claude Code
+    /// when it names none), and the other backends' stay as stored.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub models: Option<BTreeMap<String, String>>,
+    /// Every backend's effort, by backend id, as `models` is.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub efforts: Option<BTreeMap<String, EffortLevel>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

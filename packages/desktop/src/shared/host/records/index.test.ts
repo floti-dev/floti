@@ -8,6 +8,7 @@ import {
   endedFromHost,
   HOST_SETTING_KEYS,
   HOST_WORKSPACE_KEYS,
+  profileDraftToHost,
   profileFromHost,
   sessionFromHost,
   settingsPatchOver,
@@ -323,6 +324,8 @@ const hostProfile = (patch: Partial<P.Profile> = {}): P.Profile => ({
   access: [],
   model: null,
   effort: null,
+  models: {},
+  efforts: {},
   permissionMode: null,
   agent: null,
   mcp: [],
@@ -387,6 +390,37 @@ describe('a host profile, as the window reads it', () => {
     expect(profileFromHost(hostProfile({ backend: 'other-agent' })).backend).toBe('other-agent')
     expect(profileFromHost(hostProfile())).not.toHaveProperty('backend')
     expect(profileFromHost(hostProfile({ backend: null }))).not.toHaveProperty('backend')
+  })
+
+  it('keeps every backend’s model and effort, and reads a host before 4.10’s one value as its backend’s', () => {
+    const both = profileFromHost(
+      hostProfile({
+        model: 'opus',
+        effort: 'max',
+        models: { 'claude-code': 'opus', codex: 'gpt-6.3' },
+        efforts: { 'claude-code': 'max' }
+      })
+    )
+    expect(both).toMatchObject({ models: { 'claude-code': 'opus', codex: 'gpt-6.3' }, efforts: { 'claude-code': 'max' } })
+    expect(both).not.toHaveProperty('model')
+    const { models: _models, efforts: _efforts, ...older } = hostProfile({ backend: 'codex', model: 'gpt-6.3', effort: 'ultra' })
+    expect(profileFromHost(older as P.Profile)).toMatchObject({ models: { codex: 'gpt-6.3' }, efforts: { codex: 'ultra' } })
+    const unnamed = profileFromHost({ ...older, backend: null, effort: null } as P.Profile)
+    expect(unnamed).toMatchObject({ models: { 'claude-code': 'gpt-6.3' }, efforts: {} })
+  })
+
+  it('sends a draft’s every backend’s choices, and its own backend’s as the one a host before 4.10 reads', () => {
+    const { id: _id, createdAt: _c, updatedAt: _u, ...draft } = profileFromHost(
+      hostProfile({ backend: 'codex', models: { 'claude-code': 'opus', codex: 'gpt-6.3' }, efforts: { codex: 'ultra' } })
+    )
+    expect(profileDraftToHost(draft)).toMatchObject({
+      backend: 'codex',
+      model: 'gpt-6.3',
+      effort: 'ultra',
+      models: { 'claude-code': 'opus', codex: 'gpt-6.3' },
+      efforts: { codex: 'ultra' }
+    })
+    expect(profileDraftToHost({ ...draft, backend: null })).toMatchObject({ model: 'opus', effort: null })
   })
 
   it('keeps the choice to turn the session agents off', () => {

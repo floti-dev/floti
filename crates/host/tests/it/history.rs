@@ -720,6 +720,159 @@ async fn a_codex_conversation_is_listed_archived_and_resumed_beside_claude_codes
     host.stop(HostStopReason::Stop).await;
 }
 
+/// The words of a fake Codex run's command line.
+fn argv_of(log: &Value) -> Vec<String> {
+    log["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A profile of Claude Code's gives a Codex launch none of its model and
+/// effort, fresh or reopening a Codex conversation, and a launcher's Claude
+/// Code model sent to that reopening falls back to the profile's Codex one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_claude_code_profile_gives_a_codex_launch_and_resume_only_codexs_own_choices() {
+    use floti_protocol::channels::sessions::{
+        EffortLevel, LaunchChoices, LaunchSessionRequest, ProfileDraft, ProfileSave,
+        SaveProfileRequest, SessionLaunch,
+    };
+
+    let world = Claude::new();
+    let codex = FakeCodex::install(&world.dirs);
+    let project = resolved(&world.project("alpha"));
+    let mut config = world.hosting_config();
+    config
+        .backends
+        .push(Arc::new(codex.backend()) as Arc<dyn AgentBackend>);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let start: HistorySummary = snapshot(client.subscribe_on(1, HistoryChanged::NAME).await);
+    assert_eq!(start.sessions, 0);
+
+    let draft = |models: &[(&str, &str)]| ProfileDraft {
+        name: "claude work".into(),
+        root: project.display().to_string(),
+        overlays: Vec::new(),
+        access: Vec::new(),
+        model: None,
+        effort: None,
+        permission_mode: None,
+        agent: None,
+        mcp: Vec::new(),
+        opening_prompt: None,
+        pinned_order: None,
+        session_agents: None,
+        remote_control: None,
+        backend: None,
+        models: Some(
+            models
+                .iter()
+                .map(|(backend, model)| ((*backend).to_owned(), (*model).to_owned()))
+                .collect(),
+        ),
+        efforts: Some([("claude-code".to_owned(), EffortLevel::new("xhigh"))].into()),
+    };
+    let profile = client
+        .request::<ProfileSave>(&SaveProfileRequest {
+            id: None,
+            draft: draft(&[("claude-code", "opus")]),
+        })
+        .await
+        .unwrap()
+        .profile
+        .expect("the profile is saved");
+    let launch = |resume: Option<String>, chosen: Option<LaunchChoices>| LaunchSessionRequest {
+        cwd: project.display().to_string(),
+        project_path: None,
+        name: None,
+        profile_id: Some(profile.id),
+        permission_mode: None,
+        resume,
+        backend: Some(BackendId::new("codex")),
+        agent: None,
+        chosen,
+        cols: 80,
+        rows: 24,
+    };
+
+    // A new Codex session from the Claude Code profile: Codex's defaults.
+    let fresh = client
+        .request::<SessionLaunch>(&launch(None, None))
+        .await
+        .expect("the Codex session starts");
+    assert_eq!(fresh.session.backend, BackendId::new("codex"));
+    client.attach(2, fresh.session.id).await;
+    codex_listens(&codex).await;
+    client.type_into(2, b"plan the release\r/exit\r").await;
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match client.next(left).await {
+            Some(Message::Event(event)) if event.subscription == 1 => {
+                let summary: HistorySummary = from_payload(&event.payload).unwrap();
+                if summary.sessions == 1 {
+                    break;
+                }
+            }
+            Some(_) => {}
+            None => panic!(
+                "the Codex conversation was never indexed; the fake's runs: {}",
+                codex_runs(&codex)
+            ),
+        }
+    }
+    let ran = codex_log(&codex, |log| log["exitCode"].is_number()).await;
+    let words = argv_of(&ran);
+    assert!(
+        !words.iter().any(|word| word == "-m"
+            || word == "opus"
+            || word.starts_with("model_reasoning_effort=")),
+        "{words:?}"
+    );
+    let conversation = ran["conversation"].as_str().unwrap().to_owned();
+
+    // The profile is given a Codex model of its own. Reopening the Codex
+    // conversation with a launcher that sends Claude Code's opus runs
+    // Codex's, and the effort Codex takes is passed on.
+    client
+        .request::<ProfileSave>(&SaveProfileRequest {
+            id: Some(profile.id),
+            draft: draft(&[("claude-code", "opus"), ("codex", "gpt-6-luna")]),
+        })
+        .await
+        .unwrap()
+        .profile
+        .expect("the profile is saved");
+    let reopened = client
+        .request::<SessionLaunch>(&launch(
+            Some(conversation.clone()),
+            Some(LaunchChoices {
+                model: Some("opus".into()),
+                effort: Some(EffortLevel::new("high")),
+            }),
+        ))
+        .await
+        .expect("the Codex conversation reopens");
+    assert_eq!(reopened.session.backend, BackendId::new("codex"));
+    let again = codex_log(&codex, |log| log["resumed"] == true).await;
+    let words = argv_of(&again);
+    assert_eq!(words[..2], ["resume", conversation.as_str()]);
+    let model_at = words.iter().position(|word| word == "-m").expect("a model");
+    assert_eq!(words[model_at + 1], "gpt-6-luna", "{words:?}");
+    assert!(!words.iter().any(|word| word == "opus"), "{words:?}");
+    assert!(
+        words.iter().any(|word| word.ends_with("model_reasoning_effort=high")
+            || word.ends_with("model_reasoning_effort=\"high\"")),
+        "{words:?}"
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_codex_session_stopped_for_an_update_is_restored_with_codex_resume_in_its_folder() {
     let world = Claude::new();

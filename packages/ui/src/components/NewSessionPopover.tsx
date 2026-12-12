@@ -23,7 +23,8 @@ import {
   resolveLaunch,
   runnableAgent,
   worktreePlan,
-  type AgentField
+  type AgentField,
+  type ResolvedLaunch
 } from '../lib/launchAgent'
 import { usePopup, type PopupAnchor } from '../lib/popup'
 import { PROJECT_KIND_ICON } from '../lib/projectIcons'
@@ -197,17 +198,22 @@ export function NewSessionPopover({
   // where they are changed (A21). Only the profile is the person's to pick.
   const agent = runnableAgent(agents, chosenAgent)
   const installed = agents?.backends ?? []
-  const launch = resolveLaunch({
-    agent,
-    installed,
-    profiles,
-    folderProfile: selected === null ? null : profileFor(selected.path, profiles),
-    touched: {
-      ...(chosenProfile === null ? {} : { profile: chosenProfile }),
-      ...(chosenBackend === null ? {} : { backend: { id: chosenBackend } })
-    },
-    defaultBackend
-  })
+  const resolve = (resume: HistorySession | null): ResolvedLaunch =>
+    resolveLaunch({
+      agent,
+      installed,
+      profiles,
+      folderProfile: selected === null ? null : profileFor(selected.path, profiles),
+      touched: {
+        ...(chosenProfile === null ? {} : { profile: chosenProfile }),
+        ...(chosenBackend === null ? {} : { backend: { id: chosenBackend } })
+      },
+      defaultBackend,
+      // A conversation reopens on the backend that recorded it, with what
+      // that backend takes.
+      resumeBackend: resume === null ? null : (resume.backend ?? CLAUDE_CODE_BACKEND)
+    })
+  const launch = resolve(null)
   const { profile, mode, model, effort } = launch
   /** Before the host's backends are read nothing is offered, and a launch goes to the default. */
   const onBackend = (id: string | null): { id: string; name: string } => {
@@ -237,16 +243,17 @@ export function NewSessionPopover({
 
   const start = (resume: HistorySession | null): void => {
     if (busy || selected === null || (refused !== null && resume === null)) return
+    const chosen = resume === null ? launch : resolve(resume)
     onStart({
       project: selected,
-      profileId: profile?.id ?? null,
-      permissionMode: mode,
+      profileId: chosen.profile?.id ?? null,
+      permissionMode: chosen.mode,
       resume,
       beside: false,
       agent: agent?.name ?? null,
       // The host reopens a conversation with the backend it is given: the one that ran it.
-      backend: resume === null ? launchedOn.id : (resume.backend ?? CLAUDE_CODE_BACKEND),
-      chosen: { model, effort }
+      backend: resume === null ? launchedOn.id : (chosen.backend ?? resume.backend ?? CLAUDE_CODE_BACKEND),
+      chosen: { model: chosen.model, effort: chosen.effort }
     })
   }
 

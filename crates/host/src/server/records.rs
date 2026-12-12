@@ -23,6 +23,7 @@ use crate::agent_tools::KeptGrant;
 use crate::history::index::{AGENT_TITLES, CONVERSATION_AGENTS};
 use crate::session::{NewSessionRow, SessionExit, SessionId, SessionLedger};
 use crate::store::Store;
+use crate::workspace::profiles::choices;
 use crate::{Error, Result};
 
 /// "Now" in the store's timestamp format, as today's app writes it.
@@ -538,7 +539,7 @@ pub(crate) fn record_stopped(store: &Store, ids: &[SessionId], by: StoppedBy) ->
 }
 
 /// The columns [`profile_row`] reads, in its order.
-pub(crate) const PROFILE_COLUMNS: &str = "id, name, root, overlays, access, model, effort, \
+pub(crate) const PROFILE_COLUMNS: &str = "id, name, root, overlays, access, models, efforts, \
      permission_mode, agent, mcp, opening_prompt, pinned_order, created_at, updated_at, \
      session_agents, remote_control, backend";
 
@@ -560,8 +561,8 @@ pub(crate) fn read_profile(store: &Store, id: u64) -> Result<Option<Profile>> {
 }
 
 /// A `profiles` row selected with [`PROFILE_COLUMNS`]. A value the row
-/// holds that this host does not know, such as an effort level from a later
-/// app, reads as not chosen.
+/// holds that this host does not know, such as a permission mode from a
+/// later app, reads as not chosen.
 pub(crate) fn profile_row(row: &Row<'_>) -> rusqlite::Result<Profile> {
     let list = |index: usize| -> rusqlite::Result<Vec<String>> {
         let text: Option<String> = row.get(index)?;
@@ -569,14 +570,19 @@ pub(crate) fn profile_row(row: &Row<'_>) -> rusqlite::Result<Profile> {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default())
     };
+    let backend = non_empty(row.get(16)?).map(BackendId::new);
+    let models = choices::models_from_column(row.get::<_, Option<String>>(5)?.as_deref());
+    let efforts = choices::efforts_from_column(row.get::<_, Option<String>>(6)?.as_deref());
+    // A client before protocol 4.10 reads the profile's own backend's.
+    let own = choices::own_backend(backend.as_ref());
     Ok(Profile {
         id: unsigned(row.get(0)?),
         name: row.get(1)?,
         root: row.get(2)?,
         overlays: list(3)?,
         access: list(4)?,
-        model: non_empty(row.get(5)?),
-        effort: named(row.get(6)?),
+        model: choices::entry(&models, &own).cloned(),
+        effort: choices::entry(&efforts, &own).cloned(),
         permission_mode: named(row.get(7)?),
         agent: non_empty(row.get(8)?),
         mcp: list(9)?,
@@ -589,7 +595,9 @@ pub(crate) fn profile_row(row: &Row<'_>) -> rusqlite::Result<Profile> {
         session_agents: row.get::<_, Option<bool>>(14)?.filter(|on| !on),
         // Only the choice to turn Remote Control on is kept.
         remote_control: row.get::<_, Option<bool>>(15)?.filter(|on| *on),
-        backend: non_empty(row.get(16)?).map(BackendId::new),
+        backend,
+        models,
+        efforts,
         created_at: row.get(12)?,
         updated_at: row.get(13)?,
     })

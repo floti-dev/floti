@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 9 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 10 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -2904,7 +2904,18 @@ overlays: Array<string>,
 /**
  * Folders the session may also touch.
  */
-access: Array<string>, model: string | null, effort: EffortLevel | null, permissionMode: PermissionMode | null, agent: string | null, 
+access: Array<string>, 
+/**
+ * The model of the profile's own backend (`backend`, Claude Code when
+ * it names none): its entry in `models`, for a client before protocol
+ * 4.10.
+ */
+model: string | null, 
+/**
+ * The effort of the profile's own backend: its entry in `efforts`, for
+ * a client before protocol 4.10.
+ */
+effort: EffortLevel | null, permissionMode: PermissionMode | null, agent: string | null, 
 /**
  * MCP server names.
  */
@@ -2937,6 +2948,18 @@ remoteControl?: boolean | null,
  * reads as null.
  */
 backend?: BackendId | null, 
+/**
+ * The model each backend runs it with, by backend id (protocol 4.10).
+ * A launch takes the entry of the backend it runs on and no other, so
+ * a profile switched to another backend and back keeps each one's. A
+ * host before 4.10 sends none: `model` is then its backend's.
+ */
+models: { [key in string]?: string }, 
+/**
+ * The effort each backend runs it with, by backend id (protocol 4.10),
+ * as `models` is.
+ */
+efforts: { [key in string]?: EffortLevel }, 
 /**
  * ISO 8601.
  */
@@ -2984,7 +3007,18 @@ remoteControl?: boolean | null,
  * says. A client before protocol 4.4 sends none, which is the
  * launcher's default.
  */
-backend?: BackendId | null, };
+backend?: BackendId | null, 
+/**
+ * Every backend's model, by backend id, replacing what the profile
+ * holds (protocol 4.10); `model` is then not read. A client before
+ * 4.10 sends none: `model` is its backend's (`backend`, Claude Code
+ * when it names none), and the other backends' stay as stored.
+ */
+models?: { [key in string]?: string } | null, 
+/**
+ * Every backend's effort, by backend id, as `models` is.
+ */
+efforts?: { [key in string]?: EffortLevel } | null, };
 
 /**
  * Names one profile.

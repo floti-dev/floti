@@ -23,6 +23,8 @@ const profile = (id: number, name: string, patch: Partial<P.Profile> = {}): P.Pr
   access: [],
   model: 'sonnet',
   effort: null,
+  models: { 'claude-code': 'sonnet' },
+  efforts: {},
   permissionMode: null,
   agent: null,
   mcp: [],
@@ -48,7 +50,8 @@ function world(options: Options = {}, connection: FakeConnection | null = new Fa
     ?.answer('profile:list', () => [...hosted])
     .answer('profile:save', ({ id, draft }) => {
       if (draft.root === '') return { profile: null, problems: ['A profile needs a folder to run in.'] }
-      const saved = profile(id ?? nextId++, draft.name, { ...draft })
+      const { models, efforts, ...rest } = draft
+      const saved = profile(id ?? nextId++, draft.name, { ...rest, models: { ...models }, efforts: { ...efforts } })
       hosted.push(saved)
       return { profile: saved, problems: [] }
     })

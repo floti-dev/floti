@@ -284,16 +284,19 @@ export function NewSessionDialog({
 
   const sortedProfiles = useMemo(() => profilesInOrder(profiles), [profiles])
   const agent = runnableAgent(agents, chosenAgent)
+  const resume = highlighted?.kind === 'resume' ? highlighted.session : null
   const launch = resolveLaunch({
     agent,
     installed: agents?.backends ?? [],
     profiles,
     folderProfile: selected === null ? null : profileFor(selected.path, profiles),
     touched,
-    defaultBackend
+    defaultBackend,
+    // A conversation reopens on the backend that recorded it, and the
+    // pickers show what that backend takes.
+    resumeBackend: resume === null ? null : (resume.backend ?? CLAUDE_CODE_BACKEND)
   })
   const { profile, mode, model, effort } = launch
-  const resume = highlighted?.kind === 'resume' ? highlighted.session : null
   const here = selected === null ? [] : liveSessionsIn(live, selected.path)
   const plan =
     selected === null || resume !== null
@@ -567,7 +570,9 @@ export function NewSessionDialog({
           <Picker
             id={`${ids}-model`}
             value={model ?? ''}
-            onChange={(value) => setTouched((was) => ({ ...was, model: { model: value === '' ? null : value } }))}
+            onChange={(value) =>
+              setTouched((was) => ({ ...was, model: { model: value === '' ? null : value, backend: launch.backend } }))
+            }
             className="w-[118px]"
           >
             <option value="">Default</option>
@@ -584,7 +589,10 @@ export function NewSessionDialog({
             id={`${ids}-effort`}
             value={effort ?? ''}
             onChange={(value) =>
-              setTouched((was) => ({ ...was, effort: { effort: value === '' ? null : (value as EffortLevel) } }))
+              setTouched((was) => ({
+                ...was,
+                effort: { effort: value === '' ? null : (value as EffortLevel), backend: launch.backend }
+              }))
             }
             className="w-[110px]"
           >

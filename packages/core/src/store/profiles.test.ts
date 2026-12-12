@@ -34,8 +34,8 @@ const draft = (overrides: Partial<ProfileDraft> = {}): ProfileDraft => ({
   root: join(dir, 'workspace'),
   overlays: [join(dir, 'workspace', 'repos', 'acme')],
   access: [join(dir, 'workspace', 'repos', 'other-repo')],
-  model: 'opus',
-  effort: 'high',
+  models: { 'claude-code': 'opus' },
+  efforts: { 'claude-code': 'high' },
   permissionMode: 'auto',
   agent: null,
   mcp: ['clickup'],
@@ -99,8 +99,13 @@ describe('profile CRUD', () => {
 
   it('updates in place and stamps updated_at', () => {
     const created = createProfile(store, draft())
-    const updated = updateProfile(store, created.id, draft({ model: 'sonnet', mcp: [] }))
-    expect(updated?.model).toBe('sonnet')
+    const updated = updateProfile(
+      store,
+      created.id,
+      draft({ models: { 'claude-code': 'sonnet', codex: 'gpt-6.3' }, efforts: {}, mcp: [] })
+    )
+    expect(updated?.models).toEqual({ 'claude-code': 'sonnet', codex: 'gpt-6.3' })
+    expect(updated?.efforts).toEqual({})
     expect(updated?.mcp).toEqual([])
     expect(listProfiles(store)).toHaveLength(1)
   })
