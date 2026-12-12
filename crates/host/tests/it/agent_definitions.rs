@@ -194,6 +194,8 @@ impl World {
     }
 
     /// A saved profile, as the profiles editor writes one.
+    /// A saved profile whose model and effort are Claude Code's, as a profile
+    /// that names no backend keeps them.
     fn profile(
         &self,
         name: &str,
@@ -204,10 +206,16 @@ impl World {
     ) -> i64 {
         let db = self.db();
         db.execute(
-            "INSERT INTO profiles (name, root, overlays, access, model, effort, permission_mode, \
+            "INSERT INTO profiles (name, root, overlays, access, models, efforts, permission_mode, \
              agent, opening_prompt, session_agents) \
              VALUES (?1, ?2, '[]', '[]', ?3, ?4, ?5, NULL, NULL, NULL)",
-            rusqlite::params![name, text(root), model, effort, mode],
+            rusqlite::params![
+                name,
+                text(root),
+                claude_codes(model),
+                claude_codes(effort),
+                mode
+            ],
         )
         .expect("insert a profile");
         db.last_insert_rowid()
@@ -3279,6 +3287,12 @@ const RESEARCH_LEAD: &str = "---\n\
     ---\n\
     Research the project with the user and write the plan.\n";
 
+/// A profile's choices column holding `value` as Claude Code's.
+fn claude_codes(value: Option<&str>) -> String {
+    let map: BTreeMap<&str, &str> = value.map(|value| (CLAUDE, value)).into_iter().collect();
+    serde_json::to_string(&map).unwrap()
+}
+
 /// What a launcher sends to start a session in `folder` as `agent`.
 fn launch_request(folder: &Path, agent: Option<&str>) -> LaunchSessionRequest {
     LaunchSessionRequest {
@@ -4061,6 +4075,148 @@ async fn a_resume_from_history_keeps_the_mode_the_session_ran_with_and_not_the_a
             .as_deref()
             .is_some_and(|told| told.contains("Plan it.")),
         "its body is still the file's"
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A profile keeps a model and an effort for each backend, and a person's
+/// launch on one backend takes that backend's and never another's: fresh, as
+/// an agent that gives only part, and reopening a conversation whose backend
+/// is not the profile's, where a launcher's model for another backend falls
+/// back to the profile's for this one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_launch_takes_the_profiles_model_and_effort_for_its_own_backend_in_both_directions() {
+    let world = World::new();
+    // Gives Claude Code an effort and nothing else.
+    world.agent(
+        "tuned",
+        "---\nbackend: claude-code, other-agent\neffort:\n  claude-code: max\n---\nTune it.\n",
+    );
+    let host = world.host().await;
+    let folder = world.project("orbit");
+    let both_row = world.profile("both", &folder, Some("opus"), Some("high"), None);
+    let both = u64::try_from(both_row).unwrap();
+    world
+        .db()
+        .execute(
+            "UPDATE profiles SET models = ?1 WHERE id = ?2",
+            rusqlite::params![
+                serde_json::to_string(&BTreeMap::from([(CLAUDE, "opus"), (OTHER, "large")])).unwrap(),
+                both_row
+            ],
+        )
+        .expect("give the profile a model for the other agent");
+    let claude_only =
+        u64::try_from(world.profile("claude only", &folder, Some("sonnet"), Some("low"), None)).unwrap();
+    let on = |backend: &str, profile: u64| LaunchSessionRequest {
+        profile_id: Some(profile),
+        backend: Some(BackendId::new(backend)),
+        ..launch_request(&folder, None)
+    };
+
+    // Claude Code takes the profile's Claude Code model and effort.
+    let claude = world.launch(on(CLAUDE, both)).await.expect("it starts");
+    assert_eq!(
+        (claude.run.model(), claude.run.effort()),
+        (Some("opus"), Some("high"))
+    );
+    // The other agent takes its own model, and has no effort setting.
+    let other = world.launch(on(OTHER, both)).await.expect("it starts");
+    assert_eq!(other.run.model(), Some("large"), "{:?}", other.run.argv);
+    // A profile with Claude Code's alone gives the other agent neither.
+    let bare = world.launch(on(OTHER, claude_only)).await.expect("it starts");
+    assert_eq!(bare.run.model(), None, "{:?}", bare.run.argv);
+    // A launcher that sends Claude Code's model to the other agent is held
+    // to the other agent's: the profile's, or its default.
+    let leaked = |profile: u64| LaunchSessionRequest {
+        chosen: Some(LaunchChoices {
+            model: Some("opus".into()),
+            effort: Some(EffortLevel::new("high")),
+        }),
+        ..on(OTHER, profile)
+    };
+    let held = world.launch(leaked(both)).await.expect("it starts");
+    assert_eq!(held.run.model(), Some("large"), "{:?}", held.run.argv);
+    let held = world.launch(leaked(claude_only)).await.expect("it starts");
+    assert_eq!(held.run.model(), None, "{:?}", held.run.argv);
+    // A model nobody lists is one typed by hand, and is passed on.
+    let typed = world
+        .launch(LaunchSessionRequest {
+            chosen: Some(LaunchChoices {
+                model: Some("large-preview".into()),
+                effort: None,
+            }),
+            ..on(OTHER, claude_only)
+        })
+        .await
+        .expect("it starts");
+    assert_eq!(typed.run.model(), Some("large-preview"));
+
+    // An agent that gives part: its effort on Claude Code, the profile's
+    // model; on the other agent, the profile's model there and no effort.
+    let tuned_claude = world
+        .launch(LaunchSessionRequest {
+            agent: Some("tuned".into()),
+            ..on(CLAUDE, both)
+        })
+        .await
+        .expect("it starts as the agent");
+    assert_eq!(
+        (tuned_claude.run.model(), tuned_claude.run.effort()),
+        (Some("opus"), Some("max"))
+    );
+    let tuned_other = world
+        .launch(LaunchSessionRequest {
+            agent: Some("tuned".into()),
+            ..on(OTHER, both)
+        })
+        .await
+        .expect("it starts as the agent");
+    assert_eq!(tuned_other.run.model(), Some("large"));
+
+    // Reopening a Claude Code conversation with a profile of the other
+    // agent's: the launcher's other-agent model is not Claude Code's, so the
+    // profile's Claude Code choice, here none, is what runs.
+    let others_row = world.profile("others", &folder, None, None, None);
+    let others = u64::try_from(others_row).unwrap();
+    world
+        .db()
+        .execute(
+            "UPDATE profiles SET backend = ?1, models = ?2 WHERE id = ?3",
+            rusqlite::params![
+                OTHER,
+                serde_json::to_string(&BTreeMap::from([(OTHER, "large")])).unwrap(),
+                others_row
+            ],
+        )
+        .expect("make the profile the other agent's");
+    let conversation = world.worked_and_ended(&claude).await;
+    let mut client = world.client().await;
+    client
+        .request::<HistoryRefresh>(&())
+        .await
+        .expect("the history is read");
+    let reopened = client
+        .request::<SessionLaunch>(&LaunchSessionRequest {
+            resume: Some(conversation),
+            profile_id: Some(others),
+            backend: Some(BackendId::new(CLAUDE)),
+            chosen: Some(LaunchChoices {
+                model: Some("large".into()),
+                effort: None,
+            }),
+            ..launch_request(&folder, None)
+        })
+        .await
+        .expect("it reopens");
+    drop(client);
+    let resumed = world.agent_of(reopened.session, &[claude.run.pid]).await;
+    assert_eq!(resumed.record.backend, BackendId::new(CLAUDE));
+    assert_eq!(
+        (resumed.run.model(), resumed.run.effort()),
+        (None, None),
+        "{:?}",
+        resumed.run.argv
     );
     host.stop(HostStopReason::Stop).await;
 }

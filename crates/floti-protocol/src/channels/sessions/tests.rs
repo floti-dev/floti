@@ -281,6 +281,8 @@ fn profile() -> Profile {
         backend: Some(BackendId::claude_code()),
         created_at: "2026-10-01T09:00:00Z".into(),
         updated_at: "2026-10-02T09:00:00Z".into(),
+        models: Default::default(),
+        efforts: Default::default(),
     }
 }
 
@@ -927,6 +929,8 @@ fn profile_channels_round_trip_over_cbor_and_the_dialogs_stay_in_the_client() {
                 session_agents: Some(false),
                 remote_control: Some(true),
                 backend: None,
+                models: None,
+                efforts: None,
             },
         },
         SaveProfileResult {

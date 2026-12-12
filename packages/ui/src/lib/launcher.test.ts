@@ -24,8 +24,8 @@ function profile(patch: Partial<Profile> & Pick<Profile, 'name'>): Profile {
     root: WORKSPACE,
     overlays: [],
     access: [],
-    model: null,
-    effort: null,
+    models: {},
+    efforts: {},
     permissionMode: null,
     agent: null,
     mcp: [],
@@ -151,13 +151,32 @@ describe('launchSentence', () => {
       name: 'Timepiece',
       overlays: [WORKSPACE, repo('timepiece'), repo('timepiece-ui')],
       access: [WORKSPACE, repo('timepiece'), repo('beacon')],
-      model: 'opus',
-      effort: 'xhigh',
+      models: { 'claude-code': 'opus' },
+      efforts: { 'claude-code': 'xhigh' },
       agent: 'reviewer',
       openingPrompt: ' /recap '
     })
     expect(read(launchSentence({ cwd: repo('timepiece'), home, profile: p, permissionMode: 'auto', resume: null }))).toBe(
       'Runs `claude` in `~\\.harness\\dev\\repos\\timepiece` with the Timepiece profile, composing `dev`, `timepiece` and `timepiece-ui`, with access to `beacon`, and `--model opus --effort xhigh --permission-mode auto --agent reviewer`. It opens by saying `/recap`.'
+    )
+  })
+
+  it('says only the profile’s choices for the backend the launch runs on', () => {
+    const p = profile({
+      name: 'dev',
+      models: { 'claude-code': 'opus', 'other-agent': 'large' },
+      efforts: { 'claude-code': 'max' }
+    })
+    const other = { id: 'other-agent', name: 'Other agent' }
+    expect(read(launchSentence({ cwd: repo('floti'), home, profile: p, permissionMode: null, resume: null, backend: other }))).toBe(
+      'Runs Other agent in `~\\.harness\\dev\\repos\\floti` with the dev profile, and model `large`.'
+    )
+    const claudeOnly = profile({ name: 'dev', models: { 'claude-code': 'opus' } })
+    expect(
+      read(launchSentence({ cwd: repo('floti'), home, profile: claudeOnly, permissionMode: null, resume: null, backend: other }))
+    ).toBe('Runs Other agent in `~\\.harness\\dev\\repos\\floti` with the dev profile.')
+    expect(read(launchSentence({ cwd: repo('floti'), home, profile: p, permissionMode: null, resume: null }))).toBe(
+      'Runs `claude` in `~\\.harness\\dev\\repos\\floti` with the dev profile, and `--model opus --effort max`.'
     )
   })
 
@@ -236,7 +255,7 @@ describe('launchSentence for a session started as an agent', () => {
   }
 
   it('says what the agent adds: its flags, its tool rules in words, where its instructions go, and that it can start agents', () => {
-    const p = profile({ name: 'studio-docs', overlays: [repo('lumen-web')], access: [repo('lumen-web')], model: 'haiku' })
+    const p = profile({ name: 'studio-docs', overlays: [repo('lumen-web')], access: [repo('lumen-web')], models: { 'claude-code': 'haiku' } })
     expect(
       read(
         launchSentence({
@@ -280,7 +299,7 @@ describe('launchSentence for a session started as an agent', () => {
   })
 
   it('in the popover names the agent’s tool rules without spelling them, and a model chosen replaces the profile’s', () => {
-    const p = profile({ name: 'studio-docs', model: 'haiku' })
+    const p = profile({ name: 'studio-docs', models: { 'claude-code': 'haiku' } })
     expect(
       read(
         launchSentence({

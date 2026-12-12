@@ -43,8 +43,8 @@ function profile(id: number, name: string, overlays: string[], patch: Partial<Pr
     root: WORKSPACE,
     overlays,
     access: overlays,
-    model: 'opus',
-    effort: null,
+    models: { 'claude-code': 'opus' },
+    efforts: {},
     permissionMode: null,
     agent: null,
     mcp: [],
@@ -528,6 +528,36 @@ describe('NewSessionDialog: the Agent picker', () => {
     expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'codex' }))
   })
 
+  it('locks a picked conversation to the backend that recorded it, sending none of another backend’s choices', async () => {
+    const CODEX: InstalledBackend = {
+      id: 'codex',
+      name: 'Codex',
+      models: ['gpt-6.3', 'gpt-6.3-mini'],
+      efforts: ['low', 'medium', 'high', 'ultra'],
+      auto: true,
+      resumeCommand: 'codex resume'
+    }
+    const onCodex: HistorySession = { ...conversation('c1', 'codex refactor', NOW - HOUR), backend: 'codex' }
+    const props = renderDialog({
+      agents: { ...AGENTS, backends: [CLAUDE_BACKEND, CODEX] },
+      initialPath: timepiece.path,
+      resumable: new Map([[timepiece.path.toLowerCase(), [onCodex, payroll]]])
+    })
+    // A new session on Claude Code takes the Timepiece profile's opus.
+    expect(picker('Model').value).toBe('opus')
+    await userEvent.keyboard('{ArrowDown}')
+    // Reopening the Codex conversation: Codex's pickers, its default model, no Backend choice.
+    expect(within(dialog()).queryByLabelText('Backend')).toBeNull()
+    expect(picker('Model').value).toBe('')
+    expect(Array.from(picker('Model').options).map((option) => option.value)).toEqual(['', 'gpt-6.3', 'gpt-6.3-mini'])
+    expect(sentence()).toMatch(/^Reopens “codex refactor” with codex resume in /)
+    expect(sentence()).not.toContain('opus')
+    await userEvent.keyboard('{Enter}')
+    expect(props.onStart).toHaveBeenLastCalledWith(
+      expect.objectContaining({ resume: onCodex, backend: 'codex', chosen: { model: null, effort: null } })
+    )
+  })
+
   it('offers the chosen backend’s models, efforts and modes, Auto only where it has it, and sends what it shows', async () => {
     const OTHER: InstalledBackend = {
       id: 'other-agent',
@@ -543,8 +573,10 @@ describe('NewSessionDialog: the Agent picker', () => {
     expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass', 'Auto'])
 
     await userEvent.selectOptions(picker('Backend'), 'Other Agent')
-    // The folder's profile's opus stays, as a model the host passes on.
-    expect(labels('Model')).toEqual(['Default', 'small', 'large', 'opus'])
+    // The folder's profile keeps opus for Claude Code alone: Other Agent
+    // starts on its own default.
+    expect(picker('Model').value).toBe('')
+    expect(labels('Model')).toEqual(['Default', 'small', 'large'])
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high'])
     expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass'])
     await userEvent.selectOptions(picker('Model'), 'large')

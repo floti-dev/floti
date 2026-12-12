@@ -4,7 +4,6 @@
 //! The agent's profile has already been chosen (or the folder's); what the
 //! profile gives is the base, and the agent's own choices replace it.
 
-use floti_protocol::BackendId;
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::Profile;
 
@@ -29,7 +28,7 @@ pub(in crate::server::hosted) fn agent_composition(
     if let Some(reason) = agent.refusal_on(backend, mode) {
         return Err(reason);
     }
-    let mut composition = super::super::composition_of(profile);
+    let mut composition = super::super::composition_of(profile, backend.id());
     composition.permission_mode = mode;
     if let Some(model) = agent.model_for(backend.id()) {
         composition.model = Some(model.to_owned());
@@ -49,26 +48,6 @@ pub(in crate::server::hosted) fn agent_composition(
         });
     }
     Ok(composition)
-}
-
-/// `profile` as a child on `backend` takes it. A profile's model and effort
-/// are those of the backend it names, and a profile that names none predates
-/// backends, so they are Claude Code's whatever the host defaults to now. A
-/// child on another backend is given neither, and runs on its agent's own
-/// model and effort for its backend, else that backend's defaults.
-pub(in crate::server::hosted) fn profile_for_child(
-    mut profile: Profile,
-    backend: &BackendId,
-) -> Profile {
-    let profiles_backend = profile
-        .backend
-        .clone()
-        .unwrap_or_else(BackendId::claude_code);
-    if *backend != profiles_backend {
-        profile.model = None;
-        profile.effort = None;
-    }
-    profile
 }
 
 /// The separator between the names in a Remote Control line.
@@ -150,7 +129,7 @@ mod tests {
             overlays: vec!["C:/work/workspace".into()],
             access: vec!["C:/work/shared".into()],
             model: Some(model.to_owned()),
-            effort: Some(effort),
+            effort: Some(effort.clone()),
             permission_mode: Some(mode),
             agent: None,
             mcp: Vec::new(),
@@ -159,6 +138,10 @@ mod tests {
             session_agents: None,
             remote_control: None,
             backend: None,
+            // A profile that names no backend keeps its choices as Claude
+            // Code's.
+            models: [(BackendId::CLAUDE_CODE.to_owned(), model.to_owned())].into(),
+            efforts: [(BackendId::CLAUDE_CODE.to_owned(), effort)].into(),
             created_at: String::new(),
             updated_at: String::new(),
         }
@@ -281,48 +264,33 @@ disallowed_tools: frobnicate(x)
     }
 
     #[test]
-    fn a_child_on_another_backend_than_its_profiles_takes_neither_its_model_nor_its_effort() {
+    fn a_child_takes_the_profiles_model_and_effort_for_its_own_backend_and_no_others() {
         use crate::agent::{LaunchFolder, LaunchRequest};
         use crate::testkit::FakeCodex;
 
         let dirs = TestDirs::new();
         let codex = FakeCodex::install(&dirs).backend();
-        // A profile that names no backend is Claude Code's.
+        let claude = claude(&dirs);
+        let plain = agent("---\n---\n");
         let claudes = profile("opus", EffortLevel::new("xhigh"), PermissionMode::Manual);
-        assert_eq!(claudes.backend, None);
 
-        // On the profile's own backend it keeps both.
-        let same = profile_for_child(claudes.clone(), &BackendId::claude_code());
+        // On Claude Code a Claude Code profile gives both.
+        let same = agent_composition(&plain, &claude, Some(&claudes), None).unwrap();
         assert_eq!(same.model.as_deref(), Some("opus"));
         assert_eq!(same.effort, Some(EffortLevel::new("xhigh")));
-        let mut codexs = profile(
-            "gpt-6-luna",
-            EffortLevel::new("high"),
-            PermissionMode::Manual,
-        );
-        codexs.backend = Some(codex.id().clone());
-        let kept = profile_for_child(codexs.clone(), codex.id());
-        assert_eq!(kept.model.as_deref(), Some("gpt-6-luna"));
-        assert_eq!(kept.effort, Some(EffortLevel::new("high")));
-        // A Codex profile's choices never reach a Claude Code child either.
-        let crossed = profile_for_child(codexs, &BackendId::claude_code());
-        assert_eq!((crossed.model, crossed.effort), (None, None));
 
-        // On Codex a Claude Code profile gives neither, and the rest of the
-        // profile stays.
-        let other = profile_for_child(claudes.clone(), codex.id());
-        assert_eq!((other.model.as_ref(), other.effort.as_ref()), (None, None));
-        assert_eq!(other.overlays, claudes.overlays);
-        assert_eq!(other.permission_mode, claudes.permission_mode);
-
-        // With no agent of its own it runs on Codex's defaults: no model and
-        // no effort on its command line.
-        let plain = agent("---\n---\n");
-        let composition =
-            agent_composition(&plain, &codex, Some(&other), Some(PermissionMode::Auto)).unwrap();
+        // On Codex it gives neither, and the rest of the profile stays: the
+        // child runs on Codex's defaults, with no model or effort on its
+        // command line.
+        let crossed =
+            agent_composition(&plain, &codex, Some(&claudes), Some(PermissionMode::Auto)).unwrap();
         assert_eq!(
-            (composition.model.as_ref(), composition.effort.as_ref()),
+            (crossed.model.as_ref(), crossed.effort.as_ref()),
             (None, None)
+        );
+        assert_eq!(
+            crossed.overlays,
+            [std::path::PathBuf::from("C:/work/workspace")]
         );
         let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
         let launch = codex
@@ -331,7 +299,7 @@ disallowed_tools: frobnicate(x)
                     folder: dirs.folder("my project"),
                     name: "kid".into(),
                     prompt: Some("first task".into()),
-                    composition,
+                    composition: crossed,
                 },
                 &folder,
             )
@@ -353,11 +321,34 @@ disallowed_tools: frobnicate(x)
             "{words:?}"
         );
 
-        // Its agent's own model and effort for Codex are its own.
-        let tuned = agent("---\nmodel:\n  codex: gpt-6-luna\neffort:\n  codex: high\n---\n");
-        let chosen = agent_composition(&tuned, &codex, Some(&other), None).unwrap();
-        assert_eq!(chosen.model.as_deref(), Some("gpt-6-luna"));
+        // A profile that keeps choices for both backends gives each its own,
+        // whichever backend the profile names.
+        let mut both = claudes.clone();
+        both.backend = Some(codex.id().clone());
+        both.models
+            .insert("codex".to_owned(), "gpt-6-luna".to_owned());
+        both.efforts
+            .insert("codex".to_owned(), EffortLevel::new("high"));
+        let on_codex = agent_composition(&plain, &codex, Some(&both), None).unwrap();
+        assert_eq!(on_codex.model.as_deref(), Some("gpt-6-luna"));
+        assert_eq!(on_codex.effort, Some(EffortLevel::new("high")));
+        let on_claude = agent_composition(&plain, &claude, Some(&both), None).unwrap();
+        assert_eq!(on_claude.model.as_deref(), Some("opus"));
+        assert_eq!(on_claude.effort, Some(EffortLevel::new("xhigh")));
+
+        // An agent that gives only a model for Codex keeps the profile's
+        // Codex effort; one that gives its own for Codex replaces both.
+        let partial = agent("---\nmodel:\n  codex: gpt-6.3\n---\n");
+        let chosen = agent_composition(&partial, &codex, Some(&both), None).unwrap();
+        assert_eq!(chosen.model.as_deref(), Some("gpt-6.3"));
         assert_eq!(chosen.effort, Some(EffortLevel::new("high")));
+        let partial_on_claude_profile = agent_composition(&partial, &codex, Some(&claudes), None).unwrap();
+        assert_eq!(partial_on_claude_profile.model.as_deref(), Some("gpt-6.3"));
+        assert_eq!(partial_on_claude_profile.effort, None);
+        let tuned = agent("---\nmodel:\n  codex: gpt-6-luna\neffort:\n  codex: low\n---\n");
+        let chosen = agent_composition(&tuned, &codex, Some(&claudes), None).unwrap();
+        assert_eq!(chosen.model.as_deref(), Some("gpt-6-luna"));
+        assert_eq!(chosen.effort, Some(EffortLevel::new("low")));
     }
 
     #[test]

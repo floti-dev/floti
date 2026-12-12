@@ -456,6 +456,8 @@ fn a_4_3_client_and_a_4_4_host_read_each_others_profiles() {
         backend: Some(BackendId::new("other-agent")),
         created_at: "2026-12-07T09:00:00Z".into(),
         updated_at: "2026-12-07T09:00:00Z".into(),
+        models: Default::default(),
+        efforts: Default::default(),
     };
     let sent: Value = from_payload(&to_payload(&profile).unwrap()).unwrap();
     assert_eq!(sent["backend"], json!("other-agent"));

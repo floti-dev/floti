@@ -136,6 +136,8 @@ mod tests {
             session_agents: None,
             remote_control: None,
             backend: None,
+            models: Default::default(),
+            efforts: Default::default(),
         }
     }
 

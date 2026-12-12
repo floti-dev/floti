@@ -9,6 +9,7 @@ use floti_protocol::channels::sessions::{Profile, ProfileDraft};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
+use super::choices::{saved_choices, to_column};
 use crate::server::records::{PROFILE_COLUMNS, profile_row};
 use crate::{Error, Result};
 
@@ -81,12 +82,13 @@ pub fn unique_name(conn: &Connection, base: &str) -> Result<String> {
 }
 
 /// Adds a profile. A name another profile has is refused by the table's
-/// unique index.
+/// unique index. A draft that sends no choices by backend gives its own
+/// backend's model and effort.
 pub fn create(conn: &Connection, draft: &ProfileDraft) -> Result<Profile> {
     let values = Values::of(draft);
     conn.query_row(
         &format!(
-            "INSERT INTO profiles (name, root, overlays, access, model, effort, \
+            "INSERT INTO profiles (name, root, overlays, access, models, efforts, \
              permission_mode, agent, mcp, opening_prompt, pinned_order, session_agents, \
              remote_control, backend) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) \
@@ -97,8 +99,8 @@ pub fn create(conn: &Connection, draft: &ProfileDraft) -> Result<Profile> {
             draft.root,
             values.overlays,
             values.access,
-            draft.model,
-            values.effort,
+            values.models,
+            values.efforts,
             values.permission_mode,
             draft.agent,
             values.mcp,
@@ -114,7 +116,9 @@ pub fn create(conn: &Connection, draft: &ProfileDraft) -> Result<Profile> {
 }
 
 /// Rewrites profile `id` from `draft` and stamps `updated_at`, or `None`
-/// when it has been deleted in the meantime.
+/// when it has been deleted in the meantime. The draft's choices by backend
+/// are the whole set ([`super::save`] fills them from the stored profile for
+/// a draft that sends none).
 pub fn update(conn: &Connection, id: u64, draft: &ProfileDraft) -> Result<Option<Profile>> {
     let Ok(id) = i64::try_from(id) else {
         return Ok(None);
@@ -123,7 +127,7 @@ pub fn update(conn: &Connection, id: u64, draft: &ProfileDraft) -> Result<Option
     conn.query_row(
         &format!(
             "UPDATE profiles SET name = ?1, root = ?2, overlays = ?3, access = ?4, \
-             model = ?5, effort = ?6, permission_mode = ?7, agent = ?8, mcp = ?9, \
+             models = ?5, efforts = ?6, permission_mode = ?7, agent = ?8, mcp = ?9, \
              opening_prompt = ?10, pinned_order = ?11, session_agents = ?12, \
              remote_control = ?13, backend = ?14, updated_at = ({NOW}) \
              WHERE id = ?15 RETURNING {PROFILE_COLUMNS}"
@@ -133,8 +137,8 @@ pub fn update(conn: &Connection, id: u64, draft: &ProfileDraft) -> Result<Option
             draft.root,
             values.overlays,
             values.access,
-            draft.model,
-            values.effort,
+            values.models,
+            values.efforts,
             values.permission_mode,
             draft.agent,
             values.mcp,
@@ -188,7 +192,10 @@ struct Values {
     overlays: String,
     access: String,
     mcp: String,
-    effort: Option<String>,
+    /// Each backend's model, as a JSON object by backend id.
+    models: String,
+    /// Each backend's effort, as a JSON object by backend id.
+    efforts: String,
     permission_mode: Option<String>,
     /// Null follows the host's setting; false turns the agents tools off.
     /// The one choice a profile makes is to turn them off, so a draft that
@@ -205,15 +212,14 @@ struct Values {
 impl Values {
     fn of(draft: &ProfileDraft) -> Self {
         let json = |list: &[String]| serde_json::to_string(list).unwrap_or_else(|_| "[]".into());
+        let (models, efforts) = saved_choices(draft, None);
         Self {
             name: draft.name.trim().to_owned(),
             overlays: json(&draft.overlays),
             access: json(&draft.access),
             mcp: json(&draft.mcp),
-            effort: draft
-                .effort
-                .as_ref()
-                .map(|effort| effort.as_str().to_owned()),
+            models: to_column(&models),
+            efforts: to_column(&efforts),
             permission_mode: draft.permission_mode.map(protocol_name),
             session_agents: draft.session_agents.filter(|on| !on),
             remote_control: draft.remote_control.filter(|on| *on),

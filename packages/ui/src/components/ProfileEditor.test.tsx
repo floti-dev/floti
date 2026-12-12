@@ -33,8 +33,8 @@ const BLANK: ProfileDraft = {
   root: '',
   overlays: [],
   access: [],
-  model: null,
-  effort: null,
+  models: {},
+  efforts: {},
   permissionMode: null,
   agent: null,
   mcp: [],
@@ -165,7 +165,7 @@ describe('ProfileEditor', () => {
       root: HUB,
       overlays: [TOOLS],
       access: [TOOLS, DOCS],
-      model: 'sonnet',
+      models: { 'claude-code': 'sonnet' },
       openingPrompt: '/recap'
     })
   })
@@ -356,7 +356,14 @@ describe('ProfileEditor', () => {
     it('keeps a saved backend, model and effort while the host’s backends are unknown, without calling it not installed', () => {
       renderEditor({
         backends: null,
-        initial: { ...BLANK, name: 'Hub', root: HUB, backend: 'other-agent', model: 'large', effort: 'high' }
+        initial: {
+          ...BLANK,
+          name: 'Hub',
+          root: HUB,
+          backend: 'other-agent',
+          models: { 'other-agent': 'large' },
+          efforts: { 'other-agent': 'high' }
+        }
       })
       expect(screen.queryByRole('combobox', { name: 'Backend' })).toBeNull()
       expect(optionsOf('Model')).toEqual(['Default', 'large'])
@@ -392,7 +399,7 @@ describe('ProfileEditor', () => {
       choose('Model', 'large')
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledWith(
-        expect.objectContaining({ backend: 'other-agent', model: 'large', agent: 'helper', mcp: ['github'] })
+        expect.objectContaining({ backend: 'other-agent', models: { 'other-agent': 'large' }, agent: 'helper', mcp: ['github'] })
       )
     })
 
@@ -407,7 +414,14 @@ describe('ProfileEditor', () => {
       }
       const props = renderEditor({
         backends: [CLAUDE, CODEX],
-        initial: { ...BLANK, name: 'Hub', root: HUB, backend: 'codex', model: 'gpt-6.3-astra', effort: 'ultra' }
+        initial: {
+          ...BLANK,
+          name: 'Hub',
+          root: HUB,
+          backend: 'codex',
+          models: { codex: 'gpt-6.3-astra' },
+          efforts: { codex: 'ultra' }
+        }
       })
       const effort = (): string => (screen.getByRole('combobox', { name: 'Effort' }) as HTMLSelectElement).value
       expect(optionsOf('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
@@ -419,7 +433,47 @@ describe('ProfileEditor', () => {
       choose('Effort', 'persistent')
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledWith(
-        expect.objectContaining({ backend: 'codex', model: 'gpt-6.3-astra', effort: 'persistent' })
+        expect.objectContaining({
+          backend: 'codex',
+          models: { codex: 'gpt-6.3-astra' },
+          efforts: { codex: 'persistent' }
+        })
+      )
+    })
+
+    it('keeps each backend’s model and effort: switching shows that backend’s, switching back restores, a clear stays cleared', () => {
+      const props = renderEditor({
+        backends: [CLAUDE, OTHER],
+        initial: {
+          ...BLANK,
+          name: 'Hub',
+          root: HUB,
+          backend: 'claude-code',
+          models: { 'claude-code': 'opus', 'other-agent': 'small' },
+          efforts: { 'claude-code': 'max' }
+        }
+      })
+      const value = (name: string): string => (screen.getByRole('combobox', { name }) as HTMLSelectElement).value
+      expect([value('Model'), value('Effort')]).toEqual(['opus', 'max'])
+      choose('Backend', 'other-agent')
+      // Other Agent's own, and Default where it has none: never Claude Code's.
+      expect([value('Model'), value('Effort')]).toEqual(['small', ''])
+      choose('Model', 'large')
+      choose('Effort', 'medium')
+      choose('Backend', 'claude-code')
+      expect([value('Model'), value('Effort')]).toEqual(['opus', 'max'])
+      choose('Effort', '')
+      choose('Backend', 'other-agent')
+      expect([value('Model'), value('Effort')]).toEqual(['large', 'medium'])
+      choose('Backend', 'claude-code')
+      expect(value('Effort')).toBe('')
+      fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
+      expect(props.onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          backend: 'claude-code',
+          models: { 'claude-code': 'opus', 'other-agent': 'large' },
+          efforts: { 'other-agent': 'medium' }
+        })
       )
     })
 

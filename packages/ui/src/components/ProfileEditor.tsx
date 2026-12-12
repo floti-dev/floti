@@ -7,8 +7,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   backendName,
   CLAUDE_CODE_BACKEND,
+  entryFor,
+  withEntry,
   type EffectiveEntry,
   type EffectiveMcpServer,
+  type EffortLevel,
   type InstalledBackend,
   type PermissionMode,
   type Profile,
@@ -118,7 +121,10 @@ type Answer = { key: string } & (
  * the host's default agent CLI, and says which; with no descriptor they offer
  * Default and the five modes only), and Subagent and MCP, which only Claude Code
  * reads, show for Claude Code alone; a value they hold is kept while hidden.
- * A saved value the backend does not list is kept and shown as such.
+ * A saved value the backend does not list is kept and shown as such. Model
+ * and Effort are each backend's own: the profile keeps every backend's, so
+ * picking another backend shows its choices, or Default, and picking the
+ * first again shows the first's.
  *
  * The two fields still differ in what they *do*, and the form now says so
  * rather than looking alike. `agent` becomes `--agent` on the argv. `mcp` does
@@ -143,8 +149,10 @@ export function ProfileEditor({
   const [root, setRoot] = useState(initial.root)
   const [overlays, setOverlays] = useState<string[]>(initial.overlays)
   const [access, setAccess] = useState<string[]>(initial.access)
-  const [model, setModel] = useState(initial.model ?? '')
-  const [effort, setEffort] = useState(initial.effort ?? '')
+  // Each backend's model and effort, kept while another backend is picked:
+  // switching back finds them where they were.
+  const [models, setModels] = useState<Record<string, string>>(initial.models)
+  const [efforts, setEfforts] = useState<Record<string, EffortLevel>>(initial.efforts)
   const [permissionMode, setPermissionMode] = useState(initial.permissionMode ?? '')
   const [agent, setAgent] = useState(initial.agent ?? '')
   const [backend, setBackend] = useState(initial.backend ?? '')
@@ -299,16 +307,20 @@ export function ProfileEditor({
   const descriptor = offered.find((each) => each.id === chosen) ?? null
   const backendUnlisted = offered.length > 0 && backend !== '' && !offered.some((each) => each.id === backend)
   const claude = chosen === CLAUDE_CODE_BACKEND
+  const model = entryFor(models, chosen) ?? ''
+  const effort: string = entryFor(efforts, chosen) ?? ''
+  const setEffort = (next: string): void =>
+    setEfforts((current) => withEntry(current, chosen, next === '' ? null : (next as EffortLevel)))
   // A saved value the backend does not list stays the select's value, or
   // opening the form would move the profile off it.
   const withSaved = <T extends string>(listed: readonly T[], saved: string): readonly string[] =>
     saved !== '' && !listed.includes(saved as T) ? [...listed, saved] : listed
-  const models = withSaved(descriptor?.models ?? [], model)
-  const efforts = withSaved(effortsOf(descriptor, model.trim() || null), effort)
+  const modelChoices = withSaved(descriptor?.models ?? [], model)
+  const effortChoices = withSaved(effortsOf(descriptor, model.trim() || null), effort)
   // A model that lacks the level picked shows Default, rather than a level
   // the launch would be refused.
   const chooseModel = (next: string): void => {
-    setModel(next)
+    setModels((current) => withEntry(current, chosen, next.trim() || null))
     if (effort !== '' && descriptor !== null && !effortsOf(descriptor, next.trim() || null).includes(effort)) {
       setEffort('')
     }
@@ -321,8 +333,8 @@ export function ProfileEditor({
       root: root.trim(),
       overlays,
       access,
-      model: model.trim() || null,
-      effort: effort || null,
+      models,
+      efforts,
       permissionMode: (permissionMode as PermissionMode) || null,
       agent: agent.trim() || null,
       backend: backend || null,
@@ -495,7 +507,7 @@ export function ProfileEditor({
           <Field label="Model">
             <Select value={model} onChange={chooseModel} label="Model">
               <option value="">Default</option>
-              {models.map((option) => (
+              {modelChoices.map((option) => (
                 <option key={option} value={option}>
                   {option}
                 </option>
@@ -505,7 +517,7 @@ export function ProfileEditor({
           <Field label="Effort">
             <Select value={effort} onChange={setEffort} label="Effort">
               <option value="">Default</option>
-              {efforts.map((option) => (
+              {effortChoices.map((option) => (
                 <option key={option} value={option}>
                   {option}
                 </option>

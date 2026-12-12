@@ -4,7 +4,7 @@ import type { EmitToWindow, ProfileDialogs, ProfileService } from '../profiles'
 import type { HostConnection, HostSubscription } from './client'
 import type { HostLink } from './link'
 import type * as P from './protocol'
-import { profileFromHost } from './records'
+import { profileDraftToHost, profileFromHost } from './records'
 
 /**
  * The desktop's saved profiles: they live in the local host, which composes a launch from them, and this is the `ProfileService`
@@ -63,7 +63,7 @@ export function createHostProfiles(deps: HostProfilesDeps): HostProfiles {
     const taken = new Set((await connection.request('profile:list', null)).map((p) => p.name.toLowerCase()))
     for (const profile of deps.ownProfiles()) {
       if (taken.has(profile.name.toLowerCase())) continue
-      const saved = await connection.request('profile:save', { id: null, draft: profileDraft(profile) })
+      const saved = await connection.request('profile:save', { id: null, draft: profileDraftToHost(profileDraft(profile)) })
       if (saved.profile === null) {
         deps.log(`host: the profile “${profile.name}” was not copied into the local host (${saved.problems.join(' ')})`)
         continue
@@ -104,7 +104,7 @@ export function createHostProfiles(deps: HostProfilesDeps): HostProfiles {
     current: () => known,
 
     async save(req) {
-      const saved = await (await host()).request('profile:save', { id: req.id ?? null, draft: req.draft })
+      const saved = await (await host()).request('profile:save', { id: req.id ?? null, draft: profileDraftToHost(req.draft) })
       return { profile: saved.profile === null ? null : profileFromHost(saved.profile), problems: saved.problems }
     },
 

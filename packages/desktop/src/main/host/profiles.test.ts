@@ -13,6 +13,8 @@ const profile = (id: number, name: string, patch: Partial<P.Profile> = {}): P.Pr
   access: [],
   model: 'sonnet',
   effort: null,
+  models: { 'claude-code': 'sonnet' },
+  efforts: {},
   permissionMode: null,
   agent: null,
   mcp: [],
@@ -43,7 +45,8 @@ function world(options: Options = {}) {
   connection.answer('profile:list', () => [...hosted])
   connection.answer('profile:save', ({ id, draft }) => {
     if (draft.root === '') return { profile: null, problems: ['A profile needs a folder to run in.'] }
-    const saved = profile(id ?? nextId++, draft.name, { ...draft })
+    const { models, efforts, ...rest } = draft
+    const saved = profile(id ?? nextId++, draft.name, { ...rest, models: { ...models }, efforts: { ...efforts } })
     hosted.push(saved)
     return { profile: saved, problems: [] }
   })
@@ -86,10 +89,10 @@ function world(options: Options = {}) {
 }
 
 /** A profile of the desktop's own, as its database lists it. */
-const own = (id: number, name: string, pinnedOrder: number | null, patch: Partial<Profile> = {}): Profile => ({
-  ...profile(id, name, { pinnedOrder }),
-  ...patch
-})
+const own = (id: number, name: string, pinnedOrder: number | null, patch: Partial<Profile> = {}): Profile => {
+  const { model: _model, effort: _effort, models: _models, efforts: _efforts, ...rest } = profile(id, name, { pinnedOrder })
+  return { ...rest, models: { 'claude-code': 'sonnet' }, efforts: {}, ...patch }
+}
 
 describe('profiles in the local host', () => {
   it('lists the host’s profiles, keeps them current from profiles:changed, and hands each list to the window', async () => {
@@ -238,6 +241,8 @@ describe('profiles in the local host', () => {
             access: [],
             model: 'sonnet',
             effort: null,
+            models: { 'claude-code': 'sonnet' },
+            efforts: {},
             permissionMode: 'plan',
             agent: null,
             mcp: [],

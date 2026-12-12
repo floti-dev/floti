@@ -639,6 +639,73 @@ fn a_harness_cached_before_workspaces_is_read_back_as_a_workspace_with_its_repos
 }
 
 #[test]
+fn a_profiles_one_model_and_effort_become_its_own_backends_or_claude_codes() {
+    use floti_protocol::BackendId;
+    use floti_protocol::channels::sessions::EffortLevel;
+
+    const LAST_EARLIER: &str = "0037_peer_messages";
+    let dirs = TestDirs::new();
+    let upto = MIGRATIONS
+        .iter()
+        .position(|migration| migration.tag == LAST_EARLIER)
+        .expect("the host carries the migration before choices by backend")
+        + 1;
+    Store::open_with(&dirs.data, &MIGRATIONS[..upto])
+        .unwrap()
+        .close()
+        .unwrap();
+    {
+        let conn = Connection::open(dirs.data.join(DB_FILE)).unwrap();
+        conn.execute_batch(
+            "INSERT INTO profiles (name, root, model, effort, backend)
+               VALUES ('claude', 'C:/work', 'opus', 'high', NULL),
+                      ('codex', 'C:/work', ' gpt-6.3 ', 'ultra', 'codex'),
+                      ('blank', 'C:/work', '', NULL, ''),
+                      ('effort only', 'C:/work', NULL, 'max', NULL);",
+        )
+        .unwrap();
+    }
+
+    let store = Store::open(&dirs.data).unwrap();
+    assert_eq!(store.migrations().applied, carried()[upto..]);
+    let columns = column_names(store.connection(), "profiles");
+    assert!(
+        columns.contains(&"models".to_owned()) && columns.contains(&"efforts".to_owned()),
+        "{columns:?}"
+    );
+    assert!(
+        !columns.contains(&"model".to_owned()) && !columns.contains(&"effort".to_owned()),
+        "{columns:?}"
+    );
+
+    let listed = crate::workspace::profiles::store::list(store.connection()).unwrap();
+    let by_name = |name: &str| listed.iter().find(|profile| profile.name == name).unwrap();
+    let claude = by_name("claude");
+    assert_eq!(
+        claude.models,
+        [(BackendId::CLAUDE_CODE.to_owned(), "opus".to_owned())].into()
+    );
+    assert_eq!(
+        claude.efforts,
+        [(BackendId::CLAUDE_CODE.to_owned(), EffortLevel::new("high"))].into()
+    );
+    assert_eq!(claude.model.as_deref(), Some("opus"));
+    let codex = by_name("codex");
+    assert_eq!(codex.models, [("codex".to_owned(), "gpt-6.3".to_owned())].into());
+    assert_eq!(
+        codex.efforts,
+        [("codex".to_owned(), EffortLevel::new("ultra"))].into()
+    );
+    assert_eq!(codex.effort, Some(EffortLevel::new("ultra")));
+    let blank = by_name("blank");
+    assert!(blank.models.is_empty() && blank.efforts.is_empty());
+    assert_eq!((blank.model.as_ref(), blank.effort.as_ref()), (None, None));
+    let effort_only = by_name("effort only");
+    assert!(effort_only.models.is_empty());
+    assert_eq!(effort_only.effort, Some(EffortLevel::new("max")));
+}
+
+#[test]
 fn opening_again_applies_nothing() {
     let dirs = TestDirs::new();
     Store::open(&dirs.data).unwrap().close().unwrap();

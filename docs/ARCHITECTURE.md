@@ -817,11 +817,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   Codex's from its catalog per model. A descriptor's `efforts` are the
   backend's levels, lowest first, and `modelEfforts` narrows them per model;
   a model it does not name takes `efforts`. A launch naming a level its
-  model lacks is refused in a sentence. A client on 4.6 read five words
-  only, so the host sends such a client only those
-  (`EffortLevel::known_at`, and `efforts_known_at` on every channel in
-  `EFFORT_CHANNELS`): another level reads as none, and a profile it saves
-  with none keeps the level it was not shown.
+  model lacks is refused in a sentence.
 - No launcher and no host prefers one agent CLI. The default agent CLI is
   the host's `defaultBackend` setting (Settings > Sessions, kept by each host
   since the CLIs installed differ by computer, Claude Code out of the box).
@@ -866,6 +862,23 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   only Claude Code reads, for Claude Code alone; a value they hold is kept
   while hidden. A 4.3 client knows no backend: a profile it saves keeps the
   backend the host has stored for it, and a new one has none.
+- A profile keeps a model and an effort for each backend (`Profile.models`
+  and `efforts`, protocol 4.10; `profiles.models` and `efforts`, JSON by
+  backend id, in both databases). `model` and `effort` on a `Profile` are
+  its own backend's entries, the profile's backend or Claude Code when it
+  names none, for a 4.9 client; a draft without the maps changes only its
+  own backend's entries and keeps the rest. The editor shows the chosen
+  backend's and keeps each backend's while another is shown, and a profile
+  document writes one value when only its own backend has one and a mapping
+  by backend otherwise. A launch on a backend takes that backend's entries
+  and no other's, fresh, resumed, restored or as a child
+  (`composition_of`). The launcher sends what it chose for the backend it
+  runs on; the host still narrows `chosen` against the launch's backend
+  (`narrow_chosen`): a model only another backend lists gives way to the
+  profile's for this one, and an effort the model lacks to the profile's
+  where the model takes it, else none. A model no backend lists was typed
+  by hand and is passed on. Picking a conversation to resume locks the
+  launcher to the backend that recorded it.
 - The host answers `session:notTaken` (protocol 4.4): the parts a launch on a
   backend with a profile would leave out of the profile's projects, as a
   launch's `notTaken` names them. The desktop does not ask it and shows

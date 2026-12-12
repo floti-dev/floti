@@ -1,5 +1,6 @@
 import {
   PLAIN_BACKEND,
+  profileChoices,
   type BadAgent,
   type EffortLevel,
   type InstalledBackend,
@@ -28,6 +29,15 @@ import {
  * is kept and added to the list, since the host passes any model on. With no
  * descriptor (a host that has listed no backends) the pickers offer Default
  * and the five modes only: no model, effort or Auto is assumed.
+ *
+ * **A profile gives only the chosen backend's model and effort.** It keeps
+ * each backend's under its id, so a launch on Codex takes the profile's Codex
+ * choices, or Codex's defaults when it has none, and never its Claude Code
+ * ones (`profileChoices`).
+ *
+ * **A conversation reopens on the backend that recorded it.** Picking one
+ * locks the backend (`resumeBackend`), and the model, effort and modes
+ * shown are that backend's.
  *
  * **An agent file with a command line runs as a plain tab** (B3): on the
  * host's plain backend, with no profile, model, effort or mode to choose.
@@ -59,12 +69,16 @@ export function modeChoices(backend: InstalledBackend | null): readonly ModeChoi
   return backend?.auto === true ? [...MODE_CHOICES, AUTO_CHOICE] : MODE_CHOICES
 }
 
-/** A picker the person changed, with its value; absent while it follows the folder or the agent. */
+/**
+ * A picker the person changed, with its value; absent while it follows the
+ * folder or the agent. A model or effort is chosen on one backend and holds
+ * only there: on another the pickers show that backend's.
+ */
 export interface Touched {
   profile?: { id: number | null }
   mode?: { mode: PermissionMode | null }
-  model?: { model: string | null }
-  effort?: { effort: EffortLevel | null }
+  model?: { model: string | null; backend: string | null }
+  effort?: { effort: EffortLevel | null; backend: string | null }
   backend?: { id: string }
 }
 
@@ -121,15 +135,24 @@ export function resolveLaunch(options: {
   touched: Touched
   /** The default agent CLI's backend id (the `defaultBackend` setting); null for none. */
   defaultBackend: string | null
+  /**
+   * The backend that recorded the conversation picked to reopen, which the
+   * launch runs on whatever else is chosen; absent for a new session.
+   */
+  resumeBackend?: string | null
 }): ResolvedLaunch {
   const { agent, installed, profiles, folderProfile, touched, defaultBackend } = options
+  const resumeBackend = options.resumeBackend ?? null
   if (agent?.command != null) return plainTab(agent.command)
+  const unknown = (id: string): InstalledBackend => ({ id, name: id, models: [], efforts: [], auto: false })
+  const byId = (id: string): InstalledBackend =>
+    installed.find((backend) => backend.id.toLowerCase() === id.toLowerCase()) ?? unknown(id)
   const backends =
-    agent === null
-      ? installed
-      : agent.backends.map(
-          (id) => installed.find((backend) => backend.id === id) ?? { id, name: id, models: [], efforts: [], auto: false }
-        )
+    resumeBackend !== null
+      ? [byId(resumeBackend)]
+      : agent === null
+        ? installed
+        : agent.backends.map(byId)
   const fromAgent: AgentField[] = []
 
   const agentsProfile =
@@ -155,19 +178,30 @@ export function resolveLaunch(options: {
   // but Default and the five modes: no backend's lists are assumed.
   const descriptor = backends.find((each) => each.id === backend) ?? null
 
+  // The profile's choices for this backend only: another backend's never
+  // reach it.
+  // With no backend listed yet the launch goes to the default agent CLI.
+  const saved = profileChoices(profile, backend ?? defaultBackend)
+  const onThis = (chosenOn: string | null): boolean => (chosenOn?.toLowerCase() ?? null) === (backend?.toLowerCase() ?? null)
+  const touchedModel = touched.model !== undefined && onThis(touched.model.backend) ? touched.model : undefined
+  const touchedEffort = touched.effort !== undefined && onThis(touched.effort.backend) ? touched.effort : undefined
   const agentsModel = agent !== null && backend !== null ? keyed(agent.models, backend) : undefined
   let model: string | null
-  if (touched.model !== undefined) model = touched.model.model
+  if (touchedModel !== undefined) model = touchedModel.model
   else if (agentsModel !== undefined) model = agentsModel
-  else model = profile?.model ?? null
+  else model = saved.model
 
   const efforts = effortsOf(descriptor, model)
   const agentsEffort = agent !== null && backend !== null ? keyed(agent.efforts, backend) : undefined
   let effort: EffortLevel | null
-  if (touched.effort !== undefined) effort = touched.effort.effort
+  if (touchedEffort !== undefined) effort = touchedEffort.effort
   else if (agentsEffort !== undefined) effort = agentsEffort
-  else effort = profile?.effort ?? null
-  if (effort !== null && !efforts.includes(effort)) effort = null
+  else effort = saved.effort
+  // A level the model lacks falls back to the profile's for this backend
+  // where the model takes it, else Default.
+  if (effort !== null && !efforts.includes(effort)) {
+    effort = saved.effort !== null && efforts.includes(saved.effort) ? saved.effort : null
+  }
 
   const modes = modeChoices(descriptor)
   let mode: PermissionMode | null
@@ -176,8 +210,8 @@ export function resolveLaunch(options: {
   else mode = profile?.permissionMode ?? null
   if (mode !== null && !modes.some((choice) => choice.mode === mode)) mode = null
 
-  if (touched.model === undefined && agentsModel !== undefined) fromAgent.push('model')
-  if (touched.effort === undefined && agentsEffort !== undefined && effort !== null) fromAgent.push('effort')
+  if (touchedModel === undefined && agentsModel !== undefined) fromAgent.push('model')
+  if (touchedEffort === undefined && agentsEffort !== undefined && effort !== null) fromAgent.push('effort')
   if (touched.mode === undefined && agent?.permission != null && mode !== null) fromAgent.push('permissions')
   if (touched.profile === undefined && agentsProfile !== null) fromAgent.push('profile')
   const listed = descriptor?.models ?? []

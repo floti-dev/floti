@@ -222,6 +222,8 @@ describe('sessions through the local host', () => {
     access: ['/work/tools'],
     model: 'sonnet',
     effort: 'high',
+    models: { 'claude-code': 'sonnet' },
+    efforts: { 'claude-code': 'high' },
     permissionMode: 'acceptEdits',
     agent: 'reviewer',
     mcp: [],
@@ -249,7 +251,8 @@ describe('sessions through the local host', () => {
     expect(w.connection.payloads('profile:launch')).toEqual([{ profileId: 3, cols: 100, rows: 30 }])
     expect(launched).toEqual({
       session: expect.objectContaining({ id: 11, name: 'hub dev', cwd: '/work/hub', profileId: 3 }),
-      profile: { ...PROFILE },
+      // The desktop's profile: each backend's model and effort, no one value.
+      profile: (({ model: _model, effort: _effort, ...rest }) => rest)(PROFILE),
       overlays: ['tools'],
       composedInstructions: true,
       warnings: ['an overlay has no .claude folder']

@@ -97,6 +97,8 @@ impl HostWorld {
             session_agents: None,
             remote_control: None,
             backend: None,
+            models: None,
+            efforts: None,
         }
     }
 
@@ -265,14 +267,13 @@ async fn over_a_client_connection_an_export_is_the_profiles_yaml_document_and_an
 }
 
 /// A level only one backend defines (Codex's `ultra`) is saved and read
-/// back. A client on 4.6, which reads only the five levels it knows, is
-/// told none for it on every channel it reads profiles on, and a save from
-/// it that sends none back keeps the level.
+/// back, and a client one minor behind, the oldest the host speaks, reads it
+/// as it is on every channel it reads profiles on and keeps it when it saves.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_codex_only_level_saves_and_reloads_and_a_4_6_client_reads_it_as_none_and_keeps_it() {
-    use floti_protocol::ProtocolVersion;
+async fn a_codex_only_level_saves_and_reloads_and_a_client_one_minor_behind_reads_and_keeps_it() {
     use floti_protocol::channel::{RequestChannel, to_payload};
-    const V4_6: ProtocolVersion = ProtocolVersion::new(4, 6);
+    use floti_protocol::{PROTOCOL_VERSION, ProtocolVersion};
+    let behind = ProtocolVersion::new(PROTOCOL_VERSION.major, PROTOCOL_VERSION.minor - 1);
 
     let mut world = HostWorld::start().await;
     let mut draft = world.draft("Codex ultra");
@@ -291,8 +292,8 @@ async fn a_codex_only_level_saves_and_reloads_and_a_4_6_client_reads_it_as_none_
     let listed = world.client.request::<ProfileList>(&()).await.unwrap();
     assert_eq!(listed[0].effort, Some(EffortLevel::new("ultra")));
 
-    let mut older = TestClient::connect_at(&world.endpoint, V4_6, &[]).await;
-    assert_eq!(older.welcome.protocol, V4_6);
+    let mut older = TestClient::connect_at(&world.endpoint, behind, &[]).await;
+    assert_eq!(older.welcome.protocol, behind);
     let as_read =
         |payload: &floti_protocol::Payload| -> serde_json::Value { from_payload(payload).unwrap() };
     let listed = as_read(
@@ -301,23 +302,18 @@ async fn a_codex_only_level_saves_and_reloads_and_a_4_6_client_reads_it_as_none_
             .await
             .unwrap(),
     );
-    assert_eq!(listed[0]["effort"], serde_json::Value::Null, "{listed}");
+    assert_eq!(listed[0]["effort"], "ultra", "{listed}");
     match older
         .subscribe_on(PROFILES_CHANGED, ProfilesChanged::NAME)
         .await
     {
         Message::Snapshot(snapshot) => {
-            assert_eq!(
-                as_read(&snapshot.state)[0]["effort"],
-                serde_json::Value::Null
-            );
+            assert_eq!(as_read(&snapshot.state)[0]["effort"], "ultra");
         }
         other => panic!("profiles:changed starts with its state, not {other:?}"),
     }
 
-    // It saves what it was shown: no effort.
     let mut shown = draft;
-    shown.effort = None;
     shown.opening_prompt = Some("/status".into());
     let request = SaveProfileRequest {
         id: Some(saved.id),
@@ -329,11 +325,7 @@ async fn a_codex_only_level_saves_and_reloads_and_a_4_6_client_reads_it_as_none_
             .await
             .unwrap(),
     );
-    assert_eq!(
-        answer["profile"]["effort"],
-        serde_json::Value::Null,
-        "{answer}"
-    );
+    assert_eq!(answer["profile"]["effort"], "ultra", "{answer}");
     let event = loop {
         match older.next(PATIENCE).await {
             Some(Message::Event(event)) if event.subscription == PROFILES_CHANGED => break event,
@@ -341,10 +333,7 @@ async fn a_codex_only_level_saves_and_reloads_and_a_4_6_client_reads_it_as_none_
             None => panic!("no profiles:changed event within {PATIENCE:?}"),
         }
     };
-    assert_eq!(
-        as_read(&event.payload)[0]["effort"],
-        serde_json::Value::Null
-    );
+    assert_eq!(as_read(&event.payload)[0]["effort"], "ultra");
 
     let kept = world.client.request::<ProfileList>(&()).await.unwrap();
     assert_eq!(kept[0].opening_prompt.as_deref(), Some("/status"));

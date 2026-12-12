@@ -35,8 +35,13 @@ export const profiles = sqliteTable(
     overlays: text('overlays', { mode: 'json' }).$type<string[]>().notNull().default([]),
     /** JSON array of paths passed to `--add-dir`. */
     access: text('access', { mode: 'json' }).$type<string[]>().notNull().default([]),
-    model: text('model'),
-    effort: text('effort'),
+    /**
+     * JSON object of the model each backend runs it with, by backend id
+     * (`{"codex":"gpt-6.3"}`). A launch takes its own backend's entry only.
+     */
+    models: text('models', { mode: 'json' }).$type<Record<string, string>>().notNull().default({}),
+    /** JSON object of the effort each backend runs it with, by backend id. */
+    efforts: text('efforts', { mode: 'json' }).$type<Record<string, string>>().notNull().default({}),
     permissionMode: text('permission_mode'),
     agent: text('agent'),
     /** JSON array of MCP server names. */
