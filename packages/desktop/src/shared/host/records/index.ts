@@ -302,7 +302,8 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     agentSessionsPerHost: host.agentSessionsPerHost,
     agentDepth: host.agentDepth,
     agentStartsPerParent: host.agentStartsPerParent,
-    agentCommandsPerParent: host.agentCommandsPerParent
+    agentCommandsPerParent: host.agentCommandsPerParent,
+    defaultBackend: host.defaultBackend
   }
 }
 
@@ -377,6 +378,7 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.agentDepth !== undefined) kept.agentDepth = patch.agentDepth
   if (patch.agentStartsPerParent !== undefined) kept.agentStartsPerParent = patch.agentStartsPerParent
   if (patch.agentCommandsPerParent !== undefined) kept.agentCommandsPerParent = patch.agentCommandsPerParent
+  if (patch.defaultBackend !== undefined) kept.defaultBackend = patch.defaultBackend
   for (const key of HOST_WORKSPACE_KEYS) delete own[key]
   return { host: kept, own }
 }

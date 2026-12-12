@@ -1954,6 +1954,14 @@ export type PluginUiRequest =
       prompt: string
       /** What the session is called, before it is made unique among the running ones. */
       name: string
+      /**
+       * The agent CLI it runs on, its name on screen and its program as a
+       * person types it. A host before protocol 4.8 sends none: it runs
+       * Claude Code.
+       */
+      backend?: string
+      backendName?: string
+      program?: string
     }
   /** The request went away before it was answered: its page closed, or the plugin was turned off. */
   | { kind: 'sessionWithdrawn'; requestId: string }

@@ -220,6 +220,7 @@ fn settings() -> HostSettings {
         agent_starts_per_parent: 10,
         agent_commands_per_parent: 2,
         update_check: false,
+        default_backend: BackendId::new("codex"),
     }
 }
 

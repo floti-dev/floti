@@ -93,6 +93,19 @@ export interface ResolvedLaunch {
 }
 
 /**
+ * The agent CLI a launch that names none runs on, in the host's order: the
+ * default agent CLI (`defaultBackend`) where `installed` has it, else the
+ * first installed. Null while the host has listed none.
+ */
+export function defaultLaunchBackend(
+  installed: readonly InstalledBackend[],
+  defaultBackend: string | null
+): InstalledBackend | null {
+  const wanted = defaultBackend?.toLowerCase()
+  return installed.find((each) => each.id.toLowerCase() === wanted) ?? installed[0] ?? null
+}
+
+/**
  * The values a launch in a folder shows: the person's choices, then the
  * agent's, then the folder's profile's, narrowed to what the backend chosen
  * takes. The backend is the person's, then the profile's where the agent

@@ -372,7 +372,7 @@ describe('ProfileEditor', () => {
 
     it('offers the host’s backends in its order, and the backend chosen decides the other pickers’ lists', () => {
       renderEditor({ backends: [CLAUDE, OTHER] })
-      expect(optionsOf('Backend')).toEqual(['Default', 'Claude Code', 'Other Agent'])
+      expect(optionsOf('Backend')).toEqual(['Default (Claude Code)', 'Claude Code', 'Other Agent'])
       choose('Backend', 'other-agent')
       expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
       expect(optionsOf('Effort')).toEqual(['Default', 'low', 'medium', 'high'])
@@ -423,12 +423,32 @@ describe('ProfileEditor', () => {
       )
     })
 
+    it('says which agent CLI Default means, and offers that one’s lists on Default', () => {
+      renderEditor({ backends: [CLAUDE, OTHER], defaultBackend: 'other-agent' })
+      expect(optionsOf('Backend')).toEqual(['Default (Other Agent)', 'Claude Code', 'Other Agent'])
+      expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
+      expect(screen.queryByRole('combobox', { name: 'Subagent' })).toBeNull()
+      const picker = screen.getByRole('combobox', { name: 'Backend' }).closest('label, div')
+      expect(picker?.textContent ?? '').not.toContain('Default is Claude Code')
+    })
+
+    it('means the first installed agent CLI by Default when the host’s default is not installed', () => {
+      renderEditor({ backends: [OTHER, CLAUDE], defaultBackend: 'codex' })
+      expect(optionsOf('Backend')[0]).toBe('Default (Other Agent)')
+      expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
+    })
+
     it('saves Default as no backend, and keeps a saved backend the host does not have', () => {
       const props = renderEditor({
         backends: [CLAUDE, OTHER],
         initial: { ...BLANK, name: 'Hub', root: HUB, backend: 'retired-agent' }
       })
-      expect(optionsOf('Backend')).toEqual(['Default', 'retired-agent - not installed', 'Claude Code', 'Other Agent'])
+      expect(optionsOf('Backend')).toEqual([
+        'Default (Claude Code)',
+        'retired-agent - not installed',
+        'Claude Code',
+        'Other Agent'
+      ])
       expect((screen.getByRole('combobox', { name: 'Backend' }) as HTMLSelectElement).value).toBe('retired-agent')
       choose('Backend', '')
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))

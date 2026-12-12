@@ -67,6 +67,7 @@ use crate::{Error, Result};
 
 mod as_agent;
 mod children;
+mod launch_backend;
 
 use as_agent::Starting;
 
@@ -493,11 +494,6 @@ impl Hosted {
         self.backends.iter().find(|backend| backend.id() == id)
     }
 
-    /// Whether this host runs backend `id`.
-    pub fn runs_backend(&self, id: &BackendId) -> bool {
-        self.find_backend(id).is_some()
-    }
-
     /// The project a scan found at `cwd`, if any: what a session the host
     /// composes itself there is recorded under. A cache it cannot read is
     /// no project, so the session still starts.
@@ -507,16 +503,35 @@ impl Hosted {
             .flatten()
     }
 
-    /// The backend a request names, or the host's default when it names
-    /// none.
-    fn backend(
+    /// The backend a launch runs on: the one it names, else its profile's,
+    /// else the host's order ([`launch_backend::launch_backend`]), which
+    /// reads the default agent CLI and the executables chosen from the
+    /// host's settings as they are now.
+    pub(crate) fn backend(
         &self,
-        id: Option<&BackendId>,
+        named: Option<&BackendId>,
+        profile: Option<&Profile>,
     ) -> std::result::Result<Arc<dyn AgentBackend>, String> {
-        match id {
-            None => Ok(Arc::clone(&self.backends[0])),
-            Some(id) => self.named_backend(id),
+        let profile = profile.and_then(|profile| profile.backend.as_ref());
+        // A backend named settles it, with no settings to read.
+        if named.is_some() || profile.is_some() {
+            return launch_backend::launch_backend(
+                &self.backends,
+                named,
+                profile,
+                &BackendId::claude_code(),
+                |_| true,
+            );
         }
+        let settings = crate::workspace::settings::read(self.ledger.store().connection())
+            .unwrap_or_else(|_| crate::workspace::settings::defaults());
+        launch_backend::launch_backend(
+            &self.backends,
+            None,
+            None,
+            &settings.default_backend,
+            |backend| launch_backend::installed_now(backend, &settings.backend_paths),
+        )
     }
 
     fn named_backend(&self, id: &BackendId) -> std::result::Result<Arc<dyn AgentBackend>, String> {
@@ -600,8 +615,8 @@ impl Hosted {
         client: ClientId,
         request: StartSessionRequest,
     ) -> std::result::Result<LaunchedSession, String> {
-        let backend = self.backend(request.backend.as_ref())?;
         let profile = request.profile_id.map(|id| self.profile(id)).transpose()?;
+        let backend = self.backend(request.backend.as_ref(), profile.as_ref())?;
         let mut composition = composition_of(profile.as_ref());
         if let Some(overlays) = request.overlays {
             composition.overlays = paths(&overlays);
@@ -736,11 +751,7 @@ impl Hosted {
             (None, Some(agent)) => {
                 self.backend_for(agent, request.backend.as_ref().map(BackendId::as_str), mode)?
             }
-            (None, None) => match (&request.backend, &profile) {
-                (Some(asked), _) => self.named_backend(asked)?,
-                (None, Some(profile)) => self.named_backend(&profile_backend(profile))?,
-                (None, None) => self.backend(None)?,
-            },
+            (None, None) => self.backend(request.backend.as_ref(), profile.as_ref())?,
         };
         let (mut composition, families_off, agent_file) = match &agent {
             Some(agent) if command.is_some() => (
@@ -830,7 +841,7 @@ impl Hosted {
         request: LaunchProfileRequest,
     ) -> std::result::Result<LaunchedProfile, String> {
         let profile = self.profile(request.profile_id)?;
-        let backend = self.named_backend(&profile_backend(&profile))?;
+        let backend = self.backend(None, Some(&profile))?;
         let composition = composition_of(Some(&profile));
         let launched = self.run(
             Plan {
@@ -1956,15 +1967,6 @@ fn command_composition(agent: &AgentDefinition, mode: Option<PermissionMode>) ->
         });
     }
     composition
-}
-
-/// The backend a profile's sessions run on: its own, or Claude Code, the
-/// launcher's default, when it names none.
-fn profile_backend(profile: &Profile) -> BackendId {
-    profile
-        .backend
-        .clone()
-        .unwrap_or_else(BackendId::claude_code)
 }
 
 fn paths(list: &[String]) -> Vec<PathBuf> {

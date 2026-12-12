@@ -5024,6 +5024,11 @@
           "description": "Whether those tools are confined to the browser's own machine. No\nhost reads it: it limits a desktop's own browser pane, which keeps it\nper device and enforces it on every navigation. Kept here for clients\nthat still send it.",
           "type": "boolean"
         },
+        "defaultBackend": {
+          "$ref": "#/$defs/BackendId",
+          "default": "claude-code",
+          "description": "The agent CLI a launch that names no backend starts on, where neither\nan agent nor a profile names one and this host has it installed; one\nit does not have falls back to the first it does. A host before\nprotocol 4.8 sends none, which reads as the backend such a host\nstarted a launch naming none on: its first."
+        },
         "desktopMcp": {
           "default": true,
           "description": "Whether the host serves floti-desktop, which opens Floti's views in an\nattached window, to the sessions it hosts. A host before protocol 4.3\nsends none, which reads as on.",
@@ -5157,6 +5162,16 @@
           "type": [
             "boolean",
             "null"
+          ]
+        },
+        "defaultBackend": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackendId"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "desktopMcp": {
@@ -7804,6 +7819,24 @@
         {
           "description": "Ask the user to start a session. Answered on `plugins:session`.",
           "properties": {
+            "backend": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/BackendId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The agent CLI it runs on: the host's order for a launch that\nnames none. A host before protocol 4.8 sends none; it runs Claude\nCode."
+            },
+            "backendName": {
+              "description": "That agent CLI's name on screen, such as \"Codex\".",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "cwd": {
               "description": "Checked by the host: an absolute path to a folder that exists.",
               "type": "string"
@@ -7818,6 +7851,13 @@
             },
             "plugin": {
               "type": "string"
+            },
+            "program": {
+              "description": "Its program as a person types it, such as `codex`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "prompt": {
               "description": "One line, said as the session's first message.",
@@ -13672,5 +13712,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.7"
+  "x-protocolVersion": "4.8"
 }

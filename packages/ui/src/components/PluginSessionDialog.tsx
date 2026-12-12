@@ -1,4 +1,5 @@
 import type { JSX, ReactNode } from 'react'
+import { CLAUDE_CODE_BACKEND } from '@floti/core/types'
 import { useEffect, useRef } from 'react'
 import { cn } from '../lib/cn'
 import { DialogFooter, DialogHeader, DialogProblem, dialogLabel, primaryButton, secondaryButton } from './DialogParts'
@@ -13,6 +14,12 @@ export interface PluginSessionDialogProps {
   name: string
   /** Its first message. */
   prompt: string
+  /**
+   * The agent CLI it runs on, as the host named it: its backend id, its name
+   * and its program as a person types it. Null from a host before protocol
+   * 4.8, which runs Claude Code.
+   */
+  runsOn?: PluginSessionRunsOn | null | undefined
   /** The launch is under way. */
   busy: boolean
   /** Why it did not start. The request is spent: only closing is left. */
@@ -21,17 +28,35 @@ export interface PluginSessionDialogProps {
   onCancel: () => void
 }
 
-/** The command a person would type for this session, as the dialog shows it. */
-export function pluginSessionCommand(name: string, prompt: string): string {
+/** The agent CLI a plugin's session runs on. */
+export interface PluginSessionRunsOn {
+  backend: string
+  /** What to call it on screen, such as "Codex". */
+  name: string
+  /** Its program as a person types it, such as `codex`. */
+  program: string
+}
+
+/** Claude Code, what a host before protocol 4.8 runs. */
+const CLAUDE_CODE: PluginSessionRunsOn = { backend: CLAUDE_CODE_BACKEND, name: 'Claude Code', program: 'claude' }
+
+/**
+ * The command a person would type for this session, as the dialog shows it:
+ * Claude Code's names the session with `-n`; another agent CLI is given the
+ * first message after its program.
+ */
+export function pluginSessionCommand(name: string, prompt: string, runsOn: PluginSessionRunsOn = CLAUDE_CODE): string {
   const quote = (arg: string): string => (/[\s&|<>^()%!]/.test(arg) ? `"${arg}"` : arg)
-  return ['claude', '-n', quote(name), quote(prompt)].join(' ')
+  return runsOn.backend === CLAUDE_CODE_BACKEND
+    ? [runsOn.program, '-n', quote(name), quote(prompt)].join(' ')
+    : [runsOn.program, quote(prompt)].join(' ')
 }
 
 /**
- * A plugin asking to start a Claude Code session, put to the user.
+ * A plugin asking to start a session, put to the user.
  *
- * Everything that will run is on screen: the folder, the name, the first
- * message and the command. Main launches exactly that, from what it holds for
+ * Everything that will run is on screen: the agent CLI, the folder, the name,
+ * the first message and the command. Main launches exactly that, from what it holds for
  * the request; this dialog says only yes or no.
  *
  * Cancel has the focus, as in `ConfirmSessionDialog`: the request comes from a
@@ -43,6 +68,7 @@ export function PluginSessionDialog({
   cwd,
   name,
   prompt,
+  runsOn,
   busy,
   error,
   onStart,
@@ -54,6 +80,7 @@ export function PluginSessionDialog({
   }, [])
 
   const spent = error !== null
+  const agent = runsOn ?? CLAUDE_CODE
   const title = `${pluginName} wants to start a session`
   // Dismissing while it launches would leave a session starting behind a
   // dialog that is gone, with nowhere to say how it went.
@@ -67,7 +94,7 @@ export function PluginSessionDialog({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-4">
         <p className="text-[11px] leading-[1.55] text-fg-muted">
-          Claude Code opens in this folder and is sent this as its first message. After that the session is yours:{' '}
+          {agent.name} opens in this folder and is sent this as its first message. After that the session is yours:{' '}
           {pluginName} cannot type into it or read it.
         </p>
 
@@ -84,7 +111,7 @@ export function PluginSessionDialog({
             </span>
           </Field>
           <Field label="Runs" data="command">
-            <span className="font-mono text-[11.5px] break-all text-fg-muted">{pluginSessionCommand(name, prompt)}</span>
+            <span className="font-mono text-[11.5px] break-all text-fg-muted">{pluginSessionCommand(name, prompt, agent)}</span>
           </Field>
         </dl>
 

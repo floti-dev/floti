@@ -379,9 +379,10 @@ function build(): readonly SettingEntry[] {
       key: 'defaultBackend',
       label: 'Default agent CLI',
       description:
-        'The agent CLI a new session starts on unless you pick another: the first Session row of a pane’s + menu, its session popover and Ctrl+N. One the host does not have falls back to the first it does. On this device.',
+        'The agent CLI a session starts on when nothing picks another: a launcher, a project’s Start, a profile on Default and a plugin’s session. Kept by each host; one it does not have installed falls back to the first it does.',
       section: 'sessions',
-      values: { kind: 'backend' }
+      values: { kind: 'backend' },
+      scope: 'host'
     }),
     plain({
       key: 'restoreWithoutAsking',

@@ -2004,9 +2004,10 @@ export function defaultBackendChoices(
 }
 
 /**
- * What this desktop does with the sessions it starts: the agent CLI they
- * start on, after a crash, in a parent's tab, and when it quits; and this
- * PC's host, which they run in.
+ * What this desktop does with the sessions it starts: after a crash, in a
+ * parent's tab, and when it quits; and this PC's host, which they run in.
+ * Its first row, the default agent CLI, is the shown host's own and lists
+ * that host's installed agent CLIs.
  */
 function SessionsGroup({
   agents,

@@ -22,7 +22,9 @@ use floti_host::plugins::call::{
     ExecResult, FetchRedirect, PluginFetchRequest, PluginFetchResponse,
 };
 use floti_host::server::HostConfig;
-use floti_host::testkit::{FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs};
+use floti_host::testkit::{
+    FakeAgent, OtherAgent, OtherAgentBackend, PATIENCE, RunningHost, TestClient, TestDirs,
+};
 use floti_protocol::channel::{EventChannel, RequestChannel, from_payload, to_payload};
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
@@ -37,7 +39,8 @@ use floti_protocol::channels::plugins::{
 use floti_protocol::channels::sessions::{
     CloseSessionRequest, SessionClose, SessionStart, StartSessionRequest,
 };
-use floti_protocol::{Knowable, Message, Payload};
+use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
+use floti_protocol::{BackendId, Knowable, Message, Payload};
 use serde_json::{Value, json};
 
 /// What a window subscribes to.
@@ -76,14 +79,23 @@ struct World {
 
 impl World {
     fn new() -> Self {
+        Self::with(|_| Vec::new())
+    }
+
+    /// A host with the fake agent first, then the backends `more` makes in
+    /// the world's folder.
+    fn with(more: impl FnOnce(&TestDirs) -> Vec<Arc<dyn AgentBackend>>) -> Self {
         let dirs = TestDirs::new();
         let agent = fake_agent!(&dirs);
         let endpoint = dirs.endpoint();
+        let mut backends =
+            vec![Arc::new(agent.backend(Vec::<String>::new())) as Arc<dyn AgentBackend>];
+        backends.extend(more(&dirs));
         let host = RunningHost::start(HostConfig {
             run: Default::default(),
             folders: dirs.folders(),
             endpoint: endpoint.clone(),
-            backends: vec![Arc::new(agent.backend(Vec::<String>::new())) as Arc<dyn AgentBackend>],
+            backends,
             inherited_env: std::env::vars_os().collect(),
         });
         Self {
@@ -713,6 +725,7 @@ async fn s10_another_device_is_asked_on_its_own_window_and_starts_what_was_check
         cwd,
         prompt,
         name,
+        ..
     } = asked
     else {
         unreachable!()
@@ -849,6 +862,85 @@ async fn s10_another_device_is_asked_on_its_own_window_and_starts_what_was_check
     );
 
     admin
+        .request::<SessionClose>(&CloseSessionRequest {
+            id: started.id,
+            force: true,
+        })
+        .await
+        .unwrap();
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugin_session_runs_on_the_hosts_default_agent_cli_and_its_dialog_names_it() {
+    let world =
+        World::with(
+            |dirs| vec![Arc::new(OtherAgent::new(dirs).backend()) as Arc<dyn AgentBackend>],
+        );
+    let mut window = world.window().await;
+    world.board(&mut window, &[]).await;
+    let folder = world.dirs.folder("a project");
+    let other = BackendId::new(OtherAgentBackend::ID);
+    window
+        .request::<WriteSettings>(&HostSettingsPatch {
+            default_backend: Some(other.clone()),
+            ..HostSettingsPatch::default()
+        })
+        .await
+        .unwrap();
+
+    let asking = start_call(
+        &mut window,
+        "ask",
+        "sessions.start",
+        &session_ask(&folder, "triage the board"),
+    )
+    .await;
+    let PluginUiRequest::Session {
+        request_id,
+        backend,
+        backend_name,
+        program,
+        ..
+    } = window
+        .event_on(UI, "the session dialog", |ui: &PluginUiRequest| {
+            matches!(ui, PluginUiRequest::Session { .. })
+        })
+        .await
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        (
+            backend.as_ref(),
+            backend_name.as_deref(),
+            program.as_deref()
+        ),
+        (
+            Some(&other),
+            Some("Other agent"),
+            Some(OtherAgentBackend::ID)
+        ),
+        "the dialog names the default, not Claude Code"
+    );
+
+    let started = window
+        .request::<PluginsSession>(&PluginSessionAnswer {
+            request_id,
+            start: true,
+            cols: 100,
+            rows: 30,
+        })
+        .await
+        .expect("it starts")
+        .expect("a session");
+    assert_eq!(started.backend, other, "it runs on the default it named");
+    let answered: String = ok(outcome(&mut window, asking).await)
+        .deserialized()
+        .unwrap();
+    assert_eq!(answered, "started");
+
+    window
         .request::<SessionClose>(&CloseSessionRequest {
             id: started.id,
             force: true,

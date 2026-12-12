@@ -58,6 +58,7 @@ const AGENT_DEPTH: &str = "agentDepth";
 const AGENT_STARTS_PER_PARENT: &str = "agentStartsPerParent";
 const AGENT_COMMANDS_PER_PARENT: &str = "agentCommandsPerParent";
 const UPDATE_CHECK: &str = "updateCheck";
+const DEFAULT_BACKEND: &str = "defaultBackend";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
 /// can start agents" turned off, so the lowest is one; the highest keeps a
@@ -91,6 +92,7 @@ pub fn defaults() -> HostSettings {
         agent_starts_per_parent: DEFAULT_AGENT_STARTS_PER_PARENT,
         agent_commands_per_parent: DEFAULT_AGENT_COMMANDS_PER_PARENT,
         update_check: DEFAULT_UPDATE_CHECK,
+        default_backend: BackendId::claude_code(),
     }
 }
 
@@ -139,6 +141,18 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
     take(UPDATE_CHECK, &mut |text| {
         set(text, &mut settings.update_check)
     });
+    // An id no backend could have keeps the default, as a value that does
+    // not parse does.
+    take(
+        DEFAULT_BACKEND,
+        &mut |text| match serde_json::from_str::<BackendId>(text) {
+            Ok(id) if backend_id_problem(&id).is_none() => {
+                settings.default_backend = id;
+                true
+            }
+            _ => false,
+        },
+    );
     // A limit outside its range keeps its default, as a value that does not
     // parse does: a row another build wrote must not widen a limit.
     take(AGENT_CHILDREN_PER_PARENT, &mut |text| {
@@ -247,6 +261,9 @@ pub fn problems(patch: &HostSettingsPatch) -> Vec<String> {
     }
     if let Some(Some(shell)) = &patch.terminal_shell {
         check(TERMINAL_SHELL, executable_path_problem(shell));
+    }
+    if let Some(backend) = &patch.default_backend {
+        check(DEFAULT_BACKEND, backend_id_problem(backend));
     }
     if let Some(bytes) = patch.transcript_archive_max_bytes
         && !CEILING_RANGE.contains(&bytes)
@@ -373,6 +390,36 @@ fn executable_path_problem(path: &str) -> Option<String> {
     }
 }
 
+/// The plain shell's backend id, which no agent CLI has.
+const PLAIN_BACKEND: &str = "shell";
+
+/// An agent backend's id: letters, digits, `.`, `_` and `-`, starting with a
+/// letter or digit, at most 64 long, as `BACKEND_ID_PATTERN` in
+/// `packages/core` has it. The user's shell is no agent CLI, so it is never
+/// the default. One this host does not run is kept: the same settings travel
+/// to hosts with other agents installed, and a launch falls back from it.
+fn backend_id_problem(backend: &BackendId) -> Option<String> {
+    let id = backend.as_str();
+    let well_formed = (1..=64).contains(&id.len())
+        && id.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+    if !well_formed {
+        Some(format!(
+            "expected an agent backend's id, got {}",
+            quoted(id)
+        ))
+    } else if id == PLAIN_BACKEND {
+        Some(format!(
+            "expected an agent CLI, got {}, the plain shell",
+            quoted(id)
+        ))
+    } else {
+        None
+    }
+}
+
 fn backend_paths_problem(paths: &BTreeMap<BackendId, String>) -> Option<String> {
     paths.iter().find_map(|(backend, path)| {
         executable_path_problem(path).map(|problem| format!("{problem} for {backend}"))
@@ -470,6 +517,9 @@ pub fn write(
     }
     if let Some(value) = &patch.update_check {
         put(UPDATE_CHECK, value);
+    }
+    if let Some(value) = &patch.default_backend {
+        put(DEFAULT_BACKEND, value);
     }
     let edit = conn.transaction().map_err(sql("write the settings"))?;
     for (key, value) in &values {

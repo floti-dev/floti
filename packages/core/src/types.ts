@@ -2031,14 +2031,15 @@ export interface AppSettings {
    */
   showChildrenInParentTab: boolean
   /**
-   * The agent backend a launcher starts on when nobody picked one: the "+"
-   * menu's first row, the session popover and Ctrl+N. A backend's id, such as
-   * `claude-code` or `codex`. One the host a launch goes to does not have
-   * falls through to the first backend it does (`resolveLaunch`).
+   * The agent CLI a launch that names no backend runs on: the "+" menu's
+   * first row, the session popover, Ctrl+N, a project's Start, a profile on
+   * Default and a plugin's session. A backend's id, such as `claude-code` or
+   * `codex`. One the host does not have installed falls through to the first
+   * it does (the host's order; `resolveLaunch` shows the same).
    *
-   * Kept on this device: it is a preference about the launchers this window
-   * draws, and governs nothing a host runs. Claude Code by default, so a
-   * device that never sets it starts where it always did.
+   * Each host keeps its own (`HOST_SETTING_KEYS`): the agent CLIs installed
+   * differ by computer. Claude Code by default, so a host that never sets it
+   * starts where it always did.
    */
   defaultBackend: string
 
@@ -2190,7 +2191,8 @@ export const HOST_SETTING_KEYS = [
   'agentSessionsPerHost',
   'agentDepth',
   'agentStartsPerParent',
-  'agentCommandsPerParent'
+  'agentCommandsPerParent',
+  'defaultBackend'
 ] as const satisfies ReadonlyArray<keyof AppSettings>
 
 export type HostSettingKey = (typeof HOST_SETTING_KEYS)[number]

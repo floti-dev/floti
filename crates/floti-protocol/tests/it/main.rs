@@ -28,6 +28,7 @@ mod minor_4_4;
 mod minor_4_5;
 mod minor_4_6;
 mod minor_4_7;
+mod minor_4_8;
 mod noise;
 mod previous_minor;
 mod session_endings;

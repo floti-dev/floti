@@ -374,7 +374,11 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
     return live.length + elsewhere === 0 ? Promise.resolve('end') : confirmQuit(quitQuestion(live, remote))
   }
 
-  /** A session with no profile and nothing composed: a folder, a name, and maybe a first message. */
+  /**
+   * A session with no profile and nothing composed: a folder, a name, and
+   * maybe a first message, on the agent CLI the host's order picks for a
+   * launch that names none.
+   */
   async function startPlain(req: {
     cwd: string
     projectPath: string | null
@@ -388,7 +392,7 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
       cwd: req.cwd,
       projectPath: req.projectPath,
       name: req.name,
-      backend: CLAUDE_CODE_BACKEND,
+      backend: null,
       profileId: null,
       overlays: null,
       extraFolders: null,

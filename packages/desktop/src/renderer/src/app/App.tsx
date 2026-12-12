@@ -1338,9 +1338,16 @@ export function App(): JSX.Element {
   const showChildren =
     settings?.showChildrenInParentTab ??
     DEFAULT_SETTINGS.showChildrenInParentTab;
-  /** The agent CLI the launchers start on until one is picked (Settings > Sessions). */
-  const defaultBackend =
-    settings?.defaultBackend ?? DEFAULT_SETTINGS.defaultBackend;
+  /**
+   * The default agent CLI of `host` (Settings > Sessions), which its
+   * launchers start on until one is picked: each host keeps its own. A host
+   * whose settings are not read yet reads as the default's default.
+   */
+  const defaultBackendOn = (host: string): string =>
+    (host === LOCAL_HOST_KEY
+      ? settings?.defaultBackend
+      : hostWork.byHost.get(host)?.settings?.defaultBackend) ??
+    DEFAULT_SETTINGS.defaultBackend;
   const roomOf = useFamilyRoomOf();
   const family = useMemo<FamilyScope | null>(
     () =>
@@ -5475,9 +5482,9 @@ export function App(): JSX.Element {
           settings?.showChildrenInParentTab ??
           DEFAULT_SETTINGS.showChildrenInParentTab
         }
-        defaultBackend={defaultBackend}
-        onDefaultBackendChange={(next) =>
-          writeSettings({ defaultBackend: next })
+        defaultBackend={kept.defaultBackend}
+        onDefaultBackendChange={(defaultBackend) =>
+          writeHostSettings({ defaultBackend })
         }
         onShowChildrenInParentTabChange={(showChildrenInParentTab) =>
           writeSettings({ showChildrenInParentTab })
@@ -7165,6 +7172,17 @@ export function App(): JSX.Element {
             cwd={frontSessionAsk.cwd}
             name={frontSessionAsk.name}
             prompt={frontSessionAsk.prompt}
+            runsOn={
+              frontSessionAsk.backend !== undefined &&
+              frontSessionAsk.backendName !== undefined &&
+              frontSessionAsk.program !== undefined
+                ? {
+                    backend: frontSessionAsk.backend,
+                    name: frontSessionAsk.backendName,
+                    program: frontSessionAsk.program,
+                  }
+                : null
+            }
             busy={sessionAskState.busy}
             error={sessionAskState.error}
             onStart={() => void answerSessionAsk(true)}
@@ -7230,7 +7248,7 @@ export function App(): JSX.Element {
             initialAgent={newSession.initialAgent}
             resumable={newSession.resumable}
             agents={newSession.agents}
-            defaultBackend={defaultBackend}
+            defaultBackend={defaultBackendOn(newSession.host)}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}
@@ -7283,7 +7301,7 @@ export function App(): JSX.Element {
             initialPath={newTab.folder}
             resumable={newSession.resumable}
             agents={newSession.agents}
-            defaultBackend={defaultBackend}
+            defaultBackend={defaultBackendOn(newTab.host)}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}
@@ -7349,6 +7367,7 @@ export function App(): JSX.Element {
           <ProfileEditor
             initial={editing}
             backends={profileBackends}
+            defaultBackend={defaultBackendOn(LOCAL_HOST_KEY)}
             projects={discovery?.projects ?? []}
             predict={predictProfile}
             problems={saveProblems}

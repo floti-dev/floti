@@ -39,6 +39,7 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   agentDepth: 2,
   agentStartsPerParent: 16,
   agentCommandsPerParent: 4,
+  defaultBackend: 'claude-code',
   updateCheck: true,
   restoreWithoutAsking: false,
   ...patch

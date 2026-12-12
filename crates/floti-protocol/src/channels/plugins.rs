@@ -41,6 +41,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use ts_rs::TS;
 
+use crate::backend::BackendId;
 use crate::bytes::Bytes;
 use crate::channel::Catalogue;
 use crate::channels::common::SessionRecord;
@@ -423,6 +424,20 @@ pub enum PluginUiRequest {
         /// What the session is called, before it is made unique among the
         /// running ones.
         name: String,
+        /// The agent CLI it runs on: the host's order for a launch that
+        /// names none. A host before protocol 4.8 sends none; it runs Claude
+        /// Code.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        backend: Option<BackendId>,
+        /// That agent CLI's name on screen, such as "Codex".
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        backend_name: Option<String>,
+        /// Its program as a person types it, such as `codex`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        program: Option<String>,
     },
     /// The request went away before it was answered: its page closed, or the
     /// plugin was turned off.
