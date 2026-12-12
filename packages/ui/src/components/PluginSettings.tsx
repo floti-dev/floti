@@ -518,8 +518,8 @@ function SessionTools({
       ? `Sessions Floti starts get them as ${agent.server}. Turning this off takes them from sessions already running.`
       : 'No session gets them.'
   const hint = agent.tools.some((tool) => tool.readOnly)
-    ? "Claude Code sessions can call these. Its background answers, and the answer goes into the session's conversation. Read-only ones run without asking; the others ask first."
-    : "Claude Code sessions can call these. Its background answers, and the answer goes into the session's conversation."
+    ? "Agent sessions can call these. Its background answers, and the answer goes into the session's conversation. Read-only ones run without asking; the others ask first."
+    : "Agent sessions can call these. Its background answers, and the answer goes into the session's conversation."
   return (
     <Group name="plugin-tools" title="Tools for sessions" hint={hint}>
       <label className="flex items-center justify-between gap-4 py-1.5" data-plugin-tools-switch>

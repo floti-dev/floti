@@ -1158,9 +1158,7 @@ async fn s14_s16_s19_s22_s23_sessions_see_every_live_session_and_nothing_of_anot
     // S14: every live session, with its name, folder and status; the one
     // started outside the host said so; only the caller marked.
     assert!(
-        listing.starts_with(
-            "3 Claude Code sessions running on this machine, 2 of them hosted by Floti."
-        ),
+        listing.starts_with("3 agent sessions running on this machine, 2 of them hosted by Floti."),
         "{listing}"
     );
     for session in [&alpha, &beta] {
@@ -1308,9 +1306,7 @@ async fn s14_s16_s19_s22_s23_sessions_see_every_live_session_and_nothing_of_anot
     })
     .await;
     assert!(
-        listing.starts_with(
-            "2 Claude Code sessions running on this machine, 1 of them hosted by Floti."
-        ),
+        listing.starts_with("2 agent sessions running on this machine, 1 of them hosted by Floti."),
         "{listing}"
     );
     let (failed, gone) = alpha.detail(json!({ "pid": beta.pid })).await;
@@ -1318,7 +1314,7 @@ async fn s14_s16_s19_s22_s23_sessions_see_every_live_session_and_nothing_of_anot
     assert_eq!(
         gone.lines().next().unwrap(),
         format!(
-            "No Claude Code session with pid {} is running on this machine.",
+            "No agent session with pid {} is running on this machine.",
             beta.pid
         )
     );
@@ -1420,8 +1416,8 @@ fn profile(world: &World, name: &str, root: &Path, overlay: &Path) -> u64 {
     let db = rusqlite::Connection::open(world.dirs.data.join("floti.db")).expect("open floti.db");
     db.busy_timeout(PATIENCE).unwrap();
     db.execute(
-        "INSERT INTO profiles (name, root, overlays, access, model, effort, permission_mode, agent, opening_prompt) \
-         VALUES (?1, ?2, ?3, '[]', NULL, NULL, NULL, NULL, NULL)",
+        "INSERT INTO profiles (name, root, overlays, access, permission_mode, agent, opening_prompt) \
+         VALUES (?1, ?2, ?3, '[]', NULL, NULL, NULL)",
         rusqlite::params![
             name,
             root.to_string_lossy(),

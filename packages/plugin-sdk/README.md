@@ -141,8 +141,8 @@ under `__floti/`, where Floti serves its runtime.
 | `secrets` | The secret keys the plugin uses as `{{key}}`. |
 | `exec` | Programs `floti.exec` may run, by name. |
 | `service` | One long-running process Floti supervises. |
-| `agent` | Tools Claude Code sessions can call, answered by the background. See [Tools for sessions](#tools-for-sessions). |
-| `sessions` | What the plugin may do with the Claude Code sessions Floti hosts: `"start"` lets its pages ask to start one ([Starting a session](#starting-a-session)), `"list"` lets them see them ([Seeing sessions](#seeing-sessions)). |
+| `agent` | Tools agent sessions can call, answered by the background. See [Tools for sessions](#tools-for-sessions). |
+| `sessions` | What the plugin may do with the agent sessions Floti hosts: `"start"` lets its pages ask to start one ([Starting a session](#starting-a-session)), `"list"` lets them see them ([Seeing sessions](#seeing-sessions)). |
 
 Names - panel and tab keys, action, command and program names - are 1-32
 lower-case letters, digits and dashes.
@@ -392,7 +392,7 @@ too, less what needs a window: see [Background](#background).
 | `settings.get()` | Every setting's value. |
 | `secrets.state(key)` | `ready` or `missing`. |
 | `secrets.request(key)` | Opens Floti's dialog for adding the key, scoped to this plugin. Resolves with the state once it closes. |
-| `sessions.start({ cwd, prompt, name? })` | Asks to start a Claude Code session, from a click. See [Starting a session](#starting-a-session). |
+| `sessions.start({ cwd, prompt, name? })` | Asks to start an agent session, from a click. See [Starting a session](#starting-a-session). |
 | `sessions.list()` | The sessions Floti started since it opened. See [Seeing sessions](#seeing-sessions). |
 | `tools.handle(name, handler)` | Answers one of the tools `agent` declares. In the background only. See [Tools for sessions](#tools-for-sessions). |
 | `on(event, listener)` | Subscribes; returns the function that unsubscribes. |
@@ -630,7 +630,7 @@ Its output goes to the plugin's log in Settings.
 
 ## Tools for sessions
 
-A plugin can give the Claude Code sessions Floti starts tools to call: read its
+A plugin can give the agent sessions Floti starts tools to call: read its
 state, change it, start its work. Floti serves them to each session as an MCP
 server of the plugin's own, `floti-plugin-<id>`, the way it serves its own
 browser tools. The background answers every call.
@@ -711,7 +711,7 @@ session that made it.
 
 ## Starting a session
 
-A plugin whose `sessions` lists `"start"` can ask Floti to start a Claude Code
+A plugin whose `sessions` lists `"start"` can ask Floti to start an agent
 session in a folder, with a first message:
 
 ```js
@@ -738,7 +738,7 @@ button.addEventListener('click', async () => {
 
 ## Seeing sessions
 
-A plugin whose `sessions` lists `"list"` can see the Claude Code sessions Floti
+A plugin whose `sessions` lists `"list"` can see the agent sessions Floti
 started since it opened, running and ended, from any of its pages:
 
 ```js
@@ -1040,7 +1040,7 @@ as Option+E for an accent, is the page's too.
   no downloads. Writing text to the clipboard is the one browser permission a
   page has. A link goes to Floti's Browser tab through `floti.open`, from a
   click.
-- **Post notifications**, or reach into a Claude Code session: a session can
+- **Post notifications**, or reach into an agent session: a session can
   call a plugin's tools, but a plugin cannot send a running session anything
   or read its conversation. It can ask to start one with a first message,
   which the user sees and agrees to first, and see which are running and

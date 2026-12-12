@@ -316,7 +316,7 @@ describe('the states', () => {
     })
     render(<HistoryPalette {...props} />)
     expect(document.querySelector('[data-empty-state="history-unknown"]')?.textContent).toContain('Unknown')
-    expect(document.body.textContent).toContain("Floti couldn't open Claude Code's records.")
+    expect(document.body.textContent).toContain("Floti couldn't open the agents' session records.")
     expect(document.querySelector('[data-history-reason]')?.textContent).toContain('C:\\Users\\you\\.claude\\history.jsonl')
     expect(document.body.textContent).not.toContain('No history yet')
     press('Enter')

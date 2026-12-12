@@ -17,10 +17,10 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-Floti is a desktop app for [Claude Code](https://claude.com/claude-code). It
-runs the real `claude` terminal in tabs, keeps your sessions running when the
-app closes, and shows the ones on your servers and WSL distros beside the ones
-on this PC.
+Floti is a desktop app for coding-agent sessions, such as
+[Claude Code](https://claude.com/claude-code) and Codex. It runs each agent's
+own terminal in tabs, keeps your sessions running when the app closes, and
+shows the ones on your servers and WSL distros beside the ones on this PC.
 
 Floti is Old Norse for a fleet, said FLOH-tee.
 

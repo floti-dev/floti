@@ -36,7 +36,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   host's own settings, kept in its `floti.db` and changed from any window
   attached to it (Settings > Floti host > Tools and Agents); the families and
   limits follow a change on that host at once, with no client attached.
-  `browserMcpLocalOnly` ("Hold Claude to localhost", Settings > Floti desktop >
+  `browserMcpLocalOnly` ("Hold agents to localhost", Settings > Floti desktop >
   Browser) is the desktop's, because it limits the desktop's browser pane:
   main applies it to every agent navigation, from whichever host's session.
 - Agent tools are registered per launch for every backend that takes them,

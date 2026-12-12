@@ -181,7 +181,7 @@ export function useProfiles(host: string = LOCAL_HOST_KEY): ProfilesState {
               ? names[0]
               : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`
           parts.push(`Composed ${listed}`)
-          if (result.composedInstructions) parts.push('with their CLAUDE.md instructions')
+          if (result.composedInstructions) parts.push('with their instructions')
         }
         const summary = parts.join(' ')
         const warnings = result.warnings.join(' ')

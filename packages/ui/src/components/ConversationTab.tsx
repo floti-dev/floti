@@ -7,7 +7,7 @@ import { clock, commandWord, endedWord, historyMoment, marks, paletteName, query
 import { formatMoment } from '../lib/time'
 import { AgentTag } from './AgentTag'
 import { ICON_BUTTON } from '../lib/page'
-import { FolderIcon, PencilIcon, ResumeIcon, SearchIcon } from './icons'
+import { agentCliName, FolderIcon, PencilIcon, ResumeIcon, SearchIcon } from './icons'
 
 /**
  * A conversation from History, read-only in a tab (H7): named by its title,
@@ -22,6 +22,8 @@ import { FolderIcon, PencilIcon, ResumeIcon, SearchIcon } from './icons'
 export interface ConversationTabProps {
   title: string
   agent?: string | undefined
+  /** The backend that recorded it, by the host's id; absent where the host did not say. */
+  backend?: string | undefined
   /** The folder it ran in, and the facts after it: branch, profile, span, prompts. */
   project: string
   facts: readonly string[]
@@ -383,6 +385,7 @@ function Body({
   conversation,
   error,
   prompts,
+  backend,
   turns,
   words,
   current
@@ -431,6 +434,7 @@ function Body({
             text={turn.message.text}
             words={words}
             current={turn.message.uuid === current}
+            speaker={backend === undefined ? undefined : agentCliName(backend)}
           />
         )
       )}
@@ -444,10 +448,13 @@ function Turn({
   at,
   text,
   words,
-  current
+  current,
+  speaker
 }: {
   id: string
   mine: boolean
+  /** Who answers: the backend's name, or "Agent" where none is known. */
+  speaker?: string | undefined
   at: number
   text: string
   words: readonly string[]
@@ -467,7 +474,7 @@ function Turn({
     >
       {mine && <span aria-hidden className="absolute top-0 bottom-0 left-0 w-[2px] rounded-l-raised bg-accent" />}
       <div className="mb-px text-[10.5px] text-fg-subtle" title={formatMoment(at)}>
-        {mine ? 'You' : 'Claude'} · {clock(at)}
+        {mine ? 'You' : (speaker ?? 'Agent')} · {clock(at)}
       </div>
       <div className="text-[12px] leading-[1.55] break-words whitespace-pre-wrap text-fg select-text">
         {words.length === 0

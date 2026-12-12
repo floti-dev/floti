@@ -1,7 +1,7 @@
 {
   "name": "floti-workspace",
   "version": "0.0.1",
-  "description": "Portable desktop shell on top of Claude Code",
+  "description": "A desktop for coding-agent sessions",
   "author": "Cole Taylor",
   "license": "Apache-2.0",
   "private": true,

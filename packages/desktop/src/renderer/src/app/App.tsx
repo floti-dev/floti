@@ -109,6 +109,7 @@ import {
   type RestoreOffer,
   type SavedPaneLayout,
   type SessionRecord,
+  backendName,
 } from "@floti/core/types";
 import {
   AppShell,
@@ -2438,6 +2439,7 @@ export function App(): JSX.Element {
         title: historyTitle(session),
         project: session.project,
         ...(session.agent === undefined ? {} : { agent: session.agent }),
+        ...(session.backend === undefined ? {} : { backend: session.backend }),
         ...(historyHost === LOCAL_HOST_KEY ? {} : { host: historyHost }),
         ...(at === null ? {} : { at: at.uuid }),
         ...(find === "" ? {} : { find }),
@@ -2455,6 +2457,7 @@ export function App(): JSX.Element {
         title: historyTitle(child),
         project: child.project,
         ...(child.agent === undefined ? {} : { agent: child.agent }),
+        ...(child.backend === undefined ? {} : { backend: child.backend }),
         ...(tab.host === undefined ? {} : { host: tab.host }),
       });
     },
@@ -3941,7 +3944,7 @@ export function App(): JSX.Element {
         if (live.hostSessionId !== null) continue;
         add(project.path.toLowerCase(), {
           id: `pid:${String(live.pid)}`,
-          label: live.name ?? "claude",
+          label: live.name ?? backendName(live.backend),
           state: live.activity,
           // A background session is what it is, not one started outside Floti.
           note: live.background === null ? "outside Floti" : "Background",
@@ -6637,7 +6640,7 @@ export function App(): JSX.Element {
               type="button"
               data-open-sessions
               onClick={openSessions}
-              title="Every Claude Code session running on this machine"
+              title="Every agent session running on this machine"
               aria-current={inFront("sessions") ? "true" : undefined}
               className={cn(
                 "flex h-7 w-full items-center gap-2 rounded-raised px-2 text-left text-[11.5px] transition-colors",

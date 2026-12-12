@@ -32,6 +32,7 @@ function live(over: Partial<LiveSession> & Pick<LiveSession, 'pid'>): LiveSessio
     entrypoint: 'cli',
     startedAtMs: null,
     claudeSessionId: null,
+    backend: 'claude-code',
     background: null,
     ...over
   }

@@ -198,6 +198,7 @@ export function activityFromHost(states: readonly P.SessionActivityState[]): Ses
 function liveFromHost(session: P.LiveSession): LiveSession {
   return {
     hostSessionId: session.hostSessionId,
+    backend: session.backend,
     pid: session.pid,
     registered: session.registered,
     cwd: session.cwd,

@@ -986,7 +986,7 @@ function ToolsGroup({
       on: sessionMcp,
       set: onSessionMcpChange,
       hint: sessionMcp
-        ? `Sessions can list every Claude Code session running on ${hostName}: its name, its directory, whether it is busy or waiting on you. Not their conversations.`
+        ? `Sessions can list every agent session running on ${hostName}: its name, its directory, whether it is busy or waiting on you. Not their conversations.`
         : `Off on ${hostName}. Sessions started there get no floti-sessions tools and give themselves no titles.`
     },
     {
@@ -1699,7 +1699,7 @@ function ArchiveGroup({
     <Group
       name="archive"
       title="Transcript archive"
-      hint="Claude Code deletes transcripts on its own schedule. Floti keeps a compressed copy of each one first, and never writes to Claude's files."
+      hint="Agent CLIs delete transcripts on their own schedule. Floti keeps a compressed copy of each one first, and never writes to an agent's files."
     >
       <div className="pb-1">
         <Verdict
@@ -1884,11 +1884,11 @@ function FilesGroup({ wrap, onWrapChange }: { wrap: boolean; onWrapChange: (wrap
 }
 
 /**
- * The browser pane's posture on this desktop, and how far Claude may take it.
+ * The browser pane's posture on this desktop, and how far agents may take it.
  *
  * Three rows, because there are three decisions this desktop makes: where the
  * pane may go at all, what the address bar does with a phrase, and whether
- * Claude's browser tools are held to localhost when the pane is not. Whether a
+ * Agents' browser tools are held to localhost when the pane is not. Whether a
  * host's sessions get the browser tools at all is that host's (Floti host ›
  * Tools), and the group says so. Everything else about the pane - downloads
  * denied, every permission but clipboard writing and fullscreen denied,
@@ -1950,7 +1950,7 @@ function BrowserGroup({
         </Row>
       </Group>
 
-      <Group name="browser-claude" title="Claude in this browser">
+      <Group name="browser-claude" title="Agents in this browser">
         {/* Not disabled when a host's browser tools are off, deliberately. The
             value is a standing preference: somebody who has confined the tools
             and then turns them off for an afternoon should find them still

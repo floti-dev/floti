@@ -158,9 +158,7 @@ async fn s24_a_tool_called_before_the_listing_is_ready_says_to_try_again_and_wor
     let (failed, listing) = ask(&tools, Some(7), SESSIONS_LIST, json!({})).await;
     assert!(!failed, "{listing}");
     assert!(
-        listing.starts_with(
-            "1 Claude Code session running on this machine, 1 of them hosted by Floti."
-        ),
+        listing.starts_with("1 agent session running on this machine, 1 of them hosted by Floti."),
         "{listing}"
     );
     assert!(

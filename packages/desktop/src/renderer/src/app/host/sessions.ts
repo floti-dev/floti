@@ -2,6 +2,7 @@ import {
   closeParentButton,
   closeParentPlan,
   isCommandChild,
+  backendName,
   sessionLabel,
   unlistedOf,
   withListedOf,
@@ -140,7 +141,7 @@ const isRunning = (record: SessionRecord): boolean => record.status === 'running
 function closeDetail(entry: SessionRecord, ending: number, parent: string | null): string {
   const stops = isCommandChild(entry)
     ? `Ending it stops the command running in ${entry.cwd}`
-    : `Ending it stops the Claude Code session in ${entry.cwd}`
+    : `Ending it stops the ${entry.backend === undefined ? 'agent' : backendName(entry.backend)} session in ${entry.cwd}`
   if (ending === 1) return `${stops}, and the session it started, which ends with it:`
   if (ending > 1) return `${stops}, and the ${String(ending)} sessions it started, which end with it:`
   return `${stops}.${parent === null ? '' : ` ${parent}, which started it, is told.`}`

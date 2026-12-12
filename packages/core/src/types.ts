@@ -619,6 +619,8 @@ export interface LiveSession {
    * flag: everything Floti knows beyond the record is reached through it.
    */
   hostSessionId: number | null
+  /** The backend whose records list it, by the host's id. */
+  backend: string
   /**
    * The pid the session is registered under, or the pty's pid for a hosted
    * session that has no record yet.
