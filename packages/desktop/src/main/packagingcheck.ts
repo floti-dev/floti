@@ -1430,8 +1430,7 @@ async function workspaceGroup(
   const before = ctx.sessions.list().length
   await js<boolean>(
     win,
-    `(() => { const el = [...document.querySelectorAll('button')]
-        .find((b) => (b.textContent ?? '').includes('Start session here'));
+    `(() => { const el = document.querySelector('[data-start-session] button');
       if (!el) return false; el.click(); return true })()`
   )
   const started = await waitFor(() => ctx.sessions.list().length > before, 30_000)
@@ -1656,8 +1655,7 @@ async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtur
   const usable = await js<{ tabs: number; launchEnabled: boolean; overlay: boolean }>(
     win,
     `(() => {
-       const launch = [...document.querySelectorAll('button')]
-         .find((b) => (b.textContent ?? '').includes('Start session here'));
+       const launch = document.querySelector('[data-start-session] button');
        return {
          tabs: document.querySelectorAll('[role="tab"]').length,
          launchEnabled: Boolean(launch) && !launch.disabled,

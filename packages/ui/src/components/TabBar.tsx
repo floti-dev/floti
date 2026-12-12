@@ -9,7 +9,7 @@ import {
   type SessionState
 } from '../lib/sessionstate'
 import { AgentTag } from './AgentTag'
-import { CloseIcon, CommandChildIcon, PlusIcon } from './icons'
+import { BackendIcon, CloseIcon, CommandChildIcon, PlusIcon } from './icons'
 import { Menu, type MenuAnchor, type MenuEntry } from './Menu'
 
 /**
@@ -53,6 +53,14 @@ export interface Tab {
   host?: string | undefined
   closable?: boolean | undefined
   indicator?: TabIndicator | undefined
+  /**
+   * The agent CLI the tab's session runs on, by the host's backend id: its
+   * brand mark (`BackendIcon`) is drawn before the state dot, so tabs of
+   * different agents tell apart at a glance. Null where the host did not
+   * say, which draws the generic agent icon. Absent on a tab that is no
+   * agent's session; a command child's glyph takes its place.
+   */
+  backend?: string | null | undefined
   /**
    * The tab is a command child's (`floti agent run`): its indicator is drawn as
    * the terminal glyph, where an agent has its state dot, in the glyph's tones
@@ -591,7 +599,7 @@ function Mark({ tab, active }: { tab: Tab; active: boolean }): JSX.Element | nul
     )
   }
   if (tab.indicator !== undefined) {
-    return (
+    const dot = (
       <span
         aria-hidden
         data-tab-away={tab.away === true ? 'true' : undefined}
@@ -602,6 +610,19 @@ function Mark({ tab, active }: { tab: Tab; active: boolean }): JSX.Element | nul
           tab.away === true ? 'border-[1.5px] border-warn' : SESSION_STATE_DOT[tab.indicator]
         )}
       />
+    )
+    if (tab.backend === undefined) return dot
+    return (
+      <span aria-hidden className="flex shrink-0 items-center gap-[5px]">
+        <BackendIcon
+          backend={tab.backend}
+          width={12}
+          height={12}
+          data-tab-backend={tab.backend ?? 'unknown'}
+          className={cn('shrink-0', active ? 'text-fg' : 'text-fg-subtle')}
+        />
+        {dot}
+      </span>
     )
   }
   if (!tab.icon) return null

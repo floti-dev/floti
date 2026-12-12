@@ -1,6 +1,4 @@
 import {
-  backendName,
-  CLAUDE_CODE_BACKEND,
   commandState,
   isChild,
   isCommandChild,
@@ -38,8 +36,8 @@ export function commandRow(session: {
  * session of its own on the plain backend, has no status of an agent's:
  * while its program reports nothing (OSC 7501) it wears the terminal glyph
  * and says it is a plain tab, and while it reports, it is named as one beside
- * what it reports. Any other backend is named on the row, except Claude Code,
- * the launcher's default, which every row would otherwise repeat.
+ * what it reports, with the generic agent mark. Any other backend's brand
+ * mark leads the row, by its id.
  */
 export function backendRow(
   session: {
@@ -55,11 +53,11 @@ export function backendRow(
   if (backend === undefined || isCommandChild(session)) return null
   if (backend === PLAIN_BACKEND) {
     if (state !== null && state !== 'running' && state !== 'ended' && state !== 'failed') {
-      return { backend: backendName(backend) }
+      return { backend }
     }
     return { plain: true, note: state === 'running' ? 'plain tab' : commandWord(session) }
   }
-  return backend === CLAUDE_CODE_BACKEND ? null : { backend: backendName(backend) }
+  return { backend }
 }
 
 /**

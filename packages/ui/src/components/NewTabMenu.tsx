@@ -6,7 +6,7 @@ import { agentOptions } from '../lib/launchAgent'
 import { shortcutLabel } from '../lib/platform'
 import type { PopupAnchor } from '../lib/popup'
 import { PROJECT_KIND_ICON } from '../lib/projectIcons'
-import { AgentCardIcon, ConsoleIcon, GlobeIcon, LayersIcon, TerminalIcon } from './icons'
+import { AgentCardIcon, BackendIcon, ConsoleIcon, GlobeIcon, LayersIcon, TerminalIcon } from './icons'
 import { Menu, type MenuEntry } from './Menu'
 import type { LauncherHost } from './NewSessionDialog'
 import { NewSessionPopover, type NewSessionPopoverProps } from './NewSessionPopover'
@@ -58,7 +58,8 @@ type Stage = 'kind' | 'session' | 'profile' | 'agent' | 'terminal'
  * works, and all of it landing in the pane the `+` belongs to.
  *
  * - **Session** is one row per agent CLI installed on the host, by its name
- *   ("Claude Code", "Codex"), the default agent CLI first with Ctrl+N's hint.
+ *   ("Claude Code", "Codex") and brand mark (`BackendIcon`), the default
+ *   agent CLI first with Ctrl+N's hint.
  *   Each becomes the new-session popover (`NewSessionPopover`) on that
  *   backend. While the host's backends are being read, or where it listed
  *   none, it is one Session row, and the popover opens on the default.
@@ -219,7 +220,7 @@ export function NewTabMenu({
             kind: 'item',
             id: `${BACKEND_ENTRY}${backend.id}`,
             label: backend.name,
-            icon: <TerminalIcon width={13} height={13} />,
+            icon: <BackendIcon backend={backend.id} width={13} height={13} />,
             ...(index === 0 ? { hint: ctrlN } : {})
           })
         )

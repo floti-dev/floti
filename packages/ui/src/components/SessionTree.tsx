@@ -1,7 +1,7 @@
 import type { JSX, MouseEvent, ReactNode } from 'react'
 import { createContext, Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { DiscoveryResult, Workspace, HostFlotiVerdict, Project } from '@floti/core'
-import { isProjectPinned, mostPressingState } from '@floti/core/types'
+import { isProjectPinned, mostPressingState, type InstalledBackend } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { shortcutLabel } from '../lib/platform'
 import type { SessionState } from '../lib/sessionstate'
@@ -47,7 +47,7 @@ export interface TreeSession {
   command?: boolean | undefined
   /** A plain tab: a command line run as a session of its own, with a terminal glyph and no status. */
   plain?: boolean | undefined
-  /** The backend running it, by name, where it is not the launcher's default. */
+  /** The agent CLI running it, by the host's backend id: its brand mark leads the row. */
   backend?: string | undefined
   /** A refused start of this session, drawn as one line under its children. */
   notice?: TreeNotice | undefined
@@ -146,12 +146,16 @@ export interface TreeHost {
   selectedPath: string | null
   /** Its project a session is starting in right now. */
   launchingPath: string | null
+  /** Its installed agent CLIs, as `SessionTreeProps.launchBackends` gives this PC's. */
+  launchBackends?: readonly InstalledBackend[] | undefined
 }
 
 /** What each host's group asks the window for, naming the host by its id (`LOCAL_HOST_KEY` for this PC's). */
 export interface TreeHostActions {
   onSelect: (host: string, project: Project) => void
   onLaunch: (host: string, project: Project) => void
+  /** A project's `+` menu's pick: a session there on that agent CLI, by its backend id. */
+  onLaunchOn?: ((host: string, project: Project, backend: string) => void) | undefined
   onOpenSession: (host: string, id: string) => void
   onTogglePin: (host: string, path: string) => void
   /** A host header's New session: the launcher, on that host. */
@@ -217,6 +221,14 @@ export interface SessionTreeProps {
   elsewhere: readonly TreeSession[]
   onSelect: (project: Project) => void
   onLaunch: (project: Project) => void
+  /**
+   * This PC's installed agent CLIs, the one a start that names none runs on
+   * first (`sessionBackends`). With more than one, a project's `+` has a
+   * right-click menu starting any of them.
+   */
+  launchBackends?: readonly InstalledBackend[] | undefined
+  /** That menu's pick: a session in the project on that agent CLI, by its backend id. */
+  onLaunchOn?: ((project: Project, backend: string) => void) | undefined
   /** The project a session is starting in right now. */
   launchingPath: string | null
   onOpenSession: (id: string) => void
@@ -428,6 +440,8 @@ export function SessionTree({
   elsewhere,
   onSelect,
   onLaunch,
+  launchBackends,
+  onLaunchOn,
   launchingPath,
   onOpenSession,
   onNewSession,
@@ -483,6 +497,8 @@ export function SessionTree({
         elsewhere={elsewhere}
         onSelect={onSelect}
         onLaunch={onLaunch}
+        launchBackends={launchBackends}
+        onLaunchOn={onLaunchOn}
         launchingPath={launchingPath}
         onOpenSession={onOpenSession}
         peekingRow={peekingRow}
@@ -574,6 +590,12 @@ export function SessionTree({
                     elsewhere={host.elsewhere}
                     onSelect={(project) => hostActions.onSelect(host.id, project)}
                     onLaunch={(project) => hostActions.onLaunch(host.id, project)}
+                    launchBackends={host.launchBackends}
+                    onLaunchOn={
+                      hostActions.onLaunchOn === undefined
+                        ? undefined
+                        : (project, backend) => hostActions.onLaunchOn?.(host.id, project, backend)
+                    }
                     launchingPath={host.launchingPath}
                     onOpenSession={(id) => hostActions.onOpenSession(host.id, id)}
                     peekingRow={peekingRow}
@@ -1029,6 +1051,8 @@ function HostTree({
   elsewhere,
   onSelect,
   onLaunch,
+  launchBackends,
+  onLaunchOn,
   launchingPath,
   onOpenSession,
   peekingRow,
@@ -1045,6 +1069,8 @@ function HostTree({
   elsewhere: readonly TreeSession[]
   onSelect: (project: Project) => void
   onLaunch: (project: Project) => void
+  launchBackends: readonly InstalledBackend[] | undefined
+  onLaunchOn: ((project: Project, backend: string) => void) | undefined
   launchingPath: string | null
   onOpenSession: (id: string) => void
   peekingRow: string | null
@@ -1237,6 +1263,8 @@ function HostTree({
           pinned={pinned}
           onTogglePin={(p) => onTogglePin(p.path)}
           onLaunch={onLaunch}
+          launchBackends={launchBackends}
+          onLaunchOn={onLaunchOn}
           launching={launchingPath === project.path}
         />
         {expanded === true && sessions.map((session) => renderSession(session, indent + 32))}

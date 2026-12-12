@@ -458,16 +458,17 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
     expect(guides(3)).toEqual(['more', 'elbow'])
   })
 
-  it('draws a plain tab with the terminal glyph and says it is one, and names a backend other than Claude Code', () => {
+  it('draws a plain tab with the terminal glyph and says it is one, and leads every agent row with its backend’s mark', () => {
     renderTree(
       new Map([
         [
           FLOTI.toLowerCase(),
           [
             row(1, 'watcher', 'running', { plain: true, note: 'plain tab' }),
-            row(2, 'porting', 'busy', { backend: 'Other Agent' }),
-            row(3, 'shop', 'idle'),
-            row(4, 'tidy', 'idle', { backend: 'other-agent' })
+            row(2, 'porting', 'busy', { backend: 'codex' }),
+            row(3, 'shop', 'idle', { backend: 'claude-code' }),
+            row(4, 'tidy', 'idle', { backend: 'other-agent' }),
+            row(5, 'older', 'idle')
           ]
         ]
       ])
@@ -476,12 +477,17 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
     expect(plain.querySelector('[data-session-plain]')?.querySelector('svg')).not.toBeNull()
     expect(plain.querySelector('[data-session-dot]')).toBeNull()
     expect(plain.getAttribute('aria-label')).toBe('watcher, plain tab')
-    expect(rowOf(2).querySelector('[data-session-backend]')?.textContent).toBe('Other Agent')
-    expect(rowOf(2).getAttribute('aria-label')).toBe('porting, working, on Other Agent')
-    expect(rowOf(2).parentElement?.getAttribute('title')).toContain('Runs on Other Agent')
-    expect(rowOf(3).querySelector('[data-session-backend]')).toBeNull()
-    // A backend Floti has no name for is named by the host's id, in mono.
-    expect(rowOf(4).querySelector('[data-session-backend]')?.className).toContain('font-mono')
+    const mark = (id: number): Element | null => rowOf(id).querySelector('[data-session-backend]')
+    expect(mark(2)?.getAttribute('data-backend-mark')).toBe('codex')
+    expect(rowOf(2).getAttribute('aria-label')).toBe('porting, working, on codex')
+    expect(mark(3)?.getAttribute('data-backend-mark')).toBe('claude-code')
+    expect(rowOf(3).getAttribute('aria-label')).toBe('shop, ready, on Claude Code')
+    expect(rowOf(3).parentElement?.getAttribute('title')).toContain('Runs on Claude Code')
+    // A backend with no mark draws the generic agent icon; a row that does not say draws none.
+    expect(mark(4)?.getAttribute('data-backend-mark')).toBe('generic')
+    expect(mark(5)).toBeNull()
+    // The name is in the accessible name and hover text, never spelled on the row.
+    expect(rowOf(3).textContent).not.toContain('Claude Code')
   })
 
   it('S24: draws a command child’s glyph in success while it runs, fg-subtle after exit 0 and danger after any other code, from its record', () => {

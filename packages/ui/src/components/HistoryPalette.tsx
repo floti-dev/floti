@@ -1,7 +1,7 @@
 import type { JSX, KeyboardEvent, ReactNode } from 'react'
 import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { HistoryMatchLine, HistorySession, LaunchAgents, RestorableSession } from '@floti/core'
-import { backendName, CLAUDE_CODE_BACKEND, HISTORY_NAME_MAX, isBackendId } from '@floti/core/types'
+import { backendName, HISTORY_NAME_MAX } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import {
   agentGone,
@@ -25,7 +25,7 @@ import { HostSwitch, type HostChoice } from './HostSwitch'
 import { KeyButton } from './KeyButton'
 import { Overlay } from './Overlay'
 import { EmptyState } from './EmptyState'
-import { HistoryIcon, RefreshIcon, ResumeIcon } from './icons'
+import { BackendIcon, HistoryIcon, RefreshIcon, ResumeIcon } from './icons'
 
 /**
  * History, on Ctrl+H: a palette over the window wherever the user is, not a
@@ -880,8 +880,8 @@ function ItemRow({
             className={cn('absolute top-[12px] left-[34px] size-[6px] rounded-full', ended?.danger === true ? 'bg-danger' : 'bg-fg-subtle')}
           />
         )}
+        <BackendMark backend={session.backend} />
         {title}
-        <BackendWord backend={session.backend} />
         {session.agent !== undefined && <AgentTag name={session.agent} gone={gone} />}
         <span className={cn('ml-auto shrink-0 text-[11px] tabular-nums', ended?.danger === true ? 'text-danger' : 'text-fg-subtle')}>
           {running !== null ? (running.working ? 'working' : 'running') : (ended?.text ?? historyWhen(session.lastAt))}
@@ -916,8 +916,8 @@ function ItemRow({
         </button>
       )}
       {running !== null && <Dot working={running.working} className="absolute top-[14px] left-[18px]" />}
+      <BackendMark backend={session.backend} />
       {title}
-      <BackendWord backend={session.backend} />
       {session.agent !== undefined && <AgentTag name={session.agent} gone={gone} />}
       {kids > 0 && <span className="shrink-0 text-[11px] text-fg-subtle">{kids === 1 ? '1 child' : `${String(kids)} children`}</span>}
       <span className="ml-auto flex shrink-0 items-center gap-2.5 text-[11px] text-fg-subtle">
@@ -1237,19 +1237,20 @@ function Keys({
 }
 
 /**
- * The backend that recorded a conversation, named after its title: any but
- * Claude Code, the default, which every row would otherwise repeat. The
- * preview's facts name it whichever it is.
+ * The brand mark of the backend that recorded a conversation, before its
+ * title, announced by the backend's name. The preview's facts name it in
+ * words. Nothing is drawn where the host did not say.
  */
-function BackendWord({ backend }: { backend: string | undefined }): JSX.Element | null {
-  if (backend === undefined || backend === CLAUDE_CODE_BACKEND) return null
-  const name = backendName(backend)
+function BackendMark({ backend }: { backend: string | undefined }): JSX.Element | null {
+  if (backend === undefined) return null
   return (
-    <span
+    <BackendIcon
+      backend={backend}
+      labelled
+      width={12}
+      height={12}
       data-history-backend={backend}
-      className={cn('shrink-0 text-[11px] text-fg-subtle', isBackendId(name) && 'font-mono')}
-    >
-      {name}
-    </span>
+      className="shrink-0 text-fg-subtle"
+    />
   )
 }

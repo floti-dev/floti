@@ -236,6 +236,7 @@ import {
   type HostChoice,
   type HostChoiceHost,
   AddHostDialog,
+  sessionBackends,
 } from "@floti/ui";
 import { sidebarFor, type SidebarView } from "./sidebarFor";
 import { viewRailItems } from "./railViews";
@@ -359,6 +360,7 @@ import { ConversationPane } from "./ConversationPane";
 import { useLauncher } from "./useLauncher";
 import { useProfiles } from "./useProfiles";
 import { useInstalledBackends } from "./useInstalledBackends";
+import { useLaunchBackends } from "./useLaunchBackends";
 import { launchTarget } from "./launchTarget";
 import { useLiveSessions } from "./useLiveSessions";
 import { useNewSession } from "./useNewSession";
@@ -1348,6 +1350,24 @@ export function App(): JSX.Element {
       ? settings?.defaultBackend
       : hostWork.byHost.get(host)?.settings?.defaultBackend) ??
     DEFAULT_SETTINGS.defaultBackend;
+  /**
+   * The agent CLIs each host the window can start on has installed, read
+   * again when this PC's setup finds a change or a host connects.
+   */
+  const startableHosts = useMemo(
+    () => [LOCAL_HOST_KEY, ...connectedHostIds],
+    [connectedHostIds],
+  );
+  const installedOn = useLaunchBackends(
+    startableHosts,
+    JSON.stringify(setup.agents),
+  );
+  /**
+   * What the tree's `+` and a project page's Start offer on `host`: its
+   * installed agent CLIs, the one a start that names none runs on first.
+   */
+  const launchBackendsOn = (host: string) =>
+    sessionBackends(installedOn.get(host) ?? [], defaultBackendOn(host));
   const roomOf = useFamilyRoomOf();
   const family = useMemo<FamilyScope | null>(
     () =>
@@ -2119,6 +2139,47 @@ export function App(): JSX.Element {
       }
     },
     [launch, adoptThere, placeSession, open.focused],
+  );
+
+  /**
+   * A project's `+` menu or its page's chevron: a session there on the agent
+   * CLI picked, named in the request. A failure is said over the panes, and
+   * on the project's page, as a plain start's is.
+   */
+  const launchPicked = useCallback(
+    async (host: string, project: Project, backend: string) => {
+      setLaunchingPath(project.path);
+      setRemoteLaunchError(null);
+      try {
+        const { cols, rows } = estimateGrid(
+          bodyRefs.current.get(open.focused) ?? null,
+        );
+        const launched = await bridgeFor(host).invoke("session:launch", {
+          cwd: project.path,
+          projectPath: project.path,
+          name: project.name,
+          profileId: null,
+          permissionMode: null,
+          resume: null,
+          backend,
+          cols,
+          rows,
+        });
+        if (host === LOCAL_HOST_KEY) sessionState.adopt(launched.session);
+        else adoptThere(host, launched.session);
+        placeSession(launched.session.id, false, undefined, host);
+      } catch (err: unknown) {
+        setRemoteLaunchError({
+          host,
+          path: project.path,
+          name: project.name,
+          text: readable(err),
+        });
+      } finally {
+        setLaunchingPath(null);
+      }
+    },
+    [sessionState, adoptThere, placeSession, open.focused],
   );
 
   /**
@@ -3944,6 +4005,7 @@ export function App(): JSX.Element {
           ? front.path
           : null,
       launchingPath,
+      launchBackends: launchBackendsOn(host.id),
     };
   });
 
@@ -4247,6 +4309,8 @@ export function App(): JSX.Element {
         ? openProject(project)
         : openPane({ kind: "project", path: project.path, host }),
     onLaunch: (host: string, project: Project) => void launchOn(host, project),
+    onLaunchOn: (host: string, project: Project, backend: string) =>
+      void launchPicked(host, project, backend),
     onOpenSession: (host: string, id: string) => {
       if (host === LOCAL_HOST_KEY) {
         openTreeSession(id);
@@ -4463,6 +4527,7 @@ export function App(): JSX.Element {
                   ? `${given} · ${on} · ${there.record.cwd}`
                   : `${given} · ${on} · ${there.record.cwd}\n${status}`,
               ...childTab(there.record, there.indicator),
+              backend: there.record.backend ?? null,
               // Its host's link is down: a warning ring until it is back.
               away:
                 there.record.status === "running" &&
@@ -4492,6 +4557,7 @@ export function App(): JSX.Element {
                 ? `${given} · ${session.cwd}`
                 : `${given} · ${session.cwd}\n${status}`,
             ...childTab(session, stateOf(session)),
+            backend: session.backend ?? null,
             renamable: true,
           },
         ];
@@ -5139,8 +5205,18 @@ export function App(): JSX.Element {
           workspace={workspace}
           onReveal={launcher.reveal}
           onLaunch={(p) => void launch(p)}
+          backends={launchBackendsOn(LOCAL_HOST_KEY)}
+          onLaunchOn={(p, backend) =>
+            void launchPicked(LOCAL_HOST_KEY, p, backend)
+          }
           launching={launchingPath === project.path}
-          launchError={sessionState.launchError}
+          launchError={
+            remoteLaunchError !== null &&
+            remoteLaunchError.host === LOCAL_HOST_KEY &&
+            remoteLaunchError.path === project.path
+              ? remoteLaunchError.text
+              : sessionState.launchError
+          }
           liveHere={here.length === 0 ? EMPTY_LIVE : here}
           onSaveAsProfile={(p) => {
             setSaveProblems([]);
@@ -5657,6 +5733,8 @@ export function App(): JSX.Element {
                 project={project}
                 host={hostName(host)}
                 onLaunch={(p) => void launchOn(host, p)}
+                backends={launchBackendsOn(host)}
+                onLaunchOn={(p, backend) => void launchPicked(host, p, backend)}
                 onOpenFiles={(p) => openFilesAt(p, host)}
                 onSaveAsProfile={(p) => saveAsProfileOn(host, p)}
                 launching={launchingPath === project.path}
@@ -6562,6 +6640,10 @@ export function App(): JSX.Element {
             elsewhere={tree.elsewhere}
             onSelect={openProject}
             onLaunch={(project) => void launch(project)}
+            launchBackends={launchBackendsOn(LOCAL_HOST_KEY)}
+            onLaunchOn={(project, backend) =>
+              void launchPicked(LOCAL_HOST_KEY, project, backend)
+            }
             launchingPath={launchingPath}
             onOpenSession={openTreeSession}
             onNewSession={openLocalLauncher}

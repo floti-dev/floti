@@ -508,6 +508,10 @@ describe('NewTabMenu: one session row per agent CLI', () => {
     renderMenu({ agents: withBackends(CLAUDE_CODE, CODEX), defaultBackend: 'codex' })
     const items = within(screen.getByRole('menu', { name: 'New tab' })).getAllByRole('menuitem')
     expect(items.slice(0, 2).map((item) => item.textContent)).toEqual(['CodexCtrl N', 'Claude Code'])
+    // Each with its agent CLI's brand mark.
+    expect(
+      items.slice(0, 2).map((item) => item.querySelector('[data-backend-mark]')?.getAttribute('data-backend-mark'))
+    ).toEqual(['codex', 'claude-code'])
   })
 
   it('keeps the host’s order, the hint on its first, when the default is not installed', () => {
@@ -523,6 +527,10 @@ describe('NewTabMenu: one session row per agent CLI', () => {
     // Backend sits between Agent and Profile.
     expect(pickers.map((picker) => picker.id.split('-').at(-1))).toEqual(['folder', 'agent', 'backend', 'profile'])
     expect(within(popover).getByRole('combobox', { name: 'Backend' })).toHaveProperty('value', 'codex')
+    // The popover's Backend picker shows the chosen CLI's mark beside its value.
+    expect(
+      within(popover).getByRole('combobox', { name: 'Backend' }).parentElement?.querySelector('[data-backend-mark]')?.getAttribute('data-backend-mark')
+    ).toBe('codex')
     expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe('Runs Codex in ~\\.harness\\dev\\repos\\floti.')
     expect(saidBy(popover).toLowerCase()).not.toContain('claude')
     await userEvent.click(within(popover).getByRole('button', { name: 'Start session' }))
