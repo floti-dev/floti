@@ -27,13 +27,15 @@ export function compareVersions(a: string, b: string): number
 export function taggedVersions(lsRemote: string): { versions: string[]; others: string[] }
 export function highestVersion(versions: string[]): string | null
 export function gate(options: { version: string; lsRemote: string; dryRun: boolean }): GateDecision
-export function desktopFileNames(version: string): string[]
+export function previewVersion(options: { version: string; lsRemote: string }): string
+export function withVersion(packageJson: string, version: string): string
+export function desktopFileNames(version: string, platforms?: string): string[]
 export function desktopSumsName(version: string): string
-export function writeDesktopSums(folder: string, version: string): Promise<string>
+export function writeDesktopSums(folder: string, version: string, platforms?: string): Promise<string>
 export function protocolFileName(version: string): string
 export function signatureName(name: string): string
-export function signedFileNames(version: string): string[]
-export function releaseAssetNames(version: string, options?: { signed?: boolean }): string[]
+export function signedFileNames(version: string, platforms?: string): string[]
+export function releaseAssetNames(version: string, options?: { signed?: boolean; platforms?: string }): string[]
 export function caseCollisions(names: string[]): string[]
-export function assetsProblem(names: string[], version: string, options?: { signed?: boolean }): string | null
+export function assetsProblem(names: string[], version: string, options?: { signed?: boolean; platforms?: string }): string | null
 export function summaryTable(rows: { name: string; size: number; sha256: string }[]): string

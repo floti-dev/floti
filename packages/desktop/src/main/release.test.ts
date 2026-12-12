@@ -13,11 +13,13 @@ import {
   gate,
   highestVersion,
   parseVersion,
+  previewVersion,
   releaseAssetNames,
   signatureName,
   signedFileNames,
   summaryTable,
   taggedVersions,
+  withVersion,
   writeDesktopSums
 } from '../../scripts/release.mjs'
 
@@ -108,6 +110,39 @@ describe('the version gate', () => {
   })
 })
 
+describe('the version a dispatched preview is cut as', () => {
+  it('is the next preview of the version without its pre-release part', () => {
+    const tags = lsRemote(['v3.1.0', 'v3.2.0-preview.1', 'v3.2.0-preview.2', 'v3.2.0-rc.7', 'v3.3.0-preview.9'])
+    expect(previewVersion({ version: '3.2.0-preview.2', lsRemote: tags })).toBe('3.2.0-preview.3')
+    expect(previewVersion({ version: '3.2.0', lsRemote: tags })).toBe('3.2.0-preview.3')
+  })
+
+  it('starts at preview.1 when that version has no preview tagged', () => {
+    expect(previewVersion({ version: '4.0.0', lsRemote: lsRemote(['v3.2.0']) })).toBe('4.0.0-preview.1')
+    expect(previewVersion({ version: '4.0.0-beta.3', lsRemote: '' })).toBe('4.0.0-preview.1')
+  })
+
+  it('moves to the next minor once the version itself is tagged, so the preview sorts after the release', () => {
+    const tags = lsRemote(['v3.2.0-preview.4', 'v3.2.0', 'v3.3.0-preview.1'])
+    expect(previewVersion({ version: '3.2.0', lsRemote: tags })).toBe('3.3.0-preview.2')
+    expect(gate({ version: previewVersion({ version: '3.2.0', lsRemote: tags }), lsRemote: tags, dryRun: false })).toMatchObject({
+      release: true,
+      preview: true
+    })
+  })
+
+  it('refuses a version it cannot read', () => {
+    expect(() => previewVersion({ version: '3.2', lsRemote: '' })).toThrow(/is not <major>\.<minor>\.<patch>/)
+  })
+
+  it("is written into the package.json's version alone, on the runner", () => {
+    const text = '{\n  "name": "@floti/desktop",\n  "version": "3.2.0",\n  "dependencies": {\n    "x": "1.0.0"\n  }\n}\n'
+    expect(withVersion(text, '3.2.0-preview.3')).toBe(text.replace('"3.2.0"', '"3.2.0-preview.3"'))
+    expect(() => withVersion('{"name": "x"}', '3.2.0-preview.3')).toThrow(/names no version/)
+    expect(() => withVersion(text, 'next')).toThrow(/is not a version/)
+  })
+})
+
 describe('the files a release carries', () => {
   it("signs the five desktop files and their list, the protocol types, the six floti files and floti's notices, sorted as jq sorts them", () => {
     expect(signedFileNames('3.0.0')).toEqual([
@@ -188,6 +223,31 @@ describe('the files a release carries', () => {
     const folder = await mkdtemp(join(inject(RUN_ROOT), 'desktop sums missing '))
     writeFileSync(join(folder, 'Floti-3.0.0-setup.exe'), 'setup')
     await expect(writeDesktopSums(folder, '3.0.0')).rejects.toThrow()
+  })
+
+  it("carries, for a Windows preview, the setup and portable exes, the two Windows flotis, and every release's lists, notices and protocol types", () => {
+    expect(signedFileNames('3.2.0-preview.3', 'windows')).toEqual([
+      'Floti-3.2.0-preview.3-desktop-SHA256SUMS',
+      'Floti-3.2.0-preview.3-portable.exe',
+      'Floti-3.2.0-preview.3-setup.exe',
+      'floti-3.2.0-preview.3-SHA256SUMS',
+      'floti-3.2.0-preview.3-THIRD-PARTY-NOTICES.txt',
+      'floti-3.2.0-preview.3-windows-arm64.exe',
+      'floti-3.2.0-preview.3-windows-x64.exe',
+      'floti-protocol-3.2.0-preview.3.tar.gz'
+    ])
+    expect(signedFileNames('3.0.0', 'all')).toEqual(signedFileNames('3.0.0'))
+    const names = releaseAssetNames('3.0.0', { platforms: 'windows' })
+    expect(assetsProblem(names, '3.0.0', { platforms: 'windows' })).toBeNull()
+    expect(assetsProblem(names, '3.0.0')).toMatch(/^missing Floti-3\.0\.0-arm64-mac\.zip, /)
+    expect(() => signedFileNames('3.0.0', 'mac')).toThrow(/no set of platforms is named mac; they are all, windows/)
+  })
+
+  it('writes the SHA-256 list of the Windows desktop files alone for a Windows preview', async () => {
+    const folder = await mkdtemp(join(inject(RUN_ROOT), 'desktop sums windows '))
+    for (const name of desktopFileNames('3.0.0', 'windows')) writeFileSync(join(folder, name), `bytes of ${name}`)
+    const listed = parseSums(readFileSync(await writeDesktopSums(folder, '3.0.0', 'windows'), 'utf8'))
+    expect(listed.map((entry) => entry.name)).toEqual(['Floti-3.0.0-portable.exe', 'Floti-3.0.0-setup.exe'])
   })
 
   it('lists each file with its size and SHA-256 for the step summary', () => {

@@ -78,11 +78,14 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   filter alone builds and links every test binary in the crate first.
   `cargo check` finds compile errors without linking. A test that passed runs
   again only after the code it covers changed.
-- `pnpm check` is the gate CI runs on every push, beside the host's Rust
-  tests in `.github/workflows/host.yml`. Locally nobody runs it, `pnpm test`
-  or a whole crate's tests unless the owner asks. A branch merges on the
-  tests for what it changed, run once by its worker, and a review that reads
-  their results and runs only a test it doubts or one the worker skipped.
+- `pnpm check` is the gate CI runs on every push to `main` (from
+  `release.yml`) and on every pull request, beside the host's Rust tests in
+  `.github/workflows/host.yml`. A push to any other branch runs no workflow;
+  `gh workflow run <ci|floti|host>.yml --ref <branch>` runs one by hand.
+  Locally nobody runs it, `pnpm test` or a whole crate's tests unless the
+  owner asks. A branch merges on the tests for what it changed, run once by
+  its worker, and a review that reads their results and runs only a test it
+  doubts or one the worker skipped.
   Nobody waits on CI to merge.
 - A test cleans up by construction, never by reaching its own teardown: every
   folder it makes is under its run's root, and every process it starts ends
@@ -327,9 +330,11 @@ request.
 
 ## Releases and tracking
 
-- A release is a version bump in `packages/desktop/package.json` plus a
-  `## <version>` section in CHANGELOG.md, merged to `main`. CI does the rest.
-  The `procedures` skill has the detail.
+- A preview is `gh workflow run release.yml -f preview=true` on `main`, with
+  no commit. A stable release is a version bump in
+  `packages/desktop/package.json` plus a `## <version>` section in
+  CHANGELOG.md, merged to `main`. CI does the rest. The `procedures` skill
+  has the detail.
 - The plugin SDK publishes to npm on its own version: a bump in
   `packages/plugin-sdk/package.json` merged to `main`. A change to the SDK
   reaches plugin authors only with that bump.

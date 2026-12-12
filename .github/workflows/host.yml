@@ -5,9 +5,15 @@ name: Host
 # needs the Rust toolchain and Node (an agent backend's tests run its fake
 # CLI from test/fake-agents), and a change that touches neither crate nor
 # what they embed does not run it.
+#
+# It runs on a push to main and on a pull request, each when the change
+# touches what the host builds from, and by hand on any branch
+# (`gh workflow run host.yml --ref <branch>`). A push to any other branch runs
+# nothing: its worker ran the tests for what it changed.
 on:
   # The two path lists are the same; keep them so.
   push:
+    branches: [main]
     paths:
       - "crates/**"
       - "Cargo.toml"
@@ -41,7 +47,10 @@ on:
       - "scripts/test-leftovers.mjs"
       - ".github/workflows/host.yml"
       - ".config/nextest.toml"
+  workflow_dispatch:
 
+# A newer run on the same ref replaces an older one: this workflow publishes
+# nothing.
 concurrency:
   group: host-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

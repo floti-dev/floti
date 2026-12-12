@@ -1,14 +1,12 @@
 name: macOS build
 
 # For a person to look at Floti on a Mac nobody has in front of them. It is not
-# a check in the gate, and nothing waits on it.
+# a check in the gate, and nothing waits on it, so it runs only by hand.
 #
-# On a push it builds the real macOS artefacts with `pnpm dist:mac` on a macOS
-# runner and checks them as the release does (verify-mac-artifact.mjs: an arm64
-# dmg and zip, ad-hoc signed, with Floti's icon and their native modules), and
-# stops there.
-#
-# Started by hand, it goes on to build the local host, launch the built app
+# It builds the real macOS artefacts with `pnpm dist:mac` on a macOS runner and
+# checks them as the release does (verify-mac-artifact.mjs: an arm64 dmg and
+# zip, ad-hoc signed, with Floti's icon and their native modules). Then it
+# builds the local host, launches the built app
 # through the E2E tests' Playwright launch into a world with the fake claude
 # (packages/desktop/test/world.ts), and photograph every destination on the
 # rail and a session terminal, in the light and the dark theme. The pictures
@@ -22,35 +20,11 @@ name: macOS build
 
 on:
   # Started by hand from the Actions tab, or with
-  # `gh workflow run macos-screenshots.yml --ref <branch>`. GitHub dispatches a
-  # workflow only once its file is on the default branch.
+  # `gh workflow run macos-screenshots.yml --ref <branch>`, which is also how a
+  # branch that changes how the Mac build is made shows its dmg and zip build
+  # and verify before it merges. GitHub dispatches a workflow only once its
+  # file is on the default branch.
   workflow_dispatch:
-
-  # And by a push to a branch that changes how the macOS build is made or
-  # photographed, which builds and verifies the artefacts only. Without it the
-  # Mac build would first be built at release time, by `release-mac` on a
-  # version bump merged to main, and a branch could not show its dmg and zip
-  # build and verify before it merges.
-  # `main` is left out: release.yml builds the Mac artefacts there.
-  push:
-    branches-ignore: [main]
-    paths:
-      - .github/workflows/macos-screenshots.yml
-      - packages/desktop/electron-builder.yml
-      - packages/desktop/build/**
-      # `dist:mac`, `screenshots` and the Electron version the build packs.
-      - packages/desktop/package.json
-      - packages/desktop/scripts/verify-mac-artifact.mjs
-      # The afterPack hook, and the spawn-helper fix it and postinstall share.
-      - packages/desktop/scripts/after-pack.mjs
-      - packages/desktop/scripts/spawn-helper.mjs
-      # The `floti` host the artefacts carry.
-      - packages/desktop/scripts/stage-floti.mjs
-      - packages/desktop/scripts/screenshots/**
-      # The launch and the fake-claude world the capture runs in.
-      - packages/desktop/e2e/desktop.ts
-      - packages/desktop/test/world.ts
-      - test/fake-agents/**
 
 permissions:
   contents: read
@@ -105,26 +79,21 @@ jobs:
             "packages/desktop/dist-app/Floti-$VERSION-arm64.dmg" \
             "packages/desktop/dist-app/Floti-$VERSION-arm64-mac.zip"
 
-      # The rest runs only when someone started the workflow by hand; a push
-      # stops after the check above.
-      #
       # The app built in packages/desktop/out runs every session in the local
       # host, and outside a package it starts the debug `floti` in
       # target/debug, built as `test:e2e` builds it. The artefacts' release
       # build above is staged inside the package, where this launch never looks.
       - name: Build the local host the capture starts
-        if: ${{ github.event_name == 'workflow_dispatch' }}
         run: cargo build -p floti-host --bin floti --features testkit
 
       - name: Launch Floti with the fake claude and capture each view
         id: capture
-        if: ${{ github.event_name == 'workflow_dispatch' }}
         run: pnpm --filter @floti/desktop exec node scripts/playwright.mjs test -c scripts/screenshots
 
       # Whatever the capture wrote, even from a run that failed partway; there
       # is nothing to upload when the build or its check stopped the job first.
       - name: Upload the screenshots
-        if: ${{ github.event_name == 'workflow_dispatch' && !cancelled() && steps.capture.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.capture.outcome != 'skipped' }}
         uses: actions/upload-artifact@v4
         with:
           name: floti-macos-screenshots
@@ -135,7 +104,7 @@ jobs:
       # What Playwright kept of a run that failed partway: its error context
       # and the trace, which say which view it could not reach.
       - name: Upload the failed run's report
-        if: ${{ github.event_name == 'workflow_dispatch' && failure() }}
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: floti-macos-screenshots-failure

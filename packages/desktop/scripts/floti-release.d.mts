@@ -18,7 +18,12 @@ export interface BinaryFacts {
   linkage?: 'static' | 'dynamic' | 'unreadable'
 }
 
+/** A set of platforms a release is built for: every target, or the two Windows ones. */
+export type PlatformSet = 'all' | 'windows'
+
 export const RELEASE_TARGETS: readonly ReleaseTarget[]
+export const PLATFORM_SETS: readonly PlatformSet[]
+export function releaseTargets(platforms?: string): readonly ReleaseTarget[]
 export const STAGED_SUMS_NAME: string
 export const STAGED_ARM64_NAME: string
 export function desktopVersion(file?: string): string
@@ -27,15 +32,15 @@ export function targetFor(platform: string, arch: string): ReleaseTarget | null
 export function releaseFileName(version: string, target: ReleaseTarget): string
 export function sumsFileName(version: string): string
 export function noticesFileName(version: string): string
-export function releaseFileNames(version: string): string[]
+export function releaseFileNames(version: string, platforms?: string): string[]
 export function binaryFacts(bytes: Uint8Array): BinaryFacts
 export function binaryProblem(bytes: Uint8Array, target: ReleaseTarget): string | null
 export function versionProblem(said: { short: string; line: string }, version: string, target: ReleaseTarget): string | null
 export function sha256Of(bytes: Uint8Array): string
 export function formatSums(entries: { name: string; sha256: string }[]): string
 export function parseSums(text: string): { name: string; sha256: string }[]
-export function releaseFilesProblem(names: string[], version: string, options: { withSums: boolean }): string | null
-export function writeSums(folder: string, version: string): string
+export function releaseFilesProblem(names: string[], version: string, options: { withSums: boolean; platforms?: string }): string | null
+export function writeSums(folder: string, version: string, platforms?: string): string
 export function stagePrebuilt(options: {
   prebuilt: string
   sums?: string

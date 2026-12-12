@@ -146,14 +146,17 @@ its own:
 
 `.github/workflows/floti.yml` builds them, each on its own native runner
 (`windows-latest`, `windows-11-arm`, `macos-latest`, `ubuntu-latest`,
-`ubuntu-24.04-arm`), on every branch push that touches the host, its build or
-the workflows. `scripts/floti-release.mjs check` runs and checks each file: its
+`ubuntu-24.04-arm`): from `release.yml` on every push to `main`, on every pull
+request that touches the host, its build or the workflows, and by hand with
+`gh workflow run floti.yml --ref <branch>`. A Windows preview builds the two
+Windows files alone (`platforms: windows`). `scripts/floti-release.mjs check` runs and checks each file: its
 header names its own OS and CPU, a Linux file names no program interpreter and
 needs no shared library (and `file` and `ldd` agree), and `floti --version` and
 `floti version` name this version, OS and CPU. Then `floti-release.mjs sums`
 refuses anything but exactly the five and writes their list, and
 `third-party-notices.mjs floti` writes the notices beside them. The files go up
-as workflow artifacts only; a branch push tags, releases and publishes nothing.
+as workflow artifacts only; `floti.yml` on its own tags, releases and publishes
+nothing.
 
 The Linux files are the gnu targets built with `-C target-feature=+crt-static`
 and an explicit `--target`, set in that workflow's `RUSTFLAGS` and in no cargo
@@ -527,8 +530,10 @@ install folder, and keep running until the user stops the host.
 
 ## Releasing
 
-**A release is a version bump merged to `main`.** Nothing else: no tag pushed by
-hand, no button to press, no artefact built on a developer's machine.
+**A stable release is a version bump merged to `main`.** Nothing else: no tag
+pushed by hand, no button to press, no artefact built on a developer's machine.
+**A preview is one dispatched command**, with no commit ("A dispatched
+preview").
 
 `.github/workflows/release.yml` reads the version out of
 `packages/desktop/package.json` and, if `v<version>` is not already a tag on the
@@ -563,12 +568,70 @@ A stable release
 then copies the install scripts and the update manifest to
 floti.dev ("floti.dev"). A merge that does
 not bump the version runs the checks and the floti builds, skips every build
-after them and finishes green.
+after them and finishes green: that is `main`'s CI.
+
+**A newer push to `main` cancels an older run that publishes nothing.** Each
+push to `main` is a run of its own, and `check` and `floti` wait for the gate:
+in a run that publishes nothing their concurrency group is `main`'s, which a
+newer push's run cancels, and in a run that publishes (an untagged version, or
+a dispatched preview) it is the run's own, which nothing cancels. Two pushes
+in a row that both find a bumped version untagged both build it; their
+`publish` jobs share a group per tag that cancels nothing, so they never
+publish at once, and the second finds the release out and publishes nothing.
+Its `add-desktop` and `floti-dev` run only when its own `publish` published
+(`publish`'s output `published`), so the second run stops there. The two
+runs' `sdk` jobs share a group the same way, and the second finds the SDK
+version on npm.
+
+Every job after `assemble` says `!cancelled()` and asks for its direct needs'
+results by name, as the build jobs and `assemble` do: GitHub's implicit
+`success()` looks at the whole chain of needs, so a skipped `check` (every
+dispatched preview) or skipped Mac and Linux builds (a Windows preview) would
+otherwise skip signing and publishing too.
+
+### A dispatched preview
+
+    gh workflow run release.yml -f preview=true
+
+on `main` cuts a preview from `main` as it is:
+
+- **Version.** `scripts/release.mjs preview-version`: the base is
+  `package.json`'s version without its pre-release part, or the next minor
+  when that base is already tagged; the preview is `<base>-preview.<N>`, N one
+  more than the highest `v<base>-preview.<N>` tagged. `release.mjs
+  set-version` writes it into `packages/desktop/package.json` on each runner
+  that builds or names files (floti's build reads it there,
+  `crates/host/build.rs`); it is never committed. The gate then judges it as
+  any version: it must be greater than every `v*` tag.
+- **Notes.** The first-parent merge subjects since the last `v*` tag, stable
+  or preview (`git describe --tags --abbrev=0 --match 'v*'`), with the Full
+  changelog link; no CHANGELOG section is needed. A run with nothing merged
+  since that tag fails.
+- **No `check`.** The push that put the commit on `main` ran it.
+- **Platforms.** `-f platforms=windows`, the default: `Floti-<version>-setup.exe`,
+  `Floti-<version>-portable.exe`, their list, the protocol types, the two
+  Windows flotis (the app carries both), their list and floti's notices: eight
+  files and a signature beside each, sixteen in all. `-f platforms=all` builds every platform, as a stable
+  release does. A Windows preview writes no floti.dev files, and
+  `add-desktop` runs on Windows alone.
+- **Signing and publishing** are a stable release's: `sign` in the `release`
+  environment, then `publish` tags the commit and publishes a pre-release,
+  never `latest`. floti.dev is untouched, and the plugin SDK is not published.
+- **`-f dry_run=true`** does all of it but publish and tag, as a dry-run
+  branch does, and may run on any branch (`--ref <branch>`). A preview that
+  publishes is dispatched on `main` alone; a dispatch without
+  `-f preview=true` fails at the gate.
+- Dispatched previews share one concurrency group that cancels nothing, so
+  two never run at once and never take the same number. GitHub keeps one run
+  waiting per group: a preview dispatched while another runs waits, and a
+  third dispatched meanwhile cancels the one waiting, so the newest waiting
+  dispatch runs next. Dispatch again for a preview that was cancelled
+  waiting.
 
 | Job | Does |
 |---|---|
-| `version` | The gate (`scripts/release.mjs gate`): the version, its tag, whether it is a preview, whether the build runs and whether this is a dry run. |
-| `check`, `floti` | `ci.yml` and `floti.yml`, called. |
+| `version` | The gate (`scripts/release.mjs gate`): the version, its tag, whether it is a preview, whether the build runs, whether this is a dry run, whether the run publishes and which platforms it builds. A dispatched preview's version comes from `scripts/release.mjs preview-version` first. |
+| `check`, `floti` | `ci.yml` and `floti.yml`, called. `check` does not run for a dispatched preview. |
 | `protocol` | The crate's `generated_files` test, then `floti-protocol-<version>.tar.gz`. |
 | `release-windows`, `release-mac`, `release-linux` | One desktop build each, verified from the inside and handed on as a workflow artifact. None publishes anything. |
 | `assemble` | Gathers every file into one folder, composes the notes, checks floti's SHA-256s, writes and checks the desktop files' SHA-256 list (`scripts/release.mjs desktop-sums`), checks that the folder holds exactly the fourteen files to sign, no two with names equal ignoring case (`scripts/release.mjs check --unsigned`), and uploads them as `release-unsigned`. Writes floti.dev's install scripts and, for a stable release, `update.json` (`scripts/floti-dev.mjs`) as `floti-dev-unsigned`. |
@@ -578,7 +641,7 @@ after them and finishes green.
 | `floti-dev` | After `publish`, for a stable release only: commits `install.sh`, `install.ps1`, `update.json` and `update.json.minisig` to floti-dev/floti-dev.github.io ("floti.dev"). Never runs for a preview or in a dry run. |
 | `floti-dev-dry-run` | A dry run's floti.dev files, checked as `floti-dev` checks a release's, against the run's signature-checked SHA-256 list. Runs only in a dry run. |
 | `install-dry-run`, `install-dry-run-debian` | floti.dev's install scripts run for real against a local server holding the run's files, on Linux, macOS, Windows and in a Debian container ("A dry run"). Run only in a dry run. |
-| `sdk` | The plugin SDK's npm publish, on its own version. Never runs in a dry run. |
+| `sdk` | The plugin SDK's npm publish, on its own version. Runs on a push to `main` only: never in a dry run or a dispatched preview. |
 
 - **floti is built once, by `floti.yml`.** Every desktop build needs it, so a
   failed floti build on any target skips the release.
@@ -599,9 +662,10 @@ after them and finishes green.
   the same (`crates/host/build.rs`). The gate also refuses a version that is
   not `<major>.<minor>.<patch>` with an optional `-<pre-release>` part, which is
   what the in-app check can read.
-- **`ci.yml` does not run on pushes to `main` on its own.** `release.yml` calls
-  it through `workflow_call`, so `main` is checked once per push rather than
-  twice. It runs `pnpm check` (typecheck, lint, unit and integration tests)
+- **`ci.yml` has no push trigger.** `release.yml` calls it through
+  `workflow_call` on every push to `main`, a pull request runs it, and
+  `gh workflow run ci.yml --ref <branch>` runs it by hand; a push to any
+  other branch runs nothing. It runs `pnpm check` (typecheck, lint, unit and integration tests)
   and then builds, on Windows, macOS and Linux runners, each its own job; the
   end-to-end tests run locally only. All three jobs are required: a failure on
   any one fails `check`, which skips every build, the release and the SDK
@@ -622,7 +686,8 @@ after them and finishes green.
 
 - **Notes are the `## <version>` section of [CHANGELOG.md](../CHANGELOG.md)**,
   and **a release with no section for its version fails rather than
-  publishing.** No tag is created when that job fails, so the remedy is to write
+  publishing.** A dispatched preview is the one exception: its notes are the
+  merges since the last tag ("A dispatched preview"). No tag is created when that job fails, so the remedy is to write
   the section and push again. GitHub's generated notes list merged pull
   requests, and this repository's history is branches merged locally, so the
   generated body would be a "Full Changelog" link and nothing else.
@@ -655,14 +720,16 @@ after them and finishes green.
   release, `publish` asks `/releases/latest` - the endpoint the in-app check
   asks - and fails unless it names this tag, is not a draft, and lists exactly
   the files `scripts/release.mjs names` gives, signatures included. A preview
-  must be published, a pre-release, carry the same twenty-eight and not be what
+  must be published, a pre-release, carry the files `names` gives for its
+  platforms (the twenty-eight, or a Windows preview's sixteen) and not be what
   `/releases/latest` answers.
 - **Every version downloads without a sign-in.** For a release and a preview
   alike, `publish` then fetches the setup exe and `floti-<version>-linux-x64`
+  (a Windows preview's `floti-<version>-windows-x64.exe`)
   from `releases/download/<tag>/` with no token at all, and fails unless each
   answers 200 with the bytes the run built: the desktop app as a new user
   fetches it, and floti as Settings > Hosts has a computer of another OS or CPU
-  fetch it. `floti-<version>-linux-x64.minisig` is fetched the same way, as
+  fetch it. That floti's `.minisig` is fetched the same way, as
   `floti update` fetches a signature.
 
 ### Signatures and attestations
@@ -837,8 +904,8 @@ the domain `CNAME` names.
 
 ### A dry run
 
-A push to a branch named `release-dry-run/<name>` runs the whole workflow and
-publishes nothing: no tag, no release, no attestation, no npm and nothing on
+A push to a branch named `release-dry-run/<name>`, or a preview dispatched with
+`-f dry_run=true`, runs the whole workflow and publishes nothing: no tag, no release, no attestation, no npm and nothing on
 floti.dev. Everything a
 release builds is built and checked, including the notes, the signatures and
 every check of the files that needs no published release. `sign-dry-run` makes
@@ -970,30 +1037,28 @@ nothing and reads no secret.
 A dry run never reads the
 `release` environment or its secrets, and makes no attestation. The tag-exists gate does not stop a dry run, so
 the version on the branch may be one already released; one that is not tagged
-must still be greater than every tagged one. A run on any branch but `main` is
-a dry run, and the version job's `dry_run` output is what every publishing job
-and step gates on. `ci.yml` and `floti.yml` skip those branches, as they skip
-`main`, so a dry run is checked once.
+must still be greater than every tagged one. A push to any branch but `main`
+is a dry run, and the version job's `dry_run` output is what every publishing
+job and step gates on. `ci.yml` and `floti.yml` have no push trigger, so a dry
+run is checked once. A newer push to the same dry-run branch replaces the run.
+A dispatched dry run of a Windows preview builds, signs and checks the Windows
+files and runs `installer-dry-run`; with no floti.dev files, it skips
+`floti-dev-dry-run` and the install-script runs.
 
     git push origin HEAD:release-dry-run/<name>
+    gh workflow run release.yml --ref <branch> -f preview=true -f dry_run=true
 
 ## Looking at the Mac build
 
 Nobody working on Floti has a Mac in front of them, so the
 **macOS build** workflow (`.github/workflows/macos-screenshots.yml`) builds it
-on `macos-latest`, and photographs it when someone starts it by hand. It runs
-on a push to any branch but `main` that changes how the Mac build is made or
-photographed - `electron-builder.yml`, `build/`, `packages/desktop/package.json`,
-`verify-mac-artifact.mjs`, the `afterPack` hook and the spawn-helper script it
-shares with the postinstall, the screenshot run, the E2E launch and world it
-uses, or the workflow itself - so a branch shows its dmg and zip build before it
-merges rather than at release time. On a push it runs `pnpm dist:mac` and
+on `macos-latest` and photographs it. It runs only when someone starts it by
+hand, from the Actions tab or with
+`gh workflow run macos-screenshots.yml --ref <branch>` once the file is on
+`main`, which is also how a branch that changes how the Mac build is made shows
+its dmg and zip build before it merges. It runs `pnpm dist:mac` and
 `verify-mac-artifact.mjs` over the dmg and the zip exactly as `release-mac`
-does, and stops there.
-
-The photographs are taken only when the workflow is started by hand, from the
-Actions tab or with `gh workflow run macos-screenshots.yml --ref <branch>` once
-the file is on `main`. That run also builds the local host, launches the built
+does, then builds the local host, launches the built
 app through the E2E tests' Playwright launch into a world with the fake claude,
 and photographs every destination on the rail and a session terminal in the
 light and the dark theme. The pictures are the run's `floti-macos-screenshots`
@@ -1746,8 +1811,9 @@ A package that ships none gets, in order:
    when its license is a choice that offers MIT, or **this repository's
    Apache-2.0 text** when it offers Apache-2.0.
 
-A package none of these covers fails the command, naming it, on the branch
-that adds it: `floti.yml` runs on every push that touches the crates.
+A package none of these covers fails the command, naming it, before it
+reaches a release: `floti.yml` runs on every push to `main` and every pull
+request that touches the crates, and by hand on a branch.
 
 ## License
 

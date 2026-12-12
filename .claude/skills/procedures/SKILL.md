@@ -44,10 +44,34 @@ column its migrations never create. A new migration's tag is also appended to
 
 ## Cutting a release
 
+**A preview** is one command, with no commit and no CHANGELOG section:
+
+    gh workflow run release.yml -f preview=true
+
+It runs on `main` as it is. The run names the version `<base>-preview.<N>`:
+`<base>` is `packages/desktop/package.json`'s version without its
+pre-release part, or the next minor once that version is tagged, and `N` is
+one more than the highest preview of `<base>` tagged. It writes that version
+into `package.json` on its runners only, tags the commit, and publishes a
+public pre-release, never `latest`, whose notes are the first-parent merges
+since the last `v*` tag. It runs no `check` (main's own run did), signs in the
+`release` environment as a stable release does, and leaves floti.dev alone.
+It builds for Windows alone - the setup and portable exes and the two Windows
+flotis the app carries - unless `-f platforms=all` asks for every platform.
+`-f dry_run=true` does all of it but publish and tag, and runs on any branch
+(`--ref <branch>`). Two dispatched previews never run at once, so they never
+take the same number. GitHub keeps one waiting: a third dispatched while one
+runs and one waits cancels the waiting one, so dispatch again if that was the
+one you wanted. Run `pnpm test:e2e` locally first; CI does not run the
+end-to-end tests.
+
+**A stable release** is a version bump merged to `main`:
+
 1. Bump the version in `packages/desktop/package.json`. Merging that to `main`
    tags, builds and publishes. It must be greater, by semver, than every `v*`
    tag, or the release fails. A version with a pre-release part
-   (`2.4.1-preview.12`) publishes as a public pre-release, never `latest`.
+   (`2.4.1-preview.12`) still publishes this way, as a public pre-release,
+   never `latest`, but a preview is the command above.
 2. Add a `## <version>` section to `CHANGELOG.md`. The release fails without
    one. Write it for someone deciding whether to download the exe: what changed
    for them, grouped by surface. No commit log, no test or tool names.
