@@ -162,7 +162,7 @@ fn the_listing_lists_a_session_the_host_did_not_start_and_says_that_is_what_it_i
         Some(7),
     );
     assert!(
-        text.contains("2 Claude Code sessions running on this machine, 1 of them hosted by Floti."),
+        text.contains("2 agent sessions running on this machine, 1 of them hosted by Floti."),
         "{text}"
     );
     assert!(text.contains("\"in a terminal\""), "{text}");
@@ -243,10 +243,7 @@ fn neither_the_listing_nor_the_detail_says_a_background_sessions_job() {
 #[test]
 fn the_listing_says_so_rather_than_nothing_when_there_is_nothing_running() {
     let text = describe_session_listing(&overview(Vec::new()), Some(1));
-    assert!(
-        text.contains("No Claude Code sessions are running"),
-        "{text}"
-    );
+    assert!(text.contains("No agent sessions are running"), "{text}");
 }
 
 /// The rule the whole surface inherits: a status the host could not read is
@@ -541,10 +538,7 @@ fn detail_prints_the_tree_with_its_ports_and_admits_what_it_could_not_read() {
 #[test]
 fn detail_says_a_pid_nothing_is_running_under_is_gone_rather_than_inventing_an_answer() {
     let text = describe_session_gone(1234);
-    assert!(
-        text.contains("No Claude Code session with pid 1234"),
-        "{text}"
-    );
+    assert!(text.contains("No agent session with pid 1234"), "{text}");
     assert!(text.contains("sessions_list"), "{text}");
 }
 

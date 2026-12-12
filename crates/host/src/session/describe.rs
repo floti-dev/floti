@@ -249,7 +249,7 @@ fn describe_status(session: &LiveSession, read_at_ms: u64) -> String {
         // admitting it cannot read something. Neither is "idle", which is the
         // guess that would make an agent walk into a working tree.
         None if !session.registered => {
-            "unknown - Floti started it and Claude Code has not written a record for it yet"
+            "unknown - Floti started it and its agent has not written a record for it yet"
                 .to_owned()
         }
         None => "unknown - it has registered but published no status Floti recognises".to_owned(),
@@ -326,7 +326,7 @@ pub fn describe_session_listing(
         // Not an empty string, and not an error. "Nothing is running" is a
         // real answer and it is the one that decides whether to start
         // something.
-        return "No Claude Code sessions are running on this machine - not even this one, which means Floti read the registry and found nothing in it.".to_owned();
+        return "No agent sessions are running on this machine - not even this one, which means Floti read the agents’ session records and found nothing in them.".to_owned();
     }
 
     let hosted = sessions
@@ -334,7 +334,7 @@ pub fn describe_session_listing(
         .filter(|session| session.host_session_id.is_some())
         .count();
     let head = format!(
-        "{} Claude Code session{} running on this machine, {hosted} of them hosted by Floti.",
+        "{} agent session{} running on this machine, {hosted} of them hosted by Floti.",
         sessions.len(),
         if sessions.len() == 1 { "" } else { "s" },
     );
@@ -350,7 +350,7 @@ pub fn describe_session_listing(
                     "no - Background: its agent runs it, {}, and the person can open it in a tab or stop it from Floti's Sessions page",
                     shown_in(job.attached)
                 ),
-                (None, None) => "no - started somewhere else on this machine, so Floti knows only what Claude Code publishes about it".to_owned(),
+                (None, None) => "no - started somewhere else on this machine, so Floti knows only what its agent publishes about it".to_owned(),
             };
             [
                 format!(
@@ -359,6 +359,7 @@ pub fn describe_session_listing(
                     describe_name(session),
                     caller_mark(is_caller)
                 ),
+                format!("    agent        {}", session.backend),
                 format!("    working in   {}", describe_cwd(session)),
                 format!("    status       {}", describe_status(session, overview.read_at_ms)),
                 format!("    hosted       {hosted}"),
@@ -506,7 +507,8 @@ pub fn describe_session_detail(input: SessionDetailInput<'_>) -> String {
             .map(|entrypoint| format!(", entrypoint {entrypoint}"))
             .unwrap_or_default();
         lines.push(format!(
-            "Claude Code  {}{entrypoint}",
+            "agent        {}  {}{entrypoint}",
+            session.backend,
             session
                 .version
                 .as_deref()
@@ -516,7 +518,7 @@ pub fn describe_session_detail(input: SessionDetailInput<'_>) -> String {
             lines.push(format!("Background   yes, {}", shown_in(job.attached)));
         }
         lines.push(String::new());
-        lines.push("Floti did not start this session, so there is nothing else to know about it: no branch, no profile, no overlays, no process tree and no ports. Everything above comes from the record Claude Code writes for every session on this machine.".to_owned());
+        lines.push("Floti did not start this session, so there is nothing else to know about it: no branch, no profile, no overlays, no process tree and no ports. Everything above comes from the record its agent writes for every session on this machine.".to_owned());
         return lines.join("\n");
     };
 
@@ -555,7 +557,7 @@ pub fn describe_session_detail(input: SessionDetailInput<'_>) -> String {
 /// The answer for a pid nothing on this machine is running under any more.
 pub fn describe_session_gone(pid: u32) -> String {
     format!(
-        "No Claude Code session with pid {pid} is running on this machine.\n\n\
+        "No agent session with pid {pid} is running on this machine.\n\n\
          It may have ended since you listed - a session that exits removes its own record, and the host drops one whose process it cannot prove is alive. Call sessions_list again for what is running now."
     )
 }
