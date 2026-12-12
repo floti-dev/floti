@@ -374,7 +374,11 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
     return live.length + elsewhere === 0 ? Promise.resolve('end') : confirmQuit(quitQuestion(live, remote))
   }
 
-  /** A session with no profile and nothing composed: a folder, a name, and maybe a first message. */
+  /**
+   * A session with no profile and nothing composed: a folder, a name, and
+   * maybe a first message, on the agent CLI the host's order picks for a
+   * launch that names none.
+   */
   async function startPlain(req: {
     cwd: string
     projectPath: string | null
@@ -388,7 +392,7 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
       cwd: req.cwd,
       projectPath: req.projectPath,
       name: req.name,
-      backend: CLAUDE_CODE_BACKEND,
+      backend: null,
       profileId: null,
       overlays: null,
       extraFolders: null,
@@ -416,9 +420,9 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
         rows: req.rows
       }),
 
-    // What the dialog showed, and nothing else: the host makes the name
-    // unique and puts the prompt last on the command line, as `claude -n
-    // <name> <prompt>` reads in the dialog.
+    // What the dialog showed, and nothing else: the folder, the name, which
+    // the host makes unique, and the first message, on the agent CLI the
+    // host's order picks.
     startWithPrompt: (req) =>
       startPlain({
         cwd: req.cwd,

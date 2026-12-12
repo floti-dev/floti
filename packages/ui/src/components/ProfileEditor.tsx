@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 // the filesystem through `launch/` and `store/`, and a value import of it from
 // the renderer bundle fails at rollup.
 import {
+  backendName,
   CLAUDE_CODE_BACKEND,
   type EffectiveEntry,
   type EffectiveMcpServer,
@@ -15,7 +16,7 @@ import {
   type Project
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
-import { effortsOf, modeChoices } from '../lib/launchAgent'
+import { defaultLaunchBackend, effortsOf, modeChoices } from '../lib/launchAgent'
 import { Checkbox } from './Checkbox'
 import { CaretIcon, CloseIcon, FlotiMarkIcon } from './icons'
 import { Overlay } from './Overlay'
@@ -45,6 +46,12 @@ export interface ProfileEditorProps {
    * host cannot say, offers Default and the five modes only.
    */
   backends?: readonly InstalledBackend[] | null | undefined
+  /**
+   * The host's default agent CLI (the `defaultBackend` setting): what a
+   * profile on Default runs, where the host has it installed, and otherwise
+   * the first it has.
+   */
+  defaultBackend?: string | null | undefined
   /** Discovered projects, for the overlay and access pickers. */
   projects: Project[]
   /**
@@ -108,8 +115,8 @@ type Answer = { key: string } & (
  *
  * **The backend decides what the other pickers offer.** Model, Effort and
  * Permission mode list what the chosen backend's descriptor takes (Default is
- * the launcher's Claude Code; with no descriptor they offer Default and the
- * five modes only), and Subagent and MCP, which only Claude Code
+ * the host's default agent CLI, and says which; with no descriptor they offer
+ * Default and the five modes only), and Subagent and MCP, which only Claude Code
  * reads, show for Claude Code alone; a value they hold is kept while hidden.
  * A saved value the backend does not list is kept and shown as such.
  *
@@ -123,6 +130,7 @@ type Answer = { key: string } & (
 export function ProfileEditor({
   initial,
   backends,
+  defaultBackend = null,
   projects,
   predict,
   problems = [],
@@ -278,11 +286,16 @@ export function ProfileEditor({
     return [...chosen, ...matching]
   }, [projects, filter, overlays, access])
 
-  // What the chosen backend offers. Default is Claude Code, the launcher's
-  // own. While the host's backends are read, or when it cannot say, there is
-  // no descriptor, and the pickers offer Default and the five modes only.
+  // What the chosen backend offers. Default is what the host runs for a
+  // launch that names none: its default agent CLI where installed, else the
+  // first it has. While the host's backends are read, or when it cannot say,
+  // there is no descriptor, and the pickers offer Default and the five modes
+  // only.
   const offered = backends ?? []
-  const chosen = backend === '' ? CLAUDE_CODE_BACKEND : backend
+  const onDefault = defaultLaunchBackend(offered, defaultBackend)
+  const defaultId = onDefault?.id ?? defaultBackend ?? CLAUDE_CODE_BACKEND
+  const defaultLabel = `Default (${onDefault?.name ?? backendName(defaultId)})`
+  const chosen = backend === '' ? defaultId : backend
   const descriptor = offered.find((each) => each.id === chosen) ?? null
   const backendUnlisted = offered.length > 0 && backend !== '' && !offered.some((each) => each.id === backend)
   const claude = chosen === CLAUDE_CODE_BACKEND
@@ -464,9 +477,12 @@ export function ProfileEditor({
 
         <div className="mt-4 grid gap-[14px] sm:grid-cols-2">
           {offered.length > 1 || backendUnlisted ? (
-            <Field label="Backend" hint="The agent its sessions run on. Default is Claude Code.">
+            <Field
+              label="Backend"
+              hint="The agent CLI its sessions run on. Default is this host's default agent CLI, set in Settings, Sessions."
+            >
               <Select value={backend} onChange={setBackend} label="Backend">
-                <option value="">Default</option>
+                <option value="">{defaultLabel}</option>
                 {backendUnlisted && <option value={backend}>{`${backend} - not installed`}</option>}
                 {offered.map((option) => (
                   <option key={option.id} value={option.id}>

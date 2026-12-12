@@ -18,7 +18,8 @@ use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{
-    FAKE_AGENT_LOG_VAR, FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs,
+    FAKE_AGENT_LOG_VAR, FakeAgent, OtherAgent, OtherAgentBackend, PATIENCE, RunningHost,
+    TestClient, TestDirs,
 };
 use floti_protocol::channel::EventChannel;
 use floti_protocol::channel::from_payload;
@@ -536,6 +537,101 @@ async fn a_start_in_a_folder_that_is_not_there_is_refused_in_a_sentence() {
         .expect_err("no folder, no session");
     assert!(refused.message.contains("is not a folder"), "{refused:?}");
     assert_eq!(client.request::<SessionList>(&()).await.unwrap(), vec![]);
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// The host's order for a launch that names no backend
+// ---------------------------------------------------------------------------
+
+/// Claude Code (installed: its `claude` is the fake, run by Node), then the
+/// other fake agent, which has no executable to find and so always runs,
+/// then the shell; the other agent is the host's default agent CLI.
+async fn other_agent_default(world: &ClaudeWorld) -> (RunningHost, TestClient, BackendId) {
+    let other = OtherAgent::new(&world.dirs);
+    let mut config = todays_backends(&world.dirs, &world.endpoint, &world.config);
+    config
+        .backends
+        .insert(1, Arc::new(other.backend()) as Arc<dyn AgentBackend>);
+    let host = RunningHost::start(config);
+    let mut client = world.client().await;
+    let default = BackendId::new(OtherAgentBackend::ID);
+    client
+        .request::<WriteSettings>(&HostSettingsPatch {
+            default_backend: Some(default.clone()),
+            ..HostSettingsPatch::default()
+        })
+        .await
+        .expect("set the default agent CLI");
+    (host, client, default)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_and_a_launch_naming_no_backend_run_on_the_hosts_default_not_its_first_adapter() {
+    let world = ClaudeWorld::new();
+    let (host, mut client, default) = other_agent_default(&world).await;
+
+    // The desktop's plain start: project Start, the tree's +, a project page.
+    let started = client
+        .request::<SessionStart>(&start_request(&world.folder("plain start")))
+        .await
+        .expect("start with no backend");
+    assert_eq!(started.backend, default);
+
+    // A launch naming neither a backend nor a profile.
+    let launched = client
+        .request::<SessionLaunch>(&LaunchSessionRequest {
+            backend: None,
+            ..launch_request(&world.folder("bare launch"))
+        })
+        .await
+        .expect("launch with no backend");
+    assert_eq!(launched.session.backend, default);
+
+    // A backend the launch names still wins over the default.
+    let named = client
+        .request::<SessionLaunch>(&launch_request(&world.folder("named launch")))
+        .await
+        .expect("launch naming Claude Code");
+    assert_eq!(named.session.backend, BackendId::claude_code());
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_naming_no_backend_runs_on_the_hosts_default_launched_or_started_from() {
+    let world = ClaudeWorld::new();
+    let (host, mut client, default) = other_agent_default(&world).await;
+    let root = world.folder("profile root");
+    let profile = world.profile(&ProfileRow::at("No backend", &root));
+
+    let launched = client
+        .request::<ProfileLaunch>(&LaunchProfileRequest {
+            profile_id: profile,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("launch the profile");
+    assert_eq!(launched.session.backend, default);
+
+    let from_launcher = client
+        .request::<SessionLaunch>(&LaunchSessionRequest {
+            profile_id: Some(profile),
+            backend: None,
+            ..launch_request(&world.folder("launcher with profile"))
+        })
+        .await
+        .expect("launch with the profile");
+    assert_eq!(from_launcher.session.backend, default);
+
+    let started = client
+        .request::<SessionStart>(&StartSessionRequest {
+            profile_id: Some(profile),
+            ..start_request(&world.folder("start with profile"))
+        })
+        .await
+        .expect("start with the profile");
+    assert_eq!(started.backend, default);
     host.stop(HostStopReason::Stop).await;
 }
 

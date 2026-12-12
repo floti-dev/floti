@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react'
 import {
   ACCENT_SWATCHES,
+  backendName,
   AGENT_CHILDREN_PER_PARENT,
   AGENT_COMMANDS_PER_PARENT,
   AGENT_DEPTH,
@@ -303,6 +304,9 @@ export interface SettingsPaneProps {
   /** Whether a parent's tab shows its running children beside its terminal. Kept on this device. */
   showChildrenInParentTab: boolean
   onShowChildrenInParentTabChange: (next: boolean) => void
+  /** The agent CLI the launchers start on until another is picked (`defaultBackend`), kept on this device. */
+  defaultBackend: string
+  onDefaultBackendChange: (next: string) => void
   /** Reopen what a crash took without asking. Also ticked from the offer itself. */
   restoreWithoutAsking: boolean
   onRestoreWithoutAskingChange: (next: boolean) => void
@@ -477,6 +481,8 @@ export function SettingsPane({
   onAgentLimitsChange,
   showChildrenInParentTab,
   onShowChildrenInParentTabChange,
+  defaultBackend,
+  onDefaultBackendChange,
   restoreWithoutAsking,
   onRestoreWithoutAskingChange,
   quitSessions,
@@ -624,6 +630,9 @@ export function SettingsPane({
 
       {section === 'sessions' && (
         <SessionsGroup
+          agents={agents}
+          defaultBackend={defaultBackend}
+          onDefaultBackendChange={onDefaultBackendChange}
           restore={restoreWithoutAsking}
           onRestoreChange={onRestoreWithoutAskingChange}
           inParentTab={showChildrenInParentTab}
@@ -1979,10 +1988,31 @@ function BrowserGroup({
 }
 
 /**
+ * The Default agent CLI picker's rows: the agent CLIs installed on the host,
+ * in its order, and the one chosen where the host does not have it, said so,
+ * since the launchers then start on the first installed. Before the host's
+ * agents are read, the one chosen alone.
+ */
+export function defaultBackendChoices(
+  agents: readonly AgentSetup[] | null,
+  chosen: string
+): { id: string; label: string }[] {
+  const installed = (agents ?? []).filter((agent) => agent.installed).map((agent) => ({ id: agent.id, label: agent.name }))
+  if (installed.some((choice) => choice.id === chosen)) return installed
+  const name = agents?.find((agent) => agent.id === chosen)?.name ?? backendName(chosen)
+  return [...installed, { id: chosen, label: agents === null ? name : `${name} (not installed)` }]
+}
+
+/**
  * What this desktop does with the sessions it starts: after a crash, in a
  * parent's tab, and when it quits; and this PC's host, which they run in.
+ * Its first row, the default agent CLI, is the shown host's own and lists
+ * that host's installed agent CLIs.
  */
 function SessionsGroup({
+  agents,
+  defaultBackend,
+  onDefaultBackendChange,
   restore,
   onRestoreChange,
   inParentTab,
@@ -1992,6 +2022,9 @@ function SessionsGroup({
   onStopHost,
   hostLogFile
 }: {
+  agents: readonly AgentSetup[] | null
+  defaultBackend: string
+  onDefaultBackendChange: (next: string) => void
   restore: boolean
   onRestoreChange: (next: boolean) => void
   inParentTab: boolean
@@ -2003,6 +2036,20 @@ function SessionsGroup({
 }): JSX.Element {
   return (
     <Group name="sessions" title="Sessions" hint="What this desktop does with the sessions it starts.">
+      <Row label={labelOf('defaultBackend')} hint={hintOf('defaultBackend')}>
+        <Select
+          value={defaultBackend}
+          label={labelOf('defaultBackend')}
+          data-settings-default-backend={defaultBackend}
+          onChange={onDefaultBackendChange}
+        >
+          {defaultBackendChoices(agents, defaultBackend).map((choice) => (
+            <option key={choice.id} value={choice.id}>
+              {choice.label}
+            </option>
+          ))}
+        </Select>
+      </Row>
       <Row label={labelOf('restoreWithoutAsking')} hint={hintOf('restoreWithoutAsking', restore)}>
         <span data-settings-restore-without-asking={String(restore)}>
           <Checkbox

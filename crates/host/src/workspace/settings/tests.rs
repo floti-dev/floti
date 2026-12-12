@@ -320,6 +320,51 @@ fn the_update_check_is_on_until_turned_off_and_a_value_it_cannot_read_is_on() {
 }
 
 #[test]
+fn the_default_agent_cli_is_claude_code_until_set_and_takes_any_agent_id_but_the_shell() {
+    let world = World::new();
+    assert_eq!(world.stored().default_backend, BackendId::claude_code());
+
+    let written = world
+        .service
+        .write(&HostSettingsPatch {
+            default_backend: Some(BackendId::new("codex")),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(written.default_backend, BackendId::new("codex"));
+    assert_eq!(world.told(), vec![written.clone()]);
+    assert_eq!(world.stored(), written, "a later read finds what was kept");
+
+    for (bad, says) in [
+        (
+            "shell",
+            "expected an agent CLI, got \"shell\", the plain shell",
+        ),
+        ("", "expected an agent backend's id, got \"\""),
+        ("-codex", "expected an agent backend's id, got \"-codex\""),
+        ("co dex", "expected an agent backend's id, got \"co dex\""),
+    ] {
+        let refusal = world.refusal(HostSettingsPatch {
+            default_backend: Some(BackendId::new(bad)),
+            ..Default::default()
+        });
+        assert!(
+            refusal.contains(&format!("defaultBackend: {says}")),
+            "{bad:?}: {refusal}"
+        );
+    }
+
+    for unreadable in ["42", "\"shell\"", "\"co dex\""] {
+        world.raw("defaultBackend", unreadable);
+        assert_eq!(
+            world.stored().default_backend,
+            BackendId::claude_code(),
+            "{unreadable} keeps the default"
+        );
+    }
+}
+
+#[test]
 fn the_command_children_limit_defaults_to_4_and_is_kept_apart_from_the_agent_limits() {
     let world = World::new();
     assert_eq!(world.stored().agent_commands_per_parent, 4);

@@ -140,6 +140,13 @@ pub struct HostSettings {
     /// which reads as on.
     #[serde(default = "default_update_check")]
     pub update_check: bool,
+    /// The agent CLI a launch that names no backend starts on, where neither
+    /// an agent nor a profile names one and this host has it installed; one
+    /// it does not have falls back to the first it does. A host before
+    /// protocol 4.8 sends none, which reads as the backend such a host
+    /// started a launch naming none on: its first.
+    #[serde(default = "default_backend")]
+    pub default_backend: BackendId,
 }
 
 /// What an agents setting reads as when nobody has set it, and when a host
@@ -181,6 +188,10 @@ fn default_agent_commands_per_parent() -> u32 {
 
 fn default_update_check() -> bool {
     DEFAULT_UPDATE_CHECK
+}
+
+fn default_backend() -> BackendId {
+    BackendId::claude_code()
 }
 
 fn default_desktop_mcp() -> bool {
@@ -257,6 +268,9 @@ pub struct HostSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub update_check: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub default_backend: Option<BackendId>,
 }
 
 /// What setup found for each agent backend the host can run.

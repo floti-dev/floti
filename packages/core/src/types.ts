@@ -2030,6 +2030,18 @@ export interface AppSettings {
    * On by default, because watching children work is what starting them is for.
    */
   showChildrenInParentTab: boolean
+  /**
+   * The agent CLI a launch that names no backend runs on: the "+" menu's
+   * first row, the session popover, Ctrl+N, a project's Start, a profile on
+   * Default and a plugin's session. A backend's id, such as `claude-code` or
+   * `codex`. One the host does not have installed falls through to the first
+   * it does (the host's order; `resolveLaunch` shows the same).
+   *
+   * Each host keeps its own (`HOST_SETTING_KEYS`): the agent CLIs installed
+   * differ by computer. Claude Code by default, so a host that never sets it
+   * starts where it always did.
+   */
+  defaultBackend: string
 
   /**
    * What quitting the desktop does to the sessions it started on a host, by host:
@@ -2179,7 +2191,8 @@ export const HOST_SETTING_KEYS = [
   'agentSessionsPerHost',
   'agentDepth',
   'agentStartsPerParent',
-  'agentCommandsPerParent'
+  'agentCommandsPerParent',
+  'defaultBackend'
 ] as const satisfies ReadonlyArray<keyof AppSettings>
 
 export type HostSettingKey = (typeof HOST_SETTING_KEYS)[number]
@@ -2281,6 +2294,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentStartsPerParent: AGENT_STARTS_PER_PARENT.default,
   agentCommandsPerParent: AGENT_COMMANDS_PER_PARENT.default,
   showChildrenInParentTab: true,
+  // `CLAUDE_CODE_BACKEND`, written out: this module is loaded before the one
+  // that declares it is evaluated.
+  defaultBackend: 'claude-code',
   // Empty: this PC's host then ends the sessions the desktop started when it quits,
   // which is what a session on your own computer usually wants, and a host on
   // another computer keeps them running (`quitChoice`).

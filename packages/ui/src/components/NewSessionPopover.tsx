@@ -2,6 +2,9 @@ import type { FocusEvent, JSX, KeyboardEvent, RefObject } from 'react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
+  backendName,
+  CLAUDE_CODE_BACKEND,
+  DEFAULT_SETTINGS,
   historyTitle,
   liveSessionsIn,
   type HistorySession,
@@ -29,7 +32,7 @@ import { AgentPicker } from './AgentPicker'
 import { HistoryIcon, LayersIcon } from './icons'
 import { LaunchSentence, RunningHere } from './LaunchNotes'
 import { Menu } from './Menu'
-import type { LaunchChoice } from './NewSessionDialog'
+import { BackendPicker, type LaunchChoice } from './NewSessionDialog'
 import { Picker } from './Picker'
 
 export interface NewSessionPopoverProps {
@@ -67,6 +70,13 @@ export interface NewSessionPopoverProps {
   agents?: LaunchAgents | null | undefined
   /** The agent it opens with picked: a pane's + menu's Agent session. */
   initialAgent?: string | null | undefined
+  /** The backend it opens with picked: a pane's + menu's row for that agent CLI. Absent for the default. */
+  initialBackend?: string | null | undefined
+  /**
+   * The default agent CLI (the `defaultBackend` setting): the backend it
+   * starts on until one is picked, where the host has it.
+   */
+  defaultBackend?: string | undefined
 }
 
 /**
@@ -120,6 +130,11 @@ function isOpen(select: HTMLSelectElement): boolean {
  * session its model, effort and permissions, which a line says Ctrl+N
  * changes, and its tool rules, which the sentence names without spelling.
  * The Recent rows start with No agent.
+ *
+ * **Backend sits between Agent and Profile**, as Ctrl+N's picker and under
+ * its rule: drawn only while more than one backend can run the launch. It
+ * opens on the backend the + menu's row chose, otherwise on the default agent
+ * CLI, and a Recent row starts on its profile's backend or the default.
  */
 export function NewSessionPopover({
   at,
@@ -139,7 +154,9 @@ export function NewSessionPopover({
   onDismiss,
   hostName,
   agents = null,
-  initialAgent = null
+  initialAgent = null,
+  initialBackend = null,
+  defaultBackend = DEFAULT_SETTINGS.defaultBackend
 }: NewSessionPopoverProps): JSX.Element {
   const ids = useId()
   const popupRef = useRef<HTMLDivElement>(null)
@@ -148,6 +165,8 @@ export function NewSessionPopover({
   const [chosenProfile, setChosenProfile] = useState<{ id: number | null } | null>(null)
   /** The agent picked; not remembered, so it opens at No agent unless the + menu chose one. */
   const [chosenAgent, setChosenAgent] = useState<string | null>(initialAgent)
+  /** The backend picked, here or by the + menu's row; null while it follows the profile and the default. */
+  const [chosenBackend, setChosenBackend] = useState<string | null>(initialBackend)
   const [resumeAt, setResumeAt] = useState<PopupAnchor | null>(null)
 
   /** Focus goes back to the `+` when this closes without starting anything. */
@@ -177,16 +196,26 @@ export function NewSessionPopover({
   // The agent's model, effort and permissions are its own here: Ctrl+N is
   // where they are changed (A21). Only the profile is the person's to pick.
   const agent = runnableAgent(agents, chosenAgent)
+  const installed = agents?.backends ?? []
   const launch = resolveLaunch({
     agent,
-    installed: agents?.backends ?? [],
+    installed,
     profiles,
     folderProfile: selected === null ? null : profileFor(selected.path, profiles),
-    touched: chosenProfile === null ? {} : { profile: chosenProfile }
+    touched: {
+      ...(chosenProfile === null ? {} : { profile: chosenProfile }),
+      ...(chosenBackend === null ? {} : { backend: { id: chosenBackend } })
+    },
+    defaultBackend
   })
   const { profile, mode, model, effort } = launch
-  const backendShown = launch.backends.find((each) => each.id === launch.backend)?.name ?? launch.backend
-  const sandboxLine = sandboxNote(launch.backends.find((each) => each.id === launch.backend) ?? null, mode)
+  /** Before the host's backends are read nothing is offered, and a launch goes to the default. */
+  const onBackend = (id: string | null): { id: string; name: string } => {
+    const startOn = id ?? defaultBackend
+    return { id: startOn, name: installed.find((each) => each.id === startOn)?.name ?? backendName(startOn) }
+  }
+  const launchedOn = onBackend(launch.backend)
+  const sandboxLine = sandboxNote(launch.backends.find((each) => each.id === launchedOn.id) ?? null, mode)
   const place_ = hostName ?? 'This PC'
   const plan = selected === null ? null : worktreePlan(agent, selected, selected.name, homePath(selected.path, home))
   const refused = plan?.kind === 'refused' ? plan.reason : null
@@ -215,20 +244,29 @@ export function NewSessionPopover({
       resume,
       beside: false,
       agent: agent?.name ?? null,
-      backend: launch.backend,
+      // The host reopens a conversation with the backend it is given: the one that ran it.
+      backend: resume === null ? launchedOn.id : (resume.backend ?? CLAUDE_CODE_BACKEND),
       chosen: { model, effort }
     })
   }
 
+  /** A Recent row's launch: No agent, the folder's profile, and that profile's backend or the default. */
+  const recentLaunch = (project: Project): { profile: Profile | null; backend: { id: string; name: string } } => {
+    const its = profileFor(project.path, profiles)
+    const resolved = resolveLaunch({ agent: null, installed, profiles, folderProfile: its, touched: {}, defaultBackend })
+    return { profile: its, backend: onBackend(resolved.backend) }
+  }
+
   const startRecent = (project: Project): void => {
     if (busy) return
-    const its = profileFor(project.path, profiles)
+    const { profile: its, backend } = recentLaunch(project)
     onStart({
       project,
       profileId: its?.id ?? null,
       permissionMode: its?.permissionMode ?? null,
       resume: null,
-      beside: false
+      beside: false,
+      backend: backend.id
     })
   }
 
@@ -283,7 +321,7 @@ export function NewSessionPopover({
           rules: 'named',
           worktree: plan?.kind === 'made' ? plan : null,
           command: launch.command,
-          backend: launch.backend === null ? null : { id: launch.backend, name: backendShown ?? launch.backend }
+          backend: launchedOn
         })
   const KindIcon = selected === null ? null : PROJECT_KIND_ICON[selected.kind]
 
@@ -353,6 +391,21 @@ export function NewSessionPopover({
             onChange={setChosenAgent}
             className="mb-2.5"
           />
+
+          {launch.backends.length > 1 && (
+            <>
+              <label htmlFor={`${ids}-backend`} className={cn(CAPS, 'mb-[5px] block')}>
+                Backend
+              </label>
+              <BackendPicker
+                id={`${ids}-backend`}
+                value={launch.backend}
+                backends={launch.backends}
+                onChange={setChosenBackend}
+                className="mb-2.5"
+              />
+            </>
+          )}
 
           {launch.command === null && (
             <>
@@ -459,19 +512,14 @@ export function NewSessionPopover({
               label and the fill under the pointer reaches past them. */}
           <ul aria-labelledby={`${ids}-recent`} className="-mx-1.5">
             {recent.map((project) => {
-              const its = profileFor(project.path, profiles)
+              const { profile: its, backend } = recentLaunch(project)
               const sentenceText = launchSentence({
                 cwd: project.path,
                 home,
                 profile: its,
                 permissionMode: its?.permissionMode ?? null,
                 resume: null,
-                backend: its?.backend
-                  ? {
-                      id: its.backend,
-                      name: agents?.backends.find((each) => each.id === its.backend)?.name ?? its.backend
-                    }
-                  : null
+                backend
               })
                 .map((part) => part.text)
                 .join('')

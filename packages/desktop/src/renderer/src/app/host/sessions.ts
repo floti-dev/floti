@@ -10,7 +10,6 @@ import {
   type SessionsOverview,
   type UrgentState
 } from '@floti/core/types'
-import { CLAUDE_CODE_BACKEND } from '../../../../shared/host/backend'
 import { launchRequestToHost } from '../../../../shared/host/launch'
 import type { HostConnection, HostSubscription } from '../../../../shared/host/client'
 import type * as P from '../../../../shared/host/protocol'
@@ -434,7 +433,10 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
     )
   })
 
-  /** A session with no profile and nothing composed. */
+  /**
+   * A session with no profile and nothing composed, on the agent CLI the
+   * host's order picks for a launch that names none.
+   */
   async function startPlain(req: StartSessionRequest): Promise<SessionRecord> {
     const row = await (
       await act()
@@ -442,7 +444,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       cwd: req.cwd,
       projectPath: req.projectPath ?? null,
       name: req.name ?? null,
-      backend: CLAUDE_CODE_BACKEND,
+      backend: null,
       profileId: null,
       overlays: null,
       extraFolders: null,

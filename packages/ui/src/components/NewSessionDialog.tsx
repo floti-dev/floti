@@ -3,10 +3,12 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   backendName,
   CLAUDE_CODE_BACKEND,
+  DEFAULT_SETTINGS,
   historyTitle,
   liveSessionsIn,
   type EffortLevel,
   type HistorySession,
+  type InstalledBackend,
   type LaunchAgents,
   type LiveSession,
   type PermissionMode,
@@ -107,6 +109,11 @@ export interface NewSessionDialogProps {
    * they could not be, which offers No agent alone.
    */
   agents?: LaunchAgents | null | undefined
+  /**
+   * The default agent CLI (the `defaultBackend` setting): the backend it
+   * starts on until one is picked, where the host has it.
+   */
+  defaultBackend?: string | undefined
 }
 
 /** A host the launcher can start a session on. */
@@ -188,7 +195,8 @@ export function NewSessionDialog({
   hosts,
   host,
   onHostChange,
-  agents = null
+  agents = null,
+  defaultBackend = DEFAULT_SETTINGS.defaultBackend
 }: NewSessionDialogProps): JSX.Element {
   const ids = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -281,7 +289,8 @@ export function NewSessionDialog({
     installed: agents?.backends ?? [],
     profiles,
     folderProfile: selected === null ? null : profileFor(selected.path, profiles),
-    touched
+    touched,
+    defaultBackend
   })
   const { profile, mode, model, effort } = launch
   const resume = highlighted?.kind === 'resume' ? highlighted.session : null
@@ -294,9 +303,11 @@ export function NewSessionDialog({
   const note = agent === null ? null : agentValuesNote(agent.name, launch.fromAgent)
   const options = agentOptions(agents, hostName)
   const plain = launch.command !== null
-  const backendShown = launch.backends.find((each) => each.id === launch.backend)?.name ?? launch.backend
-  const sandboxLine = plain ? null : sandboxNote(launch.backends.find((each) => each.id === launch.backend) ?? null, mode)
-  const launchedOn = launch.backend === null ? null : { id: launch.backend, name: backendShown ?? launch.backend }
+  // Before the host's backends are read nothing is offered: the launch goes
+  // to the default, and the sentence names it rather than any other.
+  const startOn = launch.backend ?? defaultBackend
+  const sandboxLine = plain ? null : sandboxNote(launch.backends.find((each) => each.id === startOn) ?? null, mode)
+  const launchedOn = { id: startOn, name: launch.backends.find((each) => each.id === startOn)?.name ?? backendName(startOn) }
   // A conversation reopens on the backend that ran it, as its descriptor says.
   const resumedOn = (session: HistorySession): { id: string; name: string; resumeCommand?: string | undefined } => {
     const id = session.backend ?? CLAUDE_CODE_BACKEND
@@ -313,7 +324,8 @@ export function NewSessionDialog({
       resume,
       beside,
       agent: agent?.name ?? null,
-      backend: launch.backend,
+      // The host reopens a conversation with the backend it is given.
+      backend: resume === null ? startOn : resumedOn(resume).id,
       chosen: { model, effort }
     })
   }
@@ -534,18 +546,13 @@ export function NewSessionDialog({
             <label htmlFor={`${ids}-backend`} className="w-[52px] text-[12px] text-fg-subtle">
               Backend
             </label>
-            <Picker
+            <BackendPicker
               id={`${ids}-backend`}
-              value={launch.backend ?? ''}
-              onChange={(value) => setTouched((was) => ({ ...was, backend: { id: value } }))}
+              value={launch.backend}
+              backends={launch.backends}
+              onChange={(id) => setTouched((was) => ({ ...was, backend: { id } }))}
               className="w-[190px]"
-            >
-              {launch.backends.map((backend) => (
-                <option key={backend.id} value={backend.id}>
-                  {backend.name}
-                </option>
-              ))}
-            </Picker>
+            />
           </div>
         )}
         {plain ? (
@@ -660,6 +667,34 @@ export function NewSessionDialog({
         </KeyButton>
       </footer>
     </Overlay>
+  )
+}
+
+/**
+ * The Backend picker the launchers share: the backends a launch can run on,
+ * by name. A launcher draws it only while there is more than one to choose.
+ */
+export function BackendPicker({
+  id,
+  value,
+  backends,
+  onChange,
+  className
+}: {
+  id: string
+  value: string | null
+  backends: readonly InstalledBackend[]
+  onChange: (id: string) => void
+  className: string
+}): JSX.Element {
+  return (
+    <Picker id={id} value={value ?? ''} onChange={onChange} className={className}>
+      {backends.map((backend) => (
+        <option key={backend.id} value={backend.id}>
+          {backend.name}
+        </option>
+      ))}
+    </Picker>
   )
 }
 

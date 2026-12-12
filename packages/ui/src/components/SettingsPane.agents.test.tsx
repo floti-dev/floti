@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type JSX } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { DEFAULT_SETTINGS, settingEntry } from '@floti/core/types'
+import { DEFAULT_SETTINGS, settingEntry, type AgentSetup } from '@floti/core/types'
 import { SettingsPane, type SettingsPaneProps } from './SettingsPane'
 
 /**
@@ -101,6 +101,8 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
     onAgentLimitsChange: vi.fn(),
     showChildrenInParentTab: s.showChildrenInParentTab,
     onShowChildrenInParentTabChange: vi.fn(),
+    defaultBackend: 'claude-code',
+    onDefaultBackendChange: vi.fn(),
     restoreWithoutAsking: false,
     onRestoreWithoutAskingChange: vi.fn(),
     quitSessions: 'end',
@@ -276,6 +278,58 @@ describe('SettingsPane - Sessions: children in their parent’s tab', () => {
     expect(offTick.checked).toBe(false)
     await userEvent.click(offTick)
     expect(off.onShowChildrenInParentTabChange).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('SettingsPane - Sessions: Default agent CLI', () => {
+  const setup = (id: string, name: string, installed: boolean): AgentSetup => ({
+    id,
+    name,
+    installed,
+    path: installed ? `C:\\bin\\${id}.exe` : null,
+    source: installed ? 'discovered' : null,
+    version: installed ? '1.0.0' : null,
+    semver: installed ? '1.0.0' : null,
+    tested: installed,
+    testedRange: { min: '', max: '' },
+    configDir: null,
+    configDirExists: false,
+    auth: 'unknown',
+    authSignal: '',
+    error: null
+  })
+
+  it('lists the agent CLIs installed on the host, set to Claude Code out of the box, and keeps a change', async () => {
+    const props = renderPane({
+      section: 'sessions',
+      agents: [setup('claude-code', 'Claude Code', true), setup('codex', 'Codex', true), setup('gemini', 'Gemini', false)]
+    })
+    const picker = within(screen.getByRole('region', { name: 'Sessions' })).getByRole('combobox', {
+      name: 'Default agent CLI'
+    }) as HTMLSelectElement
+    expect(picker.value).toBe('claude-code')
+    expect(Array.from(picker.options).map((option) => option.textContent)).toEqual(['Claude Code', 'Codex'])
+    await userEvent.selectOptions(picker, 'Codex')
+    expect(props.onDefaultBackendChange).toHaveBeenCalledWith('codex')
+  })
+
+  it('says so when the one chosen is not installed on the host, and names it alone before the agents are read', () => {
+    renderPane({
+      section: 'sessions',
+      defaultBackend: 'codex',
+      agents: [setup('claude-code', 'Claude Code', true), setup('codex', 'Codex', false)]
+    })
+    const options = (name: string): string[] =>
+      Array.from(
+        (within(screen.getByRole('region', { name: 'Sessions' })).getByRole('combobox', { name }) as HTMLSelectElement)
+          .options
+      ).map((option) => option.textContent ?? '')
+    expect(options('Default agent CLI')).toEqual(['Claude Code', 'Codex (not installed)'])
+    cleanup()
+
+    renderPane({ section: 'sessions', defaultBackend: 'codex', agents: null })
+    // Unread, Codex has no name to show: the host's id for it stands in.
+    expect(options('Default agent CLI')).toEqual(['codex'])
   })
 })
 

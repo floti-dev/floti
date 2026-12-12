@@ -94,7 +94,7 @@ function world(
 }
 
 describe('sessions through the local host', () => {
-  it('starts a session on the Claude Code backend in its folder and carries its terminal from the start', async () => {
+  it('starts a session naming no backend, so the host’s order picks it, in its folder and carries its terminal from the start', async () => {
     const w = world()
     w.connection.answer('session:start', () => row())
     const record = await w.host.sessions.start({ cwd: '/work/app', projectPath: '/work/app', cols: 100, rows: 30 })
@@ -103,7 +103,7 @@ describe('sessions through the local host', () => {
       expect.objectContaining({
         cwd: '/work/app',
         projectPath: '/work/app',
-        backend: CLAUDE_CODE_BACKEND,
+        backend: null,
         profileId: null,
         cols: 100,
         rows: 30
@@ -156,7 +156,8 @@ describe('sessions through the local host', () => {
         profileId: null,
         permissionMode: 'plan',
         resume: 'c0ffee00-0000-4000-8000-000000000002',
-        backend: CLAUDE_CODE_BACKEND,
+        // None was chosen: the host reopens it on the backend that recorded it.
+        backend: null,
         cols: 90,
         rows: 20
       }
@@ -317,7 +318,8 @@ describe('sessions through the local host', () => {
         cwd: '/WORK/APP',
         projectPath: '/work/app',
         name: 'review',
-        backend: CLAUDE_CODE_BACKEND,
+        // None: the host's order picks the agent CLI.
+        backend: null,
         profileId: null,
         overlays: null,
         extraFolders: null,

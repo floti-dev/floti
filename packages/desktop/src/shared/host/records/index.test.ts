@@ -33,6 +33,7 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   agentDepth: 2,
   agentStartsPerParent: 16,
   agentCommandsPerParent: 4,
+  defaultBackend: 'claude-code',
   updateCheck: true,
   ...patch
 })
@@ -434,6 +435,7 @@ describe('a window settings patch, split between the host and Floti', () => {
       agentDepth: 1,
       agentStartsPerParent: 5,
       agentCommandsPerParent: 6,
+      defaultBackend: 'codex',
       browserMcpLocalOnly: true,
       theme: 'dark'
     })
@@ -449,7 +451,8 @@ describe('a window settings patch, split between the host and Floti', () => {
       agentSessionsPerHost: 3,
       agentDepth: 1,
       agentStartsPerParent: 5,
-      agentCommandsPerParent: 6
+      agentCommandsPerParent: 6,
+      defaultBackend: 'codex'
     })
     // What limits this device's own browser pane stays on this device.
     expect(split.own).toEqual({ browserMcpLocalOnly: true, theme: 'dark' })
@@ -496,7 +499,8 @@ describe('a window settings patch, split between the host and Floti', () => {
       agentSessionsPerHost: 2,
       agentDepth: 3,
       agentStartsPerParent: 4,
-      agentCommandsPerParent: 5
+      agentCommandsPerParent: 5,
+      defaultBackend: 'codex'
     })
     const shown = settingsWithHost({ ...DEFAULT_SETTINGS, theme: 'dark', browserMcpLocalOnly: false }, host)
 
@@ -512,6 +516,7 @@ describe('a window settings patch, split between the host and Floti', () => {
       agentDepth: 3,
       agentStartsPerParent: 4,
       agentCommandsPerParent: 5,
+      defaultBackend: 'codex',
       theme: 'dark',
       // The host's copy is never the device's pane's.
       browserMcpLocalOnly: false

@@ -69,6 +69,8 @@ const researchLead = agent('research-lead', {
 })
 const docs = profile(1, 'studio-docs', { model: 'haiku' })
 const folders = profile(2, 'orbit', { model: 'sonnet', effort: 'low', permissionMode: 'auto' })
+/** The default agent CLI as a device that never set it has it. */
+const CLAUDE_CODE = 'claude-code'
 const CLAUDE: InstalledBackend = {
   id: 'claude-code',
   name: 'Claude Code',
@@ -86,7 +88,7 @@ const OTHER: InstalledBackend = {
 
 describe('resolveLaunch', () => {
   it('with no agent shows the folder profile’s values and runs on Claude Code where the host has it', () => {
-    const launch = resolveLaunch({
+    const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE,
       agent: null,
       installed: [OTHER, CLAUDE],
       profiles: [docs, folders],
@@ -105,7 +107,7 @@ describe('resolveLaunch', () => {
   })
 
   it('takes an agent’s model and effort for its backend, its permission and its profile, and says which are its', () => {
-    const launch = resolveLaunch({
+    const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE,
       agent: researchLead,
       installed: [CLAUDE, OTHER],
       profiles: [docs, folders],
@@ -125,7 +127,7 @@ describe('resolveLaunch', () => {
   })
 
   it('keeps what the person changed, and a profile picked wins over the agent’s', () => {
-    const launch = resolveLaunch({
+    const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE,
       agent: researchLead,
       installed: [CLAUDE],
       profiles: [docs, folders],
@@ -138,7 +140,7 @@ describe('resolveLaunch', () => {
 
   it('reads an agent’s model for the backend picked, and falls back to the profile’s where it gives none', () => {
     const lead = agent('lead', { backends: ['claude-code', 'other-agent'], models: { 'Other-Agent': 'small' } })
-    const onOther = resolveLaunch({
+    const onOther = resolveLaunch({ defaultBackend: CLAUDE_CODE,
       agent: lead,
       installed: [CLAUDE, OTHER],
       profiles: [folders],
@@ -147,7 +149,7 @@ describe('resolveLaunch', () => {
     })
     // Other Agent has no Auto, so the profile's Auto is not what it starts with.
     expect(onOther).toMatchObject({ backend: 'other-agent', model: 'small', effort: 'low', mode: null })
-    const onClaude = resolveLaunch({
+    const onClaude = resolveLaunch({ defaultBackend: CLAUDE_CODE,
       agent: lead,
       installed: [CLAUDE, OTHER],
       profiles: [folders],
@@ -160,7 +162,7 @@ describe('resolveLaunch', () => {
 
 describe('resolveLaunch with no backends listed', () => {
   it('assumes no backend’s lists: Default and the five modes only, no model, effort or Auto', () => {
-    const launch = resolveLaunch({ agent: null, installed: [], profiles: [], folderProfile: null, touched: {} })
+    const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: null, installed: [], profiles: [], folderProfile: null, touched: {} })
     expect(launch.backend).toBeNull()
     expect(launch.models).toEqual([])
     expect(launch.efforts).toEqual([])
@@ -174,7 +176,7 @@ describe('resolveLaunch with no backends listed', () => {
   })
 
   it('shows a profile’s model as it is sent, and its Auto and effort as Default', () => {
-    const launch = resolveLaunch({ agent: null, installed: [], profiles: [folders], folderProfile: folders, touched: {} })
+    const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: null, installed: [], profiles: [folders], folderProfile: folders, touched: {} })
     expect(launch).toMatchObject({ backend: null, model: 'sonnet', effort: null, mode: null, models: ['sonnet'] })
   })
 })
@@ -183,7 +185,7 @@ describe('resolveLaunch with two backends installed', () => {
   const installed = [CLAUDE, OTHER]
 
   it('lists the host’s backends in its order and chooses Claude Code, offering its models, efforts and modes', () => {
-    const launch = resolveLaunch({ agent: null, installed: [OTHER, CLAUDE], profiles: [], folderProfile: null, touched: {} })
+    const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: null, installed: [OTHER, CLAUDE], profiles: [], folderProfile: null, touched: {} })
     expect(launch.backends.map((each) => each.id)).toEqual(['other-agent', 'claude-code'])
     expect(launch.backend).toBe('claude-code')
     expect(launch.models).toEqual(['opus', 'sonnet', 'haiku', 'fable'])
@@ -192,7 +194,7 @@ describe('resolveLaunch with two backends installed', () => {
   })
 
   it('offers the backend picked its own lists, and no Auto where its descriptor has none', () => {
-    const launch = resolveLaunch({
+    const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE,
       agent: null,
       installed,
       profiles: [],
@@ -213,22 +215,65 @@ describe('resolveLaunch with two backends installed', () => {
 
   it('starts a profile on its own backend, and one without a backend on Claude Code', () => {
     const onOther = profile(3, 'other work', { backend: 'other-agent', model: 'large', effort: 'xhigh' })
-    const launch = resolveLaunch({ agent: null, installed, profiles: [onOther], folderProfile: onOther, touched: {} })
+    const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: null, installed, profiles: [onOther], folderProfile: onOther, touched: {} })
     // An effort level Other Agent lacks is sent as Default.
     expect(launch).toMatchObject({ backend: 'other-agent', model: 'large', effort: null })
-    const plain = resolveLaunch({ agent: null, installed, profiles: [folders], folderProfile: folders, touched: {} })
+    const plain = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: null, installed, profiles: [folders], folderProfile: folders, touched: {} })
     expect(plain).toMatchObject({ backend: 'claude-code', model: 'sonnet', effort: 'low', mode: 'auto' })
   })
 
   it('starts a profile naming a backend not installed on the launcher’s default', () => {
     const gone = profile(4, 'gone', { backend: 'retired-agent' })
-    expect(resolveLaunch({ agent: null, installed, profiles: [gone], folderProfile: gone, touched: {} }).backend).toBe(
+    expect(resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: null, installed, profiles: [gone], folderProfile: gone, touched: {} }).backend).toBe(
       'claude-code'
     )
   })
 
+  it('chooses the default agent CLI, when it is not Claude Code, over the host’s first', () => {
+    const launch = resolveLaunch({ defaultBackend: 'other-agent', agent: null, installed, profiles: [], folderProfile: null, touched: {} })
+    expect(launch.backend).toBe('other-agent')
+    expect(launch.models).toEqual(['small', 'large'])
+  })
+
+  it('puts the person’s pick and the profile’s backend before the default', () => {
+    const onClaude = profile(5, 'claude work', { backend: 'claude-code' })
+    const picked = resolveLaunch({
+      defaultBackend: 'other-agent',
+      agent: null,
+      installed,
+      profiles: [],
+      folderProfile: null,
+      touched: { backend: { id: 'claude-code' } }
+    })
+    expect(picked.backend).toBe('claude-code')
+    const profiled = resolveLaunch({
+      defaultBackend: 'other-agent',
+      agent: null,
+      installed,
+      profiles: [onClaude],
+      folderProfile: onClaude,
+      touched: {}
+    })
+    expect(profiled.backend).toBe('claude-code')
+  })
+
+  it('falls through a default the host does not have to the first backend it offers', () => {
+    const launch = resolveLaunch({ defaultBackend: 'retired-agent', agent: null, installed: [OTHER, CLAUDE], profiles: [], folderProfile: null, touched: {} })
+    expect(launch.backend).toBe('other-agent')
+    const gone = profile(4, 'gone', { backend: 'retired-agent' })
+    expect(
+      resolveLaunch({ defaultBackend: 'other-agent', agent: null, installed, profiles: [gone], folderProfile: gone, touched: {} }).backend
+    ).toBe('other-agent')
+  })
+
+  it('leaves the default out of an agent’s launch: it runs on the agent’s first backend', () => {
+    const both = agent('both', { backends: ['claude-code', 'other-agent'] })
+    const launch = resolveLaunch({ defaultBackend: 'other-agent', agent: both, installed, profiles: [], folderProfile: null, touched: {} })
+    expect(launch.backend).toBe('claude-code')
+  })
+
   it('keeps a model the backend does not list, added to the list', () => {
-    const launch = resolveLaunch({
+    const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE,
       agent: null,
       installed,
       profiles: [],
@@ -241,7 +286,7 @@ describe('resolveLaunch with two backends installed', () => {
 
   it('runs an agent with a command line as a plain tab, with nothing to choose', () => {
     const watcher = agent('watcher', { command: 'npm run watch', backends: ['shell'], profile: 'orbit' })
-    const launch = resolveLaunch({ agent: watcher, installed, profiles: [folders], folderProfile: folders, touched: {} })
+    const launch = resolveLaunch({ defaultBackend: CLAUDE_CODE, agent: watcher, installed, profiles: [folders], folderProfile: folders, touched: {} })
     expect(launch).toEqual({
       backend: 'shell',
       backends: [],

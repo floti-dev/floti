@@ -2,6 +2,8 @@ import { BROWSER_SEARCH_ENGINES, browserSearchName, type BrowserSearch } from '.
 import { THEME_ID_MAX_LENGTH, THEME_ID_PATTERN } from './theme/themes'
 import {
   AGENT_CHILDREN_PER_PARENT,
+  BACKEND_ID_PATTERN,
+  backendName,
   AGENT_COMMANDS_PER_PARENT,
   AGENT_DEPTH,
   AGENT_SESSIONS_PER_HOST,
@@ -9,6 +11,7 @@ import {
   CORNER_RADIUS,
   DEFAULT_SETTINGS,
   PANE_GAP,
+  PLAIN_BACKEND,
   PINNED_PROJECTS_MAX,
   PROJECT_SHELL_HEIGHT_PCT,
   quitChoice,
@@ -78,6 +81,8 @@ export type SettingValues =
   | { kind: 'program' }
   /** Each agent's program by its backend's id, an absolute path; an agent left out is found by Floti. */
   | { kind: 'programs' }
+  /** An agent backend's id, such as `claude-code` or `codex`; never the plain backend's. */
+  | { kind: 'backend' }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
 
@@ -371,6 +376,15 @@ function build(): readonly SettingEntry[] {
       ...NARROW_AGENTS
     }),
     plain({
+      key: 'defaultBackend',
+      label: 'Default agent CLI',
+      description:
+        'The agent CLI a session starts on when nothing picks another: a launcher, a project’s Start, a profile on Default and a plugin’s session. Kept by each host; one it does not have installed falls back to the first it does.',
+      section: 'sessions',
+      values: { kind: 'backend' },
+      scope: 'host'
+    }),
+    plain({
       key: 'restoreWithoutAsking',
       label: 'Resume after a crash without asking',
       description:
@@ -637,6 +651,8 @@ export function describeSettingValues(values: SettingValues): string {
       return 'null to have Floti find it, or the program’s absolute path'
     case 'programs':
       return 'each agent’s program by its id, such as claude-code, as an absolute path; an agent left out is found by Floti'
+    case 'backend':
+      return 'an agent backend’s id, such as claude-code or codex'
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
   }
@@ -678,6 +694,8 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
               backend.trim() !== '' && typeof path === 'string' && path.trim() !== '' && ABSOLUTE.test(path)
           )
         )
+      case 'backend':
+        return typeof value === 'string' && BACKEND_ID_PATTERN.test(value) && value !== PLAIN_BACKEND
       case 'folders': {
         if (!Array.isArray(value)) return false
         if (values.most !== null && value.length > values.most) return false
@@ -700,6 +718,7 @@ export function settingValueWords(values: SettingValues, value: unknown): string
   if (values.kind === 'choice') {
     return values.options.find((option) => option.value === value)?.label ?? String(value)
   }
+  if (values.kind === 'backend' && typeof value === 'string') return backendName(value)
   if (value === null) {
     if (values.kind === 'accent') return 'the theme’s own'
     if (values.kind === 'font') return 'the built-in stack'

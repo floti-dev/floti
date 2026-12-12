@@ -120,13 +120,13 @@ function hear<K extends EventChannel>(adapters: HostAdapter[], channel: K): Arra
 }
 
 describe('sessions over the window’s own connection', () => {
-  it('starts a session on the host and carries its terminal both ways on a stream of the window’s own', async () => {
+  it('starts a session on the host, naming no backend so the host’s order picks it, and carries its terminal both ways on a stream of the window’s own', async () => {
     const { adapters, connection } = world()
     const data = hear(adapters, 'session:data')
     const started = await ask(adapters, 'session:start', { cwd: '/work dir/app', projectPath: '/work dir/app', cols: 100, rows: 30 })
     expect(started).toMatchObject({ id: 7, status: 'running' })
     expect(connection.payloads('session:start')).toEqual([
-      expect.objectContaining({ cwd: '/work dir/app', backend: CLAUDE_CODE_BACKEND, cols: 100, rows: 30 })
+      expect.objectContaining({ cwd: '/work dir/app', backend: null, cols: 100, rows: 30 })
     ])
     const [stream] = connection.streamsFor('session:data', 7)
     stream?.send('hello ')

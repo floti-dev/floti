@@ -36,6 +36,7 @@ use tokio::sync::oneshot;
 
 use super::sessions::PluginSessions;
 use crate::agent::new_conversation_id;
+use crate::platform::command_shell::{self, CommandShell};
 use crate::plugins::call::{
     CallContext, CallOrigin, CancelToken, Methods, PluginCallError, answer,
 };
@@ -81,7 +82,17 @@ struct SessionAsk {
     client: ClientId,
     plugin: String,
     asked: AskedSession,
+    /// The agent CLI the dialog said it runs on, which a yes starts.
+    backend: BackendId,
     settled: oneshot::Sender<Settled>,
+}
+
+/// The agent CLI a plugin's session runs on, as its dialog names it.
+struct RunsOn {
+    id: BackendId,
+    name: String,
+    /// Its program as a person types it, such as `codex`.
+    program: String,
 }
 
 /// What a plugin asked to start, checked.
@@ -342,6 +353,7 @@ impl Pages {
             ));
         }
         let asked = read_session_request(args.first())?;
+        let runs_on = self.runs_on()?;
         let request_id = new_conversation_id();
         let (settled, on_settle) = oneshot::channel();
         {
@@ -362,6 +374,7 @@ impl Pages {
                     client,
                     plugin: context.plugin.clone(),
                     asked: asked.clone(),
+                    backend: runs_on.id.clone(),
                     settled,
                 },
             );
@@ -376,6 +389,9 @@ impl Pages {
             cwd: asked.cwd,
             prompt: asked.prompt,
             name: asked.name,
+            backend: Some(runs_on.id),
+            backend_name: Some(runs_on.name),
+            program: Some(runs_on.program),
         };
         if self.events.emit_to::<PluginsUi>(client, &ui).is_err() {
             return Err(PluginCallError::unavailable(
@@ -431,14 +447,13 @@ impl Pages {
             let _ = ask.settled.send(Settled::Failed(message.clone()));
             return Err(message);
         };
-        // What the dialog showed is a `claude` command line, so the session
-        // is Claude Code's wherever this host runs it; a host without it
-        // (a test's fake agent) starts its default.
-        let claude = BackendId::claude_code();
-        // A folder a scan found is recorded as its project, as a start from
-        // the window is, so the session is grouped under it.
+        // The agent CLI the dialog named, which the host's order chose when
+        // it was put up, so a setting changed meanwhile starts nothing the
+        // user did not see. A folder a scan found is recorded as its
+        // project, as a start from the window is, so the session is grouped
+        // under it.
         let request = StartSessionRequest {
-            backend: hosted.runs_backend(&claude).then_some(claude),
+            backend: Some(ask.backend),
             project_path: hosted.known_project(&ask.asked.cwd),
             cwd: ask.asked.cwd,
             name: Some(ask.asked.name),
@@ -461,6 +476,27 @@ impl Pages {
                 Err(err)
             }
         }
+    }
+
+    /// The agent CLI a session the plugin asks for runs on: the host's order
+    /// for a launch that names no backend, as a start from the window has.
+    fn runs_on(&self) -> Result<RunsOn, PluginCallError> {
+        let hosted = self
+            .hosted
+            .upgrade()
+            .ok_or_else(|| PluginCallError::unavailable("the host is shutting down"))?;
+        let backend = hosted
+            .backend(None, None)
+            .map_err(PluginCallError::unavailable)?;
+        let program = backend.executable().map_or_else(
+            || backend.id().to_string(),
+            |executable| executable.fixes(command_shell::Native.family()).program,
+        );
+        Ok(RunsOn {
+            id: backend.id().clone(),
+            name: backend.name().to_owned(),
+            program,
+        })
     }
 
     /// `client` has gone: every call it holds is cancelled, and every ask

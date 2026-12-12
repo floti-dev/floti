@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 7 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 8 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -2055,7 +2055,15 @@ agentCommandsPerParent: number,
  * day, and installs one it finds. A host from before it sends none,
  * which reads as on.
  */
-updateCheck: boolean, };
+updateCheck: boolean, 
+/**
+ * The agent CLI a launch that names no backend starts on, where neither
+ * an agent nor a profile names one and this host has it installed; one
+ * it does not have falls back to the first it does. A host before
+ * protocol 4.8 sends none, which reads as the backend such a host
+ * started a launch naming none on: its first.
+ */
+defaultBackend: BackendId, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2065,7 +2073,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -2838,7 +2846,21 @@ prompt: string,
  * What the session is called, before it is made unique among the
  * running ones.
  */
-name: string, } | { "kind": "sessionWithdrawn", requestId: string, } | { "kind": "link", plugin: string, url: string, };
+name: string, 
+/**
+ * The agent CLI it runs on: the host's order for a launch that
+ * names none. A host before protocol 4.8 sends none; it runs Claude
+ * Code.
+ */
+backend?: BackendId, 
+/**
+ * That agent CLI's name on screen, such as "Codex".
+ */
+backendName?: string, 
+/**
+ * Its program as a person types it, such as `codex`.
+ */
+program?: string, } | { "kind": "sessionWithdrawn", requestId: string, } | { "kind": "link", plugin: string, url: string, };
 
 /**
  * A saved launch composition. `overlays` are composed into the session so

@@ -24,7 +24,8 @@ export {
 export {
   PluginSessionDialog,
   pluginSessionCommand,
-  type PluginSessionDialogProps
+  type PluginSessionDialogProps,
+  type PluginSessionRunsOn
 } from './components/PluginSessionDialog'
 export {
   SecretDialog,

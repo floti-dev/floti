@@ -8,9 +8,10 @@ import type { HostAdapter } from './router'
 /**
  * A host's agents: what a launcher offers and what the Agents page lists,
  * reads and edits. The window asks over its own connection, and the host
- * answers from its agents folder as it reads now. The installed agent
- * backends come from the host's welcome, which named them when the
- * connection was made.
+ * answers from its agents folder as it reads now. The agent backends come
+ * from the listing (or, from a host before 4.7, its welcome), narrowed to
+ * those whose CLI setup finds installed: the host lists every adapter it
+ * has. A host that cannot say what setup finds keeps them all.
  *
  * The host watches its agents folder only while a client listens on
  * `agents:changed`, so the subscription is held only while the window has a
@@ -44,8 +45,14 @@ export function createAgentsAdapter(link: HostReach, log: (line: string) => void
     requests: {
       'agents:list': async (): Promise<LaunchAgents> => {
         const connection = await host()
-        const listing = await connection.request('agents:list', null)
-        return launchAgentsFromHost(listing, connection.welcome.backends)
+        const [listing, setup] = await Promise.all([
+          connection.request('agents:list', null),
+          connection.request('setup:status', null).catch((error: unknown) => {
+            log(`host: setup:status failed (${(error as Error).message}); offering every agent backend`)
+            return null
+          })
+        ])
+        return launchAgentsFromHost(listing, connection.welcome.backends, setup)
       },
       'agents:read': async ({ name }) => agentFileFromHost(await (await host()).request('agents:read', { name })),
       'agents:write': async ({ name, text, expectedHash, renameFrom }) =>

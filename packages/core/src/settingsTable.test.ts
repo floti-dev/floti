@@ -46,6 +46,8 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
         good: [{}, { 'claude-code': ABSOLUTE }, { 'claude-code': ABSOLUTE, pi: OTHER }],
         bad: [undefined, 'nonsense!', null, [], [ABSOLUTE], { 'claude-code': 'claude' }, { 'claude-code': '' }, { '': ABSOLUTE }, { pi: 4 }]
       }
+    case 'backend':
+      return { good: ['claude-code', 'codex', 'other.agent_2'], bad: [...common, '', '-codex', 'two words', 'shell', 'x'.repeat(65), null, 4] }
     case 'folders': {
       const twice = [ABSOLUTE, ABSOLUTE.toUpperCase()]
       return {
@@ -209,5 +211,6 @@ describe('the settings table', () => {
     expect(settingValueWords(settingEntry('accentColor').values, null)).toBe('the theme’s own')
     expect(settingValueWords(settingEntry('scanRoots').values, [])).toBe('none')
     expect(settingValueWords(settingEntry('agentDepth').values, 3)).toBe('3')
+    expect(settingValueWords(settingEntry('defaultBackend').values, 'claude-code')).toBe('Claude Code')
   })
 })

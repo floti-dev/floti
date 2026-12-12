@@ -1,5 +1,4 @@
 import {
-  CLAUDE_CODE_BACKEND,
   PLAIN_BACKEND,
   type BadAgent,
   type EffortLevel,
@@ -94,10 +93,24 @@ export interface ResolvedLaunch {
 }
 
 /**
+ * The agent CLI a launch that names none runs on, in the host's order: the
+ * default agent CLI (`defaultBackend`) where `installed` has it, else the
+ * first installed. Null while the host has listed none.
+ */
+export function defaultLaunchBackend(
+  installed: readonly InstalledBackend[],
+  defaultBackend: string | null
+): InstalledBackend | null {
+  const wanted = defaultBackend?.toLowerCase()
+  return installed.find((each) => each.id.toLowerCase() === wanted) ?? installed[0] ?? null
+}
+
+/**
  * The values a launch in a folder shows: the person's choices, then the
  * agent's, then the folder's profile's, narrowed to what the backend chosen
  * takes. The backend is the person's, then the profile's where the agent
- * allows it, then Claude Code with no agent, then the first offered.
+ * allows it, then the default agent CLI (`defaultBackend`) with no agent,
+ * then the first offered: a default the host does not have falls through.
  */
 export function resolveLaunch(options: {
   agent: LaunchAgent | null
@@ -106,8 +119,10 @@ export function resolveLaunch(options: {
   /** The profile the folder starts with (`profileFor`). */
   folderProfile: Profile | null
   touched: Touched
+  /** The default agent CLI's backend id (the `defaultBackend` setting); null for none. */
+  defaultBackend: string | null
 }): ResolvedLaunch {
-  const { agent, installed, profiles, folderProfile, touched } = options
+  const { agent, installed, profiles, folderProfile, touched, defaultBackend } = options
   if (agent?.command != null) return plainTab(agent.command)
   const backends =
     agent === null
@@ -133,7 +148,7 @@ export function resolveLaunch(options: {
   const backend =
     offered(touched.backend?.id) ??
     offered(profile?.backend) ??
-    (agent === null ? offered(CLAUDE_CODE_BACKEND) : undefined) ??
+    (agent === null ? offered(defaultBackend) : undefined) ??
     backends[0]?.id ??
     null
   // With no descriptor (the host has listed no backends) nothing is offered

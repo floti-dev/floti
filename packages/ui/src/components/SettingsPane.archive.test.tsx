@@ -116,6 +116,8 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     onAgentLimitsChange: vi.fn(),
     showChildrenInParentTab: true,
     onShowChildrenInParentTabChange: vi.fn(),
+    defaultBackend: 'claude-code',
+    onDefaultBackendChange: vi.fn(),
     restoreWithoutAsking: false,
     onRestoreWithoutAskingChange: vi.fn(),
     quitSessions: 'end',

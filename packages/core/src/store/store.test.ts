@@ -297,6 +297,7 @@ describe('settings', () => {
       agentStartsPerParent: 20,
       agentCommandsPerParent: 3,
       showChildrenInParentTab: false,
+      defaultBackend: 'codex',
       quitSessions: { local: 'keep' },
       hosts: [{ id: 'h1', name: 'build-box', transport: { kind: 'ssh', target: 'you@build-box' } }],
       profilesCopiedToHostAt: '2026-10-29T08:00:00.000Z',
@@ -1146,6 +1147,13 @@ describe('settings validation', () => {
       bad: ['false', 'true', 0, 1, null, [], {}]
     },
     {
+      // An id the launchers look up among the host's backends; the plain
+      // backend runs a command line and is no agent CLI to start on.
+      key: 'defaultBackend',
+      good: ['claude-code', 'codex', 'my_agent.2'],
+      bad: ['', ' codex', 'two words', '-codex', 'shell', 'x'.repeat(65), null, 4, true, {}]
+    },
+    {
       // A string that reads as off would reopen sessions unasked.
       key: 'restoreWithoutAsking',
       good: [true, false],
@@ -1359,6 +1367,7 @@ describe('settings validation', () => {
       agentStartsPerParent: 20,
       agentCommandsPerParent: 3,
       showChildrenInParentTab: false,
+      defaultBackend: 'codex',
       quitSessions: { local: 'keep' },
       hosts: [{ id: 'h1', name: 'build-box', transport: { kind: 'ssh', target: 'you@build-box' } }],
       profilesCopiedToHostAt: null,
@@ -1415,6 +1424,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   agentStartsPerParent: 20,
   agentCommandsPerParent: 3,
   showChildrenInParentTab: false,
+  defaultBackend: 'codex',
   quitSessions: { local: 'keep' },
   hosts: [{ id: 'h1', name: 'build-box', transport: { kind: 'ssh', target: 'you@build-box' } }],
   profilesCopiedToHostAt: null,

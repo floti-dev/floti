@@ -199,7 +199,8 @@ describe('settings over IPC', () => {
       agentSessionsPerHost: 12,
       agentDepth: 3,
       agentStartsPerParent: 20,
-      agentCommandsPerParent: 2
+      agentCommandsPerParent: 2,
+      defaultBackend: 'codex'
     }
 
     it('refuses each one whole on this device, writing nothing of the patch it came in', async () => {

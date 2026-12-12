@@ -76,6 +76,45 @@ describe('the agents adapter', () => {
     expect(connection.payloads('agents:addShipped')).toEqual([{ name: 'reviewer' }])
   })
 
+  it('offers the launchers only the agent CLIs setup finds installed, and every one where setup cannot say', async () => {
+    const descriptor = (id: string, name: string): P.BackendDescriptor =>
+      ({
+        id,
+        name,
+        features: ['run', 'resume'],
+        models: [],
+        efforts: [],
+        modelEfforts: {},
+        auto: false,
+        sandboxRunsWorkspaceActions: false,
+        resumeCommand: null
+      }) as unknown as P.BackendDescriptor
+    const listing: P.AgentsListing = {
+      folder: 'agents',
+      readOnly: null,
+      agents: [],
+      bad: [],
+      shipped: [],
+      installed: [descriptor('claude-code', 'Claude Code'), descriptor('codex', 'Codex')]
+    }
+    const status = (installed: boolean): P.BackendStatus => ({ installed }) as unknown as P.BackendStatus
+    const codexOnly = new FakeConnection()
+      .answer('agents:list', () => listing)
+      .answer('setup:status', () => ({ backends: { 'claude-code': status(false), codex: status(true) } }))
+    const offered = await call(createAgentsAdapter(reconnectingReach(codexOnly)), 'agents:list', undefined)
+    expect(offered.backends.map((backend) => backend.id)).toEqual(['codex'])
+
+    const lines: string[] = []
+    const unsaid = new FakeConnection()
+      .answer('agents:list', () => listing)
+      .answer('setup:status', () => {
+        throw new Error('no answer')
+      })
+    const all = await call(createAgentsAdapter(reconnectingReach(unsaid), (line) => lines.push(line)), 'agents:list', undefined)
+    expect(all.backends.map((backend) => backend.id)).toEqual(['claude-code', 'codex'])
+    expect(lines.join('\n')).toContain('setup:status failed')
+  })
+
   it('subscribes to agents:changed only while the window listens, and again on a new connection', async () => {
     const first = new FakeConnection()
     const reach = reconnectingReach(first)

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   EMPTY_INVENTORY,
   type HistorySession,
+  type InstalledBackend,
   type LaunchAgent,
   type LaunchAgents,
   type Profile,
@@ -116,8 +117,9 @@ function renderMenu(overrides: Partial<NewTabMenuProps> = {}) {
   return { props, ...view }
 }
 
-async function chooseSession(): Promise<HTMLElement> {
-  await userEvent.click(within(screen.getByRole('menu', { name: 'New tab' })).getByText('Session'))
+/** Picks a session row, "Session" while the host's backends are not read, else the agent CLI's name. */
+async function chooseSession(row = 'Session'): Promise<HTMLElement> {
+  await userEvent.click(within(screen.getByRole('menu', { name: 'New tab' })).getByText(row))
   return screen.getByRole('dialog', { name: 'New session' })
 }
 
@@ -228,7 +230,8 @@ describe('NewTabMenu: session', () => {
       resume: null,
       beside: false,
       agent: null,
-      backend: null,
+      // Before the host's backends are read, the launch goes to the default agent CLI.
+      backend: 'claude-code',
       chosen: { model: null, effort: null }
     })
   })
@@ -240,7 +243,7 @@ describe('NewTabMenu: session', () => {
       initialPath: dev.path,
       agents: { agents: [], bad: [], backends: [claude], folder: '', readOnly: null, shipped: [] }
     })
-    const popover = await chooseSession()
+    const popover = await chooseSession('Claude Code')
     within(popover).getByRole('combobox', { name: 'Folder' }).focus()
     await userEvent.keyboard('{Enter}')
     expect(props.onStart).toHaveBeenCalledWith({
@@ -268,7 +271,9 @@ describe('NewTabMenu: session', () => {
       profileId: 1,
       permissionMode: 'auto',
       resume: null,
-      beside: false
+      beside: false,
+      // The dev profile names no backend: the default agent CLI.
+      backend: 'claude-code'
     })
   })
 
@@ -286,7 +291,8 @@ describe('NewTabMenu: session', () => {
       resume: payroll,
       beside: false,
       agent: null,
-      backend: null,
+      // A conversation reopens on the backend that ran it.
+      backend: 'claude-code',
       chosen: { model: null, effort: null }
     })
   })
@@ -456,7 +462,7 @@ describe('NewTabMenu: agent session', () => {
 
   it('opens the session popover at No agent, and a Recent row starts with No agent', async () => {
     const { props } = renderMenu({ agents: AGENTS })
-    const popover = await chooseSession()
+    const popover = await chooseSession('Claude Code')
     expect(within(popover).getByRole('combobox', { name: 'Agent' })).toHaveProperty('value', '')
     await userEvent.selectOptions(within(popover).getByRole('combobox', { name: 'Agent' }), 'research-lead')
     const recent = within(popover).getByRole('list', { name: 'Recent' })
@@ -464,5 +470,108 @@ describe('NewTabMenu: agent session', () => {
     const started = vi.mocked(props.onStart).mock.calls.at(-1)?.[0]
     expect(started?.project).toBe(floti)
     expect(started?.agent ?? null).toBeNull()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// One session row per agent CLI, and the popover's Backend picker
+// ---------------------------------------------------------------------------
+
+const CLAUDE_CODE: InstalledBackend = { id: 'claude-code', name: 'Claude Code', models: ['opus'], efforts: ['high'], auto: true }
+const CODEX: InstalledBackend = { id: 'codex', name: 'Codex', models: ['gpt-6'], efforts: ['low', 'high'], auto: false }
+
+function withBackends(...backends: InstalledBackend[]): LaunchAgents {
+  return { ...AGENTS, backends }
+}
+
+/** What the popover says, its pickers' lists left out: a picker offering Claude Code names no launch. */
+function saidBy(popover: HTMLElement): string {
+  const copy = popover.cloneNode(true) as HTMLElement
+  for (const select of Array.from(copy.querySelectorAll('select'))) select.remove()
+  return copy.textContent ?? ''
+}
+
+describe('NewTabMenu: one session row per agent CLI', () => {
+  it('lists one row with one backend installed, by its name, with Ctrl+N’s hint', () => {
+    renderMenu({ agents: withBackends(CLAUDE_CODE) })
+    const menu = screen.getByRole('menu', { name: 'New tab' })
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Claude CodeCtrl N',
+      'Profile session',
+      'Agent session',
+      'Terminal',
+      'Browser tab'
+    ])
+  })
+
+  it('lists a row for each installed backend, the default first with the hint', () => {
+    renderMenu({ agents: withBackends(CLAUDE_CODE, CODEX), defaultBackend: 'codex' })
+    const items = within(screen.getByRole('menu', { name: 'New tab' })).getAllByRole('menuitem')
+    expect(items.slice(0, 2).map((item) => item.textContent)).toEqual(['CodexCtrl N', 'Claude Code'])
+  })
+
+  it('keeps the host’s order, the hint on its first, when the default is not installed', () => {
+    renderMenu({ agents: withBackends(CODEX, CLAUDE_CODE), defaultBackend: 'retired-agent' })
+    const items = within(screen.getByRole('menu', { name: 'New tab' })).getAllByRole('menuitem')
+    expect(items.slice(0, 2).map((item) => item.textContent)).toEqual(['CodexCtrl N', 'Claude Code'])
+  })
+
+  it('opens the popover on the backend a row picked, naming it and not Claude Code, and starts there', async () => {
+    const { props } = renderMenu({ agents: withBackends(CLAUDE_CODE, CODEX) })
+    const popover = await chooseSession('Codex')
+    const pickers = within(popover).getAllByRole('combobox')
+    // Backend sits between Agent and Profile.
+    expect(pickers.map((picker) => picker.id.split('-').at(-1))).toEqual(['folder', 'agent', 'backend', 'profile'])
+    expect(within(popover).getByRole('combobox', { name: 'Backend' })).toHaveProperty('value', 'codex')
+    expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe('Runs Codex in ~\\.harness\\dev\\repos\\floti.')
+    expect(saidBy(popover).toLowerCase()).not.toContain('claude')
+    await userEvent.click(within(popover).getByRole('button', { name: 'Start session' }))
+    expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'codex', agent: null }))
+  })
+
+  it('launches on what its Backend picker shows once changed', async () => {
+    const { props } = renderMenu({ agents: withBackends(CLAUDE_CODE, CODEX), defaultBackend: 'codex' })
+    const popover = await chooseSession('Codex')
+    await userEvent.selectOptions(within(popover).getByRole('combobox', { name: 'Backend' }), 'Claude Code')
+    expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe('Runs claude in ~\\.harness\\dev\\repos\\floti.')
+    await userEvent.click(within(popover).getByRole('button', { name: 'Start session' }))
+    expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'claude-code' }))
+  })
+
+  it('opens on the default from the single Session row while the backends are read, and a Recent row starts on it', async () => {
+    const { props } = renderMenu({ agents: null, defaultBackend: 'codex' })
+    const popover = await chooseSession()
+    expect(within(popover).queryByRole('combobox', { name: 'Backend' })).toBeNull()
+    // Unread, Codex has no descriptor to name it: the host's id for it stands in.
+    expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe('Runs codex in ~\\.harness\\dev\\repos\\floti.')
+    const recent = within(popover).getByRole('list', { name: 'Recent' })
+    const first = within(recent).getAllByRole('button')[0]!
+    expect(first.getAttribute('title')?.startsWith('Runs codex in')).toBe(true)
+    await userEvent.click(first)
+    expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'codex' }))
+  })
+
+  it('opens an agent’s popover on the agent’s backend, not the default', async () => {
+    const { props } = renderMenu({ agents: withBackends(CLAUDE_CODE, CODEX), defaultBackend: 'codex' })
+    await userEvent.click(screen.getByText('Agent session'))
+    await userEvent.click(screen.getByText('lead'))
+    const popover = screen.getByRole('dialog', { name: 'New session' })
+    // lead runs on Claude Code alone: one backend, no picker.
+    expect(within(popover).queryByRole('combobox', { name: 'Backend' })).toBeNull()
+    await userEvent.click(within(popover).getByRole('button', { name: 'Start session' }))
+    expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'claude-code', agent: 'lead' }))
+  })
+
+  it('reopens a conversation on the backend that ran it, whatever the default', async () => {
+    const payroll = { ...conversation('a1', 'payroll export fix', NOW - 3 * HOUR), backend: 'claude-code' }
+    const { props } = renderMenu({
+      agents: withBackends(CLAUDE_CODE, CODEX),
+      defaultBackend: 'codex',
+      resumable: new Map([[floti.path.toLowerCase(), [payroll]]])
+    })
+    const popover = await chooseSession('Codex')
+    await userEvent.click(within(popover).getByRole('button', { name: 'Resume…' }))
+    await userEvent.click(within(screen.getByRole('menu', { name: 'Resume a conversation' })).getByText('payroll export fix'))
+    expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ resume: payroll, backend: 'claude-code' }))
   })
 })

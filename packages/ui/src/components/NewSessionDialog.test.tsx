@@ -1,5 +1,5 @@
 import type { InstalledBackend } from '@floti/core/types'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -163,7 +163,8 @@ describe('NewSessionDialog', () => {
       resume: null,
       beside: false,
       agent: null,
-      backend: null,
+      // Before the host's backends are read, the launch goes to the default agent CLI.
+      backend: 'claude-code',
       // What the Model and Effort pickers show is what is sent: the profile's.
       chosen: { model: 'opus', effort: null }
     })
@@ -490,6 +491,39 @@ describe('NewSessionDialog: the Agent picker', () => {
     await userEvent.selectOptions(picker('Agent'), 'research-lead')
     // One backend left: there is nothing to choose, so no picker.
     expect(within(dialog()).queryByRole('combobox', { name: 'Backend' })).toBeNull()
+  })
+
+  it('starts on the default agent CLI, naming it and not Claude Code, and on the first installed when the host lacks it', async () => {
+    const CODEX: InstalledBackend = { id: 'codex', name: 'Codex', models: ['gpt-6'], efforts: ['low', 'high'], auto: false }
+    const props = renderDialog({
+      agents: { ...AGENTS, backends: [CLAUDE_BACKEND, CODEX] },
+      initialPath: floti.path,
+      defaultBackend: 'codex'
+    })
+    expect(picker('Backend').value).toBe('codex')
+    expect(sentence()).toBe('Runs Codex in ~\\.harness\\dev\\repos\\floti.')
+    expect(sentence().toLowerCase()).not.toContain('claude')
+    await userEvent.keyboard('{Enter}')
+    expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'codex', agent: null }))
+    cleanup()
+
+    renderDialog({ agents: { ...AGENTS, backends: [CODEX, CLAUDE_BACKEND] }, defaultBackend: 'retired-agent' })
+    expect(picker('Backend').value).toBe('codex')
+  })
+
+  it('reopens a conversation on the backend that ran it, whatever the default', async () => {
+    const CODEX: InstalledBackend = { id: 'codex', name: 'Codex', models: [], efforts: [], auto: false }
+    const props = renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, CODEX] }, defaultBackend: 'codex' })
+    await userEvent.keyboard('timepiece{ArrowDown}{Enter}')
+    expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ resume: payroll, backend: 'claude-code' }))
+  })
+
+  it('names the default agent CLI before the host’s backends are read, and sends it', async () => {
+    const props = renderDialog({ agents: null, initialPath: floti.path, defaultBackend: 'codex' })
+    // Unread, Codex has no descriptor to name it: the host's id for it stands in.
+    expect(sentence()).toBe('Runs codex in ~\\.harness\\dev\\repos\\floti.')
+    await userEvent.keyboard('{Enter}')
+    expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'codex' }))
   })
 
   it('offers the chosen backend’s models, efforts and modes, Auto only where it has it, and sends what it shows', async () => {
