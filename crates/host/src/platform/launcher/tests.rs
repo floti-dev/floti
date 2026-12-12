@@ -202,3 +202,67 @@ fn a_programs_identity_is_the_file_it_runs_and_changes_when_that_file_is_rewritt
     assert_ne!(FileIdentity::of(&binary), Some(own));
     assert_eq!(FileIdentity::of(&prefix.join("missing")), None);
 }
+
+/// npm extracts a package's files with a fixed modified time, and its script
+/// is often the same bytes from one version to the next, so on a file system
+/// that keeps no creation time an `npm i -g` in place leaves the script as it
+/// was. The package's own version tells the two apart: with only that
+/// changed, the identity changes, and rewriting the manifest at the same
+/// version leaves it as it was.
+#[test]
+fn an_npm_scripts_identity_changes_with_its_packages_version_alone() {
+    let dirs = crate::testkit::TestDirs::new();
+    let prefix = dirs.folder("npm prefix");
+    let package = prefix.join("node_modules").join("@openai").join("codex");
+    let script = package.join("bin").join("codex.js");
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "import './the same script.js'\n").unwrap();
+    let manifest = package.join("package.json");
+    std::fs::write(
+        &manifest,
+        r#"{ "name": "@openai/codex", "version": "0.177.2" }"#,
+    )
+    .unwrap();
+    let shim = prefix.join("codex.cmd");
+    std::fs::write(
+        &shim,
+        npm_shim::written(r"node_modules\@openai\codex\bin\codex.js"),
+    )
+    .unwrap();
+
+    let before = FileIdentity::of(&script).expect("the script's identity");
+    assert_eq!(before.package_version.as_deref(), Some("0.177.2"));
+
+    std::fs::write(
+        &manifest,
+        r#"{ "name": "@openai/codex", "version": "0.177.3" }"#,
+    )
+    .unwrap();
+    let after = FileIdentity::of(&script).expect("the script's identity");
+    assert_eq!(
+        (&after.file, after.len, after.modified, after.created),
+        (&before.file, before.len, before.modified, before.created),
+        "the script itself is untouched"
+    );
+    assert_ne!(after, before, "the package's version alone changed it");
+    assert_eq!(
+        FileIdentity::of(&shim),
+        Some(after.clone()),
+        "through the shim"
+    );
+
+    std::fs::write(
+        &manifest,
+        "{\n  \"version\": \"0.177.3\",\n  \"name\": \"@openai/codex\"\n}\n",
+    )
+    .unwrap();
+    assert_eq!(FileIdentity::of(&script), Some(after), "the same version");
+
+    let binary = prefix.join("tool.exe");
+    std::fs::write(&binary, "a program").unwrap();
+    assert_eq!(
+        FileIdentity::of(&binary).and_then(|identity| identity.package_version),
+        None,
+        "a program that is no script has no package version"
+    );
+}

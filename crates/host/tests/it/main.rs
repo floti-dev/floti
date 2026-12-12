@@ -15,6 +15,7 @@ mod agents;
 mod attached_devices;
 mod bridge;
 mod carry;
+mod command_line;
 mod console;
 mod content;
 mod contract;

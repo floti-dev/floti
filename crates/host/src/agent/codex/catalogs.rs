@@ -35,6 +35,7 @@ use std::time::{Duration, Instant};
 
 use super::models::Catalog;
 use crate::agent::ask::{self, Asked};
+use crate::agent::kept_version::KeptVersion;
 use crate::platform::launcher::FileIdentity;
 
 /// How long after a read that timed out the catalog is asked for again.
@@ -43,15 +44,6 @@ pub const RETRY_AFTER: Duration = Duration::from_secs(60);
 /// How long past its bound a read may take: the time a tree ended at its
 /// bound takes to let go of its output.
 const AFTER_BOUND: Duration = Duration::from_secs(5);
-
-/// What `codex --version` printed for one executable, while it runs the file
-/// it ran then.
-#[derive(Debug, Clone)]
-struct Said {
-    executable: OsString,
-    identity: FileIdentity,
-    version: String,
-}
 
 /// A catalog Codex answered, and the version it was read for.
 #[derive(Debug, Clone)]
@@ -86,7 +78,7 @@ enum Reading {
 pub struct Catalogs {
     state: Mutex<Option<(OsString, Reading)>>,
     /// The version the executable asked last reported, for the file it ran.
-    said: Mutex<Option<Said>>,
+    said: KeptVersion,
     changed: Condvar,
     /// How long one read may take before Codex's tree is ended.
     within: Duration,
@@ -100,7 +92,7 @@ impl Catalogs {
     pub fn new(within: Duration, retry_after: Duration) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(None),
-            said: Mutex::new(None),
+            said: KeptVersion::new(),
             changed: Condvar::new(),
             within,
             retry_after,
@@ -167,7 +159,7 @@ impl Catalogs {
                     .then(|| answer.stdout.trim().to_owned())
                     .filter(|said| !said.is_empty());
                 if let Some(said) = &said {
-                    self.remember(executable, identity.clone(), said);
+                    self.said.record(executable, identity.clone(), said);
                 }
                 said
             }
@@ -235,7 +227,7 @@ impl Catalogs {
     /// the next read reads it afresh. A read in flight is left to find the
     /// version itself.
     pub fn reported(&self, executable: &OsString, identity: Option<FileIdentity>, version: &str) {
-        self.remember(executable, identity, version);
+        self.said.record(executable, identity, version);
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((for_executable, Reading::Read(kept))) = state.as_ref()
             && for_executable == executable
@@ -244,17 +236,6 @@ impl Catalogs {
             *state = None;
             self.changed.notify_all();
         }
-    }
-
-    /// Keeps `version` as what `executable` says while it runs the file
-    /// `identity` names; with no identity to tell a change by, nothing is
-    /// kept and the version is asked every time.
-    fn remember(&self, executable: &OsString, identity: Option<FileIdentity>, version: &str) {
-        *self.said.lock().unwrap_or_else(PoisonError::into_inner) = identity.map(|identity| Said {
-            executable: executable.clone(),
-            identity,
-            version: version.trim().to_owned(),
-        });
     }
 
     /// What `executable` says its version is (`codex --version`, trimmed),
@@ -269,24 +250,14 @@ impl Catalogs {
         identity: Option<FileIdentity>,
         env: &[(OsString, OsString)],
     ) -> Option<String> {
-        if let Some(identity) = &identity {
-            let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(said) = said.as_ref()
-                && said.executable == *executable
-                && said.identity == *identity
-            {
-                return Some(said.version.clone());
-            }
-        }
-        let answer = ask::ask(executable, &[OsString::from("--version")], env, self.within)
-            .answer()
-            .filter(|answer| answer.succeeded)?;
-        let said = answer.stdout.trim();
-        if said.is_empty() {
-            return None;
-        }
-        self.reported(executable, identity, said);
-        Some(said.to_owned())
+        let said = self.said.get_or_ask(executable, identity.clone(), || {
+            ask::ask(executable, &[OsString::from("--version")], env, self.within)
+                .answer()
+                .filter(|answer| answer.succeeded)
+                .map(|answer| answer.stdout)
+        })?;
+        self.reported(executable, identity, &said);
+        Some(said)
     }
 
     /// `executable`'s catalog as far as it has been read, without waiting:

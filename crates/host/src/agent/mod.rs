@@ -48,6 +48,7 @@ pub(crate) mod config_listing;
 pub mod guidance;
 pub mod hook;
 pub mod input;
+pub mod kept_version;
 pub mod launch_folder;
 mod plain;
 pub mod rules;

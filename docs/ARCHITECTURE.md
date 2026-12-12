@@ -731,8 +731,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     later; one Codex answered is kept for the version `codex --version`
     reported when it was read and for the identity of the file the
     executable runs (`FileIdentity` in `platform/launcher`: an npm shim's
-    script, else the program, by size and modified and created time, read
-    without running anything). While that file is unchanged nothing is run,
+    script, else the program, by size and modified and created time and,
+    for a package's script, the version its `package.json` names, since npm
+    writes a fixed modified time and often the same script; read without
+    running anything). The version is kept the way every backend keeps its
+    own (`agent/kept_version.rs`, Claude Code's too): for the executable and
+    that identity, recorded by whatever asked last, a launch, setup or
+    doctor, so all three follow an update together. While that file is unchanged nothing is run,
     so opening a launcher (`agents:list`) starts no process. Once it changes
     the version is asked again before the catalog is used: the same version
     keeps it, any other reads the catalog afresh, and a version setup or the
@@ -752,7 +757,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     anything starts, in a sentence naming the model, the level and what the
     model takes.
   - Version: `codex --version` against `TESTED_VERSIONS` (0.174.0), kept for
-    each executable once Codex answers; outside it the launch says so in its
+    the executable and the file it runs (`agent/kept_version.rs`), asked
+    again once that file changes; outside it the launch says so in its
     warnings and goes ahead.
   - Sign-in: what `codex login status` says ("Logged in using …" is signed
     in, "Not logged in" is not, anything else Unknown). It names the way it
