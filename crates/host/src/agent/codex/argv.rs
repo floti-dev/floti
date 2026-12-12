@@ -288,7 +288,7 @@ mod tests {
         let mode = permission_args(PermissionMode::DontAsk);
         let args = build(&Argv {
             resume: Some(Resume {
-                conversation_id: "01a252c7-407f-79d2-bbd6-00df68bca478",
+                conversation_id: "0190aaaa-0000-7000-8000-000000000001",
                 folder: &folder,
             }),
             extra_folders: &[],
@@ -308,7 +308,7 @@ mod tests {
             words,
             [
                 "resume",
-                "01a252c7-407f-79d2-bbd6-00df68bca478",
+                "0190aaaa-0000-7000-8000-000000000001",
                 "-C",
                 "/work/it's & done",
                 "-s",

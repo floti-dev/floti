@@ -21,6 +21,13 @@ use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 /// read again, and is passed over rather than held.
 pub(super) const MAX_LINE: usize = 32 * 1024 * 1024;
 
+/// The largest window a compressed record may ask the decoder to hold. A
+/// frame names its own window, and the decoder allocates it before reading
+/// a block, so a record could otherwise claim the decoder's default of
+/// 128 MiB. Codex's records ask for 2 MiB, or for their whole size when
+/// that is smaller, and a frame asking for more is refused as corrupt.
+pub(super) const MAX_WINDOW: u64 = 32 * 1024 * 1024;
+
 /// What Codex keeps a rollout's lines as, from its file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Encoding {
@@ -127,9 +134,11 @@ struct Frames<R> {
 
 impl<R: BufRead> Frames<R> {
     fn new(source: R) -> Self {
+        let mut decoder = FrameDecoder::new();
+        decoder.set_max_window_size(MAX_WINDOW);
         Self {
             source,
-            decoder: FrameDecoder::new(),
+            decoder,
             in_frame: false,
         }
     }
@@ -288,6 +297,32 @@ mod tests {
             format!("{first}{second}").into_bytes()
         );
         assert!(decoded(&[]).unwrap().is_empty());
+    }
+
+    /// A frame header asking for a window of `2^(10 + exponent)` bytes,
+    /// with nothing after it.
+    fn frame_asking_for_window(exponent: u8) -> Vec<u8> {
+        let mut header = 0xFD2F_B528_u32.to_le_bytes().to_vec();
+        // No single segment, content size, checksum or dictionary: the
+        // window descriptor alone sizes the window.
+        header.push(0x00);
+        header.push(exponent << 3);
+        header
+    }
+
+    #[test]
+    fn a_frame_asking_for_a_window_past_the_cap_is_refused_before_it_is_allocated() {
+        assert_eq!(1_u64 << (10 + 15), MAX_WINDOW);
+        let refused = decoded(&frame_asking_for_window(16)).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            refused.to_string().contains("window_size is too big"),
+            "{refused}"
+        );
+        // At the cap the header is taken, and what fails is the missing
+        // block after it.
+        let taken = decoded(&frame_asking_for_window(15)).unwrap_err();
+        assert!(!taken.to_string().contains("too big"), "{taken}");
     }
 
     #[test]

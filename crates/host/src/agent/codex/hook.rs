@@ -251,7 +251,7 @@ mod tests {
     #[test]
     fn session_start_names_the_conversation_and_is_idle() {
         let event = read(json!({
-            "session_id": "01a252c7-407f-79d2-bbd6-00df68bca478",
+            "session_id": "0190aaaa-0000-7000-8000-000000000001",
             "transcript_path": "C:\\rollout.jsonl",
             "cwd": "C:\\work",
             "hook_event_name": "SessionStart",
@@ -262,7 +262,7 @@ mod tests {
         assert_eq!(event.point, Point::Start);
         assert_eq!(
             event.conversation_id.as_deref(),
-            Some("01a252c7-407f-79d2-bbd6-00df68bca478")
+            Some("0190aaaa-0000-7000-8000-000000000001")
         );
     }
 

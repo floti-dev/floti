@@ -395,7 +395,7 @@ mod tests {
 
     use super::*;
 
-    const ID: &str = "01a252c7-407f-79d2-bbd6-00df68bca478";
+    const ID: &str = "0190aaaa-0000-7000-8000-000000000001";
 
     fn line(kind: &str, payload: Value) -> Value {
         json!({ "timestamp": "2026-12-07T23:12:01.250Z", "type": kind, "payload": payload })
@@ -514,8 +514,8 @@ mod tests {
     fn a_corrupt_compressed_rollout_is_skipped_and_the_others_are_still_listed() {
         let dirs = crate::testkit::TestDirs::new();
         let (sessions, day) = day(&dirs);
-        const OTHER: &str = "019c8dbd-f9dd-7d50-893e-ccef5bc8948d";
-        const EMPTY: &str = "019c8dbd-0000-7d50-893e-ccef5bc8948d";
+        const OTHER: &str = "0190aaaa-0000-7000-8000-000000000003";
+        const EMPTY: &str = "0190aaaa-0000-7000-8000-000000000004";
         let whole = compressed(&rollout_text(ID, "/work/alpha", "fix it").repeat(50));
         std::fs::write(
             day.join(format!("rollout-2026-02-23T20-42-43-{ID}.jsonl.zst")),
