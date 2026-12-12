@@ -178,14 +178,14 @@ describe('sessions over the window’s own connection', () => {
   })
 
   it('follows the record’s backend, never assuming Claude Code, in the question before its tab closes', async () => {
-    const { adapters } = world({ listed: [row({ backend: 'pi' })] })
+    const { adapters } = world({ listed: [row({ backend: 'codex' })] })
     const questions = hear(adapters, 'session:confirm')
     await ask(adapters, 'session:list')
     adapters.show([7])
     void ask(adapters, 'session:close', { id: 7 })
     await settle()
     expect(questions).toEqual([
-      expect.objectContaining({ detail: 'Ending it stops the pi session in /work dir/app.' })
+      expect.objectContaining({ detail: 'Ending it stops the Codex session in /work dir/app.' })
     ])
   })
 

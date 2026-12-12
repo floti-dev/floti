@@ -1396,7 +1396,7 @@ function Detail({
           </span>
         </Fact>
         {session.version !== null && (
-          <Fact label={record?.backend === undefined ? "Agent version" : agentCliName(record.backend)}>
+          <Fact label={agentCliName(session.backend)}>
             <span className="font-mono text-[11px] text-fg-muted">
               {session.version}
             </span>

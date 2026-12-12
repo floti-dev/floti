@@ -113,8 +113,12 @@ export const BACKEND_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 export function backendName(id: string): string {
   if (id === PLAIN_BACKEND) return PLAIN_TAB_NAME
   // Own keys only: an id the host sends is never looked up on the prototype.
-  return Object.hasOwn(AGENT_FIXES, id) ? AGENT_FIXES[id]!.name : id
+  if (Object.hasOwn(AGENT_FIXES, id)) return AGENT_FIXES[id]!.name
+  return Object.hasOwn(OTHER_AGENT_NAMES, id) ? OTHER_AGENT_NAMES[id]! : id
 }
+
+/** What Floti calls an agent CLI it knows by name but has no install or sign-in help for. */
+const OTHER_AGENT_NAMES: Readonly<Record<string, string>> = { codex: 'Codex' }
 
 /** What a row calls the plain backend. */
 const PLAIN_TAB_NAME = 'Plain tab'
@@ -124,7 +128,11 @@ const PLAIN_TAB_NAME = 'Plain tab'
  * a backend Floti has no name for: machine data, which a row sets in mono.
  */
 export function isBackendId(shown: string): boolean {
-  return shown !== PLAIN_TAB_NAME && !Object.values(AGENT_FIXES).some((fix) => fix.name === shown)
+  return (
+    shown !== PLAIN_TAB_NAME &&
+    !Object.values(AGENT_FIXES).some((fix) => fix.name === shown) &&
+    !Object.values(OTHER_AGENT_NAMES).includes(shown)
+  )
 }
 
 /** Each backend Floti knows, by its id (`CLAUDE_CODE_BACKEND`). */

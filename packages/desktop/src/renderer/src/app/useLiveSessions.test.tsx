@@ -21,6 +21,7 @@ function live(pid: number, hostSessionId: number | null): LiveSession {
     entrypoint: null,
     startedAtMs: null,
     claudeSessionId: null,
+    backend: 'claude-code',
     background: null
   }
 }

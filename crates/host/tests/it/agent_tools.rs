@@ -1416,8 +1416,8 @@ fn profile(world: &World, name: &str, root: &Path, overlay: &Path) -> u64 {
     let db = rusqlite::Connection::open(world.dirs.data.join("floti.db")).expect("open floti.db");
     db.busy_timeout(PATIENCE).unwrap();
     db.execute(
-        "INSERT INTO profiles (name, root, overlays, access, model, effort, permission_mode, agent, opening_prompt) \
-         VALUES (?1, ?2, ?3, '[]', NULL, NULL, NULL, NULL, NULL)",
+        "INSERT INTO profiles (name, root, overlays, access, permission_mode, agent, opening_prompt) \
+         VALUES (?1, ?2, ?3, '[]', NULL, NULL, NULL)",
         rusqlite::params![
             name,
             root.to_string_lossy(),

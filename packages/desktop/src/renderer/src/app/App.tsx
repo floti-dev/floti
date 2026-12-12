@@ -2457,6 +2457,7 @@ export function App(): JSX.Element {
         title: historyTitle(child),
         project: child.project,
         ...(child.agent === undefined ? {} : { agent: child.agent }),
+        ...(child.backend === undefined ? {} : { backend: child.backend }),
         ...(tab.host === undefined ? {} : { host: tab.host }),
       });
     },
@@ -3943,11 +3944,7 @@ export function App(): JSX.Element {
         if (live.hostSessionId !== null) continue;
         add(project.path.toLowerCase(), {
           id: `pid:${String(live.pid)}`,
-          label:
-            live.name ??
-            (live.background === null
-              ? "agent session"
-              : backendName(live.background.backend)),
+          label: live.name ?? backendName(live.backend),
           state: live.activity,
           // A background session is what it is, not one started outside Floti.
           note: live.background === null ? "outside Floti" : "Background",

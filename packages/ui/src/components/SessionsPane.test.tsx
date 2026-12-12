@@ -30,6 +30,7 @@ function live(
     entrypoint: "cli",
     startedAtMs: Date.now() - 60_000,
     claudeSessionId: null,
+    backend: "claude-code",
     background: null,
     ...over,
   };
