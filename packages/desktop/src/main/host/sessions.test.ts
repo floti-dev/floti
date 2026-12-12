@@ -156,7 +156,8 @@ describe('sessions through the local host', () => {
         profileId: null,
         permissionMode: 'plan',
         resume: 'c0ffee00-0000-4000-8000-000000000002',
-        backend: CLAUDE_CODE_BACKEND,
+        // None was chosen: the host reopens it on the backend that recorded it.
+        backend: null,
         cols: 90,
         rows: 20
       }

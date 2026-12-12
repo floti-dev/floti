@@ -420,9 +420,9 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
         rows: req.rows
       }),
 
-    // What the dialog showed, and nothing else: the host makes the name
-    // unique and puts the prompt last on the command line, as `claude -n
-    // <name> <prompt>` reads in the dialog.
+    // What the dialog showed, and nothing else: the folder, the name, which
+    // the host makes unique, and the first message, on the agent CLI the
+    // host's order picks.
     startWithPrompt: (req) =>
       startPlain({
         cwd: req.cwd,

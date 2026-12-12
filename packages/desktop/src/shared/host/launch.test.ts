@@ -58,9 +58,9 @@ function summary(name: string, patch: Partial<P.AgentSummary> = {}): P.AgentSumm
 }
 
 describe('launchRequestToHost', () => {
-  it('runs a session started as no agent on Claude Code, and leaves out what a launcher before agents never said', () => {
+  it('sends a session started as no agent with no backend, for the host’s order, and leaves out what a launcher before agents never said', () => {
     const sent = launchRequestToHost(request)
-    expect(sent.backend).toBe('claude-code')
+    expect(sent.backend).toBeNull()
     expect(sent).not.toHaveProperty('agent')
     expect(sent).not.toHaveProperty('chosen')
     expect(sent.projectPath).toBeNull()
@@ -164,6 +164,35 @@ describe('launchAgentsFromHost', () => {
     expect(listed?.models).toEqual(['gpt-6.3-astra', 'gpt-6.3-mini'])
     expect(listed?.efforts).toEqual(['low', 'medium', 'ultra'])
     expect(listed?.modelEfforts).toEqual({ 'gpt-6.3-mini': ['low', 'medium'] })
+  })
+
+  it('offers only the agent CLIs setup finds installed, from the listing as a host sends it', () => {
+    // A host lists every adapter it has, Claude Code first, installed or not.
+    const listing: P.AgentsListing = {
+      folder: 'agents',
+      readOnly: null,
+      agents: [],
+      bad: [],
+      shipped: [],
+      installed: [
+        descriptor('claude-code', 'Claude Code', ['run', 'resume']),
+        descriptor('codex', 'Codex', ['run', 'resume']),
+        descriptor('other-agent', 'Other Agent', ['run', 'resume']),
+        descriptor('shell', 'Shell', ['run'])
+      ]
+    }
+    const status = (installed: boolean): P.BackendStatus => ({ installed }) as unknown as P.BackendStatus
+    // Claude Code, the default out of the box, is not installed; Other agent
+    // has no executable to find, so setup reports nothing for it.
+    const setup: P.SetupStatus = { backends: { 'claude-code': status(false), codex: status(true) } }
+    const offered = launchAgentsFromHost(listing, [], setup).backends
+    expect(offered.map((backend) => backend.id)).toEqual(['codex', 'other-agent'])
+    // Where the host cannot say what setup finds, every agent backend stays.
+    expect(launchAgentsFromHost(listing, [], null).backends.map((backend) => backend.id)).toEqual([
+      'claude-code',
+      'codex',
+      'other-agent'
+    ])
   })
 
   it('counts as agent backends only those that do more than run a command line', () => {

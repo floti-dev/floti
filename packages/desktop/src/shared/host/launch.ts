@@ -1,14 +1,13 @@
 import type { AgentProblem, BadAgent, InstalledBackend, LaunchAgent, LaunchAgents } from '@floti/core/types'
 import type { LaunchSessionRequest } from '../ipc'
-import { CLAUDE_CODE_BACKEND } from './backend'
 import type * as P from './protocol'
 
 /**
- * A launcher's request as the host takes it. A session started as no agent
- * runs on Claude Code unless the launcher chose a backend, named rather than
- * left to the host's default, which a host before this one had as the user's
- * shell; one started as an agent runs on the agent's own first backend unless
- * the launcher chose one, which the host checks the agent allows.
+ * A launcher's request as the host takes it. A backend the launcher chose is
+ * named; none is sent as null, which the host resolves in its own order
+ * (the profile's, its default agent CLI where installed, the first
+ * installed). One started as an agent runs on the agent's own first backend
+ * unless the launcher chose one, which the host checks the agent allows.
  */
 export function launchRequestToHost(req: LaunchSessionRequest): P.LaunchSessionRequest {
   const agent = req.agent ?? null
@@ -19,7 +18,7 @@ export function launchRequestToHost(req: LaunchSessionRequest): P.LaunchSessionR
     profileId: req.profileId,
     permissionMode: req.permissionMode,
     resume: req.resume,
-    backend: req.backend ?? (agent === null ? CLAUDE_CODE_BACKEND : null),
+    backend: req.backend ?? null,
     ...(agent === null ? {} : { agent }),
     ...(req.chosen === undefined ? {} : { chosen: req.chosen }),
     cols: req.cols,
@@ -29,13 +28,23 @@ export function launchRequestToHost(req: LaunchSessionRequest): P.LaunchSessionR
 
 /**
  * What a host's backends are to a launcher: its agent backends, the ones
- * that do more than run a command line, in its order, each with the models,
- * effort levels and Auto its descriptor offers, and whether its sandbox runs
- * what stays in the workspace unasked.
+ * that do more than run a command line, whose CLI is installed, in its
+ * order, each with the models, effort levels and Auto its descriptor offers,
+ * and whether its sandbox runs what stays in the workspace unasked.
+ *
+ * The host lists every adapter it has, installed or not, so `setup` (the
+ * host's `setup:status`) says which are: one it reports not installed is
+ * left out, and one it reports nothing for has no executable to find and
+ * always runs, as the host's own launch order counts it. With no `setup`
+ * (the host could not say) every agent backend is kept.
  */
-export function installedBackends(backends: readonly P.BackendDescriptor[]): InstalledBackend[] {
+export function installedBackends(
+  backends: readonly P.BackendDescriptor[],
+  setup: P.SetupStatus | null = null
+): InstalledBackend[] {
   return backends
     .filter((backend) => backend.features.some((feature) => feature !== 'run'))
+    .filter((backend) => setup?.backends[backend.id]?.installed ?? true)
     .map((backend) => ({
       id: backend.id,
       name: backend.name,
@@ -66,7 +75,8 @@ const DEFAULT_AGENT = 'default'
  */
 export function launchAgentsFromHost(
   listing: P.AgentsListing,
-  backends: readonly P.BackendDescriptor[]
+  backends: readonly P.BackendDescriptor[],
+  setup: P.SetupStatus | null = null
 ): LaunchAgents {
   return {
     agents: listing.agents
@@ -75,7 +85,7 @@ export function launchAgentsFromHost(
     bad: listing.bad.map(badAgentFromHost),
     // A host from 4.7 lists its backends as they are now (an agent CLI
     // updated since the connection was made); an older one's welcome stands.
-    backends: installedBackends(listing.installed ?? backends),
+    backends: installedBackends(listing.installed ?? backends, setup),
     folder: listing.folder,
     readOnly: listing.readOnly,
     shipped: listing.shipped.map(({ name, description }) => ({ name, description }))
