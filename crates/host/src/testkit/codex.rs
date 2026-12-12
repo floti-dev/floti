@@ -81,6 +81,35 @@ impl FakeCodex {
         std::fs::write(self.home.join("fake-version"), version).expect("write fake-version");
     }
 
+    /// Updates it in place to report `version`, as `npm i -g @openai/codex`
+    /// does: the program keeps its path, and the package's script and the
+    /// program are written again. The script grows by a line, so the file
+    /// the program runs is not the one it was.
+    pub fn update_in_place(&self, version: &str) {
+        self.report_version(version);
+        let script = self.package_script();
+        let mut text = std::fs::read_to_string(&script).expect("the package's script");
+        text.push_str(&format!("// {version}\n"));
+        std::fs::write(&script, text).expect("rewrite the package's script");
+        let program = std::fs::read(&self.program).expect("the program");
+        std::fs::write(&self.program, program).expect("rewrite the program");
+    }
+
+    /// The script the package's program runs.
+    fn package_script(&self) -> PathBuf {
+        let prefix = self
+            .program
+            .ancestors()
+            .find(|folder| folder.join("node_modules").is_dir())
+            .expect("the npm prefix");
+        prefix
+            .join("node_modules")
+            .join("@openai")
+            .join("codex")
+            .join("bin")
+            .join("codex.js")
+    }
+
     /// Makes `codex login status` say it is not logged in.
     pub fn sign_out(&self) {
         std::fs::write(self.home.join("fake-signed-out"), "").expect("write fake-signed-out");
@@ -97,6 +126,22 @@ impl FakeCodex {
     /// holding its output open.
     pub fn hang_on_catalog(&self) {
         std::fs::write(self.home.join("fake-models-hang"), "").expect("write fake-models-hang");
+    }
+
+    /// Makes `codex debug models` hold its answer until
+    /// [`FakeCodex::release_catalog`].
+    pub fn hold_catalog(&self) {
+        std::fs::write(self.home.join("fake-models-hold"), "").expect("write fake-models-hold");
+    }
+
+    /// Whether a `codex debug models` is holding its answer now.
+    pub fn catalog_held(&self) -> bool {
+        self.home.join("fake-models-held").is_file()
+    }
+
+    /// Lets a held `codex debug models` answer.
+    pub fn release_catalog(&self) {
+        let _ = std::fs::remove_file(self.home.join("fake-models-hold"));
     }
 
     /// Makes `codex debug models` answer again.

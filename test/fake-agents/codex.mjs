@@ -36,6 +36,8 @@
 //   file is there it never answers, and starts a process of its own that
 //   holds its output open, as a Codex waiting on its sandbox's setup does;
 //   it writes its own pid and that process's to `fake-models-hang.pids`.
+//   While a `fake-models-hold` file is there it writes `fake-models-held`
+//   and answers once the hold is removed, as a Codex slow to answer does.
 // - `-c key=value`, any number: the value is read as TOML, and as a literal
 //   string where it is not TOML, as Codex reads it; each is logged in
 //   `config` with what it read. It takes `hooks.<Event>`,
@@ -269,6 +271,17 @@ if (parsed.command === 'debug' && parsed.rest.length === 1 && parsed.rest[0] ===
     // Never answers: nothing after this runs.
     await new Promise(() => setInterval(() => {}, 60000))
   } else {
+    if (existsSync(homeFile('fake-models-hold'))) {
+      writeFileSync(homeFile('fake-models-held'), `${process.pid}\n`)
+      await new Promise((done) => {
+        const poll = setInterval(() => {
+          if (!existsSync(homeFile('fake-models-hold'))) {
+            clearInterval(poll)
+            done()
+          }
+        }, 20)
+      })
+    }
     const file = homeFile('fake-models.json')
     out(existsSync(file) ? `${readFileSync(file, 'utf8').trim()}\n` : `${JSON.stringify(CATALOG)}\n`)
     process.exit(0)

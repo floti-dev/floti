@@ -11,13 +11,15 @@
 //! itself up, is not taken for one without a catalog until the host restarts.
 //!
 //! A read that answered is kept for the version `codex --version` reported
-//! when it was made. An update in place (`npm i -g @openai/codex`) keeps the
-//! executable's path and changes its catalog, so once [`RECHECK_AFTER`] has
-//! passed the version is asked again before the kept catalog is used: the
-//! same version keeps it, another one reads the catalog afresh. A version
-//! reported anywhere else in the host ([`Catalogs::reported`]) drops a
-//! catalog kept for another. A catalog read for one version is never served
-//! once another has been seen.
+//! when it was made, and for the identity of the file the executable runs
+//! ([`FileIdentity`]: its size and times, read from the disk). An update in
+//! place (`npm i -g @openai/codex`) keeps the executable's path and rewrites
+//! that file, so a kept catalog whose file changed has its version asked
+//! again before it is used: the same version keeps it, another one reads the
+//! catalog afresh. While the file is unchanged nothing is run, so opening a
+//! launcher starts no process. A version reported anywhere else in the host
+//! ([`Catalogs::reported`]) drops a catalog kept for another. A catalog read
+//! for one version is never served once another has been seen.
 
 use std::ffi::OsString;
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
@@ -25,15 +27,10 @@ use std::time::{Duration, Instant};
 
 use super::ask::{self, Asked};
 use super::models::Catalog;
+use crate::platform::launcher::FileIdentity;
 
 /// How long after a read that timed out the catalog is asked for again.
 pub const RETRY_AFTER: Duration = Duration::from_secs(60);
-
-/// How long a version check stands before a kept catalog is checked again:
-/// long enough that the reads of one welcome or one launcher opening share a
-/// check, short enough that the first launcher opened after an update finds
-/// the new version.
-pub const RECHECK_AFTER: Duration = Duration::from_secs(5);
 
 /// How long past its bound a read may take: the time a tree ended at its
 /// bound takes to let go of its output.
@@ -48,8 +45,9 @@ struct Kept {
     /// The catalog it printed, or `None` for one that printed none Floti
     /// reads.
     catalog: Option<Catalog>,
-    /// When its version was last asked.
-    checked: Instant,
+    /// The file the executable ran when its version was last asked; `None`
+    /// when it could not be read, and the version is asked every time.
+    identity: Option<FileIdentity>,
 }
 
 /// Where the read of one executable's catalog stands.
@@ -75,38 +73,39 @@ pub struct Catalogs {
     within: Duration,
     /// How long after a read that went unanswered it is asked again.
     retry_after: Duration,
-    /// How long a kept catalog's version check stands.
-    recheck_after: Duration,
 }
 
 impl Catalogs {
-    /// Reads asked `within` their bound, asked again `retry_after` one went
-    /// unanswered, and kept catalogs checked against Codex's version once
-    /// `recheck_after` has passed ([`ask::ASK_WITHIN`], [`RETRY_AFTER`] and
-    /// [`RECHECK_AFTER`] for a host).
-    pub fn new(within: Duration, retry_after: Duration, recheck_after: Duration) -> Arc<Self> {
+    /// Reads asked `within` their bound, and asked again `retry_after` one
+    /// went unanswered ([`ask::ASK_WITHIN`] and [`RETRY_AFTER`] for a host).
+    pub fn new(within: Duration, retry_after: Duration) -> Arc<Self> {
         Arc::new(Self {
             state: Mutex::new(None),
             changed: Condvar::new(),
             within,
             retry_after,
-            recheck_after,
         })
     }
 
     /// Starts reading `executable`'s catalog on a thread of its own, with
-    /// `env` added to its environment, unless it is in flight, was read or
-    /// checked less than [`RECHECK_AFTER`] ago, or failed less than
-    /// [`RETRY_AFTER`] ago. A kept catalog is checked against the version
-    /// Codex reports now, and read again only when that differs.
-    pub fn read_ahead(self: &Arc<Self>, executable: &OsString, env: Vec<(OsString, OsString)>) {
+    /// `env` added to its environment, unless it is in flight, was read for
+    /// the file it runs now (`identity`), or failed less than
+    /// [`RETRY_AFTER`] ago. A kept catalog whose file changed is checked
+    /// against the version Codex reports now, and read again only when that
+    /// differs.
+    pub fn read_ahead(
+        self: &Arc<Self>,
+        executable: &OsString,
+        identity: Option<FileIdentity>,
+        env: Vec<(OsString, OsString)>,
+    ) {
         let checking = {
             let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
             let (due, checking) = match state.as_ref() {
                 Some((for_executable, reading)) if for_executable == executable => match reading {
                     Reading::InFlight { .. } => (false, None),
                     Reading::Read(kept) => (
-                        kept.checked.elapsed() >= self.recheck_after,
+                        identity.is_none() || kept.identity != identity,
                         Some(kept.clone()),
                     ),
                     Reading::Unanswered(at) => (at.elapsed() >= self.retry_after, None),
@@ -127,7 +126,7 @@ impl Catalogs {
         let catalogs = Arc::clone(self);
         let executable = executable.clone();
         std::thread::spawn(move || {
-            let reading = catalogs.read_now(&executable, &env, checking);
+            let reading = catalogs.read_now(&executable, identity, &env, checking);
             catalogs.settle(&executable, reading);
         });
     }
@@ -137,6 +136,7 @@ impl Catalogs {
     fn read_now(
         &self,
         executable: &OsString,
+        identity: Option<FileIdentity>,
         env: &[(OsString, OsString)],
         checking: Option<Kept>,
     ) -> Reading {
@@ -145,24 +145,17 @@ impl Catalogs {
                 .succeeded
                 .then(|| answer.stdout.trim().to_owned())
                 .filter(|said| !said.is_empty()),
-            // A Codex too slow to say its version keeps the catalog it has
-            // until the next check; one without a catalog is read regardless.
+            // A Codex too slow to say its version keeps the catalog it has,
+            // with the identity it was read for, so the next read asks
+            // again; one without a catalog is read regardless.
             Asked::TimedOut | Asked::NotStarted => match checking {
-                Some(kept) => {
-                    return Reading::Read(Kept {
-                        checked: Instant::now(),
-                        ..kept
-                    });
-                }
+                Some(kept) => return Reading::Read(kept),
                 None => None,
             },
         };
         if let Some(kept) = checking {
             if version.is_some() && kept.version == version {
-                return Reading::Read(Kept {
-                    checked: Instant::now(),
-                    ..kept
-                });
+                return Reading::Read(Kept { identity, ..kept });
             }
             // Another version: the catalog kept for the last one is not
             // served while this one's is read.
@@ -175,7 +168,7 @@ impl Catalogs {
                     .succeeded
                     .then(|| Catalog::parse(&answer.stdout))
                     .flatten(),
-                checked: Instant::now(),
+                identity,
             }),
             Asked::TimedOut | Asked::NotStarted => Reading::Unanswered(Instant::now()),
         }
@@ -258,14 +251,15 @@ impl Catalogs {
         }
     }
 
-    /// `executable`'s catalog, read now if it is not known or its version
-    /// is due a check, waiting for the read within its bound.
+    /// `executable`'s catalog, read now if it is not known or the file it
+    /// runs changed, waiting for the read within its bound.
     pub fn read(
         self: &Arc<Self>,
         executable: &OsString,
+        identity: Option<FileIdentity>,
         env: Vec<(OsString, OsString)>,
     ) -> Option<Catalog> {
-        self.read_ahead(executable, env);
+        self.read_ahead(executable, identity, env);
         // A read asks twice, the version and the catalog, each ending its
         // tree at its bound; the rest is the time a tree ended takes to let
         // go of its output.

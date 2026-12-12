@@ -1111,3 +1111,44 @@ fn an_agent_file_keeps_a_level_only_codex_defines() {
         Some(&EffortLevel::new("max"))
     );
 }
+
+/// An agent naming a level only Codex's catalog lists, with no model, is
+/// judged against the catalog once it is read: a start in the moments after
+/// a host start or an update, while the first read has not answered, waits
+/// for it within its bound instead of refusing the level (and so running the
+/// agent on its next backend).
+#[test]
+fn a_codex_only_level_with_no_model_waits_for_the_catalog_read_instead_of_being_refused() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.use_catalog(&serde_json::json!({ "models": [{
+        "slug": "gpt-6.3-astra",
+        "visibility": "list",
+        "priority": 1,
+        "supported_reasoning_levels": [{ "effort": "low" }, { "effort": "ultra" }]
+    }] }));
+    codex.hold_catalog();
+    let backend = codex.backend();
+    let agent = good(
+        "astra",
+        "---\nbackend: codex\neffort:\n  codex: ultra\n---\nWork.\n",
+    );
+    // The read is answered only once the judgement below is waiting on it.
+    let release = std::thread::scope(|scope| {
+        let release = scope.spawn(|| {
+            let deadline = std::time::Instant::now() + crate::testkit::PATIENCE;
+            while !codex.catalog_held() && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            let held = codex.catalog_held();
+            codex.release_catalog();
+            held
+        });
+        assert_eq!(agent.refusal_on(&backend, None), None);
+        release.join().unwrap()
+    });
+    assert!(
+        release,
+        "the catalog read was held while the agent was judged"
+    );
+}

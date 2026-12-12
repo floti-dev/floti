@@ -470,11 +470,16 @@ fn a_catalog_read_that_went_unanswered_is_asked_again() {
         OsString::from("CODEX_HOME"),
         codex.home().as_os_str().to_owned(),
     )];
-    let catalogs = catalogs::Catalogs::new(Duration::from_secs(1), Duration::ZERO, Duration::ZERO);
+    let identity = || FileIdentity::of(codex.program());
+    let catalogs = catalogs::Catalogs::new(Duration::from_secs(1), Duration::ZERO);
     codex.hang_on_catalog();
     for read in ["the first read", "the read asked again"] {
         codex.forget_hung_pids();
-        assert_eq!(catalogs.read(&executable, env.clone()), None, "{read}");
+        assert_eq!(
+            catalogs.read(&executable, identity(), env.clone()),
+            None,
+            "{read}"
+        );
         // A Codex ended at the bound before it got as far as hanging wrote
         // no pids; one that did has its whole tree ended.
         if let Some(pids) = codex.hung_pids() {
@@ -485,7 +490,7 @@ fn a_catalog_read_that_went_unanswered_is_asked_again() {
     }
     codex.answer_catalog();
     let read = polled("the catalog, asked again", || {
-        catalogs.read(&executable, env.clone())
+        catalogs.read(&executable, identity(), env.clone())
     });
     assert_eq!(read.listed(), ["gpt-6-luna", "gpt-5.6-luna"]);
 }
@@ -505,35 +510,84 @@ fn catalog_listing(slug: &str) -> serde_json::Value {
     }] })
 }
 
-/// An update in place keeps the executable's path and changes its catalog.
-/// Once the kept catalog's version is due a check, Codex is asked its
-/// version again, and the catalog of the version it reports now is read;
-/// the same version keeps what was read.
+/// An update in place keeps the executable's path and rewrites the file it
+/// runs. While that file is unchanged the kept catalog is served and nothing
+/// is run, whatever Codex would print now; once it changes, Codex is asked
+/// its version again and the new version's catalog is read.
 #[test]
-fn a_catalog_is_read_again_when_codex_reports_another_version() {
+fn a_catalog_is_read_again_only_when_the_file_codex_runs_changes() {
     let dirs = TestDirs::new();
     let codex = crate::testkit::FakeCodex::install(&dirs);
     let executable = codex.program().as_os_str().to_owned();
+    let identity = || FileIdentity::of(codex.program());
     let env = vec![(
         OsString::from("CODEX_HOME"),
         codex.home().as_os_str().to_owned(),
     )];
-    let catalogs = catalogs::Catalogs::new(ask::ASK_WITHIN, Duration::ZERO, Duration::ZERO);
+    let catalogs = catalogs::Catalogs::new(ask::ASK_WITHIN, Duration::ZERO);
     codex.report_version("0.177.2");
     codex.use_catalog(&catalog_listing("gpt-6.2"));
-    let read = catalogs.read(&executable, env.clone()).expect("a catalog");
+    let read = catalogs
+        .read(&executable, identity(), env.clone())
+        .expect("a catalog");
     assert_eq!(read.listed(), ["gpt-6.2"]);
 
-    // The same version keeps the catalog read for it, whatever Codex would
-    // print now.
-    codex.use_catalog(&catalog_listing("gpt-6.2-again"));
-    let kept = catalogs.read(&executable, env.clone()).expect("a catalog");
-    assert_eq!(kept.listed(), ["gpt-6.2"]);
-
+    // The file is unchanged: no version is asked and the catalog stands,
+    // though Codex would now report another version and catalog.
     codex.report_version("0.177.3");
     codex.use_catalog(&catalog_listing("gpt-6.3-astra"));
-    let updated = catalogs.read(&executable, env).expect("a catalog");
+    let kept = catalogs
+        .read(&executable, identity(), env.clone())
+        .expect("a catalog");
+    assert_eq!(kept.listed(), ["gpt-6.2"]);
+
+    codex.update_in_place("0.177.3");
+    let updated = catalogs
+        .read(&executable, identity(), env.clone())
+        .expect("a catalog");
     assert_eq!(updated.listed(), ["gpt-6.3-astra"]);
+
+    // Written again at the same version (a reinstall): the version is asked,
+    // it is the same, and the catalog read for it stands.
+    codex.use_catalog(&catalog_listing("gpt-6.3-again"));
+    codex.update_in_place("0.177.3");
+    let reinstalled = catalogs
+        .read(&executable, identity(), env)
+        .expect("a catalog");
+    assert_eq!(reinstalled.listed(), ["gpt-6.3-astra"]);
+}
+
+/// Opening the launcher asks the backend's choices ahead and waits for any
+/// in flight: with Codex's file unchanged nothing is in flight and the kept
+/// models are offered at once; after an update in place the next opening
+/// offers the new version's, with no host restart.
+#[test]
+fn the_choices_are_read_again_after_an_update_in_place_and_not_before() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.report_version("0.177.2");
+    codex.use_catalog(&catalog_listing("gpt-6.2"));
+    let backend = codex.backend();
+    let open_launcher = || {
+        backend.read_choices_ahead();
+        backend.choices_read_within(crate::testkit::PATIENCE);
+        backend.capabilities().models
+    };
+    assert_eq!(open_launcher(), ["gpt-6.2"]);
+
+    // Had anything run, it would have found 0.177.3, stopped serving the
+    // kept catalog and held on reading the new one: the opening would wait
+    // it out and offer no model. A read started is in flight before its
+    // thread runs, so the wait cannot miss it.
+    codex.report_version("0.177.3");
+    codex.use_catalog(&catalog_listing("gpt-6.3-astra"));
+    codex.hold_catalog();
+    assert_eq!(open_launcher(), ["gpt-6.2"]);
+    assert!(!codex.catalog_held(), "nothing was run");
+    codex.release_catalog();
+
+    codex.update_in_place("0.177.3");
+    assert_eq!(open_launcher(), ["gpt-6.3-astra"]);
 }
 
 /// A version the host learns elsewhere (setup and the status checks ask

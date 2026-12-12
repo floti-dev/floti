@@ -296,6 +296,14 @@ pub trait AgentBackend: Send + Sync {
         self.efforts()
     }
 
+    /// The levels a start that names no model is judged against: by default
+    /// [`AgentBackend::efforts`]. An agent whose levels are still being read
+    /// waits for the read within its bound, as a launch does, so a level is
+    /// never refused only because the first read has not answered yet.
+    fn efforts_for_start(&self) -> Vec<EffortLevel> {
+        self.efforts()
+    }
+
     /// The levels of each listed model whose levels differ from
     /// [`AgentBackend::efforts`], for a picker to narrow to the chosen
     /// model's. None by default: every model takes the agent's levels.

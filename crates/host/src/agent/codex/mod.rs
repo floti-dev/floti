@@ -82,7 +82,7 @@ use super::{
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{Native as NativeShell, ShellFamily};
 use crate::platform::folders::UserEnv;
-use crate::platform::launcher::{self, Program, ProgramLauncher};
+use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher};
 use crate::workspace::discovery::scan::manifest_of;
 use crate::workspace::discovery::suggest::find_enclosing_workspace;
 use crate::{Error, Result};
@@ -178,11 +178,7 @@ pub struct CodexBackend {
 
 impl CodexBackend {
     pub fn new(settings: CodexSettings) -> Self {
-        let catalogs = catalogs::Catalogs::new(
-            settings.ask_within,
-            catalogs::RETRY_AFTER,
-            catalogs::RECHECK_AFTER,
-        );
+        let catalogs = catalogs::Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER);
         Self {
             id: BackendId::new(ID),
             settings,
@@ -249,15 +245,20 @@ impl CodexBackend {
     /// read; `None` with none to ask, one that printed no catalog, or one
     /// that did not answer.
     pub fn catalog(&self) -> Option<models::Catalog> {
-        let executable = self.executable_found()?.into_os_string();
-        self.catalogs.read(&executable, self.session_env())
+        let executable = self.executable_found()?;
+        let identity = FileIdentity::of(&executable);
+        self.catalogs
+            .read(&executable.into_os_string(), identity, self.session_env())
     }
 
     /// Its catalog as far as it has been read, without waiting; a read is
     /// started where none has been.
     fn catalog_known(&self) -> Option<models::Catalog> {
-        let executable = self.executable_found()?.into_os_string();
-        self.catalogs.read_ahead(&executable, self.session_env());
+        let executable = self.executable_found()?;
+        let identity = FileIdentity::of(&executable);
+        let executable = executable.into_os_string();
+        self.catalogs
+            .read_ahead(&executable, identity, self.session_env());
         self.catalogs.known(&executable)
     }
 
@@ -268,9 +269,7 @@ impl CodexBackend {
         let model = model.map(str::trim).filter(|model| !model.is_empty());
         let takes = match model {
             Some(model) => self.efforts_of(model),
-            None => self
-                .catalog()
-                .map_or_else(models::without_catalog, |catalog| catalog.efforts()),
+            None => self.efforts_for_start(),
         };
         models::refusal(model, effort, &takes)
     }
@@ -587,6 +586,13 @@ impl AgentBackend for CodexBackend {
         catalog
             .model(model)
             .map_or_else(|| catalog.efforts(), |known| known.efforts.clone())
+    }
+
+    /// The levels some listed model takes, waiting for the catalog to be
+    /// read.
+    fn efforts_for_start(&self) -> Vec<EffortLevel> {
+        self.catalog()
+            .map_or_else(models::without_catalog, |catalog| catalog.efforts())
     }
 
     fn read_choices_ahead(&self) {

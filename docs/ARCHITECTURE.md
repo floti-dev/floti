@@ -672,14 +672,19 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     a read still in flight, so a client that connects later is offered a
     catalog read since. A read that went unanswered is asked again a minute
     later; one Codex answered is kept for the version `codex --version`
-    reported when it was read. Once that is five seconds old the version is
-    asked again before the catalog is used: the same version keeps it, any
-    other reads the catalog afresh, and a version setup or the status checks
-    see drops a catalog kept for another, so an update in place
+    reported when it was read and for the identity of the file the
+    executable runs (`FileIdentity` in `platform/launcher`: an npm shim's
+    script, else the program, by size and modified and created time, read
+    without running anything). While that file is unchanged nothing is run,
+    so opening a launcher (`agents:list`) starts no process. Once it changes
+    the version is asked again before the catalog is used: the same version
+    keeps it, any other reads the catalog afresh, and a version setup or the
+    status checks see drops a catalog kept for another, so an update in place
     (`npm i -g @openai/codex`) shows its models without a host restart and
-    an older version's catalog is never served for a newer one. A launch
-    waits for the read, within
-    its bound. The launchers offer the models Codex's picker lists
+    an older version's catalog is never served for a newer one. A launch,
+    and a start judging an agent's effort with no model
+    (`AgentBackend::efforts_for_start`), waits for the read within its
+    bound. The launchers offer the models Codex's picker lists
     (`visibility: list`), in its order, and each model's own levels, Codex's
     words as its catalog prints them (`ultra`, `persistent` and any other);
     with no catalog to read they offer no model and the five levels every

@@ -225,7 +225,10 @@ impl AgentDefinition {
             // The model's own levels where the agent names one: a backend's
             // models may differ in the levels they take.
             let model = self.model_for(backend.id());
-            let takes = model.map_or_else(|| backend.efforts(), |model| backend.efforts_of(model));
+            let takes = model.map_or_else(
+                || backend.efforts_for_start(),
+                |model| backend.efforts_of(model),
+            );
             if !takes.contains(&effort) {
                 return Some(match model {
                     Some(model) => format!(
