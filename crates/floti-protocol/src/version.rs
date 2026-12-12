@@ -15,7 +15,7 @@
 //!   only to a connection that agreed the minor adding it (as
 //!   `WorkspacePart::known_at` does). A closed set of words may open to any
 //!   word on the same terms: the earlier minor is sent only the words it
-//!   had (as `EffortLevel::known_at` and `efforts_known_at` do). A field's
+//!   had. A field's
 //!   schema `default` may change, since it is never on the wire.
 //! - A **major** is any removal or change of shape: a channel, type, field or
 //!   variant removed or renamed, a field's type changed, an optional field

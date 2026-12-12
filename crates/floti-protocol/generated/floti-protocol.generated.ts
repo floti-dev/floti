@@ -723,8 +723,7 @@ models: Array<string>,
 /**
  * The effort levels it takes, its own words, lowest first. Empty is an
  * agent with no effort setting, or a host before protocol 4.4, and a
- * launch that names one is refused. A client before protocol 4.7 is
- * sent only the levels it can read ([`EffortLevel::known_at`]).
+ * launch that names one is refused.
  */
 efforts: Array<EffortLevel>, 
 /**
@@ -1503,10 +1502,6 @@ cwd: string | null, overlays: Array<string>, };
  * `model_reasoning_effort`). Each backend lists its own words
  * ([`crate::BackendDescriptor::efforts`]); a launch naming one its model
  * lacks is refused.
- *
- * Before protocol 4.7 it was a closed set of five words, and a client on
- * 4.6 fails to read any other. The host sends such a client only those five
- * ([`EffortLevel::known_at`], [`efforts_known_at`]).
  */
 export type EffortLevel = string;
 

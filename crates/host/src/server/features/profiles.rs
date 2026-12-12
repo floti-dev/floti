@@ -14,10 +14,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use floti_protocol::ProtocolVersion;
 use floti_protocol::channel::Router;
 use floti_protocol::channels::sessions::{
-    EFFORT_WORDS_AT, ProfileDelete, ProfileDeleted, ProfileExport, ProfileImport, ProfileList,
+    ProfileDelete, ProfileDeleted, ProfileExport, ProfileImport, ProfileList,
     ProfilePin, ProfileSave, ProfilesChanged,
 };
 
@@ -25,9 +24,6 @@ use super::{Caller, Feature, FeatureContext};
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
 use crate::workspace::profiles::{self, store};
-
-/// The protocol a profile's backend arrived in.
-const BACKEND_KNOWN_AT: ProtocolVersion = ProtocolVersion::new(4, 4);
 
 pub(crate) struct Profiles {
     hosted: Arc<Hosted>,
@@ -57,40 +53,15 @@ impl Profiles {
 }
 
 impl Feature for Profiles {
-    fn requests<'a>(&'a self, caller: Caller, router: &mut Router<'a>) {
+    fn requests<'a>(&'a self, _: Caller, router: &mut Router<'a>) {
         router
             .handle::<ProfileList>(|()| {
                 store::list(self.hosted.ledger().store().connection()).map_err(text)
             })
-            .handle::<ProfileSave>(move |mut request| {
+            .handle::<ProfileSave>(move |request| {
                 let saved = {
                     let held = self.hosted.ledger().store();
                     let conn = held.connection();
-                    // A client before 4.4 knows no backend, so its draft
-                    // names none: an update keeps the one the host has
-                    // stored rather than moving the profile onto the
-                    // launcher's default.
-                    let stored = match request.id {
-                        Some(id) if caller.protocol < EFFORT_WORDS_AT => {
-                            store::read(conn, id).map_err(text)?
-                        }
-                        _ => None,
-                    };
-                    if let Some(stored) = stored {
-                        if caller.protocol < BACKEND_KNOWN_AT {
-                            request.draft.backend = stored.backend;
-                        }
-                        // A level the client could not read was sent to it
-                        // as none: a none back keeps it.
-                        if request.draft.effort.is_none()
-                            && stored
-                                .effort
-                                .as_ref()
-                                .is_some_and(|effort| !effort.known_at(caller.protocol))
-                        {
-                            request.draft.effort = stored.effort;
-                        }
-                    }
                     profiles::save(conn, &request).map_err(text)?
                 };
                 if saved.profile.is_some() {

@@ -16,7 +16,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
-use crate::channels::sessions::{EFFORT_WORDS_AT, EffortLevel};
+use crate::channels::sessions::EffortLevel;
 use crate::version::ProtocolVersion;
 
 /// Names an agent backend, such as `claude-code`.
@@ -114,8 +114,7 @@ pub struct BackendDescriptor {
     pub models: Vec<String>,
     /// The effort levels it takes, its own words, lowest first. Empty is an
     /// agent with no effort setting, or a host before protocol 4.4, and a
-    /// launch that names one is refused. A client before protocol 4.7 is
-    /// sent only the levels it can read ([`EffortLevel::known_at`]).
+    /// launch that names one is refused.
     #[serde(default)]
     pub efforts: Vec<EffortLevel>,
     /// The levels of each model whose levels are not all of `efforts`, in
@@ -225,23 +224,10 @@ impl BackendDescriptor {
     }
 
     /// This backend as a connection speaking `protocol` is told it: its
-    /// workspace support names only the parts that version can read, and
-    /// its efforts only the levels that version can read.
+    /// workspace support names only the parts that version can read.
     pub fn known_at(&self, protocol: ProtocolVersion) -> Self {
-        let words = protocol >= EFFORT_WORDS_AT;
         Self {
             workspace: self.workspace.known_at(protocol),
-            efforts: self
-                .efforts
-                .iter()
-                .filter(|level| level.known_at(protocol))
-                .cloned()
-                .collect(),
-            model_efforts: if words {
-                self.model_efforts.clone()
-            } else {
-                BTreeMap::new()
-            },
             ..self.clone()
         }
     }

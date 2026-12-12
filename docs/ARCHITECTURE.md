@@ -817,11 +817,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   Codex's from its catalog per model. A descriptor's `efforts` are the
   backend's levels, lowest first, and `modelEfforts` narrows them per model;
   a model it does not name takes `efforts`. A launch naming a level its
-  model lacks is refused in a sentence. A client on 4.6 read five words
-  only, so the host sends such a client only those
-  (`EffortLevel::known_at`, and `efforts_known_at` on every channel in
-  `EFFORT_CHANNELS`): another level reads as none, and a profile it saves
-  with none keeps the level it was not shown.
+  model lacks is refused in a sentence.
 - No launcher and no host prefers one agent CLI. The default agent CLI is
   the host's `defaultBackend` setting (Settings > Sessions, kept by each host
   since the CLIs installed differ by computer, Claude Code out of the box).
