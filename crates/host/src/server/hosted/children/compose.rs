@@ -342,7 +342,8 @@ disallowed_tools: frobnicate(x)
         let chosen = agent_composition(&partial, &codex, Some(&both), None).unwrap();
         assert_eq!(chosen.model.as_deref(), Some("gpt-6.3"));
         assert_eq!(chosen.effort, Some(EffortLevel::new("high")));
-        let partial_on_claude_profile = agent_composition(&partial, &codex, Some(&claudes), None).unwrap();
+        let partial_on_claude_profile =
+            agent_composition(&partial, &codex, Some(&claudes), None).unwrap();
         assert_eq!(partial_on_claude_profile.model.as_deref(), Some("gpt-6.3"));
         assert_eq!(partial_on_claude_profile.effort, None);
         let tuned = agent("---\nmodel:\n  codex: gpt-6-luna\neffort:\n  codex: low\n---\n");

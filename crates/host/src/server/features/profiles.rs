@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::sessions::{
-    ProfileDelete, ProfileDeleted, ProfileExport, ProfileImport, ProfileList,
-    ProfilePin, ProfileSave, ProfilesChanged,
+    ProfileDelete, ProfileDeleted, ProfileExport, ProfileImport, ProfileList, ProfilePin,
+    ProfileSave, ProfilesChanged,
 };
 
 use super::{Caller, Feature, FeatureContext};

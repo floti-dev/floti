@@ -737,8 +737,26 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   launch's hook, tools and rules. Claude Code's transcripts are found by
   scanning `projects/*` for `<uuid>.jsonl`, never by deriving a path; Codex's
   by walking `$CODEX_HOME/sessions/<year>/<month>/<day>` for
-  `rollout-<time>-<id>.jsonl` (`agent/codex/history.rs`), compacted ones
-  included, read only.
+  `rollout-<time>-<id>.jsonl` and `rollout-<time>-<id>.jsonl.zst`
+  (`agent/codex/history.rs`), compacted ones included, read only. Codex
+  compresses older rollouts in place to Zstandard; `agent/codex/lines.rs`
+  streams either kind a line at a time, decoding the compressed one with
+  `ruzstd` (pure Rust) and checking each frame's checksum. Where an id has
+  both, the plain one is read: it is whole while the compressed one may
+  still be being written. A message is named by its line's place in the
+  file, which compression does not change, so a rollout compressed between
+  two passes keeps its one row, its prompts and its archived messages. A
+  rollout that cannot be read (a compressed one cut short or corrupt) is
+  left out of the pass with the reason in the host's log, and the pass goes
+  on.
+- Whether a conversation can be reopened is its backend's call, by its id
+  (`HistorySource::holds`), not whether the path the index saved is still a
+  file: an agent moves or compresses its records between passes, and its
+  own resume finds them by id (`codex resume <id>` finds a compressed
+  rollout and reads the folder it recorded). The host refuses a resume in one sentence when the folder it
+  ran in is gone or the backend no longer holds a record of it, and History
+  says why a row cannot be resumed (`unresumableSentence` in
+  `ui/src/lib/historyPalette.ts`).
 - History indexes every backend that keeps history, one pass each into the
   same tables of `floti.db`, each row naming its backend (`backend`); a
   backend's pass writes and forgets only its own rows and archive cursors,

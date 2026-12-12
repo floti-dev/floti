@@ -80,6 +80,10 @@ rustls = { version = "=0.23.46", default-features = false, features = [
     "std",
     "tls12",
 ] }
+# Codex's compressed conversation records (`.jsonl.zst`), read by History.
+# A pure-Rust streaming decoder: no C toolchain, and a frame's checksum is
+# checked, so a corrupt record is refused rather than misread.
+ruzstd = "0.9"
 # floti update's signature check: each download's minisign signature,
 # verified with the public key built into the binary. Verification only, in
 # pure Rust; the releases are signed elsewhere.

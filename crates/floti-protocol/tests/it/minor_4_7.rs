@@ -93,7 +93,6 @@ fn a_model_takes_its_own_levels_or_else_the_backends() {
     assert_eq!(codex.efforts_of(Some("gpt-6.3")), levels(&["low", "high"]));
     assert_eq!(codex.efforts_of(Some("gpt-6.3-astra")), codex.efforts);
     assert_eq!(codex.efforts_of(None), codex.efforts);
-
 }
 
 #[test]

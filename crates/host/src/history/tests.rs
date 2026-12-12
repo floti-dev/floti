@@ -840,6 +840,13 @@ fn codex(world: &Claude) -> CodexBackend {
 /// Writes a Codex rollout for `id` in `cwd`: its meta, one prompt as the TUI
 /// shows it and the answer, as Codex writes them.
 fn rollout(world: &Claude, id: &str, cwd: &Path, at_ms: u64, prompt: &str) -> PathBuf {
+    let file = codex_day(world, "07").join(format!("rollout-2026-12-07T16-11-59-{id}.jsonl"));
+    std::fs::write(&file, rollout_text(id, cwd, at_ms, &[prompt])).unwrap();
+    file
+}
+
+/// A day's folder of Codex's sessions in December 2026.
+fn codex_day(world: &Claude, day: &str) -> PathBuf {
     let dir = world
         .dirs
         .home
@@ -847,22 +854,47 @@ fn rollout(world: &Claude, id: &str, cwd: &Path, at_ms: u64, prompt: &str) -> Pa
         .join("sessions")
         .join("2026")
         .join("12")
-        .join("07");
+        .join(day);
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join(format!("rollout-2026-12-07T16-11-59-{id}.jsonl"));
+    dir
+}
+
+/// A rollout's lines: its meta, then each prompt as the TUI shows it with
+/// an answer after it.
+fn rollout_text(id: &str, cwd: &Path, at_ms: u64, prompts: &[&str]) -> String {
     let cwd = cwd.display().to_string();
-    let lines = [
-        json!({ "timestamp": iso(at_ms), "type": "session_meta",
-                "payload": { "id": id, "cwd": cwd, "timestamp": iso(at_ms) } }),
-        json!({ "timestamp": iso(at_ms), "type": "event_msg",
-                "payload": { "type": "user_message", "message": prompt } }),
-        json!({ "timestamp": iso(at_ms + 1000), "type": "response_item",
-                "payload": { "type": "message", "role": "assistant",
-                             "content": [{ "type": "output_text", "text": "Noted." }] } }),
-    ];
-    let text: String = lines.iter().map(|line| format!("{line}\n")).collect();
-    std::fs::write(&file, text).unwrap();
-    file
+    let mut lines = vec![json!({ "timestamp": iso(at_ms), "type": "session_meta",
+        "payload": { "id": id, "cwd": cwd, "timestamp": iso(at_ms) } })];
+    for (n, prompt) in (0..).zip(prompts) {
+        let at = at_ms + n * 2000;
+        lines.push(json!({ "timestamp": iso(at), "type": "event_msg",
+            "payload": { "type": "user_message", "message": prompt } }));
+        lines.push(
+            json!({ "timestamp": iso(at + 1000), "type": "response_item",
+            "payload": { "type": "message", "role": "assistant",
+                         "content": [{ "type": "output_text", "text": "Noted." }] } }),
+        );
+    }
+    lines.iter().map(|line| format!("{line}\n")).collect()
+}
+
+/// Compresses `plain` to `<plain>.zst` as Codex does to an older rollout,
+/// and removes the plain one when `remove` says the compression finished.
+fn compress_rollout(plain: &Path, remove: bool) -> PathBuf {
+    let text = std::fs::read(plain).unwrap();
+    let packed = PathBuf::from(format!("{}.zst", plain.display()));
+    std::fs::write(
+        &packed,
+        ruzstd::encoding::compress_to_vec(
+            text.as_slice(),
+            ruzstd::encoding::CompressionLevel::Fastest,
+        ),
+    )
+    .unwrap();
+    if remove {
+        std::fs::remove_file(plain).unwrap();
+    }
+    packed
 }
 
 fn pass_as(store: &Mutex<Store>, source: &dyn HistorySource, backend: &BackendId) {
@@ -997,4 +1029,179 @@ fn a_backend_whose_pass_fails_is_named_and_the_backends_after_it_are_still_index
     let listed = session_of(&store, CODEX_ONE).expect("Codex's pass still ran");
     assert_eq!(listed.backend, codex_id);
     assert_eq!(prompts_of(&store, CODEX_ONE), ["fix the export"]);
+}
+
+// ---------------------------------------------------------------------------
+// Codex's rollouts as Codex moves and compresses them
+// ---------------------------------------------------------------------------
+
+const CODEX_TWO: &str = "44444444-4444-4444-8444-444444444444";
+
+/// What the index and the archive hold of Codex conversation `id`: its
+/// prompts, the file its session row names, and its archived messages' ids.
+fn codex_rows(store: &Mutex<Store>, id: &str) -> (Vec<String>, Option<String>, Vec<String>) {
+    let guard = store.lock().unwrap();
+    let backend = BackendId::new("codex");
+    let index = HistoryIndex::new(guard.connection(), &backend);
+    let prompts = index
+        .prompts(id)
+        .unwrap()
+        .into_iter()
+        .map(|prompt| prompt.text)
+        .collect();
+    let file = index
+        .session(id)
+        .unwrap()
+        .and_then(|session| session.transcript_file);
+    let messages = archive::read_conversation(guard.connection(), id)
+        .unwrap()
+        .map(|conversation| {
+            conversation
+                .messages
+                .into_iter()
+                .map(|message| message.uuid)
+                .collect()
+        })
+        .unwrap_or_default();
+    (prompts, file, messages)
+}
+
+fn codex_cursors(store: &Mutex<Store>) -> Vec<String> {
+    archive::indexed_files(store.lock().unwrap().connection(), &BackendId::new("codex"))
+        .unwrap()
+        .into_keys()
+        .collect()
+}
+
+#[test]
+fn a_rollout_compressed_between_passes_keeps_its_one_row_its_prompts_its_messages_and_resume() {
+    let world = Claude::new();
+    let beta = world.project("beta");
+    let codex_id = BackendId::new("codex");
+    let plain =
+        codex_day(&world, "07").join(format!("rollout-2026-12-07T16-11-59-{CODEX_ONE}.jsonl"));
+    std::fs::write(
+        &plain,
+        rollout_text(CODEX_ONE, &beta, T0, &["fix the export", "and the import"]),
+    )
+    .unwrap();
+    let store = Mutex::new(world.open_store());
+    let codex = codex(&world);
+    let source = codex.history().unwrap();
+    pass_as(&store, source, &codex_id);
+    let (prompts, file, messages) = codex_rows(&store, CODEX_ONE);
+    assert_eq!(prompts, ["fix the export", "and the import"]);
+    assert_eq!(file.as_deref(), Some(text_of(&plain).as_str()));
+    assert_eq!(messages.len(), 4);
+
+    // Partway: the compressed copy is there beside the whole plain one,
+    // which is still the one read.
+    let packed = compress_rollout(&plain, false);
+    pass_as(&store, source, &codex_id);
+    assert_eq!(
+        codex_rows(&store, CODEX_ONE),
+        (prompts.clone(), file, messages.clone())
+    );
+
+    // Done: only the compressed one is left.
+    std::fs::remove_file(&plain).unwrap();
+    assert!(source.holds(CODEX_ONE).unwrap(), "resumable before a pass");
+    pass_as(&store, source, &codex_id);
+    let (after_prompts, after_file, after_messages) = codex_rows(&store, CODEX_ONE);
+    assert_eq!(after_prompts, prompts, "no prompt twice, none lost");
+    assert_eq!(after_file.as_deref(), Some(text_of(&packed).as_str()));
+    assert_eq!(after_messages, messages, "the same messages, archived once");
+    assert_eq!(codex_cursors(&store), [text_of(&packed)]);
+    let indexed = read_indexed(store.lock().unwrap().connection(), &codex_id).unwrap();
+    assert_eq!(
+        (indexed.summary.sessions, indexed.summary.resumable),
+        (1, 1)
+    );
+
+    // An unchanged compressed rollout is not read again.
+    let before = codex_rows(&store, CODEX_ONE);
+    pass_as(&store, source, &codex_id);
+    assert_eq!(codex_rows(&store, CODEX_ONE), before);
+}
+
+#[test]
+fn a_moved_rollout_and_one_id_in_two_days_are_one_session_with_each_prompt_once() {
+    let world = Claude::new();
+    let beta = world.project("beta");
+    let codex_id = BackendId::new("codex");
+    let first =
+        codex_day(&world, "07").join(format!("rollout-2026-12-07T16-11-59-{CODEX_ONE}.jsonl"));
+    std::fs::write(
+        &first,
+        rollout_text(CODEX_ONE, &beta, T0, &["fix the export"]),
+    )
+    .unwrap();
+    let other = rollout(&world, CODEX_TWO, &beta, T0 + 50_000, "ship it");
+    let store = Mutex::new(world.open_store());
+    let codex = codex(&world);
+    let source = codex.history().unwrap();
+    pass_as(&store, source, &codex_id);
+    let (prompts, _, messages) = codex_rows(&store, CODEX_ONE);
+    assert_eq!(prompts, ["fix the export"]);
+
+    // Moved to another day's folder, and compressed there.
+    let moved = codex_day(&world, "09").join(first.file_name().unwrap());
+    std::fs::rename(&first, &moved).unwrap();
+    let moved = compress_rollout(&moved, true);
+    pass_as(&store, source, &codex_id);
+    assert_eq!(
+        codex_rows(&store, CODEX_ONE),
+        (prompts.clone(), Some(text_of(&moved)), messages.clone())
+    );
+
+    // The same id in a second day's folder, a fuller record of the same
+    // conversation, plain: it is the one read, and nothing is counted twice.
+    let fuller =
+        codex_day(&world, "10").join(format!("rollout-2026-12-10T09-00-00-{CODEX_ONE}.jsonl"));
+    std::fs::write(
+        &fuller,
+        rollout_text(CODEX_ONE, &beta, T0, &["fix the export", "and the import"]),
+    )
+    .unwrap();
+    pass_as(&store, source, &codex_id);
+    let (prompts, file, messages) = codex_rows(&store, CODEX_ONE);
+    assert_eq!(prompts, ["fix the export", "and the import"]);
+    assert_eq!(file, Some(text_of(&fuller)));
+    assert_eq!(messages.len(), 4, "the first two archived once");
+    let indexed = read_indexed(store.lock().unwrap().connection(), &codex_id).unwrap();
+    assert_eq!(
+        (indexed.summary.sessions, indexed.summary.resumable),
+        (2, 2)
+    );
+    assert_eq!(codex_rows(&store, CODEX_TWO).0, ["ship it"]);
+    assert!(other.is_file());
+}
+
+#[test]
+fn a_corrupt_compressed_rollout_is_skipped_and_the_pass_indexes_the_rest() {
+    let world = Claude::new();
+    let beta = world.project("beta");
+    let codex_id = BackendId::new("codex");
+    let plain = rollout(&world, CODEX_ONE, &beta, T0, "fix the export");
+    let packed = compress_rollout(&plain, true);
+    let whole = std::fs::read(&packed).unwrap();
+    std::fs::write(&packed, &whole[..whole.len() - 6]).unwrap();
+    rollout(&world, CODEX_TWO, &beta, T0 + 50_000, "ship it");
+    let store = Mutex::new(world.open_store());
+    let codex = codex(&world);
+    let indexed = index_history(
+        || store.lock().unwrap(),
+        codex.history().unwrap(),
+        &codex_id,
+        &|| true,
+    )
+    .expect("the pass runs to the end");
+    assert_eq!(indexed.summary.error, None);
+    assert_eq!(indexed.summary.sessions, 1);
+    assert_eq!(codex_rows(&store, CODEX_TWO).0, ["ship it"]);
+    assert_eq!(codex_rows(&store, CODEX_ONE).0, Vec::<String>::new());
+}
+
+fn text_of(path: &Path) -> String {
+    path.display().to_string()
 }

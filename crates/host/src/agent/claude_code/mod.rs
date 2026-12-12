@@ -962,6 +962,10 @@ impl HistorySource for ClaudeCodeBackend {
         history::transcript(&self.settings.config_dir, conversation_id)
     }
 
+    fn holds(&self, conversation_id: &str) -> Result<bool> {
+        history::holds(&self.settings.config_dir, conversation_id)
+    }
+
     fn prompt_record(&self) -> Option<&dyn PromptRecord> {
         Some(self)
     }

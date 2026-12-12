@@ -1,0 +1,356 @@
+//! A rollout's lines, read as a stream whether Codex left it plain
+//! (`.jsonl`) or compressed it (`.jsonl.zst`), as Codex does to older
+//! conversations.
+//!
+//! The file is never held whole, decompressed or not: lines are cut from a
+//! buffered stream, one at a time, and a line longer than [`MAX_LINE`] is
+//! passed over without being kept. A compressed record is decoded frame by
+//! frame (Zstandard allows several in one file, and skippable frames between
+//! them), and a frame whose checksum does not match what it decoded to is
+//! refused, so a corrupt record is never read as if it were whole.
+
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read};
+use std::path::Path;
+
+use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
+use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
+
+/// The longest line kept. Codex writes a tool's whole output, and an image
+/// as base64, on one line; a line past this is no turn anybody wants to
+/// read again, and is passed over rather than held.
+pub(super) const MAX_LINE: usize = 32 * 1024 * 1024;
+
+/// The largest window a compressed record may ask the decoder to hold. A
+/// frame names its own window, and the decoder allocates it before reading
+/// a block, so a record could otherwise claim the decoder's default of
+/// 128 MiB. Codex's records ask for 2 MiB, or for their whole size when
+/// that is smaller, and a frame asking for more is refused as corrupt.
+pub(super) const MAX_WINDOW: u64 = 32 * 1024 * 1024;
+
+/// What Codex keeps a rollout's lines as, from its file name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Encoding {
+    /// `.jsonl`, appended to as the conversation goes.
+    Plain,
+    /// `.jsonl.zst`, Zstandard, written once Codex has done with it.
+    Zstd,
+}
+
+impl Encoding {
+    pub(super) const PLAIN_SUFFIX: &'static str = ".jsonl";
+    pub(super) const ZSTD_SUFFIX: &'static str = ".jsonl.zst";
+
+    /// The encoding a file name's suffix says, and the name without it, or
+    /// `None` for a file that is neither.
+    pub(super) fn split(file_name: &str) -> Option<(&str, Self)> {
+        if let Some(stem) = file_name.strip_suffix(Self::ZSTD_SUFFIX) {
+            return Some((stem, Self::Zstd));
+        }
+        file_name
+            .strip_suffix(Self::PLAIN_SUFFIX)
+            .map(|stem| (stem, Self::Plain))
+    }
+}
+
+/// Calls `each` with every complete line of `file` and its place among the
+/// file's lines, counting from 0 and counting blank and overlong lines too,
+/// so a line's place is the same whichever encoding holds it.
+///
+/// Only lines that end are read: a plain rollout may be half written at its
+/// end, even mid-character, and its last line is read once it ends. A line
+/// over [`MAX_LINE`] bytes is skipped. An error is the file failing to open
+/// or read, or a compressed record that is cut short or corrupt; the lines
+/// before it have been given to `each` by then, and the caller decides what
+/// they are worth.
+pub(super) fn for_each_line(
+    file: &Path,
+    encoding: Encoding,
+    each: impl FnMut(usize, &[u8]),
+) -> io::Result<()> {
+    let opened = File::open(file)?;
+    match encoding {
+        Encoding::Plain => split_lines(BufReader::new(opened), MAX_LINE, each),
+        Encoding::Zstd => split_lines(
+            BufReader::new(Frames::new(BufReader::new(opened))),
+            MAX_LINE,
+            each,
+        ),
+    }
+}
+
+/// Cuts `reader` into lines at `\n`, keeping at most `max_line` bytes of
+/// one at a time.
+fn split_lines(
+    mut reader: impl BufRead,
+    max_line: usize,
+    mut each: impl FnMut(usize, &[u8]),
+) -> io::Result<()> {
+    let mut line = Vec::new();
+    let mut overlong = false;
+    let mut at = 0;
+    loop {
+        let (used, ended) = {
+            let available = match reader.fill_buf() {
+                Ok(available) => available,
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                Err(err) => return Err(err),
+            };
+            if available.is_empty() {
+                // What is left never ended: a line still being written.
+                return Ok(());
+            }
+            let end = available.iter().position(|&byte| byte == b'\n');
+            let piece = &available[..end.unwrap_or(available.len())];
+            if !overlong {
+                if line.len() + piece.len() > max_line {
+                    overlong = true;
+                    line = Vec::new();
+                } else {
+                    line.extend_from_slice(piece);
+                }
+            }
+            (piece.len() + usize::from(end.is_some()), end.is_some())
+        };
+        reader.consume(used);
+        if ended {
+            if !overlong {
+                each(at, &line);
+            }
+            at += 1;
+            line.clear();
+            overlong = false;
+        }
+    }
+}
+
+/// A Zstandard stream's decoded bytes, across every frame in it.
+struct Frames<R> {
+    source: R,
+    decoder: FrameDecoder,
+    /// Whether a frame has been started and not yet drained.
+    in_frame: bool,
+}
+
+impl<R: BufRead> Frames<R> {
+    fn new(source: R) -> Self {
+        let mut decoder = FrameDecoder::new();
+        decoder.set_max_window_size(MAX_WINDOW);
+        Self {
+            source,
+            decoder,
+            in_frame: false,
+        }
+    }
+
+    /// Starts the next frame, past any skippable ones. `false` at the end of
+    /// the stream.
+    fn next_frame(&mut self) -> io::Result<bool> {
+        loop {
+            if self.source.fill_buf()?.is_empty() {
+                return Ok(false);
+            }
+            match self.decoder.reset(&mut self.source) {
+                Ok(()) => return Ok(true),
+                Err(FrameDecoderError::ReadFrameHeaderError(ReadFrameHeaderError::SkipFrame {
+                    length,
+                    ..
+                })) => {
+                    let skipped = io::copy(
+                        &mut (&mut self.source).take(u64::from(length)),
+                        &mut io::sink(),
+                    )?;
+                    if skipped != u64::from(length) {
+                        return Err(corrupt("a skippable frame is cut short"));
+                    }
+                }
+                Err(err) => return Err(corrupt(err)),
+            }
+        }
+    }
+
+    /// Refuses a finished frame whose checksum, where it carries one, is
+    /// not that of what it decoded to.
+    fn check_finished_frame(&self) -> io::Result<()> {
+        match (
+            self.decoder.get_checksum_from_data(),
+            self.decoder.get_calculated_checksum(),
+        ) {
+            (Some(written), Some(decoded)) if written != decoded => {
+                Err(corrupt("its checksum does not match what it decodes to"))
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+impl<R: BufRead> Read for Frames<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        loop {
+            if !self.in_frame {
+                if !self.next_frame()? {
+                    return Ok(0);
+                }
+                self.in_frame = true;
+            }
+            while self.decoder.can_collect() == 0 && !self.decoder.is_finished() {
+                self.decoder
+                    .decode_blocks(&mut self.source, BlockDecodingStrategy::UptoBlocks(1))
+                    .map_err(corrupt)?;
+            }
+            let read = self.decoder.read(buf)?;
+            if read > 0 {
+                return Ok(read);
+            }
+            // Finished and drained.
+            self.check_finished_frame()?;
+            self.in_frame = false;
+        }
+    }
+}
+
+fn corrupt(reason: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, reason.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+    use super::*;
+
+    fn lines_of(bytes: &[u8], max_line: usize) -> (Vec<(usize, String)>, io::Result<()>) {
+        let mut seen = Vec::new();
+        let result = split_lines(bytes, max_line, |at, line| {
+            seen.push((at, String::from_utf8_lossy(line).into_owned()));
+        });
+        (seen, result)
+    }
+
+    fn decoded(bytes: &[u8]) -> io::Result<Vec<u8>> {
+        let mut out = Vec::new();
+        Frames::new(bytes).read_to_end(&mut out)?;
+        Ok(out)
+    }
+
+    #[test]
+    fn a_file_names_encoding_is_its_suffix() {
+        assert_eq!(
+            Encoding::split("rollout-x.jsonl"),
+            Some(("rollout-x", Encoding::Plain))
+        );
+        assert_eq!(
+            Encoding::split("rollout-x.jsonl.zst"),
+            Some(("rollout-x", Encoding::Zstd))
+        );
+        assert_eq!(Encoding::split("rollout-x.jsonl.bak"), None);
+        assert_eq!(Encoding::split("rollout-x.zst"), None);
+    }
+
+    #[test]
+    fn only_lines_that_end_are_read_and_each_keeps_its_place() {
+        let (seen, result) = lines_of(b"one\n\nthree\r\nhalf wri", 64);
+        result.unwrap();
+        assert_eq!(
+            seen,
+            [
+                (0, "one".to_owned()),
+                (1, String::new()),
+                (2, "three\r".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_line_past_the_limit_is_passed_over_and_still_counted() {
+        let long = "x".repeat(40);
+        let text = format!("short\n{long}\nafter\n");
+        // A reader that hands out a few bytes at a time, so the long line
+        // arrives in pieces, as it would from a large file.
+        let reader = BufReader::with_capacity(7, text.as_bytes());
+        let mut seen = Vec::new();
+        split_lines(reader, 16, |at, line| {
+            seen.push((at, String::from_utf8_lossy(line).into_owned()));
+        })
+        .unwrap();
+        assert_eq!(seen, [(0, "short".to_owned()), (2, "after".to_owned())]);
+    }
+
+    #[test]
+    fn a_compressed_stream_decodes_to_what_was_compressed_across_frames_and_skippable_ones() {
+        let first = "line one\nline two\n".repeat(500);
+        let second = "line three\n".repeat(500);
+        let mut stream = compress_to_vec(first.as_bytes(), CompressionLevel::Fastest);
+        // A skippable frame: magic 0x184D2A50, a length, that many bytes.
+        stream.extend_from_slice(&0x184D_2A50_u32.to_le_bytes());
+        stream.extend_from_slice(&3_u32.to_le_bytes());
+        stream.extend_from_slice(b"abc");
+        stream.extend(compress_to_vec(
+            second.as_bytes(),
+            CompressionLevel::Fastest,
+        ));
+        assert_eq!(
+            decoded(&stream).unwrap(),
+            format!("{first}{second}").into_bytes()
+        );
+        assert!(decoded(&[]).unwrap().is_empty());
+    }
+
+    /// A frame header asking for a window of `2^(10 + exponent)` bytes,
+    /// with nothing after it.
+    fn frame_asking_for_window(exponent: u8) -> Vec<u8> {
+        let mut header = 0xFD2F_B528_u32.to_le_bytes().to_vec();
+        // No single segment, content size, checksum or dictionary: the
+        // window descriptor alone sizes the window.
+        header.push(0x00);
+        header.push(exponent << 3);
+        header
+    }
+
+    #[test]
+    fn a_frame_asking_for_a_window_past_the_cap_is_refused_before_it_is_allocated() {
+        assert_eq!(1_u64 << (10 + 15), MAX_WINDOW);
+        let refused = decoded(&frame_asking_for_window(16)).unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            refused.to_string().contains("window_size is too big"),
+            "{refused}"
+        );
+        // At the cap the header is taken, and what fails is the missing
+        // block after it.
+        let taken = decoded(&frame_asking_for_window(15)).unwrap_err();
+        assert!(!taken.to_string().contains("too big"), "{taken}");
+    }
+
+    #[test]
+    fn a_compressed_stream_cut_short_or_damaged_is_an_error_not_a_shorter_record() {
+        let text = (0..2000)
+            .map(|n| format!("{{\"n\":{n},\"text\":\"turn {n}\"}}\n"))
+            .collect::<String>();
+        let whole = compress_to_vec(text.as_bytes(), CompressionLevel::Fastest);
+        let cut = &whole[..whole.len() / 2];
+        assert_eq!(
+            decoded(cut).unwrap_err().kind(),
+            io::ErrorKind::InvalidData,
+            "cut short"
+        );
+        // A byte changed inside the last block: its checksum, or the block
+        // itself, says so.
+        let mut damaged = whole.clone();
+        let at = damaged.len() - 8;
+        damaged[at] ^= 0x5a;
+        assert_eq!(
+            decoded(&damaged).unwrap_err().kind(),
+            io::ErrorKind::InvalidData,
+            "damaged"
+        );
+        assert_eq!(
+            decoded(b"not zstd at all").unwrap_err().kind(),
+            io::ErrorKind::InvalidData,
+            "not a frame"
+        );
+    }
+}

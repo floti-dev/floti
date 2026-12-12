@@ -302,8 +302,8 @@ fn it_reads_and_answers_codexs_events_as_codex_sent_them() {
     let cwd = dirs.folder("my app");
     let event = |name: &str, command: &str| {
         json!({
-            "session_id": "01a252c6-4711-7180-9c2f-24e6a4b113a3",
-            "turn_id": "01a252c6-48f2-7030-b14e-c64c62244eea",
+            "session_id": "0190aaaa-0000-7000-8000-000000000002",
+            "turn_id": "0190aaaa-0000-7000-8000-0000000000a1",
             "transcript_path": "rollout.jsonl",
             "cwd": cwd,
             "hook_event_name": name,
@@ -314,7 +314,7 @@ fn it_reads_and_answers_codexs_events_as_codex_sent_them() {
         })
         .to_string()
     };
-    let start = json!({"session_id": "01a252c7-407f", "cwd": cwd,
+    let start = json!({"session_id": "0190aaaa-0000", "cwd": cwd,
                        "hook_event_name": "SessionStart", "source": "startup"});
     assert_eq!(
         hook("codex", Some(&folder), start.to_string().as_bytes()),
@@ -322,7 +322,7 @@ fn it_reads_and_answers_codexs_events_as_codex_sent_them() {
     );
     let status = read_status(&folder).unwrap();
     assert_eq!(status.state, HookState::Idle);
-    assert_eq!(status.conversation_id.as_deref(), Some("01a252c7-407f"));
+    assert_eq!(status.conversation_id.as_deref(), Some("0190aaaa-0000"));
 
     // Before a tool only a refusal is printed: Codex takes no other answer.
     let (printed, code) = hook(

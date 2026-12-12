@@ -34,7 +34,11 @@ pub fn entry<'a, V>(map: &'a BTreeMap<String, V>, backend: &BackendId) -> Option
 }
 
 /// `map` with `backend`'s entry set to `value`, or taken out for none.
-fn with_entry<V>(mut map: BTreeMap<String, V>, backend: &BackendId, value: Option<V>) -> BTreeMap<String, V> {
+fn with_entry<V>(
+    mut map: BTreeMap<String, V>,
+    backend: &BackendId,
+    value: Option<V>,
+) -> BTreeMap<String, V> {
     map.retain(|key, _| !key.eq_ignore_ascii_case(backend.as_str()));
     if let Some(value) = value {
         map.insert(backend.as_str().to_owned(), value);
@@ -70,7 +74,9 @@ pub fn saved_choices(draft: &ProfileDraft, stored: Option<&Profile>) -> (Models,
     let models = match &draft.models {
         Some(models) => clean_models(models),
         None => with_entry(
-            stored.map(|profile| profile.models.clone()).unwrap_or_default(),
+            stored
+                .map(|profile| profile.models.clone())
+                .unwrap_or_default(),
             &own,
             draft
                 .model
@@ -83,7 +89,9 @@ pub fn saved_choices(draft: &ProfileDraft, stored: Option<&Profile>) -> (Models,
     let efforts = match &draft.efforts {
         Some(efforts) => clean_efforts(efforts),
         None => with_entry(
-            stored.map(|profile| profile.efforts.clone()).unwrap_or_default(),
+            stored
+                .map(|profile| profile.efforts.clone())
+                .unwrap_or_default(),
             &own,
             draft.effort.clone(),
         ),

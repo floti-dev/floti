@@ -691,7 +691,10 @@ fn a_profiles_one_model_and_effort_become_its_own_backends_or_claude_codes() {
     );
     assert_eq!(claude.model.as_deref(), Some("opus"));
     let codex = by_name("codex");
-    assert_eq!(codex.models, [("codex".to_owned(), "gpt-6.3".to_owned())].into());
+    assert_eq!(
+        codex.models,
+        [("codex".to_owned(), "gpt-6.3".to_owned())].into()
+    );
     assert_eq!(
         codex.efforts,
         [("codex".to_owned(), EffortLevel::new("ultra"))].into()

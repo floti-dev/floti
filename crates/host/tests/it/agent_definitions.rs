@@ -4101,13 +4101,15 @@ async fn a_launch_takes_the_profiles_model_and_effort_for_its_own_backend_in_bot
         .execute(
             "UPDATE profiles SET models = ?1 WHERE id = ?2",
             rusqlite::params![
-                serde_json::to_string(&BTreeMap::from([(CLAUDE, "opus"), (OTHER, "large")])).unwrap(),
+                serde_json::to_string(&BTreeMap::from([(CLAUDE, "opus"), (OTHER, "large")]))
+                    .unwrap(),
                 both_row
             ],
         )
         .expect("give the profile a model for the other agent");
     let claude_only =
-        u64::try_from(world.profile("claude only", &folder, Some("sonnet"), Some("low"), None)).unwrap();
+        u64::try_from(world.profile("claude only", &folder, Some("sonnet"), Some("low"), None))
+            .unwrap();
     let on = |backend: &str, profile: u64| LaunchSessionRequest {
         profile_id: Some(profile),
         backend: Some(BackendId::new(backend)),
@@ -4124,7 +4126,10 @@ async fn a_launch_takes_the_profiles_model_and_effort_for_its_own_backend_in_bot
     let other = world.launch(on(OTHER, both)).await.expect("it starts");
     assert_eq!(other.run.model(), Some("large"), "{:?}", other.run.argv);
     // A profile with Claude Code's alone gives the other agent neither.
-    let bare = world.launch(on(OTHER, claude_only)).await.expect("it starts");
+    let bare = world
+        .launch(on(OTHER, claude_only))
+        .await
+        .expect("it starts");
     assert_eq!(bare.run.model(), None, "{:?}", bare.run.argv);
     // A launcher that sends Claude Code's model to the other agent is held
     // to the other agent's: the profile's, or its default.

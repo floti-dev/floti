@@ -1,11 +1,13 @@
 //! Codex's conversations, read from its rollouts and nothing else.
 //!
 //! A conversation's rollout is
-//! `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<local start>-<id>.jsonl`. It is
-//! found by scanning those folders for a file ending in its id, never from
-//! the `transcript_path` a hook is given, which on a resume is the same file
-//! spelled with `\\?\` in front. A resume appends to the conversation's own
-//! rollout, so one file holds every run of it. Reads only; nothing under
+//! `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<local start>-<id>.jsonl`, which
+//! Codex later compresses in place to `.jsonl.zst` ([`lines`] reads both).
+//! It is found by scanning those folders for a file ending in its id, never
+//! from the `transcript_path` a hook is given, which on a resume is the same
+//! file spelled with `\\?\` in front, nor from where an earlier pass found
+//! it, since compression moves it. A resume appends to the conversation's
+//! own rollout, so one file holds every run of it. Reads only; nothing under
 //! the config folder is written.
 //!
 //! Each line is `{"timestamp", "type", "payload"}`. The first is
@@ -19,7 +21,9 @@
 //! tool, its output dropped. A `compacted` line, Codex's summary of the
 //! conversation so far when it compacts its context, is Codex's and not
 //! anybody's turn, and the items before it stay in the file, so the whole
-//! conversation reads as it went. An unusable line is skipped, not fatal.
+//! conversation reads as it went. An unusable line is skipped, not fatal; a
+//! rollout that cannot be read (a compressed one cut short or corrupt) is
+//! skipped with the reason in the host's log, and read again once it changes.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -29,13 +33,15 @@ use std::time::SystemTime;
 use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole};
 use serde_json::Value;
 
+use super::lines::{self, Encoding};
 use crate::agent::transcript::{parse_instant, session_title_from};
 use crate::agent::{Conversation, Transcript};
 use crate::{Error, Result};
 
 /// A rollout's conversation as last read, with the size and modification
-/// time it was read at.
-type Seen = HashMap<PathBuf, (u64, Option<SystemTime>, Conversation)>;
+/// time it was read at; `None` for one that could not be read, so it is not
+/// read again, nor its reason logged again, until it changes.
+type Seen = HashMap<PathBuf, (u64, Option<SystemTime>, Option<Conversation>)>;
 
 /// The conversations last read under each sessions folder. A rollout is
 /// parsed again only when its size or modification time moved, so listing
@@ -55,12 +61,12 @@ pub fn is_conversation_id(text: &str) -> bool {
             .all(|(group, len)| group.len() == len && group.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// The conversation id a rollout's file name ends in, lower-cased, or
-/// `None` for a file that is not a rollout.
-pub fn rollout_id(file_name: &str) -> Option<String> {
-    let stem = file_name.strip_prefix("rollout-")?.strip_suffix(".jsonl")?;
+/// The conversation id a rollout's file name ends in, lower-cased, with
+/// how it is kept, or `None` for a file that is not a rollout.
+fn rollout_id(file_name: &str) -> Option<(String, Encoding)> {
+    let (stem, encoding) = Encoding::split(file_name.strip_prefix("rollout-")?)?;
     let id = stem.get(stem.len().checked_sub(36)?..)?;
-    is_conversation_id(id).then(|| id.to_lowercase())
+    is_conversation_id(id).then(|| (id.to_lowercase(), encoding))
 }
 
 /// Every conversation with a rollout on disk, most recent first.
@@ -79,16 +85,13 @@ pub(super) fn conversations(sessions_dir: &Path) -> Result<Vec<Conversation>> {
         let stamp = (meta.len(), meta.modified().ok());
         let conversation = match before.remove(&file) {
             Some((len, modified, conversation)) if (len, modified) == stamp => conversation,
-            _ => match read(&id, &file) {
-                Some((conversation, _)) => conversation,
-                None => continue,
-            },
+            _ => read(&id, &file).map(|(conversation, _)| conversation),
         };
         now.insert(file, (stamp.0, stamp.1, conversation));
     }
     let mut found: Vec<Conversation> = now
         .values()
-        .map(|(_, _, conversation)| conversation.clone())
+        .filter_map(|(_, _, conversation)| conversation.clone())
         .collect();
     SEEN.lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -100,24 +103,8 @@ pub(super) fn conversations(sessions_dir: &Path) -> Result<Vec<Conversation>> {
 /// One conversation's messages, or `None` when no rollout holds it.
 pub(super) fn transcript(sessions_dir: &Path, id: &str) -> Result<Option<Transcript>> {
     let id = id.to_lowercase();
-    // Where the last listing found it, which spares a scan of every day's
-    // folder for each conversation a pass reads; a scan when it has moved.
-    let listed = SEEN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(sessions_dir)
-        .and_then(|seen| {
-            seen.iter()
-                .find(|(_, (_, _, conversation))| conversation.id == id)
-                .map(|(file, _)| file.clone())
-        })
-        .filter(|file| file.is_file());
-    let file = match listed {
-        Some(file) => file,
-        None => match rollouts(sessions_dir)?.remove(&id) {
-            Some(file) => file,
-            None => return Ok(None),
-        },
+    let Some(file) = find(sessions_dir, &id)? else {
+        return Ok(None);
     };
     Ok(read(&id, &file).map(|(conversation, messages)| Transcript {
         conversation,
@@ -125,11 +112,45 @@ pub(super) fn transcript(sessions_dir: &Path, id: &str) -> Result<Option<Transcr
     }))
 }
 
-/// Each conversation id with its rollout. Where one id names two rollouts
-/// the larger is kept, the fuller record of the two. Folders are walked
-/// only to the day's, and a link is never followed.
+/// Whether a rollout of conversation `id` is on disk, plain or compressed,
+/// which is all `codex resume <id>` needs: Codex finds it by its id.
+pub(super) fn holds(sessions_dir: &Path, id: &str) -> Result<bool> {
+    Ok(find(sessions_dir, &id.to_lowercase())?.is_some())
+}
+
+/// The rollout holding conversation `id` (lower-cased) now. Where the last
+/// listing found it, which spares a scan of every day's folder for each
+/// conversation a pass reads; a scan when it has moved or been compressed
+/// since.
+fn find(sessions_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
+    let listed = SEEN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(sessions_dir)
+        .and_then(|seen| {
+            seen.iter()
+                .find(|(_, (_, _, conversation))| {
+                    conversation
+                        .as_ref()
+                        .is_some_and(|conversation| conversation.id == id)
+                })
+                .map(|(file, _)| file.clone())
+        })
+        .filter(|file| file.is_file());
+    match listed {
+        Some(file) => Ok(Some(file)),
+        None => Ok(rollouts(sessions_dir)?.remove(id)),
+    }
+}
+
+/// Each conversation id with its rollout. Where one id names two rollouts,
+/// a plain one is kept over a compressed one: while Codex compresses a
+/// rollout both are there, and the plain one is whole while the compressed
+/// one may still be being written. Between two of the same kind the larger
+/// is kept, the fuller record of the two. Folders are walked only to the
+/// day's, and a link is never followed.
 fn rollouts(sessions_dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
-    let mut found: BTreeMap<String, (PathBuf, u64)> = BTreeMap::new();
+    let mut found: BTreeMap<String, (PathBuf, (bool, u64))> = BTreeMap::new();
     let mut folders = vec![(sessions_dir.to_path_buf(), 0)];
     while let Some((folder, depth)) = folders.pop() {
         let entries = match std::fs::read_dir(&folder) {
@@ -156,14 +177,15 @@ fn rollouts(sessions_dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
             if depth != DEPTH || !kind.is_file() {
                 continue;
             }
-            let Some(id) = entry.file_name().to_str().and_then(rollout_id) else {
+            let Some((id, encoding)) = entry.file_name().to_str().and_then(rollout_id) else {
                 continue;
             };
             let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+            let rank = (encoding == Encoding::Plain, size);
             match found.get(&id) {
-                Some((_, kept)) if *kept >= size => {}
+                Some((_, kept)) if *kept >= rank => {}
                 _ => {
-                    found.insert(id, (entry.path(), size));
+                    found.insert(id, (entry.path(), rank));
                 }
             }
         }
@@ -174,45 +196,72 @@ fn rollouts(sessions_dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
         .collect())
 }
 
-/// A rollout's conversation and messages, or `None` when it cannot be read.
+/// A rollout's conversation and messages, or `None` when it cannot be read,
+/// with the reason in the host's log.
 ///
-/// Only its complete lines are read: Codex appends as the conversation goes,
-/// so the last line may be half written, even mid-character, and is read on
-/// a later pass once it ends.
+/// Its lines are streamed ([`lines::for_each_line`]), never held whole, and
+/// only complete ones are read: Codex appends as the conversation goes, so
+/// the last line may be half written, even mid-character, and is read on a
+/// later pass once it ends. A message is named by its line's place in the
+/// file, which compression does not change, so a rollout read again once
+/// compressed names the same messages.
 fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
-    let bytes = std::fs::read(file).ok()?;
-    let complete = bytes
-        .iter()
-        .rposition(|&byte| byte == b'\n')
-        .map_or(&[][..], |end| &bytes[..=end]);
-    let text = String::from_utf8_lossy(complete);
-    let lines: Vec<(usize, Value)> = text
-        .lines()
-        .enumerate()
-        .filter(|(_, line)| !line.trim().is_empty())
-        .filter_map(|(at, line)| Some((at, serde_json::from_str::<Value>(line).ok()?)))
-        .collect();
-    let folder = lines.iter().find_map(|(_, line)| {
-        (kind(line) == Some("session_meta"))
-            .then(|| line.get("payload")?.get("cwd")?.as_str())
-            .flatten()
-            .filter(|cwd| !cwd.is_empty())
-            .map(str::to_owned)
-    });
-    // A rollout that shows no prompt as the TUI did takes them from what
-    // the model was given, past the context Codex adds itself.
-    let shown_prompts = lines.iter().any(|(_, line)| shown_prompt(line).is_some());
-    let mut messages = Vec::new();
-    let mut prompts = Vec::new();
-    for (at, line) in &lines {
-        let Some(message) = message(id, *at, line, shown_prompts) else {
-            continue;
-        };
-        if message.role == ArchiveRole::User {
-            prompts.push(message.text.clone());
+    let encoding = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(Encoding::split)
+        .map_or(Encoding::Plain, |(_, encoding)| encoding);
+    let mut folder = None;
+    // Each message, and whether it is a prompt taken from what the model was
+    // given. Those are kept only when the rollout shows no prompt as the TUI
+    // did, since then they are the only record of what was typed.
+    let mut taken: Vec<(ArchiveMessage, bool)> = Vec::new();
+    let mut shown_prompts = false;
+    let streamed = lines::for_each_line(file, encoding, |at, bytes| {
+        let text = String::from_utf8_lossy(bytes);
+        if text.trim().is_empty() {
+            return;
         }
-        messages.push(message);
+        let Ok(line) = serde_json::from_str::<Value>(&text) else {
+            return;
+        };
+        if folder.is_none() && kind(&line) == Some("session_meta") {
+            folder = line
+                .get("payload")
+                .and_then(|payload| payload.get("cwd")?.as_str())
+                .filter(|cwd| !cwd.is_empty())
+                .map(str::to_owned);
+        }
+        if let Some(message) = message(id, at, &line, true) {
+            shown_prompts |= message.role == ArchiveRole::User;
+            taken.push((message, false));
+        } else if let Some(given) =
+            message(id, at, &line, false).filter(|message| message.role == ArchiveRole::User)
+        {
+            taken.push((given, true));
+        }
+    });
+    if let Err(err) = streamed {
+        let what = match encoding {
+            Encoding::Plain => "its rollout",
+            Encoding::Zstd => "its compressed rollout",
+        };
+        crate::log_line!(
+            "floti host: Codex conversation {id} was skipped: {what} {} could not be read: {err}",
+            file.display()
+        );
+        return None;
     }
+    let messages: Vec<ArchiveMessage> = taken
+        .into_iter()
+        .filter(|(_, given)| !(shown_prompts && *given))
+        .map(|(message, _)| message)
+        .collect();
+    let prompts: Vec<String> = messages
+        .iter()
+        .filter(|message| message.role == ArchiveRole::User)
+        .map(|message| message.text.clone())
+        .collect();
     let title = session_title_from(&prompts);
     Some((
         Conversation {
@@ -346,7 +395,7 @@ mod tests {
 
     use super::*;
 
-    const ID: &str = "01a252c7-407f-79d2-bbd6-00df68bca478";
+    const ID: &str = "0190aaaa-0000-7000-8000-000000000001";
 
     fn line(kind: &str, payload: Value) -> Value {
         json!({ "timestamp": "2026-12-07T23:12:01.250Z", "type": kind, "payload": payload })
@@ -399,23 +448,159 @@ mod tests {
         assert_eq!(texts, ["fix it", "Fixed \u{2026} mostly."]);
     }
 
+    /// A rollout of `id` in `cwd` with one prompt and one answer, as Codex
+    /// writes it.
+    fn rollout_text(id: &str, cwd: &str, prompt: &str) -> String {
+        [
+            line(
+                "session_meta",
+                json!({ "id": id, "cwd": cwd, "timestamp": "2026-12-07T23:11:59.000Z" }),
+            ),
+            line(
+                "event_msg",
+                json!({ "type": "user_message", "message": prompt }),
+            ),
+            line(
+                "response_item",
+                json!({ "type": "message", "role": "assistant",
+                        "content": [{ "type": "output_text", "text": "Done." }] }),
+            ),
+        ]
+        .iter()
+        .map(|value| format!("{value}\n"))
+        .collect()
+    }
+
+    fn compressed(text: &str) -> Vec<u8> {
+        ruzstd::encoding::compress_to_vec(
+            text.as_bytes(),
+            ruzstd::encoding::CompressionLevel::Fastest,
+        )
+    }
+
+    /// A day's folder under a fresh sessions folder.
+    fn day(dirs: &crate::testkit::TestDirs) -> (PathBuf, PathBuf) {
+        let sessions = dirs.folder("sessions");
+        let day = sessions.join("2026").join("02").join("23");
+        std::fs::create_dir_all(&day).unwrap();
+        (sessions, day)
+    }
+
     #[test]
-    fn a_rollouts_file_name_names_its_conversation() {
+    fn a_compressed_rollout_reads_as_the_same_conversation_and_messages_as_the_plain_one() {
+        let dirs = crate::testkit::TestDirs::new();
+        let (_, day) = day(&dirs);
+        let text = rollout_text(ID, "/work/alpha", "fix it");
+        let plain = day.join(format!("rollout-2026-02-23T20-42-43-{ID}.jsonl"));
+        let packed = day.join(format!("rollout-2026-02-23T20-42-43-{ID}.jsonl.zst"));
+        std::fs::write(&plain, &text).unwrap();
+        std::fs::write(&packed, compressed(&text)).unwrap();
+
+        let (from_plain, plain_messages) = read(ID, &plain).unwrap();
+        let (from_packed, packed_messages) = read(ID, &packed).unwrap();
+        assert_eq!(plain_messages, packed_messages, "same messages, same names");
         assert_eq!(
-            rollout_id(&format!("rollout-2026-12-07T16-11-59-{ID}.jsonl")).as_deref(),
-            Some(ID)
+            Conversation {
+                file: plain.clone(),
+                ..from_packed
+            },
+            from_plain
+        );
+        assert_eq!(from_plain.folder.as_deref(), Some("/work/alpha"));
+        assert_eq!(from_plain.title, "fix it");
+    }
+
+    #[test]
+    fn a_corrupt_compressed_rollout_is_skipped_and_the_others_are_still_listed() {
+        let dirs = crate::testkit::TestDirs::new();
+        let (sessions, day) = day(&dirs);
+        const OTHER: &str = "0190aaaa-0000-7000-8000-000000000003";
+        const EMPTY: &str = "0190aaaa-0000-7000-8000-000000000004";
+        let whole = compressed(&rollout_text(ID, "/work/alpha", "fix it").repeat(50));
+        std::fs::write(
+            day.join(format!("rollout-2026-02-23T20-42-43-{ID}.jsonl.zst")),
+            &whole[..whole.len() / 2],
+        )
+        .unwrap();
+        std::fs::write(
+            day.join(format!("rollout-2026-02-23T21-00-00-{OTHER}.jsonl.zst")),
+            compressed(&rollout_text(OTHER, "/work/beta", "ship it")),
+        )
+        .unwrap();
+        // Empty, as a file Codex has only just created is.
+        std::fs::write(
+            day.join(format!("rollout-2026-02-23T22-00-00-{EMPTY}.jsonl.zst")),
+            b"",
+        )
+        .unwrap();
+
+        let listed = conversations(&sessions).unwrap();
+        let ids: Vec<&str> = listed.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, [OTHER, EMPTY], "the cut-short record is left out");
+        assert_eq!(listed[0].title, "ship it");
+        assert_eq!(transcript(&sessions, ID).unwrap(), None);
+        // It is still a record Codex holds, so whether it reopens is Codex's
+        // to say.
+        assert!(holds(&sessions, ID).unwrap());
+    }
+
+    #[test]
+    fn while_both_are_there_the_plain_rollout_is_read_and_once_compressed_the_other() {
+        let dirs = crate::testkit::TestDirs::new();
+        let (sessions, day) = day(&dirs);
+        let text = rollout_text(ID, "/work/alpha", "fix it");
+        let plain = day.join(format!("rollout-2026-02-23T20-42-43-{ID}.jsonl"));
+        let packed = day.join(format!("rollout-2026-02-23T20-42-43-{ID}.jsonl.zst"));
+        std::fs::write(&plain, &text).unwrap();
+        assert_eq!(conversations(&sessions).unwrap()[0].file, plain);
+
+        // Compression has begun: the compressed file is smaller and half
+        // written, and the plain one is still whole.
+        let whole = compressed(&text);
+        std::fs::write(&packed, &whole[..whole.len() / 2]).unwrap();
+        let listed = conversations(&sessions).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].file, plain);
+
+        // Done: the plain one is gone and the conversation is the same one,
+        // found where it is now.
+        std::fs::write(&packed, &whole).unwrap();
+        std::fs::remove_file(&plain).unwrap();
+        let listed = conversations(&sessions).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].file, packed);
+        assert_eq!(listed[0].title, "fix it");
+        let found = transcript(&sessions, &ID.to_uppercase()).unwrap().unwrap();
+        assert_eq!(found.conversation.file, packed);
+        assert!(holds(&sessions, ID).unwrap());
+
+        std::fs::remove_file(&packed).unwrap();
+        assert!(!holds(&sessions, ID).unwrap());
+        assert_eq!(transcript(&sessions, ID).unwrap(), None);
+    }
+
+    #[test]
+    fn a_rollouts_file_name_names_its_conversation_plain_or_compressed() {
+        let named = |name: &str| rollout_id(name);
+        assert_eq!(
+            named(&format!("rollout-2026-12-07T16-11-59-{ID}.jsonl")),
+            Some((ID.to_owned(), Encoding::Plain))
         );
         assert_eq!(
-            rollout_id(&format!(
+            named(&format!("rollout-2026-12-07T16-11-59-{ID}.jsonl.zst")),
+            Some((ID.to_owned(), Encoding::Zstd))
+        );
+        assert_eq!(
+            named(&format!(
                 "rollout-2026-12-07T16-11-59-{}.jsonl",
                 ID.to_uppercase()
-            ))
-            .as_deref(),
-            Some(ID)
+            )),
+            Some((ID.to_owned(), Encoding::Plain))
         );
-        assert_eq!(rollout_id(&format!("{ID}.jsonl")), None);
-        assert_eq!(rollout_id("rollout-2026-12-07T16-11-59-x.jsonl"), None);
-        assert_eq!(rollout_id(&format!("rollout-{ID}.jsonl.bak")), None);
+        assert_eq!(named(&format!("{ID}.jsonl")), None);
+        assert_eq!(named("rollout-2026-12-07T16-11-59-x.jsonl"), None);
+        assert_eq!(named(&format!("rollout-{ID}.jsonl.bak")), None);
+        assert_eq!(named(&format!("rollout-{ID}.zst")), None);
     }
 
     #[test]

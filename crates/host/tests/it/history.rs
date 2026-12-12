@@ -866,8 +866,10 @@ async fn a_claude_code_profile_gives_a_codex_launch_and_resume_only_codexs_own_c
     assert_eq!(words[model_at + 1], "gpt-6-luna", "{words:?}");
     assert!(!words.iter().any(|word| word == "opus"), "{words:?}");
     assert!(
-        words.iter().any(|word| word.ends_with("model_reasoning_effort=high")
-            || word.ends_with("model_reasoning_effort=\"high\"")),
+        words
+            .iter()
+            .any(|word| word.ends_with("model_reasoning_effort=high")
+                || word.ends_with("model_reasoning_effort=\"high\"")),
         "{words:?}"
     );
     host.stop(HostStopReason::Stop).await;
