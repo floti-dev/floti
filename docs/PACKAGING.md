@@ -1796,8 +1796,9 @@ A package that ships none gets, in order:
    when its license is a choice that offers MIT, or **this repository's
    Apache-2.0 text** when it offers Apache-2.0.
 
-A package none of these covers fails the command, naming it, on the branch
-that adds it: `floti.yml` runs on every push that touches the crates.
+A package none of these covers fails the command, naming it, before it
+reaches a release: `floti.yml` runs on every push to `main` and every pull
+request that touches the crates, and by hand on a branch.
 
 ## License
 
