@@ -6,10 +6,12 @@
 //! which judges it from a sign-in artefact existing and never opens one; a
 //! backend without a check is Unknown. Nothing here reads a credential.
 //!
-//! An executable the user chose wins over the one the host finds, and one
-//! that has since gone is reported rather than quietly replaced: the user
-//! chose it, and a found one taking over would show a version they did not
-//! pick. A file the user picks is run for its version before it is kept, so
+//! Whether it is installed and signed in is the host's one availability
+//! answer ([`availability`](crate::agent::availability)), which a launch and
+//! a child's start read too. An executable the user chose wins over the one
+//! the host finds, and one that has since gone is reported rather than
+//! quietly replaced: the user chose it, and a launch runs it, so the backend
+//! is not installed until it is chosen again. A file the user picks is run for its version before it is kept, so
 //! a mis-click is a sentence rather than a session that opens and closes.
 
 use std::collections::BTreeMap;
@@ -20,6 +22,7 @@ use floti_protocol::channels::workspace::{
 };
 use floti_protocol::{BackendId, Knowable};
 
+use crate::agent::availability::{Availability, availability};
 use crate::agent::{AgentBackend, Version, VersionCheck};
 use crate::platform::launcher::{self, ProgramLauncher};
 
@@ -47,22 +50,21 @@ pub fn setup_status(
 /// picked for it, if any. `None` for a backend with no executable to find.
 pub fn backend_status(backend: &dyn AgentBackend, chosen: Option<&str>) -> Option<BackendStatus> {
     let executable = backend.executable()?;
-    let chosen = chosen.map(str::trim).filter(|path| !path.is_empty());
+    let available = availability(backend, chosen);
 
-    let mut error = None;
-    let mut found: Option<(PathBuf, ExecutableSource)> = None;
-    if let Some(chosen) = chosen {
-        if Path::new(chosen).is_file() {
-            found = Some((PathBuf::from(chosen), ExecutableSource::Setting));
-        } else {
-            error = Some(format!("The chosen {chosen} is no longer there."));
-        }
-    }
-    if found.is_none() {
-        found = executable
-            .discovered()
-            .map(|path| (path, ExecutableSource::Discovered));
-    }
+    let mut error = available
+        .chosen_gone
+        .as_ref()
+        .map(|chosen| format!("The chosen {chosen} is no longer there."));
+    // The executable a launch runs; where the chosen one has gone, the one
+    // the backend finds is still shown and asked, but is not installed.
+    let found: Option<(PathBuf, ExecutableSource)> = available.executable.clone().or_else(|| {
+        available
+            .chosen_gone
+            .as_ref()
+            .and_then(|_| executable.discovered())
+            .map(|path| (path, ExecutableSource::Discovered))
+    });
 
     let version = match &found {
         None => {
@@ -98,9 +100,9 @@ pub fn backend_status(backend: &dyn AgentBackend, chosen: Option<&str>) -> Optio
         _ => false,
     };
     let config_dir = executable.config_dir();
-    let sign_in = backend.sign_in().map(|check| check.signed_in());
+    let sign_in = available.sign_in;
     Some(BackendStatus {
-        installed: found.is_some() && version.is_some(),
+        installed: available.state != Availability::Missing && version.is_some(),
         path: found.as_ref().map(|(path, _)| path.display().to_string()),
         source: found.as_ref().map(|(_, source)| *source),
         semver: version

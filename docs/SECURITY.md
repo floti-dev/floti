@@ -14,8 +14,10 @@ together. The agent tools listener's token and origin rules are in
   `AgentBackend`), and nothing opens them. A sign-in is checked by the agent's
   own status command where it has one, by an artefact existing where it does
   not, and is Unknown otherwise. For Claude Code that is an artefact existing
-  (`.credentials.json`, `ANTHROPIC_API_KEY`, the onboarding record in
-  `.claude.json`). For Codex it is `codex login status`
+  (`.credentials.json`, the onboarding record in `.claude.json`) or one of
+  `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `CLAUDE_CODE_USE_BEDROCK` and `CLAUDE_CODE_USE_VERTEX` being set, asked by
+  name and never by value (`agent/claude_code/sign_in.rs`). For Codex it is `codex login status`
   (`agent/codex/sign_in.rs`): its credentials are `auth.json` and
   `.sandbox-secrets` in its config folder (`$CODEX_HOME`, else `~/.codex`),
   or its entry in the OS's keyring where its config keeps the sign-in there,

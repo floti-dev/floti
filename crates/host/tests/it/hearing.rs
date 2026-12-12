@@ -124,7 +124,8 @@ impl World {
             leading_args: vec![fake_claude().into_os_string()],
             config_dir: self.claude.clone(),
             pass_config_dir: true,
-            api_key_set: false,
+            // Signed in, as an agent's child takes only a backend that is.
+            sign_in_var: Some("ANTHROPIC_API_KEY"),
         };
         let backends: Vec<Arc<dyn AgentBackend>> = vec![
             Arc::new(ClaudeCodeBackend::new(claude, Arc::new(NativeTree))),
@@ -211,9 +212,9 @@ impl World {
     fn profile(&self, name: &str, root: &Path) {
         self.db()
             .execute(
-                "INSERT INTO profiles (name, root, overlays, access, model, effort, permission_mode, \
+                "INSERT INTO profiles (name, root, overlays, access, permission_mode, \
                  agent, opening_prompt, session_agents) \
-                 VALUES (?1, ?2, '[]', '[]', NULL, NULL, NULL, NULL, NULL, NULL)",
+                 VALUES (?1, ?2, '[]', '[]', NULL, NULL, NULL, NULL)",
                 rusqlite::params![name, text(root)],
             )
             .expect("insert a profile");

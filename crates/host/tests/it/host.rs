@@ -2166,7 +2166,7 @@ fn todays_backends(dirs: &TestDirs, endpoint: &Endpoint, claude_config: &Path) -
         leading_args: vec![fake_claude().into_os_string()],
         config_dir: claude_config.to_path_buf(),
         pass_config_dir: true,
-        api_key_set: false,
+        sign_in_var: None,
     };
     HostConfig {
         run: Default::default(),
@@ -2205,7 +2205,7 @@ async fn a_host_whose_path_holds_no_claude_launches_and_asks_the_version_of_the_
         leading_args: Vec::new(),
         config_dir: claude_config.clone(),
         pass_config_dir: true,
-        api_key_set: false,
+        sign_in_var: None,
     };
 
     // The version check, and setup's status, ask the file it found.

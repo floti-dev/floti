@@ -43,6 +43,7 @@ use super::features::ActivityHandle;
 use super::floti_agents::FAMILY;
 use super::records::{self, HostLedger, LostRow, StoppedBy};
 use super::session_tools::SESSIONS_FAMILY;
+use crate::agent::availability::{Availability, Looking};
 use crate::agent::claude_code::{sanitize_session_name, unique_session_name};
 use crate::agent::hook::{HookCommand, launch_rules};
 use crate::agent::launch_folder::read_status;
@@ -77,11 +78,11 @@ use children::Children;
 pub(crate) use children::{
     AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped, ChildrenListed,
     Closing, Holding, PeerSent, PeerState, ReadChild, RunCommand, SendChild, SendPeer, StartChild,
-    WaitCut, WaitEnd, WaitFor, WaitRequest, Waited, after_each_launch, deliver_at_each_moment,
-    end_children_at_exit, off_runtime,
+    Starter, WaitCut, WaitEnd, WaitFor, WaitRequest, Waited, after_each_launch,
+    deliver_at_each_moment, end_children_at_exit, off_runtime,
 };
 #[cfg(test)]
-pub(crate) use children::{EventKind, Facts, Hold, News};
+pub(crate) use children::{BackendState, EventKind, Facts, Hold, News};
 
 /// How long a stop waits for each session to be reported ended after its
 /// tree was ended.
@@ -509,7 +510,7 @@ impl Hosted {
     /// The backend a launch runs on: the one it names, else its profile's,
     /// else the host's order ([`launch_backend::launch_backend`]), which
     /// reads the default agent CLI and the executables chosen from the
-    /// host's settings as they are now.
+    /// host's settings, and each backend's availability, as they are now.
     pub(crate) fn backend(
         &self,
         named: Option<&BackendId>,
@@ -523,18 +524,26 @@ impl Hosted {
                 named,
                 profile,
                 &BackendId::claude_code(),
-                |_| true,
+                |_| Availability::Ready,
             );
         }
-        let settings = crate::workspace::settings::read(self.ledger.store().connection())
-            .unwrap_or_else(|_| crate::workspace::settings::defaults());
+        let settings = self.settings_now();
+        let looking = Looking::new(&settings.backend_paths);
         launch_backend::launch_backend(
             &self.backends,
             None,
             None,
             &settings.default_backend,
-            |backend| launch_backend::installed_now(backend, &settings.backend_paths),
+            |backend| looking.of(backend).state,
         )
+    }
+
+    /// The host's settings as they are now, or the defaults where they
+    /// cannot be read: what a launch reads the default agent CLI and the
+    /// executables the user chose from.
+    fn settings_now(&self) -> floti_protocol::channels::workspace::HostSettings {
+        crate::workspace::settings::read(self.ledger.store().connection())
+            .unwrap_or_else(|_| crate::workspace::settings::defaults())
     }
 
     fn named_backend(&self, id: &BackendId) -> std::result::Result<Arc<dyn AgentBackend>, String> {
@@ -751,9 +760,12 @@ impl Hosted {
                 self.named_backend(&history.backend)?
             }
             (Some(history), None) => self.named_backend(&history.backend)?,
-            (None, Some(agent)) => {
-                self.backend_for(agent, request.backend.as_ref().map(BackendId::as_str), mode)?
-            }
+            (None, Some(agent)) => self.backend_for(
+                agent,
+                request.backend.as_ref().map(BackendId::as_str),
+                mode,
+                Starter::Person,
+            )?,
             (None, None) => self.backend(request.backend.as_ref(), profile.as_ref())?,
         };
         let (mut composition, families_off, agent_file) = match &agent {

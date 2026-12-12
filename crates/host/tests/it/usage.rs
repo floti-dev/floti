@@ -45,7 +45,7 @@ async fn a_host_running_claude_code_answers_usage_with_no_readings() {
             leading_args: Vec::new(),
             config_dir,
             pass_config_dir: true,
-            api_key_set: false,
+            sign_in_var: None,
         },
         Arc::new(NativeTree),
     );

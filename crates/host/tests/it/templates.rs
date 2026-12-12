@@ -159,7 +159,7 @@ fn wire_config(dirs: &TestDirs, endpoint: &Endpoint) -> HostConfig {
         leading_args: vec![fake_claude().into_os_string()],
         config_dir: dirs.home.join(".claude"),
         pass_config_dir: true,
-        api_key_set: false,
+        sign_in_var: None,
     };
     HostConfig {
         folders: dirs.folders(),

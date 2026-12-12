@@ -841,10 +841,21 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   since the CLIs installed differ by computer, Claude Code out of the box).
   The host resolves every launch in one order (`launch_backend` in
   `server/hosted/launch_backend.rs`): the backend the launch names, else its
-  profile's, else the default where it is installed, else the first agent
-  backend installed, else the first adapter, whose launch then says what is
-  missing. Installed is what setup finds: the chosen executable where it is
-  still there, else the one the backend finds. A launch that names no
+  profile's, else, of the agent backends with the default first, the first
+  that is Ready, then the first whose sign-in could not be told, else the
+  first adapter, whose launch then says what is missing or lets the person
+  sign in. One that is missing or signed out is never chosen for a launch
+  that names none.
+- Whether a backend can run here is one answer
+  (`agent/availability.rs`): Ready, SignedOut, Missing or Unknown, from the
+  executable a launch runs (the chosen one where it is still there, else the
+  one the backend finds) and the backend's own sign-in check, never a
+  credential. A backend with nothing to find or no sign-in to check is
+  Ready. It is read when asked and never kept, so an install or a sign-in
+  after the host started is seen at once: setup and doctor, setup's
+  `installed` (which the launchers' installed list reads, with the version
+  answered), the host's launch order, `agents_available` and a child's start
+  all read it. A launch that names no
   backend - a project's Start, the tree's `+`, a project page, a profile on
   Default, a plugin's session, the desktop's plain start - sends none and
   takes that order; an agent's own list of backends still narrows what its

@@ -19,7 +19,7 @@
           },
           "backend": {
             "type": "string",
-            "description": "The backend to run it on, one its agent lists that is installed here. Omit it to use the first its agent lists that is installed."
+            "description": "The backend to run it on, one its agent lists that can run here now. One that is missing or signed out is refused with the reason, never replaced. Omit it to use the first agents_available lists for the agent: the first its agent lists that is ready, else one whose sign-in could not be told."
           },
           "folder": {
             "type": "string",
@@ -144,7 +144,7 @@
     },
     {
       "name": "agents_available",
-      "description": "The agents you can start, read fresh on every call: each one's name, what it is for, whether it works in a worktree of its own, whether it may start agents of its own, the installed backends it can run on for you, and any line of its file that is no longer used. Then any agent file that cannot be used and what is wrong with it.",
+      "description": "The agents you can start, read fresh on every call: each one's name, what it is for, whether it works in a worktree of its own, whether it may start agents of its own, the backends it can run on for you that can run here now (a start that names none takes the first), each backend that can run it marked ready, signed-out, missing or unknown with the reason one cannot run here, and any line of its file that is no longer used. Then any agent file that cannot be used and what is wrong with it.",
       "inputSchema": {
         "type": "object",
         "properties": {},

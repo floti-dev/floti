@@ -4,33 +4,35 @@
 //! can run, and its start chooses among what it allows
 //! ([`Hosted::backend_for`](super::Hosted)).
 
-use std::collections::BTreeMap;
-use std::path::Path;
 use std::sync::Arc;
 
 use floti_protocol::BackendId;
 
 use crate::agent::AgentBackend;
+use crate::agent::availability::Availability;
 use crate::agent_definitions::is_plain_command;
 
 /// The backend a launch runs on, in the host's order:
 ///
 /// 1. the one the launch names;
 /// 2. the one the profile it starts from names;
-/// 3. the host's default agent CLI, `default`, where `installed` says it is;
-/// 4. the first agent backend `installed` says is, in the host's order;
-/// 5. the host's first backend, when none is installed, whose launch then
-///    fails saying what is missing.
+/// 3. of the host's agent backends, the default agent CLI `default` first and
+///    then the rest in the host's order, the first `availability` says is
+///    Ready, then the first it says is Unknown (could not tell whether it is
+///    signed in);
+/// 4. the host's first backend, when none is, whose launch then fails saying
+///    what is missing, or opens the agent for the person to sign in.
 ///
-/// A backend the launch or its profile names that this host does not run is
-/// refused rather than replaced: a person chose it. The user's shell is no
-/// agent CLI, so only a launch that names it runs on it.
+/// An agent that is missing or signed out is never chosen in 3. A backend
+/// the launch or its profile names that this host does not run is refused
+/// rather than replaced: a person chose it. The user's shell is no agent
+/// CLI, so only a launch that names it runs on it.
 pub(super) fn launch_backend(
     backends: &[Arc<dyn AgentBackend>],
     named: Option<&BackendId>,
     profile: Option<&BackendId>,
     default: &BackendId,
-    installed: impl Fn(&dyn AgentBackend) -> bool,
+    availability: impl Fn(&dyn AgentBackend) -> Availability,
 ) -> Result<Arc<dyn AgentBackend>, String> {
     if let Some(id) = named.or(profile) {
         return backends
@@ -39,76 +41,49 @@ pub(super) fn launch_backend(
             .cloned()
             .ok_or_else(|| format!("This Floti host has no agent backend `{id}`."));
     }
-    let agents = || {
-        backends
-            .iter()
-            .filter(|backend| !is_plain_command(backend.as_ref()))
-    };
-    agents()
-        .find(|backend| backend.id() == default && installed(backend.as_ref()))
-        .or_else(|| agents().find(|backend| installed(backend.as_ref())))
+    let agents = backends
+        .iter()
+        .filter(|backend| !is_plain_command(backend.as_ref()));
+    let candidates: Vec<&Arc<dyn AgentBackend>> = agents
+        .clone()
+        .filter(|backend| backend.id() == default)
+        .chain(agents.filter(|backend| backend.id() != default))
+        .collect();
+    // Each is read at most once, in order, and only until one is Ready.
+    let mut unknown = None;
+    for backend in candidates {
+        match availability(backend.as_ref()) {
+            Availability::Ready => return Ok(Arc::clone(backend)),
+            Availability::Unknown => {
+                unknown.get_or_insert(backend);
+            }
+            Availability::SignedOut | Availability::Missing => {}
+        }
+    }
+    unknown
         .or_else(|| backends.first())
         .cloned()
         .ok_or_else(|| "The Floti host has no agent backend to run sessions with.".to_owned())
 }
 
-/// Whether `backend` is installed as setup would find it now, `chosen` the
-/// executables the user picked: the one they chose where it is still there,
-/// else the one the backend finds. A backend with no executable to find
-/// always runs. The version is not asked here, as setup asks it: a launch
-/// runs no program to choose one.
-pub(super) fn installed_now(
-    backend: &dyn AgentBackend,
-    chosen: &BTreeMap<BackendId, String>,
-) -> bool {
-    let Some(executable) = backend.executable() else {
-        return true;
-    };
-    match chosen
-        .get(backend.id())
-        .map(|path| path.trim())
-        .filter(|path| !path.is_empty())
-    {
-        Some(path) => Path::new(path).is_file(),
-        None => executable.discovered().is_some(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
+    use std::cell::RefCell;
 
     use super::*;
     use crate::Result;
-    use crate::agent::{
-        ExecutableFixes, ExecutableSetup, Launch, LaunchFolder, LaunchRequest, Resumer,
-    };
-    use crate::platform::command_shell::ShellFamily;
-    use crate::testkit::TestDirs;
+    use crate::agent::{Launch, LaunchFolder, LaunchRequest, Resumer};
 
-    /// An agent CLI that is installed or not as the test says, found at
-    /// `found` when it is.
-    struct Agent {
-        id: BackendId,
-        found: Option<PathBuf>,
-    }
-
-    impl Agent {
-        fn backend(id: &str, installed: bool) -> Arc<dyn AgentBackend> {
-            Arc::new(Self {
-                id: BackendId::new(id),
-                found: installed.then(|| PathBuf::from(format!("/bin/{id}"))),
-            })
-        }
-    }
+    /// An agent CLI, whose availability the test gives.
+    struct Agent(BackendId);
 
     impl AgentBackend for Agent {
         fn id(&self) -> &BackendId {
-            &self.id
+            &self.0
         }
 
         fn name(&self) -> &str {
-            self.id.as_str()
+            self.0.as_str()
         }
 
         fn launch(&self, _request: &LaunchRequest, _folder: &LaunchFolder) -> Result<Launch> {
@@ -116,10 +91,6 @@ mod tests {
         }
 
         fn resumer(&self) -> Option<&dyn Resumer> {
-            Some(self)
-        }
-
-        fn executable(&self) -> Option<&dyn ExecutableSetup> {
             Some(self)
         }
     }
@@ -135,33 +106,6 @@ mod tests {
 
         fn command(&self) -> &'static str {
             "agent resume"
-        }
-    }
-
-    impl ExecutableSetup for Agent {
-        fn discovered(&self) -> Option<PathBuf> {
-            self.found.clone()
-        }
-
-        fn version(&self, _chosen: Option<&Path>) -> Option<String> {
-            None
-        }
-
-        fn version_command(&self) -> &str {
-            "agent --version"
-        }
-
-        fn use_executable(&self, _chosen: Option<PathBuf>) {}
-
-        fn fixes(&self, _shell: ShellFamily) -> ExecutableFixes {
-            ExecutableFixes {
-                program: self.id.to_string(),
-                looked_in: Vec::new(),
-                install: String::new(),
-                update: String::new(),
-                downgrade: String::new(),
-                newer: None,
-            }
         }
     }
 
@@ -182,146 +126,212 @@ mod tests {
         }
     }
 
+    use Availability::{Missing, Ready, SignedOut, Unknown};
+
     /// A host with Claude Code, Codex and the shell, in that order, each agent
-    /// installed as given.
-    fn host(claude: bool, codex: bool) -> Vec<Arc<dyn AgentBackend>> {
-        vec![
-            Agent::backend("claude-code", claude),
-            Agent::backend("codex", codex),
-            Arc::new(Shell(BackendId::new("shell"))),
-        ]
+    /// as available as given.
+    struct Host {
+        backends: Vec<Arc<dyn AgentBackend>>,
+        claude: Availability,
+        codex: Availability,
     }
 
-    fn found(backend: &dyn AgentBackend) -> bool {
-        installed_now(backend, &BTreeMap::new())
+    fn host(claude: Availability, codex: Availability) -> Host {
+        Host {
+            backends: vec![
+                Arc::new(Agent(BackendId::new("claude-code"))),
+                Arc::new(Agent(BackendId::new("codex"))),
+                Arc::new(Shell(BackendId::new("shell"))),
+            ],
+            claude,
+            codex,
+        }
     }
 
-    fn order(
-        backends: &[Arc<dyn AgentBackend>],
-        named: Option<&str>,
-        profile: Option<&str>,
-        default: &str,
-    ) -> Result<String, String> {
-        launch_backend(
-            backends,
-            named.map(BackendId::new).as_ref(),
-            profile.map(BackendId::new).as_ref(),
-            &BackendId::new(default),
-            found,
-        )
-        .map(|backend| backend.id().to_string())
+    impl Host {
+        fn availability(&self, backend: &dyn AgentBackend) -> Availability {
+            match backend.id().as_str() {
+                "claude-code" => self.claude,
+                "codex" => self.codex,
+                _ => Ready,
+            }
+        }
+
+        fn order(
+            &self,
+            named: Option<&str>,
+            profile: Option<&str>,
+            default: &str,
+        ) -> Result<String, String> {
+            launch_backend(
+                &self.backends,
+                named.map(BackendId::new).as_ref(),
+                profile.map(BackendId::new).as_ref(),
+                &BackendId::new(default),
+                |backend| self.availability(backend),
+            )
+            .map(|backend| backend.id().to_string())
+        }
     }
 
     #[test]
     fn a_named_backend_runs_whatever_the_profile_and_default_say() {
-        let both = host(true, true);
+        let both = host(Ready, Ready);
         assert_eq!(
-            order(&both, Some("codex"), Some("claude-code"), "claude-code").unwrap(),
+            both.order(Some("codex"), Some("claude-code"), "claude-code")
+                .unwrap(),
             "codex"
         );
-        assert_eq!(order(&both, Some("shell"), None, "codex").unwrap(), "shell");
-        // Named and not installed still runs it, and its launch says why it failed.
+        assert_eq!(both.order(Some("shell"), None, "codex").unwrap(), "shell");
+        // Named and missing or signed out still runs it: its launch says
+        // what is missing, or the person signs in there.
         assert_eq!(
-            order(&host(true, false), Some("codex"), None, "claude-code").unwrap(),
+            host(Ready, Missing)
+                .order(Some("codex"), None, "claude-code")
+                .unwrap(),
             "codex"
         );
         assert_eq!(
-            order(&both, Some("gemini"), None, "claude-code").unwrap_err(),
+            host(Ready, SignedOut)
+                .order(None, Some("codex"), "claude-code")
+                .unwrap(),
+            "codex"
+        );
+        assert_eq!(
+            both.order(Some("gemini"), None, "claude-code").unwrap_err(),
             "This Floti host has no agent backend `gemini`."
         );
     }
 
     #[test]
     fn a_profiles_backend_comes_before_the_default() {
-        let both = host(true, true);
+        let both = host(Ready, Ready);
         assert_eq!(
-            order(&both, None, Some("claude-code"), "codex").unwrap(),
+            both.order(None, Some("claude-code"), "codex").unwrap(),
             "claude-code"
         );
         assert_eq!(
-            order(&both, None, Some("codex"), "claude-code").unwrap(),
+            both.order(None, Some("codex"), "claude-code").unwrap(),
             "codex"
         );
         assert_eq!(
-            order(&both, None, Some("gemini"), "codex").unwrap_err(),
+            both.order(None, Some("gemini"), "codex").unwrap_err(),
             "This Floti host has no agent backend `gemini`."
         );
     }
 
     #[test]
-    fn the_default_runs_where_it_is_installed() {
+    fn the_default_runs_where_it_is_ready() {
         assert_eq!(
-            order(&host(true, true), None, None, "codex").unwrap(),
+            host(Ready, Ready).order(None, None, "codex").unwrap(),
             "codex"
         );
         assert_eq!(
-            order(&host(true, true), None, None, "claude-code").unwrap(),
+            host(Ready, Ready).order(None, None, "claude-code").unwrap(),
             "claude-code"
         );
         assert_eq!(
-            order(&host(false, true), None, None, "codex").unwrap(),
+            host(Missing, Ready).order(None, None, "codex").unwrap(),
             "codex"
         );
     }
 
     #[test]
-    fn a_default_not_installed_falls_to_the_first_installed_agent() {
+    fn a_default_missing_or_signed_out_falls_to_the_first_ready_agent() {
         // A Codex-only host with Claude Code the default starts Codex.
         assert_eq!(
-            order(&host(false, true), None, None, "claude-code").unwrap(),
+            host(Missing, Ready)
+                .order(None, None, "claude-code")
+                .unwrap(),
             "codex"
         );
         assert_eq!(
-            order(&host(true, false), None, None, "codex").unwrap(),
+            host(SignedOut, Ready)
+                .order(None, None, "claude-code")
+                .unwrap(),
+            "codex"
+        );
+        assert_eq!(
+            host(Ready, Missing).order(None, None, "codex").unwrap(),
             "claude-code"
         );
         // A default this host has no adapter for, from settings another host
         // wrote, falls the same way.
         assert_eq!(
-            order(&host(false, true), None, None, "gemini").unwrap(),
+            host(Missing, Ready).order(None, None, "gemini").unwrap(),
             "codex"
         );
     }
 
     #[test]
-    fn with_nothing_installed_the_first_adapter_runs_and_never_the_shell() {
+    fn a_ready_agent_comes_before_the_default_when_the_default_could_not_be_told() {
         assert_eq!(
-            order(&host(false, false), None, None, "codex").unwrap(),
+            host(Unknown, Ready)
+                .order(None, None, "claude-code")
+                .unwrap(),
+            "codex"
+        );
+        // With nothing Ready, the default that could not be told runs, then
+        // the first other that could not.
+        assert_eq!(
+            host(Unknown, Unknown).order(None, None, "codex").unwrap(),
+            "codex"
+        );
+        assert_eq!(
+            host(SignedOut, Unknown)
+                .order(None, None, "claude-code")
+                .unwrap(),
+            "codex"
+        );
+    }
+
+    #[test]
+    fn the_order_stops_reading_at_the_first_ready_agent() {
+        let both = host(Ready, Ready);
+        let read = RefCell::new(Vec::new());
+        launch_backend(
+            &both.backends,
+            None,
+            None,
+            &BackendId::new("claude-code"),
+            |backend| {
+                read.borrow_mut().push(backend.id().to_string());
+                both.availability(backend)
+            },
+        )
+        .unwrap();
+        assert_eq!(*read.borrow(), ["claude-code"]);
+    }
+
+    #[test]
+    fn with_no_agent_usable_the_first_adapter_runs_and_never_the_shell() {
+        assert_eq!(
+            host(Missing, Missing).order(None, None, "codex").unwrap(),
+            "claude-code"
+        );
+        assert_eq!(
+            host(SignedOut, Missing).order(None, None, "codex").unwrap(),
             "claude-code"
         );
         // The shell is never the default, even where it is the only backend.
         assert_eq!(
-            order(&host(false, false), None, None, "shell").unwrap(),
+            host(Missing, Missing).order(None, None, "shell").unwrap(),
             "claude-code"
         );
-        let shell_only: Vec<Arc<dyn AgentBackend>> = vec![Arc::new(Shell(BackendId::new("shell")))];
+        let shell_only = Host {
+            backends: vec![Arc::new(Shell(BackendId::new("shell")))],
+            claude: Missing,
+            codex: Missing,
+        };
         assert_eq!(
-            order(&shell_only, None, None, "claude-code").unwrap(),
+            shell_only.order(None, None, "claude-code").unwrap(),
             "shell"
         );
-        assert!(order(&[], None, None, "claude-code").is_err());
-    }
-
-    #[test]
-    fn installed_is_the_chosen_executable_where_it_is_there_else_the_one_found() {
-        let dirs = TestDirs::new();
-        let chosen_file = dirs.root().join("my codex.exe");
-        std::fs::write(&chosen_file, b"").unwrap();
-        let chosen =
-            |path: &Path| BTreeMap::from([(BackendId::new("codex"), path.display().to_string())]);
-        let missing = Agent::backend("codex", false);
-        let found_one = Agent::backend("codex", true);
-
-        assert!(installed_now(missing.as_ref(), &chosen(&chosen_file)));
-        assert!(
-            !installed_now(found_one.as_ref(), &chosen(&dirs.root().join("gone.exe"))),
-            "a chosen executable that has gone is not replaced by the one found, as setup reports it"
-        );
-        assert!(installed_now(found_one.as_ref(), &BTreeMap::new()));
-        assert!(!installed_now(missing.as_ref(), &BTreeMap::new()));
-        assert!(
-            installed_now(&Shell(BackendId::new("shell")), &BTreeMap::new()),
-            "a backend with nothing to find always runs"
-        );
+        let empty = Host {
+            backends: Vec::new(),
+            claude: Missing,
+            codex: Missing,
+        };
+        assert!(empty.order(None, None, "claude-code").is_err());
     }
 }

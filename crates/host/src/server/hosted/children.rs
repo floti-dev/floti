@@ -47,6 +47,7 @@
 //! ([`end_children_at_exit`]); a host that starts after parents ended while
 //! it was away ends the children they left ([`Hosted::end_orphans`]).
 
+mod choice;
 pub(in crate::server::hosted) mod commands;
 mod compose;
 mod folders;
@@ -61,6 +62,7 @@ mod send;
 mod startup;
 mod wait;
 
+pub(crate) use choice::Starter;
 pub(crate) use commands::RunCommand;
 pub(super) use compose::agent_composition;
 use inbox::StoppedBy;
@@ -87,6 +89,7 @@ use floti_protocol::channels::sessions::Profile;
 use tokio::sync::broadcast::{self, error::RecvError};
 
 use super::{Hosted, Plan, lock};
+use crate::agent::availability::{Availability, Looking};
 use crate::agent::guidance::ChildInstructions;
 use crate::agent::{AgentBackend, AgentToolServer};
 use crate::agent_cli::{SESSIONS_URL_VAR, TOKEN_VAR, URL_VAR};
@@ -268,10 +271,25 @@ pub(crate) struct AgentEntry {
     pub description: String,
     pub worktree: bool,
     pub can_start: bool,
-    /// The installed backends it can run on, in the agent's order.
+    /// The backends it can run on that can run here now, in the order a
+    /// start that names none takes them: the Ready ones in the agent's
+    /// order, then the Unknown ones. A missing or signed-out one is never
+    /// here.
     pub backends: Vec<String>,
+    /// Every backend that can run it, in the agent's order, with whether it
+    /// can run here now.
+    pub states: Vec<BackendState>,
     /// The lines its file has that Floti no longer uses.
     pub unused_lines: Vec<String>,
+}
+
+/// A backend that can run an agent, and whether it can run here now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BackendState {
+    pub backend: String,
+    pub state: Availability,
+    /// Why it cannot run here now, naming its CLI, when it cannot.
+    pub reason: Option<String>,
 }
 
 /// What `agents_available` answers: the agents there are now, then the files that
@@ -332,7 +350,13 @@ impl Hosted {
         if agent.command_line().is_some() {
             return vec![commands::PLAIN_BACKEND.to_owned()];
         }
-        self.agent_entry(agent, None).backends
+        let mode = child_mode(agent.permission, None, None);
+        agent
+            .backends_on(&self.backends)
+            .into_iter()
+            .filter(|backend| agent.refusal_on(backend.as_ref(), mode).is_none())
+            .map(|backend| backend_id_text(backend.id()))
+            .collect()
     }
 
     /// Why none of the host's backends can run `agent` for a start no
@@ -462,7 +486,12 @@ impl Hosted {
         // A backend is chosen for the mode the agent names. The auto a child
         // gets when it names none is each backend's own, so it rules none out.
         let agent_mode = child_mode(agent.permission, facts.permission_mode, None);
-        let backend = self.backend_for(&agent, request.backend.as_deref(), agent_mode)?;
+        let backend = self.backend_for(
+            &agent,
+            request.backend.as_deref(),
+            agent_mode,
+            Starter::Child,
+        )?;
         let base = PathBuf::from(&facts.cwd);
         let folder = folders::child_folder(
             &self.ledger.shared_store(),
@@ -1361,11 +1390,13 @@ impl Hosted {
 
     /// Every agent there is now and every file that is not one, for
     /// `agents_available`. The default agent comes first, from `default.md` when
-    /// that is an agent. Each agent lists the installed backends it can run on
-    /// for a caller in `caller`'s mode: those whose adapter enforces its
-    /// permission and tool rules (the permission the agent names, held back by
-    /// the caller's mode as a start holds it back), takes an effort where the agent gives one and takes
-    /// instructions where it has a body.
+    /// that is an agent. Each agent lists the backends it can run on for a
+    /// caller in `caller`'s mode: those whose adapter enforces its permission
+    /// and tool rules (the permission the agent names, held back by the
+    /// caller's mode as a start holds it back), takes an effort where the
+    /// agent gives one and takes instructions where it has a body; and of
+    /// those, the ones that can run here now, read fresh for this call
+    /// ([`availability`](crate::agent::availability)).
     ///
     /// # Errors
     ///
@@ -1373,6 +1404,10 @@ impl Hosted {
     pub(crate) fn available_agents(&self, caller: SessionId) -> Result<AgentsAvailable, String> {
         let facts =
             rows::parent_facts(&self.ledger.store(), caller).map_err(|err| err.to_string())?;
+        let settings = self.settings_now();
+        let looking = Looking::new(&settings.backend_paths);
+        let entry =
+            |agent: &AgentDefinition| self.agent_entry(agent, facts.permission_mode, &looking);
         let found = self.children.agents().listing();
         let mut agents = found.agents;
         let default = match agents
@@ -1388,21 +1423,14 @@ impl Hosted {
                 // A broken `default.md` leaves no default agent to list, and a
                 // start without an agent is refused naming it.
                 return Ok(AgentsAvailable {
-                    agents: agents
-                        .iter()
-                        .map(|agent| self.agent_entry(agent, facts.permission_mode))
-                        .collect(),
+                    agents: agents.iter().map(entry).collect(),
                     bad: found.bad,
                 });
             }
             None => default_definition(&self.backends),
         };
-        let mut entries = vec![self.agent_entry(&default, facts.permission_mode)];
-        entries.extend(
-            agents
-                .iter()
-                .map(|agent| self.agent_entry(agent, facts.permission_mode)),
-        );
+        let mut entries = vec![entry(&default)];
+        entries.extend(agents.iter().map(entry));
         Ok(AgentsAvailable {
             agents: entries,
             bad: found.bad,
@@ -1413,37 +1441,74 @@ impl Hosted {
         &self,
         agent: &AgentDefinition,
         caller_mode: Option<PermissionMode>,
+        looking: &Looking<'_>,
     ) -> AgentEntry {
         // As a start chooses its backend: for the mode the agent names.
         let mode = child_mode(agent.permission, caller_mode, None);
         // A command line takes no task, so no session can start it as a
         // child: it is a person's, from a launcher.
-        let command = agent.command_line().is_some();
+        let candidates = if agent.command_line().is_some() {
+            Vec::new()
+        } else {
+            self.candidates(agent, mode, looking)
+        };
         AgentEntry {
             name: agent.name.clone(),
             description: agent.description.clone(),
             worktree: agent.worktree,
             can_start: agent.can_start,
-            backends: agent
-                .backends_on(&self.backends)
+            backends: choice::runnable(&candidates)
                 .into_iter()
-                .filter(|_| !command)
-                .filter(|backend| agent.refusal_on(backend.as_ref(), mode).is_none())
-                .map(|backend| backend_id_text(backend.id()))
+                .map(|each| backend_id_text(each.backend.id()))
+                .collect(),
+            states: candidates
+                .iter()
+                .filter(|each| each.refusal.is_none())
+                .map(|each| BackendState {
+                    backend: backend_id_text(each.backend.id()),
+                    state: each.availability.state,
+                    reason: each.unavailable(),
+                })
                 .collect(),
             unused_lines: agent.unused_lines.clone(),
         }
     }
 
-    /// The backend a child runs on: the one asked for when the agent lists it
-    /// and the host has it, else the first the agent lists that the host has
-    /// and can run it, which is the first `agents_available` lists. When none of
-    /// those can run it, the first one's reason is the refusal.
+    /// Every backend of this host that `agent` allows, in its order, with
+    /// why each cannot run it in `mode` and whether it can run here now.
+    fn candidates<'a>(
+        &'a self,
+        agent: &AgentDefinition,
+        mode: Option<PermissionMode>,
+        looking: &Looking<'_>,
+    ) -> Vec<choice::Candidate<'a>> {
+        agent
+            .backends_on(&self.backends)
+            .into_iter()
+            .map(|backend| choice::Candidate {
+                backend,
+                refusal: agent.refusal_on(backend.as_ref(), mode),
+                availability: looking.of(backend.as_ref()),
+            })
+            .collect()
+    }
+
+    /// The backend a start of `agent` for `starter` runs on.
+    ///
+    /// Named (`asked`): the one asked for when the agent lists it and the
+    /// host has it. A child's is refused, with the reason naming its CLI,
+    /// when it is missing or signed out here, and never replaced by another.
+    ///
+    /// Not named: the first the agent lists that can run it and is Ready
+    /// here, then the first that can run it whose sign-in could not be told,
+    /// which is the first `agents_available` lists
+    /// ([`choice::automatic`]). Availability is read fresh for each start.
     pub(super) fn backend_for(
         &self,
         agent: &AgentDefinition,
         asked: Option<&str>,
         mode: Option<PermissionMode>,
+        starter: Starter,
     ) -> Result<Arc<dyn AgentBackend>, String> {
         if agent.command_line().is_some() {
             return Err(format!(
@@ -1451,46 +1516,46 @@ impl Hosted {
                 agent.name
             ));
         }
+        let settings = self.settings_now();
+        let looking = Looking::new(&settings.backend_paths);
         let allowed = agent.backends_on(&self.backends);
-        let installed: Vec<String> = allowed
-            .iter()
-            .map(|backend| backend_id_text(backend.id()))
-            .collect();
         match asked {
-            Some(asked) => allowed
-                .iter()
-                .find(|backend| backend.id().as_str().eq_ignore_ascii_case(asked))
-                .map(|backend| Arc::clone(backend))
-                .ok_or_else(|| {
-                    format!(
+            Some(asked) => {
+                let Some(backend) = allowed
+                    .iter()
+                    .find(|backend| backend.id().as_str().eq_ignore_ascii_case(asked))
+                else {
+                    let installed: Vec<String> = allowed
+                        .iter()
+                        .filter(|backend| {
+                            looking.of(backend.as_ref()).state != Availability::Missing
+                        })
+                        .map(|backend| backend_id_text(backend.id()))
+                        .collect();
+                    return Err(format!(
                         "The agent {} does not allow the backend {asked} on this host. The installed backends it allows: {}.",
                         agent.name,
                         or_none(&installed)
-                    )
-                }),
+                    ));
+                };
+                // A person's choice runs whatever its state, so nothing is
+                // read for it.
+                if starter == Starter::Child {
+                    choice::named(backend.as_ref(), &looking.of(backend.as_ref()))?;
+                }
+                Ok(Arc::clone(backend))
+            }
             None => {
-                if let Some(runs) = allowed
-                    .iter()
-                    .find(|backend| agent.refusal_on(backend.as_ref(), mode).is_none())
-                {
-                    return Ok(Arc::clone(runs));
-                }
-                match allowed.first() {
-                    Some(first) => Err(format!(
-                        "{}, so no agent was started.",
-                        agent.refusal_on(first.as_ref(), mode)
-                            .unwrap_or_else(|| "The agent cannot run".to_owned())
-                    )),
-                    None => {
-                        let listed: Vec<String> =
-                            agent.backends.iter().map(backend_id_text).collect();
-                        Err(format!(
-                            "None of the backends the agent {} lists is installed on this host (it lists: {}).",
-                            agent.name,
-                            or_none(&listed)
-                        ))
-                    }
-                }
+                let candidates = self.candidates(agent, mode, &looking);
+                choice::automatic(&candidates, starter).unwrap_or_else(|| {
+                    let listed: Vec<String> =
+                        agent.backends.iter().map(backend_id_text).collect();
+                    Err(format!(
+                        "None of the backends the agent {} lists is installed on this host (it lists: {}).",
+                        agent.name,
+                        or_none(&listed)
+                    ))
+                })
             }
         }
     }

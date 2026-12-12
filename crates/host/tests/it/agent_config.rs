@@ -43,7 +43,7 @@ fn claude_settings(claude: &Path) -> ClaudeCodeSettings {
         leading_args: vec![fake_claude().into_os_string()],
         config_dir: claude.to_path_buf(),
         pass_config_dir: true,
-        api_key_set: false,
+        sign_in_var: None,
     }
 }
 

@@ -54,7 +54,7 @@ impl World {
                 leading_args: vec![fake_claude().into_os_string()],
                 config_dir: dirs.home.join(".claude"),
                 pass_config_dir: true,
-                api_key_set: false,
+                sign_in_var: None,
                 search_first: Vec::new(),
             },
             Arc::new(process_tree::Native),
@@ -382,4 +382,7 @@ async fn a_chosen_executable_that_has_gone_is_reported_and_the_found_one_answers
     );
     assert_eq!(status.source, Some(ExecutableSource::Discovered));
     assert_eq!(status.version.as_deref(), Some("2.1.999 (Claude Code)"));
+    // A launch runs the chosen one, so the backend is not installed until it
+    // is chosen again: the launchers do not offer it.
+    assert!(!status.installed, "{status:?}");
 }

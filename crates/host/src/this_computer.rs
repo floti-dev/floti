@@ -37,6 +37,7 @@ use std::path::Path;
 
 use floti_protocol::Knowable;
 
+use crate::agent::availability::{Availability, BackendAvailability, availability};
 use crate::agent::{AgentBackend, ExecutableSetup, SignIn, TestedVersions, Version, VersionCheck};
 use crate::connect::START_ON_CONNECT_FILE;
 use crate::platform::command_shell::ShellFamily;
@@ -213,6 +214,7 @@ pub fn signed_in(name: &str, answer: &SignIn, command: &str) -> Finding {
 fn agent_findings(
     backend: &dyn AgentBackend,
     executable: &dyn ExecutableSetup,
+    available: BackendAvailability,
     shell: ShellFamily,
 ) -> Vec<Finding> {
     let name = backend.name();
@@ -220,9 +222,7 @@ fn agent_findings(
     let Some(said) = said else {
         return vec![version];
     };
-    let sign_in = backend
-        .sign_in()
-        .map(|check| (check.signed_in(), check.sign_in_command().to_owned()));
+    let sign_in = available.sign_in.zip(available.sign_in_command);
     let version_text = Version::find_in(&said).map_or_else(
         || format!("{name} is installed"),
         |version| format!("{name} {version} is installed"),
@@ -261,13 +261,20 @@ pub fn agents_here(env: &UserEnv, shell: ShellFamily) -> Vec<Finding> {
         .filter_map(|(index, backend)| {
             let executable = backend.executable()?;
             let optional = index > 0;
-            if optional && executable.discovered().is_none() {
+            // The host's one answer, which a launch and a child's start read.
+            let available = availability(backend.as_ref(), None);
+            if optional && available.state == Availability::Missing {
                 return Some(vec![Finding::Listed(format!(
                     "{} is not installed",
                     backend.name()
                 ))]);
             }
-            Some(agent_findings(backend.as_ref(), executable, shell))
+            Some(agent_findings(
+                backend.as_ref(),
+                executable,
+                available,
+                shell,
+            ))
         })
         .flatten()
         .collect()

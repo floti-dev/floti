@@ -46,7 +46,7 @@ impl Claude {
                 leading_args: Vec::new(),
                 config_dir: self.config.clone(),
                 pass_config_dir: true,
-                api_key_set: false,
+                sign_in_var: None,
             },
             Arc::new(NativeTree),
         )

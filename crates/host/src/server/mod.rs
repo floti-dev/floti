@@ -435,7 +435,9 @@ fn codex(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
 }
 
 /// A backend for every agent adapter the host has, in [`ADAPTERS`] order,
-/// whether or not its agent is installed: setup says which are.
+/// whether or not its agent is installed, so one installed after the host
+/// started runs with no restart. Which can run now is read when asked
+/// ([`availability`](crate::agent::availability)), never decided here.
 pub fn agent_backends(env: &UserEnv) -> Vec<Arc<dyn AgentBackend>> {
     ADAPTERS.iter().filter_map(|adapter| adapter(env)).collect()
 }

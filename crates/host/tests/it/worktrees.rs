@@ -88,7 +88,8 @@ impl World {
             leading_args: vec![fake_claude().into_os_string()],
             config_dir: self.claude.clone(),
             pass_config_dir: true,
-            api_key_set: false,
+            // Signed in, as an agent's child takes only a backend that is.
+            sign_in_var: Some("ANTHROPIC_API_KEY"),
         };
         let backends: Vec<Arc<dyn AgentBackend>> = vec![
             Arc::new(ClaudeCodeBackend::new(claude, Arc::new(NativeTree))),
@@ -133,9 +134,9 @@ impl World {
         drop(self.client().await);
         let db = self.db();
         db.execute(
-            "INSERT INTO profiles (name, root, overlays, access, model, effort, permission_mode, \
+            "INSERT INTO profiles (name, root, overlays, access, permission_mode, \
              agent, opening_prompt, session_agents) \
-             VALUES ('workspace', ?1, '[]', '[]', NULL, NULL, NULL, NULL, NULL, NULL)",
+             VALUES ('workspace', ?1, '[]', '[]', NULL, NULL, NULL, NULL)",
             [text(&self.work)],
         )
         .expect("insert a profile");
@@ -150,9 +151,9 @@ impl World {
     fn track(&self, folder: &Path) {
         self.db()
             .execute(
-                "INSERT INTO profiles (name, root, overlays, access, model, effort, permission_mode, \
+                "INSERT INTO profiles (name, root, overlays, access, permission_mode, \
                  agent, opening_prompt, session_agents) \
-                 VALUES (?1, ?2, '[]', '[]', NULL, NULL, NULL, NULL, NULL, NULL)",
+                 VALUES (?1, ?2, '[]', '[]', NULL, NULL, NULL, NULL)",
                 [format!("tracks {}", folder.display()), text(folder)],
             )
             .expect("insert a profile");
