@@ -501,7 +501,10 @@ fn a_save_that_sends_one_model_changes_its_own_backends_and_keeps_the_others() {
         ]
         .into()
     );
-    assert_eq!((both.model.as_deref(), both.effort.as_ref()), (Some("opus"), None));
+    assert_eq!(
+        (both.model.as_deref(), both.effort.as_ref()),
+        (Some("opus"), None)
+    );
 
     // A client before 4.10 sends its backend's one model and none of the
     // maps: Codex's stay.
@@ -561,7 +564,10 @@ fn a_save_that_sends_one_model_changes_its_own_backends_and_keeps_the_others() {
         switched.models,
         [("claude-code".to_owned(), "sonnet".to_owned())].into()
     );
-    assert_eq!((switched.model, switched.effort), (None, Some(EffortLevel::new("ultra"))));
+    assert_eq!(
+        (switched.model, switched.effort),
+        (None, Some(EffortLevel::new("ultra")))
+    );
 
     // A save that sends the maps replaces every backend's.
     let replaced = save(
@@ -611,7 +617,11 @@ fn a_profile_with_choices_for_two_backends_exports_them_by_backend_and_imports_t
         document.yaml
     );
     // Only Codex has an effort, and Codex is the profile's own: one value.
-    assert!(document.yaml.contains("effort: ultra\n"), "{}", document.yaml);
+    assert!(
+        document.yaml.contains("effort: ultra\n"),
+        "{}",
+        document.yaml
+    );
     assert!(store::delete(world.conn(), created.id).unwrap());
 
     let imported = import(world.conn(), &document, world.home())
