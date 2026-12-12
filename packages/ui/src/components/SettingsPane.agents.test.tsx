@@ -178,9 +178,9 @@ describe('SettingsPane - Tools', () => {
 
     const rows = [...tools().querySelectorAll('label')]
     expect(rows.map((row) => row.querySelector('input[type="checkbox"]')?.getAttribute('aria-label'))).toEqual([
-      'Let Claude see the other sessions',
+      'Let sessions see each other',
       "Sessions can use Floti's window",
-      'Let Claude drive the browser',
+      'Let sessions drive the browser',
       'Sessions can start agents'
     ])
     // The tick leads the row and the text follows it, so it sits to the left of its words.
@@ -252,8 +252,8 @@ describe('SettingsPane - Tools', () => {
 
   it('writes the other sessions and the browser choices from their ticks', async () => {
     const props = renderPane({ section: 'tools' })
-    await userEvent.click(within(tools()).getByRole('checkbox', { name: 'Let Claude see the other sessions' }))
-    await userEvent.click(within(tools()).getByRole('checkbox', { name: 'Let Claude drive the browser' }))
+    await userEvent.click(within(tools()).getByRole('checkbox', { name: 'Let sessions see each other' }))
+    await userEvent.click(within(tools()).getByRole('checkbox', { name: 'Let sessions drive the browser' }))
     expect(props.onSessionMcpChange).toHaveBeenCalledWith(false)
     expect(props.onBrowserMcpChange).toHaveBeenCalledWith(false)
   })

@@ -193,7 +193,7 @@ describe('SettingsPane', () => {
       ['appearance', 'Appearance', ['Appearance'], []],
       ['terminal', 'Terminal', ['Terminal'], []],
       ['sessions', 'Sessions', ['Sessions'], []],
-      ['browser', 'Browser', ['Browser', 'Claude in this browser'], ['Claude in this browser']],
+      ['browser', 'Browser', ['Browser', 'Agents in this browser'], ['Agents in this browser']],
       ['files', 'Files', ['Files'], []],
       ['hosts', 'Hosts', ['Hosts'], []],
       ['devices', 'Devices', ['Devices'], []],
@@ -241,8 +241,8 @@ describe('SettingsPane', () => {
         ['combobox', 'Where the browser pane may go'],
         ['combobox', 'Search from the address bar']
       ],
-      'Claude in this browser': [
-        ['checkbox', 'Hold Claude to localhost'],
+      'Agents in this browser': [
+        ['checkbox', 'Hold agents to localhost'],
         ['button', 'Floti host › Tools']
       ],
       Sessions: [
@@ -257,9 +257,9 @@ describe('SettingsPane', () => {
         ['textbox', 'Shell path']
       ],
       'What sessions on This PC get': [
-        ['checkbox', 'Let Claude see the other sessions'],
+        ['checkbox', 'Let sessions see each other'],
         ["checkbox", "Sessions can use Floti's window"],
-        ['checkbox', 'Let Claude drive the browser'],
+        ['checkbox', 'Let sessions drive the browser'],
         ['checkbox', 'Sessions can start agents']
       ],
       Agents: [['button', 'Open Agents']],

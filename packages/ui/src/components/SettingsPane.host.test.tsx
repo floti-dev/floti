@@ -285,9 +285,9 @@ describe('Settings across hosts', () => {
     expect(
       [...group.querySelectorAll('[data-settings-unknown-row]')].map((row) => row.getAttribute('data-settings-unknown-row'))
     ).toEqual([
-      'Let Claude see the other sessions',
+      'Let sessions see each other',
       "Sessions can use Floti's window",
-      'Let Claude drive the browser',
+      'Let sessions drive the browser',
       'Sessions can start agents'
     ])
 
@@ -306,9 +306,9 @@ describe('Settings across hosts', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'buildbox' }))
 
     expect(document.querySelector('[data-settings-host-line]')).toBeNull()
-    const claude = screen.getByRole('region', { name: 'Claude in this browser' })
-    expect((within(claude).getByRole('checkbox', { name: 'Hold Claude to localhost' }) as HTMLInputElement).checked).toBe(true)
-    expect(screen.queryByRole('checkbox', { name: 'Let Claude drive the browser' })).toBeNull()
+    const claude = screen.getByRole('region', { name: 'Agents in this browser' })
+    expect((within(claude).getByRole('checkbox', { name: 'Hold agents to localhost' }) as HTMLInputElement).checked).toBe(true)
+    expect(screen.queryByRole('checkbox', { name: 'Let sessions drive the browser' })).toBeNull()
 
     await userEvent.click(within(claude).getByRole('button', { name: 'Floti host › Tools' }))
     expect(screen.getByRole('region', { name: 'What sessions on buildbox get' })).toBeTruthy()

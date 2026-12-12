@@ -347,7 +347,7 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'terminalShell',
       label: 'Shell for project panes',
-      description: 'Claude sessions are unaffected. A project page can override it.',
+      description: 'Agent sessions are unaffected. A project page can override it.',
       section: 'programs',
       values: { kind: 'program' },
       session: 'nothing',
@@ -364,11 +364,11 @@ function build(): readonly SettingEntry[] {
 
     plain({
       key: 'sessionMcp',
-      label: 'Let Claude see the other sessions',
+      label: 'Let sessions see each other',
       description:
-        'Sessions Floti hosts can list every Claude Code session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Not their conversations, and not the arguments they were launched with.',
+        'Sessions Floti hosts can list every agent session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Not their conversations, and not the arguments they were launched with.',
       hint: {
-        true: 'Sessions Floti hosts can list every Claude Code session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing. Not their conversations, and not the arguments they were launched with.',
+        true: 'Sessions Floti hosts can list every agent session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing. Not their conversations, and not the arguments they were launched with.',
         false: 'Off. Floti serves the tools to nobody, sessions are started without them, give themselves no titles and send each other nothing.'
       },
       section: 'tools',
@@ -544,7 +544,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'browserMcp',
-      label: 'Let Claude drive the browser',
+      label: 'Let sessions drive the browser',
       description:
         'Sessions Floti hosts can open pages of their own, read them, click and type, and drive a page of yours only once you share it from the browser bar.',
       hint: {
@@ -557,12 +557,12 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'browserMcpLocalOnly',
-      label: 'Hold Claude to localhost',
+      label: 'Hold agents to localhost',
       description:
-        'Holds Claude’s browser tools to localhost, from a session on any host, even where the pane may go further. Off, they reach as far as the pane does, and never further. Kept on this device.',
+        'Holds agent sessions’ browser tools to localhost, from a session on any host, even where the pane may go further. Off, they reach as far as the pane does, and never further. Kept on this device.',
       hint: {
-        true: 'Claude’s browser tools reach only pages on this computer, from a session on any host, even where the pane may go further. You can still go anywhere yourself.',
-        false: 'Claude’s tools reach as far as the pane does, and never further - the narrower of these two settings always wins.'
+        true: 'Agents’ browser tools reach only pages on this computer, from a session on any host, even where the pane may go further. You can still go anywhere yourself.',
+        false: 'Agents’ browser tools reach as far as the pane does, and never further - the narrower of these two settings always wins.'
       },
       section: 'browser',
       values: { kind: 'boolean' },
