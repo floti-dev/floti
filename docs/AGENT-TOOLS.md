@@ -304,7 +304,12 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   when the parent was launched in plan or dont-ask, and bypass-permissions
   reaches a child only when its parent was launched in it; a parent
   launched in no mode or in manual does not hold its children to manual
-  (`child_mode` in `hosted/children.rs`). The user's deny rules still win. A child starts and
+  (`child_mode` in `hosted/children.rs`). The user's deny rules still win. A
+  child's model and effort are its agent's for its backend; a profile's are
+  used only when the child runs on the backend the profile names, and a
+  profile that names none is Claude Code's whatever the host's default is
+  (`profile_for_child`), so a Claude Code profile gives a Codex child
+  neither, and it runs on Codex's defaults. A child starts and
   works its task with nothing to answer: nobody is at its terminal, so its
   adapter launches it with nothing a person must answer before its first turn,
   without writing the agent's config (for Claude Code `--strict-mcp-config`

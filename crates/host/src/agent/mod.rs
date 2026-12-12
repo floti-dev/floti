@@ -281,15 +281,6 @@ pub trait AgentBackend: Send + Sync {
         Vec::new()
     }
 
-    /// Whether the agent runs `model`: `Some(false)` for one its own catalog
-    /// does not hold, `None` where it cannot tell, as for an agent that also
-    /// runs models it does not list. A profile's model the agent does not
-    /// run, one named for another agent, is left out of its launches.
-    fn runs_model(&self, model: &str) -> Option<bool> {
-        let _ = model;
-        None
-    }
-
     /// The effort levels the agent takes, its own words as its effort option
     /// spells them, lowest first. The default is none: an agent with no
     /// effort setting.

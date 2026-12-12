@@ -617,7 +617,7 @@ impl Hosted {
     ) -> std::result::Result<LaunchedSession, String> {
         let profile = request.profile_id.map(|id| self.profile(id)).transpose()?;
         let backend = self.backend(request.backend.as_ref(), profile.as_ref())?;
-        let mut composition = composition_of(profile.as_ref(), backend.as_ref());
+        let mut composition = composition_of(profile.as_ref());
         if let Some(overlays) = request.overlays {
             composition.overlays = paths(&overlays);
         }
@@ -766,7 +766,7 @@ impl Hosted {
                 (as_agent.composition, as_agent.families_off, as_agent.file)
             }
             None => {
-                let mut composition = composition_of(profile.as_ref(), backend.as_ref());
+                let mut composition = composition_of(profile.as_ref());
                 composition.permission_mode = mode;
                 (composition, Vec::new(), None)
             }
@@ -842,7 +842,7 @@ impl Hosted {
     ) -> std::result::Result<LaunchedProfile, String> {
         let profile = self.profile(request.profile_id)?;
         let backend = self.backend(None, Some(&profile))?;
-        let composition = composition_of(Some(&profile), backend.as_ref());
+        let composition = composition_of(Some(&profile));
         let launched = self.run(
             Plan {
                 backend,
@@ -886,7 +886,7 @@ impl Hosted {
     ) -> std::result::Result<Vec<WorkspacePart>, String> {
         let backend = self.named_backend(&request.backend)?;
         let profile = request.profile_id.map(|id| self.profile(id)).transpose()?;
-        let composition = composition_of(profile.as_ref(), backend.as_ref());
+        let composition = composition_of(profile.as_ref());
         Ok(crate::agent::parts_not_taken(
             &backend.workspace(),
             &composition.overlays,
@@ -1702,7 +1702,7 @@ impl Hosted {
                 )
             })?,
         };
-        let mut composition = composition_of(profile.as_ref(), backend.as_ref());
+        let mut composition = composition_of(profile.as_ref());
         composition.permission_mode = row.permission_mode;
         let mut families_off = Vec::new();
         let mut agent = None;
@@ -1917,33 +1917,18 @@ fn take_back(
     Ok(taken)
 }
 
-/// What a profile gives a launch on `backend`: its overlays, its access as
-/// further folders, its model, effort, permission mode and agent. No profile
-/// gives nothing.
-///
-/// A profile's model and effort name no backend, so a model `backend` does
-/// not run (one named for another agent) is left out, and the launch runs
-/// the agent's own default; an effort with no model left is kept only where
-/// the backend takes it for a start that names no model. A model `backend`
-/// runs keeps its effort, which the launch refuses by name if the model
-/// lacks it.
-fn composition_of(profile: Option<&Profile>, backend: &dyn AgentBackend) -> Composition {
+/// What a profile gives a launch: its overlays, its access as further
+/// folders, its model, effort, permission mode and agent. No profile gives
+/// nothing.
+fn composition_of(profile: Option<&Profile>) -> Composition {
     let Some(profile) = profile else {
         return Composition::default();
     };
-    let model = profile
-        .model
-        .clone()
-        .filter(|model| backend.runs_model(model) != Some(false));
-    let effort = profile
-        .effort
-        .clone()
-        .filter(|effort| model.is_some() || backend.efforts_for_start().contains(effort));
     Composition {
         overlays: paths(&profile.overlays),
         extra_folders: paths(&profile.access),
-        model,
-        effort,
+        model: profile.model.clone(),
+        effort: profile.effort.clone(),
         permission_mode: profile.permission_mode,
         agent: profile.agent.clone(),
         // Granted per launch, in `run`: a profile names no token.
@@ -1968,7 +1953,7 @@ fn composition_of(profile: Option<&Profile>, backend: &dyn AgentBackend) -> Comp
 /// A plain command line takes none of the rules or the body, so carrying them
 /// makes its launch refuse rather than start without them.
 fn command_composition(agent: &AgentDefinition, mode: Option<PermissionMode>) -> Composition {
-    let mut composition = Composition::default();
+    let mut composition = composition_of(None);
     composition.permission_mode = mode;
     composition.allowed_tools.clone_from(&agent.allowed_tools);
     composition

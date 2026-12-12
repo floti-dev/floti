@@ -91,10 +91,11 @@ use crate::{Error, Result};
 pub const ID: &str = "codex";
 
 /// The versions this backend was tested against: 0.174.0, the version the
-/// proof was recorded on.
+/// proof was recorded on, through 0.177.3, on which a child started by a
+/// Claude Code session ran its task.
 pub const TESTED_VERSIONS: TestedVersions = TestedVersions {
     min: Version(0, 174, 0),
-    below: Version(0, 175, 0),
+    below: Version(0, 178, 0),
 };
 
 /// The events `floti hook` is run at: the session's start, which names its
@@ -593,12 +594,6 @@ impl AgentBackend for CodexBackend {
     fn efforts_for_start(&self) -> Vec<EffortLevel> {
         self.catalog()
             .map_or_else(models::without_catalog, |catalog| catalog.efforts())
-    }
-
-    /// Whether its catalog holds the model, listed or hidden, waiting for
-    /// the catalog to be read; unknown with no catalog.
-    fn runs_model(&self, model: &str) -> Option<bool> {
-        self.catalog().map(|catalog| catalog.model(model).is_some())
     }
 
     fn read_choices_ahead(&self) {

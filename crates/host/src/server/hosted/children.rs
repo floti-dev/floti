@@ -486,6 +486,7 @@ impl Hosted {
             (None, false) => folders::profile_holding(&self.ledger.store(), &folder)
                 .map_err(|err| err.to_string())?,
         };
+        let profile = profile.map(|profile| compose::profile_for_child(profile, backend.id()));
 
         let mode = child_mode(
             agent
@@ -794,12 +795,13 @@ impl Hosted {
                     .ok()
                     .flatten()
             });
+        let profile = profile.map(|profile| compose::profile_for_child(profile, backend.id()));
         let mode = child_mode(
             child.permission_mode,
             facts.permission_mode,
             backend.unattended_mode(),
         );
-        let mut composition = super::composition_of(profile.as_ref(), backend.as_ref());
+        let mut composition = super::composition_of(profile.as_ref());
         composition.permission_mode = mode;
         let mut agent_file = None;
         if let Some(agent) = child.agent.as_deref() {

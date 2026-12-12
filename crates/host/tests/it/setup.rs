@@ -1263,12 +1263,12 @@ fn setup_says_what_to_run_for_codex_signed_out_and_outside_the_tested_range() {
     let dirs = TestDirs::new();
     let (env, codex) = user_with_codex(&dirs);
     codex.sign_out();
-    codex.report_version("0.175.2");
+    codex.report_version("0.178.2");
     assert_eq!(
         sentences_of(&env, "Codex"),
         [
-            "Codex 0.175.2 is installed.",
-            "Codex 0.175.2 is newer than Floti was tested with 0.174.0 up to but not including 0.175.0; it still launches; to fix it, run: npm install -g @openai/codex@0.174.0",
+            "Codex 0.178.2 is installed.",
+            "Codex 0.178.2 is newer than Floti was tested with 0.174.0 up to but not including 0.178.0; it still launches; to fix it, run: npm install -g @openai/codex@0.174.0",
             "Codex is not signed in; to fix it, run: codex login",
         ]
     );
