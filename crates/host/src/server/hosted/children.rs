@@ -36,6 +36,12 @@
 //! parent that is resumed in its conversation finds its outliving children
 //! again.
 //!
+//! **A peer's message rides the same queue** ([`peer`]): any session sends
+//! another live session the host runs a text, typed under a line naming the
+//! sender, by the same delivery and gates as a parent's message to its
+//! child. It reaches no child of the sender's and no parent of it: those have
+//! `agents_send` and `agents_report`.
+//!
 //! **Lifetimes follow the parent.** When a session ends, however it ends, the
 //! children it did not start to outlive it end, and theirs with them
 //! ([`end_children_at_exit`]); a host that starts after parents ended while
@@ -47,6 +53,7 @@ mod folders;
 mod inbox;
 mod news;
 mod notices;
+mod peer;
 mod queue;
 mod read;
 mod rows;
@@ -60,6 +67,9 @@ use inbox::StoppedBy;
 #[cfg(test)]
 pub(crate) use inbox::{EventKind, Facts, News};
 use notices::StartLimit;
+pub(crate) use peer::{PeerSent, PeerState, SendPeer, WaitCut};
+#[cfg(test)]
+pub(crate) use queue::Hold;
 pub(crate) use read::{ChildRead, ReadChild};
 pub(crate) use send::{ChildSent, SendChild, deliver_at_each_moment};
 pub(crate) use startup::after_each_launch;

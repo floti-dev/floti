@@ -837,6 +837,10 @@ asserts in Floti's terms:
 - **a workspace's instructions and skills**: each instruction file once,
   outermost first, then the agent's body, then Floti's guide; each skill
   usable by name.
+- **sessions messaging each other**: sessions started on their own, each in
+  its own folder, send each other a message with `sessions_send`, two on the
+  backend and each of them and one on Claude Code beside it, in both
+  directions; each arrives as one turn under the line naming its sender.
 
 What differs by backend is only how its fake shows what it was given and did:
 its adapter in `contract/subjects.rs` implements `Subject`, reading the fake's

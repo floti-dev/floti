@@ -75,11 +75,12 @@ use as_agent::Starting;
 use children::Children;
 pub(crate) use children::{
     AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped, ChildrenListed,
-    Closing, Holding, ReadChild, RunCommand, SendChild, StartChild, WaitEnd, WaitFor, WaitRequest,
-    Waited, after_each_launch, deliver_at_each_moment, end_children_at_exit, off_runtime,
+    Closing, Holding, PeerSent, PeerState, ReadChild, RunCommand, SendChild, SendPeer, StartChild,
+    WaitCut, WaitEnd, WaitFor, WaitRequest, Waited, after_each_launch, deliver_at_each_moment,
+    end_children_at_exit, off_runtime,
 };
 #[cfg(test)]
-pub(crate) use children::{EventKind, Facts, News};
+pub(crate) use children::{EventKind, Facts, Hold, News};
 
 /// How long a stop waits for each session to be reported ended after its
 /// tree was ended.

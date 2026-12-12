@@ -285,5 +285,11 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
       "ALTER TABLE `history_sessions` ADD `backend` text DEFAULT 'claude-code' NOT NULL;",
       "ALTER TABLE `transcript_index` ADD `backend` text DEFAULT 'claude-code' NOT NULL;"
     ]
+  },
+  {
+    "tag": "0037_peer_messages",
+    "statements": [
+      "ALTER TABLE `agent_messages` ADD `peer` integer DEFAULT false NOT NULL;"
+    ]
   }
 ]

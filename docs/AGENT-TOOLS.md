@@ -245,11 +245,12 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   sessions it spawned. A session its agent runs in the background says
   Background and whether a terminal shows it, never its job id (the start
   of its conversation id) and never that it was started elsewhere.
-  A status it could not read is "unknown", never omitted. No tool takes a
-  session id.
-- `floti-sessions` is awareness plus the caller's own title: it sends a
-  session nothing, waits on none, hands none work, and returns no part of any
-  session's conversation. Its one write is `session_title`, which titles the
+  A status it could not read is "unknown", never omitted. No tool takes the
+  caller's id: the caller is its token. A hosted session's number (its Floti
+  tab) is what `sessions_send` takes as the recipient.
+- `floti-sessions` is awareness, the caller's own title and peer messages: it
+  waits on no session, reads none, stops or interrupts none, and returns no
+  part of any session's conversation. One write is `session_title`, which titles the
   caller's own row (resolved from its token, never from an argument) with one
   line of at most 60 characters, and refuses anything else; from a session's
   shell it is `floti session title <text>`, which reaches the family at
@@ -264,6 +265,33 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   its tree row in place of the folder's name, except a child, which keeps the
   name its parent gave it. History calls a conversation by its hand-given name, else its
   agent's title, else the title of its first prompt that says something.
+- `sessions_send` (`floti session send [--wait] <number> <text>` from the
+  shell) is the other write: a message from the caller to another live session
+  the host runs, whoever started either and whichever backend each runs
+  (`hosted/children/peer.rs`). It takes the recipient's session number, as
+  `sessions_list` and `session_detail` show it, and refuses an unknown or ended
+  number, never redirecting it to another session. It refuses the caller
+  itself, the caller's own children (reached with `agents_send`) and its
+  parent (reached with `agents_report`), so nothing is typed into a parent; a
+  session not given floti-sessions (off for its launch), and one whose backend
+  takes no typed turns. The text goes into the recipient's queue, the same
+  `agent_messages` queue and delivery as a parent's message, marked `peer`, so
+  every gate of [Sending to a child](#sending-to-a-child) holds: typed only
+  when the recipient can take a turn, never over a person's typing since its
+  last turn, never into a permission prompt or dialog, kept across a host
+  restart. There is no interrupt. It is typed under one line,
+  `Message from <sender's name> (session <n>), another agent session, not your
+  user:`, so it never reads as the user. The send answers delivered, or queued
+  with why and how many wait ahead; with `wait` it holds until the text is
+  delivered or dropped, a person types into the caller, or its patience runs
+  out (15 minutes where the caller's agent waits in the background, answered
+  as a stream; 30 seconds otherwise), and says which. A peer's message is news
+  to nobody's inbox. For a session that is no child the activity reader keeps
+  the activity and turn signs the queue's gates read, and nothing else: no
+  news, no notice. `sessions_send` and `floti session send` are allowed at
+  launch, each a rule of its own (`mcp__floti-sessions__sessions_send`,
+  `Bash(floti session send:*)`); a user's deny rule still wins, and with the
+  family off there is no route, entry or tool.
 
 ## floti-agents
 
@@ -276,7 +304,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   command it watches as a command child (`floti agent run`); a grandchild is
   reached only through its own parent. A child reaches its parent only with
   `agents_report`, which the parent receives as its child's report, never as
-  its user's words. No tool reaches a session the caller did not start,
+  its user's words. No floti-agents tool reaches a session the caller did not
+  start (a session messages one it did not start with floti-sessions'
+  `sessions_send`, and `agents_send` to a name that is not a child says so),
   nothing is typed into a parent, into a session waiting on a permission
   prompt or into a terminal a person has typed in since its last turn, and no
   tool returns a transcript, argv or conversation id. A read
@@ -416,6 +446,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   activity publication, so every client lists again.
 
 ### Sending to a child
+
+The queue below also carries the peer messages of `sessions_send`
+([floti-sessions](#floti-sessions)), under the same gates.
 
 - `agents_send` (`floti agent send`) puts its text at the end of the child's
   queue, `agent_messages` in `floti.db` beside `agent_inbox`, so a host

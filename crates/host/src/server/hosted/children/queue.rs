@@ -1,51 +1,104 @@
-//! The queue: what a parent has sent its child that the child has not been
-//! given yet, kept in floti.db beside the inbox so it outlasts a host restart.
+//! The queue: what a session has been sent that it has not been given yet,
+//! kept in floti.db beside the inbox so it outlasts a host restart. A parent
+//! sends its child a turn; any session sends another a peer message
+//! ([`super::peer`]). Both wait in one queue, under the same gates.
 //!
-//! **Keyed by the child's row.** A host that takes its sessions back from the
-//! keeper keeps their rows, so what was queued before a restart is delivered
-//! after it. A resumed child is a new row and is sent afresh.
+//! **Keyed by the recipient's row.** A host that takes its sessions back from
+//! the keeper keeps their rows, so what was queued before a restart is
+//! delivered after it. A resumed child is a new row and is sent afresh.
 //!
 //! **In the order sent.** A message waits until every one sent to the same
-//! child before it has been delivered; the queue's id is that order.
+//! session before it has been delivered, whoever sent it; the queue's id is
+//! that order.
 //!
 //! **When a child can take a message** is [`hold`], over what the host already
 //! reads of the child ([`Moment`]): a person's keys, a dialog, its activity and
 //! whether the turn a message gave it has ended. Nothing on its screen is read.
 
 use floti_protocol::channels::sessions::SessionActivity;
-use rusqlite::params;
+use rusqlite::{OptionalExtension, params};
 
 use crate::session::SessionId;
 use crate::store::Store;
 use crate::{Error, Result};
 
-/// One message that waits for its child.
+/// One message that waits for its recipient.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Queued {
     pub id: i64,
     pub text: String,
-    /// The child's turn in progress is stopped first.
+    /// The recipient's turn in progress is stopped first.
     pub interrupt: bool,
+    /// A peer sent it, not the recipient's parent: its delivery is news to
+    /// nobody's inbox.
+    pub peer: bool,
 }
 
-/// Puts `text` at the end of `child`'s queue, sent by `parent`, and the id it
+/// Who sent a message: the recipient's parent, giving its child a turn, or a
+/// peer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Sender {
+    Parent(SessionId),
+    Peer(SessionId),
+}
+
+/// Puts `text` at the end of `child`'s queue, sent by `sender`, and the id it
 /// was given.
 pub(super) fn push(
     store: &Store,
     child: SessionId,
-    parent: SessionId,
+    sender: Sender,
     text: &str,
     interrupt: bool,
 ) -> Result<i64> {
+    let (from, peer) = match sender {
+        Sender::Parent(id) => (id, false),
+        Sender::Peer(id) => (id, true),
+    };
     store
         .connection()
         .query_row(
-            "INSERT INTO agent_messages (child_session_id, parent_session_id, text, interrupt) \
-             VALUES (?1, ?2, ?3, ?4) RETURNING id",
-            params![child.0, parent.0, text, interrupt],
+            "INSERT INTO agent_messages (child_session_id, parent_session_id, text, interrupt, peer) \
+             VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
+            params![child.0, from.0, text, interrupt, peer],
             |row| row.get(0),
         )
         .map_err(sql("queue a message for an agent"))
+}
+
+/// Where one message stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Outcome {
+    /// It waits for its recipient.
+    Waiting,
+    /// It was typed into its recipient.
+    Delivered,
+    /// Its recipient ended, or its terminal took no more, before it could be.
+    Dropped,
+}
+
+/// Where message `id` stands; `None` for an id the queue never gave.
+pub(super) fn outcome(store: &Store, id: i64) -> Result<Option<Outcome>> {
+    store
+        .connection()
+        .query_row(
+            "SELECT delivered_at IS NOT NULL, dropped_at IS NOT NULL FROM agent_messages \
+             WHERE id = ?1",
+            [id],
+            |row| {
+                let delivered: bool = row.get(0)?;
+                let dropped: bool = row.get(1)?;
+                Ok(if delivered {
+                    Outcome::Delivered
+                } else if dropped {
+                    Outcome::Dropped
+                } else {
+                    Outcome::Waiting
+                })
+            },
+        )
+        .optional()
+        .map_err(sql("read where a message stands"))
 }
 
 /// What waits for `child`, oldest first.
@@ -53,7 +106,7 @@ pub(super) fn waiting(store: &Store, child: SessionId) -> Result<Vec<Queued>> {
     let mut select = store
         .connection()
         .prepare(
-            "SELECT id, text, interrupt FROM agent_messages \
+            "SELECT id, text, interrupt, peer FROM agent_messages \
              WHERE child_session_id = ?1 AND delivered_at IS NULL AND dropped_at IS NULL \
              ORDER BY id",
         )
@@ -64,6 +117,7 @@ pub(super) fn waiting(store: &Store, child: SessionId) -> Result<Vec<Queued>> {
                 id: row.get(0)?,
                 text: row.get(1)?,
                 interrupt: row.get(2)?,
+                peer: row.get(3)?,
             })
         })
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
@@ -247,7 +301,7 @@ mod tests {
     }
 
     const CHILD: SessionId = SessionId(5);
-    const PARENT: SessionId = SessionId(1);
+    const PARENT: Sender = Sender::Parent(SessionId(1));
 
     #[test]
     fn messages_wait_in_the_order_sent_for_their_own_child_only() {
@@ -288,6 +342,45 @@ mod tests {
         assert_eq!(drop_waiting(&store, CHILD).unwrap(), 1);
         assert!(waiting(&store, CHILD).unwrap().is_empty());
         assert!(children_waiting(&store).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_peers_message_waits_in_the_same_queue_in_the_order_sent_and_is_marked_a_peers() {
+        let (_dirs, store) = store();
+        push(&store, CHILD, PARENT, "from the parent", false).unwrap();
+        push(
+            &store,
+            CHILD,
+            Sender::Peer(SessionId(9)),
+            "from a peer",
+            false,
+        )
+        .unwrap();
+        let waiting: Vec<(String, bool)> = waiting(&store, CHILD)
+            .unwrap()
+            .into_iter()
+            .map(|queued| (queued.text, queued.peer))
+            .collect();
+        assert_eq!(
+            waiting,
+            [
+                ("from the parent".to_owned(), false),
+                ("from a peer".to_owned(), true)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_messages_outcome_is_waiting_then_delivered_or_dropped_and_none_for_an_unknown_id() {
+        let (_dirs, store) = store();
+        let first = push(&store, CHILD, PARENT, "first", false).unwrap();
+        let second = push(&store, CHILD, PARENT, "second", false).unwrap();
+        assert_eq!(outcome(&store, first).unwrap(), Some(Outcome::Waiting));
+        delivered(&store, first).unwrap();
+        assert_eq!(outcome(&store, first).unwrap(), Some(Outcome::Delivered));
+        assert_eq!(drop_waiting(&store, CHILD).unwrap(), 1);
+        assert_eq!(outcome(&store, second).unwrap(), Some(Outcome::Dropped));
+        assert_eq!(outcome(&store, second + 100).unwrap(), None);
     }
 
     #[test]

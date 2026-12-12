@@ -19,7 +19,8 @@ use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{
-    FakeAgent, GitRepo, HostProcess, PATIENCE, RunningHost, TestClient, TestDirs, record_test_host,
+    FakeAgent, FakeAgentBackend, GitRepo, HostProcess, PATIENCE, RunningHost, TestClient, TestDirs,
+    record_test_host,
 };
 use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::agent_browser::{
@@ -120,7 +121,7 @@ impl World {
 
     /// A fake agent session in `folder`, with the tools it was given.
     async fn fake_session(&self, client: &mut TestClient, folder: &Path, name: &str) -> Tooled {
-        let record = start(client, folder, name, None, None).await;
+        let record = start(client, folder, name, fake(), None).await;
         let run = self.agent_run_in(folder);
         let config = mcp_config_of(&run.argv);
         Tooled::new(record, run.pid, run.argv, config)
@@ -320,6 +321,12 @@ fn server_in(document: &Value, name: &str) -> Option<(String, String)> {
         .expect("a bearer token")
         .to_owned();
     Some((url, token))
+}
+
+/// The fake agent's backend, named: a launch that names no backend runs on
+/// the host's default agent CLI.
+fn fake() -> Option<BackendId> {
+    Some(BackendId::new(FakeAgentBackend::ID))
 }
 
 async fn start(
@@ -814,7 +821,7 @@ async fn s8_with_every_family_off_a_launch_has_no_mcp_config_and_no_tool_file() 
     world.session_tools(&mut client, false).await;
 
     let folder = world.folder("bare");
-    let record = start(&mut client, &folder, "bare", None, None).await;
+    let record = start(&mut client, &folder, "bare", fake(), None).await;
     let run = world.agent_run_in(&folder);
     assert!(
         !run.argv.iter().any(|arg| arg == "--mcp-config"),
@@ -888,7 +895,7 @@ async fn s9_switching_floti_sessions_off_takes_its_route_away_at_once_and_on_giv
     // A session launched now is given no floti-sessions entry, and with no
     // family left, no --mcp-config at all.
     let folder = world.folder("beta");
-    let beta = start(&mut client, &folder, "beta", None, None).await;
+    let beta = start(&mut client, &folder, "beta", fake(), None).await;
     let run = world.agent_run_in(&folder);
     assert!(
         !run.argv.iter().any(|arg| arg == "--mcp-config"),
@@ -905,7 +912,15 @@ async fn s9_switching_floti_sessions_off_takes_its_route_away_at_once_and_on_giv
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["sessions_list", "session_detail", "session_title"]);
+    assert_eq!(
+        names,
+        [
+            "sessions_list",
+            "session_detail",
+            "session_title",
+            "sessions_send"
+        ]
+    );
 
     close(&mut client, &alpha.record).await;
     close(&mut client, &beta).await;
@@ -1041,7 +1056,8 @@ async fn s13_s2_the_server_names_itself_floti_sessions_negotiates_and_lists_toda
 
     // Exactly today's tools and instructions, from the table the desktop's
     // own listener reads: so `mcp__floti-sessions__*` rules apply unchanged.
-    // Titling itself is the one thing a launch does without asking.
+    // Titling itself and messaging another session are what a launch does
+    // without asking.
     let table = session_table();
     let initialized = rpc(
         &alpha.url,
@@ -1058,7 +1074,7 @@ async fn s13_s2_the_server_names_itself_floti_sessions_negotiates_and_lists_toda
     assert_eq!(initialized["instructions"], table["instructions"]);
     let result = alpha.tools_list().await.result();
     assert_eq!(result["tools"], table["tools"]);
-    assert_eq!(allowed_in(&alpha.argv), TITLE_RULES, "{:?}", alpha.argv);
+    assert_eq!(allowed_in(&alpha.argv), SESSION_RULES, "{:?}", alpha.argv);
 
     close(&mut client, &alpha.record).await;
     host.stop(HostStopReason::Stop).await;
@@ -1333,6 +1349,7 @@ async fn s17_another_hosted_session_is_detailed_as_itself_with_its_children_and_
             rows: 24,
             name: Some("beta".into()),
             profile_id: Some(profile),
+            backend: fake(),
             ..StartSessionRequest::default()
         })
         .await
@@ -1792,11 +1809,14 @@ async fn s13_the_browser_tools_route_refuses_as_the_desktops_listener_does_and_o
     host.stop(HostStopReason::Stop).await;
 }
 
-/// What floti-sessions lets a launch do without asking: title itself, by its
-/// tool and from its shell.
-const TITLE_RULES: [&str; 2] = [
+/// What floti-sessions lets a launch do without asking: title itself and
+/// message another session, by its tools and from its shell, each a rule of
+/// its own.
+const SESSION_RULES: [&str; 4] = [
     "mcp__floti-sessions__session_title",
+    "mcp__floti-sessions__sessions_send",
     "Bash(floti session title:*)",
+    "Bash(floti session send:*)",
 ];
 
 /// The tools a launch's argv allows without asking.

@@ -11,10 +11,12 @@ use super::*;
 use crate::session::SessionId;
 
 /// A machine with one hosted session, 5150, whose listing is ready only once
-/// the test says so, and the titles set on its rows, by row.
+/// the test says so, the titles set on its rows, by row, and the messages
+/// sent, by sender, each delivered.
 struct World {
     ready: Mutex<bool>,
     titles: Mutex<Vec<(u64, String)>>,
+    sent: Mutex<Vec<(u64, SendPeer)>>,
 }
 
 impl World {
@@ -22,6 +24,7 @@ impl World {
         Self {
             ready: Mutex::new(ready),
             titles: Mutex::new(Vec::new()),
+            sent: Mutex::new(Vec::new()),
         }
     }
 }
@@ -74,6 +77,22 @@ impl SessionsWorld for World {
         let title = crate::session::session_title(title)?;
         lock(&self.titles).push((host_session_id, title.clone()));
         Ok(title)
+    }
+
+    fn send(&self, sender: u64, request: SendPeer) -> SendFuture<'_> {
+        let session = request.session;
+        lock(&self.sent).push((sender, request));
+        Box::pin(async move {
+            Ok(PeerSent {
+                session,
+                name: "alpha".into(),
+                state: PeerState::Delivered,
+            })
+        })
+    }
+
+    fn holds(&self, _sender: u64, _shell: bool) -> bool {
+        false
     }
 }
 
@@ -214,13 +233,132 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
         .map(|tool| serde_json::to_value(tool).expect("a tool is JSON"))
         .collect();
     assert_eq!(Value::Array(listed), table["tools"]);
-    // Titling its own session is the one thing a launch does without asking,
-    // as the tool and as the command; looking asks as it always has.
-    assert_eq!(tools.allowed_tools(), vec![SESSION_TITLE.to_owned()]);
+    // Titling its own session and messaging another are what a launch does
+    // without asking, each a rule of its own, as the tool and as the
+    // command; looking asks as it always has.
+    assert_eq!(
+        tools.allowed_tools(),
+        vec![SESSION_TITLE.to_owned(), SESSIONS_SEND.to_owned()]
+    );
     assert_eq!(
         tools.allowed_commands(),
-        vec!["floti session title".to_owned()]
+        vec![
+            "floti session title".to_owned(),
+            "floti session send".to_owned()
+        ]
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_send_sends_as_the_tokens_session_to_the_number_asked_and_waits_only_when_asked() {
+    let tools = SessionTools::new();
+    let world = Arc::new(World::new(true));
+    tools.answer_from(Arc::clone(&world) as Arc<dyn SessionsWorld>);
+
+    let (failed, text) = ask(
+        &tools,
+        Some(9),
+        SESSIONS_SEND,
+        // A sender named in an argument the schema does not declare is not
+        // read: the sender comes from the token alone.
+        json!({ "session": 7, "text": "the launcher work is merged", "from": 8 }),
+    )
+    .await;
+    assert!(!failed, "{text}");
+    assert_eq!(
+        text,
+        "Delivered to alpha (session 7): typed into its terminal as its next turn, under a line naming you as the sender."
+    );
+    let (failed, _) = ask(
+        &tools,
+        Some(9),
+        SESSIONS_SEND,
+        json!({ "session": 7, "text": "and wait", "wait": true }),
+    )
+    .await;
+    assert!(!failed);
+    assert_eq!(
+        *lock(&world.sent),
+        vec![
+            (
+                9,
+                SendPeer {
+                    session: 7,
+                    text: "the launcher work is merged".into(),
+                    patience: None,
+                }
+            ),
+            (
+                9,
+                SendPeer {
+                    session: 7,
+                    text: "and wait".into(),
+                    // An agent that cannot wait in the background is held up
+                    // only briefly.
+                    patience: Some(SHORT_PATIENCE),
+                }
+            ),
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_send_refuses_a_missing_number_or_text_and_a_token_with_no_session() {
+    let tools = SessionTools::new();
+    let world = Arc::new(World::new(true));
+    tools.answer_from(Arc::clone(&world) as Arc<dyn SessionsWorld>);
+    for (arguments, says) in [
+        (json!({ "text": "hello" }), "session number"),
+        (
+            json!({ "session": "seven", "text": "hello" }),
+            "session number",
+        ),
+        (json!({ "session": -7, "text": "hello" }), "session number"),
+        (json!({ "session": 7 }), "Give the text"),
+        (json!({ "session": 7, "text": 5 }), "Give the text"),
+    ] {
+        let (failed, text) = ask(&tools, Some(9), SESSIONS_SEND, arguments).await;
+        assert!(failed && text.contains(says), "{text}");
+    }
+    let (failed, text) = ask(
+        &tools,
+        None,
+        SESSIONS_SEND,
+        json!({ "session": 7, "text": "hello" }),
+    )
+    .await;
+    assert!(failed, "{text}");
+    assert_eq!(text, NO_LIVE_SESSION);
+    assert!(lock(&world.sent).is_empty());
+}
+
+#[test]
+fn a_sender_reads_whether_its_message_was_delivered_or_is_queued_why_and_why_a_wait_ended() {
+    let queued = |ahead, cut| PeerSent {
+        session: 12,
+        name: "agnostic".into(),
+        state: PeerState::Queued {
+            ahead,
+            why: crate::server::hosted::Hold::Person,
+            cut,
+        },
+    };
+    let said = describe_sent(&queued(0, None));
+    assert_eq!(
+        said,
+        "Queued for agnostic (session 12): a person has typed in agnostic's terminal since its last turn, and their keys come first. It is typed in once that session can take a turn, never over a person's typing or into a dialog. Pass wait true to hold until it is delivered."
+    );
+    let said = describe_sent(&queued(2, Some(WaitCut::PersonTyped)));
+    assert!(
+        said.starts_with("Queued for agnostic (session 12) behind 2 messages sent to it before:"),
+        "{said}"
+    );
+    assert!(said.contains("a person typed to you"), "{said}");
+    let said = describe_sent(&queued(1, Some(WaitCut::Patience(SHORT_PATIENCE))));
+    assert!(said.contains("behind 1 message sent"), "{said}");
+    assert!(said.contains("not delivered within 30 seconds"), "{said}");
+    let said = describe_sent(&queued(0, Some(WaitCut::Patience(HELD_PATIENCE))));
+    assert!(said.contains("not delivered within 15 minutes"), "{said}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

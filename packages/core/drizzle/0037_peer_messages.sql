@@ -1,0 +1,1 @@
+ALTER TABLE `agent_messages` ADD `peer` integer DEFAULT false NOT NULL;

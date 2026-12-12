@@ -355,10 +355,19 @@ impl<S: Subject> World<S> {
 
     /// The run `session` was read from, read again.
     pub fn reread(&self, session: &Session) -> Run {
-        self.subject
-            .runs()
-            .into_iter()
+        Self::reread_in(&self.subject.runs(), session)
+    }
+
+    /// The run `session` was read from, read again from the runs `other`'s
+    /// fake recorded: a session started with [`Self::start_on`].
+    pub fn reread_on<P: Subject>(&self, other: &P, session: &Session) -> Run {
+        Self::reread_in(&other.runs(), session)
+    }
+
+    fn reread_in(runs: &[Run], session: &Session) -> Run {
+        runs.iter()
             .find(|run| run.pid == session.run.pid)
+            .cloned()
             .expect("the run's log")
     }
 
@@ -501,6 +510,12 @@ impl Session {
     /// One call of the agents family's `tool`, with this session's token.
     pub async fn agents(&self, tool: &str, arguments: Value) -> Called {
         let (url, token) = self.route("floti-agents");
+        call(&url, &token, tool, arguments).await
+    }
+
+    /// One call of the sessions family's `tool`, with this session's token.
+    pub async fn sessions(&self, tool: &str, arguments: Value) -> Called {
+        let (url, token) = self.route("floti-sessions");
         call(&url, &token, tool, arguments).await
     }
 }

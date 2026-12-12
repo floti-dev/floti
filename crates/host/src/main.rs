@@ -107,7 +107,7 @@ use floti_host::keep_awake::run_keep_awake;
 use floti_host::version;
 use floti_host::{ALREADY_RUNNING_EXIT, DesktopCommand, Error, HostOptions, log_line};
 
-const USAGE: &str = "usage: floti host [--desktop <program> [--desktop-arg <arg>]...] [--after <pid>]\n       floti bridge <client folder>\n       floti bridge <client folder> [--floti <path>] [--as-written] -- <program> [<arg>...]\n       floti connect [--host-key]\n       floti keep-awake\n       floti doctor [--record]\n       floti version\n       floti setup [--linger | --no-linger] [--desktop | --no-desktop]\n       floti install-self [--force]\n       floti add [desktop]\n       floti update [--channel <name>] [--from-desktop | --floti-only]\n       floti uninstall [--purge]\n       floti update-stop [<client folder>] --ask | --stop\n       floti end-old-host <client folder>\n       floti wait-host-exit\n       floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--outlive] [--can-start] [--json]\n       floti agent stop [--keep] [--json] <name>\n       floti session title <text>\n       floti hook <format>\n       floti desktop open <file|folder|project|history|settings> ... [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value>... [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--json]";
+const USAGE: &str = "usage: floti host [--desktop <program> [--desktop-arg <arg>]...] [--after <pid>]\n       floti bridge <client folder>\n       floti bridge <client folder> [--floti <path>] [--as-written] -- <program> [<arg>...]\n       floti connect [--host-key]\n       floti keep-awake\n       floti doctor [--record]\n       floti version\n       floti setup [--linger | --no-linger] [--desktop | --no-desktop]\n       floti install-self [--force]\n       floti add [desktop]\n       floti update [--channel <name>] [--from-desktop | --floti-only]\n       floti uninstall [--purge]\n       floti update-stop [<client folder>] --ask | --stop\n       floti end-old-host <client folder>\n       floti wait-host-exit\n       floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--outlive] [--can-start] [--json]\n       floti agent stop [--keep] [--json] <name>\n       floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti hook <format>\n       floti desktop open <file|folder|project|history|settings> ... [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value>... [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--json]";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -226,10 +226,11 @@ fn agent(args: &[String]) -> ExitCode {
     }
 }
 
-/// `floti session title`, run from a session's own shell.
+/// `floti session title` and `floti session send`, run from a session's own
+/// shell.
 fn session(args: &[String]) -> ExitCode {
     match floti_host::agent_cli::parse_session(args) {
-        Ok(title) => ExitCode::from(floti_host::agent_cli::run_session(&title)),
+        Ok(command) => ExitCode::from(floti_host::agent_cli::run_session(&command)),
         Err(reason) => {
             eprintln!("{reason}\n{}", floti_host::agent_cli::SESSION_USAGE);
             ExitCode::from(BridgeExit::Usage.code())
