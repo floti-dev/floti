@@ -177,15 +177,15 @@ describe('sessions over the window’s own connection', () => {
     expect(connection.streamsFor('session:data', 7)[0]?.closed).toBe(true)
   })
 
-  it('names the CLI that runs a session in the question before its tab closes', async () => {
-    const { adapters } = world({ listed: [row({ backend: 'codex' })] })
+  it('follows the record’s backend, never assuming Claude Code, in the question before its tab closes', async () => {
+    const { adapters } = world({ listed: [row({ backend: 'pi' })] })
     const questions = hear(adapters, 'session:confirm')
     await ask(adapters, 'session:list')
     adapters.show([7])
     void ask(adapters, 'session:close', { id: 7 })
     await settle()
     expect(questions).toEqual([
-      expect.objectContaining({ detail: 'Ending it stops the Codex session in /work dir/app.' })
+      expect.objectContaining({ detail: 'Ending it stops the pi session in /work dir/app.' })
     ])
   })
 
