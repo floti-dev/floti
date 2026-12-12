@@ -617,9 +617,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   hook. A launch that names no mode passes no `--permission-mode` and its
   rules say Auto. No allow rule is on the command line. Each deny rule, and
   the launch folder's own, is also passed in `--disallowedTools` in Claude
-  Code's spelling (`deny_backstop`: a write as `Edit`, `Write` and
-  `NotebookEdit` each, a path in Claude Code's form, `//` for an absolute
-  one), so a hook that cannot run (Claude Code takes a hook that fails to
+  Code's spelling (`deny_backstop`: a write on a path as `Edit` alone, which
+  Claude Code applies to every tool that edits a file, and on every path as
+  `Edit`, `Write` and `NotebookEdit` each; a path in Claude Code's form, `//`
+  for an absolute one), so a hook that cannot run (Claude Code takes a hook that fails to
   start as a non-blocking error) still leaves the deny rules held. A deny rule in the
   user's own Claude Code settings beats a hook allow, and Plan refuses
   writes whatever the hook says. Status still comes from Claude Code's

@@ -93,8 +93,9 @@
 //                else typed, pasted or pressed is ignored until then
 //   /act <kind> <target>  one of its tools as a turn, its hooks and rules
 //                deciding: `read <path>` (Read), `write <path>` (Write),
-//                `run <command line>` (Bash) or `fetch <url>` (WebFetch).
-//                Carried out, a write writes the file and the rest reach
+//                `notebook <path>` (NotebookEdit), `run <command line>`
+//                (Bash) or `fetch <url>` (WebFetch). Carried out, a write
+//                or a notebook edit writes the file and the rest reach
 //                nothing; refused, it answers `Refused.`; asked, it holds at
 //                its prompt as `/wait` does and y carries it out. Each is
 //                logged in `actions` as `{ kind, target, answer, outcome, asked }`,
@@ -772,8 +773,11 @@ function ruleNames(rule, tool, input) {
       return false
     }
   }
-  if ((tool === 'Read' || edits.includes(tool)) && typeof input.file_path === 'string') {
-    return pathRuleNames(argument, input.file_path)
+  // NotebookEdit names its file `notebook_path`; Claude Code applies an
+  // `Edit(<path>)` rule to it as to every tool that edits a file.
+  const file = input.file_path ?? input.notebook_path
+  if ((tool === 'Read' || edits.includes(tool)) && typeof file === 'string') {
+    return pathRuleNames(argument, file)
   }
   return false
 }
@@ -1486,8 +1490,8 @@ function run(line) {
 
 /**
  * `/act <kind> <target>`: one of its own tools as its model would call it, as
- * a turn. `read <path>` is Read, `write <path>` Write, `run <command line>`
- * Bash and `fetch <url>` WebFetch. Its hooks and rules decide
+ * a turn. `read <path>` is Read, `write <path>` Write, `notebook <path>`
+ * NotebookEdit, `run <command line>` Bash and `fetch <url>` WebFetch. Its hooks and rules decide
  * (`decideTool`): carried out, a write writes the file, and a read, a run
  * and a fetch are recorded and reach nothing; refused, it answers
  * `Refused.`; asked, its prompt holds as `/wait`'s does and y carries it
@@ -1500,11 +1504,15 @@ function act(rest) {
   const calls = {
     read: ['Read', { file_path: resolve(cwd, target) }],
     write: ['Write', { file_path: resolve(cwd, target), content: `written by ${BACKEND}\n` }],
+    notebook: [
+      'NotebookEdit',
+      { notebook_path: resolve(cwd, target), new_source: `written by ${BACKEND}\n` }
+    ],
     run: ['Bash', { command: target, description: `Run ${target}` }],
     fetch: ['WebFetch', { url: target, prompt: 'Read the page' }]
   }
   const call = calls[kind]
-  if (call === undefined || target === '') return answer('usage: /act read|write|run|fetch <target>')
+  if (call === undefined || target === '') return answer('usage: /act read|write|notebook|run|fetch <target>')
   const [tool, input] = call
   const entry = { kind, target, answer: null, outcome: null, asked: false }
   log.actions.push(entry)
@@ -1516,6 +1524,7 @@ function act(rest) {
     entry.outcome = outcome
     const carried = outcome === 'ran' || outcome === 'allowed'
     if (carried && kind === 'write') writeFileSync(input.file_path, input.content)
+    if (carried && kind === 'notebook') writeFileSync(input.notebook_path, input.new_source)
     if (carried) runHook('PostToolUse', { tool_name: tool, tool_input: input, tool_response: {} })
     runHook('Stop', { stop_hook_active: false })
     working -= 1
