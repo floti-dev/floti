@@ -33,7 +33,7 @@ mod tests;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
@@ -41,6 +41,7 @@ use floti_protocol::channels::sessions::{EffortLevel, SessionActivity};
 use floti_protocol::channels::workspace::ConfigFile;
 use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 
+use super::kept_version::KeptVersion;
 use super::rules::{Kind, Rule};
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
@@ -53,7 +54,7 @@ use super::{
 };
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
-use crate::platform::launcher::{self, Program, ProgramLauncher};
+use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher};
 use crate::platform::process_tree::ProcessTree;
 use crate::{Error, Result};
 
@@ -229,9 +230,9 @@ pub struct ClaudeCodeBackend {
     /// The executable the user chose in setup, run in place of the one
     /// `settings` name, with no leading arguments.
     chosen: RwLock<Option<PathBuf>>,
-    /// The version check of whichever executable launches now, asked once
-    /// per executable.
-    version: Mutex<Option<VersionCheck>>,
+    /// What the executable launched last says its version is, kept while
+    /// the file it runs is unchanged ([`KeptVersion`]).
+    version: KeptVersion,
 }
 
 impl ClaudeCodeBackend {
@@ -243,7 +244,7 @@ impl ClaudeCodeBackend {
             settings,
             tree,
             chosen: RwLock::new(None),
-            version: Mutex::new(None),
+            version: KeptVersion::new(),
         }
     }
 
@@ -251,19 +252,19 @@ impl ClaudeCodeBackend {
         &self.settings
     }
 
-    /// The installed version against [`TESTED_VERSIONS`], asked once for
-    /// each executable launched.
+    /// The installed version against [`TESTED_VERSIONS`]: what the
+    /// executable launched now says, kept while the file it runs is
+    /// unchanged and asked again once it changes, as Claude Code's own
+    /// updater changes it ([`KeptVersion`]). Unknown when it would not
+    /// answer, which is asked again next time.
     pub fn version_check(&self) -> VersionCheck {
-        let mut cached = self.version.lock().unwrap_or_else(PoisonError::into_inner);
-        cached
-            .get_or_insert_with(|| {
-                let (program, leading) = self.command();
-                match self.version_output(&program, &leading) {
-                    Some(output) => TESTED_VERSIONS.check(&output),
-                    None => VersionCheck::Unknown,
-                }
+        let (program, leading) = self.command();
+        let identity = FileIdentity::of(Path::new(&program));
+        self.version
+            .get_or_ask(&program, identity, || {
+                self.version_output(&program, &leading)
             })
-            .clone()
+            .map_or(VersionCheck::Unknown, |said| TESTED_VERSIONS.check(&said))
     }
 
     /// What `program`, with `leading` before it, prints for `--version`, or
@@ -1050,11 +1051,18 @@ impl ExecutableSetup for ClaudeCodeBackend {
         launcher::Native.find(program)
     }
 
+    /// Asked afresh, and recorded as what that executable says while the
+    /// file it runs is unchanged, so a launch's warning follows what setup
+    /// and doctor heard.
     fn version(&self, chosen: Option<&Path>) -> Option<String> {
-        match chosen {
-            Some(chosen) => self.version_output(&chosen.as_os_str().to_owned(), &[]),
-            None => self.version_output(&self.found_program(), &self.settings.leading_args),
-        }
+        let (program, leading) = match chosen {
+            Some(chosen) => (chosen.as_os_str().to_owned(), Vec::new()),
+            None => (self.found_program(), self.settings.leading_args.clone()),
+        };
+        let said = self.version_output(&program, &leading)?;
+        self.version
+            .record(&program, FileIdentity::of(Path::new(&program)), &said);
+        Some(said)
     }
 
     fn version_command(&self) -> &str {
@@ -1062,12 +1070,9 @@ impl ExecutableSetup for ClaudeCodeBackend {
     }
 
     fn use_executable(&self, chosen: Option<PathBuf>) {
-        let mut current = self.chosen.write().unwrap_or_else(PoisonError::into_inner);
-        if *current != chosen {
-            *current = chosen;
-            // A different binary answers for itself.
-            *self.version.lock().unwrap_or_else(PoisonError::into_inner) = None;
-        }
+        // A different executable answers for itself: its version is kept
+        // for its own path and file.
+        *self.chosen.write().unwrap_or_else(PoisonError::into_inner) = chosen;
     }
 
     fn config_dir(&self) -> Option<PathBuf> {

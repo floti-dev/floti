@@ -27,6 +27,7 @@
     "selftest": "pnpm --filter @floti/desktop selftest",
     "fidelity": "pnpm --filter @floti/desktop fidelity",
     "claude-check": "pnpm --filter @floti/desktop claude-check",
+    "codex-check": "node scripts/codex-check.mjs",
     "packaging-check": "pnpm --filter @floti/desktop packaging-check",
     "verify:installer": "pnpm --filter @floti/desktop verify:installer",
     "dist:win": "pnpm --filter @floti/desktop dist:win",

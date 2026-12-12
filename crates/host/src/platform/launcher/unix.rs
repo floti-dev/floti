@@ -5,7 +5,33 @@ use std::ffi::{OsStr, OsString};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use super::command_line::CommandLineRules;
 use super::{Program, ProgramLauncher, as_given};
+
+/// Linux's `MAX_ARG_STRLEN`: the most one argument or variable may be, with
+/// its NUL, in pages.
+const PAGES_PER_STRING: usize = 32;
+
+/// `sysconf(name)`, or `fallback` where the system answers no limit.
+fn sysconf_or(name: libc::c_int, fallback: usize) -> usize {
+    // SAFETY: sysconf reads a limit.
+    let answer = unsafe { libc::sysconf(name) };
+    usize::try_from(answer)
+        .ok()
+        .filter(|&value| value > 0)
+        .unwrap_or(fallback)
+}
+
+/// The rules of this system's `execve`: `_SC_ARG_MAX` for the arguments
+/// and environment together, and, with `per_string`, Linux's limit on one
+/// string. POSIX's least `ARG_MAX`, 4,096, where the system answers none.
+pub(super) fn rules(per_string: bool) -> CommandLineRules {
+    CommandLineRules::Unix {
+        total: sysconf_or(libc::_SC_ARG_MAX, 4_096),
+        per_string: per_string.then(|| PAGES_PER_STRING * sysconf_or(libc::_SC_PAGESIZE, 4_096)),
+        pointer: std::mem::size_of::<usize>(),
+    }
+}
 
 /// The implementation macOS and Linux share.
 #[derive(Debug, Clone, Copy, Default)]
@@ -28,6 +54,12 @@ impl ProgramLauncher for Native {
             .filter(|dir| !dir.as_os_str().is_empty())
             .map(|dir| dir.join(named))
             .find(|candidate| runnable(candidate))
+    }
+
+    /// Linux's, whose launcher this is: `_SC_ARG_MAX` for everything, and
+    /// 32 pages for one string. macOS's launcher gives its own.
+    fn command_line_rules(&self) -> CommandLineRules {
+        rules(true)
     }
 
     #[cfg(any(test, feature = "testkit"))]

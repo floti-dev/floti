@@ -5,6 +5,7 @@
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
+use super::command_line::CommandLineRules;
 use super::{Program, ProgramLauncher, as_given, batch, npm_shim};
 
 /// The Windows implementation.
@@ -36,6 +37,13 @@ impl ProgramLauncher for Native {
 
     fn find(&self, program: &OsStr) -> Option<PathBuf> {
         find_program(program)
+    }
+
+    /// One command line of 32,767 UTF-16 units, with room for a launcher
+    /// script's own start of its program, and `cmd.exe`'s 8,191 for a batch
+    /// file's line.
+    fn command_line_rules(&self) -> CommandLineRules {
+        CommandLineRules::WINDOWS
     }
 
     fn windowless(&self, command: &mut std::process::Command) {

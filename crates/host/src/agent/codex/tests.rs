@@ -310,24 +310,245 @@ fn outside_a_repository_codex_walks_its_own_folder_alone() {
     );
 }
 
+// ---------------------------------------------------------------------------
+// The whole command line, as it starts
+// ---------------------------------------------------------------------------
+
+/// Two overlays in folders with spaces, quotes and Unicode in their names,
+/// each with an AGENTS.md Codex's own walk does not reach.
+fn overlays(dirs: &TestDirs) -> Vec<PathBuf> {
+    ["notes & 'docs'", "ünïcödé refs"]
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            let overlay = dirs.folder(name);
+            std::fs::write(
+                overlay.join("AGENTS.md"),
+                format!("OVERLAY-{at}: «quoted \"rules\"» C:\\Program Files\\x\\ 🚀\n"),
+            )
+            .unwrap();
+            overlay
+        })
+        .collect()
+}
+
+/// A fresh launch or a resume of the fake Codex (an npm shim on Windows, so
+/// Node on its script), with `body` as the agent's body.
+fn composed(
+    backend: &CodexBackend,
+    dirs: &TestDirs,
+    folder: &LaunchFolder,
+    resume: bool,
+    body: &str,
+) -> Launch {
+    let cwd = dirs.folder("my project «x»");
+    let composition = Composition {
+        overlays: overlays(dirs),
+        instructions: Some(AgentInstructions {
+            agent: "builder".into(),
+            body: body.into(),
+        }),
+        agent_tools: vec![AgentToolServer {
+            name: "floti-browser".into(),
+            url: "http://127.0.0.1:4100/floti-browser/mcp".into(),
+            token: "secret-token".into(),
+            allowed_tools: vec!["browser_snapshot".into()],
+            allowed_commands: Vec::new(),
+        }],
+        allowed_tools: vec!["tool(floti-browser/browser_open)".into()],
+        ..Composition::default()
+    };
+    let prompt = Some("Résumé the \"plan\" in C:\\Program Files\\ 🚀".to_owned());
+    if resume {
+        backend
+            .resume(
+                &ResumeRequest {
+                    conversation_id: "01a252c7-407f-79d2-bbd6-00df68bca478".into(),
+                    folder: cwd,
+                    prompt,
+                    composition,
+                },
+                folder,
+            )
+            .unwrap()
+    } else {
+        backend
+            .launch(
+                &LaunchRequest {
+                    folder: cwd,
+                    name: "a session".into(),
+                    prompt,
+                    composition,
+                },
+                folder,
+            )
+            .unwrap()
+    }
+}
+
+/// `launch` with the hook's arguments on it, as the host starts it.
+fn with_hook(backend: &CodexBackend, mut launch: Launch, folder: &LaunchFolder) -> Launch {
+    let floti = PathBuf::from("C:/Floti & co/it's \"here\"/floti.exe");
+    let given = backend
+        .give(&HookCommand::new(&floti, &hook::CodexFormat), folder)
+        .unwrap();
+    launch.spec.args.extend(given.args);
+    launch
+}
+
+/// Fresh and resumed, with Unicode, quoted paths and two overlays, the
+/// whole launch fits as it starts, on this OS and under Windows' rules, and
+/// every overlay's instructions, the tool approval and the hook are on it.
 #[test]
-fn a_command_line_past_what_windows_starts_is_refused_with_a_sentence() {
+fn a_fresh_or_resumed_launch_with_unicode_quotes_and_overlays_starts_whole() {
     let dirs = TestDirs::new();
-    let cwd = dirs.folder("my project");
-    let refused = launch(
-        &dirs,
-        &cwd,
-        Composition {
-            instructions: Some(AgentInstructions {
-                agent: "long".into(),
-                body: "x".repeat(40_000),
-            }),
-            ..Composition::default()
-        },
-    )
-    .unwrap_err();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    let backend = codex.backend();
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    for resume in [false, true] {
+        let launch = with_hook(
+            &backend,
+            composed(&backend, &dirs, &folder, resume, "AGENT \"body\""),
+            &folder,
+        );
+        let rules = [
+            launcher::Native.command_line_rules(),
+            launcher::command_line::CommandLineRules::WINDOWS,
+        ];
+        for rules in rules {
+            launch
+                .check_command_line(&backend, &rules, std::env::vars_os())
+                .unwrap_or_else(|refused| panic!("resume {resume}: {refused}"));
+        }
+        let text = value_of(&launch.spec.args, "developer_instructions")
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .expect("developer instructions");
+        for marker in [
+            "OVERLAY-0",
+            "OVERLAY-1",
+            "«quoted \"rules\"»",
+            "🚀",
+            "AGENT \"body\"",
+        ] {
+            assert!(text.contains(marker), "resume {resume}: {marker} in {text}");
+        }
+        for tool in ["browser_open", "browser_snapshot"] {
+            assert_eq!(
+                value_of(
+                    &launch.spec.args,
+                    &format!("mcp_servers.floti_browser.tools.{tool}.approval_mode")
+                ),
+                Some(toml::Value::String("approve".into())),
+                "resume {resume}: {tool}"
+            );
+        }
+        assert!(
+            !words(&launch.spec.args)
+                .iter()
+                .any(|word| word.contains("secret-token")),
+            "the token is never on the command line"
+        );
+        let words = words(&launch.spec.args);
+        assert_eq!(
+            words.last().map(String::as_str),
+            Some("--dangerously-bypass-hook-trust"),
+            "resume {resume}"
+        );
+        assert_eq!(
+            words
+                .iter()
+                .filter(|word| word.starts_with("hooks."))
+                .count(),
+            HOOK_EVENTS.len()
+        );
+        if resume {
+            assert!(words.iter().any(|word| word == "resume"));
+        }
+    }
+}
+
+/// A launch that fits until the hook's arguments go on is refused as it
+/// would start, fresh or resumed, naming the instructions, the overlays
+/// they came from and how much shorter it must be. Nothing is dropped from
+/// it to make it fit.
+#[test]
+fn a_launch_the_hook_tips_past_windows_limit_is_refused_naming_what_to_shorten() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    let backend = codex.backend();
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    let rules = launcher::command_line::CommandLineRules::WINDOWS;
+    let limit = launcher::command_line::WINDOWS_LINE - 1 - launcher::command_line::WINDOWS_ROOM;
+    let length = |launch: &Launch| {
+        launcher::command_line::windows_length(&launch.spec.program, &launch.spec.args)
+    };
+    for resume in [false, true] {
+        // Sized so the launch lands halfway into what the hook adds.
+        let bare = composed(&backend, &dirs, &folder, resume, "x");
+        let hooked = with_hook(&backend, bare.clone(), &folder);
+        let hook = length(&hooked) - length(&bare);
+        let body = "x".repeat(1 + limit - length(&bare) - hook / 2);
+        let bare = composed(&backend, &dirs, &folder, resume, &body);
+        assert!(
+            length(&bare) <= limit,
+            "resume {resume}: fits without the hook"
+        );
+        bare.check_command_line(&backend, &rules, std::env::vars_os())
+            .unwrap();
+
+        let hooked = with_hook(&backend, bare.clone(), &folder);
+        let refused = hooked
+            .check_command_line(&backend, &rules, std::env::vars_os())
+            .unwrap_err()
+            .to_string();
+        let over = length(&hooked) - limit;
+        for part in [
+            "Codex cannot start with this session",
+            &format!("{} characters", length(&hooked)),
+            "instructions",
+            &format!("the overlays {}", hooked.overlays.join(", ")),
+            &format!("by at least {over} characters"),
+        ] {
+            assert!(
+                refused.contains(part),
+                "resume {resume}: {part} in {refused}"
+            );
+        }
+        assert_eq!(hooked.overlays.len(), 2, "both overlays are named");
+        assert_eq!(
+            hooked.spec.args.len(),
+            bare.spec.args.len() + 2 * HOOK_EVENTS.len() + 1,
+            "nothing was taken off"
+        );
+    }
+}
+
+/// Where one argument has a limit of its own (Linux), instructions past it
+/// are refused naming them, though the whole would fit the total.
+#[test]
+fn instructions_past_what_one_argument_may_hold_are_refused_naming_them() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    let backend = codex.backend();
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    let launch = with_hook(
+        &backend,
+        composed(&backend, &dirs, &folder, false, &"x".repeat(140_000)),
+        &folder,
+    );
+    let linux = launcher::command_line::CommandLineRules::Unix {
+        total: 2 * 1024 * 1024,
+        per_string: Some(131_072),
+        pointer: 8,
+    };
+    let refused = launch
+        .check_command_line(&backend, &linux, std::iter::empty())
+        .unwrap_err()
+        .to_string();
     assert!(
-        matches!(&refused, crate::Error::Refused(text) if text.contains("command line")),
+        refused.contains("this system takes in one argument")
+            && refused.contains("instructions")
+            && refused.contains("bytes"),
         "{refused}"
     );
 }
@@ -617,6 +838,167 @@ fn a_catalog_read_for_an_older_version_is_never_served_once_a_newer_one_is_repor
     backend.read_choices_ahead();
     backend.choices_read_within(crate::testkit::PATIENCE);
     assert_eq!(backend.capabilities().models, ["gpt-6.3-astra"]);
+}
+
+/// What a launch warns, what setup and doctor say of Codex, and the models
+/// the launcher offers, for one backend as it is now.
+struct Seen {
+    launch_warnings: Vec<String>,
+    setup_semver: Option<String>,
+    setup_tested: bool,
+    doctor: crate::this_computer::Finding,
+    models: Vec<String>,
+}
+
+fn seen(backend: &CodexBackend, cwd: &Path, folder: &LaunchFolder) -> Seen {
+    // The launch first, so its version is not one setup or doctor has just
+    // asked for it.
+    let launch_warnings = backend
+        .launch(
+            &LaunchRequest {
+                folder: cwd.to_path_buf(),
+                name: "a session".into(),
+                prompt: None,
+                composition: Composition::default(),
+            },
+            folder,
+        )
+        .expect("a launch")
+        .warnings;
+    backend.read_choices_ahead();
+    backend.choices_read_within(crate::testkit::PATIENCE);
+    let models = backend.capabilities().models;
+    let status = crate::workspace::setup::backend_status(backend, None).expect("a status");
+    let doctor = crate::this_computer::agent(
+        "Codex",
+        backend,
+        Some(TESTED_VERSIONS),
+        ShellFamily::PowerShell,
+    );
+    Seen {
+        launch_warnings,
+        setup_semver: status.semver,
+        setup_tested: status.tested,
+        doctor,
+        models,
+    }
+}
+
+/// Codex updated past the tested range in place, then downgraded below it,
+/// keeping its path: each time the launch warns of the version it runs now,
+/// setup and doctor name it, and the launcher offers its catalog, with the
+/// same backend and no host restart.
+#[test]
+fn an_update_or_downgrade_in_place_reaches_launches_setup_doctor_and_models_together() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.report_version("0.177.2");
+    codex.use_catalog(&catalog_listing("gpt-6.2"));
+    let backend = codex.backend();
+    let cwd = dirs.folder("my project");
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+
+    let tested = seen(&backend, &cwd, &folder);
+    assert!(
+        !tested.launch_warnings.iter().any(|w| w.contains("0.177")),
+        "{:?}",
+        tested.launch_warnings
+    );
+    assert_eq!(tested.setup_semver.as_deref(), Some("0.177.2"));
+    assert!(tested.setup_tested);
+    assert_eq!(tested.doctor, crate::this_computer::Finding::Fine);
+    assert_eq!(tested.models, ["gpt-6.2"]);
+
+    for (version, model, word) in [
+        ("0.178.0", "gpt-6.4", "newer"),
+        ("0.173.0", "gpt-6.1", "older"),
+    ] {
+        codex.use_catalog(&catalog_listing(model));
+        codex.update_in_place(version);
+        let now = seen(&backend, &cwd, &folder);
+        assert!(
+            now.launch_warnings.iter().any(|w| w.contains(version)),
+            "{version}: {:?}",
+            now.launch_warnings
+        );
+        assert_eq!(now.setup_semver.as_deref(), Some(version));
+        assert!(!now.setup_tested, "{version}");
+        assert!(
+            matches!(&now.doctor, crate::this_computer::Finding::Problem { problem, .. }
+                if problem.contains(version) && problem.contains(word)),
+            "{version}: {:?}",
+            now.doctor
+        );
+        assert_eq!(now.models, [model], "{version}");
+    }
+}
+
+/// While the file Codex runs is unchanged, the version a launch checks is
+/// the one it was told, and nothing is run to ask again: a Codex that would
+/// now say another version, or not answer at all, is not asked.
+#[test]
+fn the_version_a_launch_checks_is_kept_while_the_file_codex_runs_is_unchanged() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.report_version("0.177.2");
+    let mut settings = codex.settings();
+    settings.ask_within = Duration::from_secs(1);
+    let backend = CodexBackend::new(settings);
+    assert_eq!(
+        backend.version_check(),
+        VersionCheck::Tested(Version(0, 177, 2))
+    );
+
+    codex.report_version("0.178.0");
+    codex.hang_on_version();
+    assert_eq!(
+        backend.version_check(),
+        VersionCheck::Tested(Version(0, 177, 2)),
+        "asked again with the file unchanged"
+    );
+    codex.answer_version();
+}
+
+/// A Codex that does not say its version within the bound is Unknown, and
+/// a launch goes ahead with no version warning; nothing of it is kept, so
+/// the next launch asks again and finds the version once Codex answers.
+#[test]
+fn a_version_codex_did_not_say_in_time_is_asked_again() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.report_version("0.178.0");
+    codex.hang_on_version();
+    let mut settings = codex.settings();
+    settings.ask_within = Duration::from_secs(1);
+    let backend = CodexBackend::new(settings);
+    assert_eq!(backend.version_check(), VersionCheck::Unknown);
+
+    codex.answer_version();
+    assert!(
+        matches!(
+            backend.version_check(),
+            VersionCheck::Untested { version, .. } if version == Version(0, 178, 0)
+        ),
+        "asked again once Codex answers"
+    );
+}
+
+/// A chosen executable that has gone is not asked, and a launch does not
+/// run the one setup finds in its place: the version and catalog follow the
+/// executable availability names.
+#[test]
+fn a_chosen_codex_that_has_gone_is_not_replaced_by_the_one_found() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    let backend = codex.backend();
+    let gone = dirs.folder("removed").join("codex.cmd");
+    backend.use_executable(Some(gone.clone()));
+    assert_eq!(backend.executable_found(), None);
+    assert_eq!(backend.version_check(), VersionCheck::Unknown);
+    assert_eq!(backend.executable_now(), gone.into_os_string());
+
+    backend.use_executable(None);
+    assert_eq!(backend.executable_found().as_deref(), Some(codex.program()));
 }
 
 // ---------------------------------------------------------------------------

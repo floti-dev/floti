@@ -36,8 +36,10 @@
 //   `transcript_path` spelled with `\\?\` in front on Windows. An id with no
 //   rollout is refused at startup.
 // - `--version` (`codex-cli 0.174.0`; a `fake-version` file in `CODEX_HOME`,
-//   else `FAKE_AGENT_VERSION`, changes it) and `--help`, which
-//   lists `--approve-for-me` as 0.174.0's does.
+//   else `FAKE_AGENT_VERSION`, changes it; while a `fake-version-hang` file
+//   is there it never answers) and `--help`, which
+//   lists `--approve-for-me` as 0.174.0's does and calls `-c` deprecated as
+//   0.177.3's does.
 // - `login status`, as 0.174.0 answers it on its standard error: `Logged in
 //   using ChatGPT` (exit 0), or `Not logged in` (exit 1) while a
 //   `fake-signed-out` file is in `CODEX_HOME`.
@@ -220,6 +222,11 @@ function reportedVersion() {
 const VERSION = reportedVersion()
 
 if (opts.version) {
+  const hang = homeFile('fake-version-hang')
+  if (hang !== null && existsSync(hang)) {
+    // Never answers, as a Codex busy setting itself up after an update.
+    await new Promise(() => setInterval(() => {}, 60000))
+  }
   out(`codex-cli ${VERSION}\n`)
   process.exit(0)
 }
@@ -232,7 +239,7 @@ if (opts.help) {
       'Usage: codex [OPTIONS] [PROMPT]',
       '',
       'Options:',
-      '  -c, --config <key=value>             Override a configuration value',
+      '  -c, --config <key=value>             Deprecated. Override a legacy configuration key.',
       '  -m, --model <MODEL>                  Model the agent should use',
       '  -s, --sandbox <SANDBOX_MODE>         read-only, workspace-write, danger-full-access',
       '  -a, --ask-for-approval <POLICY>      on-request, never',

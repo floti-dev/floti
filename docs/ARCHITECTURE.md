@@ -702,8 +702,16 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`project_root_markers` names its manifest), elsewhere the repository
   (`.git`), else the folder alone. The rest of the composed instructions, and
   the index of the skills its walk does not reach (`Delivery::Walked`), go as
-  `developer_instructions`. A launch whose command line would pass what
-  Windows starts is refused with a sentence. On Windows the npm shim
+  `developer_instructions`. Codex reads those from no file Floti could give
+  it (`model_instructions_file` replaces its own base instructions;
+  `--profile` reads only its config folder). Every launch, of any backend,
+  is measured as it will start, the hook's arguments on it, against the
+  OS's rules (`platform/launcher/command_line.rs`: Windows' 32,767-unit
+  command line less room for a launcher script's own start, `cmd.exe`'s
+  8,191 for a batch file, `sysconf(_SC_ARG_MAX)` and Linux's per-string
+  limit elsewhere), and one past them is refused with the backend's
+  sentence (`command_line_too_long`; Codex's names the instructions' length
+  and the overlays they came from). Nothing is dropped to fit. On Windows the npm shim
   `codex.cmd` runs as Node on its script (`platform/launcher/npm_shim.rs`),
   so no argument passes through `cmd.exe`. Codex is found in the user's
   program folders, then on the `PATH` of the environment the host was given
@@ -723,8 +731,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     later; one Codex answered is kept for the version `codex --version`
     reported when it was read and for the identity of the file the
     executable runs (`FileIdentity` in `platform/launcher`: an npm shim's
-    script, else the program, by size and modified and created time, read
-    without running anything). While that file is unchanged nothing is run,
+    script, else the program, by size and modified and created time and,
+    for a package's script, the version its `package.json` names, since npm
+    writes a fixed modified time and often the same script; read without
+    running anything). The version is kept the way every backend keeps its
+    own (`agent/kept_version.rs`, Claude Code's too): for the executable and
+    that identity, recorded by whatever asked last, a launch, setup or
+    doctor, so all three follow an update together. While that file is unchanged nothing is run,
     so opening a launcher (`agents:list`) starts no process. Once it changes
     the version is asked again before the catalog is used: the same version
     keeps it, any other reads the catalog afresh, and a version setup or the
@@ -744,7 +757,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     anything starts, in a sentence naming the model, the level and what the
     model takes.
   - Version: `codex --version` against `TESTED_VERSIONS` (0.174.0), kept for
-    each executable once Codex answers; outside it the launch says so in its
+    the executable and the file it runs (`agent/kept_version.rs`), asked
+    again once that file changes; outside it the launch says so in its
     warnings and goes ahead.
   - Sign-in: what `codex login status` says ("Logged in using …" is signed
     in, "Not logged in" is not, anything else Unknown). It names the way it

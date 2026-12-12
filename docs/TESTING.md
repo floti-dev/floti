@@ -681,7 +681,10 @@ in the shared run-log shape, with `conversation` (a UUID it picks), `config`
 `instructions` of its own, and a minimal rollout under `$CODEX_HOME/sessions`.
 
 - `--version` says `codex-cli 0.174.0`, or what a `fake-version` file in
-  `CODEX_HOME` names (`FakeCodex::report_version`). `login status` answers
+  `CODEX_HOME` names (`FakeCodex::report_version`), and never answers while a
+  `fake-version-hang` file is there (`FakeCodex::hang_on_version`).
+  `FakeCodex::update_in_place` rewrites the package's script and program at
+  the same path, as `npm i -g @openai/codex` does. `login status` answers
   `Logged in using ChatGPT` on standard error, or `Not logged in` with exit 1
   while a `fake-signed-out` file is there (`FakeCodex::sign_out`).
   `debug models` prints the catalog 0.174.0 printed (two listed models and
@@ -1047,6 +1050,34 @@ something other than Floti:
 Compatibility with the real `claude` CLI changes with every CLI release, and
 depends on what is installed on the machine, so it cannot be deterministic.
 The diagnostic drivers cover it on demand: `pnpm claude-check` and
-`pnpm fidelity` for the terminal, and `scripts/drive-dev.mjs` for looking at a
-running dev build. The `dev` skill (`.claude/skills/dev`) describes them.
-None of them has to pass before a change is done.
+`pnpm fidelity` for the terminal, `pnpm codex-check` for the real Codex CLI,
+and `scripts/drive-dev.mjs` for looking at a running dev build. The `dev`
+skill (`.claude/skills/dev`) describes them. None of them has to pass before
+a change is done.
+
+### Checking the real Codex CLI
+
+`pnpm codex-check` (`scripts/codex-check.mjs`) runs the `codex` installed on
+this machine, started as the host starts it (on Windows, Node on the npm
+package's script), and compares it with what the Codex backend and the fake
+assume. Run it by hand after Codex updates and before widening
+`TESTED_VERSIONS` in `crates/host/src/agent/codex/mod.rs`; no test, suite or
+CI runs it. It makes no model call and starts no session, keeps its folders
+under one temp folder it removes, never reads Codex's config folder, and
+prints only the way `codex login status` says it is signed in.
+
+| group | answers |
+|---|---|
+| `version` | `codex --version`, against the tested range and the fake's version |
+| `help` | every flag Floti passes is in `codex --help`, and `codex resume` is there |
+| `login` | `codex login status` gives a line the sign-in check reads |
+| `models` | `codex debug models` has the fields the catalog reader takes |
+| `config` | `-c developer_instructions` (quotes, a Windows path, Unicode) and `project_root_markers` reach `codex debug prompt-input` |
+| `command-line` | the longest `developer_instructions` that arrives whole, by bisection, and the command line that took |
+
+`--only=<group>[,<group>]` runs some, `--codex=<path>` checks another
+install, `--out=<file>` writes the results as JSON. Each line is `ok`,
+`differs` (a fixture or the tested range to update) or `fails` (Floti's use
+of Codex would break); it exits 1 when a group fails. A `differs` is
+followed up by changing the fake (`test/fake-agents/codex.mjs`) to match what
+the real CLI does, and a `fails` by changing the backend.

@@ -56,6 +56,7 @@ use crate::agent::{
 use crate::agent_definitions::{AgentDefinition, is_plain_command};
 use crate::agent_tools::{Grant, GrantScope, KeptGrant};
 use crate::keeper::{HeldKind, Keeper};
+use crate::platform::launcher::{self, ProgramLauncher as _};
 use crate::platform::process_tree::{self, ProcessTree};
 use crate::session::{
     ClientId, HostedView, LAUNCH_DIR_ENV, Session, SessionHost, SessionId, SessionOrigin,
@@ -1271,6 +1272,14 @@ impl Hosted {
                         launch_folder.path().as_os_str().to_owned(),
                     ));
                 }
+                // Checked as it will start, the hook's arguments on it, so
+                // a launch past what the OS starts is refused here with a
+                // sentence rather than failing in its terminal.
+                launch.check_command_line(
+                    backend.as_ref(),
+                    &launcher::Native.command_line_rules(),
+                    std::env::vars_os(),
+                )?;
                 Ok(launch)
             })
             .and_then(|launch| {

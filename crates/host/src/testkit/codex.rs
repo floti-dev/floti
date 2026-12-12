@@ -82,15 +82,25 @@ impl FakeCodex {
     }
 
     /// Updates it in place to report `version`, as `npm i -g @openai/codex`
-    /// does: the program keeps its path, and the package's script and the
-    /// program are written again. The script grows by a line, so the file
-    /// the program runs is not the one it was.
+    /// does: the program keeps its path, and the package's script, its
+    /// `package.json` (naming `version`) and the program are written again.
+    /// The script grows by a line, so the file the program runs is not the
+    /// one it was.
     pub fn update_in_place(&self, version: &str) {
         self.report_version(version);
         let script = self.package_script();
         let mut text = std::fs::read_to_string(&script).expect("the package's script");
         text.push_str(&format!("// {version}\n"));
         std::fs::write(&script, text).expect("rewrite the package's script");
+        let package = script
+            .parent()
+            .and_then(Path::parent)
+            .expect("the package's folder");
+        std::fs::write(
+            package.join("package.json"),
+            format!(r#"{{ "name": "@openai/codex", "version": "{version}", "type": "module" }}"#),
+        )
+        .expect("rewrite the package's manifest");
         let program = std::fs::read(&self.program).expect("the program");
         std::fs::write(&self.program, program).expect("rewrite the program");
     }
@@ -142,6 +152,17 @@ impl FakeCodex {
     /// Lets a held `codex debug models` answer.
     pub fn release_catalog(&self) {
         let _ = std::fs::remove_file(self.home.join("fake-models-hold"));
+    }
+
+    /// Makes `codex --version` never answer.
+    pub fn hang_on_version(&self) {
+        std::fs::write(self.home.join("fake-version-hang"), "").expect("write fake-version-hang");
+    }
+
+    /// Makes `codex --version` answer again.
+    pub fn answer_version(&self) {
+        std::fs::remove_file(self.home.join("fake-version-hang"))
+            .expect("remove fake-version-hang");
     }
 
     /// Makes `codex debug models` answer again.

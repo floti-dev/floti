@@ -2430,6 +2430,88 @@ fn a_version_that_cannot_be_read_is_unknown_and_still_launches() {
     assert!(launch.warnings.is_empty(), "{:?}", launch.warnings);
 }
 
+/// Claude Code updated in place by its own updater: the program keeps its
+/// path and becomes another file. The next launch warns of the version it
+/// runs now, and setup and doctor name it, with the same backend and no host
+/// restart; while the file is unchanged nothing is asked again.
+#[test]
+fn a_same_path_update_reaches_the_launch_warning_setup_and_doctor_without_a_restart() {
+    use crate::platform::launcher::Native as NativeLauncher;
+    let bin = TestDirs::new();
+    let folder = bin.folder("claude bin");
+    // What each version prints, as a script the program runs under Node.
+    let says = |file: &str, version: &str| {
+        let script = folder.join(file);
+        std::fs::write(
+            &script,
+            format!("process.stdout.write('{version} (Claude Code)\\n')\n"),
+        )
+        .unwrap();
+        script
+    };
+    let install = |script: &Path| {
+        folder.join(NativeLauncher.write_wrapper_script(
+            &folder,
+            "claude-updating",
+            crate::testkit::node(),
+            &[script],
+        ))
+    };
+    let program = install(&says("v2.1.999.mjs", "2.1.999"));
+    let world = World::with(|settings| {
+        settings.program = program.clone().into_os_string();
+        settings.leading_args = Vec::new();
+    });
+    let doctor = || {
+        crate::this_computer::agent(
+            "Claude Code",
+            &world.backend,
+            Some(TESTED_VERSIONS),
+            ShellFamily::PowerShell,
+        )
+    };
+    let warnings = || {
+        world
+            .launch(&LaunchRequest {
+                folder: world.folder("work"),
+                name: "updating".into(),
+                ..LaunchRequest::default()
+            })
+            .0
+            .warnings
+    };
+    assert_eq!(
+        world.backend.version_check(),
+        VersionCheck::Tested(Version(2, 1, 999))
+    );
+    assert!(warnings().is_empty());
+
+    // The script changes and the program does not: nothing is asked again.
+    says("v2.1.999.mjs", "2.3.1");
+    assert_eq!(
+        world.backend.version_check(),
+        VersionCheck::Tested(Version(2, 1, 999)),
+        "asked again with the program unchanged"
+    );
+
+    // The updater replaces the program at the same path.
+    assert_eq!(install(&says("v2.3.1.mjs", "2.3.1")), program);
+    assert!(
+        warnings().iter().any(|warning| warning.contains("2.3.1")),
+        "{:?}",
+        warnings()
+    );
+    let status = crate::workspace::setup::backend_status(&world.backend, None).unwrap();
+    assert_eq!(status.semver.as_deref(), Some("2.3.1"));
+    assert!(!status.tested);
+    assert!(
+        matches!(&doctor(), crate::this_computer::Finding::Problem { problem, .. }
+            if problem.contains("2.3.1")),
+        "{:?}",
+        doctor()
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Sign-in
 // ---------------------------------------------------------------------------
