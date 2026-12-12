@@ -55,6 +55,7 @@ pub mod argv;
 pub mod catalogs;
 pub mod history;
 pub mod hook;
+mod lines;
 pub mod models;
 pub mod server_name;
 pub mod sign_in;
@@ -691,6 +692,10 @@ impl HistorySource for CodexBackend {
 
     fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>> {
         history::transcript(&self.sessions_dir(), conversation_id)
+    }
+
+    fn holds(&self, conversation_id: &str) -> Result<bool> {
+        history::holds(&self.sessions_dir(), conversation_id)
     }
 
     fn transcripts_dir(&self) -> Option<PathBuf> {

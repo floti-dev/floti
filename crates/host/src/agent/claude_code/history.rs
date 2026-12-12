@@ -69,8 +69,25 @@ pub(super) fn conversations(config_dir: &Path) -> Result<Vec<Conversation>> {
 /// One conversation's messages, or `None` when no transcript holds it.
 pub(super) fn transcript(config_dir: &Path, id: &str) -> Result<Option<Transcript>> {
     let id = id.to_lowercase();
-    // Where the last listing found it, which spares a scan of every project
-    // folder for each conversation a pass reads; a scan when it has moved.
+    let Some(file) = find(config_dir, &id)? else {
+        return Ok(None);
+    };
+    Ok(read(&id, &file).map(|(conversation, messages)| Transcript {
+        conversation,
+        messages,
+    }))
+}
+
+/// Whether a transcript of conversation `id` is on disk, which is what
+/// `claude --resume <id>` needs: the CLI finds it by its id.
+pub(super) fn holds(config_dir: &Path, id: &str) -> Result<bool> {
+    Ok(find(config_dir, &id.to_lowercase())?.is_some())
+}
+
+/// The transcript holding conversation `id` (lower-cased) now. Where the
+/// last listing found it, which spares a scan of every project folder for
+/// each conversation a pass reads; a scan when it has moved.
+fn find(config_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
     let listed = SEEN
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -81,17 +98,10 @@ pub(super) fn transcript(config_dir: &Path, id: &str) -> Result<Option<Transcrip
                 .map(|(file, _)| file.clone())
         })
         .filter(|file| file.is_file());
-    let file = match listed {
-        Some(file) => file,
-        None => match transcripts(config_dir)?.remove(&id) {
-            Some(file) => file,
-            None => return Ok(None),
-        },
-    };
-    Ok(read(&id, &file).map(|(conversation, messages)| Transcript {
-        conversation,
-        messages,
-    }))
+    match listed {
+        Some(file) => Ok(Some(file)),
+        None => Ok(transcripts(config_dir)?.remove(id)),
+    }
 }
 
 /// Each conversation id with its transcript. Where one id is in two project

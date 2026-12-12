@@ -1017,11 +1017,26 @@ impl Hosted {
                 history.project
             ));
         }
-        let transcript_there = history
-            .transcript_file
-            .as_deref()
-            .is_some_and(|file| Path::new(file).is_file());
-        if !transcript_there {
+        // The backend says, by the conversation's id: the path the index
+        // saved is where its record was at the last pass, and an agent may
+        // have moved or compressed it since (Codex compresses older
+        // rollouts in place). A backend with no history of its own has only
+        // that path to go by.
+        let held = match self
+            .find_backend(&history.backend)
+            .and_then(|backend| backend.history())
+        {
+            Some(source) => source.holds(&history.session_id).map_err(|err| {
+                format!(
+                    "Floti could not look for this conversation's record in {agent}'s folder, so it was not reopened: {err}"
+                )
+            })?,
+            None => history
+                .transcript_file
+                .as_deref()
+                .is_some_and(|file| Path::new(file).is_file()),
+        };
+        if !held {
             return Err(format!(
                 "{agent} has removed this conversation's transcript, so there is nothing left to resume. Its prompts are still in the history."
             ));

@@ -998,6 +998,51 @@ async fn a_chosen_program_is_started_as_given_never_one_in_the_users_program_fol
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_whose_record_moved_since_the_last_pass_still_resumes() {
+    let world = ClaudeWorld::new();
+    let project = world.folder("the export");
+    world.history(CONVERSATION, &project);
+    let host = world.host();
+    let mut client = world.client().await;
+    world.indexed(CONVERSATION).await;
+    // The agent moves the record after the pass, as Codex compresses an
+    // older rollout in place: the path the index saved is gone, and the
+    // row is held to it, as it is until the next pass.
+    let saved = world.transcript(CONVERSATION);
+    let moved = world
+        .config
+        .join("projects")
+        .join("elsewhere")
+        .join(format!("{CONVERSATION}.jsonl"));
+    std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
+    std::fs::rename(&saved, &moved).unwrap();
+    world
+        .db()
+        .execute(
+            "UPDATE history_sessions SET transcript_file = ?1 WHERE session_id = ?2",
+            [text(&saved), CONVERSATION.to_owned()],
+        )
+        .unwrap();
+
+    let resumed = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: CONVERSATION.into(),
+            agent: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("the agent still holds it, so it resumes");
+    assert_eq!(
+        resumed.session.conversation_id.as_deref(),
+        Some(CONVERSATION)
+    );
+    let run = world.run(|argv| flag(argv, "--resume") == Some(CONVERSATION));
+    assert_resumed(&run, &project);
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_conversation_whose_folder_or_transcript_is_gone_is_refused_in_a_sentence() {
     let world = ClaudeWorld::new();
     let removed = world.folder("removed project");

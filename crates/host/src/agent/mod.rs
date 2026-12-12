@@ -643,6 +643,16 @@ pub trait HistorySource: Send + Sync {
     /// One conversation's messages, or `None` when it is not on disk.
     fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>>;
 
+    /// Whether the agent holds a record of the conversation now, wherever
+    /// and however it keeps it, which is what reopening it needs: the agent
+    /// finds it by its id. The path history saved is where the record was
+    /// when it was indexed, and an agent may have moved or compressed it
+    /// since. The default reads the conversation; a backend that can tell
+    /// without reading it says so itself.
+    fn holds(&self, conversation_id: &str) -> Result<bool> {
+        Ok(self.transcript(conversation_id)?.is_some())
+    }
+
     /// The folder its transcripts are kept under, which the history index
     /// names as the record it was fed from when the agent keeps no prompt
     /// record. `None`, the default, names the folder above the one each
