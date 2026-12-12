@@ -1,7 +1,7 @@
 {
   "name": "floti-sessions",
   "path": "/mcp/sessions",
-  "instructions": "These tools tell you what other Claude Code sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - and let you title your own session. Looking is read-only and there is no way to send another session anything through them: nothing here starts, stops, waits on, or messages a session, and no tool will ever return any part of another session’s conversation. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes.",
+  "instructions": "These tools tell you what other Claude Code sessions are running on this machine, so you can stay out of their way - two sessions in one working tree is the thing they exist to prevent - let you title your own session, and let you message another session Floti hosts. Looking is read-only, and no tool will ever return any part of another session’s conversation. sessions_send types your text into another live session as its next turn, under a line naming you as its sender, once that session can take a turn: never over a person’s typing and never into a dialog. Nothing here reads, starts, stops, waits on or interrupts a session. Reach your own agents with agents_send and the session that started you with agents_report. Check sessions_list before starting long work in a directory. Once you know what this session is for, give it a title with session_title, and give it a new one when the work changes.",
   "tools": [
     {
       "name": "sessions_list",
@@ -34,6 +34,29 @@
           }
         },
         "required": ["title"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "sessions_send",
+      "description": "Sends another session Floti hosts a message: your text is typed into its terminal as its next turn, under one line saying it is from you (your name and session number) and that you are another agent session, not its user. Pass its session number: the number after \"in Floti tab\" in sessions_list, or Floti tab in session_detail. The text waits in that session’s queue until it can take a turn - never typed over a person’s typing or into a permission prompt or dialog, and kept across a Floti restart - and nothing interrupts it. The answer says whether it was delivered or is queued and why; with wait true the call holds until it is delivered or cannot be. An ended or unknown number is refused and never sent to another session. Your own agents are reached with agents_send, and the session that started you with agents_report. Nothing of the other session is returned: not its transcript, not its screen.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "type": "number",
+            "description": "The recipient's session number, as sessions_list and session_detail show it."
+          },
+          "text": {
+            "type": "string",
+            "description": "What to tell it: typed in as its next turn, under the line naming you as the sender."
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "Hold until the text is delivered, or can never be, rather than answering at once that it is queued. A person typing to you ends the wait."
+          }
+        },
+        "required": ["session", "text"],
         "additionalProperties": false
       }
     }

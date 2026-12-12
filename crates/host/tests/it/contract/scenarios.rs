@@ -1476,3 +1476,88 @@ async fn agent_titles<S: Subject>(
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Sessions message each other
+// ---------------------------------------------------------------------------
+
+/// Sessions started on their own, each in its own folder, message each other
+/// in both directions: two on the backend, and, where it is not Claude Code,
+/// each of them and one on Claude Code beside it. Each text arrives as the
+/// recipient's next turn under the line naming its sender, and a send that
+/// waits answers that it was delivered.
+pub async fn peers_message_each_other<S: Subject>() {
+    let world = World::<S>::new();
+    let claude = ClaudeCode::new(&world.dirs);
+    let on_claude = S::ID == ClaudeCode::ID;
+    let beside = if on_claude {
+        Vec::new()
+    } else {
+        vec![claude.backend()]
+    };
+    let host = world.host_with(beside).await;
+    let mut sessions = vec![
+        world
+            .start(world.request(&world.project("peer alpha"), "alpha"))
+            .await,
+        world
+            .start(world.request(&world.project("peer beta"), "beta"))
+            .await,
+    ];
+    let mut pairs = vec![(0, 1), (1, 0)];
+    if !on_claude {
+        let mut request = world.request(&world.project("peer gamma"), "gamma");
+        request.backend = Some(BackendId::new(ClaudeCode::ID));
+        sessions.push(world.start_on(&claude, request).await);
+        pairs.extend([(0, 2), (2, 0), (1, 2), (2, 1)]);
+    }
+    // The run of session `index`, read again by its own backend's fake.
+    let reread = |index: usize| {
+        if index == 2 {
+            world.reread_on(&claude, &sessions[index])
+        } else {
+            world.reread(&sessions[index])
+        }
+    };
+    for index in 0..sessions.len() {
+        eventually("the session to read its terminal", || {
+            reread(index).listening.then_some(())
+        })
+        .await;
+    }
+    for (from, to) in pairs {
+        let (sender, recipient) = (&sessions[from], &sessions[to]);
+        let text = format!("from {} to {}", sender.record.name, recipient.record.name);
+        let sent = sender
+            .sessions(
+                "sessions_send",
+                json!({ "session": recipient.id(), "text": text, "wait": true }),
+            )
+            .await;
+        assert!(!sent.failed, "{} {from} to {to}: {sent:?}", S::ID);
+        assert!(
+            sent.blocks[0].starts_with(&format!(
+                "Delivered to {} (session {})",
+                recipient.record.name,
+                recipient.id()
+            )),
+            "{} {from} to {to}: {sent:?}",
+            S::ID
+        );
+        let attributed = format!(
+            "Message from {} (session {}), another agent session, not your user:\n\n{text}",
+            sender.record.name,
+            sender.id()
+        );
+        eventually("the recipient to take the message", || {
+            reread(to)
+                .prompts
+                .iter()
+                .any(|prompt| prompt.trim_end() == attributed)
+                .then_some(())
+        })
+        .await;
+        assert_eq!(reread(to).interrupts, 0);
+    }
+    host.stop(HostStopReason::Stop).await;
+}

@@ -35,9 +35,11 @@
 //! not end it.
 //!
 //! `floti session title <text>` titles the session it runs in, as its
-//! `session_title` tool does: the floti-sessions family at
+//! `session_title` tool does, and `floti session send [--wait] <number>
+//! <text>` sends another session the host runs a message, as its
+//! `sessions_send` tool does: the floti-sessions family at
 //! `FLOTI_AGENT_SESSIONS_URL`, with the same token. Several words are one
-//! title, so an unquoted title works as a quoted one does.
+//! title or one text, so an unquoted one works as a quoted one does.
 //!
 //! The token goes only to a loopback address and is never printed or put in
 //! an error. A refusal is printed to standard error and the exit status is 1,
@@ -65,7 +67,7 @@ pub const TOKEN_VAR: &str = "FLOTI_AGENT_TOKEN";
 pub const SESSIONS_URL_VAR: &str = "FLOTI_AGENT_SESSIONS_URL";
 
 /// What `floti session` accepts.
-pub const SESSION_USAGE: &str = "usage: floti session title <text>";
+pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>";
 
 /// What `floti agent` accepts.
 pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
@@ -179,6 +181,24 @@ pub struct Stop {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Title {
     pub text: String,
+}
+
+/// `floti session send`: a message for another session the host runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerText {
+    /// The recipient's session number, as `sessions_list` shows it.
+    pub session: u64,
+    pub text: String,
+    /// Whether `--wait` was given: the command then holds until the text is
+    /// delivered or cannot be.
+    pub wait: bool,
+}
+
+/// A `floti session` subcommand, as parsed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionCommand {
+    Title(Title),
+    Send(PeerText),
 }
 
 /// Which family a command reaches: the variable that holds its address and
@@ -446,40 +466,107 @@ pub fn run(command: &Command) -> u8 {
     print_outcome(&outcome)
 }
 
-/// The title in `args` (what follows `floti session`), or why there is none.
+/// The subcommand in `args` (what follows `floti session`), or why there is
+/// none.
 ///
 /// # Errors
 ///
 /// A sentence naming what is missing or not understood.
-pub fn parse_session(args: &[String]) -> Result<Title, String> {
+pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
     let Some((subcommand, rest)) = args.split_first() else {
-        return Err("Say what to do: title.".to_owned());
+        return Err("Say what to do: title or send.".to_owned());
     };
-    if subcommand != "title" {
-        return Err(format!("`{subcommand}` is not a floti session command."));
+    match subcommand.as_str() {
+        "title" => {
+            let text = words_of(rest);
+            if text.trim().is_empty() {
+                return Err("Give the title: what this session is doing.".to_owned());
+            }
+            Ok(SessionCommand::Title(Title { text }))
+        }
+        "send" => parse_peer_send(rest).map(SessionCommand::Send),
+        other => Err(format!("`{other}` is not a floti session command.")),
     }
-    // What follows `--` is the title even where it starts with a dash.
-    let words = match rest.split_first() {
-        Some((first, words)) if first == "--" => words,
-        _ => rest,
-    };
-    let text = words.join(" ");
-    if text.trim().is_empty() {
-        return Err("Give the title: what this session is doing.".to_owned());
-    }
-    Ok(Title { text })
 }
 
-/// Titles the session at `FLOTI_AGENT_SESSIONS_URL` with the token in
-/// `FLOTI_AGENT_TOKEN`, printing the outcome. Returns the exit status.
-pub fn run_session(title: &Title) -> u8 {
+/// The words in `words` as one text: what follows `--` is the text even
+/// where it starts with a dash.
+fn words_of(words: &[String]) -> String {
+    let words = match words.split_first() {
+        Some((first, words)) if first == "--" => words,
+        _ => words,
+    };
+    words.join(" ")
+}
+
+/// `--wait`, the session number, then the text: every word after the number
+/// is the text, and after `--` even a word that starts with a dash.
+fn parse_peer_send(args: &[String]) -> Result<PeerText, String> {
+    let mut wait = false;
+    let mut rest = args;
+    let session = loop {
+        let Some((first, after)) = rest.split_first() else {
+            return Err(
+                "Give the session number to send to, as sessions_list shows it.".to_owned(),
+            );
+        };
+        rest = after;
+        match first.as_str() {
+            "--wait" => wait = true,
+            flag if flag.starts_with("--") => {
+                return Err(format!("`{flag}` is not a floti session send option."));
+            }
+            number => {
+                break number.parse::<u64>().map_err(|_| {
+                    format!(
+                        "`{number}` is not a session number: give the number sessions_list shows after \"in Floti tab\"."
+                    )
+                })?;
+            }
+        }
+    };
+    let text = words_of(rest);
+    if text.trim().is_empty() {
+        return Err("Give the text to send: it is that session's next turn.".to_owned());
+    }
+    Ok(PeerText {
+        session,
+        text,
+        wait,
+    })
+}
+
+/// Runs `command` in the session at `FLOTI_AGENT_SESSIONS_URL` with the
+/// token in `FLOTI_AGENT_TOKEN`, printing the outcome. Returns the exit
+/// status.
+pub fn run_session(command: &SessionCommand) -> u8 {
     let outcome = match address_and_token(SESSIONS_URL_VAR) {
-        Some((url, token)) => execute_title(title, &url, &token),
+        Some((url, token)) => match command {
+            SessionCommand::Title(title) => execute_title(title, &url, &token),
+            SessionCommand::Send(send) => execute_peer_send(send, &url, &token),
+        },
         None => Outcome::refused(
             "floti session runs inside a Floti session that was given its session tools: FLOTI_AGENT_SESSIONS_URL and FLOTI_AGENT_TOKEN are not set here.",
         ),
     };
     print_outcome(&outcome)
+}
+
+/// Calls `sessions_send` at `url`, as the session `token` names.
+pub fn execute_peer_send(send: &PeerText, url: &str, token: &str) -> Outcome {
+    match call(
+        SESSIONS,
+        url,
+        token,
+        "sessions_send",
+        json!({ "session": send.session, "text": send.text, "wait": send.wait }),
+    ) {
+        Ok(answer) => match answer.blocks.first().cloned().unwrap_or_default() {
+            first if answer.failed => Outcome::refused(first),
+            first => Outcome::done(first),
+        },
+        Err(problem) => Outcome::refused(problem),
+    }
 }
 
 /// Calls `session_title` at `url`, as the session `token` names.
@@ -1689,30 +1776,109 @@ pub(crate) mod tests {
         }
     }
 
+    fn titled(text: &str) -> Result<SessionCommand, String> {
+        Ok(SessionCommand::Title(Title {
+            text: text.to_owned(),
+        }))
+    }
+
     #[test]
     fn session_title_takes_its_words_as_one_title_and_refuses_none() {
         assert_eq!(
             parse_session(&args(&["title", "Agents page: edit and delete agents"])),
-            Ok(Title {
-                text: "Agents page: edit and delete agents".to_owned()
-            })
+            titled("Agents page: edit and delete agents")
         );
         // Unquoted, the words are the same title.
         assert_eq!(
             parse_session(&args(&["title", "Fix", "the", "login"])),
-            Ok(Title {
-                text: "Fix the login".to_owned()
-            })
+            titled("Fix the login")
         );
         assert_eq!(
             parse_session(&args(&["title", "--", "--dashes", "first"])),
-            Ok(Title {
-                text: "--dashes first".to_owned()
-            })
+            titled("--dashes first")
         );
         for refused in [&["title"][..], &["title", "  "], &["name", "x"], &[]] {
             assert!(parse_session(&args(refused)).is_err(), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn session_send_takes_a_number_then_its_words_as_one_text_and_refuses_what_is_missing() {
+        let sent = |session, text: &str, wait| {
+            Ok(SessionCommand::Send(PeerText {
+                session,
+                text: text.to_owned(),
+                wait,
+            }))
+        };
+        assert_eq!(
+            parse_session(&args(&["send", "12", "The launcher work is merged."])),
+            sent(12, "The launcher work is merged.", false)
+        );
+        assert_eq!(
+            parse_session(&args(&["send", "--wait", "12", "rebase", "on", "main"])),
+            sent(12, "rebase on main", true)
+        );
+        assert_eq!(
+            parse_session(&args(&["send", "12", "--", "--force", "is", "fine"])),
+            sent(12, "--force is fine", false)
+        );
+        for (refused, says) in [
+            (&["send"][..], "session number"),
+            (&["send", "--wait"], "session number"),
+            (&["send", "agnostic", "hello"], "not a session number"),
+            (&["send", "-3", "hello"], "not a session number"),
+            (&["send", "12"], "Give the text"),
+            (&["send", "12", "  "], "Give the text"),
+            (
+                &["send", "--now", "12", "x"],
+                "not a floti session send option",
+            ),
+        ] {
+            let reason = parse_session(&args(refused)).unwrap_err();
+            assert!(reason.contains(says), "{refused:?}: {reason}");
+        }
+    }
+
+    #[test]
+    fn session_send_calls_the_sessions_tool_and_prints_its_answer_or_refusal() {
+        let delivered = host(vec![
+            rpc_result(json!({})),
+            tool_answer(false, &["Delivered to agnostic (session 12)."]),
+        ]);
+        let send = PeerText {
+            session: 12,
+            text: "rebase on main".to_owned(),
+            wait: true,
+        };
+        assert_eq!(
+            execute_peer_send(&send, &delivered.url, "secret-token"),
+            Outcome::done("Delivered to agnostic (session 12).".to_owned())
+        );
+        let seen = delivered.seen.lock().unwrap().clone();
+        let call = seen.last().expect("the call");
+        assert!(call.contains(r#""name":"sessions_send""#), "{call}");
+        assert!(call.contains(r#""session":12"#), "{call}");
+        assert!(call.contains(r#""text":"rebase on main""#), "{call}");
+        assert!(call.contains(r#""wait":true"#), "{call}");
+
+        let refused = host(vec![
+            rpc_result(json!({})),
+            tool_answer(true, &["agnostic (session 12) has ended."]),
+        ]);
+        let outcome = execute_peer_send(&send, &refused.url, "secret-token");
+        assert_eq!(outcome.code, 1);
+        assert_eq!(
+            outcome.err.as_deref(),
+            Some("agnostic (session 12) has ended.")
+        );
+
+        let off = host(vec![(404, String::new())]);
+        let outcome = execute_peer_send(&send, &off.url, "secret-token");
+        assert_eq!(outcome.code, 1);
+        let message = outcome.err.expect("a message");
+        assert!(message.contains("no session tools"), "{message}");
+        assert!(!message.contains("secret-token"), "{message}");
     }
 
     #[test]

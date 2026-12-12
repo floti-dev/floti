@@ -912,7 +912,15 @@ async fn s9_switching_floti_sessions_off_takes_its_route_away_at_once_and_on_giv
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["sessions_list", "session_detail", "session_title"]);
+    assert_eq!(
+        names,
+        [
+            "sessions_list",
+            "session_detail",
+            "session_title",
+            "sessions_send"
+        ]
+    );
 
     close(&mut client, &alpha.record).await;
     close(&mut client, &beta).await;
@@ -1048,7 +1056,8 @@ async fn s13_s2_the_server_names_itself_floti_sessions_negotiates_and_lists_toda
 
     // Exactly today's tools and instructions, from the table the desktop's
     // own listener reads: so `mcp__floti-sessions__*` rules apply unchanged.
-    // Titling itself is the one thing a launch does without asking.
+    // Titling itself and messaging another session are what a launch does
+    // without asking.
     let table = session_table();
     let initialized = rpc(
         &alpha.url,
@@ -1065,7 +1074,7 @@ async fn s13_s2_the_server_names_itself_floti_sessions_negotiates_and_lists_toda
     assert_eq!(initialized["instructions"], table["instructions"]);
     let result = alpha.tools_list().await.result();
     assert_eq!(result["tools"], table["tools"]);
-    assert_eq!(allowed_in(&alpha.argv), TITLE_RULES, "{:?}", alpha.argv);
+    assert_eq!(allowed_in(&alpha.argv), SESSION_RULES, "{:?}", alpha.argv);
 
     close(&mut client, &alpha.record).await;
     host.stop(HostStopReason::Stop).await;
@@ -1800,11 +1809,14 @@ async fn s13_the_browser_tools_route_refuses_as_the_desktops_listener_does_and_o
     host.stop(HostStopReason::Stop).await;
 }
 
-/// What floti-sessions lets a launch do without asking: title itself, by its
-/// tool and from its shell.
-const TITLE_RULES: [&str; 2] = [
+/// What floti-sessions lets a launch do without asking: title itself and
+/// message another session, by its tools and from its shell, each a rule of
+/// its own.
+const SESSION_RULES: [&str; 4] = [
     "mcp__floti-sessions__session_title",
+    "mcp__floti-sessions__sessions_send",
     "Bash(floti session title:*)",
+    "Bash(floti session send:*)",
 ];
 
 /// The tools a launch's argv allows without asking.

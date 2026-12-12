@@ -236,9 +236,10 @@ struct Watched {
     plain: HashSet<SessionId>,
     /// Children that were running when the host started.
     adopted: HashSet<SessionId>,
-    /// What each child's activity was at the last pass.
+    /// What each session's activity was at the last pass: each child's, and
+    /// each plain session's, which a peer's message waits on.
     activity: HashMap<SessionId, Option<SessionActivity>>,
-    /// The children whose activity a pass has known since the host started.
+    /// The sessions whose activity a pass has known since the host started.
     begun: HashSet<SessionId>,
     last_report: HashMap<SessionId, LastReport>,
     /// Counts the changes to `last_report`, which the clients' listing shows
@@ -249,6 +250,39 @@ struct Watched {
     needs_you: HashMap<SessionId, StandingNotice>,
     /// The children launched that have not begun their first turn.
     startups: Startups,
+}
+
+impl Watched {
+    /// A pass found session `id`, which is nobody's child, doing `activity`.
+    /// It is kept as a child's activity is, because a peer's message waits
+    /// for it as a child's does ([`super::queue::hold`]), and it gives no news
+    /// and no notice: those are a parent's. Whether its activity moved.
+    fn observe_plain(&mut self, id: SessionId, activity: Option<SessionActivity>) -> bool {
+        if activity.is_some() {
+            self.begun.insert(id);
+        }
+        self.activity.insert(id, activity) != Some(activity)
+    }
+}
+
+/// What a pass saw of the turns of a session that is nobody's child, for the
+/// typing of a peer's message: its signs, and an idle that spends what a
+/// person typed or the turn the last message gave. A child's are taken the
+/// same way, beside its news.
+fn plain_signs(
+    listed: Option<&floti_protocol::channels::sessions::LiveSession>,
+    id: SessionId,
+    activity: Option<SessionActivity>,
+    signs: &mut Vec<(SessionId, Option<SessionActivity>, Option<u64>)>,
+    idle_since: &mut Vec<(SessionId, u64)>,
+) {
+    let since = listed.and_then(|listed| listed.status_since_ms);
+    signs.push((id, activity, since));
+    if activity == Some(SessionActivity::Idle)
+        && let Some(since) = since
+    {
+        idle_since.push((id, since));
+    }
 }
 
 /// The children the host watches, and the signal waits sleep on.
@@ -266,6 +300,9 @@ pub(in crate::server::hosted) struct Desk {
     /// deliverable: a child's activity moved, or its turn ended
     /// (`send::deliver_at_each_moment`).
     queue_moments: watch::Sender<u64>,
+    /// Counts the messages typed or dropped: a send that waits for its
+    /// message looks again at each (`peer::Hosted::send_to_peer`).
+    settled: watch::Sender<u64>,
 }
 
 impl Desk {
@@ -276,7 +313,18 @@ impl Desk {
             standing: watch::Sender::new(0),
             launches: broadcast::Sender::new(64),
             queue_moments: watch::Sender::new(0),
+            settled: watch::Sender::new(0),
         }
+    }
+
+    /// The messages typed or dropped, from now on.
+    pub fn messages_settled(&self) -> watch::Receiver<u64> {
+        self.settled.subscribe()
+    }
+
+    /// A message was typed or dropped.
+    pub(super) fn message_settled(&self) {
+        self.settled.send_modify(|settled| *settled += 1);
     }
 
     /// The moments a queued message may have become deliverable, from now on.
@@ -388,7 +436,9 @@ impl Desk {
 
 impl Hosted {
     /// One pass of the activity reader over the hosted sessions: the events
-    /// each child's doings give its parent. `views` and `states` are the
+    /// each child's doings give its parent, and for every session, a child or
+    /// not, what its message queue waits on (its activity and the signs of
+    /// its turns). `views` and `states` are the
     /// pass's input and output, in the same order. `overview` is the pass's
     /// listing, which says since when each session has had its status: a
     /// session idle since after a person last typed has had a turn end since,
@@ -417,7 +467,15 @@ impl Hosted {
                 let Some(id) = session_id(view.id) else {
                     continue;
                 };
+                let listed = overview
+                    .sessions
+                    .iter()
+                    .find(|listed| listed.host_session_id == Some(view.id));
                 if watched.plain.contains(&id) {
+                    if watched.observe_plain(id, state.activity) {
+                        moved = true;
+                    }
+                    plain_signs(listed, id, state.activity, &mut signs, &mut idle_since);
                     continue;
                 }
                 let reports_by_tool = self
@@ -442,6 +500,10 @@ impl Hosted {
                         }
                         Ok(None) => {
                             watched.plain.insert(id);
+                            if watched.observe_plain(id, state.activity) {
+                                moved = true;
+                            }
+                            plain_signs(listed, id, state.activity, &mut signs, &mut idle_since);
                             continue;
                         }
                         Err(err) => {
@@ -461,10 +523,6 @@ impl Hosted {
                 if state.activity.is_some() {
                     watched.begun.insert(id);
                 }
-                let listed = overview
-                    .sessions
-                    .iter()
-                    .find(|listed| listed.host_session_id == Some(view.id));
                 signs.push((
                     id,
                     state.activity,
@@ -523,7 +581,17 @@ impl Hosted {
                         .map(|(kind, facts)| (id, kind, facts)),
                 );
             }
-            watched.plain.retain(|id| live.contains(id));
+            let ended: Vec<SessionId> = watched
+                .plain
+                .iter()
+                .filter(|id| !live.contains(id))
+                .copied()
+                .collect();
+            for id in ended {
+                watched.plain.remove(&id);
+                watched.activity.remove(&id);
+                watched.begun.remove(&id);
+            }
         }
         // What the pass saw of each child's turns, for the typing that waits
         // on the turn a message began to show.
@@ -758,8 +826,10 @@ impl Hosted {
             Err(err) => log_line!("floti host: {err}"),
         }
         // What was queued for it is never delivered: no delivered news comes.
-        if let Err(err) = super::queue::drop_waiting(&self.ledger.store(), child) {
-            log_line!("floti host: {err}");
+        match super::queue::drop_waiting(&self.ledger.store(), child) {
+            Ok(0) => {}
+            Ok(_) => desk.message_settled(),
+            Err(err) => log_line!("floti host: {err}"),
         }
         // What it was waiting on is no longer standing, and nothing stands
         // under a session that has ended.

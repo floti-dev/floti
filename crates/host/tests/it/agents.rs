@@ -6040,6 +6040,254 @@ async fn a_session_titles_itself_by_its_tool_and_from_its_shell_and_reaches_no_o
 }
 
 // ---------------------------------------------------------------------------
+// floti-sessions: sessions message each other
+// ---------------------------------------------------------------------------
+
+impl Agent {
+    /// `sessions_send` on this session's own token.
+    async fn peer(&self, arguments: Value) -> Called {
+        let (url, token) = self.run.servers[SESSIONS].clone();
+        called(&url, &token, "sessions_send", arguments).await
+    }
+}
+
+/// The line a peer's message is typed under, then its text.
+fn from_peer(sender: &Agent, text: &str) -> String {
+    format!(
+        "Message from {} (session {}), another agent session, not your user:\n\n{text}",
+        sender.name(),
+        sender.id()
+    )
+}
+
+impl World {
+    /// Waits until `agent` has taken `text` as one turn.
+    async fn took_whole(&self, agent: &Agent, text: &str) -> Run {
+        eventually(&format!("{} to take {text:?}", agent.name()), async || {
+            let run = self.reread(agent);
+            run.prompts
+                .iter()
+                .any(|prompt| prompt.trim_end() == text)
+                .then_some(run)
+        })
+        .await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_messages_one_it_did_not_start_never_over_a_persons_typing_and_never_its_child_or_parent()
+ {
+    let world = World::new();
+    let host = world.host().await;
+    let sender = world
+        .session(CLAUDE, &world.project("peer sender"), "sender")
+        .await;
+    let recipient = world
+        .session(OTHER, &world.project("peer recipient"), "recipient")
+        .await;
+    eventually("the recipient to read its terminal", async || {
+        world.reread(&recipient).listening.then_some(())
+    })
+    .await;
+
+    // Allowed without asking, as a tool and as a command, each a rule of its
+    // own.
+    let allowed = sender.run.allowed();
+    for rule in [
+        "tool(floti-sessions/sessions_send)",
+        "command(floti session send *)",
+    ] {
+        assert!(
+            allowed.iter().any(|got| got == rule),
+            "{rule} in {allowed:?}"
+        );
+    }
+
+    // agents_send reaches only children, and says how to reach a peer.
+    let refused = sender.send("recipient", "hello").await;
+    assert!(
+        refused.refused().contains("call sessions_send"),
+        "{refused:?}"
+    );
+
+    // A person has half a line in the recipient's prompt: the message waits
+    // behind their keys, and the sender is told so.
+    let mut person = world.client().await;
+    person.attach(1, recipient.id()).await;
+    person.type_into(1, b"half a line").await;
+    person
+        .request::<SessionList>(&())
+        .await
+        .expect("the keys are in");
+    let queued = sender
+        .peer(json!({ "session": recipient.id(), "text": "first" }))
+        .await;
+    assert!(!queued.failed, "{queued:?}");
+    assert!(
+        queued.text().starts_with(&format!(
+            "Queued for recipient (session {}): a person has typed in recipient's terminal",
+            recipient.id()
+        )),
+        "{queued:?}"
+    );
+    assert!(
+        !world
+            .reread(&recipient)
+            .received
+            .iter()
+            .any(|line| line.contains("first")),
+        "nothing is typed over a person"
+    );
+
+    // The person's line is a turn; once it ends the message is typed, and a
+    // send that waits holds until its own is.
+    person.type_into(1, b"\r").await;
+    drop(person);
+    let waited = sender
+        .peer(json!({ "session": recipient.id(), "text": "second", "wait": true }))
+        .await;
+    assert!(!waited.failed, "{waited:?}");
+    assert!(
+        waited.text().starts_with(&format!(
+            "Delivered to recipient (session {})",
+            recipient.id()
+        )),
+        "{waited:?}"
+    );
+    world
+        .took_whole(&recipient, &from_peer(&sender, "first"))
+        .await;
+    let run = world
+        .took_whole(&recipient, &from_peer(&sender, "second"))
+        .await;
+    let order: Vec<&String> = run
+        .prompts
+        .iter()
+        .filter(|prompt| {
+            prompt.starts_with("Message from sender") || prompt.trim_end() == "half a line"
+        })
+        .collect();
+    assert_eq!(order.len(), 3, "{:?}", run.prompts);
+    assert_eq!(order[0].trim_end(), "half a line", "{:?}", run.prompts);
+    assert_eq!(run.interrupts, 0, "a peer never interrupts");
+
+    // From the recipient's shell, back to the sender.
+    let ran = world
+        .shell(
+            &recipient,
+            &format!("floti session send --wait {} back to you", sender.id()),
+        )
+        .await;
+    assert_eq!(ran.code, Some(0), "{ran:?}");
+    assert!(ran.stdout.contains("Delivered to sender"), "{ran:?}");
+    world
+        .took_whole(&sender, &from_peer(&recipient, "back to you"))
+        .await;
+
+    // Its own child and its parent are reached another way; neither is
+    // typed into by sessions_send.
+    sender
+        .start(json!({ "task": "wait for me", "name": "kid", "backend": OTHER }))
+        .await
+        .done();
+    let kid = world.child_of(&sender, "kid").await;
+    let to_child = sender
+        .peer(json!({ "session": kid.id(), "text": "hello kid" }))
+        .await;
+    assert!(
+        to_child.refused().contains("agents_send, child \"kid\""),
+        "{to_child:?}"
+    );
+    let to_parent = kid
+        .peer(json!({ "session": sender.id(), "text": "hello parent" }))
+        .await;
+    assert!(
+        to_parent.refused().contains("agents_report"),
+        "{to_parent:?}"
+    );
+
+    // Anyone else may message the child; its parent hears no news of it.
+    eventually("the child to read its terminal", async || {
+        world.reread(&kid).listening.then_some(())
+    })
+    .await;
+    let to_kid = recipient
+        .peer(json!({ "session": kid.id(), "text": "from outside", "wait": true }))
+        .await;
+    assert!(!to_kid.failed, "{to_kid:?}");
+    assert!(to_kid.text().starts_with("Delivered"), "{to_kid:?}");
+    world
+        .took_whole(&kid, &from_peer(&recipient, "from outside"))
+        .await;
+    let news: i64 = world
+        .db()
+        .query_row(
+            "SELECT count(*) FROM agent_inbox WHERE child_session_id = ?1 AND event = 'delivered'",
+            [i64::try_from(kid.id()).unwrap()],
+            |row| row.get(0),
+        )
+        .expect("count the news");
+    assert_eq!(news, 0, "a peer's message is no news for the parent");
+
+    // An unknown number and the sender itself are refused.
+    let unknown = sender
+        .peer(json!({ "session": 999_999, "text": "anyone?" }))
+        .await;
+    assert!(
+        unknown.refused().starts_with("No session 999999 is known"),
+        "{unknown:?}"
+    );
+    let itself = sender
+        .peer(json!({ "session": sender.id(), "text": "me" }))
+        .await;
+    assert!(itself.refused().contains("is this session"), "{itself:?}");
+
+    // A session started while the session tools were off takes no messages.
+    world
+        .settings(HostSettingsPatch {
+            session_mcp: Some(false),
+            ..HostSettingsPatch::default()
+        })
+        .await;
+    let untooled = world
+        .session(CLAUDE, &world.project("peer untooled"), "untooled")
+        .await;
+    world
+        .settings(HostSettingsPatch {
+            session_mcp: Some(true),
+            ..HostSettingsPatch::default()
+        })
+        .await;
+    let off = sender
+        .peer(json!({ "session": untooled.id(), "text": "hello" }))
+        .await;
+    assert!(off.refused().contains("off for it"), "{off:?}");
+
+    // An ended session is refused, and nothing goes to another in its place.
+    world.close(&recipient).await;
+    eventually("the recipient's row to end", async || {
+        (world.status(recipient.id()) != "running").then_some(())
+    })
+    .await;
+    let ended = sender
+        .peer(json!({ "session": recipient.id(), "text": "still there?" }))
+        .await;
+    assert!(ended.refused().contains("has ended"), "{ended:?}");
+    for agent in [&sender, &kid, &untooled] {
+        assert!(
+            !world
+                .reread(agent)
+                .received
+                .iter()
+                .any(|line| line.contains("still there?")),
+            "{} was sent what was refused",
+            agent.name()
+        );
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
 // floti-desktop: Floti's views, opened in the window attached
 // ---------------------------------------------------------------------------
 

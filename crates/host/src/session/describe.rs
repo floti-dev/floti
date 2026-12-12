@@ -369,14 +369,14 @@ pub fn describe_session_listing(
 
     [
         head,
-        "Read-only. Nothing here sends a session anything, and no tool returns any part of another session’s conversation.".to_owned(),
+        "No tool returns any part of another session’s conversation.".to_owned(),
         String::new(),
         // A blank line between blocks: this is read by a model in one lump of
         // text, and four sessions run together are four sessions somebody has
         // to parse.
         blocks.join("\n\n"),
         String::new(),
-        "session_detail takes one of the pids above.".to_owned(),
+        "session_detail takes one of the pids above; sessions_send takes the number of a session in a Floti tab.".to_owned(),
     ]
     .join("\n")
 }

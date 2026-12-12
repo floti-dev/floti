@@ -9,8 +9,8 @@
 //! called, a child given a task and stopped, a child started on it from an
 //! agent file by a session on Claude Code, a model and an effort from each
 //! place a launch takes them, a version outside its tested range, a
-//! workspace's instructions and skills, and the agent titling its session
-//! ([`scenarios`]).
+//! workspace's instructions and skills, the agent titling its session, and
+//! sessions started on their own messaging each other ([`scenarios`]).
 //!
 //! What differs by backend is only how its fake shows what it was given and
 //! did: its adapter ([`subjects`]) reads the fake's run log into one shape
@@ -108,6 +108,11 @@ macro_rules! contract_suite {
             #[tokio::test(flavor = "multi_thread")]
             async fn the_agents_session_title_is_listed_and_a_name_given_by_hand_stays() {
                 scenarios::agent_titles_its_session::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn sessions_started_on_their_own_message_each_other_with_claude_code_beside_it() {
+                scenarios::peers_message_each_other::<$subject>().await;
             }
         }
     };

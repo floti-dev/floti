@@ -1,16 +1,20 @@
-//! floti-sessions: what the other sessions on this machine are doing, and the
-//! caller's own title, served to the host's sessions on the agent tools
-//! listener at `/mcp/sessions`, under today's name and with today's tools and
+//! floti-sessions: what the other sessions on this machine are doing, the
+//! caller's own title, and messages to the other sessions the host runs,
+//! served to the host's sessions on the agent tools listener at
+//! `/mcp/sessions`, under today's name and with today's tools and
 //! instructions (`session_tools.json`).
 //!
-//! **Awareness plus the caller's own title.** Two sessions in one working tree
-//! is the failure this exists to prevent, and it is prevented by looking, not
-//! by talking. Nothing here sends a session anything, waits on one, hands one
-//! work, or lets one address another. That is coordination, which is out of
-//! scope, and Claude Code has its own channel for it. The one thing a tool
-//! writes is the caller's own title (`session_title`, and
-//! `floti session title` from its shell), on its own row, resolved from its
-//! token: it takes no session id, so it reaches no other session.
+//! **Awareness, the caller's own title, and peer messages.** Two sessions in
+//! one working tree is the failure this exists to prevent, and it is
+//! prevented by looking. A tool writes two things: the caller's own title
+//! (`session_title`, and `floti session title` from its shell), on its own
+//! row, resolved from its token, so it reaches no other session; and a
+//! message to another live session the host runs (`sessions_send`, and
+//! `floti session send`), which waits in that session's queue and is typed
+//! as its next turn under a line naming the sender, by the same delivery and
+//! gates as a parent's message to its child (`hosted/children/peer.rs`).
+//! Nothing here reads another session's screen, starts, stops or
+//! interrupts one, or hands one work through anything but that text.
 //!
 //! **No answer carries any part of another session's conversation.** The
 //! mechanism is [`crate::session::describe`]'s input types, which have no
@@ -26,11 +30,13 @@
 //! pane.
 //!
 //! **"This session" is which bearer token arrived** ([`Caller`]), resolved by
-//! the listener. No tool takes a session id, so there is nothing to spoof: a
-//! caller naming another session in an argument the schema does not declare is
-//! answered for itself, because the answer never reads the argument. What a
-//! pid does select is `session_detail`'s subject, a fact about the machine
-//! rather than a claim about who is asking.
+//! the listener. No tool takes the caller's id, so there is nothing to spoof:
+//! a caller naming another session in an argument the schema does not declare
+//! is answered for itself, because the answer never reads the argument. What
+//! a pid does select is `session_detail`'s subject, and what a session number
+//! selects is `sessions_send`'s recipient: facts about the machine rather than
+//! claims about who is asking. The sender a recipient is told of is the
+//! token's session.
 
 #[cfg(test)]
 mod tests;
@@ -39,13 +45,14 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock, Weak};
+use std::time::Duration;
 
 use floti_protocol::channels::sessions::{LiveSession, SessionResources, SessionsOverview};
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::features::{ActivityHandle, ResourcesHandle};
-use super::hosted::{Hosted, session_id};
+use super::hosted::{Hosted, PeerSent, PeerState, SendPeer, WaitCut, session_id};
 use super::records;
 use crate::agent::transcript::parse_instant;
 use crate::agent_tools::{
@@ -85,12 +92,25 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
 const SESSIONS_LIST: &str = "sessions_list";
 const SESSION_DETAIL: &str = "session_detail";
 const SESSION_TITLE: &str = "session_title";
+const SESSIONS_SEND: &str = "sessions_send";
 
 /// The family's name, as `session_tools.json` gives it.
 pub(crate) const SESSIONS_FAMILY: &str = "floti-sessions";
 
 /// The command that runs `session_title` from a session's shell.
 pub(crate) const TITLE_COMMAND: &str = "floti session title";
+
+/// The command that runs `sessions_send` from a session's shell.
+pub(crate) const SEND_COMMAND: &str = "floti session send";
+
+/// How long a send with `wait` holds for its text to be delivered, where the
+/// caller's agent waits in the background: the call is answered as a stream
+/// that says it is still there each minute.
+const HELD_PATIENCE: Duration = Duration::from_secs(15 * 60);
+
+/// How long a send with `wait` waits where the caller's agent would be held
+/// up by it, or would give up on a tool call that takes longer.
+const SHORT_PATIENCE: Duration = Duration::from_secs(30);
 
 /// The answer while the host is still assembling what the tools read. A
 /// sentence rather than a failure that sticks: the session's tools work once
@@ -104,6 +124,10 @@ const NO_LIVE_SESSION: &str = "Floti has no live session for this token, which s
 
 /// What one processes-and-ports pass answers, as a future the world can box.
 pub(crate) type PassFuture<'a> = Pin<Box<dyn Future<Output = Vec<SessionResources>> + Send + 'a>>;
+
+/// What a peer send answers, as a future the world can box.
+pub(crate) type SendFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<PeerSent, String>> + Send + 'a>>;
 
 /// What the tools read, from what the host already knows.
 pub(crate) trait SessionsWorld: Send + Sync + 'static {
@@ -123,6 +147,16 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     /// as kept, or a sentence saying why it was refused. Blocking: it writes
     /// the store.
     fn set_title(&self, host_session_id: u64, title: &str) -> Result<String, String>;
+
+    /// Sends `request` from the host's session `sender` to another of its
+    /// sessions, and answers what became of it or a sentence saying why it
+    /// was refused.
+    fn send(&self, sender: u64, request: SendPeer) -> SendFuture<'_>;
+
+    /// Whether a call by the host's session `sender` may hold, from its
+    /// shell (`shell`) or its agent's own tool call: its agent waits in the
+    /// background.
+    fn holds(&self, sender: u64, shell: bool) -> bool;
 }
 
 /// The family: its switch, the `sessionMcp` setting as last written, and
@@ -188,16 +222,31 @@ impl ToolFamily for SessionTools {
             .collect()
     }
 
-    /// `session_title` changes nothing but the caller's own row, so it is
-    /// allowed at launch beside the tools that only look.
+    /// `session_title` changes nothing but the caller's own row, and
+    /// `sessions_send` types only into a session that can take a turn, under
+    /// a line naming the sender, so each is allowed at launch, each as a rule
+    /// of its own, beside the tools that only look. A user's deny rule for
+    /// either still wins.
     fn allowed_tools(&self) -> Vec<String> {
         let mut allowed = crate::agent_tools::read_only_tools(&self.tools());
         allowed.push(SESSION_TITLE.to_owned());
+        allowed.push(SESSIONS_SEND.to_owned());
         allowed
     }
 
     fn allowed_commands(&self) -> Vec<String> {
-        vec![TITLE_COMMAND.to_owned()]
+        vec![TITLE_COMMAND.to_owned(), SEND_COMMAND.to_owned()]
+    }
+
+    /// A send that waits holds where the caller's agent waits in the
+    /// background.
+    fn holds(&self, caller: Caller, name: &str, arguments: &JsonObject) -> bool {
+        name == SESSIONS_SEND
+            && matches!(arguments.get("wait"), Some(Value::Bool(true)))
+            && self
+                .world()
+                .zip(caller_row(caller))
+                .is_some_and(|(world, me)| world.holds(me, caller.shell))
     }
 
     fn call<'a>(&'a self, caller: Caller, name: &'a str, arguments: JsonObject) -> ToolFuture<'a> {
@@ -205,13 +254,12 @@ impl ToolFamily for SessionTools {
             let Some(world) = self.world() else {
                 return problem(STILL_STARTING);
             };
-            let me = caller
-                .session
-                .and_then(|session| u64::try_from(session.0).ok());
+            let me = caller_row(caller);
             match name {
                 SESSIONS_LIST => list(world, me).await,
                 SESSION_DETAIL => detail(world, me, &arguments).await,
                 SESSION_TITLE => title(world, me, &arguments).await,
+                SESSIONS_SEND => send(world, me, caller.shell, &arguments).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
@@ -334,6 +382,93 @@ async fn title(
     }
 }
 
+/// The caller's own row, from its token.
+fn caller_row(caller: Caller) -> Option<u64> {
+    caller
+        .session
+        .and_then(|session| u64::try_from(session.0).ok())
+}
+
+/// `sessions_send`: the caller's text, under the line naming it, for the
+/// session whose number it gives; which session sends it comes from its token
+/// alone.
+async fn send(
+    world: Arc<dyn SessionsWorld>,
+    me: Option<u64>,
+    shell: bool,
+    arguments: &JsonObject,
+) -> CallToolResult {
+    let Some(me) = me else {
+        return problem(NO_LIVE_SESSION);
+    };
+    let Some(session) = arguments.get("session").and_then(Value::as_u64) else {
+        return problem(
+            "Give the recipient's session number in session, as sessions_list shows it after \"in Floti tab\".",
+        );
+    };
+    let Some(Value::String(text_asked)) = arguments.get("text") else {
+        return problem("Give the text to send in text: it is the session's next turn.");
+    };
+    let wait = matches!(arguments.get("wait"), Some(Value::Bool(true)));
+    let patience = wait.then(|| {
+        if world.holds(me, shell) {
+            HELD_PATIENCE
+        } else {
+            SHORT_PATIENCE
+        }
+    });
+    let request = SendPeer {
+        session,
+        text: text_asked.clone(),
+        patience,
+    };
+    match world.send(me, request).await {
+        Ok(sent) => text(describe_sent(&sent)),
+        Err(refused) => problem(&refused),
+    }
+}
+
+/// What a peer send did, as the sender reads it: delivered, or queued and
+/// why, and why a wait ended before it was delivered.
+pub(crate) fn describe_sent(sent: &PeerSent) -> String {
+    let recipient = format!("{} (session {})", sent.name, sent.session);
+    match sent.state {
+        PeerState::Delivered => format!(
+            "Delivered to {recipient}: typed into its terminal as its next turn, under a line naming you as the sender."
+        ),
+        PeerState::Queued { ahead, why, cut } => {
+            let behind = match ahead {
+                0 => String::new(),
+                1 => " behind 1 message sent to it before".to_owned(),
+                more => format!(" behind {more} messages sent to it before"),
+            };
+            let then = match cut {
+                None => "It is typed in once that session can take a turn, never over a person's typing or into a dialog. Pass wait true to hold until it is delivered.".to_owned(),
+                Some(WaitCut::PersonTyped) => "Your wait ended because a person typed to you. It is still typed in once that session can take a turn.".to_owned(),
+                Some(WaitCut::Patience(waited)) => format!(
+                    "It was not delivered within {}. It is still typed in once that session can take a turn.",
+                    spoken(waited)
+                ),
+            };
+            format!(
+                "Queued for {recipient}{behind}: {}. {then}",
+                why.said(&sent.name)
+            )
+        }
+    }
+}
+
+/// `waited`, as a sentence says it: minutes from a minute, else seconds.
+fn spoken(waited: Duration) -> String {
+    let seconds = waited.as_secs();
+    match seconds {
+        60 => "a minute".to_owned(),
+        s if s > 60 => format!("{} minutes", s / 60),
+        1 => "a second".to_owned(),
+        s => format!("{s} seconds"),
+    }
+}
+
 /// The listing, read now, off the runtime's workers.
 async fn overview(world: &Arc<dyn SessionsWorld>) -> Option<SessionsOverview> {
     let world = Arc::clone(world);
@@ -403,5 +538,23 @@ impl SessionsWorld for HostWorld {
         // rather than at the next pass.
         let _ = self.activity.read_now();
         Ok(title)
+    }
+
+    fn send(&self, sender: u64, request: SendPeer) -> SendFuture<'_> {
+        Box::pin(async move {
+            let hosted = self
+                .hosted
+                .upgrade()
+                .ok_or_else(|| STILL_STARTING.to_owned())?;
+            let id = session_id(sender).ok_or_else(|| NO_LIVE_SESSION.to_owned())?;
+            hosted.send_to_peer(id, request).await
+        })
+    }
+
+    fn holds(&self, sender: u64, shell: bool) -> bool {
+        self.hosted
+            .upgrade()
+            .zip(session_id(sender))
+            .is_some_and(|(hosted, id)| hosted.waits_hold(id, shell))
     }
 }

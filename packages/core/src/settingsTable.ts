@@ -368,8 +368,8 @@ function build(): readonly SettingEntry[] {
       description:
         'Sessions Floti hosts can list every Claude Code session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Not their conversations, and not the arguments they were launched with.',
       hint: {
-        true: 'Sessions Floti hosts can list every Claude Code session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History. Not their conversations, and not the arguments they were launched with.',
-        false: 'Off. Floti serves the tools to nobody, sessions are started without them and give themselves no titles.'
+        true: 'Sessions Floti hosts can list every Claude Code session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing. Not their conversations, and not the arguments they were launched with.',
+        false: 'Off. Floti serves the tools to nobody, sessions are started without them, give themselves no titles and send each other nothing.'
       },
       section: 'tools',
       values: { kind: 'boolean' },

@@ -407,24 +407,32 @@ export const agentInbox = sqliteTable(
 )
 
 /**
- * What a parent has sent its child that the child has not been given yet:
- * one row per message, delivered in the order they were sent (`id`) at the
- * first moment the child can take one with nothing typed over a person. Only
- * the Floti host writes it. It is keyed by the child's row, which a host
- * restart keeps, so a message queued before a restart is delivered after it.
+ * What a session has been sent that it has not been given yet: one row per
+ * message, delivered in the order they were sent (`id`) at the first moment
+ * the session can take one with nothing typed over a person. A parent sends
+ * its child a turn (`agents_send`); any session sends another on the same
+ * host a peer message (`sessions_send`, `peer`). Only the Floti host writes
+ * it. It is keyed by the recipient's row, which a host restart keeps, so a
+ * message queued before a restart is delivered after it.
  *
- * The text is the parent's own words to its child. A message is done once it
- * was typed (`delivered_at`) or its child ended before it could be
- * (`dropped_at`). The rows are not foreign keys, as with the inbox.
+ * The text is what is typed: a parent's own words to its child, or a peer's
+ * under the line that says who sent it. A message is done once it was typed
+ * (`delivered_at`) or its recipient ended before it could be (`dropped_at`).
+ * The rows are not foreign keys, as with the inbox.
  */
 export const agentMessages = sqliteTable(
   'agent_messages',
   {
     id: integer('id').primaryKey({ autoIncrement: true }),
-    /** The child's row: the session the message is for. */
+    /** The recipient's row: the session the message is for. */
     childSessionId: integer('child_session_id').notNull(),
-    /** The parent's row when it sent the message. */
+    /** The sender's row: the parent when it sent its child a turn. */
     parentSessionId: integer('parent_session_id').notNull(),
+    /**
+     * Sent by a peer, a session that is not the recipient's parent: its
+     * delivery is news to nobody's inbox.
+     */
+    peer: integer('peer', { mode: 'boolean' }).notNull().default(false),
     text: text('text').notNull(),
     /** Whether the child's turn in progress is stopped first. */
     interrupt: integer('interrupt', { mode: 'boolean' }).notNull().default(false),

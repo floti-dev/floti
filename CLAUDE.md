@@ -244,10 +244,15 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   session's conversation: no transcript, prompt, output, argv, conversation id
   or child command line. The shaping types (`session/describe.rs`) have no
   field for them.
-- `floti-agents` reaches only the caller's own children. Nothing is typed into
-  a parent, into a session waiting on a permission prompt or into a terminal a
-  person has typed in since its last turn, and no tool returns a transcript,
-  argv or conversation id.
+- `floti-agents` reaches only the caller's own children. `sessions_send`
+  (floti-sessions) messages any other live session the host runs, by its
+  session number, through the same queue, under a line naming the sender as
+  another agent session, never as the user; it refuses an ended or unknown
+  number (never redirecting it), the caller's own children and its parent.
+  Nothing is typed into a parent, into a session waiting on a permission
+  prompt or into a terminal a person has typed in since its last turn, no
+  tool interrupts or stops a session it did not start, and no tool returns a
+  transcript, argv or conversation id.
 - Each tool and `floti agent` subcommand a launch may run without asking is
   one allow rule in Floti's grammar, never a wildcard over its siblings,
   never `run`, and a user's deny rule still wins.

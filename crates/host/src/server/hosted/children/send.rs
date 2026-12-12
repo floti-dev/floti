@@ -79,7 +79,7 @@ use tokio::sync::watch;
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::inbox::{self, EventKind, Facts};
-use super::queue::{self, Hold, Moment, Queued};
+use super::queue::{self, Hold, Moment, Queued, Sender};
 use super::{not_found, off_runtime, rows};
 use crate::agent::{AgentInput, StatusOrigin};
 use crate::server::hosted::Hosted;
@@ -290,6 +290,10 @@ where
     submit_again_due(given, &look())
 }
 
+/// What a send to a name that is none of the caller's children adds: a
+/// session it did not start is reached another way.
+const TO_A_PEER: &str = "To message a session you did not start, call sessions_send with its session number from sessions_list.";
+
 /// The refusal of an interrupt to an agent that has no stop key.
 const NO_STOP_KEY: &str = "That agent has no key that stops a turn.";
 
@@ -342,11 +346,11 @@ enum Next {
 
 /// What one delivery of a child's queue did.
 #[derive(Debug, Default)]
-struct Delivery {
+pub(super) struct Delivery {
     /// The messages typed, in order.
-    delivered: Vec<i64>,
+    pub delivered: Vec<i64>,
     /// Why the first message left waits, when one does.
-    held: Option<Hold>,
+    pub held: Option<Hold>,
 }
 
 impl Hosted {
@@ -387,7 +391,7 @@ impl Hosted {
                 queue::push(
                     &hosted.ledger.store(),
                     child,
-                    parent,
+                    Sender::Parent(parent),
                     &text,
                     request.interrupt,
                 )
@@ -423,7 +427,11 @@ impl Hosted {
     /// answer for) gives no delivered news when it is typed: its send says
     /// so. A child that has ended, or no longer takes turns, has what waited
     /// for it dropped.
-    async fn deliver_to(self: &Arc<Self>, child: SessionId, quiet: Option<i64>) -> Delivery {
+    pub(super) async fn deliver_to(
+        self: &Arc<Self>,
+        child: SessionId,
+        quiet: Option<i64>,
+    ) -> Delivery {
         let turn = self.children.typing_lock(child);
         let _one_at_a_time = turn.lock().await;
         self.deliver_locked(child, quiet).await
@@ -431,7 +439,11 @@ impl Hosted {
 
     /// [`Self::deliver_to`], by a caller that holds child `child`'s typing
     /// lock.
-    async fn deliver_locked(self: &Arc<Self>, child: SessionId, quiet: Option<i64>) -> Delivery {
+    pub(super) async fn deliver_locked(
+        self: &Arc<Self>,
+        child: SessionId,
+        quiet: Option<i64>,
+    ) -> Delivery {
         let mut delivery = Delivery::default();
         // The records as of now, not as of the last pass: a prompt that
         // appeared since is seen before anything is typed, and a pass that
@@ -597,8 +609,10 @@ impl Hosted {
             })
         });
         let Some(recipient) = recipient else {
-            if let Err(err) = queue::drop_waiting(&store, child) {
-                log_line!("floti host: {err}");
+            match queue::drop_waiting(&store, child) {
+                Ok(0) => {}
+                Ok(_) => self.children.news.message_settled(),
+                Err(err) => log_line!("floti host: {err}"),
             }
             return Next::Gone;
         };
@@ -637,9 +651,10 @@ impl Hosted {
 
     /// Message `message` has been typed into child `child`, or typing it
     /// failed with `failed`: it waits no more, and unless the send that
-    /// queued it is answering for it (`news` false), its parent hears that it
-    /// was delivered. One that could not be typed is dropped, since a
-    /// terminal that takes no more keys is one that is ending.
+    /// queued it is answering for it (`news` false) or a peer sent it, its
+    /// parent hears that it was delivered. One that could not be typed is
+    /// dropped, since a terminal that takes no more keys is one that is
+    /// ending. A send waiting for it looks again either way.
     fn delivered_one(&self, child: SessionId, message: &Queued, failed: Option<&str>, news: bool) {
         let store = self.ledger.store();
         if let Some(err) = failed {
@@ -647,13 +662,17 @@ impl Hosted {
             if let Err(err) = queue::dropped(&store, message.id) {
                 log_line!("floti host: {err}");
             }
+            drop(store);
+            self.children.news.message_settled();
             return;
         }
         if let Err(err) = queue::delivered(&store, message.id) {
             log_line!("floti host: {err}");
         }
         drop(store);
-        if news {
+        // A peer's message is no news of the recipient's for its parent,
+        // which did not send it.
+        if news && !message.peer {
             self.write_news(
                 child,
                 EventKind::Delivered,
@@ -664,6 +683,7 @@ impl Hosted {
                 },
             );
         }
+        self.children.news.message_settled();
     }
 
     /// Delivers every child's queue as far as it can be now, each child's on
@@ -709,7 +729,7 @@ impl Hosted {
                     .iter()
                     .filter(|child| child.running && self.sessions.get(child.id).is_some())
                     .collect();
-                return Err(not_found(name, &running));
+                return Err(format!("{} {TO_A_PEER}", not_found(name, &running)));
             };
             if found.is_command() {
                 return Err(format!(

@@ -1657,8 +1657,8 @@ async fn s10_allowed_tools_reach_each_backends_hook_in_floti_grammar_beside_the_
             .filter(|rule| rule.starts_with("command("))
             .count(),
         // The agent's `git status`, floti agent start, send, wait, read and
-        // stop, and floti session title.
-        7,
+        // stop, and floti session title and send.
+        8,
         "{allowed:?}"
     );
     host.stop(HostStopReason::Stop).await;
