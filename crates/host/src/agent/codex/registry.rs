@@ -17,7 +17,8 @@
 //!
 //! Its folder comes from the thread's row in `state_<n>.sqlite` (`threads`:
 //! `cwd`, `source`, `cli_version`, `created_at_ms`), read only, the highest
-//! `<n>` there is. Codex writes the row from the thread's first message on;
+//! `<n>` there is, and only while a thread is held and Codex has the database
+//! open ([`state_database`]); otherwise the folder is unknown. Codex writes the row from the thread's first message on;
 //! before that the record says so ([`LiveRecord::details_pending`]). The
 //! row's `name` is not read: Codex fills it itself with a summary of the
 //! conversation, and nothing tells a name the user gave from that. Nor is its
@@ -27,10 +28,16 @@
 //!
 //! The registry reads nothing else under `CODEX_HOME`: not `auth.json`, not
 //! `.sandbox-secrets`, not the rollouts.
+//!
+//! Asking the OS costs a Restart Manager session on Windows, so the registry
+//! is read on a cadence of its own ([`EVERY`], by [`Cached`]), off the
+//! activity pass every backend's status rides on, which reads its last
+//! answer.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use floti_protocol::Knowable;
 use rusqlite::{Connection, OpenFlags, params_from_iter};
@@ -40,6 +47,9 @@ use crate::platform::file_holders::FileHolders;
 
 /// The folder of lock files, under `CODEX_HOME`.
 pub const LOCKS_DIR: &str = "thread-writer-locks";
+
+/// How often the registry is read again.
+pub const EVERY: Duration = Duration::from_secs(3);
 
 /// How long a read of the state database waits on Codex writing it.
 const BUSY_WAIT: Duration = Duration::from_millis(200);
@@ -65,7 +75,7 @@ pub fn registry(config_dir: &Path, holders: &dyn FileHolders) -> Knowable<Vec<Li
         }
         Err(_) => return Knowable::Unknown,
     };
-    let mut held = Vec::new();
+    let mut locks = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         let Some((file, thread)) = lock_file(&path) else {
@@ -74,6 +84,18 @@ pub fn registry(config_dir: &Path, holders: &dyn FileHolders) -> Knowable<Vec<Li
         if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
             continue;
         }
+        locks.push((file, thread, path));
+    }
+    // One question over every file first: Codex leaves files it let go, and
+    // asking each costs a Restart Manager session on Windows.
+    let paths: Vec<&Path> = locks.iter().map(|(.., path)| path.as_path()).collect();
+    match holders.any_held(&paths) {
+        Knowable::Known(true) => {}
+        Knowable::Known(false) => return Knowable::Known(Vec::new()),
+        Knowable::Unknown => return Knowable::Unknown,
+    }
+    let mut held = Vec::new();
+    for (file, thread, path) in locks {
         let Knowable::Known(mut by) = holders.holders(&path) else {
             return Knowable::Unknown;
         };
@@ -82,6 +104,9 @@ pub fn registry(config_dir: &Path, holders: &dyn FileHolders) -> Knowable<Vec<Li
             continue;
         };
         held.push((file, thread, path, holder));
+    }
+    if held.is_empty() {
+        return Knowable::Known(Vec::new());
     }
     held.sort_by(|a, b| a.0.cmp(&b.0));
 
@@ -119,6 +144,122 @@ pub fn registry(config_dir: &Path, holders: &dyn FileHolders) -> Knowable<Vec<Li
     Knowable::Known(live)
 }
 
+/// A read of the registry, run by [`Cached`] on its cadence.
+type Read = Box<dyn FnOnce() + Send>;
+
+/// Runs a read: on a thread of its own in the host, in place in a test.
+/// False when it could not be started.
+type Runner = Box<dyn Fn(Read) -> bool + Send + Sync>;
+
+/// What [`Cached`] last read, and whether a read is under way.
+#[derive(Default)]
+struct Answer {
+    records: Option<Knowable<Vec<LiveRecord>>>,
+    read_at: Option<Instant>,
+    reading: bool,
+}
+
+/// The registry read every [`EVERY`] at most, off the caller's thread. A
+/// caller gets the last answer at once; the first is read in place, so a
+/// host's first pass has one.
+pub struct Cached {
+    config_dir: PathBuf,
+    holders: Arc<dyn FileHolders>,
+    every: Duration,
+    clock: Box<dyn Fn() -> Instant + Send + Sync>,
+    run: Runner,
+    answer: Arc<Mutex<Answer>>,
+}
+
+impl std::fmt::Debug for Cached {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cached")
+            .field("config_dir", &self.config_dir)
+            .field("every", &self.every)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Cached {
+    /// Codex's registry under `config_dir`, as the OS says who holds its
+    /// files, read every [`EVERY`] on a thread of its own.
+    pub fn new(config_dir: PathBuf, holders: Arc<dyn FileHolders>) -> Self {
+        Self::with(
+            config_dir,
+            holders,
+            EVERY,
+            Box::new(Instant::now),
+            Box::new(|read: Read| {
+                std::thread::Builder::new()
+                    .name("codex-registry".into())
+                    .spawn(read)
+                    .is_ok()
+            }),
+        )
+    }
+
+    /// As [`Cached::new`], with the cadence, the clock and how a read runs
+    /// given.
+    fn with(
+        config_dir: PathBuf,
+        holders: Arc<dyn FileHolders>,
+        every: Duration,
+        clock: Box<dyn Fn() -> Instant + Send + Sync>,
+        run: Runner,
+    ) -> Self {
+        Self {
+            config_dir,
+            holders,
+            every,
+            clock,
+            run,
+            answer: Arc::default(),
+        }
+    }
+
+    /// The last answer, a read started when it is older than the cadence.
+    pub fn get(&self) -> Knowable<Vec<LiveRecord>> {
+        let now = (self.clock)();
+        let first = {
+            let mut answer = self.answer.lock().unwrap_or_else(PoisonError::into_inner);
+            let due = answer
+                .read_at
+                .is_none_or(|at| now.saturating_duration_since(at) >= self.every);
+            if !due || answer.reading {
+                return answer.records.clone().unwrap_or(Knowable::Unknown);
+            }
+            answer.reading = true;
+            answer.records.is_none()
+        };
+        let config_dir = self.config_dir.clone();
+        let holders = Arc::clone(&self.holders);
+        let into = Arc::clone(&self.answer);
+        let read = move || {
+            let records = registry(&config_dir, holders.as_ref());
+            let mut answer = into.lock().unwrap_or_else(PoisonError::into_inner);
+            *answer = Answer {
+                records: Some(records),
+                read_at: Some(now),
+                reading: false,
+            };
+        };
+        if first {
+            read();
+        } else if !(self.run)(Box::new(read)) {
+            self.answer
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .reading = false;
+        }
+        self.answer
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .records
+            .clone()
+            .unwrap_or(Knowable::Unknown)
+    }
+}
+
 /// The file's name and its thread id, for a `<thread>.lock` file; `None` for
 /// anything else, Codex's own `.coordination.lock` included.
 fn lock_file(path: &Path) -> Option<(String, String)> {
@@ -144,7 +285,12 @@ fn is_word(source: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-/// The newest `state_<n>.sqlite` under `config_dir`, opened read only.
+/// The newest `state_<n>.sqlite` under `config_dir`, opened read only, and
+/// only while Codex has it open: `None` otherwise. Codex keeps it in WAL
+/// mode, and a reader that opens it while nobody has it open makes its
+/// `-wal` and `-shm` files and, read only, leaves them behind, a write into
+/// Codex's folder. While Codex has it open both are there, and a reader only
+/// takes read locks in them.
 fn state_database(config_dir: &Path) -> Option<Connection> {
     let newest: PathBuf = std::fs::read_dir(config_dir)
         .ok()?
@@ -161,6 +307,14 @@ fn state_database(config_dir: &Path) -> Option<Connection> {
         })
         .max_by_key(|(number, _)| *number)?
         .1;
+    let beside = |suffix: &str| {
+        let mut name = newest.clone().into_os_string();
+        name.push(suffix);
+        PathBuf::from(name).is_file()
+    };
+    if !(beside("-wal") && beside("-shm")) {
+        return None;
+    }
     let db = Connection::open_with_flags(
         newest,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,

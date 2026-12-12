@@ -319,12 +319,9 @@ fn a_project_the_user_trusted_loads_its_servers() {
     let dirs = TestDirs::new();
     let home = dirs.folder("codex home");
     let project = dirs.folder("trusted project");
-    // Written as Codex writes it on Windows, with the long-path prefix.
-    let key = if cfg!(windows) {
-        format!(r"\\?\{}", project.display())
-    } else {
-        project.display().to_string()
-    };
+    // Written as Codex writes it on Windows, with the long-path prefix, which
+    // the key is read without on every OS (`fold_key`).
+    let key = format!(r"\\?\{}", project.display());
     put(
         &home.join("config.toml"),
         &format!("[projects.'{key}']\ntrust_level = \"trusted\"\n"),

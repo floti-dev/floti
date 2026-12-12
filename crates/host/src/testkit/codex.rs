@@ -165,6 +165,14 @@ impl FakeCodex {
         let _ = std::fs::remove_file(self.home.join("fake-models-hang.pids"));
     }
 
+    /// Makes every run leave its thread's lock file as it ends, for a test
+    /// that holds it after, as Codex's server holds a thread after its TUI
+    /// ends.
+    pub fn leave_lock_files(&self) {
+        std::fs::write(self.home.join("fake-leaves-lock-files"), "")
+            .expect("write fake-leaves-lock-files");
+    }
+
     /// Starts it in `cwd` as a person does in a terminal of their own,
     /// outside any host, its input held open until it is told to quit
     /// ([`OutsideCodex::quit`]) or dropped, which ends it.

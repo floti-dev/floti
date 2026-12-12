@@ -610,11 +610,20 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`LiveSession.sharedProcess`): it is joined to no hosted session for its
   status or pid and has no tree of its own; a hosted Codex session claims the
   thread its hook names, so it is listed once. Codex lets a thread go about a
-  minute after the last TUI showing it ends, so an outside Codex session, and
-  a hosted one's thread once its tab has closed, stays listed that long. Its
-  folder comes from its row in `state_<n>.sqlite` (`threads.cwd`), which
-  Codex writes from the first message on; until then the record says so
-  (`LiveSession.detailsPending`). The row's `name`, title, preview and first
+  minute after the last TUI showing it ends, so an outside Codex session
+  stays listed that long. The activity pass remembers the conversations
+  hosted sessions were in, so a hosted session's thread is never listed as
+  started elsewhere after its tab closes; it is forgotten once Codex lets it
+  go. Asking the OS costs a Restart Manager session on Windows, so the
+  registry is read on a cadence of its own (every 3 s, on a thread of its
+  own), one question over all the lock files first and file by file only
+  when one is held; the pass reads its last answer. Its folder comes from its
+  row in `state_<n>.sqlite` (`threads.cwd`), which Codex writes from the
+  first message on; until then the record says so
+  (`LiveSession.detailsPending`). The database is in WAL mode, and a reader
+  that opens it while Codex does not would leave `-wal` and `-shm` files in
+  Codex's folder, so it is opened only while a thread is held and both files
+  are there; otherwise the folder is unknown. The row's `name`, title, preview and first
   message are never read: Codex fills `name` with a summary of the
   conversation itself. A sub-agent's or reviewer's thread (a JSON `source`)
   is part of another session and is not listed.

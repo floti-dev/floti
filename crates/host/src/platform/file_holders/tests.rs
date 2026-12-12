@@ -59,3 +59,28 @@ fn a_file_this_process_holds_names_it_and_a_file_let_go_names_nobody() {
     assert_eq!(free, Knowable::Known(Vec::new()));
     assert_eq!(gone, Knowable::Known(Vec::new()));
 }
+
+/// Many files are asked in one question: held when any one is, not when
+/// none is or none is there.
+#[test]
+fn any_of_many_files_held_is_one_answer() {
+    let dirs = TestDirs::new();
+    let free = dirs.root().join("free one.lock");
+    let held = dirs.root().join("held one.lock");
+    File::create(&free).unwrap();
+    let file = File::create(&held).unwrap();
+    file.lock().unwrap();
+    let gone = dirs.root().join("never made.lock");
+    let some = Native.any_held(&[&free, &held, &gone]);
+    drop(file);
+    let none = Native.any_held(&[&free, &held, &gone]);
+    let nothing = Native.any_held(&[]);
+
+    if cfg!(target_os = "macos") {
+        assert_eq!(some, Knowable::Unknown);
+        return;
+    }
+    assert_eq!(some, Knowable::Known(true));
+    assert_eq!(none, Knowable::Known(false));
+    assert_eq!(nothing, Knowable::Known(false));
+}

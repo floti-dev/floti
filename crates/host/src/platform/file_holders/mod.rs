@@ -6,7 +6,8 @@
 //! would fail to take it.
 //!
 //! - Windows: the Restart Manager (`RmGetList`), which names each process
-//!   with the file open, with its start time, read-only.
+//!   with the file open, with its start time, read-only. A session of it
+//!   costs tens of milliseconds, so many files are asked in one.
 //! - Linux: `/proc/locks`, which names the process holding each lock by the
 //!   device and inode of its file.
 //! - macOS: no implementation yet, so Unknown.
@@ -51,6 +52,20 @@ pub trait FileHolders: Send + Sync {
     /// it on Linux. Empty when none does or the file is gone; Unknown when
     /// the OS could not be asked.
     fn holders(&self, path: &Path) -> Knowable<Vec<Holder>>;
+
+    /// Whether any process holds any of `paths`, in one question where the
+    /// OS can answer it so: a caller asks this first and asks file by file
+    /// only when it is true. Unknown when the OS could not be asked.
+    fn any_held(&self, paths: &[&Path]) -> Knowable<bool> {
+        for path in paths {
+            match self.holders(path) {
+                Knowable::Known(holders) if holders.is_empty() => {}
+                Knowable::Known(_) => return Knowable::Known(true),
+                Knowable::Unknown => return Knowable::Unknown,
+            }
+        }
+        Knowable::Known(false)
+    }
 }
 
 /// The pids `/proc/locks` names as holding a lock on the file at `device`

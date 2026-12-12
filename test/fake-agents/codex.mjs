@@ -19,11 +19,14 @@
 //   is `{ timestamp, type, payload }`.
 // - Its server's record of the thread, as 0.177.3's daemon keeps one: it holds
 //   `$CODEX_HOME/thread-writer-locks/<id>.lock` while it runs (open on
-//   Windows and macOS; on Linux, where Node takes no lock, `flock` holds one
-//   for it until its input ends with the fake), and removes the file as it
-//   exits; ended hard, it leaves the file unheld, as a server that died does.
-//   `$CODEX_HOME/state_5.sqlite` from its start, and from its first message on
-//   its thread's row there
+//   Windows and macOS; on Linux, where Node takes no lock, `flock -s` holds a
+//   shared one for it until its input ends with the fake, so a test can hold
+//   it too), and removes the file as it exits, unless `$CODEX_HOME` has a
+//   `fake-leaves-lock-files` file, for a test standing in for a server that
+//   holds a thread after its TUI ends; ended hard, it leaves the file unheld,
+//   as a server that died does. `$CODEX_HOME/state_5.sqlite` open in WAL mode
+//   from its start until it ends, and from its first message on its
+//   thread's row there
 //   (`threads`: id, cwd in Windows' long-path form there, `source` `cli`,
 //   `cli_version`, `created_at_ms`), written as the rollout is.
 // - `codex resume <id> [options] [prompt]` reopens the conversation whose
@@ -567,7 +570,7 @@ function holdThreadLock() {
   if (process.platform === 'linux') {
     closeSync(fd)
     // Its lock is held until its input ends, which this process's end ends.
-    lockHolder = spawn('flock', ['-x', threadLock, 'cat'], { stdio: ['pipe', 'ignore', 'ignore'] })
+    lockHolder = spawn('flock', ['-s', threadLock, 'cat'], { stdio: ['pipe', 'ignore', 'ignore'] })
   } else {
     lockHolder = fd
   }
@@ -582,15 +585,19 @@ function releaseThreadLock() {
     lockHolder.kill()
   }
   lockHolder = null
-  rmSync(threadLock, { force: true })
+  if (!existsSync(join(home, 'fake-leaves-lock-files'))) rmSync(threadLock, { force: true })
 }
 
+/** The state database while it runs, as Codex keeps it open; null with none. */
+let stateDb = null
+
 /**
- * Opens the state database, its `threads` table made if it is new, as Codex
- * keeps one from its start; null with no `CODEX_HOME`.
+ * Opens the state database in WAL mode for as long as it runs, its `threads`
+ * table made if it is new, as Codex keeps one from its start. Nothing with
+ * no `CODEX_HOME`.
  */
 function openState() {
-  if (home === '') return null
+  if (home === '') return
   // The module is experimental on Node 22, and its warning would land on the
   // screen.
   const emit = process.emitWarning
@@ -607,27 +614,34 @@ function openState() {
   const db = new sqlite.DatabaseSync(join(home, 'state_5.sqlite'))
   try {
     db.exec('PRAGMA busy_timeout = 5000')
+    db.exec('PRAGMA journal_mode = WAL')
     db.exec(
       'CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL, ' +
         'created_at INTEGER NOT NULL, source TEXT NOT NULL, cwd TEXT NOT NULL, ' +
         "title TEXT NOT NULL DEFAULT '', cli_version TEXT NOT NULL DEFAULT '', created_at_ms INTEGER, name TEXT)"
     )
-    return db
   } catch (error) {
     db.close()
     throw error
   }
+  stateDb = db
+}
+
+/** Closes the state database, as Codex does when it ends. */
+function closeState() {
+  stateDb?.close()
+  stateDb = null
 }
 
 /** The thread's row in the state database, written once. */
 function recordThread() {
-  const db = openState()
-  if (db === null) return
-  try {
-    db.prepare(
+  if (stateDb === null) return
+  stateDb
+    .prepare(
       'INSERT OR IGNORE INTO threads (id, rollout_path, created_at, source, cwd, cli_version, created_at_ms) ' +
         'VALUES (?, ?, ?, ?, ?, ?, ?)'
-    ).run(
+    )
+    .run(
       conversation,
       rollout,
       Math.floor(started.getTime() / 1000),
@@ -636,9 +650,6 @@ function recordThread() {
       VERSION,
       started.getTime()
     )
-  } finally {
-    db.close()
-  }
 }
 
 /** Adds one line to the rollout, which starts with `session_meta` when it is first written. */
@@ -884,6 +895,7 @@ function exit(code) {
   exiting = true
   report(['state=clear'], { app: false })
   releaseThreadLock()
+  closeState()
   log.exitCode = code
   saveLog()
   process.exit(code)
@@ -1324,7 +1336,7 @@ loadServers()
 readWalk()
 saveLog()
 holdThreadLock()
-openState()?.close()
+openState()
 runHook('SessionStart', { source: resumeId === null ? 'startup' : 'resume' })
 out(`\x1b[2J\x1b[H>_ OpenAI Codex (v${VERSION}, fake)\r\n  directory: ${cwd}\r\n\r\n`)
 if (resumeId !== null) redrawEarlierTurns()

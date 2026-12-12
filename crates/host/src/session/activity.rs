@@ -19,6 +19,14 @@
 //! followed after, so a cleared conversation, which gets a new id in the same
 //! process, stays joined. The pin goes when the session does, so a pid the
 //! machine reuses is never picked up by a session that has ended.
+//!
+//! A record kept in a process the agent shares between its sessions (Codex's
+//! server) outlives the session: Codex holds a thread for about a minute
+//! after its TUI ends. The conversations hosted sessions were in are
+//! remembered, so such a record is never listed as a session started
+//! elsewhere once its hosted session has ended. One is forgotten when its
+//! agent lets it go, or [`FORGET_UNSEEN_MS`] after its session ended where
+//! no record of it was ever read.
 
 use std::collections::{HashMap, HashSet};
 
@@ -168,10 +176,25 @@ pub struct ActivityPass {
     pub moved: Vec<(u64, String)>,
 }
 
-/// Joins passes over time: the pins live here.
+/// How long a conversation a hosted session was in is remembered after the
+/// session ends, where no record of it was ever read.
+pub const FORGET_UNSEEN_MS: u64 = 10 * 60 * 1000;
+
+/// A conversation a hosted session was in.
+#[derive(Debug, Clone, Copy)]
+struct HostedThread {
+    /// When a hosted session was last seen in it.
+    hosted_at_ms: u64,
+    /// Whether a record of it in a shared process has been read.
+    seen: bool,
+}
+
+/// Joins passes over time: the pins, and the conversations hosted sessions
+/// were in, live here.
 #[derive(Debug, Default)]
 pub struct ActivityTracker {
     pins: HashMap<u64, RecordPin>,
+    hosted_threads: HashMap<(BackendId, String), HostedThread>,
 }
 
 impl ActivityTracker {
@@ -216,6 +239,15 @@ impl ActivityTracker {
                     })
             }) {
                 claimed.insert((&session.backend, record.file.as_str()));
+            }
+            for conversation in session.conversation_id.iter().chain(hooked_conversation) {
+                self.hosted_threads
+                    .entry((session.backend.clone(), conversation.clone()))
+                    .and_modify(|thread| thread.hosted_at_ms = read_at_ms)
+                    .or_insert(HostedThread {
+                        hosted_at_ms: read_at_ms,
+                        seen: false,
+                    });
             }
             let found = join_record(
                 records,
@@ -325,6 +357,14 @@ impl ActivityTracker {
                 if claimed.contains(&(backend, record.file.as_str())) {
                     continue;
                 }
+                if record.shared_process
+                    && let Some(conversation) = &record.conversation_id
+                    && self
+                        .hosted_threads
+                        .contains_key(&(backend.clone(), conversation.clone()))
+                {
+                    continue;
+                }
                 listed.push(LiveSession {
                     host_session_id: None,
                     backend: backend.clone(),
@@ -366,6 +406,7 @@ impl ActivityTracker {
         });
         let ids: HashSet<u64> = hosted.iter().map(|session| session.id).collect();
         self.pins.retain(|id, _| ids.contains(id));
+        self.forget_let_go(hosted, registries, read_at_ms);
         ActivityPass {
             states,
             overview: SessionsOverview {
@@ -374,6 +415,54 @@ impl ActivityTracker {
             },
             moved,
         }
+    }
+}
+
+impl ActivityTracker {
+    /// Marks each remembered conversation a shared record still holds as
+    /// seen, and forgets one its agent has let go: seen before and in no
+    /// record now, or never seen and its session long ended. One a hosted
+    /// session is in this pass is kept.
+    fn forget_let_go(
+        &mut self,
+        hosted: &[HostedView],
+        registries: &[(BackendId, Knowable<Vec<LiveRecord>>)],
+        read_at_ms: u64,
+    ) {
+        let hosted_now = |backend: &BackendId, conversation: &String| {
+            hosted.iter().any(|session| {
+                &session.backend == backend
+                    && (session.conversation_id.as_ref() == Some(conversation)
+                        || session
+                            .hook
+                            .as_ref()
+                            .and_then(|hook| hook.conversation_id.as_ref())
+                            == Some(conversation))
+            })
+        };
+        self.hosted_threads
+            .retain(|(backend, conversation), thread| {
+                let records = registries
+                    .iter()
+                    .find(|(id, _)| id == backend)
+                    .map(|(_, records)| records);
+                let held = match records {
+                    Some(Knowable::Known(records)) => Some(records.iter().any(|record| {
+                        record.shared_process
+                            && record.conversation_id.as_ref() == Some(conversation)
+                    })),
+                    Some(Knowable::Unknown) | None => None,
+                };
+                if held == Some(true) {
+                    thread.seen = true;
+                }
+                if hosted_now(backend, conversation) {
+                    return true;
+                }
+                let let_go = thread.seen && held == Some(false);
+                let long_ended = read_at_ms.saturating_sub(thread.hosted_at_ms) > FORGET_UNSEEN_MS;
+                !(let_go || (!thread.seen && long_ended))
+            });
     }
 }
 
@@ -906,5 +995,86 @@ mod tests {
         );
         let pids: Vec<u32> = pass.overview.sessions.iter().map(|s| s.pid).collect();
         assert_eq!(pids, [20, 10, 30]);
+    }
+
+    #[test]
+    fn a_thread_a_hosted_session_was_in_is_never_listed_as_outside_after_it_ends() {
+        let agent = BackendId::new("other-agent");
+        let held = |threads: &[&str]| {
+            vec![(
+                agent.clone(),
+                Knowable::Known(threads.iter().map(|thread| shared(thread, false)).collect()),
+            )]
+        };
+        let outside = |pass: &ActivityPass| -> Vec<String> {
+            pass.overview
+                .sessions
+                .iter()
+                .filter(|session| session.host_session_id.is_none())
+                .filter_map(|session| session.key.clone())
+                .collect()
+        };
+        let session = HostedView {
+            reports_first: true,
+            ..hooked(3, HookState::Idle, None)
+        };
+        let mut tracker = ActivityTracker::default();
+        tracker.pass(&[session], &held(&["c-hook"]), 1_000);
+
+        // Ended, its thread still held for a while: not started elsewhere.
+        for at in [2_000, 30_000, 60_000] {
+            let pass = tracker.pass(&[], &held(&["c-hook", "t-outside"]), at);
+            assert_eq!(outside(&pass), ["t-outside"], "at {at}");
+        }
+        // Unknown for a pass says nothing of whether it was let go.
+        tracker.pass(&[], &[(agent.clone(), Knowable::Unknown)], 61_000);
+        let pass = tracker.pass(&[], &held(&["c-hook"]), 62_000);
+        assert!(outside(&pass).is_empty());
+
+        // Let go, it is forgotten: held again later, it is a session somebody
+        // resumed elsewhere.
+        tracker.pass(&[], &held(&[]), 70_000);
+        let pass = tracker.pass(&[], &held(&["c-hook"]), 80_000);
+        assert_eq!(outside(&pass), ["c-hook"]);
+    }
+
+    #[test]
+    fn a_hosted_sessions_thread_never_read_is_remembered_until_long_after_it_ended() {
+        let agent = BackendId::new("other-agent");
+        let session = HostedView {
+            reports_first: true,
+            ..hooked(3, HookState::Idle, None)
+        };
+        let mut tracker = ActivityTracker::default();
+        // Its agent's records lag: none of its thread while it ran.
+        tracker.pass(
+            &[session],
+            &[(agent.clone(), Knowable::Known(Vec::new()))],
+            1_000,
+        );
+        let late = vec![(
+            agent.clone(),
+            Knowable::Known(vec![shared("c-hook", false)]),
+        )];
+        let pass = tracker.pass(&[], &[(agent.clone(), Knowable::Known(Vec::new()))], 2_000);
+        assert!(pass.overview.sessions.is_empty());
+        let pass = tracker.pass(&[], &late, 5_000);
+        assert!(
+            pass.overview.sessions.is_empty(),
+            "read late, still its own"
+        );
+
+        let mut forgetful = ActivityTracker::default();
+        forgetful.pass(
+            &[HostedView {
+                reports_first: true,
+                ..hooked(3, HookState::Idle, None)
+            }],
+            &[],
+            1_000,
+        );
+        forgetful.pass(&[], &[], 1_000 + FORGET_UNSEEN_MS + 1);
+        let pass = forgetful.pass(&[], &late, 1_000 + FORGET_UNSEEN_MS + 2);
+        assert_eq!(pass.overview.sessions.len(), 1);
     }
 }

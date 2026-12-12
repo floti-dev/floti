@@ -181,17 +181,24 @@ pub struct CodexBackend {
     /// The catalog of the executable launched last, for the version it
     /// reports.
     catalogs: Arc<catalogs::Catalogs>,
+    /// Its own records of its live sessions, read on their own cadence.
+    registry: registry::Cached,
 }
 
 impl CodexBackend {
     pub fn new(settings: CodexSettings) -> Self {
         let catalogs = catalogs::Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER);
+        let registry = registry::Cached::new(
+            settings.config_dir.clone(),
+            Arc::new(crate::platform::file_holders::Native),
+        );
         Self {
             id: BackendId::new(ID),
             settings,
             chosen: RwLock::new(None),
             version: Mutex::new(None),
             catalogs,
+            registry,
         }
     }
 
@@ -541,10 +548,7 @@ impl AgentBackend for CodexBackend {
     }
 
     fn registry(&self) -> Option<Knowable<Vec<super::LiveRecord>>> {
-        Some(registry::registry(
-            &self.settings.config_dir,
-            &crate::platform::file_holders::Native,
-        ))
+        Some(self.registry.get())
     }
 
     fn hook(&self) -> Option<&dyn HookBinding> {
