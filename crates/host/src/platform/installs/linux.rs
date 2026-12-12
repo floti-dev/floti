@@ -38,7 +38,7 @@ const ENTRY_NAME: &str = "dev.floti.desktop";
 
 /// The menu entry's comment: `linux.description` in `electron-builder.yml`.
 const ENTRY_COMMENT: &str =
-    "A desktop for Claude Code sessions, with history, files and a browser pane.";
+    "A desktop for coding-agent sessions, with history, files and a browser pane.";
 
 /// The icon the AppImage's own menu entry has.
 const ICON: &[u8] = include_bytes!("../../../../../packages/desktop/build/icon.png");

@@ -234,7 +234,7 @@ linux:
   category: Development
   # The menu entry's Comment. Without it electron-builder uses the package's
   # description, which is written for this repository.
-  description: A desktop for Claude Code sessions, with history, files and a browser pane.
+  description: A desktop for coding-agent sessions, with history, files and a browser pane.
   # Named rather than derived, so verify-linux-artifact.mjs knows where the
   # executable is. Not `floti`, which is the floti binary in resources/.
   executableName: floti-desktop
