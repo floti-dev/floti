@@ -50,7 +50,8 @@
 //   writable folders), `-m <model>` and `-c model_reasoning_effort=<level>`
 //   (logged as `model` and `effort`), `-C <dir>`, and the opening prompt as one
 //   positional argument, the first turn. Unset, `-a` is `on-request` and `-s`
-//   `workspace-write`.
+//   `workspace-write`. `--approve-for-me` with `-a` or `-s` is refused as
+//   0.177.3's argument parser refuses it (exit 2): it implies both.
 // - Hooks given with `-c` run only with `--dangerously-bypass-hook-trust`;
 //   without it it logs `hooksUntrusted` and runs none. A hook command runs in
 //   Windows PowerShell on Windows (`powershell.exe -NoProfile -Command`) and
@@ -171,6 +172,15 @@ if (parsed.command === 'resume') {
   }
 }
 const opts = parsed.options
+if (opts.approveForMe === true) {
+  const clash = opts.sandbox !== undefined
+    ? '--sandbox <SANDBOX_MODE>'
+    : opts.approval !== undefined ? '--ask-for-approval <APPROVAL_POLICY>' : null
+  if (clash !== null) {
+    process.stderr.write(`error: the argument '${clash}' cannot be used with '--approve-for-me'\n`)
+    process.exit(2)
+  }
+}
 
 const home = (process.env.CODEX_HOME ?? '').trim()
 const homeFile = (name) => (home === '' ? null : join(home, name))

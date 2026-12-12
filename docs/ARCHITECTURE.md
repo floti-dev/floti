@@ -642,8 +642,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   its own: each of Floti's maps to its approval policy and sandbox (Plan
   `-s read-only -a never`, Ask and Accept edits `-s workspace-write -a
   on-request`, Don't ask `-s workspace-write -a never`, Bypass
-  `--dangerously-bypass-approvals-and-sandbox`, Auto Ask's flags with
-  `--approve-for-me`). Its sandbox runs whatever stays inside the workspace
+  `--dangerously-bypass-approvals-and-sandbox`, Auto `--approve-for-me`
+  alone, which implies the workspace-write sandbox; Codex refuses `-a` or
+  `-s` beside it). Its sandbox runs whatever stays inside the workspace
   without asking, so in Ask and Accept edits it asks only before leaving it,
   and in Don't ask refuses only what leaves it; its descriptor says so
   (`sandbox_runs_workspace_actions`) and the launchers say it under the
@@ -706,8 +707,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     opened.
   - Children and turns: as every backend's ([AGENT-TOOLS.md](AGENT-TOOLS.md),
     floti-agents). A child runs unattended in Auto, Codex's own reviewer
-    (`--approve-for-me`), so `-a` and `-s` are always given and Codex shows
-    no folder-trust prompt, and `--dangerously-bypass-hook-trust` skips the
+    (`--approve-for-me`), which like `-a` and `-s` keeps Codex from showing
+    a folder-trust prompt, and `--dangerously-bypass-hook-trust` skips the
     hook review, so nothing asks before its first turn. A turn is a bracketed
     paste, a 250 ms pause and Enter (CR); Escape interrupts a turn (Codex
     runs no Stop hook then and reports idle). The host confirms a typed turn

@@ -710,7 +710,8 @@ in the shared run-log shape, with `conversation` (a UUID it picks), `config`
   permission request an allow or a deny.
 - `-a`, `-s`, `--approve-for-me` and
   `--dangerously-bypass-approvals-and-sandbox` set its sandbox and approval
-  policy. A read or a command runs inside any sandbox, a write where the
+  policy; `--approve-for-me` beside `-a` or `-s` is refused with exit 2, as
+  Codex refuses it. A read or a command runs inside any sandbox, a write where the
   sandbox may write, and a fetch nowhere; what its sandbox does not run
   escalates: refused under `never`, approved by its reviewer under
   `--approve-for-me`, and otherwise its PermissionRequest hook runs and, with

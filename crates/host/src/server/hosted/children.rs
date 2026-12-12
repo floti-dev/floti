@@ -799,7 +799,7 @@ impl Hosted {
             facts.permission_mode,
             backend.unattended_mode(),
         );
-        let mut composition = super::composition_of(profile.as_ref());
+        let mut composition = super::composition_of(profile.as_ref(), backend.as_ref());
         composition.permission_mode = mode;
         let mut agent_file = None;
         if let Some(agent) = child.agent.as_deref() {

@@ -327,8 +327,9 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
 - An agent file's backend line names the backends its children may run on,
   each with a model and an effort of its own, and a parent on any backend
   starts a child on any of them. A Codex child is launched in Auto, Codex's
-  own reviewer (`-s workspace-write -a on-request --approve-for-me`), with
-  `-a` and `-s` always given, so Codex shows no folder-trust prompt, and
+  own reviewer (`--approve-for-me` alone: it implies the workspace-write
+  sandbox, and Codex refuses `-a` or `-s` beside it), which like `-a` and
+  `-s` keeps Codex from showing a folder-trust prompt, and
   `--dangerously-bypass-hook-trust`, so it shows no hook review: nothing asks
   before its first turn. Codex has no switch that keeps the user's own MCP
   servers out, so they load in a child too. Its model is one its catalog

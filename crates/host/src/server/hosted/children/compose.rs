@@ -28,7 +28,7 @@ pub(in crate::server::hosted) fn agent_composition(
     if let Some(reason) = agent.refusal_on(backend, mode) {
         return Err(reason);
     }
-    let mut composition = super::super::composition_of(profile);
+    let mut composition = super::super::composition_of(profile, backend);
     composition.permission_mode = mode;
     if let Some(model) = agent.model_for(backend.id()) {
         composition.model = Some(model.to_owned());
@@ -256,6 +256,70 @@ disallowed_tools: frobnicate(x)
         assert!(
             refused.contains("effort") && refused.contains("other-agent"),
             "{refused}"
+        );
+    }
+
+    #[test]
+    fn a_codex_child_takes_no_model_its_catalog_lacks_from_the_profile_nor_an_effort_it_cannot_judge()
+     {
+        use crate::agent::{LaunchFolder, LaunchRequest};
+        use crate::testkit::FakeCodex;
+
+        let dirs = TestDirs::new();
+        let codex = FakeCodex::install(&dirs).backend();
+        let plain = agent("---\n---\n");
+        let composed = |model: &str, effort: &str| {
+            let profile = profile(model, EffortLevel::new(effort), PermissionMode::Manual);
+            agent_composition(&plain, &codex, Some(&profile), Some(PermissionMode::Auto))
+                .expect("codex can run it")
+        };
+
+        // A Claude Code profile's model is not Codex's: Codex runs its own
+        // default, with the profile's effort where that default takes it.
+        let claudes = composed("opus", "xhigh");
+        assert_eq!(claudes.model, None);
+        assert_eq!(claudes.effort, Some(EffortLevel::new("xhigh")));
+        let beyond = composed("opus", "ultra");
+        assert_eq!((beyond.model, beyond.effort), (None, None));
+        // A model its catalog holds, hidden or listed, is kept with its
+        // effort.
+        let hidden = composed("gpt-reserve", "high");
+        assert_eq!(hidden.model.as_deref(), Some("gpt-reserve"));
+        assert_eq!(hidden.effort, Some(EffortLevel::new("high")));
+        // The agent's own model for Codex replaces the profile's as before.
+        let tuned = agent("---\nmodel:\n  codex: gpt-6-luna\n---\n");
+        let profile = profile("opus", EffortLevel::new("max"), PermissionMode::Manual);
+        let chosen = agent_composition(&tuned, &codex, Some(&profile), None).unwrap();
+        assert_eq!(chosen.model.as_deref(), Some("gpt-6-luna"));
+
+        // The launch names no model and the effort Codex was left.
+        let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+        let launch = codex
+            .launch(
+                &LaunchRequest {
+                    folder: dirs.folder("my project"),
+                    name: "kid".into(),
+                    prompt: Some("first task".into()),
+                    composition: claudes,
+                },
+                &folder,
+            )
+            .expect("it launches");
+        let words: Vec<String> = launch
+            .spec
+            .args
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !words.iter().any(|word| word == "-m" || word == "opus"),
+            "{words:?}"
+        );
+        assert!(
+            words
+                .iter()
+                .any(|word| word == "model_reasoning_effort=\"xhigh\""),
+            "{words:?}"
         );
     }
 

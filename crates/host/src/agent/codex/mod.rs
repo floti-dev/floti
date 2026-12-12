@@ -595,6 +595,12 @@ impl AgentBackend for CodexBackend {
             .map_or_else(models::without_catalog, |catalog| catalog.efforts())
     }
 
+    /// Whether its catalog holds the model, listed or hidden, waiting for
+    /// the catalog to be read; unknown with no catalog.
+    fn runs_model(&self, model: &str) -> Option<bool> {
+        self.catalog().map(|catalog| catalog.model(model).is_some())
+    }
+
     fn read_choices_ahead(&self) {
         let _ = self.catalog_known();
     }
