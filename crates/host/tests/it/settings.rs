@@ -56,7 +56,7 @@ fn config(dirs: &TestDirs, endpoint: &Endpoint) -> HostConfig {
         leading_args: vec![fake_claude().into_os_string()],
         config_dir: claude_config_of(dirs),
         pass_config_dir: true,
-        api_key_set: false,
+        sign_in_var: None,
         search_first: Vec::new(),
     };
     HostConfig {

@@ -41,7 +41,7 @@ impl Subject for ClaudeCode {
             config_dir: self.config.clone(),
             pass_config_dir: true,
             // Signed in, as an agent's child takes only a backend that is.
-            api_key_set: true,
+            sign_in_var: Some("ANTHROPIC_API_KEY"),
         };
         Arc::new(ClaudeCodeBackend::new(settings, Arc::new(NativeTree)))
     }

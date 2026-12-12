@@ -104,7 +104,7 @@ fn todays_backends(dirs: &TestDirs, endpoint: &Endpoint, claude_config: &Path) -
         leading_args: vec![fake_claude().into_os_string()],
         config_dir: claude_config.to_path_buf(),
         pass_config_dir: true,
-        api_key_set: false,
+        sign_in_var: None,
     };
     HostConfig {
         run: Default::default(),
@@ -157,17 +157,28 @@ impl ClaudeWorld {
 
     /// A saved profile, as the profiles editor writes one.
     fn profile(&self, profile: &ProfileRow<'_>) -> u64 {
+        // A model and an effort are each kept under the backend they are for:
+        // this world's sessions run on Claude Code.
+        let keyed = |value: Option<&str>| {
+            json!(
+                value
+                    .map(|value| (BackendId::CLAUDE_CODE, value))
+                    .into_iter()
+                    .collect::<std::collections::BTreeMap<_, _>>()
+            )
+            .to_string()
+        };
         let db = self.db();
         db.execute(
-            "INSERT INTO profiles (name, root, overlays, access, model, effort, permission_mode, agent, opening_prompt) \
+            "INSERT INTO profiles (name, root, overlays, access, models, efforts, permission_mode, agent, opening_prompt) \
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             rusqlite::params![
                 profile.name,
                 text(profile.root),
                 json!(profile.overlays.iter().map(|p| text(p)).collect::<Vec<_>>()).to_string(),
                 json!(profile.access.iter().map(|p| text(p)).collect::<Vec<_>>()).to_string(),
-                profile.model,
-                profile.effort,
+                keyed(profile.model),
+                keyed(profile.effort),
                 profile.permission_mode,
                 profile.agent,
                 profile.opening_prompt,
@@ -923,7 +934,7 @@ async fn a_chosen_program_is_started_as_given_never_one_in_the_users_program_fol
         leading_args: Vec::new(),
         config_dir: world.config.clone(),
         pass_config_dir: true,
-        api_key_set: false,
+        sign_in_var: None,
         search_first: vec![local_bin.clone()],
     };
     let host = RunningHost::start(HostConfig {

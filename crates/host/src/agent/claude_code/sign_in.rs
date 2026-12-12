@@ -1,10 +1,14 @@
 //! Whether Claude Code is signed in, judged only from artefacts existing.
 //!
-//! Three signals, in order: `ANTHROPIC_API_KEY` is set (whether, never its
-//! value); `.credentials.json` exists and is not empty, judged from its
-//! metadata and never opened; `.claude.json` records a completed onboarding
-//! with a user id, which a login kept in a keychain still leaves behind.
-//! A config folder that cannot be read is Unknown, never "no".
+//! Three signals, in order: one of [`SIGN_IN_VARS`] is set in the host's
+//! environment (whether, never its value), which signs Claude Code in with a
+//! key or token, or sends it to a cloud provider with its own sign-in;
+//! `.credentials.json` exists and is not empty, judged from its metadata and
+//! never opened; `.claude.json` records a completed onboarding with a user
+//! id, which a login kept in a keychain still leaves behind. "No" only when
+//! none of them is there: it decides which backend a child or a launch that
+//! names none runs on. A config folder that cannot be read is Unknown, never
+//! "no".
 
 use std::path::{Path, PathBuf};
 
@@ -12,6 +16,7 @@ use floti_protocol::Knowable;
 use serde_json::Value;
 
 use crate::agent::SignIn;
+use crate::platform::folders::UserEnv;
 
 /// The sentence for "no": what to run to sign in.
 pub const NOT_SIGNED_IN: &str =
@@ -31,7 +36,26 @@ fn claude_config_file(config_dir: &Path) -> PathBuf {
     }
 }
 
-pub(super) fn signed_in(config_dir: &Path, api_key_set: bool) -> SignIn {
+/// The variables that sign Claude Code in, or hand its sign-in to a cloud
+/// provider, without any file of its own: an API key, an auth token, an OAuth
+/// token, Bedrock and Vertex.
+pub const SIGN_IN_VARS: [&str; 5] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+];
+
+/// The first of [`SIGN_IN_VARS`] set in `env`, by name. Only whether each is
+/// set is asked; no value is read or kept.
+pub(super) fn sign_in_var(env: &UserEnv) -> Option<&'static str> {
+    SIGN_IN_VARS
+        .into_iter()
+        .find(|name| env.var(name).is_some())
+}
+
+pub(super) fn signed_in(config_dir: &Path, sign_in_var: Option<&str>) -> SignIn {
     let yes = |signal: &str| SignIn {
         signed_in: Knowable::Known(true),
         signal: signal.to_owned(),
@@ -40,8 +64,8 @@ pub(super) fn signed_in(config_dir: &Path, api_key_set: bool) -> SignIn {
         signed_in: Knowable::Known(false),
         signal: NOT_SIGNED_IN.to_owned(),
     };
-    if api_key_set {
-        return yes("ANTHROPIC_API_KEY is set");
+    if let Some(name) = sign_in_var {
+        return yes(&format!("{name} is set"));
     }
     match std::fs::read_dir(config_dir) {
         Ok(_) => {}

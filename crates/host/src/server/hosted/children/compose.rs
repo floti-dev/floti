@@ -110,7 +110,7 @@ mod tests {
                 leading_args: Vec::new(),
                 config_dir: dirs.home.join(".claude"),
                 pass_config_dir: true,
-                api_key_set: false,
+                sign_in_var: None,
                 search_first: Vec::new(),
             },
             Arc::new(process_tree::Native),

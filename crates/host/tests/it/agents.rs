@@ -132,7 +132,7 @@ impl World {
             config_dir: self.claude.clone(),
             pass_config_dir: true,
             // Signed in, as an agent's child takes only a backend that is.
-            api_key_set: true,
+            sign_in_var: Some("ANTHROPIC_API_KEY"),
         };
         let mut backends: Vec<Arc<dyn AgentBackend>> = vec![
             Arc::new(ClaudeCodeBackend::new(claude, Arc::new(NativeTree))),
@@ -2520,7 +2520,7 @@ async fn s23_a_child_runs_only_on_a_backend_that_is_installed_and_signed_in_as_i
         leading_args: Vec::new(),
         config_dir: world.claude.clone(),
         pass_config_dir: true,
-        api_key_set: true,
+        sign_in_var: Some("ANTHROPIC_API_KEY"),
     };
     let codex = FakeCodex::install(&world.dirs);
     let mut config = world.config_with(Vec::new());

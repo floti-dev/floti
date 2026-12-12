@@ -191,9 +191,9 @@ pub struct ClaudeCodeSettings {
     /// Pass `CLAUDE_CONFIG_DIR` to every session, for a config folder that is
     /// not the one the CLI would find on its own.
     pub pass_config_dir: bool,
-    /// Whether `ANTHROPIC_API_KEY` is set for the host. Only whether: the
-    /// value is never read.
-    pub api_key_set: bool,
+    /// The first of [`SIGN_IN_VARS`](sign_in::SIGN_IN_VARS) set in the host's
+    /// environment, by name: whether it is set, never its value.
+    pub sign_in_var: Option<&'static str>,
     /// Folders `program`, when it is a bare name, is looked for in before
     /// `PATH`: the user's program folders a host started at sign-in may not
     /// have on its `PATH`, where the native installer puts `claude`.
@@ -215,9 +215,7 @@ impl ClaudeCodeSettings {
             leading_args: Vec::new(),
             config_dir,
             pass_config_dir: pass,
-            api_key_set: env
-                .var("ANTHROPIC_API_KEY")
-                .is_some_and(|value| !value.is_empty()),
+            sign_in_var: sign_in::sign_in_var(env),
             search_first: launcher::Native.user_bin_folders(home),
         })
     }
@@ -994,7 +992,7 @@ impl ConfigSource for ClaudeCodeBackend {
 
 impl SignInCheck for ClaudeCodeBackend {
     fn signed_in(&self) -> SignIn {
-        sign_in::signed_in(&self.settings.config_dir, self.settings.api_key_set)
+        sign_in::signed_in(&self.settings.config_dir, self.settings.sign_in_var)
     }
 
     /// Claude Code signs in from its own prompt.

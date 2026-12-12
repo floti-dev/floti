@@ -143,7 +143,7 @@ impl World {
             leading_args: vec![fake_claude().into_os_string()],
             config_dir: config.clone(),
             pass_config_dir: true,
-            api_key_set: false,
+            sign_in_var: None,
         };
         adjust(&mut settings);
         Self {
@@ -2466,9 +2466,75 @@ fn signed_in_is_judged_from_artefacts_existing() {
         r#"{"hasCompletedOnboarding":true}"#,
     );
     assert_eq!(check(&world).signed_in, Knowable::Known(false));
+}
 
-    let keyed = World::with(|settings| settings.api_key_set = true);
-    assert_eq!(check(&keyed).signal, "ANTHROPIC_API_KEY is set");
+/// Each variable that signs Claude Code in with no file of its own is a
+/// sign-in, with nothing in its config folder.
+#[test]
+fn each_sign_in_variable_set_is_signed_in_with_no_artefact() {
+    for name in sign_in::SIGN_IN_VARS {
+        let world = World::with(|settings| settings.sign_in_var = Some(name));
+        let answer = world.backend.read_sign_in().known().unwrap();
+        assert_eq!(answer.signed_in, Knowable::Known(true), "{name}");
+        assert_eq!(answer.signal, format!("{name} is set"));
+    }
+}
+
+/// The host's environment is asked whether each variable is set, and which
+/// one is kept by name: never its value.
+#[test]
+fn the_settings_name_the_first_sign_in_variable_the_environment_sets() {
+    let dirs = TestDirs::new();
+    let env_with = |names: &[&str]| {
+        let mut env = dirs.user_env();
+        for name in sign_in::SIGN_IN_VARS {
+            env.vars.remove(&std::ffi::OsString::from(name));
+        }
+        for name in names {
+            env.vars
+                .insert((*name).into(), "MARKER-sign-in-value-7d1e".into());
+        }
+        env
+    };
+    let found = |names: &[&str]| {
+        let settings = ClaudeCodeSettings::from_env(&env_with(names)).unwrap();
+        assert!(!format!("{settings:?}").contains("MARKER"), "no value kept");
+        settings.sign_in_var
+    };
+    assert_eq!(found(&[]), None);
+    for name in sign_in::SIGN_IN_VARS {
+        assert_eq!(found(&[name]), Some(name));
+    }
+    assert_eq!(
+        found(&["CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_AUTH_TOKEN"]),
+        Some("ANTHROPIC_AUTH_TOKEN")
+    );
+    // Set to nothing is not set.
+    let mut empty = env_with(&[]);
+    empty
+        .vars
+        .insert("CLAUDE_CODE_OAUTH_TOKEN".into(), "".into());
+    assert_eq!(
+        ClaudeCodeSettings::from_env(&empty).unwrap().sign_in_var,
+        None
+    );
+}
+
+/// Signed out only where no variable is set and no artefact is there: a
+/// folder named like the credentials file is none, and the file is judged
+/// from its metadata alone (`no_answer_carries_a_credential_…` shows that
+/// nothing it holds reaches an answer).
+#[test]
+fn signed_out_only_with_no_variable_and_no_artefact() {
+    let world = World::new();
+    let check = |world: &World| world.backend.read_sign_in().known().unwrap();
+    assert_eq!(check(&world).signed_in, Knowable::Known(false));
+    let credentials = world.config.join(".credentials.json");
+    std::fs::create_dir_all(&credentials).unwrap();
+    assert_eq!(check(&world).signed_in, Knowable::Known(false));
+    std::fs::remove_dir(&credentials).unwrap();
+    write(&credentials, "{}");
+    assert_eq!(check(&world).signed_in, Knowable::Known(true));
 }
 
 #[test]

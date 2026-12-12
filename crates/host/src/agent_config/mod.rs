@@ -67,7 +67,7 @@ fn test_backend(dirs: &crate::testkit::TestDirs) -> crate::agent::claude_code::C
             leading_args: Vec::new(),
             config_dir,
             pass_config_dir: true,
-            api_key_set: false,
+            sign_in_var: None,
             search_first: Vec::new(),
         },
         Arc::new(crate::platform::process_tree::Native),

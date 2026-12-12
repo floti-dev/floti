@@ -930,8 +930,10 @@ fn plain_launch<S: Subject>(world: &World<S>, folder: &Path, name: &str) -> Laun
 /// A model and an effort the backend offers reach its agent, spelled as its
 /// own options take them, from each place a launch takes them: the
 /// launcher's choice, a profile and a Floti agent. Where the backend has a
-/// model that lacks one of its levels, a launch giving that model that level
-/// is refused before anything starts, in a sentence naming both.
+/// model that lacks one of its levels, the launcher choosing that model with
+/// that level launches the model with no effort (the host narrows a
+/// launcher's choice to what the model takes); a profile or an agent giving
+/// that pair is refused before anything starts, in a sentence naming both.
 pub async fn model_and_effort<S: Subject>() {
     let world = World::<S>::new();
     let backend = world.backend();
@@ -997,12 +999,16 @@ pub async fn model_and_effort<S: Subject>() {
                     "nothing started from {from}"
                 );
             };
-            let mut chosen = plain_launch(&world, &folder, "refused");
+            // The launcher's pair is narrowed: the model, and no effort, as
+            // nothing under it gives one the model takes.
+            let mut chosen = plain_launch(&world, &folder, "narrowed");
             chosen.chosen = Some(LaunchChoices {
                 model: Some(narrow.clone()),
                 effort: Some(level.clone()),
             });
-            refused(chosen, "the launcher").await;
+            let narrowed = world.launch(chosen).await;
+            assert_eq!(narrowed.run.model.as_deref(), Some(narrow.as_str()));
+            assert_eq!(narrowed.run.effort, None, "the effort the model lacks");
 
             let profile = world.profile_choosing(
                 "lacking",
