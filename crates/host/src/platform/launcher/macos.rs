@@ -20,6 +20,12 @@ impl ProgramLauncher for Native {
         unix::Native.find(program)
     }
 
+    /// `_SC_ARG_MAX` for the arguments and environment together; macOS has
+    /// no limit on one string of its own.
+    fn command_line_rules(&self) -> super::command_line::CommandLineRules {
+        unix::rules(false)
+    }
+
     /// `~/.local/bin`, then Homebrew's on Apple silicon, then on Intel.
     fn user_bin_folders(&self, home: &Path) -> Vec<PathBuf> {
         vec![

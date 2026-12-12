@@ -11,6 +11,7 @@
 //! cannot reach the program. On macOS and Linux a program runs as it is.
 
 pub mod batch;
+pub mod command_line;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
@@ -53,6 +54,10 @@ pub trait ProgramLauncher {
     /// when it names a folder, otherwise in each `PATH` folder. Only a file
     /// this user may run counts. `None` when there is none.
     fn find(&self, program: &OsStr) -> Option<PathBuf>;
+
+    /// How this OS limits the command line a program starts with
+    /// ([`command_line`]), for checking a launch before it is started.
+    fn command_line_rules(&self) -> command_line::CommandLineRules;
 
     /// Folders a user's command-line programs are installed in that a
     /// program started at sign-in may not have on its `PATH`, looked in

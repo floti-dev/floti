@@ -65,6 +65,7 @@ use floti_protocol::{
 };
 
 use crate::platform::command_shell::ShellFamily;
+use crate::platform::launcher::command_line::{CommandLineRules, Overrun};
 use crate::{Error, Result};
 
 pub use claude_code::ClaudeCodeBackend;
@@ -382,6 +383,24 @@ pub trait AgentBackend: Send + Sync {
     /// unasked. It asks only before leaving the sandbox. The default is no.
     fn sandbox_runs_workspace_actions(&self) -> bool {
         false
+    }
+
+    /// Why `launch` cannot start, its command line being past what the OS
+    /// starts (`overrun`), as one sentence the person launching can act on.
+    /// The default names the lengths; a backend that puts a session's own
+    /// content on its command line says which part made it long and how to
+    /// shorten it.
+    fn command_line_too_long(&self, launch: &Launch, overrun: &Overrun) -> String {
+        let _ = launch;
+        format!(
+            "{} cannot start with this session: its command line would be {} {}, past the {} {} {}.",
+            self.name(),
+            overrun.length,
+            overrun.unit,
+            overrun.limit,
+            overrun.unit,
+            overrun.of
+        )
     }
 
     /// The backend's id, name and declared features, derived from the parts
@@ -979,6 +998,31 @@ impl Launch {
             composed_instructions: false,
             warnings: Vec::new(),
             not_taken: Vec::new(),
+        }
+    }
+
+    /// Refuses `self`, the launch as it will start (every argument on it,
+    /// the hook's too), when its command line is past what the OS starts
+    /// under `rules`, with `backend`'s sentence; `inherited` is the
+    /// environment a session inherits, which macOS and Linux count with the
+    /// arguments. Nothing of it is dropped to make it fit.
+    pub fn check_command_line(
+        &self,
+        backend: &dyn AgentBackend,
+        rules: &CommandLineRules,
+        inherited: impl IntoIterator<Item = (OsString, OsString)>,
+    ) -> Result<()> {
+        let env = crate::session::env::session_env(inherited, self.spec.env.iter().cloned());
+        match rules.overrun(
+            &self.spec.program,
+            &self.spec.args,
+            env.iter()
+                .map(|(name, value)| (name.as_os_str(), value.as_os_str())),
+        ) {
+            Some(overrun) => Err(Error::Refused(
+                backend.command_line_too_long(self, &overrun),
+            )),
+            None => Ok(()),
         }
     }
 }

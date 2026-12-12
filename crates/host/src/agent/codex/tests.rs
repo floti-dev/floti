@@ -310,24 +310,245 @@ fn outside_a_repository_codex_walks_its_own_folder_alone() {
     );
 }
 
+// ---------------------------------------------------------------------------
+// The whole command line, as it starts
+// ---------------------------------------------------------------------------
+
+/// Two overlays in folders with spaces, quotes and Unicode in their names,
+/// each with an AGENTS.md Codex's own walk does not reach.
+fn overlays(dirs: &TestDirs) -> Vec<PathBuf> {
+    ["notes & 'docs'", "ünïcödé refs"]
+        .iter()
+        .enumerate()
+        .map(|(at, name)| {
+            let overlay = dirs.folder(name);
+            std::fs::write(
+                overlay.join("AGENTS.md"),
+                format!("OVERLAY-{at}: «quoted \"rules\"» C:\\Program Files\\x\\ 🚀\n"),
+            )
+            .unwrap();
+            overlay
+        })
+        .collect()
+}
+
+/// A fresh launch or a resume of the fake Codex (an npm shim on Windows, so
+/// Node on its script), with `body` as the agent's body.
+fn composed(
+    backend: &CodexBackend,
+    dirs: &TestDirs,
+    folder: &LaunchFolder,
+    resume: bool,
+    body: &str,
+) -> Launch {
+    let cwd = dirs.folder("my project «x»");
+    let composition = Composition {
+        overlays: overlays(dirs),
+        instructions: Some(AgentInstructions {
+            agent: "builder".into(),
+            body: body.into(),
+        }),
+        agent_tools: vec![AgentToolServer {
+            name: "floti-browser".into(),
+            url: "http://127.0.0.1:4100/floti-browser/mcp".into(),
+            token: "secret-token".into(),
+            allowed_tools: vec!["browser_snapshot".into()],
+            allowed_commands: Vec::new(),
+        }],
+        allowed_tools: vec!["tool(floti-browser/browser_open)".into()],
+        ..Composition::default()
+    };
+    let prompt = Some("Résumé the \"plan\" in C:\\Program Files\\ 🚀".to_owned());
+    if resume {
+        backend
+            .resume(
+                &ResumeRequest {
+                    conversation_id: "01a252c7-407f-79d2-bbd6-00df68bca478".into(),
+                    folder: cwd,
+                    prompt,
+                    composition,
+                },
+                folder,
+            )
+            .unwrap()
+    } else {
+        backend
+            .launch(
+                &LaunchRequest {
+                    folder: cwd,
+                    name: "a session".into(),
+                    prompt,
+                    composition,
+                },
+                folder,
+            )
+            .unwrap()
+    }
+}
+
+/// `launch` with the hook's arguments on it, as the host starts it.
+fn with_hook(backend: &CodexBackend, mut launch: Launch, folder: &LaunchFolder) -> Launch {
+    let floti = PathBuf::from("C:/Floti & co/it's \"here\"/floti.exe");
+    let given = backend
+        .give(&HookCommand::new(&floti, &hook::CodexFormat), folder)
+        .unwrap();
+    launch.spec.args.extend(given.args);
+    launch
+}
+
+/// Fresh and resumed, with Unicode, quoted paths and two overlays, the
+/// whole launch fits as it starts, on this OS and under Windows' rules, and
+/// every overlay's instructions, the tool approval and the hook are on it.
 #[test]
-fn a_command_line_past_what_windows_starts_is_refused_with_a_sentence() {
+fn a_fresh_or_resumed_launch_with_unicode_quotes_and_overlays_starts_whole() {
     let dirs = TestDirs::new();
-    let cwd = dirs.folder("my project");
-    let refused = launch(
-        &dirs,
-        &cwd,
-        Composition {
-            instructions: Some(AgentInstructions {
-                agent: "long".into(),
-                body: "x".repeat(40_000),
-            }),
-            ..Composition::default()
-        },
-    )
-    .unwrap_err();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    let backend = codex.backend();
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    for resume in [false, true] {
+        let launch = with_hook(
+            &backend,
+            composed(&backend, &dirs, &folder, resume, "AGENT \"body\""),
+            &folder,
+        );
+        let rules = [
+            launcher::Native.command_line_rules(),
+            launcher::command_line::CommandLineRules::WINDOWS,
+        ];
+        for rules in rules {
+            launch
+                .check_command_line(&backend, &rules, std::env::vars_os())
+                .unwrap_or_else(|refused| panic!("resume {resume}: {refused}"));
+        }
+        let text = value_of(&launch.spec.args, "developer_instructions")
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .expect("developer instructions");
+        for marker in [
+            "OVERLAY-0",
+            "OVERLAY-1",
+            "«quoted \"rules\"»",
+            "🚀",
+            "AGENT \"body\"",
+        ] {
+            assert!(text.contains(marker), "resume {resume}: {marker} in {text}");
+        }
+        for tool in ["browser_open", "browser_snapshot"] {
+            assert_eq!(
+                value_of(
+                    &launch.spec.args,
+                    &format!("mcp_servers.floti_browser.tools.{tool}.approval_mode")
+                ),
+                Some(toml::Value::String("approve".into())),
+                "resume {resume}: {tool}"
+            );
+        }
+        assert!(
+            !words(&launch.spec.args)
+                .iter()
+                .any(|word| word.contains("secret-token")),
+            "the token is never on the command line"
+        );
+        let words = words(&launch.spec.args);
+        assert_eq!(
+            words.last().map(String::as_str),
+            Some("--dangerously-bypass-hook-trust"),
+            "resume {resume}"
+        );
+        assert_eq!(
+            words
+                .iter()
+                .filter(|word| word.starts_with("hooks."))
+                .count(),
+            HOOK_EVENTS.len()
+        );
+        if resume {
+            assert!(words.iter().any(|word| word == "resume"));
+        }
+    }
+}
+
+/// A launch that fits until the hook's arguments go on is refused as it
+/// would start, fresh or resumed, naming the instructions, the overlays
+/// they came from and how much shorter it must be. Nothing is dropped from
+/// it to make it fit.
+#[test]
+fn a_launch_the_hook_tips_past_windows_limit_is_refused_naming_what_to_shorten() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    let backend = codex.backend();
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    let rules = launcher::command_line::CommandLineRules::WINDOWS;
+    let limit = launcher::command_line::WINDOWS_LINE - 1 - launcher::command_line::WINDOWS_ROOM;
+    let length = |launch: &Launch| {
+        launcher::command_line::windows_length(&launch.spec.program, &launch.spec.args)
+    };
+    for resume in [false, true] {
+        // Sized so the launch lands halfway into what the hook adds.
+        let bare = composed(&backend, &dirs, &folder, resume, "x");
+        let hooked = with_hook(&backend, bare.clone(), &folder);
+        let hook = length(&hooked) - length(&bare);
+        let body = "x".repeat(1 + limit - length(&bare) - hook / 2);
+        let bare = composed(&backend, &dirs, &folder, resume, &body);
+        assert!(
+            length(&bare) <= limit,
+            "resume {resume}: fits without the hook"
+        );
+        bare.check_command_line(&backend, &rules, std::env::vars_os())
+            .unwrap();
+
+        let hooked = with_hook(&backend, bare.clone(), &folder);
+        let refused = hooked
+            .check_command_line(&backend, &rules, std::env::vars_os())
+            .unwrap_err()
+            .to_string();
+        let over = length(&hooked) - limit;
+        for part in [
+            "Codex cannot start with this session",
+            &format!("{} characters", length(&hooked)),
+            "instructions",
+            &format!("the overlays {}", hooked.overlays.join(", ")),
+            &format!("by at least {over} characters"),
+        ] {
+            assert!(
+                refused.contains(part),
+                "resume {resume}: {part} in {refused}"
+            );
+        }
+        assert_eq!(hooked.overlays.len(), 2, "both overlays are named");
+        assert_eq!(
+            hooked.spec.args.len(),
+            bare.spec.args.len() + 2 * HOOK_EVENTS.len() + 1,
+            "nothing was taken off"
+        );
+    }
+}
+
+/// Where one argument has a limit of its own (Linux), instructions past it
+/// are refused naming them, though the whole would fit the total.
+#[test]
+fn instructions_past_what_one_argument_may_hold_are_refused_naming_them() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    let backend = codex.backend();
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    let launch = with_hook(
+        &backend,
+        composed(&backend, &dirs, &folder, false, &"x".repeat(140_000)),
+        &folder,
+    );
+    let linux = launcher::command_line::CommandLineRules::Unix {
+        total: 2 * 1024 * 1024,
+        per_string: Some(131_072),
+        pointer: 8,
+    };
+    let refused = launch
+        .check_command_line(&backend, &linux, std::iter::empty())
+        .unwrap_err()
+        .to_string();
     assert!(
-        matches!(&refused, crate::Error::Refused(text) if text.contains("command line")),
+        refused.contains("this system takes in one argument")
+            && refused.contains("instructions")
+            && refused.contains("bytes"),
         "{refused}"
     );
 }

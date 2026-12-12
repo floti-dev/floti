@@ -27,7 +27,13 @@
 //!   it is the repository (`.git`), else the working folder alone
 //!   ([`walk_root`]). Whatever that walk does not reach (another project's
 //!   instructions and skills, an agent's body, Floti's own sections) goes as
-//!   `developer_instructions`.
+//!   `developer_instructions`. Codex reads those from no file Floti could
+//!   give it: `model_instructions_file` replaces Codex's own base
+//!   instructions, and `--profile` reads only from its config folder. So a
+//!   launch whose command line, the hook's arguments on it, is past what the
+//!   OS starts is refused before it starts, naming the instructions' length
+//!   and the overlays they came from
+//!   ([`AgentBackend::command_line_too_long`]); nothing is dropped to fit.
 //! - Its status is the OSC 7501 reports it writes itself
 //!   ([`StatusOrigin::OwnReports`]); the hook's record names its
 //!   conversation, which Codex picks and the hook's `SessionStart` reports.
@@ -90,6 +96,7 @@ use crate::agent::ask;
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{Native as NativeShell, ShellFamily};
 use crate::platform::folders::UserEnv;
+use crate::platform::launcher::command_line::Overrun;
 use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher};
 use crate::workspace::discovery::scan::manifest_of;
 use crate::workspace::discovery::suggest::find_enclosing_workspace;
@@ -124,11 +131,6 @@ pub const INPUT_PAUSE: Duration = Duration::from_millis(250);
 /// How long its reports may take to show the turn a submit key began: a
 /// chosen default.
 pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
-
-/// The most a Codex command line may hold, in UTF-16 units: Windows starts no
-/// program whose command line is longer than 32,767, and the program and
-/// its script come before the arguments.
-const MAX_COMMAND_LINE: usize = 30_000;
 
 /// Where Codex is and where it keeps its records.
 #[derive(Debug, Clone)]
@@ -373,15 +375,6 @@ impl CodexBackend {
             prompt,
         });
         let program = self.program(&args);
-        let length: usize = std::iter::once(&program.program)
-            .chain(&program.args)
-            .map(|arg| arg.to_string_lossy().encode_utf16().count() + 3)
-            .sum();
-        if length > MAX_COMMAND_LINE {
-            return Err(Error::Refused(format!(
-                "Codex cannot be started with this session's instructions: Floti gives them on its command line, and with them it would be {length} characters long, past the {MAX_COMMAND_LINE} a command line may hold."
-            )));
-        }
         let mut env = self.session_env();
         env.extend(registration.env);
         env.extend(program.env);
@@ -648,6 +641,43 @@ impl AgentBackend for CodexBackend {
     /// and edits inside the workspace without asking.
     fn sandbox_runs_workspace_actions(&self) -> bool {
         true
+    }
+
+    /// Names the session's instructions, which Codex takes on its command
+    /// line and reads from no file of Floti's, with the overlays they came
+    /// from, and how much shorter the command line has to be.
+    fn command_line_too_long(&self, launch: &Launch, overrun: &Overrun) -> String {
+        let over = overrun.length - overrun.limit;
+        let unit = overrun.unit;
+        let measure = |text: &str| match unit {
+            "characters" => text.encode_utf16().count(),
+            _ => text.len(),
+        };
+        let instructions = launch
+            .spec
+            .args
+            .iter()
+            .filter_map(|arg| arg.to_str()?.strip_prefix("developer_instructions="))
+            .map(measure)
+            .next();
+        let what = match instructions {
+            Some(length) if length >= over => {
+                let from = match launch.overlays.as_slice() {
+                    [] => String::new(),
+                    overlays => format!(", with what the overlays {} bring", overlays.join(", ")),
+                };
+                format!(
+                    "Codex takes this session's instructions on its command line and reads no file of Floti's for them, and they are {length} {unit}{from}. Launch it with fewer overlays or a shorter agent body, or shorten the AGENTS.md they bring, by at least {over} {unit}."
+                )
+            }
+            _ => format!(
+                "Codex takes this session's instructions, rules, tools and hooks on its command line. Launch it with fewer overlays, rules or tools, by at least {over} {unit}."
+            ),
+        };
+        format!(
+            "Codex cannot start with this session: its command line would be {} {unit}, past the {} {unit} {}. {what}",
+            overrun.length, overrun.limit, overrun.of
+        )
     }
 
     /// The composed instructions go as `developer_instructions`; skills are

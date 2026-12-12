@@ -702,8 +702,16 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`project_root_markers` names its manifest), elsewhere the repository
   (`.git`), else the folder alone. The rest of the composed instructions, and
   the index of the skills its walk does not reach (`Delivery::Walked`), go as
-  `developer_instructions`. A launch whose command line would pass what
-  Windows starts is refused with a sentence. On Windows the npm shim
+  `developer_instructions`. Codex reads those from no file Floti could give
+  it (`model_instructions_file` replaces its own base instructions;
+  `--profile` reads only its config folder). Every launch, of any backend,
+  is measured as it will start, the hook's arguments on it, against the
+  OS's rules (`platform/launcher/command_line.rs`: Windows' 32,767-unit
+  command line less room for a launcher script's own start, `cmd.exe`'s
+  8,191 for a batch file, `sysconf(_SC_ARG_MAX)` and Linux's per-string
+  limit elsewhere), and one past them is refused with the backend's
+  sentence (`command_line_too_long`; Codex's names the instructions' length
+  and the overlays they came from). Nothing is dropped to fit. On Windows the npm shim
   `codex.cmd` runs as Node on its script (`platform/launcher/npm_shim.rs`),
   so no argument passes through `cmd.exe`. Codex is found in the user's
   program folders, then on the `PATH` of the environment the host was given
