@@ -31,6 +31,8 @@
 //! - Its status is the OSC 7501 reports it writes itself
 //!   ([`StatusOrigin::OwnReports`]); the hook's record names its
 //!   conversation, which Codex picks and the hook's `SessionStart` reports.
+//!   The sessions it runs on this machine, whoever started them, are the
+//!   threads its server holds a lock for ([`registry`]).
 //! - A conversation reopens with `codex resume <id> -C <folder>` and this
 //!   launch's options, and History reads Codex's rollouts ([`history`]).
 //! - Its models and their effort levels are its own catalog, `codex debug
@@ -58,6 +60,7 @@ pub mod history;
 pub mod hook;
 mod lines;
 pub mod models;
+pub mod registry;
 pub mod server_name;
 pub mod sign_in;
 
@@ -535,6 +538,13 @@ impl AgentBackend for CodexBackend {
     /// Its own OSC 7501 reports, with the hook naming its conversation.
     fn status_origin(&self) -> StatusOrigin {
         StatusOrigin::OwnReports
+    }
+
+    fn registry(&self) -> Option<Knowable<Vec<super::LiveRecord>>> {
+        Some(registry::registry(
+            &self.settings.config_dir,
+            &crate::platform::file_holders::Native,
+        ))
     }
 
     fn hook(&self) -> Option<&dyn HookBinding> {

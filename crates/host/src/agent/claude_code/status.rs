@@ -150,9 +150,13 @@ fn parse_record(file: &str, bytes: &[u8]) -> Option<LiveRecord> {
             .filter(|value| value.is_number())
             .map(Value::to_string)
     });
+    let pid = u32::try_from(pid).ok()?;
     Some(LiveRecord {
         file: file.to_owned(),
-        pid: u32::try_from(pid).ok()?,
+        key: pid.to_string(),
+        pid,
+        shared_process: false,
+        details_pending: false,
         proc_start,
         conversation_id: text("sessionId"),
         cwd: text("cwd"),

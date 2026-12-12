@@ -887,7 +887,7 @@ fn a_background_session_is_read_from_its_record_and_attached_and_stopped_by_clau
     let folder = world.folder("survival");
     let file = background_record(&world, "84fd6118", &folder, "survival-overhaul 3");
 
-    let Knowable::Known(records) = world.backend.registry() else {
+    let Knowable::Known(records) = StatusSource::registry(&world.backend) else {
         panic!("the records could not be read")
     };
     assert_eq!(records.len(), 1, "{records:?}");
@@ -933,7 +933,10 @@ fn a_background_session_is_read_from_its_record_and_attached_and_stopped_by_clau
         "{output:?}"
     );
     assert!(!file.exists(), "the stop ended the background run");
-    assert_eq!(world.backend.registry(), Knowable::Known(Vec::new()));
+    assert_eq!(
+        StatusSource::registry(&world.backend),
+        Knowable::Known(Vec::new())
+    );
 }
 
 #[test]

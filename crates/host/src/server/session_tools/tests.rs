@@ -15,6 +15,8 @@ use crate::session::SessionId;
 /// sent, by sender, each delivered.
 struct World {
     ready: Mutex<bool>,
+    /// Listed after 5150.
+    outside: Vec<LiveSession>,
     titles: Mutex<Vec<(u64, String)>>,
     sent: Mutex<Vec<(u64, SendPeer)>>,
 }
@@ -23,6 +25,7 @@ impl World {
     fn new(ready: bool) -> Self {
         Self {
             ready: Mutex::new(ready),
+            outside: Vec::new(),
             titles: Mutex::new(Vec::new()),
             sent: Mutex::new(Vec::new()),
         }
@@ -47,6 +50,34 @@ impl World {
             started_at_ms: Some(1_000),
             conversation_id: Some("conversation-of-alpha".into()),
             background: None,
+            key: Some("5150".into()),
+            shared_process: None,
+            details_pending: None,
+        }
+    }
+
+    /// A session started outside Floti whose pid is a process its agent
+    /// shares, keyed by `thread`.
+    fn shared(thread: &str) -> LiveSession {
+        LiveSession {
+            host_session_id: None,
+            backend: BackendId::new("codex"),
+            pid: 21016,
+            registered: true,
+            cwd: None,
+            name: None,
+            activity: None,
+            waiting_for: None,
+            message: None,
+            status_since_ms: None,
+            version: Some("0.177.3".into()),
+            entrypoint: Some("cli".into()),
+            started_at_ms: Some(1_500),
+            conversation_id: Some(thread.into()),
+            background: None,
+            key: Some(thread.into()),
+            shared_process: Some(true),
+            details_pending: Some(true),
         }
     }
 }
@@ -54,7 +85,9 @@ impl World {
 impl SessionsWorld for World {
     fn overview(&self) -> Option<SessionsOverview> {
         lock(&self.ready).then(|| SessionsOverview {
-            sessions: vec![Self::session()],
+            sessions: std::iter::once(Self::session())
+                .chain(self.outside.iter().cloned())
+                .collect(),
             read_at_ms: 2_000,
         })
     }
@@ -162,13 +195,14 @@ async fn s24_a_tool_called_before_the_listing_is_ready_says_to_try_again_and_wor
         "{listing}"
     );
     assert!(
-        listing.contains("#5150  \"alpha\"  (this session)"),
+        listing.contains("  \"alpha\"  (this session)\n    pid          5150\n"),
         "{listing}"
     );
     let (failed, detail) = ask(&tools, Some(7), SESSION_DETAIL, json!({})).await;
     assert!(!failed, "{detail}");
     assert!(
-        detail.starts_with("#5150  \"alpha\"  (this session)"),
+        detail.starts_with("session ")
+            && detail.contains("  \"alpha\"  (this session)\n\npid          5150\n"),
         "{detail}"
     );
     assert!(!detail.contains("conversation-of-alpha"), "{detail}");
@@ -185,7 +219,7 @@ async fn a_pid_that_is_not_a_whole_number_is_a_failed_call_and_one_that_is_no_nu
     assert!(failed && text.contains("whole number"), "{text}");
     let (failed, text) = ask(&tools, Some(7), SESSION_DETAIL, json!({ "pid": "5150" })).await;
     assert!(
-        !failed && text.starts_with("#5150  \"alpha\"  (this session)"),
+        !failed && text.contains("  \"alpha\"  (this session)\n\npid          5150\n"),
         "{text}"
     );
 }
@@ -198,7 +232,10 @@ async fn s20_a_token_whose_session_is_not_live_marks_no_session_and_has_no_own_d
     for session in [Some(99), None] {
         let (failed, listing) = ask(&tools, session, SESSIONS_LIST, json!({})).await;
         assert!(!failed, "{listing}");
-        assert!(listing.contains("#5150  \"alpha\""), "{listing}");
+        assert!(
+            listing.contains("  \"alpha\"\n    pid          5150\n"),
+            "{listing}"
+        );
         assert!(!listing.contains("(this session)"), "{listing}");
 
         let (failed, detail) = ask(&tools, session, SESSION_DETAIL, json!({})).await;
@@ -208,8 +245,86 @@ async fn s20_a_token_whose_session_is_not_live_marks_no_session_and_has_no_own_d
         // Another session is still answered by its pid, unmarked.
         let (failed, other) = ask(&tools, session, SESSION_DETAIL, json!({ "pid": 5150 })).await;
         assert!(!failed, "{other}");
-        assert!(other.starts_with("#5150  \"alpha\"\n"), "{other}");
+        assert!(
+            other.starts_with("session ") && other.contains("  \"alpha\"\n\npid          5150\n"),
+            "{other}"
+        );
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_sharing_a_process_are_named_by_handle_never_by_their_key_and_not_by_that_pid() {
+    const ONE: &str = "01a2b3c4-0000-7000-8000-00000000000a";
+    const TWO: &str = "01a2b3c4-0000-7000-8000-00000000000b";
+    let tools = SessionTools::new();
+    let mut world = World::new(true);
+    world.outside = vec![World::shared(ONE), World::shared(TWO)];
+    tools.answer_from(Arc::new(world));
+
+    let (failed, listing) = ask(&tools, Some(7), SESSIONS_LIST, json!({})).await;
+    assert!(!failed, "{listing}");
+    // A thread id is a conversation id: never said.
+    assert!(
+        !listing.contains(ONE) && !listing.contains(TWO),
+        "{listing}"
+    );
+    assert_eq!(
+        listing
+            .matches("pid          21016 - a process codex shares between its sessions, not this session's own")
+            .count(),
+        2,
+        "{listing}"
+    );
+    assert!(
+        listing.contains("working in   not recorded yet - its agent records the folder from the session's first message on"),
+        "{listing}"
+    );
+    let handles: Vec<String> = listing
+        .split("\n\n")
+        .filter(|block| block.contains("21016"))
+        .map(|block| {
+            block
+                .strip_prefix("session ")
+                .and_then(|rest| rest.split_whitespace().next())
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
+    assert_eq!(handles.len(), 2);
+    assert_ne!(handles[0], handles[1]);
+
+    for handle in &handles {
+        let (failed, detail) = ask(
+            &tools,
+            Some(7),
+            SESSION_DETAIL,
+            json!({ "session": handle }),
+        )
+        .await;
+        assert!(!failed, "{detail}");
+        assert!(
+            detail.starts_with(&format!("session {handle}  (unnamed)\n")),
+            "{detail}"
+        );
+        assert!(!detail.contains(ONE) && !detail.contains(TWO), "{detail}");
+    }
+    let (failed, text) = ask(&tools, Some(7), SESSION_DETAIL, json!({ "pid": 21016 })).await;
+    assert!(failed, "{text}");
+    assert!(
+        text.contains("pid 21016 is a process codex shares between 2 of its sessions"),
+        "{text}"
+    );
+    let (failed, text) = ask(
+        &tools,
+        Some(7),
+        SESSION_DETAIL,
+        json!({ "session": "0000000000" }),
+    )
+    .await;
+    assert!(
+        failed && text.contains("No agent session 0000000000"),
+        "{text}"
+    );
 }
 
 #[test]

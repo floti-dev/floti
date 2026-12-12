@@ -18,7 +18,7 @@ use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{
-    FAKE_AGENT_LOG_VAR, FakeAgent, OtherAgent, OtherAgentBackend, PATIENCE, RunningHost,
+    FAKE_AGENT_LOG_VAR, FakeAgent, FakeCodex, OtherAgent, OtherAgentBackend, PATIENCE, RunningHost,
     TestClient, TestDirs,
 };
 use floti_protocol::channel::EventChannel;
@@ -1841,6 +1841,151 @@ async fn the_overview_is_every_live_agent_session_on_the_machine_with_the_hosts_
     .await;
     assert_eq!(names(&after), [Some("elsewhere".to_owned())]);
     host.stop(HostStopReason::Stop).await;
+}
+
+/// The Codex sessions an overview lists.
+fn codex_sessions(overview: &SessionsOverview) -> Vec<&LiveSession> {
+    overview
+        .sessions
+        .iter()
+        .filter(|session| session.backend == BackendId::new("codex"))
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_codex_session_started_outside_floti_is_listed_by_its_thread_until_codex_lets_it_go() {
+    let world = ClaudeWorld::new();
+    let codex = FakeCodex::install(&world.dirs);
+    let outside_folder = world.folder("outside codex");
+    let hosted_folder = world.folder("hosted codex");
+    let mut config = todays_backends(&world.dirs, &world.endpoint, &world.config);
+    config
+        .backends
+        .retain(|backend| backend.id() != &BackendId::new("codex"));
+    config
+        .backends
+        .push(Arc::new(codex.backend()) as Arc<dyn AgentBackend>);
+    let host = RunningHost::start(config);
+    let mut client = world.client().await;
+    let first: SessionsOverview = match client.subscribe_on(9, "sessions:overview").await {
+        Message::Snapshot(snapshot) => from_payload(&snapshot.state).unwrap(),
+        other => panic!("no snapshot: {other:?}"),
+    };
+    assert!(codex_sessions(&first).is_empty(), "{first:?}");
+
+    // Started in a terminal of its own, outside the host.
+    let mut outside = codex.start_outside(&outside_folder);
+    let log = loop_until_log(&codex, |log| log["listening"] == true).await;
+    let thread = log["conversation"].as_str().unwrap().to_owned();
+    let lock = codex
+        .home()
+        .join("thread-writer-locks")
+        .join(format!("{thread}.lock"));
+    if floti_host::platform::file_holders::FileHolders::holders(
+        &floti_host::platform::file_holders::Native,
+        &lock,
+    ) == Knowable::Unknown
+    {
+        // This OS cannot say who holds a file yet: Codex's sessions are
+        // Unknown, and none is listed rather than one guessed.
+        let overview: SessionsOverview = match client.subscribe_on(10, "sessions:overview").await {
+            Message::Snapshot(snapshot) => from_payload(&snapshot.state).unwrap(),
+            other => panic!("no snapshot: {other:?}"),
+        };
+        assert!(codex_sessions(&overview).is_empty(), "{overview:?}");
+        outside.quit();
+        host.stop(HostStopReason::Stop).await;
+        return;
+    }
+
+    // Before its first message Codex has recorded no folder for it.
+    let listed = next_on(&mut client, 9, |overview: &SessionsOverview| {
+        codex_sessions(overview).len() == 1
+    })
+    .await;
+    let session = codex_sessions(&listed)[0];
+    assert_eq!(session.host_session_id, None);
+    assert_eq!(session.key.as_deref(), Some(thread.as_str()));
+    assert_eq!(session.conversation_id.as_deref(), Some(thread.as_str()));
+    assert_eq!(session.shared_process, Some(true));
+    assert_eq!(session.details_pending, Some(true));
+    assert_eq!(session.cwd, None);
+    assert_eq!(session.name, None);
+
+    // From its first message on, its folder.
+    outside.type_text("plan the release\r");
+    let listed = next_on(&mut client, 9, |overview: &SessionsOverview| {
+        codex_sessions(overview)
+            .first()
+            .is_some_and(|session| session.cwd.is_some())
+    })
+    .await;
+    let session = codex_sessions(&listed)[0];
+    assert_eq!(Path::new(session.cwd.as_deref().unwrap()), outside_folder);
+    assert_eq!(session.details_pending, None);
+    assert_eq!(session.entrypoint.as_deref(), Some("cli"));
+
+    // A Codex session the host runs is listed once, as the host's: the
+    // thread its server holds for it is claimed, not listed again.
+    let hosted = client
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: Some(BackendId::new("codex")),
+            cwd: text(&hosted_folder),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    let listed = next_on(&mut client, 9, |overview: &SessionsOverview| {
+        let codex = codex_sessions(overview);
+        codex.len() == 2
+            && codex.iter().any(|session| {
+                session.host_session_id == Some(hosted.id) && session.conversation_id.is_some()
+            })
+    })
+    .await;
+    let mine = codex_sessions(&listed)
+        .into_iter()
+        .find(|session| session.host_session_id == Some(hosted.id))
+        .unwrap();
+    assert_eq!(
+        mine.shared_process, None,
+        "its own process, not the server's"
+    );
+    let others: Vec<_> = codex_sessions(&listed)
+        .into_iter()
+        .filter(|session| session.host_session_id.is_none())
+        .collect();
+    assert_eq!(others.len(), 1);
+    assert_eq!(others[0].key.as_deref(), Some(thread.as_str()));
+
+    // Quit, Codex lets its thread go, and it leaves the list.
+    outside.quit();
+    assert!(!lock.exists(), "its server removed the lock file");
+    next_on(&mut client, 9, |overview: &SessionsOverview| {
+        codex_sessions(overview)
+            .iter()
+            .all(|session| session.host_session_id.is_some())
+    })
+    .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// The fake Codex's run log that `found` picks, polled up to the patience.
+async fn loop_until_log(codex: &FakeCodex, found: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        if let Some(log) = codex.logs().into_iter().find(|log| found(log)) {
+            return log;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no run of the fake codex matched in time: {:#?}",
+            codex.logs()
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

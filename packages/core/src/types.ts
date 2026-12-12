@@ -699,6 +699,24 @@ export interface LiveSession {
    * tab through the agent's own attach, and Stop ends it through its own stop.
    */
   background: BackgroundJob | null
+  /**
+   * What it is among the sessions its backend lists, in the backend's own
+   * terms: Claude Code's pid, Codex's thread id. With `backend` it is the
+   * session's identity everywhere the desktop keeps one (`liveSessionId`).
+   * A host before protocol 4.13 sends none, and the pid stands in.
+   */
+  key: string
+  /**
+   * True when `pid` is a process its agent shares between sessions (Codex's
+   * app-server daemon holds every Codex thread): not this session's own, so
+   * it has no process tree of its own.
+   */
+  sharedProcess: boolean
+  /**
+   * True when its agent records its folder only once the session has a first
+   * message, and it has none yet: `cwd` is null until then.
+   */
+  detailsPending: boolean
 }
 
 /** A session an agent runs in the background, as its record names it. */
@@ -1694,6 +1712,15 @@ export function liveSessionsIn(
   path: string
 ): LiveSession[] {
   return sessions.filter((session) => session.cwd !== null && samePath(session.cwd, path))
+}
+
+/**
+ * A live session's identity among every one listed: its backend and the key
+ * its backend gives it. Two of Codex's sessions share a pid, so a pid alone
+ * is no identity.
+ */
+export function liveSessionId(session: Pick<LiveSession, 'backend' | 'key'>): string {
+  return `${session.backend}:${session.key}`
 }
 
 /**

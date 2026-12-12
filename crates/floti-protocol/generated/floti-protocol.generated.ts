@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 12 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 13 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -2382,7 +2382,26 @@ entrypoint: string | null, startedAtMs: number | null, conversationId: string | 
  * own (Claude Code's `claude --bg`); absent for any other, and from a
  * host before 4.9.
  */
-background?: BackgroundSession, };
+background?: BackgroundSession, 
+/**
+ * What it is, with `backend`, among the sessions listed: the key its
+ * backend gives its record, such as Claude Code's pid or Codex's thread
+ * id, or the terminal's pid for a hosted session with no record. Absent
+ * from a host before 4.13, whose sessions are told apart by `pid`.
+ */
+key?: string, 
+/**
+ * True when `pid` is a process its agent shares between sessions, such
+ * as Codex's app-server daemon, which holds every Codex thread: not this
+ * session's own, so it has no tree of its own. Absent otherwise.
+ */
+sharedProcess?: boolean, 
+/**
+ * True when its agent records its folder only once the session has a
+ * first message, and it has none yet: `cwd` is null until then. Absent
+ * otherwise.
+ */
+detailsPending?: boolean, };
 
 /**
  * An executable for a backend, as the client's file picker produced it.

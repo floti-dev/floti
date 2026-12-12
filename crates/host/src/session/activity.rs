@@ -201,6 +201,22 @@ impl ActivityTracker {
         let mut claimed: HashSet<(&BackendId, &str)> = HashSet::new();
         for session in hosted {
             let records = records_of(&session.backend);
+            // A record its agent keeps of this session in a process it shares
+            // is this session's, not one started elsewhere: it is claimed,
+            // and says nothing of the session's status or pid.
+            let hooked_conversation = session
+                .hook
+                .as_ref()
+                .and_then(|hook| hook.conversation_id.as_ref());
+            for record in records.iter().filter(|record| {
+                record.shared_process
+                    && record.conversation_id.as_ref().is_some_and(|id| {
+                        session.conversation_id.as_ref() == Some(id)
+                            || hooked_conversation == Some(id)
+                    })
+            }) {
+                claimed.insert((&session.backend, record.file.as_str()));
+            }
             let found = join_record(
                 records,
                 &RecordJoin {
@@ -221,6 +237,9 @@ impl ActivityTracker {
                 {
                     moved.push((session.id, conversation.clone()));
                 }
+                let pid = hook
+                    .and_then(|hook| hook.agent_pid)
+                    .unwrap_or(session.pty_pid);
                 states.push(SessionActivityState {
                     id: session.id,
                     activity: status.activity,
@@ -231,9 +250,7 @@ impl ActivityTracker {
                 listed.push(LiveSession {
                     host_session_id: Some(session.id),
                     backend: session.backend.clone(),
-                    pid: hook
-                        .and_then(|hook| hook.agent_pid)
-                        .unwrap_or(session.pty_pid),
+                    pid,
                     registered: hook.is_some(),
                     cwd: Some(session.cwd.clone()),
                     name: Some(session.label.clone()),
@@ -249,6 +266,9 @@ impl ActivityTracker {
                     conversation_id: hooked.or_else(|| session.conversation_id.clone()),
                     // The host runs none of its sessions in the background.
                     background: None,
+                    key: Some(pid.to_string()),
+                    shared_process: None,
+                    details_pending: None,
                 });
                 continue;
             };
@@ -291,6 +311,9 @@ impl ActivityTracker {
                 started_at_ms: found.started_at_ms.or(session.started_at_ms),
                 conversation_id: found.conversation_id.clone(),
                 background: None,
+                key: Some(found.key.clone()),
+                shared_process: None,
+                details_pending: None,
             });
         }
 
@@ -318,18 +341,28 @@ impl ActivityTracker {
                     started_at_ms: record.started_at_ms,
                     conversation_id: record.conversation_id.clone(),
                     background: record.background.clone(),
+                    key: Some(record.key.clone()),
+                    shared_process: record.shared_process.then_some(true),
+                    details_pending: record.details_pending.then_some(true),
                 });
             }
         }
 
-        // Hosted first, then by start time and pid, so the order holds from
-        // one pass to the next whatever order the folder listed in.
-        listed.sort_by_key(|session| {
+        // Hosted first, then by start time, pid and key, so the order holds
+        // from one pass to the next whatever order the folder listed in.
+        listed.sort_by(|a, b| {
             (
-                session.host_session_id.is_none(),
-                session.started_at_ms.unwrap_or(0),
-                session.pid,
+                a.host_session_id.is_none(),
+                a.started_at_ms.unwrap_or(0),
+                a.pid,
+                &a.key,
             )
+                .cmp(&(
+                    b.host_session_id.is_none(),
+                    b.started_at_ms.unwrap_or(0),
+                    b.pid,
+                    &b.key,
+                ))
         });
         let ids: HashSet<u64> = hosted.iter().map(|session| session.id).collect();
         self.pins.retain(|id, _| ids.contains(id));
@@ -361,7 +394,10 @@ mod tests {
     ) -> LiveRecord {
         LiveRecord {
             file: file.into(),
+            key: pid.to_string(),
             pid,
+            shared_process: false,
+            details_pending: false,
             proc_start: Some(format!("start-{pid}")),
             conversation_id: Some(conversation.into()),
             cwd: Some(format!("C:/elsewhere/{pid}")),
@@ -637,6 +673,74 @@ mod tests {
         // Before it has reported anything, the hook's record says.
         let pass = tracker.pass(&[session(None)], &[], 10);
         assert_eq!(pass.states[0].activity, Some(SessionActivity::Idle));
+    }
+
+    /// A record held by a process the agent shares between its sessions.
+    fn shared(thread: &str, details_pending: bool) -> LiveRecord {
+        LiveRecord {
+            file: format!("{thread}.lock"),
+            key: thread.into(),
+            shared_process: true,
+            details_pending,
+            conversation_id: Some(thread.into()),
+            name: None,
+            version: None,
+            entrypoint: None,
+            status_since_ms: None,
+            cwd: (!details_pending).then(|| "C:/elsewhere/thread".to_owned()),
+            ..record("unused", 5300, thread, None)
+        }
+    }
+
+    #[test]
+    fn a_shared_process_record_is_claimed_by_its_hosted_session_and_never_joined() {
+        let other = BackendId::new("other-agent");
+        // The hosted session's own thread (named by its hook), one started
+        // elsewhere, and one started elsewhere with no first message yet.
+        let registry = vec![
+            shared("c-hook", false),
+            shared("t-outside", false),
+            shared("t-fresh", true),
+        ];
+        let session = HostedView {
+            reports_first: true,
+            ..hooked(3, HookState::Idle, None)
+        };
+        let pass = ActivityTracker::default().pass(
+            &[session],
+            &[(other.clone(), Knowable::Known(registry))],
+            9,
+        );
+        let sessions = &pass.overview.sessions;
+        assert_eq!(sessions.len(), 3, "{sessions:?}");
+
+        // The hosted one keeps its own pid and the hook's status: the shared
+        // process says nothing of it.
+        let hosted = &sessions[0];
+        assert_eq!(hosted.host_session_id, Some(3));
+        assert_eq!(hosted.pid, 5120);
+        assert_eq!(hosted.key.as_deref(), Some("5120"));
+        assert_eq!(hosted.shared_process, None);
+        assert_eq!(pass.states[0].activity, Some(SessionActivity::Idle));
+
+        let outside: Vec<_> = sessions[1..].iter().collect();
+        let keys: Vec<_> = outside.iter().map(|s| s.key.as_deref()).collect();
+        assert_eq!(
+            keys,
+            [Some("t-fresh"), Some("t-outside")],
+            "by key at one pid"
+        );
+        for session in &outside {
+            assert_eq!(session.host_session_id, None);
+            assert_eq!(session.backend, other);
+            assert_eq!(session.pid, 5300);
+            assert_eq!(session.shared_process, Some(true));
+            assert_eq!(session.activity, None);
+        }
+        assert_eq!(outside[0].details_pending, Some(true));
+        assert_eq!(outside[0].cwd, None);
+        assert_eq!(outside[1].details_pending, None);
+        assert_eq!(outside[1].cwd.as_deref(), Some("C:/elsewhere/thread"));
     }
 
     #[test]

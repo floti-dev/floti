@@ -1514,8 +1514,8 @@ impl Hosted {
             .iter()
             .filter_map(|backend| {
                 backend
-                    .status()
-                    .map(|status| (backend.id().clone(), status.registry()))
+                    .registry()
+                    .map(|records| (backend.id().clone(), records))
             })
             .collect()
     }

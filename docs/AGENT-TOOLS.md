@@ -245,7 +245,12 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   sessions it spawned. A session its agent runs in the background says
   Background and whether a terminal shows it, never its job id (the start
   of its conversation id) and never that it was started elsewhere.
-  A status it could not read is "unknown", never omitted. No tool takes the
+  A status it could not read is "unknown", never omitted. Each session is
+  named by a handle (`session <ten hex digits>`) the host derives from its
+  backend and key under a secret it draws at start, because a key can be a
+  conversation id (Codex's thread id); `session_detail` takes that handle,
+  or a pid that is one session's own. A pid an agent shares between sessions
+  (Codex's server) is said as such and names none of them. No tool takes the
   caller's id: the caller is its token. A hosted session's number (its Floti
   tab) is what `sessions_send` takes as the recipient.
 - `floti-sessions` is awareness, the caller's own title and peer messages: it

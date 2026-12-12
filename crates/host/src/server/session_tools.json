@@ -10,13 +10,17 @@
     },
     {
       "name": "session_detail",
-      "description": "What one session is working in and what it is holding: its working directory, the branch it started on, the profile it was launched from, the processes running under it and the ports those are listening on. Pass a pid from sessions_list, or no pid at all for your own session. For a session Floti did not start there is nothing beyond what sessions_list already showed, and it says so. Read-only, and it never returns any part of another session’s conversation - not its transcript, not its prompts, not its output, and not the arguments it was launched with.",
+      "description": "What one session is working in and what it is holding: its working directory, the branch it started on, the profile it was launched from, the processes running under it and the ports those are listening on. Pass session from sessions_list, or a pid that is one session's own, or neither for your own session. For a session Floti did not start there is nothing beyond what sessions_list already showed, and it says so. Read-only, and it never returns any part of another session’s conversation - not its transcript, not its prompts, not its output, and not the arguments it was launched with.",
       "inputSchema": {
         "type": "object",
         "properties": {
+          "session": {
+            "type": "string",
+            "description": "The session as sessions_list prints it, after \"session\". Omit it and pid for your own session - which one that is comes from the token this session was given, never from anything you pass."
+          },
           "pid": {
             "type": "number",
-            "description": "The pid from sessions_list. Omit it for your own session - which one that is comes from the token this session was given, never from anything you pass."
+            "description": "A pid from sessions_list that is one session's own. A process an agent shares between its sessions names none of them; pass session for those."
           }
         },
         "additionalProperties": false

@@ -9,7 +9,7 @@ import type {
   SessionRecord,
   SessionResources,
 } from "@floti/core";
-import { sessionGivenName } from "@floti/core/types";
+import { liveSessionId, sessionGivenName } from "@floti/core/types";
 import { cn } from "../lib/cn";
 import { shortcutLabel } from "../lib/platform";
 import { ROW_SELECTED } from "../lib/rows";
@@ -98,8 +98,8 @@ export interface SessionsPaneProps {
   profileNames?: ReadonlyMap<number, string> | undefined;
   /** What each hosted session is holding, by session id. */
   resources: ReadonlyMap<number, SessionResources>;
-  /** The row on screen, by pid. Null for none. */
-  selectedPid: number | null;
+  /** The row on screen, by its `liveSessionId`. Null for none. */
+  selectedId: string | null;
   onSelect: (session: LiveSession | null) => void;
   /** Brings a hosted session's terminal tab forward, opening one here when it has none. */
   onOpenSession?: ((id: number) => void) | undefined;
@@ -218,7 +218,11 @@ function stateOf(session: LiveSession): SessionState {
 }
 
 function nameOf(session: LiveSession): string {
-  return session.name ?? `pid ${String(session.pid)}`;
+  if (session.name !== null) return session.name;
+  // Its pid is its agent's shared server, the same on every one of them.
+  return session.sharedProcess
+    ? `${agentCliName(session.backend)} session`
+    : `pid ${String(session.pid)}`;
 }
 
 /** A row's tooltip first line: its name, and what its agent says it is doing when it has said. */
@@ -296,7 +300,7 @@ export function SessionsPane({
   records,
   profileNames,
   resources,
-  selectedPid,
+  selectedId,
   onSelect,
   onOpenSession,
   notOpenHere = [],
@@ -311,7 +315,7 @@ export function SessionsPane({
   remoteHosts = [],
 }: SessionsPaneProps): JSX.Element {
   const selected =
-    sessions.find((session) => session.pid === selectedPid) ?? null;
+    sessions.find((session) => liveSessionId(session) === selectedId) ?? null;
   const showList = !compact || selected === null;
   const showDetail = !compact || selected !== null;
 
@@ -440,7 +444,7 @@ export function SessionsPane({
           <Section label="In Floti" count={hostedHere.length}>
             {hostedHere.map((session) => (
               <Row
-                key={session.pid}
+                key={liveSessionId(session)}
                 session={session}
                 title={
                   session.hostSessionId === null
@@ -457,7 +461,7 @@ export function SessionsPane({
                     ? undefined
                     : records.get(session.hostSessionId)?.backend
                 }
-                selected={session.pid === selectedPid}
+                selected={liveSessionId(session) === selectedId}
                 crowded={
                   session.cwd !== null && crowded.has(session.cwd.toLowerCase())
                 }
@@ -487,9 +491,9 @@ export function SessionsPane({
             <Section label="In the background" count={background.length}>
               {background.map((session) => (
                 <Row
-                  key={session.pid}
+                  key={liveSessionId(session)}
                   session={session}
-                  selected={session.pid === selectedPid}
+                  selected={liveSessionId(session) === selectedId}
                   crowded={
                     session.cwd !== null &&
                     crowded.has(session.cwd.toLowerCase())
@@ -504,9 +508,9 @@ export function SessionsPane({
             <Section label="Elsewhere on this machine" count={outside.length}>
               {outside.map((session) => (
                 <Row
-                  key={session.pid}
+                  key={liveSessionId(session)}
                   session={session}
-                  selected={session.pid === selectedPid}
+                  selected={liveSessionId(session) === selectedId}
                   crowded={
                     session.cwd !== null &&
                     crowded.has(session.cwd.toLowerCase())
@@ -646,7 +650,7 @@ export function SessionsPane({
                 <Detail
                   // Remounted per session, so nothing from one row's tree is
                   // still on screen under the next one's heading.
-                  key={selected.pid}
+                  key={liveSessionId(selected)}
                   session={selected}
                   profileNames={profileNames}
                   record={
@@ -965,10 +969,11 @@ function Row({
       type="button"
       aria-current={selected}
       data-session-pid={session.pid}
+      data-session-id={liveSessionId(session)}
       data-session-state={state}
       data-session-hosted={session.hostSessionId !== null}
       onClick={() => onSelect(session)}
-      title={`${nameLine(name, title)} - ${SESSION_STATE_LABEL[state]}\n${session.cwd ?? "working directory not recorded"}`}
+      title={`${nameLine(name, title)} - ${SESSION_STATE_LABEL[state]}\n${session.cwd ?? (session.detailsPending ? "working directory recorded from its first message" : "working directory not recorded")}`}
       className={cn(
         "relative flex w-full flex-col gap-0.5 rounded-raised px-2.5 py-row text-left transition-colors",
         selected ? ROW_SELECTED : "hover:bg-hover",
@@ -1357,7 +1362,11 @@ function Detail({
         )}
         <Fact label="Working directory">
           {cwd === null ? (
-            <Unknown>not recorded</Unknown>
+            <Unknown>
+              {session.detailsPending
+                ? "not recorded until its first message"
+                : "not recorded"}
+            </Unknown>
           ) : (
             <button
               type="button"
@@ -1379,9 +1388,11 @@ function Detail({
         )}
         <Fact label="Process">
           <span className="font-mono text-[11px] tabular-nums text-fg-muted">
-            {session.registered
-              ? String(session.pid)
-              : `${String(session.pid)} (pty; no record yet)`}
+            {session.sharedProcess
+              ? `${String(session.pid)} (${agentCliName(session.backend)}'s shared server)`
+              : session.registered
+                ? String(session.pid)
+                : `${String(session.pid)} (pty; no record yet)`}
           </span>
         </Fact>
         <Fact label="Started">
