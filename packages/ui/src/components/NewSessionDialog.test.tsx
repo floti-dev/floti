@@ -522,8 +522,8 @@ describe('NewSessionDialog: the Agent picker', () => {
 
   it('names the default agent CLI before the host’s backends are read, and sends it', async () => {
     const props = renderDialog({ agents: null, initialPath: floti.path, defaultBackend: 'codex' })
-    // Unread, Codex has no descriptor to name it: the host's id for it stands in.
-    expect(sentence()).toBe('Runs codex in ~\\.harness\\dev\\repos\\floti.')
+    // Unread, Codex has no descriptor: Floti's own name for it stands in.
+    expect(sentence()).toBe('Runs Codex in ~\\.harness\\dev\\repos\\floti.')
     await userEvent.keyboard('{Enter}')
     expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'codex' }))
   })

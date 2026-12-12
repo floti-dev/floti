@@ -550,11 +550,11 @@ describe('NewTabMenu: one session row per agent CLI', () => {
     const { props } = renderMenu({ agents: null, defaultBackend: 'codex' })
     const popover = await chooseSession()
     expect(within(popover).queryByRole('combobox', { name: 'Backend' })).toBeNull()
-    // Unread, Codex has no descriptor to name it: the host's id for it stands in.
-    expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe('Runs codex in ~\\.harness\\dev\\repos\\floti.')
+    // Unread, Codex has no descriptor: Floti's own name for it stands in.
+    expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe('Runs Codex in ~\\.harness\\dev\\repos\\floti.')
     const recent = within(popover).getByRole('list', { name: 'Recent' })
     const first = within(recent).getAllByRole('button')[0]!
-    expect(first.getAttribute('title')?.startsWith('Runs codex in')).toBe(true)
+    expect(first.getAttribute('title')?.startsWith('Runs Codex in')).toBe(true)
     await userEvent.click(first)
     expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'codex' }))
   })
