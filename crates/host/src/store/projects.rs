@@ -24,6 +24,7 @@ pub const EMPTY_INVENTORY: ClaudeInventory = ClaudeInventory {
     mcp: false,
     agents_md: false,
     agents_dir: false,
+    backends: None,
 };
 
 /// Writes the rows a scan found, as of `seen_at` (ISO 8601).

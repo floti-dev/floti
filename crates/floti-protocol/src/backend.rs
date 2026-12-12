@@ -341,6 +341,14 @@ pub struct WorkspaceSupport {
     /// The parts it has no equivalent for. A launch names each one of these a
     /// workspace holds.
     pub cannot_take: Vec<WorkspacePart>,
+    /// What it keeps in a project, each a path from the project's folder,
+    /// a folder's ending in `/`, in the order a project page lists them
+    /// (`.claude/`, `CLAUDE.md`, `.claude/settings.json`). One at the
+    /// folder's top level marks a folder as a project. Empty for a backend
+    /// that keeps nothing there, and from a host before protocol 4.11.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub project_files: Vec<String>,
 }
 
 impl WorkspaceSupport {
@@ -361,7 +369,23 @@ impl WorkspaceSupport {
             instruction_files: instruction_files.into_iter().map(Into::into).collect(),
             takes,
             cannot_take,
+            project_files: Vec::new(),
         }
+    }
+
+    /// The same support, keeping `files` in a project: [`Self::project_files`].
+    pub fn keeping(mut self, files: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.project_files = files.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The project files that mark a folder as a project: those at its top
+    /// level, by name, without a folder's `/`.
+    pub fn project_markers(&self) -> impl Iterator<Item = &str> {
+        self.project_files.iter().filter_map(|file| {
+            let name = file.strip_suffix('/').unwrap_or(file);
+            (!name.is_empty() && !name.contains('/')).then_some(name)
+        })
     }
 
     pub fn takes(&self, part: WorkspacePart) -> bool {
@@ -382,6 +406,7 @@ impl WorkspaceSupport {
             instruction_files: self.instruction_files.clone(),
             takes: known(&self.takes),
             cannot_take: known(&self.cannot_take),
+            project_files: self.project_files.clone(),
         }
     }
 }

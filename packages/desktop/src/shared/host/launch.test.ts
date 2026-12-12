@@ -150,6 +150,13 @@ describe('launchAgentsFromHost', () => {
     expect(written.agents.map((agent) => agent.name)).toEqual(['default', 'lead', 'docs-writer'])
   })
 
+  it('takes the backend a start that names none runs on, which a host before 4.11 does not name', () => {
+    const listing: P.AgentsListing = { folder: 'agents', readOnly: null, agents: [], bad: [], shipped: [] }
+    expect(launchAgentsFromHost({ ...listing, startsOn: 'codex' }, backends).startsOn).toBe('codex')
+    expect('startsOn' in launchAgentsFromHost(listing, backends)).toBe(false)
+    expect('startsOn' in launchAgentsFromHost({ ...listing, startsOn: null }, backends)).toBe(false)
+  })
+
   it('takes a 4.7 host’s backends from the listing, as they are now, with each model’s own levels', () => {
     const fromWelcome = [descriptor('codex', 'Codex', ['run', 'resume'])]
     const now = {

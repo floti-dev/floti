@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 10 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 11 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -475,7 +475,13 @@ shipped: Array<ShippedAgent>,
  * made brings its new models and levels here. Null from a host before
  * protocol 4.7, whose welcome's backends stand.
  */
-installed?: Array<BackendDescriptor> | null, };
+installed?: Array<BackendDescriptor> | null, 
+/**
+ * The backend a start that names none, and no profile that names one,
+ * runs on now, by the host's order: its default agent CLI where that is
+ * ready, else the first that is. Null from a host before protocol 4.11.
+ */
+startsOn?: BackendId | null, };
 
 export type AllowMoreStartsRequest = { 
 /**
@@ -770,6 +776,32 @@ export type BackendFeature = "run" | "status" | "agentTools" | "resume" | "histo
 export type BackendId = string;
 
 /**
+ * What one agent CLI keeps in a project, read through its backend's
+ * workspace support (`WorkspaceSupport::project_files` and the parts it
+ * takes).
+ */
+export type BackendInventory = { backend: BackendId, 
+/**
+ * Its project files the folder holds, as its workspace support names
+ * them (`.claude/`, `CLAUDE.md`, `.claude/settings.json`), in that
+ * order. Never empty.
+ */
+files: Array<string>, 
+/**
+ * The skills a session on it is given from the project.
+ */
+skills: number, 
+/**
+ * Its commands; null for an agent CLI that takes none from a project.
+ */
+commands: number | null, 
+/**
+ * Its subagent definitions; null for an agent CLI that takes none from
+ * a project.
+ */
+agents: number | null, };
+
+/**
  * What the host found out about one backend's executable.
  *
  * Carries no credential. Whether the backend is signed in is decided from a
@@ -1011,7 +1043,8 @@ at: string, };
 /**
  * What a project holds in either shape a workspace is written in: Claude's
  * (`CLAUDE.md` and `.claude/`) and the shared one (`AGENTS.md` and
- * `.agents/skills`), counted the way a launch composes them.
+ * `.agents/skills`), counted the way a launch composes them, and what each
+ * agent CLI the host runs keeps there.
  */
 export type ClaudeInventory = { 
 /**
@@ -1029,7 +1062,14 @@ agentsMd?: boolean,
  * `.claude/`. Absent reads false, as it does from a host before
  * protocol 4.2.
  */
-agentsDir?: boolean, };
+agentsDir?: boolean, 
+/**
+ * What each of the host's agent CLIs keeps in the project, in the
+ * host's order, one for each that has any of its project files there.
+ * `[]` is a folder none of them keeps anything in. Null is a host before
+ * protocol 4.11, or a row cached before it, which did not look.
+ */
+backends?: Array<BackendInventory> | null, };
 
 export type ClientInfo = { 
 /**
@@ -4463,7 +4503,15 @@ takes: Array<WorkspacePart>,
  * The parts it has no equivalent for. A launch names each one of these a
  * workspace holds.
  */
-cannotTake: Array<WorkspacePart>, };
+cannotTake: Array<WorkspacePart>, 
+/**
+ * What it keeps in a project, each a path from the project's folder,
+ * a folder's ending in `/`, in the order a project page lists them
+ * (`.claude/`, `CLAUDE.md`, `.claude/settings.json`). One at the
+ * folder's top level marks a folder as a project. Empty for a backend
+ * that keeps nothing there, and from a host before protocol 4.11.
+ */
+projectFiles?: Array<string>, };
 
 /**
  * The session that worked in a worktree.

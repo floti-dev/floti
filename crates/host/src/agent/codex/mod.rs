@@ -648,13 +648,20 @@ impl AgentBackend for CodexBackend {
         ))
     }
 
-    /// It reads `AGENTS.md` itself, and the portable skills.
     fn workspace(&self) -> WorkspaceSupport {
-        WorkspaceSupport::taking(
-            ["AGENTS.md"],
-            [WorkspacePart::Instructions, WorkspacePart::Skills],
-        )
+        workspace_support()
     }
+}
+
+/// How Codex takes a workspace: it reads `AGENTS.md` itself, and the
+/// portable skills. What it keeps in a project is `AGENTS.md`, the shared
+/// `.agents/` folder and its own `.codex/`.
+pub fn workspace_support() -> WorkspaceSupport {
+    WorkspaceSupport::taking(
+        ["AGENTS.md"],
+        [WorkspacePart::Instructions, WorkspacePart::Skills],
+    )
+    .keeping(["AGENTS.md", ".agents/", ".codex/"])
 }
 
 /// `codex resume <id> -C <folder>` in the folder history recorded, with this

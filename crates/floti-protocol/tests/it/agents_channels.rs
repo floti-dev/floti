@@ -17,7 +17,7 @@ use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::sessions::EffortLevel;
 use floti_protocol::message::{Event, Request, Response};
 use floti_protocol::{
-    Catalogue, ChannelKind, FrameDecoder, Message, Payload, RequestChannel, encode_frame,
+    BackendId, Catalogue, ChannelKind, FrameDecoder, Message, Payload, RequestChannel, encode_frame,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -187,6 +187,7 @@ fn every_agents_payload_survives_a_frame() {
                 description: "Leads the work".into(),
             }],
             installed: None,
+            starts_on: Some(BackendId::new("codex")),
         },
     );
     exchange::<ReadAgent>(

@@ -1,12 +1,13 @@
 import { useRef, useState, type JSX, type ReactNode } from 'react'
 import type { AgentWorktree, AgentWorktreeRemoval, Workspace, LiveSession, Project } from '@floti/core'
-import type { InstalledBackend } from '@floti/core/types'
+import type { BackendInventory, ClaudeInventory, InstalledBackend } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import type { PopupAnchor } from '../lib/popup'
 import { GitChip } from './GitChip'
 import { Menu, type MenuEntry } from './Menu'
 import {
   BackendIcon,
+  agentCliName,
   CaretIcon,
   DocIcon,
   CloseIcon,
@@ -287,34 +288,22 @@ export function ProjectPane({
           </Panel>
 
           <Panel title="Configuration">
-            <ul className="flex flex-col gap-1 text-[12px]">
-              <Flag on={project.hasClaudeDir}>.claude/</Flag>
-              <Flag on={inventory.claudeMd}>CLAUDE.md</Flag>
-              {/* The shared shape is named only where it is there, so a
-                  folder in Claude's shape reads as it always has. */}
-              {inventory.agentsDir === true && <Flag on>.agents/</Flag>}
-              {inventory.agentsMd === true && <Flag on>AGENTS.md</Flag>}
-              <Flag on={inventory.settings}>settings.json</Flag>
-              <Flag on={inventory.hooks}>hooks/</Flag>
-              <Flag on={inventory.mcp}>.mcp.json</Flag>
-            </ul>
+            {inventory.backends === undefined || inventory.backends === null ? (
+              <ClaudeShapeFlags hasClaudeDir={project.hasClaudeDir} inventory={inventory} />
+            ) : inventory.backends.length === 0 ? (
+              <Muted>No agent CLI keeps anything in this folder.</Muted>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {inventory.backends.map((kept) => (
+                  <BackendFiles key={kept.backend} kept={kept} />
+                ))}
+              </div>
+            )}
           </Panel>
         </div>
 
         <Panel title="What this project would contribute to a session" className="mt-6">
-          {/* Clustered, not spread: a stat group reads as one phrase, and
-              justifying three numbers across a wide card breaks it into three. */}
-          <dl className="flex flex-wrap gap-x-11 gap-y-3">
-            <Stat large label="skills" value={inventory.skills} />
-            <Stat large label="agents" value={inventory.agents} />
-            <Stat large label="commands" value={inventory.commands} />
-          </dl>
-          {inventory.skills + inventory.agents + inventory.commands === 0 && (
-            <Muted className="mt-3">
-              Nothing to compose. A session launched elsewhere loses nothing by not reaching this
-              project.
-            </Muted>
-          )}
+          <Contribution inventory={inventory} />
         </Panel>
 
         {agentWorktrees !== undefined && agentWorktrees.length > 0 && (
@@ -706,6 +695,122 @@ function Stat({
       </dd>
       <dt className="text-[11px] text-fg-subtle">{label}</dt>
     </div>
+  )
+}
+
+/**
+ * The Configuration panel from a host before protocol 4.11, which says only
+ * what the folder holds in Claude's shape and the shared one, not which
+ * agent CLI keeps what.
+ */
+function ClaudeShapeFlags({
+  hasClaudeDir,
+  inventory
+}: {
+  hasClaudeDir: boolean
+  inventory: ClaudeInventory
+}): JSX.Element {
+  return (
+    <ul className="flex flex-col gap-1 text-[12px]">
+      <Flag on={hasClaudeDir}>.claude/</Flag>
+      <Flag on={inventory.claudeMd}>CLAUDE.md</Flag>
+      {/* The shared shape is named only where it is there, so a folder in
+          Claude's shape reads as it always has. */}
+      {inventory.agentsDir === true && <Flag on>.agents/</Flag>}
+      {inventory.agentsMd === true && <Flag on>AGENTS.md</Flag>}
+      <Flag on={inventory.settings}>settings.json</Flag>
+      <Flag on={inventory.hooks}>hooks/</Flag>
+      <Flag on={inventory.mcp}>.mcp.json</Flag>
+    </ul>
+  )
+}
+
+/** An agent CLI's name with its mark, heading what the folder holds for it. */
+function BackendHeading({ backend }: { backend: string }): JSX.Element {
+  return (
+    <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
+      <BackendIcon backend={backend} width={12} height={12} />
+      {agentCliName(backend)}
+    </div>
+  )
+}
+
+/** One agent CLI's project files that the folder holds: only those there. */
+function BackendFiles({ kept }: { kept: BackendInventory }): JSX.Element {
+  return (
+    <div data-project-backend={kept.backend} className="flex flex-col gap-1">
+      <BackendHeading backend={kept.backend} />
+      <ul className="flex flex-col gap-1 text-[12px]">
+        {kept.files.map((file) => (
+          <Flag key={file} on>
+            {file}
+          </Flag>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+/**
+ * What a session would be given from the project. Per agent CLI where the
+ * host says what each keeps, each counting only what that CLI takes from a
+ * project (Codex takes skills and no commands or subagents); the totals in
+ * Claude's shape from a host before protocol 4.11.
+ */
+function Contribution({ inventory }: { inventory: ClaudeInventory }): JSX.Element {
+  const kept = inventory.backends
+  const groups: { backend: string | null; stats: [string, number][] }[] =
+    kept === undefined || kept === null
+      ? [
+          {
+            backend: null,
+            stats: [
+              ['skills', inventory.skills],
+              ['agents', inventory.agents],
+              ['commands', inventory.commands]
+            ]
+          }
+        ]
+      : kept.map((each) => ({
+          backend: each.backend,
+          stats: (
+            [
+              ['skills', each.skills],
+              ['agents', each.agents],
+              ['commands', each.commands]
+            ] as const
+          ).flatMap(([label, value]): [string, number][] => (value === null ? [] : [[label, value]]))
+        }))
+  const nothing = groups.every((group) => group.stats.every(([, value]) => value === 0))
+  // The heading names the CLI only where more than one is counted: a folder
+  // one CLI keeps reads as it always has.
+  const named = groups.length > 1
+  return (
+    <>
+      <div className="flex flex-col gap-4">
+        {groups.map((group) => (
+          <div
+            key={group.backend ?? ''}
+            {...(group.backend === null ? {} : { 'data-contribution-backend': group.backend })}
+            className="flex flex-col gap-1.5"
+          >
+            {named && group.backend !== null && <BackendHeading backend={group.backend} />}
+            {/* Clustered, not spread: a stat group reads as one phrase, and
+                justifying three numbers across a wide card breaks it into three. */}
+            <dl className="flex flex-wrap gap-x-11 gap-y-3">
+              {group.stats.map(([label, value]) => (
+                <Stat key={label} large label={label} value={value} />
+              ))}
+            </dl>
+          </div>
+        ))}
+      </div>
+      {nothing && (
+        <Muted className={groups.length === 0 ? undefined : 'mt-3'}>
+          Nothing to compose. A session launched elsewhere loses nothing by not reaching this project.
+        </Muted>
+      )}
+    </>
   )
 }
 

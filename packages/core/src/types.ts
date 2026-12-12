@@ -189,6 +189,27 @@ export interface ClaudeInventory {
   agentsMd?: boolean
   /** A `.agents/` folder, the shared shape's. Absent from a host before protocol 4.2, and read as false. */
   agentsDir?: boolean
+  /**
+   * What each of the host's agent CLIs keeps in the project, in the host's
+   * order, one for each with any of its project files there; `[]` where none
+   * keeps anything. Absent or null from a host before protocol 4.11, or a row
+   * it cached, which did not look.
+   */
+  backends?: BackendInventory[] | null
+}
+
+/** What one agent CLI keeps in a project, as its backend's workspace support says. */
+export interface BackendInventory {
+  /** The backend, by the host's id (`claude-code`, `codex`). */
+  backend: string
+  /** Its project files the folder holds (`.claude/`, `CLAUDE.md`, `AGENTS.md`), in its order. Never empty. */
+  files: string[]
+  /** The skills a session on it is given from the project. */
+  skills: number
+  /** Its commands; null for an agent CLI that takes none from a project. */
+  commands: number | null
+  /** Its subagent definitions; null for an agent CLI that takes none from a project. */
+  agents: number | null
 }
 
 export const EMPTY_INVENTORY: ClaudeInventory = {
@@ -1339,6 +1360,12 @@ export interface LaunchAgents {
   bad: BadAgent[]
   /** The host's agent backends, in its order: a plain command line is not one. */
   backends: InstalledBackend[]
+  /**
+   * The backend a start that names none runs on now, by the host's order
+   * (its default agent CLI where that is ready, else the first that is).
+   * Absent from a host before protocol 4.11.
+   */
+  startsOn?: string
   /** The agents folder, as the host spells it. */
   folder: string
   /** Why this host changes nothing in its agents folder; null when it may. */

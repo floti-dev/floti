@@ -5,6 +5,7 @@ use floti_protocol::channels::workspace::{CreateWorkspaceRequest, WorkspaceMode}
 
 use super::{WorkspaceCreated, create_workspace, workspace_name_problems};
 use crate::testkit::{TestDirs, link_folder};
+use crate::workspace::discovery::AgentProjects;
 use crate::workspace::discovery::scan::scan;
 use crate::workspace::templates::testing::{
     World, line_matches, looks_like_iso, manifest_value, read, tree, write,
@@ -303,7 +304,7 @@ fn project_names(roots: &[&Path]) -> (Vec<String>, Vec<String>) {
         .iter()
         .map(|root| root.display().to_string())
         .collect();
-    let result = scan(&roots, false);
+    let result = scan(&roots, false, &AgentProjects::claude_code_and_codex());
     let mut projects: Vec<String> = result.projects.into_iter().map(|p| p.name).collect();
     projects.sort();
     (
@@ -547,7 +548,11 @@ fn a_workspace_recorded_as_minimal_still_lists_with_its_label_and_its_repositori
     fs::create_dir_all(root.join(".claude")).unwrap();
     fs::create_dir_all(root.join("repos").join("alpha")).unwrap();
 
-    let result = scan(&[root.display().to_string()], false);
+    let result = scan(
+        &[root.display().to_string()],
+        false,
+        &AgentProjects::claude_code_and_codex(),
+    );
 
     assert_eq!(result.workspaces.len(), 1);
     assert_eq!(result.workspaces[0].name, "older");

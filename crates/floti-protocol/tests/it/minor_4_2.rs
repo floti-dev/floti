@@ -90,6 +90,7 @@ fn a_4_1_client_reads_a_4_2_inventory_and_a_4_2_client_reads_a_4_1_one() {
         mcp: false,
         agents_md: true,
         agents_dir: true,
+        backends: None,
     };
     let old: ClaudeInventoryV41 =
         from_payload(&to_payload(&shared).unwrap()).expect("a 4.1 client reads it");
