@@ -454,7 +454,7 @@ function Turn({
   id: string
   mine: boolean
   /** Who answers: the backend's name, or "Agent" where none is known. */
-  speaker?: string
+  speaker?: string | undefined
   at: number
   text: string
   words: readonly string[]
