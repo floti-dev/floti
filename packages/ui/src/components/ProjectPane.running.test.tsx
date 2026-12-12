@@ -34,6 +34,9 @@ function live(over: Partial<LiveSession> & Pick<LiveSession, 'pid'>): LiveSessio
     claudeSessionId: null,
     backend: 'claude-code',
     background: null,
+    key: String(over.pid),
+    sharedProcess: false,
+    detailsPending: false,
     ...over
   }
 }

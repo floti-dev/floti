@@ -215,7 +215,11 @@ function liveFromHost(session: P.LiveSession): LiveSession {
     background:
       session.background == null
         ? null
-        : { backend: session.backend, jobId: session.background.jobId, attached: session.background.attached }
+        : { backend: session.backend, jobId: session.background.jobId, attached: session.background.attached },
+    // A host before protocol 4.13 keys each session by its pid, each its own.
+    key: session.key ?? String(session.pid),
+    sharedProcess: session.sharedProcess === true,
+    detailsPending: session.detailsPending === true
   }
 }
 

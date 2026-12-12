@@ -1176,7 +1176,7 @@ mod registry_tests {
             std::fs::create_dir_all(&project).unwrap();
             let answers = format!(
                 "{:?}{:?}{:?}{:?}",
-                backend.status().map(|status| status.registry()),
+                backend.registry(),
                 backend.history().map(|history| history.conversations()),
                 backend
                     .config()

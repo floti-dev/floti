@@ -31,6 +31,8 @@
 //! - Its status is the OSC 7501 reports it writes itself
 //!   ([`StatusOrigin::OwnReports`]); the hook's record names its
 //!   conversation, which Codex picks and the hook's `SessionStart` reports.
+//!   The sessions it runs on this machine, whoever started them, are the
+//!   threads its server holds a lock for ([`registry`]).
 //! - A conversation reopens with `codex resume <id> -C <folder>` and this
 //!   launch's options, and History reads Codex's rollouts ([`history`]).
 //! - Its models and their effort levels are its own catalog, `codex debug
@@ -58,6 +60,7 @@ pub mod history;
 pub mod hook;
 mod lines;
 pub mod models;
+pub mod registry;
 pub mod server_name;
 pub mod sign_in;
 
@@ -178,17 +181,24 @@ pub struct CodexBackend {
     /// The catalog of the executable launched last, for the version it
     /// reports.
     catalogs: Arc<catalogs::Catalogs>,
+    /// Its own records of its live sessions, read on their own cadence.
+    registry: registry::Cached,
 }
 
 impl CodexBackend {
     pub fn new(settings: CodexSettings) -> Self {
         let catalogs = catalogs::Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER);
+        let registry = registry::Cached::new(
+            settings.config_dir.clone(),
+            Arc::new(crate::platform::file_holders::Native),
+        );
         Self {
             id: BackendId::new(ID),
             settings,
             chosen: RwLock::new(None),
             version: Mutex::new(None),
             catalogs,
+            registry,
         }
     }
 
@@ -535,6 +545,10 @@ impl AgentBackend for CodexBackend {
     /// Its own OSC 7501 reports, with the hook naming its conversation.
     fn status_origin(&self) -> StatusOrigin {
         StatusOrigin::OwnReports
+    }
+
+    fn registry(&self) -> Option<Knowable<Vec<super::LiveRecord>>> {
+        Some(self.registry.get())
     }
 
     fn hook(&self) -> Option<&dyn HookBinding> {

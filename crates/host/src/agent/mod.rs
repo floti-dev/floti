@@ -96,6 +96,16 @@ pub trait AgentBackend: Send + Sync {
         None
     }
 
+    /// Every live session the agent's own records list on this machine,
+    /// whoever started it: what the outside list, the tree and
+    /// `sessions_list` show beside the host's own sessions. The default is
+    /// the [`StatusSource`]'s registry; `None` for a backend that keeps no
+    /// such records. A backend whose records list its sessions but say
+    /// nothing of what they are doing has a registry and no status source.
+    fn registry(&self) -> Option<Knowable<Vec<LiveRecord>>> {
+        self.status().map(StatusSource::registry)
+    }
+
     /// Where the session's status comes from. The default is the agent's
     /// own records when it has a [`StatusSource`], and otherwise only the
     /// OSC 7501 reports its program writes.
@@ -1007,11 +1017,24 @@ pub struct SessionRef {
 /// degrades to `None` on its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveRecord {
-    /// The record's own name, which is its identity: two records for one pid
-    /// cannot both be live.
+    /// The record's own name, which is its identity among its backend's
+    /// records.
     pub file: String,
-    /// The pid it registered under.
+    /// What the session is, among its backend's live sessions, in the
+    /// backend's own terms: Claude Code's pid, Codex's thread id. The
+    /// desktop and the session tools tell sessions apart by it.
+    pub key: String,
+    /// The pid of the process holding the record: the session's own, or one
+    /// its agent shares between sessions ([`Self::shared_process`]).
     pub pid: u32,
+    /// Whether [`Self::pid`] is a process the agent shares between its
+    /// sessions (Codex's app-server daemon), so it is no session's own: it
+    /// is never joined to a hosted session for its status or pid, and has no
+    /// tree of the session's own.
+    pub shared_process: bool,
+    /// Whether the agent records the session's folder only from its first
+    /// message on, and has not yet.
+    pub details_pending: bool,
     /// When that process started, in the agent's words, which keeps a pid
     /// the machine reused from passing for it.
     pub proc_start: Option<String>,
@@ -1071,10 +1094,13 @@ pub struct RecordPin {
 /// wins: the pinned process, then the conversation id, then the pty's pid.
 /// Neither of the last two takes a record that started before the session.
 pub fn join_record<'a>(records: &'a [LiveRecord], join: &RecordJoin) -> Option<&'a LiveRecord> {
+    // A process the agent shares between sessions is no session's own: its
+    // record is never a hosted session's, whatever it names.
+    let own = |record: &&LiveRecord| !record.shared_process;
     if let Some(pin) = &join.pinned {
         // A missing start time on either side is the absence of the guard,
         // not a mismatch.
-        return records.iter().find(|record| {
+        return records.iter().filter(own).find(|record| {
             record.pid == pin.pid
                 && match (&pin.proc_start, &record.proc_start) {
                     (Some(pinned), Some(found)) => pinned == found,
@@ -1091,6 +1117,7 @@ pub fn join_record<'a>(records: &'a [LiveRecord], join: &RecordJoin) -> Option<&
     if let Some(id) = &join.conversation_id
         && let Some(found) = records
             .iter()
+            .filter(own)
             .filter(since_launch)
             .find(|record| record.conversation_id.as_ref() == Some(id))
     {
@@ -1099,6 +1126,7 @@ pub fn join_record<'a>(records: &'a [LiveRecord], join: &RecordJoin) -> Option<&
     join.pty_pid.and_then(|pid| {
         records
             .iter()
+            .filter(own)
             .filter(since_launch)
             .find(|record| record.pid == pid)
     })

@@ -593,6 +593,40 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`session:stopBackground`) runs the agent's own stop (`claude stop
   <job>`), which keeps the conversation, with no window and a bound. Both act
   only on a job a live record of that backend names.
+- Every live session an agent's own records list on the machine, whoever
+  started it, is a `LiveRecord` (`AgentBackend::registry`), keyed by its
+  backend and a key the backend gives it: Claude Code's pid, Codex's thread
+  id. The overview carries the key as `LiveSession.key` (protocol 4.13), and
+  the Sessions page, the tree (`live:<backend>:<key>`) and the session tools
+  tell sessions apart by it, never by pid alone. A hosted session's own key
+  is its record's, or its terminal's pid while it has none.
+- Codex's registry (`agent/codex/registry.rs`) is the threads its server
+  holds: `thread-writer-locks/<thread id>.lock` under `CODEX_HOME`, live
+  while a process holds it. Who holds it is asked of the OS without opening
+  or locking it (`platform/file_holders`: the Restart Manager on Windows,
+  `/proc/locks` on Linux; macOS is Unknown, so no Codex session is listed
+  there). A `codex` TUI is a client of a shared app-server daemon, which
+  holds every thread, so a record's pid is that server's
+  (`LiveSession.sharedProcess`): it is joined to no hosted session for its
+  status or pid and has no tree of its own; a hosted Codex session claims the
+  thread its hook names, so it is listed once. Codex lets a thread go about a
+  minute after the last TUI showing it ends, so an outside Codex session
+  stays listed that long. The activity pass remembers the conversations
+  hosted sessions were in, so a hosted session's thread is never listed as
+  started elsewhere after its tab closes; it is forgotten once Codex lets it
+  go. Asking the OS costs a Restart Manager session on Windows, so the
+  registry is read on a cadence of its own (every 3 s, on a thread of its
+  own), one question over all the lock files first and file by file only
+  when one is held; the pass reads its last answer. Its folder comes from its
+  row in `state_<n>.sqlite` (`threads.cwd`), which Codex writes from the
+  first message on; until then the record says so
+  (`LiveSession.detailsPending`). The database is in WAL mode, and a reader
+  that opens it while Codex does not would leave `-wal` and `-shm` files in
+  Codex's folder, so it is opened only while a thread is held and both files
+  are there; otherwise the folder is unknown. The row's `name`, title, preview and first
+  message are never read: Codex fills `name` with a summary of the
+  conversation itself. A sub-agent's or reviewer's thread (a JSON `source`)
+  is part of another session and is not listed.
 - `floti hook <format>` is the one program that applies a launch's rules
   inside an agent (`crates/host/src/agent/hook`). The agent runs it at a
   session's start, before each tool, when it is blocked and when a turn ends,

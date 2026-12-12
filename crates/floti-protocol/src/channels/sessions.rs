@@ -887,6 +887,25 @@ pub struct LiveSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub background: Option<BackgroundSession>,
+    /// What it is, with `backend`, among the sessions listed: the key its
+    /// backend gives its record, such as Claude Code's pid or Codex's thread
+    /// id, or the terminal's pid for a hosted session with no record. Absent
+    /// from a host before 4.13, whose sessions are told apart by `pid`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub key: Option<String>,
+    /// True when `pid` is a process its agent shares between sessions, such
+    /// as Codex's app-server daemon, which holds every Codex thread: not this
+    /// session's own, so it has no tree of its own. Absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub shared_process: Option<bool>,
+    /// True when its agent records its folder only once the session has a
+    /// first message, and it has none yet: `cwd` is null until then. Absent
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub details_pending: Option<bool>,
 }
 
 /// What an agent's record says of a session it runs in the background.

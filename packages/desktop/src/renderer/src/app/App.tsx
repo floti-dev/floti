@@ -35,6 +35,7 @@ import {
   isSessionOn,
   isProjectPinned,
   isScanRoot,
+  liveSessionId,
   liveSessionsIn,
   moveTab,
   notOpenHere,
@@ -800,7 +801,7 @@ export function App(): JSX.Element {
    * can be thrown away and rebuilt at will, and a selection that unmounted with
    * it would drop whenever somebody looked at another tab.
    */
-  const [selectedLivePid, setSelectedLivePid] = useState<number | null>(null);
+  const [selectedLiveId, setSelectedLiveId] = useState<string | null>(null);
   /** Each pane's body by its group's id, measured to open a pty at roughly the right grid. */
   const bodyRefs = useRef(new Map<number, HTMLDivElement>());
 
@@ -3951,7 +3952,7 @@ export function App(): JSX.Element {
       )) {
         if (live.hostSessionId !== null) continue;
         add(project.path.toLowerCase(), {
-          id: `pid:${String(live.pid)}`,
+          id: `live:${liveSessionId(live)}`,
           label: live.name ?? backendName(live.backend),
           state: live.activity,
           // A background session is what it is, not one started outside Floti.
@@ -4339,7 +4340,7 @@ export function App(): JSX.Element {
       }
       // Somebody else's session has no tab; its row in the sessions pane is
       // where what the desktop can know about it is.
-      setSelectedLivePid(Number(id.slice("pid:".length)));
+      setSelectedLiveId(id.slice("live:".length));
       openSessions();
     },
     [showChild, openSessions],
@@ -5823,8 +5824,10 @@ export function App(): JSX.Element {
             records={sessionsById}
             profileNames={profileNames}
             resources={machineSessions.resources}
-            selectedPid={selectedLivePid}
-            onSelect={(session) => setSelectedLivePid(session?.pid ?? null)}
+            selectedId={selectedLiveId}
+            onSelect={(session) =>
+              setSelectedLiveId(session === null ? null : liveSessionId(session))
+            }
             // Bringing the terminal forward, or opening one here for a session
             // not open here, is what this pane does *to* a session, besides
             // ending one not open here: the pane is for looking, the tab is

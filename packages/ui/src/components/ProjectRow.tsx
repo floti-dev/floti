@@ -282,7 +282,7 @@ export function MissingProjectRow({
 }
 
 export interface SessionRowProps {
-  /** `session:12` for one of Floti's, `pid:4068` for one somebody else started. */
+  /** `session:12` for one of Floti's, `live:<backend>:<key>` (`liveSessionId`) for one somebody else started. */
   id: string
   label: string
   /** Null for a session outside Floti that has not said what it is doing. */

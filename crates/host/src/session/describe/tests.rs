@@ -7,9 +7,17 @@ use floti_protocol::channels::sessions::{
 };
 
 use super::{
-    HostedSessionFacts, SessionDetailInput, describe_duration, describe_session_detail,
-    describe_session_gone, describe_session_listing, held_by,
+    HostedSessionFacts, SessionDetailInput, SessionHandles, describe_duration,
+    describe_session_detail, describe_session_gone, held_by,
 };
+
+/// Fixed handles, so a test can name a session's.
+const HANDLES: SessionHandles = SessionHandles::with_secret([7; 16]);
+
+/// The listing, with the fixed handles.
+fn describe_session_listing(overview: &SessionsOverview, caller: Option<u64>) -> String {
+    super::describe_session_listing(overview, caller, &HANDLES)
+}
 
 const READ_AT: u64 = 1_787_280_000_000;
 
@@ -38,6 +46,9 @@ fn live() -> LiveSession {
         started_at_ms: Some(READ_AT - 600_000),
         conversation_id: Some("fcbc98b5-5d39-41eb-aa14-e2379c06d662".to_owned()),
         background: None,
+        key: None,
+        shared_process: None,
+        details_pending: None,
     }
 }
 
@@ -113,6 +124,7 @@ fn detail_of_hosted(resources: &SessionResources) -> String {
         holding: Some(&holding),
         read_at_ms: READ_AT,
         is_caller: false,
+        handles: &HANDLES,
     })
 }
 
@@ -134,9 +146,15 @@ fn the_listing_marks_the_caller_from_the_id_it_was_given_and_marks_nothing_else(
         Some(7),
     );
 
-    assert!(text.contains("#100  \"mine\"  (this session)"), "{text}");
-    assert!(text.contains("#200  \"theirs\""), "{text}");
-    assert!(!text.contains("#200  \"theirs\"  (this session)"), "{text}");
+    assert!(
+        text.contains("  \"mine\"  (this session)\n    pid          100\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("  \"theirs\"\n    pid          200\n"),
+        "{text}"
+    );
+    assert!(!text.contains("\"theirs\"  (this session)"), "{text}");
     // Exactly one, whatever else is in the listing: the marking comes from the
     // bearer token upstream, and two of them would mean it had come from
     // something the caller said.
@@ -198,6 +216,7 @@ fn the_listing_and_the_detail_say_a_background_session_is_one_and_never_that_it_
         holding: None,
         read_at_ms: READ_AT,
         is_caller: false,
+        handles: &HANDLES,
     });
     assert!(
         detail.contains("Background   yes, shown in no terminal"),
@@ -226,6 +245,7 @@ fn neither_the_listing_nor_the_detail_says_a_background_sessions_job() {
             holding: None,
             read_at_ms: READ_AT,
             is_caller: false,
+            handles: &HANDLES,
         });
         for said in [&text, &detail] {
             assert!(!said.contains("84fd6118"), "{said}");
@@ -362,6 +382,7 @@ fn detail_says_what_is_knowable_about_a_session_the_host_did_not_start_and_no_mo
         holding: None,
         read_at_ms: READ_AT,
         is_caller: false,
+        handles: &HANDLES,
     });
     assert!(text.contains("Floti did not start this session"), "{text}");
     assert!(text.contains(r"C:\repos\api"), "{text}");
@@ -388,6 +409,7 @@ fn detail_carries_the_branch_as_the_branch_at_spawn_not_as_the_branch_now() {
         holding: None,
         read_at_ms: READ_AT,
         is_caller: true,
+        handles: &HANDLES,
     });
     assert!(text.contains("(this session)"), "{text}");
     assert!(text.contains("feat/cart (the branch at spawn"), "{text}");
@@ -552,4 +574,54 @@ fn durations_read_the_way_a_person_would_say_them() {
     assert_eq!(describe_duration(4 * 60_000), "4m");
     assert_eq!(describe_duration(90 * 60_000), "1h 30m");
     assert_eq!(describe_duration(30 * 60 * 60_000), "1d 6h");
+}
+
+#[test]
+fn a_session_on_a_shared_process_says_so_with_its_folder_pending_and_its_key_unsaid() {
+    const THREAD: &str = "01a2b3c4-0000-7000-8000-00000000000a";
+    let session = LiveSession {
+        backend: BackendId::new("codex"),
+        pid: 21016,
+        cwd: None,
+        name: None,
+        activity: None,
+        status_since_ms: None,
+        conversation_id: Some(THREAD.to_owned()),
+        key: Some(THREAD.to_owned()),
+        shared_process: Some(true),
+        details_pending: Some(true),
+        ..live()
+    };
+    let text = describe_session_listing(&overview(vec![session.clone()]), None);
+    assert!(!text.contains(THREAD), "{text}");
+    assert!(
+        text.contains(&format!("session {}  (unnamed)\n", HANDLES.of(&session))),
+        "{text}"
+    );
+    assert!(
+        text.contains("pid          21016 - a process codex shares between its sessions, not this session's own"),
+        "{text}"
+    );
+    assert!(
+        text.contains("working in   not recorded yet - its agent records the folder from the session's first message on"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "status       unknown - its agent records that it is running, not what it is doing"
+        ),
+        "{text}"
+    );
+
+    // The handle is the backend and key under the host's secret: the same
+    // session keeps it, another key or another secret gives another.
+    let handle = HANDLES.of(&session);
+    assert_eq!(handle.len(), 10);
+    assert_eq!(handle, HANDLES.of(&session.clone()));
+    let other = LiveSession {
+        key: Some("01a2b3c4-0000-7000-8000-00000000000b".to_owned()),
+        ..session.clone()
+    };
+    assert_ne!(handle, HANDLES.of(&other));
+    assert_ne!(handle, SessionHandles::with_secret([8; 16]).of(&session));
 }

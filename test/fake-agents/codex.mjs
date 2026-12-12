@@ -17,6 +17,18 @@
 //   and the answer as an `assistant` message item and an `agent_message`
 //   event; each tool call adds its call item and its output item. Every line
 //   is `{ timestamp, type, payload }`.
+// - Its server's record of the thread, as 0.177.3's daemon keeps one: it holds
+//   `$CODEX_HOME/thread-writer-locks/<id>.lock` while it runs (open on
+//   Windows and macOS; on Linux, where Node takes no lock, `flock -s` holds a
+//   shared one for it until its input ends with the fake, so a test can hold
+//   it too), and removes the file as it exits, unless `$CODEX_HOME` has a
+//   `fake-leaves-lock-files` file, for a test standing in for a server that
+//   holds a thread after its TUI ends; ended hard, it leaves the file unheld,
+//   as a server that died does. `$CODEX_HOME/state_5.sqlite` open in WAL mode
+//   from its start until it ends, and from its first message on its
+//   thread's row there
+//   (`threads`: id, cwd in Windows' long-path form there, `source` `cli`,
+//   `cli_version`, `created_at_ms`), written as the rollout is.
 // - `codex resume <id> [options] [prompt]` reopens the conversation whose
 //   rollout ends in `<id>`, under the same options (`-C` included): it
 //   appends to that rollout, redraws the earlier turns, and reports
@@ -108,7 +120,17 @@
 
 import { spawn, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   ENABLE_BRACKETED_PASTE,
@@ -532,9 +554,108 @@ const stamp = `${day.join('-')}T${pad(started.getHours())}-${pad(started.getMinu
 const rollout = resumedRollout ?? join(home, 'sessions', ...day, `rollout-${stamp}-${conversation}.jsonl`)
 // On a resume the hooks are told the same file in Windows' long-path form.
 const transcriptPath = onWindows && resumeId !== null ? `\\\\?\\${rollout}` : rollout
+// ---------------------------------------------------------------------------
+// Its server's records of the thread
+// ---------------------------------------------------------------------------
+
+const threadLock = join(home, 'thread-writer-locks', `${conversation}.lock`)
+/** What holds the lock: the open file, or on Linux the `flock` holding it. */
+let lockHolder = null
+
+/** Takes the thread's lock for as long as this runs. */
+function holdThreadLock() {
+  if (home === '') return
+  mkdirSync(dirname(threadLock), { recursive: true })
+  const fd = openSync(threadLock, 'w')
+  if (process.platform === 'linux') {
+    closeSync(fd)
+    // Its lock is held until its input ends, which this process's end ends.
+    lockHolder = spawn('flock', ['-s', threadLock, 'cat'], { stdio: ['pipe', 'ignore', 'ignore'] })
+  } else {
+    lockHolder = fd
+  }
+}
+
+/** Lets the thread go: the lock released and its file removed. */
+function releaseThreadLock() {
+  if (lockHolder === null) return
+  if (typeof lockHolder === 'number') closeSync(lockHolder)
+  else {
+    lockHolder.stdin.end()
+    lockHolder.kill()
+  }
+  lockHolder = null
+  if (!existsSync(join(home, 'fake-leaves-lock-files'))) rmSync(threadLock, { force: true })
+}
+
+/** The state database while it runs, as Codex keeps it open; null with none. */
+let stateDb = null
+
+/**
+ * Opens the state database in WAL mode for as long as it runs, its `threads`
+ * table made if it is new, as Codex keeps one from its start. Nothing with
+ * no `CODEX_HOME`.
+ */
+function openState() {
+  if (home === '') return
+  // The module is experimental on Node 22, and its warning would land on the
+  // screen.
+  const emit = process.emitWarning
+  process.emitWarning = (warning, ...rest) => {
+    const type = typeof rest[0] === 'string' ? rest[0] : rest[0]?.type
+    if (type !== 'ExperimentalWarning') emit.call(process, warning, ...rest)
+  }
+  let sqlite
+  try {
+    sqlite = process.getBuiltinModule('node:sqlite')
+  } finally {
+    process.emitWarning = emit
+  }
+  const db = new sqlite.DatabaseSync(join(home, 'state_5.sqlite'))
+  try {
+    db.exec('PRAGMA busy_timeout = 5000')
+    db.exec('PRAGMA journal_mode = WAL')
+    db.exec(
+      'CREATE TABLE IF NOT EXISTS threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL, ' +
+        'created_at INTEGER NOT NULL, source TEXT NOT NULL, cwd TEXT NOT NULL, ' +
+        "title TEXT NOT NULL DEFAULT '', cli_version TEXT NOT NULL DEFAULT '', created_at_ms INTEGER, name TEXT)"
+    )
+  } catch (error) {
+    db.close()
+    throw error
+  }
+  stateDb = db
+}
+
+/** Closes the state database, as Codex does when it ends. */
+function closeState() {
+  stateDb?.close()
+  stateDb = null
+}
+
+/** The thread's row in the state database, written once. */
+function recordThread() {
+  if (stateDb === null) return
+  stateDb
+    .prepare(
+      'INSERT OR IGNORE INTO threads (id, rollout_path, created_at, source, cwd, cli_version, created_at_ms) ' +
+        'VALUES (?, ?, ?, ?, ?, ?, ?)'
+    )
+    .run(
+      conversation,
+      rollout,
+      Math.floor(started.getTime() / 1000),
+      'cli',
+      onWindows ? `\\\\?\\${cwd}` : cwd,
+      VERSION,
+      started.getTime()
+    )
+}
+
 /** Adds one line to the rollout, which starts with `session_meta` when it is first written. */
 const appendRollout = (type, payload) => {
   if (!existsSync(rollout)) {
+    recordThread()
     mkdirSync(dirname(rollout), { recursive: true })
     const meta = {
       session_id: conversation,
@@ -773,6 +894,8 @@ function exit(code) {
   if (exiting) return
   exiting = true
   report(['state=clear'], { app: false })
+  releaseThreadLock()
+  closeState()
   log.exitCode = code
   saveLog()
   process.exit(code)
@@ -1212,6 +1335,8 @@ watchOwner(home, () => exit(0))
 loadServers()
 readWalk()
 saveLog()
+holdThreadLock()
+openState()
 runHook('SessionStart', { source: resumeId === null ? 'startup' : 'resume' })
 out(`\x1b[2J\x1b[H>_ OpenAI Codex (v${VERSION}, fake)\r\n  directory: ${cwd}\r\n\r\n`)
 if (resumeId !== null) redrawEarlierTurns()

@@ -165,6 +165,30 @@ impl FakeCodex {
         let _ = std::fs::remove_file(self.home.join("fake-models-hang.pids"));
     }
 
+    /// Makes every run leave its thread's lock file as it ends, for a test
+    /// that holds it after, as Codex's server holds a thread after its TUI
+    /// ends.
+    pub fn leave_lock_files(&self) {
+        std::fs::write(self.home.join("fake-leaves-lock-files"), "")
+            .expect("write fake-leaves-lock-files");
+    }
+
+    /// Starts it in `cwd` as a person does in a terminal of their own,
+    /// outside any host, its input held open until it is told to quit
+    /// ([`OutsideCodex::quit`]) or dropped, which ends it.
+    pub fn start_outside(&self, cwd: &Path) -> OutsideCodex {
+        let child = std::process::Command::new(node())
+            .arg(self.package_script())
+            .current_dir(cwd)
+            .env("CODEX_HOME", &self.home)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("start the fake codex");
+        OutsideCodex { child }
+    }
+
     /// Every run log the fake has written, in no order.
     pub fn logs(&self) -> Vec<Value> {
         let Ok(entries) = std::fs::read_dir(self.home.join("fake-agent")) else {
@@ -210,4 +234,40 @@ fn install_package(prefix: &Path) -> PathBuf {
     )
     .expect("the package's script");
     launcher::Native.write_npm_bin(prefix, "codex", &bin.join("codex.js"), node())
+}
+
+/// The fake Codex run outside any host, ended when dropped.
+#[derive(Debug)]
+pub struct OutsideCodex {
+    child: std::process::Child,
+}
+
+impl OutsideCodex {
+    /// Its pid.
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
+    /// Types `text` into it, as a person does.
+    pub fn type_text(&mut self, text: &str) {
+        use std::io::Write;
+        let input = self.child.stdin.as_mut().expect("its input is held");
+        input
+            .write_all(text.as_bytes())
+            .expect("type into the fake codex");
+        input.flush().expect("type into the fake codex");
+    }
+
+    /// Ends its input, which quits it as Ctrl-D does, and waits for it.
+    pub fn quit(mut self) {
+        drop(self.child.stdin.take());
+        self.child.wait().expect("the fake codex ends");
+    }
+}
+
+impl Drop for OutsideCodex {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }

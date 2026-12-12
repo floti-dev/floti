@@ -19,8 +19,8 @@ use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{
-    FakeAgent, FakeAgentBackend, GitRepo, HostProcess, PATIENCE, RunningHost, TestClient, TestDirs,
-    record_test_host,
+    FakeAgent, FakeAgentBackend, FakeCodex, GitRepo, HostProcess, PATIENCE, RunningHost,
+    TestClient, TestDirs, record_test_host,
 };
 use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::agent_browser::{
@@ -30,7 +30,8 @@ use floti_protocol::channels::agent_browser::{
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
-    CloseSessionRequest, SessionClose, SessionList, SessionStart, StartSessionRequest,
+    CloseSessionRequest, SessionClose, SessionList, SessionStart, SessionsOverview,
+    StartSessionRequest,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::message::{ErrorCode, ErrorReply};
@@ -408,11 +409,18 @@ fn strings(value: &Value) -> Vec<String> {
         .collect()
 }
 
-/// The block `sessions_list` printed for `pid`, or empty when there is none.
+/// The block `sessions_list` printed for the session whose own pid is
+/// `pid`, or empty when there is none.
 fn block_for(listing: &str, pid: u32) -> String {
+    let line = format!("\n    pid          {pid}");
     listing
         .split("\n\n")
-        .find(|block| block.starts_with(&format!("#{pid}  ")))
+        .find(|block| {
+            block.starts_with("session ")
+                && block
+                    .match_indices(&line)
+                    .any(|(at, _)| block[at + line.len()..].starts_with('\n'))
+        })
         .unwrap_or_default()
         .to_owned()
 }
@@ -1188,19 +1196,26 @@ async fn s14_s16_s19_s22_s23_sessions_see_every_live_session_and_nothing_of_anot
         "{elsewhere}"
     );
     assert_eq!(listing.matches("(this session)").count(), 1, "{listing}");
-    assert_eq!(
-        block_for(&listing, alpha.pid).lines().next().unwrap(),
-        format!("#{}  \"alpha\"  (this session)", alpha.pid)
-    );
+    let own = block_for(&listing, alpha.pid)
+        .lines()
+        .next()
+        .unwrap()
+        .to_owned();
+    assert!(own.starts_with("session "), "{own}");
+    assert!(own.ends_with("  \"alpha\"  (this session)"), "{own}");
     let (_, as_beta) = beta.list().await;
     assert_eq!(as_beta.matches("(this session)").count(), 1, "{as_beta}");
-    assert_eq!(
-        block_for(&as_beta, beta.pid).lines().next().unwrap(),
-        format!("#{}  \"beta\"  (this session)", beta.pid)
+    let beta_line = block_for(&as_beta, beta.pid)
+        .lines()
+        .next()
+        .unwrap()
+        .to_owned();
+    assert!(
+        beta_line.ends_with("  \"beta\"  (this session)"),
+        "{beta_line}"
     );
 
     // S19: no pid, or arguments naming another session, is the caller.
-    let own = format!("#{}  \"alpha\"  (this session)", alpha.pid);
     let (failed, detail) = alpha.detail(json!({})).await;
     assert!(!failed, "{detail}");
     assert_eq!(detail.lines().next().unwrap(), own);
@@ -1370,7 +1385,11 @@ async fn s17_another_hosted_session_is_detailed_as_itself_with_its_children_and_
     let (failed, detail) = alpha.detail(json!({ "pid": run.pid })).await;
     assert!(!failed, "{detail}");
     let lines: Vec<&str> = detail.lines().collect();
-    assert_eq!(lines[0], format!("#{}  \"beta\"", run.pid));
+    assert!(
+        lines[0].starts_with("session ") && lines[0].ends_with("  \"beta\""),
+        "{detail}"
+    );
+    assert_eq!(lines[2], format!("pid          {}", run.pid), "{detail}");
     assert!(
         detail.contains(&format!("working in   {}", beta_record.cwd)),
         "{detail}"
@@ -2005,4 +2024,156 @@ async fn s6_a_session_whose_port_is_taken_runs_on_without_tools_and_the_log_says
         (!alive(alpha.pid)).then_some(())
     })
     .await;
+}
+
+/// The next publication on `subscription` that `wanted` picks, up to the
+/// shared patience.
+async fn overview_where(
+    client: &mut TestClient,
+    subscription: u64,
+    what: &str,
+    wanted: impl Fn(&SessionsOverview) -> bool,
+) -> SessionsOverview {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let payload = match client.next(left).await {
+            Some(Message::Event(event)) if event.subscription == subscription => event.payload,
+            Some(Message::Snapshot(snapshot)) if snapshot.subscription == subscription => {
+                snapshot.state
+            }
+            Some(_) => continue,
+            None => panic!("never: {what}"),
+        };
+        let overview: SessionsOverview = from_payload(&payload).expect("an overview");
+        if wanted(&overview) {
+            return overview;
+        }
+    }
+}
+
+/// A fake Codex run's thread, once the run is listening.
+async fn codex_thread(codex: &FakeCodex, cwd: &Path) -> String {
+    eventually("the fake codex listens", async || {
+        codex.logs().into_iter().find_map(|log| {
+            (log["listening"] == true
+                && log["cwd"]
+                    .as_str()
+                    .is_some_and(|logged| same_folder(Path::new(logged), cwd)))
+            .then(|| log["conversation"].as_str().unwrap().to_owned())
+        })
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hosted_codex_sessions_thread_held_after_it_ends_is_never_listed_as_started_elsewhere() {
+    let world = World::new();
+    let codex = FakeCodex::install(&world.dirs);
+    codex.leave_lock_files();
+    let mut config = world.config();
+    config
+        .backends
+        .push(Arc::new(codex.backend()) as Arc<dyn AgentBackend>);
+    let host = RunningHost::start(config);
+    let mut client = world.client().await;
+    let caller = world
+        .claude_session(&mut client, &world.folder("caller"), "caller", None)
+        .await;
+    client.subscribe_on(40, "sessions:overview").await;
+
+    let hosted_folder = world.folder("hosted codex");
+    let hosted = start(
+        &mut client,
+        &hosted_folder,
+        "hosted codex",
+        Some(BackendId::new("codex")),
+        None,
+    )
+    .await;
+    let thread = codex_thread(&codex, &hosted_folder).await;
+    let lock = codex
+        .home()
+        .join("thread-writer-locks")
+        .join(format!("{thread}.lock"));
+    if floti_host::platform::file_holders::FileHolders::holders(
+        &floti_host::platform::file_holders::Native,
+        &lock,
+    ) == Knowable::Unknown
+    {
+        // This OS cannot say who holds a file yet: no Codex session is
+        // listed at all.
+        host.stop(HostStopReason::Stop).await;
+        return;
+    }
+    overview_where(
+        &mut client,
+        40,
+        "the hosted session is in its thread",
+        |overview| {
+            overview.sessions.iter().any(|session| {
+                session.host_session_id == Some(hosted.id)
+                    && session.conversation_id.as_deref() == Some(thread.as_str())
+            })
+        },
+    )
+    .await;
+
+    // Codex's server keeps the thread after its TUI ends: this test holds
+    // its lock in the server's place, from before the session ends.
+    let server = std::fs::File::open(&lock).expect("the thread's lock file");
+    server.lock_shared().expect("hold the thread's lock");
+    close(&mut client, &hosted).await;
+
+    // A session started elsewhere after it ended is listed, so the registry
+    // has been read since; the ended session's thread is not.
+    let elsewhere = world.folder("elsewhere");
+    let outside = codex.start_outside(&elsewhere);
+    let other = codex_thread(&codex, &elsewhere).await;
+    let overview = overview_where(
+        &mut client,
+        40,
+        "the outside session is listed",
+        |overview| {
+            overview
+                .sessions
+                .iter()
+                .any(|session| session.key.as_deref() == Some(other.as_str()))
+        },
+    )
+    .await;
+    let codex_keys: Vec<_> = overview
+        .sessions
+        .iter()
+        .filter(|session| session.backend == BackendId::new("codex"))
+        .map(|session| (session.host_session_id, session.key.clone()))
+        .collect();
+    assert_eq!(codex_keys, [(None, Some(other.clone()))], "{overview:#?}");
+    assert!(
+        floti_host::platform::file_holders::FileHolders::holders(
+            &floti_host::platform::file_holders::Native,
+            &lock,
+        ) != Knowable::Known(Vec::new()),
+        "the ended session's thread is still held"
+    );
+
+    // sessions_list shows the one started elsewhere, on Codex's server, and
+    // not the ended one.
+    let listing = eventually("sessions_list shows the outside session", async || {
+        let (failed, listing) = caller.list().await;
+        assert!(!failed, "{listing}");
+        listing
+            .contains("shares between its sessions")
+            .then_some(listing)
+    })
+    .await;
+    assert_eq!(
+        listing.matches("shares between its sessions").count(),
+        1,
+        "{listing}"
+    );
+
+    outside.quit();
+    drop(server);
+    host.stop(HostStopReason::Stop).await;
 }

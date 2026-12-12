@@ -14,7 +14,8 @@
 //! shell that runs a command line (`command_shell`), the user's own `PATH`
 //! (`user_path`), putting an update in place (`installs`), floti
 //! installed on its own (`standalone`), a file something holds for a
-//! moment (`held_files`) and how paths are spelled (`path_style`). A
+//! moment (`held_files`), how paths are spelled (`path_style`) and which
+//! processes hold a file (`file_holders`). A
 //! compile-time OS conditional (`cfg`, `cfg!` or `cfg_attr` naming `windows`, `unix`, `target_os`,
 //! `target_family`, `target_vendor` or `target_env`) may appear only in
 //! those folders, and in `src/platform/mod.rs`, which refuses any other OS.
@@ -46,6 +47,7 @@ const CONCERNS: &[&str] = &[
     "standalone",
     "held_files",
     "path_style",
+    "file_holders",
 ];
 
 /// The words that make a `cfg` depend on the OS.

@@ -58,6 +58,79 @@ use floti_protocol::channels::sessions::{
 #[cfg(test)]
 mod tests;
 
+/// How the tools name a session to a caller: a handle the host derives from
+/// the session's backend and key, salted with a secret the host draws at its
+/// start, so the same session keeps its handle while the host runs.
+///
+/// **Not the key itself**, because a key can be a conversation id: Codex's is
+/// its thread id, which is the name of the thread's rollout. A handle cannot
+/// be turned back into the key, or checked against a transcript's name, by
+/// anybody without the secret, which never leaves the host. A pid is no
+/// secret and is said as it is.
+#[derive(Clone)]
+pub struct SessionHandles {
+    secret: [u8; 16],
+}
+
+impl SessionHandles {
+    /// Handles under a new random secret.
+    pub fn new() -> Self {
+        let mut secret = [0u8; 16];
+        getrandom::fill(&mut secret).expect("the OS gives random bytes");
+        Self { secret }
+    }
+
+    /// Handles under `secret`, for a test that needs them fixed.
+    #[cfg(test)]
+    pub const fn with_secret(secret: [u8; 16]) -> Self {
+        Self { secret }
+    }
+
+    /// The handle of `session`: ten hex digits.
+    pub fn of(&self, session: &LiveSession) -> String {
+        let key = session
+            .key
+            .clone()
+            .unwrap_or_else(|| session.pid.to_string());
+        let mut hash = crate::sha256::Sha256::new();
+        hash.update(&self.secret);
+        hash.update(session.backend.as_str().as_bytes());
+        hash.update(&[0]);
+        hash.update(key.as_bytes());
+        hash.finish_hex()[..10].to_owned()
+    }
+}
+
+/// Says nothing of the secret.
+impl std::fmt::Debug for SessionHandles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SessionHandles")
+    }
+}
+
+impl Default for SessionHandles {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Whether `pid` is a process its agent shares between sessions.
+fn shares_its_pid(session: &LiveSession) -> bool {
+    session.shared_process == Some(true)
+}
+
+/// The pid, and for a process the agent shares what that means.
+fn describe_pid(session: &LiveSession) -> String {
+    if shares_its_pid(session) {
+        format!(
+            "{} - a process {} shares between its sessions, not this session's own",
+            session.pid, session.backend
+        )
+    } else {
+        session.pid.to_string()
+    }
+}
+
 /// What the host knows about one of its own sessions, beyond the registry
 /// record.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,6 +265,8 @@ pub struct SessionDetailInput<'a> {
     /// Whether this is the caller's own session, as its bearer token
     /// identifies it.
     pub is_caller: bool,
+    /// How sessions are named to the caller.
+    pub handles: &'a SessionHandles,
 }
 
 /// A duration a person reads, from a millisecond count. Never negative.
@@ -252,6 +327,9 @@ fn describe_status(session: &LiveSession, read_at_ms: u64) -> String {
             "unknown - Floti started it and its agent has not written a record for it yet"
                 .to_owned()
         }
+        None if shares_its_pid(session) => {
+            "unknown - its agent records that it is running, not what it is doing".to_owned()
+        }
         None => "unknown - it has registered but published no status Floti recognises".to_owned(),
         Some(SessionActivity::Waiting) => {
             // The agent's own sentence, verbatim and never matched against: it
@@ -281,10 +359,13 @@ fn describe_name(session: &LiveSession) -> String {
 }
 
 fn describe_cwd(session: &LiveSession) -> &str {
-    session
-        .cwd
-        .as_deref()
-        .unwrap_or("unknown - the record carries no working directory")
+    match (session.cwd.as_deref(), session.details_pending) {
+        (Some(cwd), _) => cwd,
+        (None, Some(true)) => {
+            "not recorded yet - its agent records the folder from the session's first message on"
+        }
+        (None, _) => "unknown - the record carries no working directory",
+    }
 }
 
 fn caller_mark(is_caller: bool) -> &'static str {
@@ -320,6 +401,7 @@ fn caller_mark(is_caller: bool) -> &'static str {
 pub fn describe_session_listing(
     overview: &SessionsOverview,
     caller_host_session_id: Option<u64>,
+    handles: &SessionHandles,
 ) -> String {
     let sessions = &overview.sessions;
     if sessions.is_empty() {
@@ -354,11 +436,12 @@ pub fn describe_session_listing(
             };
             [
                 format!(
-                    "#{}  {}{}",
-                    session.pid,
+                    "session {}  {}{}",
+                    handles.of(session),
                     describe_name(session),
                     caller_mark(is_caller)
                 ),
+                format!("    pid          {}", describe_pid(session)),
                 format!("    agent        {}", session.backend),
                 format!("    working in   {}", describe_cwd(session)),
                 format!("    status       {}", describe_status(session, overview.read_at_ms)),
@@ -377,7 +460,7 @@ pub fn describe_session_listing(
         // to parse.
         blocks.join("\n\n"),
         String::new(),
-        "session_detail takes one of the pids above; sessions_send takes the number of a session in a Floti tab.".to_owned(),
+        "session_detail takes one of the sessions above, or a pid that is one session's own; sessions_send takes the number of a session in a Floti tab.".to_owned(),
     ]
     .join("\n")
 }
@@ -486,16 +569,18 @@ pub fn describe_session_detail(input: SessionDetailInput<'_>) -> String {
         holding,
         read_at_ms,
         is_caller,
+        handles,
     } = input;
 
     let mut lines = vec![
         format!(
-            "#{}  {}{}",
-            session.pid,
+            "session {}  {}{}",
+            handles.of(session),
             describe_name(session),
             caller_mark(is_caller)
         ),
         String::new(),
+        format!("pid          {}", describe_pid(session)),
         format!("working in   {}", describe_cwd(session)),
         format!("status       {}", describe_status(session, read_at_ms)),
     ];
@@ -552,6 +637,23 @@ pub fn describe_session_detail(input: SessionDetailInput<'_>) -> String {
     lines.push(String::new());
     lines.extend(describe_resources(holding, read_at_ms));
     lines.join("\n")
+}
+
+/// The answer for a session handle nothing on this machine answers to any
+/// more.
+pub fn describe_handle_gone(handle: &str) -> String {
+    format!(
+        "No agent session {handle} is running on this machine.\n\n\
+         It may have ended since you listed. Call sessions_list again for what is running now."
+    )
+}
+
+/// The answer for a pid that is not one session's own: a process an agent
+/// shares between `count` of its sessions.
+pub fn describe_shared_pid(pid: u32, backend: &str, count: usize) -> String {
+    format!(
+        "pid {pid} is a process {backend} shares between {count} of its sessions, so it names none of them. Pass session, as sessions_list prints it, for one of them."
+    )
 }
 
 /// The answer for a pid nothing on this machine is running under any more.

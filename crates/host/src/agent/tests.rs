@@ -272,7 +272,10 @@ fn parts_not_taken_reads_every_overlay_and_names_each_part_once() {
 fn live(pid: u32, conversation: &str, proc_start: Option<&str>) -> LiveRecord {
     LiveRecord {
         file: format!("{pid}.json"),
+        key: pid.to_string(),
         pid,
+        shared_process: false,
+        details_pending: false,
         proc_start: proc_start.map(str::to_owned),
         conversation_id: Some(conversation.to_owned()),
         cwd: None,
@@ -328,6 +331,38 @@ fn a_session_joins_its_pinned_process_then_its_conversation_then_its_pty() {
     // A start time missing on either side is no guard, not a mismatch.
     assert_eq!(join(None, None, pin(20, Some("t20"))), Some(20));
     assert_eq!(join(None, None, pin(30, None)), Some(30));
+}
+
+#[test]
+fn a_record_held_by_a_process_the_agent_shares_is_never_a_hosted_sessions_own() {
+    // One process holds every thread: its pid and the conversation both
+    // match, and still neither joins it, pinned or not.
+    let shared = LiveRecord {
+        file: "t-1.lock".into(),
+        key: "t-1".into(),
+        shared_process: true,
+        ..live(40, "t-1", Some("t40"))
+    };
+    let records = [shared];
+    for join in [
+        RecordJoin {
+            conversation_id: Some("t-1".into()),
+            pty_pid: Some(40),
+            pinned: None,
+            started_at_ms: None,
+        },
+        RecordJoin {
+            conversation_id: None,
+            pty_pid: None,
+            pinned: Some(RecordPin {
+                pid: 40,
+                proc_start: Some("t40".into()),
+            }),
+            started_at_ms: None,
+        },
+    ] {
+        assert_eq!(join_record(&records, &join), None, "{join:?}");
+    }
 }
 
 #[test]

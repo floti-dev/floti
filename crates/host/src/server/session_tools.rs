@@ -59,8 +59,9 @@ use crate::agent_tools::{
     CallToolResult, Caller, ContentBlock, JsonObject, Tool, ToolFamily, ToolFuture,
 };
 use crate::session::describe::{
-    HostedSessionFacts, SessionDetailInput, describe_session_detail, describe_session_gone,
-    describe_session_listing, held_by,
+    HostedSessionFacts, SessionDetailInput, SessionHandles, describe_handle_gone,
+    describe_session_detail, describe_session_gone, describe_session_listing, describe_shared_pid,
+    held_by,
 };
 
 /// The session tools as the desktop serves them today: name, route,
@@ -266,38 +267,59 @@ impl ToolFamily for SessionTools {
     }
 }
 
+/// How the tools name sessions while this host runs.
+static HANDLES: LazyLock<SessionHandles> = LazyLock::new(SessionHandles::new);
+
 /// `sessions_list`: the listing as of now, the caller marked by its token.
 async fn list(world: Arc<dyn SessionsWorld>, me: Option<u64>) -> CallToolResult {
     match overview(&world).await {
-        Some(overview) => text(describe_session_listing(&overview, me)),
+        Some(overview) => text(describe_session_listing(&overview, me, &HANDLES)),
         None => problem(STILL_STARTING),
     }
 }
 
-/// `session_detail`: the session under the pid asked for, or the caller's
-/// own with none.
+/// Which session `session_detail` is asked about.
+#[derive(Debug, Clone)]
+enum Asked {
+    /// The caller's own.
+    Mine,
+    /// The session sessions_list printed with this handle.
+    Handle(String),
+    /// The session whose own process this is.
+    Pid(u32),
+}
+
+/// `session_detail`: the session asked for by its handle or its own pid, or
+/// the caller's own with neither.
 async fn detail(
     world: Arc<dyn SessionsWorld>,
     me: Option<u64>,
     arguments: &JsonObject,
 ) -> CallToolResult {
-    let asked = match arguments.get("pid") {
-        Some(Value::Number(number)) => {
+    let asked = match (arguments.get("session"), arguments.get("pid")) {
+        (Some(Value::String(handle)), _) if !handle.trim().is_empty() => {
+            Asked::Handle(handle.trim().to_ascii_lowercase())
+        }
+        (_, Some(Value::Number(number))) => {
             match number.as_u64().and_then(|pid| u32::try_from(pid).ok()) {
-                Some(pid) => Some(pid),
+                Some(pid) => Asked::Pid(pid),
                 None => return problem("A pid is a whole number, as sessions_list prints it."),
             }
         }
-        // Anything that is not a number is no pid: the caller's own session.
-        _ => None,
+        // Anything else names no session: the caller's own.
+        _ => Asked::Mine,
     };
+    let handles: &SessionHandles = &HANDLES;
     let find = |overview: &SessionsOverview| -> Option<LiveSession> {
         overview
             .sessions
             .iter()
-            .find(|session| match asked {
-                Some(pid) => session.pid == pid,
-                None => me.is_some() && session.host_session_id == me,
+            .find(|session| match &asked {
+                Asked::Handle(handle) => handles.of(session) == *handle,
+                // A process an agent shares between sessions is none of
+                // theirs.
+                Asked::Pid(pid) => session.pid == *pid && session.shared_process != Some(true),
+                Asked::Mine => me.is_some() && session.host_session_id == me,
             })
             .cloned()
     };
@@ -327,8 +349,23 @@ async fn detail(
 
     let Some(target) = target else {
         return match asked {
-            Some(pid) => problem(&describe_session_gone(pid)),
-            None => problem(NO_LIVE_SESSION),
+            Asked::Handle(handle) => problem(&describe_handle_gone(&handle)),
+            Asked::Pid(pid) => {
+                let sharing: Vec<&LiveSession> = overview
+                    .sessions
+                    .iter()
+                    .filter(|session| session.pid == pid)
+                    .collect();
+                match sharing.first() {
+                    Some(first) => problem(&describe_shared_pid(
+                        pid,
+                        first.backend.as_str(),
+                        sharing.len(),
+                    )),
+                    None => problem(&describe_session_gone(pid)),
+                }
+            }
+            Asked::Mine => problem(NO_LIVE_SESSION),
         };
     };
 
@@ -356,6 +393,7 @@ async fn detail(
         holding: holding.as_ref(),
         read_at_ms: overview.read_at_ms,
         is_caller: me.is_some() && target.host_session_id == me,
+        handles,
     }))
 }
 

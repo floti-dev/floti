@@ -129,7 +129,7 @@ impl Hosted {
         if backend.background().is_none() {
             return Err(no_background(backend.as_ref()));
         }
-        let records = match backend.status().map(|status| status.registry()) {
+        let records = match backend.registry() {
             Some(Knowable::Known(records)) => records,
             Some(Knowable::Unknown) | None => {
                 return Err(format!(

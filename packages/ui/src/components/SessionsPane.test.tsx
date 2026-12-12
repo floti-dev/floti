@@ -7,6 +7,7 @@ import type {
   SessionRecord,
   SessionResources,
 } from "@floti/core";
+import { liveSessionId } from "@floti/core/types";
 import {
   SessionsPane,
   type SessionsPaneHost,
@@ -32,6 +33,9 @@ function live(
     claudeSessionId: null,
     backend: "claude-code",
     background: null,
+    key: String(over.pid),
+    sharedProcess: false,
+    detailsPending: false,
     ...over,
   };
 }
@@ -153,7 +157,7 @@ function renderPane(
       [3, row(3, "quiet", "C:\\work\\quiet")],
     ]),
     resources: new Map(RESOURCES),
-    selectedPid: null,
+    selectedId: null,
     onSelect: vi.fn(),
     onOpenSession: vi.fn(),
     onReveal: vi.fn(),
@@ -190,7 +194,7 @@ describe("SessionsPane", () => {
     });
     renderPane({
       sessions: [failing, asking],
-      selectedPid: failing.pid,
+      selectedId: liveSessionId(failing),
     });
     const inDesktop = screen.getByRole("region", { name: "In Floti" });
     const [shop, docs] = within(inDesktop).getAllByRole("button");
@@ -235,7 +239,7 @@ describe("SessionsPane", () => {
   });
 
   it("shows a hosted session’s own children and ports, and nothing of another session’s", async () => {
-    const props = renderPane({ selectedPid: SHOP.pid });
+    const props = renderPane({ selectedId: liveSessionId(SHOP) });
     expect(
       screen.getByRole("heading", { level: 2, name: "shop" }),
     ).toBeDefined();
@@ -261,7 +265,7 @@ describe("SessionsPane", () => {
   });
 
   it("says a session with no children is running nothing but itself, and draws no tree rows", () => {
-    renderPane({ selectedPid: QUIET.pid });
+    renderPane({ selectedId: liveSessionId(QUIET) });
     const tree = screen.getByRole("region", { name: "Process tree" });
     expect(items(tree)).toEqual([]);
     expect(tree.textContent).toContain(
@@ -272,7 +276,7 @@ describe("SessionsPane", () => {
   it("says unknown for both the tree and the ports when the machine could not be asked, never nothing", () => {
     const [, shop] = RESOURCES[0] as [number, SessionResources];
     renderPane({
-      selectedPid: SHOP.pid,
+      selectedId: liveSessionId(SHOP),
       resources: new Map([
         [1, { ...shop, processes: null, rootSeen: false, ports: null }],
       ]),
@@ -288,7 +292,7 @@ describe("SessionsPane", () => {
   it("says unknown for the ports alone when only the socket query failed", () => {
     const [, shop] = RESOURCES[0] as [number, SessionResources];
     renderPane({
-      selectedPid: SHOP.pid,
+      selectedId: liveSessionId(SHOP),
       resources: new Map([
         [
           1,
@@ -312,7 +316,7 @@ describe("SessionsPane", () => {
   });
 
   it("says what is knowable about a session Floti did not start, and no more", () => {
-    renderPane({ selectedPid: OUTSIDE.pid });
+    renderPane({ selectedId: liveSessionId(OUTSIDE) });
     expect(
       screen.getByRole("heading", { level: 2, name: "terminal session" }),
     ).toBeDefined();
@@ -327,6 +331,48 @@ describe("SessionsPane", () => {
     expect(
       screen.queryByRole("button", { name: "Show the terminal" }),
     ).toBeNull();
+  });
+});
+
+describe("SessionsPane: sessions an agent's shared server holds", () => {
+  const thread = (key: string, cwd: string | null): LiveSession =>
+    live({
+      pid: 21016,
+      key,
+      backend: "codex",
+      cwd,
+      sharedProcess: true,
+      detailsPending: cwd === null,
+      activity: null,
+      version: "0.177.3",
+    });
+  const FIRST = thread("019f0001-aaaa-7000-8000-000000000001", "C:\\work\\api");
+  const SECOND = thread("019f0001-aaaa-7000-8000-000000000002", null);
+
+  it("tells two sessions on one process apart, and selects one by its key", async () => {
+    const onSelect = vi.fn();
+    renderPane({ sessions: [FIRST, SECOND], onSelect });
+    const elsewhere = screen.getByRole("region", {
+      name: "Elsewhere on this machine",
+    });
+    const rows = within(elsewhere).getAllByRole("button");
+    expect(rows).toHaveLength(2);
+    await userEvent.click(rows[1]!);
+    expect(onSelect).toHaveBeenLastCalledWith(SECOND);
+  });
+
+  it("names the process as its agent's shared server and a folder not recorded yet", () => {
+    renderPane({
+      sessions: [FIRST, SECOND],
+      selectedId: liveSessionId(SECOND),
+    });
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Codex session" }),
+    ).toBeDefined();
+    const pane = document.body.textContent ?? "";
+    expect(pane).toContain("21016 (Codex's shared server)");
+    expect(pane).toContain("not recorded until its first message");
+    expect(screen.queryByRole("region", { name: "Process tree" })).toBeNull();
   });
 });
 
@@ -364,7 +410,7 @@ describe("SessionsPane: a session its agent runs in the background", () => {
     const onStopBackground = vi.fn(() => Promise.resolve());
     renderPane({
       sessions: [SHOP, BACKGROUND],
-      selectedPid: BACKGROUND.pid,
+      selectedId: liveSessionId(BACKGROUND),
       onOpenBackground,
       onStopBackground,
     });
@@ -387,7 +433,7 @@ describe("SessionsPane: a session its agent runs in the background", () => {
   it("says why a Stop failed, in the words it was refused with", async () => {
     renderPane({
       sessions: [BACKGROUND],
-      selectedPid: BACKGROUND.pid,
+      selectedId: liveSessionId(BACKGROUND),
       onOpenBackground: () => Promise.resolve(),
       onStopBackground: () =>
         Promise.reject(new Error("No background session 84fd6118.")),
@@ -402,7 +448,7 @@ describe("SessionsPane: a session its agent runs in the background", () => {
 
   it("keeps outside Floti, and no Open or Stop, for a session somebody started in a terminal", () => {
     renderPane({
-      selectedPid: OUTSIDE.pid,
+      selectedId: liveSessionId(OUTSIDE),
       onOpenBackground: () => Promise.resolve(),
       onStopBackground: () => Promise.resolve(),
     });
@@ -442,7 +488,7 @@ describe("SessionsPane: what a session's agent says it is doing", () => {
   it("shows the title in the selected session's detail", () => {
     renderPane({
       records: new Map([[1, titled(1, "shop", "C:\\work\\shop")]]),
-      selectedPid: SHOP.pid,
+      selectedId: liveSessionId(SHOP),
     });
     const detail = screen
       .getByRole("heading", { name: "shop" })
@@ -517,7 +563,7 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
   });
 
   it("puts the tag after the name in the detail's header, before the state chip, and an Agent fact naming its file", () => {
-    renderPane({ records, selectedPid: SHOP.pid });
+    renderPane({ records, selectedId: liveSessionId(SHOP) });
     const heading = screen.getByRole("heading", { name: "shop" });
     const header = heading.closest("header") as HTMLElement;
     const tag = heading.nextElementSibling as HTMLElement;
@@ -540,7 +586,7 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
   });
 
   it("lists what it was launched with, as M15 does: agent and file, profile, model and effort, permissions, tools and worktree", () => {
-    renderPane({ records, selectedPid: SHOP.pid });
+    renderPane({ records, selectedId: liveSessionId(SHOP) });
     const launched = screen.getByRole("region", { name: "Launched as" });
     const value = (label: string): string =>
       launched.querySelector(`[data-launched="${label}"]`)?.textContent ?? "";
@@ -560,7 +606,7 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
       agent: "default",
       launchedAs: { ...asLead(1, "shop", "C:\\work\\shop").launchedAs!, agentFile: null },
     };
-    renderPane({ records: new Map([[1, builtIn]]), selectedPid: SHOP.pid });
+    renderPane({ records: new Map([[1, builtIn]]), selectedId: liveSessionId(SHOP) });
     const agent = document.querySelector<HTMLElement>("[data-session-agent]");
     expect(agent?.textContent).toBe("default");
     expect(
@@ -570,7 +616,7 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
   });
 
   it("has no Agent fact for a session started as no agent", () => {
-    renderPane({ records, selectedPid: DOCS.pid });
+    renderPane({ records, selectedId: liveSessionId(DOCS) });
     expect(screen.queryByText("Agent")).toBeNull();
     expect(
       screen
