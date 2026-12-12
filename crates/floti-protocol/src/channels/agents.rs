@@ -29,6 +29,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::BackendDescriptor;
 use crate::channel::Catalogue;
 use crate::channels::common::PermissionMode;
 use crate::channels::sessions::EffortLevel;
@@ -106,6 +107,13 @@ pub struct AgentsListing {
     /// The shipped agents the host would add, by name: those whose file the
     /// folder does not have and that `agents` does not list already.
     pub shipped: Vec<ShippedAgent>,
+    /// The host's agent backends as they are now, in its order, as the
+    /// welcome lists them: an agent CLI updated since the connection was
+    /// made brings its new models and levels here. Null from a host before
+    /// protocol 4.7, whose welcome's backends stand.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub installed: Option<Vec<BackendDescriptor>>,
 }
 
 /// One agent, as a listing shows it.

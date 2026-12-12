@@ -3016,3 +3016,73 @@ async fn a_codex_that_never_answers_its_catalog_holds_up_neither_the_hosts_start
     })
     .await;
 }
+
+/// Codex updated in place while a client stays connected: its welcome keeps
+/// the models it was made with, and the next agents list carries the new
+/// version's, with no host restart, once the host has seen the new version
+/// (as setup and the status checks ask it).
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_list_carries_the_models_of_a_codex_updated_in_place() {
+    use floti_protocol::channels::agents::ListAgents;
+    let dirs = TestDirs::new();
+    let codex = floti_host::testkit::FakeCodex::install(&dirs);
+    codex.report_version("0.177.2");
+    let backend: Arc<dyn AgentBackend> = Arc::new(codex.backend());
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(HostConfig {
+        run: Default::default(),
+        folders: dirs.folders(),
+        endpoint: endpoint.clone(),
+        backends: vec![Arc::clone(&backend)],
+        inherited_env: std::env::vars_os().collect(),
+    });
+    let mut client = TestClient::connect(&endpoint, TERMINAL).await;
+    let codex_in = |backends: &[floti_protocol::BackendDescriptor]| {
+        backends
+            .iter()
+            .find(|each| each.id.as_str() == "codex")
+            .expect("Codex is listed")
+            .models
+            .clone()
+    };
+    assert_eq!(
+        codex_in(&client.welcome.backends),
+        ["gpt-6-luna", "gpt-5.6-luna"]
+    );
+
+    codex.report_version("0.177.3");
+    codex.use_catalog(&json!({ "models": [{
+        "slug": "gpt-6.3-astra",
+        "visibility": "list",
+        "priority": 1,
+        "supported_reasoning_levels": [{ "effort": "low" }, { "effort": "ultra" }]
+    }] }));
+    let said = backend
+        .executable()
+        .expect("Codex has an executable")
+        .version(None);
+    assert_eq!(said.as_deref(), Some("codex-cli 0.177.3"));
+
+    let listing = client.request::<ListAgents>(&()).await.unwrap();
+    let installed = listing.installed.expect("a 4.7 host lists its backends");
+    assert_eq!(codex_in(&installed), ["gpt-6.3-astra"]);
+    let descriptor = installed
+        .iter()
+        .find(|each| each.id.as_str() == "codex")
+        .unwrap();
+    assert_eq!(
+        descriptor
+            .efforts
+            .iter()
+            .map(|level| level.as_str())
+            .collect::<Vec<_>>(),
+        ["low", "ultra"]
+    );
+    // The welcome the connection was made with stands as it was.
+    assert_eq!(
+        codex_in(&client.welcome.backends),
+        ["gpt-6-luna", "gpt-5.6-luna"]
+    );
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+}

@@ -10,6 +10,7 @@ import {
 import {
   agentOptions,
   agentValuesNote,
+  effortsOf,
   modeChoices,
   plainTabNote,
   resolveLaunch,
@@ -265,6 +266,27 @@ describe('modeChoices', () => {
     expect(modeChoices(OTHER)).toHaveLength(5)
     expect(modeChoices(CLAUDE).at(-1)).toEqual({ mode: 'auto', label: 'Auto' })
     expect(modeChoices(null)).toHaveLength(5)
+  })
+})
+
+describe('effortsOf', () => {
+  const codex = {
+    id: 'codex',
+    name: 'Codex',
+    models: ['gpt-6.3-astra', 'gpt-6.3-mini'],
+    efforts: ['low', 'medium', 'high', 'ultra', 'persistent'],
+    modelEfforts: { 'gpt-6.3-mini': ['low', 'medium'] },
+    auto: true
+  }
+
+  it('is the model’s own levels where the backend names them, the backend’s otherwise, and none with no backend', () => {
+    expect(effortsOf(codex, 'gpt-6.3-mini')).toEqual(['low', 'medium'])
+    expect(effortsOf(codex, ' gpt-6.3-mini ')).toEqual(['low', 'medium'])
+    expect(effortsOf(codex, 'gpt-6.3-astra')).toEqual(codex.efforts)
+    expect(effortsOf(codex, null)).toEqual(codex.efforts)
+    const { modelEfforts: _unnamed, ...withoutModels } = codex
+    expect(effortsOf(withoutModels, 'gpt-6.3-mini')).toEqual(codex.efforts)
+    expect(effortsOf(null, 'gpt-6.3-mini')).toEqual([])
   })
 })
 

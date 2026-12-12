@@ -885,6 +885,17 @@
           "description": "The agents folder, as the host spells it.",
           "type": "string"
         },
+        "installed": {
+          "default": null,
+          "description": "The host's agent backends as they are now, in its order, as the\nwelcome lists them: an agent CLI updated since the connection was\nmade brings its new models and levels here. Null from a host before\nprotocol 4.7, whose welcome's backends stand.",
+          "items": {
+            "$ref": "#/$defs/BackendDescriptor"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "readOnly": {
           "description": "Why this host changes nothing in its agents folder, as a sentence;\nnull when it may.",
           "type": [
@@ -1368,7 +1379,7 @@
         },
         "efforts": {
           "default": [],
-          "description": "The effort levels it takes, on Floti's ladder, lowest first. Empty is\nan agent with no effort setting, or a host before protocol 4.4, and a\nlaunch that names one is refused.",
+          "description": "The effort levels it takes, its own words, lowest first. Empty is an\nagent with no effort setting, or a host before protocol 4.4, and a\nlaunch that names one is refused. A client before protocol 4.7 is\nsent only the levels it can read ([`EffortLevel::known_at`]).",
           "items": {
             "$ref": "#/$defs/EffortLevel"
           },
@@ -1383,6 +1394,17 @@
         },
         "id": {
           "$ref": "#/$defs/BackendId"
+        },
+        "modelEfforts": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/EffortLevel"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "description": "The levels of each model whose levels are not all of `efforts`, in\nthe agent's order: a model it does not name takes `efforts`. Empty\nfor an agent whose models all take the same, or a host before\nprotocol 4.7, which a client before it is never sent.",
+          "type": "object"
         },
         "models": {
           "default": [],
@@ -3722,14 +3744,7 @@
       "type": "object"
     },
     "EffortLevel": {
-      "description": "How hard the agent thinks, named as the launcher offers it.",
-      "enum": [
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max"
-      ],
+      "description": "How hard the agent thinks: a word its backend defines, spelled as the\nagent's own option takes it (Claude Code's `--effort`, Codex's\n`model_reasoning_effort`). Each backend lists its own words\n([`crate::BackendDescriptor::efforts`]); a launch naming one its model\nlacks is refused.\n\nBefore protocol 4.7 it was a closed set of five words, and a client on\n4.6 fails to read any other. The host sends such a client only those five\n([`EffortLevel::known_at`], [`efforts_known_at`]).",
       "type": "string"
     },
     "EndedBy": {
@@ -13657,5 +13672,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.6"
+  "x-protocolVersion": "4.7"
 }

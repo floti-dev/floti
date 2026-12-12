@@ -379,6 +379,37 @@ fn claude_shaped_workspace(world: &World, name: &str, rules: &str) -> PathBuf {
 // Launch (plan.ts, session.ts)
 // ---------------------------------------------------------------------------
 
+/// Claude Code takes its five levels for every model; a word of another
+/// backend's is refused before anything starts, naming what it takes.
+#[test]
+fn claude_code_offers_its_five_levels_and_refuses_another_backends_word() {
+    let world = World::new();
+    assert_eq!(
+        world.backend.efforts(),
+        EffortLevel::ladder(),
+        "low, medium, high, xhigh and max"
+    );
+    assert_eq!(world.backend.efforts_of("opus"), EffortLevel::ladder());
+    let request = LaunchRequest {
+        folder: world.folder("work"),
+        name: "ultra".into(),
+        prompt: None,
+        composition: Composition {
+            effort: Some(EffortLevel::new("ultra")),
+            ..Composition::default()
+        },
+    };
+    let refused = world
+        .backend
+        .launch(&request, &world.launch_folder())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("ultra") && refused.contains("low, medium, high, xhigh, max"),
+        "{refused}"
+    );
+}
+
 #[test]
 fn a_launch_runs_in_its_folder_with_the_flags_today_passes_and_the_prompt_last() {
     let world = World::new();
@@ -393,7 +424,7 @@ fn a_launch_runs_in_its_folder_with_the_flags_today_passes_and_the_prompt_last()
             // Each access folder is passed once, however often it is listed.
             extra_folders: vec![a.clone(), b.clone(), a.clone()],
             model: Some("opus".into()),
-            effort: Some(EffortLevel::High),
+            effort: Some(EffortLevel::new("high")),
             agent: Some("reviewer".into()),
             ..Composition::default()
         },

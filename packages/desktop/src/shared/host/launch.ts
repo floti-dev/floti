@@ -41,10 +41,18 @@ export function installedBackends(backends: readonly P.BackendDescriptor[]): Ins
       name: backend.name,
       models: [...backend.models],
       efforts: [...backend.efforts],
+      ...(Object.keys(backend.modelEfforts).length === 0 ? {} : { modelEfforts: modelEfforts(backend.modelEfforts) }),
       auto: backend.auto,
       sandboxRunsWorkspaceActions: backend.sandboxRunsWorkspaceActions,
       ...(backend.resumeCommand === null ? {} : { resumeCommand: backend.resumeCommand })
     }))
+}
+
+/** Each model's levels, as the descriptor lists them. */
+function modelEfforts(byModel: P.BackendDescriptor['modelEfforts']): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  for (const [model, levels] of Object.entries(byModel)) if (levels !== undefined) out[model] = [...levels]
+  return out
 }
 
 /** The name of the agent a start without one gets. */
@@ -65,7 +73,9 @@ export function launchAgentsFromHost(
       .filter((agent) => agent.file !== null || agent.name !== DEFAULT_AGENT)
       .map(launchAgentFromHost),
     bad: listing.bad.map(badAgentFromHost),
-    backends: installedBackends(backends),
+    // A host from 4.7 lists its backends as they are now (an agent CLI
+    // updated since the connection was made); an older one's welcome stands.
+    backends: installedBackends(listing.installed ?? backends),
     folder: listing.folder,
     readOnly: listing.readOnly,
     shipped: listing.shipped.map(({ name, description }) => ({ name, description }))

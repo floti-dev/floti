@@ -518,6 +518,43 @@ describe('NewSessionDialog: the Agent picker', () => {
     )
   })
 
+  it('offers Codex’s own levels for the chosen model, past max included, and shows Default for a model that lacks the one picked', async () => {
+    const CODEX: InstalledBackend = {
+      id: 'codex',
+      name: 'Codex',
+      models: ['gpt-6.2-astra', 'gpt-6.3-astra', 'gpt-6.3-mini'],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
+      modelEfforts: {
+        'gpt-6.2-astra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+        'gpt-6.3-mini': ['low', 'medium']
+      },
+      auto: true
+    }
+    const props = renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, CODEX] }, initialPath: timepiece.path })
+    const labels = (name: string): string[] => Array.from(picker(name).options).map((option) => option.textContent ?? '')
+    // Claude Code keeps its five.
+    expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max'])
+
+    await userEvent.selectOptions(picker('Backend'), 'Codex')
+    await userEvent.selectOptions(picker('Model'), 'gpt-6.2-astra')
+    expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+    await userEvent.selectOptions(picker('Model'), 'gpt-6.3-astra')
+    expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
+    await userEvent.selectOptions(picker('Effort'), 'ultra')
+    expect(picker('Effort').value).toBe('ultra')
+
+    await userEvent.selectOptions(picker('Model'), 'gpt-6.3-mini')
+    expect(labels('Effort')).toEqual(['Default', 'low', 'medium'])
+    expect(picker('Effort').value).toBe('')
+
+    await userEvent.selectOptions(picker('Model'), 'gpt-6.3-astra')
+    await userEvent.selectOptions(picker('Effort'), 'ultra')
+    await userEvent.click(within(dialog()).getByRole('button', { name: /Start$/ }))
+    expect(props.onStart).toHaveBeenLastCalledWith(
+      expect.objectContaining({ backend: 'codex', chosen: { model: 'gpt-6.3-astra', effort: 'ultra' } })
+    )
+  })
+
   it('says nothing about what of a profile’s projects a backend does not take, and keeps the sandbox line', async () => {
     const SANDBOXED: InstalledBackend = {
       id: 'other-agent',

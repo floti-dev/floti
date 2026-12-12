@@ -156,7 +156,7 @@ mod tests {
         let dirs = TestDirs::new();
         let profile = profile(
             "profile-model",
-            EffortLevel::Low,
+            EffortLevel::new("low"),
             PermissionMode::AcceptEdits,
         );
         let composition = agent_composition(
@@ -167,7 +167,7 @@ mod tests {
         )
         .expect("claude-code can run it");
         assert_eq!(composition.model.as_deref(), Some("opus"));
-        assert_eq!(composition.effort, Some(EffortLevel::Max));
+        assert_eq!(composition.effort, Some(EffortLevel::new("max")));
         assert_eq!(composition.permission_mode, Some(PermissionMode::Plan));
         assert_eq!(composition.allowed_tools, ["Read"]);
         assert_eq!(composition.disallowed_tools, ["Edit"]);
@@ -192,7 +192,7 @@ mod tests {
         let dirs = TestDirs::new();
         let profile = profile(
             "profile-model",
-            EffortLevel::Low,
+            EffortLevel::new("low"),
             PermissionMode::AcceptEdits,
         );
         let composition = agent_composition(
@@ -203,7 +203,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(composition.model.as_deref(), Some("profile-model"));
-        assert_eq!(composition.effort, Some(EffortLevel::Low));
+        assert_eq!(composition.effort, Some(EffortLevel::new("low")));
         assert_eq!(
             composition.permission_mode,
             Some(PermissionMode::AcceptEdits)

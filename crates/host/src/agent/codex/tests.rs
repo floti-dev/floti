@@ -419,7 +419,7 @@ fn a_catalog_codex_never_answers_holds_up_no_descriptor() {
     let backend = codex.backend();
     let descriptor = backend.capabilities();
     assert!(descriptor.models.is_empty(), "{:?}", descriptor.models);
-    assert_eq!(descriptor.efforts, models::LADDER);
+    assert_eq!(descriptor.efforts, models::without_catalog());
     let pids = polled("the hung read's pids", || codex.hung_pids());
     assert!(
         !all_ended(pids),
@@ -452,7 +452,7 @@ fn a_catalog_codex_never_answers_is_given_up_at_the_bound_with_its_whole_tree_en
     // The effort refusal waits on the same read, and refuses nothing it
     // cannot know.
     assert_eq!(
-        backend.effort_refused(Some("gpt-6-luna"), EffortLevel::Max),
+        backend.effort_refused(Some("gpt-6-luna"), &EffortLevel::new("max")),
         None
     );
 }
@@ -563,4 +563,119 @@ fn a_catalog_read_for_an_older_version_is_never_served_once_a_newer_one_is_repor
     backend.read_choices_ahead();
     backend.choices_read_within(crate::testkit::PATIENCE);
     assert_eq!(backend.capabilities().models, ["gpt-6.3-astra"]);
+}
+
+// ---------------------------------------------------------------------------
+// Codex's own effort levels
+// ---------------------------------------------------------------------------
+
+/// A catalog whose models take Codex's levels past max: `ultra` on one,
+/// `persistent` too on another, and a narrow one.
+fn catalog_past_max() -> serde_json::Value {
+    let model = |slug: &str, priority: u32, efforts: &[&str]| {
+        serde_json::json!({
+            "slug": slug,
+            "visibility": "list",
+            "priority": priority,
+            "supported_reasoning_levels": efforts
+                .iter()
+                .map(|effort| serde_json::json!({ "effort": effort }))
+                .collect::<Vec<_>>(),
+        })
+    };
+    serde_json::json!({ "models": [
+        model("gpt-6.2-astra", 1, &["low", "medium", "high", "xhigh", "max", "ultra"]),
+        model("gpt-6.3-astra", 2, &["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]),
+        model("gpt-6.3-mini", 3, &["low", "medium"]),
+    ] })
+}
+
+fn words_of(levels: &[EffortLevel]) -> Vec<&str> {
+    levels.iter().map(EffortLevel::as_str).collect()
+}
+
+/// The descriptor offers Codex's own words, and each model's own levels:
+/// low..ultra on one, persistent too on another.
+#[test]
+fn codexs_descriptor_offers_each_models_own_levels_past_max() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.use_catalog(&catalog_past_max());
+    let backend = codex.backend();
+    backend.read_choices_ahead();
+    backend.choices_read_within(crate::testkit::PATIENCE);
+    let descriptor = backend.capabilities();
+    assert_eq!(
+        words_of(&descriptor.efforts),
+        [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent"
+        ]
+    );
+    assert_eq!(
+        words_of(descriptor.efforts_of(Some("gpt-6.2-astra"))),
+        ["low", "medium", "high", "xhigh", "max", "ultra"]
+    );
+    assert_eq!(
+        words_of(descriptor.efforts_of(Some("gpt-6.3-astra"))),
+        [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent"
+        ]
+    );
+    assert_eq!(
+        words_of(descriptor.efforts_of(Some("gpt-6.3-mini"))),
+        ["low", "medium"]
+    );
+}
+
+/// Ultra reaches Codex as `model_reasoning_effort`; a level the model lacks
+/// is refused naming both.
+#[test]
+fn a_level_past_max_launches_codex_with_it_and_one_the_model_lacks_is_refused() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.use_catalog(&catalog_past_max());
+    let backend = codex.backend();
+    let cwd = dirs.folder("my project");
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    let launch_with = |model: &str, effort: &str| {
+        backend.launch(
+            &LaunchRequest {
+                folder: cwd.clone(),
+                name: "a session".into(),
+                prompt: None,
+                composition: Composition {
+                    model: Some(model.into()),
+                    effort: Some(EffortLevel::new(effort)),
+                    ..Composition::default()
+                },
+            },
+            &folder,
+        )
+    };
+    let launched = launch_with("gpt-6.3-astra", "ultra").unwrap();
+    assert_eq!(
+        value_of(&launched.spec.args, "model_reasoning_effort"),
+        Some(toml::Value::String("ultra".into()))
+    );
+    let refused = launch_with("gpt-6.3-mini", "ultra")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("gpt-6.3-mini")
+            && refused.contains("ultra")
+            && refused.contains("low, medium"),
+        "{refused}"
+    );
 }

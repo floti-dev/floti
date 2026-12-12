@@ -9,6 +9,7 @@ import {
   type InstalledBackend
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { effortsOf } from '../lib/launchAgent'
 import { Checkbox } from './Checkbox'
 import { CloseIcon, GripIcon } from './icons'
 
@@ -63,17 +64,34 @@ export interface AgentFormProps {
 export function AgentForm(props: AgentFormProps): JSX.Element {
   const { draft, onDraftChange, name, problems, backends, hostName, profiles, readOnly } = props
   const fields = readAgentDraft(draft)
-  const change = (next: AgentDraftChange): void => onDraftChange(applyAgentDraftChange(draft, next))
+  const change = (...next: AgentDraftChange[]): void =>
+    onDraftChange(next.reduce((text, each) => applyAgentDraftChange(text, each), draft))
+  // A backend's model changed to one that lacks its level shows Default:
+  // the level goes, rather than one a start would be refused.
+  const changeModels = (models: Record<string, string>): void => {
+    const efforts = Object.fromEntries(
+      Object.entries(fields.efforts).filter(([id, level]) => {
+        const descriptor = backends.find((b) => b.id === id)
+        if (descriptor === undefined || models[id] === fields.models[id]) return true
+        return effortsOf(descriptor, models[id]?.trim() || null).includes(level)
+      })
+    )
+    const dropped = Object.keys(efforts).length !== Object.keys(fields.efforts).length
+    change({ field: 'models', value: models }, ...(dropped ? [{ field: 'efforts' as const, value: efforts }] : []))
+  }
   const problemOf = (field: string): AgentProblem[] => problems.filter((p) => p.field === field)
 
   const installedIds = new Set(backends.map((b) => b.id))
-  const rows: Array<{ id: string; name: string; installed: boolean }> = [
+  const rows: BackendRow[] = [
     ...fields.backends.map((id) => ({
       id,
       name: backends.find((b) => b.id === id)?.name ?? id,
-      installed: installedIds.has(id)
+      installed: installedIds.has(id),
+      descriptor: backends.find((b) => b.id === id) ?? null
     })),
-    ...backends.filter((b) => !fields.backends.includes(b.id)).map((b) => ({ ...b, installed: true }))
+    ...backends
+      .filter((b) => !fields.backends.includes(b.id))
+      .map((b) => ({ id: b.id, name: b.name, installed: true, descriptor: b }))
   ]
   const permissionKnown = fields.permission === null || AGENT_PERMISSIONS.some((p) => p.word === fields.permission)
   const profileKnown = fields.profile === null || profiles === null || profiles.includes(fields.profile)
@@ -124,7 +142,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
             effort: cellsMarked(problemOf('effort'))
           }}
           onTicked={(value) => change({ field: 'backends', value })}
-          onModels={(value) => change({ field: 'models', value })}
+          onModels={changeModels}
           onEfforts={(value) => change({ field: 'efforts', value })}
         />
       </Field>
@@ -328,6 +346,8 @@ interface BackendRow {
   id: string
   name: string
   installed: boolean
+  /** Its descriptor, whose levels the Effort cell offers; null for a backend the host lacks. */
+  descriptor: InstalledBackend | null
 }
 
 function BackendTable({
@@ -386,7 +406,11 @@ function BackendTable({
       {rows.map((row) => {
         const on = ticked.includes(row.id)
         const effort = efforts_(row.id)
-        const effortKnown = effort === '' || AGENT_EFFORTS.includes(effort)
+        // The levels of the model the agent names for it, else the backend's;
+        // a backend the host lacks offers the five every agent file knows.
+        const levels =
+          row.descriptor === null ? AGENT_EFFORTS : effortsOf(row.descriptor, models[row.id]?.trim() || null)
+        const effortKnown = effort === '' || levels.includes(effort)
         return (
           <div
             key={row.id}
@@ -440,7 +464,7 @@ function BackendTable({
               className={cn(INPUT, 'h-[24px] text-[11.5px]', (danger.effort(row.id) || !effortKnown) && 'border-danger')}
             >
               <option value="">Default</option>
-              {AGENT_EFFORTS.map((level) => (
+              {levels.map((level) => (
                 <option key={level} value={level}>
                   {level}
                 </option>

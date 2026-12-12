@@ -281,8 +281,9 @@ pub trait AgentBackend: Send + Sync {
         Vec::new()
     }
 
-    /// The effort levels the agent takes, on Floti's ladder, lowest first.
-    /// The default is none: an agent with no effort setting.
+    /// The effort levels the agent takes, its own words as its effort option
+    /// spells them, lowest first. The default is none: an agent with no
+    /// effort setting.
     fn efforts(&self) -> Vec<EffortLevel> {
         Vec::new()
     }
@@ -293,6 +294,13 @@ pub trait AgentBackend: Send + Sync {
     fn efforts_of(&self, model: &str) -> Vec<EffortLevel> {
         let _ = model;
         self.efforts()
+    }
+
+    /// The levels of each listed model whose levels differ from
+    /// [`AgentBackend::efforts`], for a picker to narrow to the chosen
+    /// model's. None by default: every model takes the agent's levels.
+    fn model_efforts(&self) -> Vec<(String, Vec<EffortLevel>)> {
+        Vec::new()
     }
 
     /// Starts reading, off the caller's thread, what [`AgentBackend::models`]
@@ -375,6 +383,7 @@ pub trait AgentBackend: Send + Sync {
         )
         .with_workspace(self.workspace())
         .with_choices(self.models(), self.efforts(), self.has_auto())
+        .with_model_efforts(self.model_efforts())
         .with_sandbox_runs_workspace_actions(self.sandbox_runs_workspace_actions())
         .with_resume_command(self.resumer().map(Resumer::command))
     }

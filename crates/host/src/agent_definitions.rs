@@ -160,7 +160,7 @@ impl AgentDefinition {
 
     /// The effort the agent gives for `backend`.
     pub fn effort_for(&self, backend: &BackendId) -> Option<EffortLevel> {
-        keyed(&self.efforts, backend).copied()
+        keyed(&self.efforts, backend).cloned()
     }
 
     /// The agent's rules for a launch in `mode`, written once.
@@ -231,13 +231,13 @@ impl AgentDefinition {
                     Some(model) => format!(
                         "The agent {} gives the effort {} for the model {model} on {}, which has no such level",
                         self.name,
-                        effort_word(effort),
+                        effort,
                         backend.id()
                     ),
                     None => format!(
                         "The agent {} gives the effort {} for {}, which has no such level",
                         self.name,
-                        effort_word(effort),
+                        effort,
                         backend.id()
                     ),
                 });
@@ -251,17 +251,6 @@ impl AgentDefinition {
             ));
         }
         None
-    }
-}
-
-/// An effort level as an agent file writes it.
-fn effort_word(effort: EffortLevel) -> &'static str {
-    match effort {
-        EffortLevel::Low => "low",
-        EffortLevel::Medium => "medium",
-        EffortLevel::High => "high",
-        EffortLevel::Xhigh => "xhigh",
-        EffortLevel::Max => "max",
     }
 }
 

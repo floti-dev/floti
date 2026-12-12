@@ -99,7 +99,7 @@ fn reviewer_file() -> AgentFile {
             profile: None,
             backends: vec!["claude-code".into()],
             models: BTreeMap::from([("claude-code".into(), "opus".into())]),
-            efforts: BTreeMap::from([("claude-code".into(), EffortLevel::High)]),
+            efforts: BTreeMap::from([("claude-code".into(), EffortLevel::new("high"))]),
             permission: Some(PermissionMode::Plan),
             worktree: false,
             can_start: false,
@@ -186,6 +186,7 @@ fn every_agents_payload_survives_a_frame() {
                 name: "lead".into(),
                 description: "Leads the work".into(),
             }],
+            installed: None,
         },
     );
     exchange::<ReadAgent>(

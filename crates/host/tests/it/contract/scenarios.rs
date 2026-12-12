@@ -820,7 +820,7 @@ pub async fn child_from_an_agent_file<S: Subject>() {
     }
     let (model, effort) = choice(backend.as_ref());
     assert_eq!(child.run.model, model);
-    assert_eq!(child.run.effort, effort.map(effort_word));
+    assert_eq!(child.run.effort, effort.as_ref().map(effort_word));
     let unattended = backend.unattended_mode().map(|mode| {
         serde_json::to_value(mode)
             .unwrap()
@@ -911,12 +911,8 @@ async fn started_with<S: Subject>(world: &World<S>, child: &Session) -> String {
 // ---------------------------------------------------------------------------
 
 /// `effort` as a launch and the agents' own options spell it.
-fn effort_word(effort: EffortLevel) -> String {
-    serde_json::to_value(effort)
-        .unwrap()
-        .as_str()
-        .unwrap()
-        .to_owned()
+fn effort_word(effort: &EffortLevel) -> String {
+    effort.as_str().to_owned()
 }
 
 /// A launch in `folder` named `name` that names no agent.
@@ -944,7 +940,7 @@ pub async fn model_and_effort<S: Subject>() {
         assert_eq!(session.run.model, model, "the model from {from}");
         assert_eq!(
             session.run.effort,
-            effort.map(effort_word),
+            effort.as_ref().map(effort_word),
             "the effort from {from}"
         );
     };
@@ -952,11 +948,16 @@ pub async fn model_and_effort<S: Subject>() {
     let mut chosen = plain_launch(&world, &folder, "chosen");
     chosen.chosen = Some(LaunchChoices {
         model: model.clone(),
-        effort,
+        effort: effort.clone(),
     });
     reached(&world.launch(chosen).await, "the launcher");
 
-    let profile = world.profile_choosing("choosing", &world.work.clone(), model.as_deref(), effort);
+    let profile = world.profile_choosing(
+        "choosing",
+        &world.work.clone(),
+        model.as_deref(),
+        effort.clone(),
+    );
     let mut profiled = plain_launch(&world, &folder, "profiled");
     profiled.profile_id = Some(profile);
     reached(&world.launch(profiled).await, "a profile");
@@ -982,7 +983,7 @@ pub async fn model_and_effort<S: Subject>() {
                 let said = format!("{answer:?}");
                 assert!(answer.is_err(), "refused from {from}: {said}");
                 assert!(
-                    said.contains(&narrow) && said.contains(&effort_word(level)),
+                    said.contains(&narrow) && said.contains(&effort_word(&level)),
                     "{from}: {said}"
                 );
                 assert_eq!(
@@ -994,12 +995,16 @@ pub async fn model_and_effort<S: Subject>() {
             let mut chosen = plain_launch(&world, &folder, "refused");
             chosen.chosen = Some(LaunchChoices {
                 model: Some(narrow.clone()),
-                effort: Some(level),
+                effort: Some(level.clone()),
             });
             refused(chosen, "the launcher").await;
 
-            let profile =
-                world.profile_choosing("lacking", &world.work.clone(), Some(&narrow), Some(level));
+            let profile = world.profile_choosing(
+                "lacking",
+                &world.work.clone(),
+                Some(&narrow),
+                Some(level.clone()),
+            );
             let mut profiled = plain_launch(&world, &folder, "refused by its profile");
             profiled.profile_id = Some(profile);
             refused(profiled, "a profile").await;

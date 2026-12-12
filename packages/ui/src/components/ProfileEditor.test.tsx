@@ -396,6 +396,33 @@ describe('ProfileEditor', () => {
       )
     })
 
+    it('offers a Codex model’s own levels, keeps a Codex-only level across a save, and shows Default for a model that lacks it', () => {
+      const CODEX = {
+        id: 'codex',
+        name: 'Codex',
+        models: ['gpt-6.3-astra', 'gpt-6.3-mini'],
+        efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
+        modelEfforts: { 'gpt-6.3-mini': ['low', 'medium'] },
+        auto: true
+      }
+      const props = renderEditor({
+        backends: [CLAUDE, CODEX],
+        initial: { ...BLANK, name: 'Hub', root: HUB, backend: 'codex', model: 'gpt-6.3-astra', effort: 'ultra' }
+      })
+      const effort = (): string => (screen.getByRole('combobox', { name: 'Effort' }) as HTMLSelectElement).value
+      expect(optionsOf('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
+      expect(effort()).toBe('ultra')
+      choose('Model', 'gpt-6.3-mini')
+      expect(optionsOf('Effort')).toEqual(['Default', 'low', 'medium'])
+      expect(effort()).toBe('')
+      choose('Model', 'gpt-6.3-astra')
+      choose('Effort', 'persistent')
+      fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
+      expect(props.onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ backend: 'codex', model: 'gpt-6.3-astra', effort: 'persistent' })
+      )
+    })
+
     it('saves Default as no backend, and keeps a saved backend the host does not have', () => {
       const props = renderEditor({
         backends: [CLAUDE, OTHER],

@@ -8,7 +8,6 @@ import {
   CLAUDE_CODE_BACKEND,
   type EffectiveEntry,
   type EffectiveMcpServer,
-  type EffortLevel,
   type InstalledBackend,
   type PermissionMode,
   type Profile,
@@ -16,7 +15,7 @@ import {
   type Project
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
-import { modeChoices } from '../lib/launchAgent'
+import { effortsOf, modeChoices } from '../lib/launchAgent'
 import { Checkbox } from './Checkbox'
 import { CaretIcon, CloseIcon, FlotiMarkIcon } from './icons'
 import { Overlay } from './Overlay'
@@ -292,7 +291,15 @@ export function ProfileEditor({
   const withSaved = <T extends string>(listed: readonly T[], saved: string): readonly string[] =>
     saved !== '' && !listed.includes(saved as T) ? [...listed, saved] : listed
   const models = withSaved(descriptor?.models ?? [], model)
-  const efforts = withSaved(descriptor?.efforts ?? [], effort)
+  const efforts = withSaved(effortsOf(descriptor, model.trim() || null), effort)
+  // A model that lacks the level picked shows Default, rather than a level
+  // the launch would be refused.
+  const chooseModel = (next: string): void => {
+    setModel(next)
+    if (effort !== '' && descriptor !== null && !effortsOf(descriptor, next.trim() || null).includes(effort)) {
+      setEffort('')
+    }
+  }
   const modes = withSavedMode(modeChoices(descriptor), permissionMode)
 
   const submit = (): void => {
@@ -302,7 +309,7 @@ export function ProfileEditor({
       overlays,
       access,
       model: model.trim() || null,
-      effort: (effort as EffortLevel) || null,
+      effort: effort || null,
       permissionMode: (permissionMode as PermissionMode) || null,
       agent: agent.trim() || null,
       backend: backend || null,
@@ -470,7 +477,7 @@ export function ProfileEditor({
             </Field>
           ) : null}
           <Field label="Model">
-            <Select value={model} onChange={setModel} label="Model">
+            <Select value={model} onChange={chooseModel} label="Model">
               <option value="">Default</option>
               {models.map((option) => (
                 <option key={option} value={option}>

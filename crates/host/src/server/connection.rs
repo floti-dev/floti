@@ -62,7 +62,7 @@ use floti_protocol::channel::{RequestChannel, Routed, Router};
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::devices::DevicesDisconnect;
 use floti_protocol::channels::host::{HostPing, HostStop, HostStopReason};
-use floti_protocol::channels::sessions::SessionList;
+use floti_protocol::channels::sessions::{EFFORT_WORDS_AT, SessionList, message_efforts_known_at};
 use floti_protocol::message::{
     ClientInfo, ErrorCode, ErrorReply, Event, Hello, Request, RestartState, Snapshot, StreamClose,
     StreamCredit, StreamData, StreamOpen, Subscribe, SubscriptionError,
@@ -992,7 +992,23 @@ impl Connection {
         {
             self.stop_after_flush = Some(reserved);
         }
-        answer
+        // A client before effort words reads only the levels it knows.
+        let protocol = self.protocol;
+        if protocol >= EFFORT_WORDS_AT {
+            return answer;
+        }
+        let channel = request.channel.clone();
+        match answer {
+            Routed::Now(mut message) => {
+                message_efforts_known_at(&mut message, &channel, protocol);
+                Routed::Now(message)
+            }
+            Routed::Later(later) => Routed::Later(Box::pin(async move {
+                let mut message = later.await;
+                message_efforts_known_at(&mut message, &channel, protocol);
+                message
+            })),
+        }
     }
 
     /// Starts a subscription: with its channel's state when it carries one,
@@ -1022,11 +1038,13 @@ impl Connection {
         match self.features.events().start(decl.name()) {
             Some(Start::Snapshot { seq, state }) => {
                 self.snapshot_seq.insert(subscription, seq);
-                self.outbox.push(Message::Snapshot(Snapshot {
+                let mut snapshot = Message::Snapshot(Snapshot {
                     subscription,
                     seq,
                     state,
-                }));
+                });
+                message_efforts_known_at(&mut snapshot, decl.name(), self.protocol);
+                self.outbox.push(snapshot);
             }
             Some(Start::Quiet) => {}
             None => {
@@ -1054,11 +1072,13 @@ impl Connection {
             {
                 continue;
             }
-            self.outbox.push(Message::Event(Event {
+            let mut event = Message::Event(Event {
                 subscription,
                 seq: published.seq,
                 payload: published.payload.clone(),
-            }));
+            });
+            message_efforts_known_at(&mut event, published.channel, self.protocol);
+            self.outbox.push(event);
         }
     }
 

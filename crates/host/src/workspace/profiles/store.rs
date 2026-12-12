@@ -210,7 +210,10 @@ impl Values {
             overlays: json(&draft.overlays),
             access: json(&draft.access),
             mcp: json(&draft.mcp),
-            effort: draft.effort.map(protocol_name),
+            effort: draft
+                .effort
+                .as_ref()
+                .map(|effort| effort.as_str().to_owned()),
             permission_mode: draft.permission_mode.map(protocol_name),
             session_agents: draft.session_agents.filter(|on| !on),
             remote_control: draft.remote_control.filter(|on| *on),

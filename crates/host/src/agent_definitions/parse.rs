@@ -48,8 +48,9 @@ pub const FIELDS: &[&str] = &[
 /// The fields an agent file may still have that Floti no longer reads.
 pub const RETIRED_FIELDS: &[&str] = &["class"];
 
-/// The efforts an agent may give.
-const EFFORTS: &str = "low, medium, high, xhigh or max";
+/// What an effort must be: each backend defines its own words, and a start
+/// on a backend whose model lacks the word is refused there.
+const EFFORT: &str = "one word, a level that backend takes, such as high";
 
 /// The permission modes an agent may ask for.
 const PERMISSIONS: &str = "plan, dont-ask, manual, accept-edits, auto or bypass-permissions";
@@ -511,19 +512,9 @@ fn keyed_text(key: &str, value: &Value) -> Result<BTreeMap<String, String>, Fiel
 fn efforts(value: &Value) -> Result<BTreeMap<String, EffortLevel>, FieldError> {
     let mut out = BTreeMap::new();
     for (backend, item) in keyed("effort", value)? {
-        let level = item
-            .as_str()
-            .and_then(|word| match word.trim().to_ascii_lowercase().as_str() {
-                "low" => Some(EffortLevel::Low),
-                "medium" => Some(EffortLevel::Medium),
-                "high" => Some(EffortLevel::High),
-                "xhigh" => Some(EffortLevel::Xhigh),
-                "max" => Some(EffortLevel::Max),
-                _ => None,
-            })
-            .ok_or_else(|| {
-                FieldError::of_backend(&backend, format!("effort for {backend} must be {EFFORTS}"))
-            })?;
+        let level = item.as_str().and_then(EffortLevel::parse).ok_or_else(|| {
+            FieldError::of_backend(&backend, format!("effort for {backend} must be {EFFORT}"))
+        })?;
         out.insert(backend, level);
     }
     Ok(out)

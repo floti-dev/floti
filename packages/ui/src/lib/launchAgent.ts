@@ -85,7 +85,7 @@ export interface ResolvedLaunch {
   fromAgent: readonly AgentField[]
   /** The models the Model picker offers besides Default: the backend's, and the one shown when it lists none such. */
   models: readonly string[]
-  /** The effort levels the Effort picker offers besides Default: the backend's. */
+  /** The effort levels the Effort picker offers besides Default: the chosen model's, else the backend's. */
   efforts: readonly EffortLevel[]
   /** The modes the Permissions picker offers besides Default. */
   modes: readonly ModeChoice[]
@@ -146,7 +146,7 @@ export function resolveLaunch(options: {
   else if (agentsModel !== undefined) model = agentsModel
   else model = profile?.model ?? null
 
-  const efforts = descriptor?.efforts ?? []
+  const efforts = effortsOf(descriptor, model)
   const agentsEffort = agent !== null && backend !== null ? keyed(agent.efforts, backend) : undefined
   let effort: EffortLevel | null
   if (touched.effort !== undefined) effort = touched.effort.effort
@@ -168,6 +168,17 @@ export function resolveLaunch(options: {
   const listed = descriptor?.models ?? []
   const models = model !== null && !listed.includes(model) ? [...listed, model] : listed
   return { backend, backends, profile, model, effort, mode, fromAgent, models, efforts, modes, command: null }
+}
+
+/**
+ * The effort levels `model` takes on `backend`, lowest first: the model's
+ * own where the descriptor names them (`modelEfforts`), the backend's
+ * otherwise, and none with no descriptor.
+ */
+export function effortsOf(backend: InstalledBackend | null, model: string | null): readonly EffortLevel[] {
+  if (backend === null) return []
+  const own = model === null ? undefined : backend.modelEfforts?.[model.trim()]
+  return own ?? backend.efforts
 }
 
 /** A launch of an agent file with a command line: a plain tab, with nothing to choose. */

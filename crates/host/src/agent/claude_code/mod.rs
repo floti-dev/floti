@@ -102,14 +102,10 @@ pub fn fixes(shell: ShellFamily, looked_in: Vec<PathBuf>) -> ExecutableFixes {
 /// follow each family's newest model.
 pub const MODELS: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
 
-/// The effort levels `--effort` takes: the whole ladder.
-pub const EFFORTS: [EffortLevel; 5] = [
-    EffortLevel::Low,
-    EffortLevel::Medium,
-    EffortLevel::High,
-    EffortLevel::Xhigh,
-    EffortLevel::Max,
-];
+/// The effort levels `--effort` takes, lowest first, for every model.
+pub fn efforts() -> Vec<EffortLevel> {
+    EffortLevel::ladder()
+}
 
 /// The first Claude Code version that supports MCP tasks.
 pub const MCP_TASKS_FROM: Version = Version(2, 1, 304);
@@ -349,6 +345,18 @@ impl ClaudeCodeBackend {
             resume,
             composition,
         } = launch;
+        if let Some(effort) = &composition.effort
+            && !efforts().contains(effort)
+        {
+            return Err(Error::Refused(format!(
+                "Claude Code has no effort level {effort}: it takes {}. Choose one of those.",
+                efforts()
+                    .iter()
+                    .map(EffortLevel::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
         let mut warnings = Vec::new();
         if let VersionCheck::Untested { warning, .. } = self.version_check() {
             warnings.push(warning);
@@ -419,7 +427,7 @@ impl ClaudeCodeBackend {
             session_id: Some(&session_id),
             tool_args: &registration.args,
             model: composition.model.as_deref(),
-            effort: composition.effort,
+            effort: composition.effort.as_ref(),
             permission_args: &permission_args,
             agent: composition.agent.as_deref(),
             remote_control: composition
@@ -570,9 +578,9 @@ impl AgentBackend for ClaudeCodeBackend {
         MODELS.iter().map(|&model| model.to_owned()).collect()
     }
 
-    /// Every level of the ladder, each passed with `--effort`.
+    /// Its five levels, each passed with `--effort`.
     fn efforts(&self) -> Vec<EffortLevel> {
-        EFFORTS.to_vec()
+        efforts()
     }
 
     /// The composed instructions (an agent's body a headed section of them)

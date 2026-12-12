@@ -70,7 +70,7 @@ fn a_file_with_every_field_reads_as_that_agent_and_its_body_is_the_instructions(
     );
     assert_eq!(
         agent.effort_for(&BackendId::claude_code()),
-        Some(EffortLevel::High)
+        Some(EffortLevel::new("high"))
     );
     assert_eq!(agent.effort_for(&BackendId::new("other-agent")), None);
     assert_eq!(agent.permission, Some(PermissionMode::Plan));
@@ -224,7 +224,7 @@ fn a_file_that_is_not_exactly_an_agent_is_bad_and_says_what_is_wrong() {
         "the fields are listed: {typo}"
     );
     // A value outside its field's choices.
-    let effort = bad("a", "---\neffort:\n  claude-code: loud\n---\n");
+    let effort = bad("a", "---\neffort:\n  claude-code: very loud\n---\n");
     assert!(effort.contains("effort for claude-code"), "{effort}");
     let permission = bad("a", "---\npermission: always\n---\n");
     assert!(permission.contains("permission must be"), "{permission}");
@@ -274,7 +274,7 @@ permission: always
             "---
 effort:
   claude-code: high
-  other-agent: loud
+  other-agent: very loud
 ---
 "
         ),
@@ -406,7 +406,7 @@ fn a_listing_has_the_good_agents_by_name_then_each_bad_file_with_its_problem() {
     write(
         &dir,
         "broken.md",
-        "---\neffort:\n  claude-code: loud\n---\n",
+        "---\neffort:\n  claude-code: very loud\n---\n",
     );
     write(&dir, "no-front.md", "nothing\n");
     // Not agent files: other extensions, other names and folders.
@@ -754,7 +754,7 @@ fn the_reviewer_reads_and_gives_one_complete_review_most_severe_first_without_ed
     assert_eq!(agent.model_for(&BackendId::claude_code()), Some("opus"));
     assert_eq!(
         agent.effort_for(&BackendId::claude_code()),
-        Some(EffortLevel::High)
+        Some(EffortLevel::new("high"))
     );
     for rule in [
         "change nothing",
@@ -1080,7 +1080,9 @@ fn an_agent_is_refused_on_codex_naming_its_model_when_that_model_lacks_its_effor
     ]}));
     let backend = codex.backend();
     let mut agent = AgentDefinition::new("picky", [BackendId::new("codex")]);
-    agent.efforts.insert("codex".into(), EffortLevel::High);
+    agent
+        .efforts
+        .insert("codex".into(), EffortLevel::new("high"));
     // With no model named, a level some listed model takes is accepted, and
     // Codex picks a model.
     assert_eq!(agent.refusal_on(&backend, None), None);

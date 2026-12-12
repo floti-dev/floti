@@ -55,7 +55,7 @@ pub fn profile_to_yaml(profile: &ProfileDraft, home: Option<&Path>) -> String {
         access: contract_all(&profile.access, &root, home),
         backend: profile.backend.as_ref().map(BackendId::as_str),
         model: profile.model.as_deref(),
-        effort: profile.effort,
+        effort: profile.effort.clone(),
         permission_mode: profile.permission_mode,
         agent: profile.agent.as_deref(),
         mcp: &profile.mcp,
@@ -71,8 +71,8 @@ pub fn profile_to_yaml(profile: &ProfileDraft, home: Option<&Path>) -> String {
 /// Parses an exported profile.
 ///
 /// Refuses only a document that is not a profile at all. A field whose value
-/// is not one the agent accepts, an `effort` of `medium-high` say, is dropped
-/// rather than fatal: the user can see and fix it in the editor afterwards.
+/// is not one the agent accepts, a `permission_mode` of `whatever` say, or an
+/// `effort` that is not one word, is dropped rather than fatal: the user can see and fix it in the editor afterwards.
 pub fn profile_from_yaml(text: &str, home: Option<&Path>) -> Result<ProfileDraft, String> {
     let parsed: Value = serde_yaml_ng::from_str(text)
         .map_err(|err| format!("Not a readable YAML document: {err}"))?;
@@ -101,7 +101,7 @@ pub fn profile_from_yaml(text: &str, home: Option<&Path>) -> Result<ProfileDraft
         overlays: paths("overlays"),
         access: paths("access"),
         model: nullable_string(parsed.get("model")),
-        effort: named(parsed.get("effort")),
+        effort: nullable_string(parsed.get("effort")).and_then(|word| EffortLevel::parse(&word)),
         permission_mode: named(parsed.get("permission_mode")),
         agent: nullable_string(parsed.get("agent")),
         mcp: string_list(parsed.get("mcp")),
@@ -131,7 +131,7 @@ pub fn profile_draft(profile: &Profile) -> ProfileDraft {
         overlays: profile.overlays.clone(),
         access: profile.access.clone(),
         model: profile.model.clone(),
-        effort: profile.effort,
+        effort: profile.effort.clone(),
         permission_mode: profile.permission_mode,
         agent: profile.agent.clone(),
         mcp: profile.mcp.clone(),
@@ -297,7 +297,7 @@ mod tests {
                 text(&workspace.join("repos").join("other-repo")),
             ],
             model: Some("opus".into()),
-            effort: Some(EffortLevel::High),
+            effort: Some(EffortLevel::new("high")),
             permission_mode: Some(PermissionMode::Auto),
             agent: None,
             mcp: vec!["clickup".into()],
@@ -488,7 +488,7 @@ mod tests {
     fn a_value_the_agent_would_reject_is_dropped_rather_than_refusing_the_file() {
         let imported = profile_from_yaml(
             &format!(
-                "name: odd\nroot: {}\neffort: medium-high\npermission_mode: whatever\n",
+                "name: odd\nroot: {}\neffort: medium high\npermission_mode: whatever\n",
                 text(&workspace()).replace('\\', "/")
             ),
             None,

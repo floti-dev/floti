@@ -51,7 +51,7 @@ impl World {
             overlays: vec![text(&workspace.join("repos").join("acme"))],
             access: vec![text(&workspace.join("repos").join("other-repo"))],
             model: Some("opus".into()),
-            effort: Some(EffortLevel::High),
+            effort: Some(EffortLevel::new("high")),
             permission_mode: Some(PermissionMode::Auto),
             agent: None,
             mcp: vec!["clickup".into()],

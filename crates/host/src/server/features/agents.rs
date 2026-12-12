@@ -17,6 +17,7 @@
 //! outside editor's alike ([`AgentsWatch`]).
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::agents::{
@@ -24,7 +25,7 @@ use floti_protocol::channels::agents::{
     AgentsListing, BadAgentFile, DeleteAgent, ListAgents, ReadAgent, RenderAgentInstructions,
     RestoreAgent, ShippedAgent, WriteAgent,
 };
-use floti_protocol::{ClientChannels, EventChannel as _};
+use floti_protocol::{BackendDescriptor, ClientChannels, EventChannel as _};
 
 use super::config::off_the_workers;
 use super::{Caller, Feature, FeatureContext};
@@ -44,6 +45,9 @@ use crate::session::ClientId;
 use crate::store::Store;
 use crate::workspace::render::render_markdown;
 
+/// How long a listing waits for an agent's choices still being read, as a
+/// welcome does.
+const CHOICES_WITHIN: Duration = Duration::from_secs(3);
 /// What a host whose agents come from no folder says: only a test's host is
 /// one.
 const NO_FOLDER: &str =
@@ -120,6 +124,24 @@ impl Agents {
         self.watching.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The host's backends as they are now: an agent's choices read since
+    /// the connection was made (a CLI updated in place) are offered, a read
+    /// in flight waited for within [`CHOICES_WITHIN`] in all.
+    fn installed(&self) -> Vec<BackendDescriptor> {
+        let backends = self.hosted.backends();
+        for backend in backends {
+            backend.read_choices_ahead();
+        }
+        let deadline = Instant::now() + CHOICES_WITHIN;
+        for backend in backends {
+            backend.choices_read_within(deadline.saturating_duration_since(Instant::now()));
+        }
+        backends
+            .iter()
+            .map(|backend| backend.capabilities())
+            .collect()
+    }
+
     /// Every agent the host has now.
     fn list(&self) -> Result<AgentsListing, String> {
         self.with_folder(|folder| {
@@ -129,6 +151,7 @@ impl Agents {
                 agents: Vec::new(),
                 bad: Vec::new(),
                 shipped: Vec::new(),
+                installed: None,
             };
             if folder.serves_shipped() {
                 listing.agents.push(self.summary(
@@ -283,7 +306,14 @@ fn shipped_entry(agent: &AgentDefinition) -> ShippedAgent {
 impl Feature for Agents {
     fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
         router
-            .handle::<ListAgents>(|()| off_the_workers(|| self.list()))
+            .handle::<ListAgents>(|()| {
+                off_the_workers(|| {
+                    self.list().map(|mut listing| {
+                        listing.installed = Some(self.installed());
+                        listing
+                    })
+                })
+            })
             .handle::<ReadAgent>(|request| {
                 off_the_workers(|| self.edit(|editor| editor.read(&request.name)))
             })

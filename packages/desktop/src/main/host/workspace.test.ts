@@ -600,6 +600,7 @@ describe('the workspace through the local host', () => {
         workspace: { instructionFiles: [], takes: [], cannotTake: [] },
         models: [],
         efforts: [],
+        modelEfforts: {},
         auto: true,
         sandboxRunsWorkspaceActions: false,
         resumeCommand: null

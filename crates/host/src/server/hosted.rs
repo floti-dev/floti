@@ -1090,7 +1090,7 @@ impl Hosted {
             LaunchedAs {
                 agent_file: preset.agent_file,
                 model: composition.model.clone(),
-                effort: composition.effort,
+                effort: composition.effort.clone(),
                 allowed_tools: composition.allowed_tools.clone(),
                 disallowed_tools: composition.disallowed_tools.clone(),
                 tools: composition
@@ -1917,7 +1917,7 @@ fn composition_of(profile: Option<&Profile>) -> Composition {
         overlays: paths(&profile.overlays),
         extra_folders: paths(&profile.access),
         model: profile.model.clone(),
-        effort: profile.effort,
+        effort: profile.effort.clone(),
         permission_mode: profile.permission_mode,
         agent: profile.agent.clone(),
         // Granted per launch, in `run`: a profile names no token.
