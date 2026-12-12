@@ -24,6 +24,7 @@ import { Chip } from "./Chip";
 import { EmptyState } from "./EmptyState";
 import { PaneBack } from "./PaneBack";
 import {
+  agentCliName,
   BackendIcon,
   BranchIcon,
   GlobeIcon,
@@ -538,7 +539,7 @@ export function SessionsPane({
             : thisPcUnread === "reading"
               ? "Reading the sessions…"
               : sessions.length === 0
-            ? "No Claude Code session is running on this machine"
+            ? "No agent session is running on this machine"
             : [
                 describeCount(hosted.length, "in Floti"),
                 ...(background.length === 0
@@ -551,7 +552,7 @@ export function SessionsPane({
         {readAtMs !== null && (
           <span
             className="hidden shrink-0 text-[10.5px] tabular-nums text-fg-subtle @[260px]/head:inline"
-            title={`Claude Code's session registry was last read ${formatMoment(readAtMs)}`}
+            title={`The agents' session records were last read ${formatMoment(readAtMs)}`}
           >
             {formatAge(readAtMs) === "now"
               ? "read just now"
@@ -1047,7 +1048,7 @@ function Row({
           <Chip
             tone="neutral"
             dense
-            title="Floti holds this process; Claude Code has not written its record yet"
+            title={`Floti holds this process; ${backend === undefined ? "the agent" : agentCliName(backend)} has not written its record yet`}
           >
             starting
           </Chip>
@@ -1078,7 +1079,7 @@ function NotOpenRow({
   onEnd,
 }: {
   record: SessionRecord;
-  /** Its registry row, when Claude Code has written one: the state dot. */
+  /** Its registry row, when its agent has written one: the state dot. */
   live: LiveSession | null;
   onOpen?: ((id: number) => void) | undefined;
   onEnd?: ((id: number) => void) | undefined;
@@ -1395,7 +1396,7 @@ function Detail({
           </span>
         </Fact>
         {session.version !== null && (
-          <Fact label="Claude Code">
+          <Fact label={record?.backend === undefined ? "Agent version" : agentCliName(record.backend)}>
             <span className="font-mono text-[11px] text-fg-muted">
               {session.version}
             </span>
@@ -1438,7 +1439,7 @@ function Detail({
             {session.background === null
               ? "Floti did not start this session, so it has no branch, no profile, no argv, no process tree and no ports for it."
               : "This session runs in the background, with no terminal of its own. Open shows it in a tab here; Stop ends it and keeps its conversation."}{" "}
-            Everything above is what Claude Code recorded about it, and that is
+            Everything above is what the agent recorded about it, and that is
             the whole of what is knowable from here.
           </p>
         </Group>
