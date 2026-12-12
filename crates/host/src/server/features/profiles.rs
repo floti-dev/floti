@@ -17,8 +17,8 @@ use std::sync::Arc;
 use floti_protocol::ProtocolVersion;
 use floti_protocol::channel::Router;
 use floti_protocol::channels::sessions::{
-    ProfileDelete, ProfileDeleted, ProfileExport, ProfileImport, ProfileList, ProfilePin,
-    ProfileSave, ProfilesChanged,
+    EFFORT_WORDS_AT, ProfileDelete, ProfileDeleted, ProfileExport, ProfileImport, ProfileList,
+    ProfilePin, ProfileSave, ProfilesChanged,
 };
 
 use super::{Caller, Feature, FeatureContext};
@@ -70,11 +70,26 @@ impl Feature for Profiles {
                     // names none: an update keeps the one the host has
                     // stored rather than moving the profile onto the
                     // launcher's default.
-                    if caller.protocol < BACKEND_KNOWN_AT
-                        && let Some(id) = request.id
-                        && let Some(stored) = store::read(conn, id).map_err(text)?
-                    {
-                        request.draft.backend = stored.backend;
+                    let stored = match request.id {
+                        Some(id) if caller.protocol < EFFORT_WORDS_AT => {
+                            store::read(conn, id).map_err(text)?
+                        }
+                        _ => None,
+                    };
+                    if let Some(stored) = stored {
+                        if caller.protocol < BACKEND_KNOWN_AT {
+                            request.draft.backend = stored.backend;
+                        }
+                        // A level the client could not read was sent to it
+                        // as none: a none back keeps it.
+                        if request.draft.effort.is_none()
+                            && stored
+                                .effort
+                                .as_ref()
+                                .is_some_and(|effort| !effort.known_at(caller.protocol))
+                        {
+                            request.draft.effort = stored.effort;
+                        }
                     }
                     profiles::save(conn, &request).map_err(text)?
                 };

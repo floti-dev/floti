@@ -332,8 +332,10 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `--dangerously-bypass-hook-trust`, so it shows no hook review: nothing asks
   before its first turn. Codex has no switch that keeps the user's own MCP
   servers out, so they load in a child too. Its model is one its catalog
-  names and its effort one that model takes; an effort the model lacks
-  refuses the start, naming both. A Codex session reaches Floti through its
+  names and its effort one that model takes, in Codex's own words (`ultra`
+  included); an effort the model lacks refuses the start, naming both. An
+  agent file's effort is any one word: the backend decides at the start
+  whether its model takes it. A Codex session reaches Floti through its
   MCP tools: its `workspace-write` sandbox is not relied on to let a shell
   command reach the host's loopback listener, so `floti agent` from a Codex
   session's shell is not its way to its children.

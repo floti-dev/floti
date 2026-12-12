@@ -274,7 +274,11 @@ fn claude_code() -> BackendDescriptor {
             WorkspacePart::Workflows,
         ],
     ))
-    .with_choices(["opus"], [EffortLevel::Low, EffortLevel::Max], true)
+    .with_choices(
+        ["opus"],
+        [EffortLevel::new("low"), EffortLevel::new("max")],
+        true,
+    )
 }
 
 fn welcome_to(protocol: ProtocolVersion) -> Value {

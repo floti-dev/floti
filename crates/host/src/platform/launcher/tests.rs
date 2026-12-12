@@ -170,3 +170,35 @@ fn a_program_named_by_its_path_is_found_there_and_a_missing_one_is_not_found() {
         Some(&home.join(".local").join("bin"))
     );
 }
+
+/// A program's identity is the file it runs, read without running it: an
+/// npm shim's script, else the program itself. Rewriting that file changes
+/// it; the shim's own text does not stand in for it.
+#[test]
+fn a_programs_identity_is_the_file_it_runs_and_changes_when_that_file_is_rewritten() {
+    let dirs = crate::testkit::TestDirs::new();
+    let prefix = dirs.folder("npm prefix");
+    let script = prefix.join("node_modules").join("tool").join("cli.js");
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "// 0.177.2\n").unwrap();
+    let shim = prefix.join("tool.cmd");
+    std::fs::write(&shim, npm_shim::written(r"node_modules\tool\cli.js")).unwrap();
+
+    let before = FileIdentity::of(&shim).expect("the shim's identity");
+    assert_eq!(FileIdentity::of(&shim), Some(before.clone()), "unchanged");
+    assert_eq!(
+        FileIdentity::of(&script),
+        Some(before.clone()),
+        "the script's"
+    );
+
+    std::fs::write(&script, "// 0.177.3, a longer script\n").unwrap();
+    assert_ne!(FileIdentity::of(&shim), Some(before));
+
+    let binary = prefix.join("tool");
+    std::fs::write(&binary, "a program").unwrap();
+    let own = FileIdentity::of(&binary).expect("the program's identity");
+    std::fs::write(&binary, "a program, updated").unwrap();
+    assert_ne!(FileIdentity::of(&binary), Some(own));
+    assert_eq!(FileIdentity::of(&prefix.join("missing")), None);
+}

@@ -1156,7 +1156,14 @@ export interface HistoryPage {
  * validated at the point it is saved instead.
  */
 export const EFFORT_LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
-export type EffortLevel = (typeof EFFORT_LEVELS)[number]
+
+/**
+ * How hard the agent thinks: a word its backend defines, spelled as the
+ * agent's own option takes it (Claude Code's `--effort`, Codex's
+ * `model_reasoning_effort`). Each backend's descriptor lists its own, and
+ * `EFFORT_LEVELS` are Claude Code's.
+ */
+export type EffortLevel = string
 
 export const PERMISSION_MODES = [
   'acceptEdits',
@@ -1269,6 +1276,12 @@ export interface InstalledBackend {
   models: string[]
   /** The effort levels it takes, lowest first; empty offers Default alone. */
   efforts: EffortLevel[]
+  /**
+   * The levels of each model whose levels are not all of `efforts`, in the
+   * agent's order; a model it does not name takes `efforts`. Absent from a
+   * host before protocol 4.7.
+   */
+  modelEfforts?: Record<string, EffortLevel[]>
   /** Whether it has Auto, its own judge deciding each action no rule names. */
   auto: boolean
   /**

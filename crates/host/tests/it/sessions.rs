@@ -478,7 +478,7 @@ async fn a_start_carries_the_whole_composition_to_the_agent_in_the_requested_fol
             overlays: Some(vec![text(&workspace)]),
             extra_folders: Some(vec![text(&access)]),
             model: Some("opus".into()),
-            effort: Some(EffortLevel::High),
+            effort: Some(EffortLevel::new("high")),
             permission_mode: Some(PermissionMode::Plan),
             opening_prompt: Some("review this".into()),
             ..start_request(&project)

@@ -101,7 +101,7 @@ impl World {
             overlays: vec![root.join("repos").join("tools").display().to_string()],
             access: Vec::new(),
             model: Some("sonnet".into()),
-            effort: Some(EffortLevel::Medium),
+            effort: Some(EffortLevel::new("medium")),
             permission_mode: Some(PermissionMode::Plan),
             agent: None,
             mcp: Vec::new(),

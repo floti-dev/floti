@@ -9,13 +9,14 @@
 //! case. A backend id this client has never heard of still decodes; the client
 //! shows only what that backend declares.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use ts_rs::TS;
 
-use crate::channels::sessions::EffortLevel;
+use crate::channels::sessions::{EFFORT_WORDS_AT, EffortLevel};
 use crate::version::ProtocolVersion;
 
 /// Names an agent backend, such as `claude-code`.
@@ -111,11 +112,18 @@ pub struct BackendDescriptor {
     /// own default runs.
     #[serde(default)]
     pub models: Vec<String>,
-    /// The effort levels it takes, on Floti's ladder, lowest first. Empty is
-    /// an agent with no effort setting, or a host before protocol 4.4, and a
-    /// launch that names one is refused.
+    /// The effort levels it takes, its own words, lowest first. Empty is an
+    /// agent with no effort setting, or a host before protocol 4.4, and a
+    /// launch that names one is refused. A client before protocol 4.7 is
+    /// sent only the levels it can read ([`EffortLevel::known_at`]).
     #[serde(default)]
     pub efforts: Vec<EffortLevel>,
+    /// The levels of each model whose levels are not all of `efforts`, in
+    /// the agent's order: a model it does not name takes `efforts`. Empty
+    /// for an agent whose models all take the same, or a host before
+    /// protocol 4.7, which a client before it is never sent.
+    #[serde(default)]
+    pub model_efforts: BTreeMap<String, Vec<EffortLevel>>,
     /// Whether it has Auto: a mode of its own in which the agent's own judge
     /// decides each action no rule names. Auto is offered only for a backend
     /// that has it. A host before protocol 4.4 sends none, which reads as no.
@@ -154,6 +162,7 @@ impl BackendDescriptor {
             workspace: WorkspaceSupport::default(),
             models: Vec::new(),
             efforts: Vec::new(),
+            model_efforts: BTreeMap::new(),
             auto: false,
             sandbox_runs_workspace_actions: false,
             resume_command: None,
@@ -172,6 +181,28 @@ impl BackendDescriptor {
         self.efforts = efforts.into_iter().collect();
         self.auto = auto;
         self
+    }
+
+    /// The same backend, with `model_efforts` the levels of each model whose
+    /// levels are not all of its own. A model whose levels are exactly the
+    /// backend's is left out, since it takes them by default.
+    pub fn with_model_efforts(
+        mut self,
+        model_efforts: impl IntoIterator<Item = (String, Vec<EffortLevel>)>,
+    ) -> Self {
+        self.model_efforts = model_efforts
+            .into_iter()
+            .filter(|(_, levels)| *levels != self.efforts)
+            .collect();
+        self
+    }
+
+    /// The levels `model` takes: its own where the descriptor names them,
+    /// the backend's otherwise.
+    pub fn efforts_of(&self, model: Option<&str>) -> &[EffortLevel] {
+        model
+            .and_then(|model| self.model_efforts.get(model.trim()))
+            .unwrap_or(&self.efforts)
     }
 
     /// The same backend, saying whether its sandbox runs actions inside the
@@ -194,10 +225,23 @@ impl BackendDescriptor {
     }
 
     /// This backend as a connection speaking `protocol` is told it: its
-    /// workspace support names only the parts that version can read.
+    /// workspace support names only the parts that version can read, and
+    /// its efforts only the levels that version can read.
     pub fn known_at(&self, protocol: ProtocolVersion) -> Self {
+        let words = protocol >= EFFORT_WORDS_AT;
         Self {
             workspace: self.workspace.known_at(protocol),
+            efforts: self
+                .efforts
+                .iter()
+                .filter(|level| level.known_at(protocol))
+                .cloned()
+                .collect(),
+            model_efforts: if words {
+                self.model_efforts.clone()
+            } else {
+                BTreeMap::new()
+            },
             ..self.clone()
         }
     }

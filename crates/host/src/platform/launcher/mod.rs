@@ -104,6 +104,50 @@ pub trait ProgramLauncher {
     fn write_npm_bin(&self, prefix: &Path, name: &str, script: &Path, node: &Path) -> PathBuf;
 }
 
+/// The longest file read as a possible npm shim: a shim is a few hundred
+/// bytes, and a program's binary is never read whole to find out.
+const SHIM_AT_MOST: u64 = 4096;
+
+/// What a program file is on disk now, for noticing that it was replaced
+/// without running it: the file it runs (an npm shim's script, else the
+/// program itself), its size, and when it was last written and created. An
+/// update in place keeps the path; npm writes the package's files with a
+/// fixed modified time, so the creation time is what an npm update changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileIdentity {
+    file: PathBuf,
+    len: u64,
+    modified: Option<std::time::SystemTime>,
+    created: Option<std::time::SystemTime>,
+}
+
+impl FileIdentity {
+    /// `program`'s identity, read from the disk with no process started;
+    /// `None` when the file cannot be read.
+    pub fn of(program: &Path) -> Option<Self> {
+        let file = shim_script(program).unwrap_or_else(|| program.to_path_buf());
+        let meta = std::fs::metadata(&file).ok()?;
+        Some(Self {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            created: meta.created().ok(),
+            file,
+        })
+    }
+}
+
+/// The script `program` runs under Node, where it is an npm batch shim.
+fn shim_script(program: &Path) -> Option<PathBuf> {
+    use std::io::Read as _;
+    let file = std::fs::File::open(program).ok()?;
+    if file.metadata().ok()?.len() > SHIM_AT_MOST {
+        return None;
+    }
+    let mut text = String::new();
+    file.take(SHIM_AT_MOST).read_to_string(&mut text).ok()?;
+    npm_shim::script_of(program, &text)
+}
+
 /// `program` with `args`, unchanged.
 pub(crate) fn as_given(program: &OsStr, args: &[OsString]) -> Program {
     Program {

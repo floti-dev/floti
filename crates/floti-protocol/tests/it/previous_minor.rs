@@ -162,7 +162,7 @@ fn profile_v20() -> ProfileV20 {
         overlays: vec![],
         access: vec![],
         model: None,
-        effort: Some(EffortLevel::High),
+        effort: Some(EffortLevel::new("high")),
         permission_mode: Some(PermissionMode::AcceptEdits),
         agent: None,
         mcp: vec![],

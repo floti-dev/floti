@@ -66,7 +66,7 @@ pub fn choice(backend: &dyn AgentBackend) -> (Option<String>, Option<EffortLevel
     let efforts = model
         .as_deref()
         .map_or_else(|| backend.efforts(), |model| backend.efforts_of(model));
-    (model, efforts.last().copied())
+    (model, efforts.last().cloned())
 }
 
 /// The stream a scenario types into a session on.

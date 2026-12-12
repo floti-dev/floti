@@ -5,10 +5,10 @@ export { CLAUDE_CODE_BACKEND } from '@floti/core/types'
 /**
  * A descriptor as a host may send it: one before protocol 4.4 has no models,
  * effort levels or Auto, one before 4.5 does not say whether its sandbox
- * runs what stays in the workspace, and one before 4.6 names no resume
- * command.
+ * runs what stays in the workspace, one before 4.6 names no resume
+ * command, and one before 4.7 no levels per model.
  */
-type Optional = 'models' | 'efforts' | 'auto' | 'sandboxRunsWorkspaceActions' | 'resumeCommand'
+type Optional = 'models' | 'efforts' | 'modelEfforts' | 'auto' | 'sandboxRunsWorkspaceActions' | 'resumeCommand'
 type DescriptorFromHost = Omit<BackendDescriptor, Optional> & Partial<Pick<BackendDescriptor, Optional>>
 
 /**
@@ -25,6 +25,7 @@ function descriptorWithChoices(backend: DescriptorFromHost): BackendDescriptor {
     ...backend,
     models: backend.models ?? [],
     efforts: backend.efforts ?? [],
+    modelEfforts: backend.modelEfforts ?? {},
     auto: backend.auto ?? false,
     sandboxRunsWorkspaceActions: backend.sandboxRunsWorkspaceActions ?? false,
     resumeCommand: backend.resumeCommand ?? null

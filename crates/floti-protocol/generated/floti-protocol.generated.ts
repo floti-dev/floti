@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 6 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 7 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -468,7 +468,14 @@ bad: Array<BadAgentFile>,
  * The shipped agents the host would add, by name: those whose file the
  * folder does not have and that `agents` does not list already.
  */
-shipped: Array<ShippedAgent>, };
+shipped: Array<ShippedAgent>, 
+/**
+ * The host's agent backends as they are now, in its order, as the
+ * welcome lists them: an agent CLI updated since the connection was
+ * made brings its new models and levels here. Null from a host before
+ * protocol 4.7, whose welcome's backends stand.
+ */
+installed?: Array<BackendDescriptor> | null, };
 
 export type AllowMoreStartsRequest = { 
 /**
@@ -714,11 +721,19 @@ workspace: WorkspaceSupport,
  */
 models: Array<string>, 
 /**
- * The effort levels it takes, on Floti's ladder, lowest first. Empty is
- * an agent with no effort setting, or a host before protocol 4.4, and a
- * launch that names one is refused.
+ * The effort levels it takes, its own words, lowest first. Empty is an
+ * agent with no effort setting, or a host before protocol 4.4, and a
+ * launch that names one is refused. A client before protocol 4.7 is
+ * sent only the levels it can read ([`EffortLevel::known_at`]).
  */
 efforts: Array<EffortLevel>, 
+/**
+ * The levels of each model whose levels are not all of `efforts`, in
+ * the agent's order: a model it does not name takes `efforts`. Empty
+ * for an agent whose models all take the same, or a host before
+ * protocol 4.7, which a client before it is never sent.
+ */
+modelEfforts: { [key in string]?: Array<EffortLevel> }, 
 /**
  * Whether it has Auto: a mode of its own in which the agent's own judge
  * decides each action no rule names. Auto is offered only for a backend
@@ -1465,9 +1480,17 @@ profileId: number | null,
 cwd: string | null, overlays: Array<string>, };
 
 /**
- * How hard the agent thinks, named as the launcher offers it.
+ * How hard the agent thinks: a word its backend defines, spelled as the
+ * agent's own option takes it (Claude Code's `--effort`, Codex's
+ * `model_reasoning_effort`). Each backend lists its own words
+ * ([`crate::BackendDescriptor::efforts`]); a launch naming one its model
+ * lacks is refused.
+ *
+ * Before protocol 4.7 it was a closed set of five words, and a client on
+ * 4.6 fails to read any other. The host sends such a client only those five
+ * ([`EffortLevel::known_at`], [`efforts_known_at`]).
  */
-export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
+export type EffortLevel = string;
 
 /**
  * How a session that has exited came to end.

@@ -1,5 +1,5 @@
 import type { InstalledBackend } from '@floti/core/types'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState, type JSX } from 'react'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -232,6 +232,37 @@ describe('AgentPage', () => {
       />
     )
     expect([marked('model', 'codex'), marked('model', 'claude-code'), marked('effort', 'codex')]).toEqual([true, true, false])
+  })
+
+  it('offers each backend its own levels for the model the agent names, and drops a level the new model lacks', () => {
+    const codex: InstalledBackend = {
+      id: 'codex',
+      name: 'Codex',
+      models: ['gpt-6.3-astra', 'gpt-6.3-mini'],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
+      modelEfforts: { 'gpt-6.3-mini': ['low', 'medium'] },
+      auto: true
+    }
+    const draft = TEXT.replace('backend: claude-code', 'backend: claude-code, codex').replace(
+      '  claude-code: high',
+      '  claude-code: high\n  codex: ultra'
+    )
+    const onDraftChange = vi.fn()
+    render(<AgentPage {...props({ draft, backends: [CLAUDE, codex], onDraftChange })} />)
+    const cell = (id: string): HTMLSelectElement =>
+      document.querySelector(`[data-agent-effort="${id}"]`) as HTMLSelectElement
+    const offered = (id: string): string[] => Array.from(cell(id).options).map((option) => option.value)
+    expect(offered('claude-code')).toEqual(['', 'low', 'medium', 'high', 'xhigh', 'max'])
+    expect(offered('codex')).toEqual(['', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
+    expect(cell('codex').value).toBe('ultra')
+    expect(cell('codex').className).not.toContain('border-danger')
+
+    const model = document.querySelector('[data-agent-model="codex"]') as HTMLInputElement
+    fireEvent.change(model, { target: { value: 'gpt-6.3-mini' } })
+    const written = vi.mocked(onDraftChange).mock.calls.at(-1)?.[0] as string
+    expect(written).toContain('codex: gpt-6.3-mini')
+    expect(written).not.toContain('codex: ultra')
+    expect(written).toContain('claude-code: high')
   })
 
   it('draws the instructions as their markdown source alone, with no rendered preview beside them', () => {

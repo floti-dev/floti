@@ -5,22 +5,19 @@
 //! picker's order) and `supported_reasoning_levels[].effort` (what
 //! `-c model_reasoning_effort` takes for it).
 //!
-//! Floti offers the listed models, in Codex's order, and the levels on its
-//! own ladder; a level Codex has that the ladder does not (such as a hidden
-//! model's `ultra`) is not offered. A hidden model is still known, so a
-//! launch naming one is held to its own levels.
+//! Floti offers the listed models, in Codex's order, and each model's own
+//! levels, Codex's words as it prints them (`ultra`, `persistent` and any
+//! other). A hidden model is still known, so a launch naming one is held to
+//! its own levels.
 
 use floti_protocol::channels::sessions::EffortLevel;
 use serde::Deserialize;
 
-/// Every level on Floti's ladder, lowest first: what a launch can name.
-pub const LADDER: [EffortLevel; 5] = [
-    EffortLevel::Low,
-    EffortLevel::Medium,
-    EffortLevel::High,
-    EffortLevel::Xhigh,
-    EffortLevel::Max,
-];
+/// The levels offered with no catalog to read, for Codex to decide: the
+/// five every Floti client knows.
+pub fn without_catalog() -> Vec<EffortLevel> {
+    EffortLevel::ladder()
+}
 
 /// One model of the catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +26,7 @@ pub struct Model {
     pub slug: String,
     /// Whether Codex's own picker offers it.
     pub listed: bool,
-    /// The levels on Floti's ladder it takes, lowest first.
+    /// The levels it takes, in Codex's order, lowest first.
     pub efforts: Vec<EffortLevel>,
 }
 
@@ -63,7 +60,8 @@ struct RawLevel {
 impl Catalog {
     /// The catalog `codex debug models` printed, or `None` for output that
     /// is not one. Models are ordered by their priority, lowest first, those
-    /// without one after the rest in the order printed.
+    /// without one after the rest in the order printed. A level that is not
+    /// one word is left out.
     pub fn parse(output: &str) -> Option<Self> {
         let raw: Raw = serde_json::from_str(output.trim()).ok()?;
         let mut models: Vec<(Option<i64>, Model)> = raw
@@ -71,20 +69,20 @@ impl Catalog {
             .into_iter()
             .filter(|model| !model.slug.trim().is_empty())
             .map(|model| {
-                let named: Vec<EffortLevel> = model
-                    .supported_reasoning_levels
-                    .iter()
-                    .filter_map(|level| level_named(&level.effort))
-                    .collect();
+                let mut efforts: Vec<EffortLevel> = Vec::new();
+                for level in &model.supported_reasoning_levels {
+                    if let Some(level) = EffortLevel::parse(&level.effort)
+                        && !efforts.contains(&level)
+                    {
+                        efforts.push(level);
+                    }
+                }
                 (
                     model.priority,
                     Model {
                         slug: model.slug,
                         listed: model.visibility.as_deref() == Some("list"),
-                        efforts: LADDER
-                            .into_iter()
-                            .filter(|level| named.contains(level))
-                            .collect(),
+                        efforts,
                     },
                 )
             })
@@ -104,15 +102,32 @@ impl Catalog {
             .collect()
     }
 
-    /// Every level some listed model takes, lowest first.
+    /// Every level some listed model takes, lowest first: each listed
+    /// model's levels in its order, a level one model has that an earlier
+    /// one lacks placed after the level it follows there.
     pub fn efforts(&self) -> Vec<EffortLevel> {
-        LADDER
-            .into_iter()
-            .filter(|level| {
-                self.models
-                    .iter()
-                    .any(|model| model.listed && model.efforts.contains(level))
-            })
+        let mut merged: Vec<EffortLevel> = Vec::new();
+        for model in self.models.iter().filter(|model| model.listed) {
+            let mut at = 0;
+            for level in &model.efforts {
+                match merged.iter().position(|kept| kept == level) {
+                    Some(found) => at = found + 1,
+                    None => {
+                        merged.insert(at, level.clone());
+                        at += 1;
+                    }
+                }
+            }
+        }
+        merged
+    }
+
+    /// Each listed model's own levels, in the picker's order.
+    pub fn model_efforts(&self) -> Vec<(String, Vec<EffortLevel>)> {
+        self.models
+            .iter()
+            .filter(|model| model.listed)
+            .map(|model| (model.slug.clone(), model.efforts.clone()))
             .collect()
     }
 
@@ -122,29 +137,11 @@ impl Catalog {
     }
 }
 
-/// The level on Floti's ladder Codex's `word` is, or `None` for one the
-/// ladder does not have.
-pub fn level_named(word: &str) -> Option<EffortLevel> {
-    LADDER.into_iter().find(|level| word_of(*level) == word)
-}
-
-/// `level` as Codex spells it in `model_reasoning_effort`, which is Floti's
-/// own word for it.
-pub fn word_of(level: EffortLevel) -> &'static str {
-    match level {
-        EffortLevel::Low => "low",
-        EffortLevel::Medium => "medium",
-        EffortLevel::High => "high",
-        EffortLevel::Xhigh => "xhigh",
-        EffortLevel::Max => "max",
-    }
-}
-
 /// Why a launch of `model` (or of Codex's own default model, for `None`)
 /// cannot be given `effort`, when the model's levels `takes` lack it: a
 /// sentence naming both, and what the model does take.
-pub fn refusal(model: Option<&str>, effort: EffortLevel, takes: &[EffortLevel]) -> Option<String> {
-    if takes.contains(&effort) {
+pub fn refusal(model: Option<&str>, effort: &EffortLevel, takes: &[EffortLevel]) -> Option<String> {
+    if takes.contains(effort) {
         return None;
     }
     let levels = if takes.is_empty() {
@@ -152,17 +149,16 @@ pub fn refusal(model: Option<&str>, effort: EffortLevel, takes: &[EffortLevel]) 
     } else {
         takes
             .iter()
-            .map(|level| word_of(*level))
+            .map(EffortLevel::as_str)
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let word = word_of(effort);
     Some(match model {
         Some(model) => format!(
-            "Codex's model {model} has no effort level {word}: it takes {levels}. Choose one of those, or another model."
+            "Codex's model {model} has no effort level {effort}: it takes {levels}. Choose one of those, or another model."
         ),
         None => format!(
-            "Codex has no effort level {word} on any model it lists: they take {levels}. Choose one of those."
+            "Codex has no effort level {effort} on any model it lists: they take {levels}. Choose one of those."
         ),
     })
 }
@@ -181,20 +177,29 @@ mod tests {
       {"slug":"codex-auto-review","display_name":"Codex Auto Review","default_reasoning_level":"medium","supported_reasoning_levels":[{"effort":"low","description":"Fast"},{"effort":"medium","description":"Balanced"}],"visibility":"hide","priority":5}
     ]}"#;
 
+    fn levels(words: &[&str]) -> Vec<EffortLevel> {
+        words.iter().copied().map(EffortLevel::new).collect()
+    }
+
+    const FIVE: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
     #[test]
     fn the_listed_models_in_codexs_order_and_every_level_they_take() {
         let catalog = Catalog::parse(PRINTED).expect("a catalog");
         assert_eq!(catalog.listed(), ["gpt-6-luna", "gpt-5.6-luna"]);
-        assert_eq!(catalog.efforts(), LADDER);
+        assert_eq!(catalog.efforts(), levels(&FIVE));
     }
 
     #[test]
-    fn a_hidden_model_is_known_by_its_own_levels_and_a_level_off_the_ladder_is_left_out() {
+    fn a_hidden_model_is_known_by_its_own_levels_codexs_words_included() {
         let catalog = Catalog::parse(PRINTED).unwrap();
-        assert_eq!(catalog.model("gpt-5.6-terra").unwrap().efforts, LADDER);
+        assert_eq!(
+            catalog.model("gpt-5.6-terra").unwrap().efforts,
+            levels(&["low", "medium", "high", "xhigh", "max", "ultra"])
+        );
         assert_eq!(
             catalog.model("codex-auto-review").unwrap().efforts,
-            [EffortLevel::Low, EffortLevel::Medium]
+            levels(&["low", "medium"])
         );
         assert!(catalog.model("gpt-unknown").is_none());
     }
@@ -217,15 +222,15 @@ mod tests {
 
     #[test]
     fn an_effort_the_model_lacks_is_refused_naming_both_and_what_it_takes() {
-        let narrow = [EffortLevel::Low, EffortLevel::Medium];
-        assert_eq!(refusal(Some("m"), EffortLevel::Low, &narrow), None);
+        let narrow = levels(&["low", "medium"]);
+        assert_eq!(refusal(Some("m"), &EffortLevel::new("low"), &narrow), None);
         assert_eq!(
-            refusal(Some("codex-auto-review"), EffortLevel::Max, &narrow).as_deref(),
+            refusal(Some("codex-auto-review"), &EffortLevel::new("max"), &narrow).as_deref(),
             Some(
                 "Codex's model codex-auto-review has no effort level max: it takes low, medium. Choose one of those, or another model."
             )
         );
-        let refused = refusal(None, EffortLevel::Xhigh, &[]).unwrap();
+        let refused = refusal(None, &EffortLevel::new("xhigh"), &[]).unwrap();
         assert!(
             refused.contains("xhigh") && refused.contains("none"),
             "{refused}"
@@ -233,11 +238,46 @@ mod tests {
     }
 
     #[test]
-    fn each_level_is_codexs_word_for_it_both_ways() {
-        for level in LADDER {
-            assert_eq!(level_named(word_of(level)), Some(level));
-        }
-        assert_eq!(level_named("ultra"), None);
-        assert_eq!(level_named("minimal"), None);
+    fn listed_models_levels_past_max_are_offered_and_each_model_keeps_its_own() {
+        let catalog = Catalog::parse(
+            r#"{"models":[
+              {"slug":"gpt-6.3","visibility":"list","priority":1,"supported_reasoning_levels":[{"effort":"low"},{"effort":"high"},{"effort":"max"}]},
+              {"slug":"gpt-6.3-astra","visibility":"list","priority":2,"supported_reasoning_levels":[{"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"},{"effort":"ultra"},{"effort":"persistent"}]},
+              {"slug":"gpt-hidden","visibility":"hide","priority":3,"supported_reasoning_levels":[{"effort":"secret"}]},
+              {"slug":"gpt-odd","visibility":"list","priority":4,"supported_reasoning_levels":[{"effort":"two words"},{"effort":" Low "}]}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            catalog.efforts(),
+            levels(&[
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "ultra",
+                "persistent"
+            ])
+        );
+        assert_eq!(
+            catalog.model_efforts(),
+            [
+                ("gpt-6.3".to_owned(), levels(&["low", "high", "max"])),
+                (
+                    "gpt-6.3-astra".to_owned(),
+                    levels(&[
+                        "low",
+                        "medium",
+                        "high",
+                        "xhigh",
+                        "max",
+                        "ultra",
+                        "persistent"
+                    ])
+                ),
+                ("gpt-odd".to_owned(), levels(&["low"])),
+            ]
+        );
     }
 }

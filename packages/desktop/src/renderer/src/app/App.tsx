@@ -7223,7 +7223,6 @@ export function App(): JSX.Element {
             initialAgent={newSession.initialAgent}
             resumable={newSession.resumable}
             agents={newSession.agents}
-            readNotTaken={newSession.readNotTaken}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}
@@ -7276,7 +7275,6 @@ export function App(): JSX.Element {
             initialPath={newTab.folder}
             resumable={newSession.resumable}
             agents={newSession.agents}
-            readNotTaken={newSession.readNotTaken}
             onShowing={newSession.loadResumable}
             busy={newSession.busy}
             error={newSession.error}

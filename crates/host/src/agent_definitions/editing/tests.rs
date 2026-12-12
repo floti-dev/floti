@@ -168,7 +168,7 @@ fn a_valid_agent_is_created_then_replaced_and_the_next_lookup_reads_each() {
 #[test]
 fn a_model_or_effort_problem_names_the_backend_whose_entry_it_is() {
     let world = World::new();
-    let broken = "---\ndescription: Reads\nmodel:\n  claude-code: opus\n  codex: [a, b]\neffort:\n  codex: loud\n---\nbody\n";
+    let broken = "---\ndescription: Reads\nmodel:\n  claude-code: opus\n  codex: [a, b]\neffort:\n  codex: very loud\n---\nbody\n";
 
     let refused = world.write("reviewer", broken, None);
     let named: Vec<(Option<&str>, Option<&str>)> = refused
@@ -612,7 +612,7 @@ fn a_bad_file_is_read_with_each_value_as_written_on_its_line_and_its_problems() 
     let world = World::new();
     let text = "---\n\
                 description: Reads\n\
-                effort:\n  claude-code: hard\n\
+                effort:\n  claude-code: very hard\n\
                 allowed_tools:\n  - Read\n  - Bash(git log:*)\n\
                 # a comment\n\
                 class: light\n\
@@ -633,7 +633,7 @@ fn a_bad_file_is_read_with_each_value_as_written_on_its_line_and_its_problems() 
         read.values,
         [
             value("description", 2, "Reads"),
-            value("effort", 3, "claude-code: hard"),
+            value("effort", 3, "claude-code: very hard"),
             value("allowed_tools", 5, "- Read\n- Bash(git log:*)"),
             value("class", 9, "light"),
         ]
@@ -643,7 +643,9 @@ fn a_bad_file_is_read_with_each_value_as_written_on_its_line_and_its_problems() 
         [AgentProblem {
             field: Some("effort".into()),
             line: Some(3),
-            message: "effort for claude-code must be low, medium, high, xhigh or max".into(),
+            message:
+                "effort for claude-code must be one word, a level that backend takes, such as high"
+                    .into(),
             backend: Some("claude-code".into()),
         }]
     );

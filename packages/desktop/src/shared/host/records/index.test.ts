@@ -79,6 +79,7 @@ describe('what a host found of its agents, as the window reads it', () => {
     workspace: { instructionFiles: [], takes: [], cannotTake: [] },
     models: [],
     efforts: [],
+    modelEfforts: {},
     auto: false,
     sandboxRunsWorkspaceActions: false,
     resumeCommand: null

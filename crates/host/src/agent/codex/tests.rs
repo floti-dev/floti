@@ -419,7 +419,7 @@ fn a_catalog_codex_never_answers_holds_up_no_descriptor() {
     let backend = codex.backend();
     let descriptor = backend.capabilities();
     assert!(descriptor.models.is_empty(), "{:?}", descriptor.models);
-    assert_eq!(descriptor.efforts, models::LADDER);
+    assert_eq!(descriptor.efforts, models::without_catalog());
     let pids = polled("the hung read's pids", || codex.hung_pids());
     assert!(
         !all_ended(pids),
@@ -452,7 +452,7 @@ fn a_catalog_codex_never_answers_is_given_up_at_the_bound_with_its_whole_tree_en
     // The effort refusal waits on the same read, and refuses nothing it
     // cannot know.
     assert_eq!(
-        backend.effort_refused(Some("gpt-6-luna"), EffortLevel::Max),
+        backend.effort_refused(Some("gpt-6-luna"), &EffortLevel::new("max")),
         None
     );
 }
@@ -470,11 +470,16 @@ fn a_catalog_read_that_went_unanswered_is_asked_again() {
         OsString::from("CODEX_HOME"),
         codex.home().as_os_str().to_owned(),
     )];
+    let identity = || FileIdentity::of(codex.program());
     let catalogs = catalogs::Catalogs::new(Duration::from_secs(1), Duration::ZERO);
     codex.hang_on_catalog();
     for read in ["the first read", "the read asked again"] {
         codex.forget_hung_pids();
-        assert_eq!(catalogs.read(&executable, env.clone()), None, "{read}");
+        assert_eq!(
+            catalogs.read(&executable, identity(), env.clone()),
+            None,
+            "{read}"
+        );
         // A Codex ended at the bound before it got as far as hanging wrote
         // no pids; one that did has its whole tree ended.
         if let Some(pids) = codex.hung_pids() {
@@ -485,7 +490,246 @@ fn a_catalog_read_that_went_unanswered_is_asked_again() {
     }
     codex.answer_catalog();
     let read = polled("the catalog, asked again", || {
-        catalogs.read(&executable, env.clone())
+        catalogs.read(&executable, identity(), env.clone())
     });
     assert_eq!(read.listed(), ["gpt-6-luna", "gpt-5.6-luna"]);
+}
+
+// ---------------------------------------------------------------------------
+// A Codex updated in place
+// ---------------------------------------------------------------------------
+
+/// A catalog with the one listed model `slug`, as `codex debug models`
+/// prints it.
+fn catalog_listing(slug: &str) -> serde_json::Value {
+    serde_json::json!({ "models": [{
+        "slug": slug,
+        "visibility": "list",
+        "priority": 1,
+        "supported_reasoning_levels": [{ "effort": "low" }, { "effort": "high" }]
+    }] })
+}
+
+/// An update in place keeps the executable's path and rewrites the file it
+/// runs. While that file is unchanged the kept catalog is served and nothing
+/// is run, whatever Codex would print now; once it changes, Codex is asked
+/// its version again and the new version's catalog is read.
+#[test]
+fn a_catalog_is_read_again_only_when_the_file_codex_runs_changes() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    let executable = codex.program().as_os_str().to_owned();
+    let identity = || FileIdentity::of(codex.program());
+    let env = vec![(
+        OsString::from("CODEX_HOME"),
+        codex.home().as_os_str().to_owned(),
+    )];
+    let catalogs = catalogs::Catalogs::new(ask::ASK_WITHIN, Duration::ZERO);
+    codex.report_version("0.177.2");
+    codex.use_catalog(&catalog_listing("gpt-6.2"));
+    let read = catalogs
+        .read(&executable, identity(), env.clone())
+        .expect("a catalog");
+    assert_eq!(read.listed(), ["gpt-6.2"]);
+
+    // The file is unchanged: no version is asked and the catalog stands,
+    // though Codex would now report another version and catalog.
+    codex.report_version("0.177.3");
+    codex.use_catalog(&catalog_listing("gpt-6.3-astra"));
+    let kept = catalogs
+        .read(&executable, identity(), env.clone())
+        .expect("a catalog");
+    assert_eq!(kept.listed(), ["gpt-6.2"]);
+
+    codex.update_in_place("0.177.3");
+    let updated = catalogs
+        .read(&executable, identity(), env.clone())
+        .expect("a catalog");
+    assert_eq!(updated.listed(), ["gpt-6.3-astra"]);
+
+    // Written again at the same version (a reinstall): the version is asked,
+    // it is the same, and the catalog read for it stands.
+    codex.use_catalog(&catalog_listing("gpt-6.3-again"));
+    codex.update_in_place("0.177.3");
+    let reinstalled = catalogs
+        .read(&executable, identity(), env)
+        .expect("a catalog");
+    assert_eq!(reinstalled.listed(), ["gpt-6.3-astra"]);
+}
+
+/// Opening the launcher asks the backend's choices ahead and waits for any
+/// in flight: with Codex's file unchanged nothing is in flight and the kept
+/// models are offered at once; after an update in place the next opening
+/// offers the new version's, with no host restart.
+#[test]
+fn the_choices_are_read_again_after_an_update_in_place_and_not_before() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.report_version("0.177.2");
+    codex.use_catalog(&catalog_listing("gpt-6.2"));
+    let backend = codex.backend();
+    let open_launcher = || {
+        backend.read_choices_ahead();
+        backend.choices_read_within(crate::testkit::PATIENCE);
+        backend.capabilities().models
+    };
+    assert_eq!(open_launcher(), ["gpt-6.2"]);
+
+    // Had anything run, it would have found 0.177.3, stopped serving the
+    // kept catalog and held on reading the new one: the opening would wait
+    // it out and offer no model. A read started is in flight before its
+    // thread runs, so the wait cannot miss it.
+    codex.report_version("0.177.3");
+    codex.use_catalog(&catalog_listing("gpt-6.3-astra"));
+    codex.hold_catalog();
+    assert_eq!(open_launcher(), ["gpt-6.2"]);
+    assert!(!codex.catalog_held(), "nothing was run");
+    codex.release_catalog();
+
+    codex.update_in_place("0.177.3");
+    assert_eq!(open_launcher(), ["gpt-6.3-astra"]);
+}
+
+/// A version the host learns elsewhere (setup and the status checks ask
+/// `codex --version` afresh) drops a catalog kept for another at once: it is
+/// not served while the new one is read, and the next descriptor lists the
+/// new version's models without a host restart.
+#[test]
+fn a_catalog_read_for_an_older_version_is_never_served_once_a_newer_one_is_reported() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.report_version("0.177.2");
+    codex.use_catalog(&catalog_listing("gpt-6.2"));
+    let backend = codex.backend();
+    backend.read_choices_ahead();
+    backend.choices_read_within(crate::testkit::PATIENCE);
+    assert_eq!(backend.capabilities().models, ["gpt-6.2"]);
+
+    codex.report_version("0.177.3");
+    codex.use_catalog(&catalog_listing("gpt-6.3-astra"));
+    assert_eq!(backend.version(None).as_deref(), Some("codex-cli 0.177.3"));
+    let executable = backend
+        .executable_found()
+        .expect("the fake")
+        .into_os_string();
+    assert_eq!(backend.catalogs.known(&executable), None);
+
+    backend.read_choices_ahead();
+    backend.choices_read_within(crate::testkit::PATIENCE);
+    assert_eq!(backend.capabilities().models, ["gpt-6.3-astra"]);
+}
+
+// ---------------------------------------------------------------------------
+// Codex's own effort levels
+// ---------------------------------------------------------------------------
+
+/// A catalog whose models take Codex's levels past max: `ultra` on one,
+/// `persistent` too on another, and a narrow one.
+fn catalog_past_max() -> serde_json::Value {
+    let model = |slug: &str, priority: u32, efforts: &[&str]| {
+        serde_json::json!({
+            "slug": slug,
+            "visibility": "list",
+            "priority": priority,
+            "supported_reasoning_levels": efforts
+                .iter()
+                .map(|effort| serde_json::json!({ "effort": effort }))
+                .collect::<Vec<_>>(),
+        })
+    };
+    serde_json::json!({ "models": [
+        model("gpt-6.2-astra", 1, &["low", "medium", "high", "xhigh", "max", "ultra"]),
+        model("gpt-6.3-astra", 2, &["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]),
+        model("gpt-6.3-mini", 3, &["low", "medium"]),
+    ] })
+}
+
+fn words_of(levels: &[EffortLevel]) -> Vec<&str> {
+    levels.iter().map(EffortLevel::as_str).collect()
+}
+
+/// The descriptor offers Codex's own words, and each model's own levels:
+/// low..ultra on one, persistent too on another.
+#[test]
+fn codexs_descriptor_offers_each_models_own_levels_past_max() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.use_catalog(&catalog_past_max());
+    let backend = codex.backend();
+    backend.read_choices_ahead();
+    backend.choices_read_within(crate::testkit::PATIENCE);
+    let descriptor = backend.capabilities();
+    assert_eq!(
+        words_of(&descriptor.efforts),
+        [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent"
+        ]
+    );
+    assert_eq!(
+        words_of(descriptor.efforts_of(Some("gpt-6.2-astra"))),
+        ["low", "medium", "high", "xhigh", "max", "ultra"]
+    );
+    assert_eq!(
+        words_of(descriptor.efforts_of(Some("gpt-6.3-astra"))),
+        [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            "ultra",
+            "persistent"
+        ]
+    );
+    assert_eq!(
+        words_of(descriptor.efforts_of(Some("gpt-6.3-mini"))),
+        ["low", "medium"]
+    );
+}
+
+/// Ultra reaches Codex as `model_reasoning_effort`; a level the model lacks
+/// is refused naming both.
+#[test]
+fn a_level_past_max_launches_codex_with_it_and_one_the_model_lacks_is_refused() {
+    let dirs = TestDirs::new();
+    let codex = crate::testkit::FakeCodex::install(&dirs);
+    codex.use_catalog(&catalog_past_max());
+    let backend = codex.backend();
+    let cwd = dirs.folder("my project");
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    let launch_with = |model: &str, effort: &str| {
+        backend.launch(
+            &LaunchRequest {
+                folder: cwd.clone(),
+                name: "a session".into(),
+                prompt: None,
+                composition: Composition {
+                    model: Some(model.into()),
+                    effort: Some(EffortLevel::new(effort)),
+                    ..Composition::default()
+                },
+            },
+            &folder,
+        )
+    };
+    let launched = launch_with("gpt-6.3-astra", "ultra").unwrap();
+    assert_eq!(
+        value_of(&launched.spec.args, "model_reasoning_effort"),
+        Some(toml::Value::String("ultra".into()))
+    );
+    let refused = launch_with("gpt-6.3-mini", "ultra")
+        .unwrap_err()
+        .to_string();
+    assert!(
+        refused.contains("gpt-6.3-mini")
+            && refused.contains("ultra")
+            && refused.contains("low, medium"),
+        "{refused}"
+    );
 }

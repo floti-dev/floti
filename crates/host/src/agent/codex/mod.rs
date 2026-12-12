@@ -34,9 +34,11 @@
 //! - A conversation reopens with `codex resume <id> -C <folder>` and this
 //!   launch's options, and History reads Codex's rollouts ([`history`]).
 //! - Its models and their effort levels are its own catalog, `codex debug
-//!   models` ([`models`]), read off the host's start on a thread of its own
-//!   ([`catalogs`]), and its version is `codex --version`, each kept for
-//!   each executable it runs once Codex has answered. Every question put to
+//!   models` ([`models`]), each model's levels in Codex's own words, read off the host's start on a thread of its own
+//!   ([`catalogs`]) and kept for the executable and the version
+//!   `codex --version` reports, so an update in place reads it afresh. The
+//!   version's check against [`TESTED_VERSIONS`] is kept for each
+//!   executable it runs once Codex has answered. Every question put to
 //!   Codex is bounded, and its process tree ended past the bound ([`ask`]). A launch names a model with `-m` and
 //!   an effort with `-c model_reasoning_effort`; an effort the model lacks
 //!   is refused before it starts, naming both. A version outside
@@ -80,7 +82,7 @@ use super::{
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{Native as NativeShell, ShellFamily};
 use crate::platform::folders::UserEnv;
-use crate::platform::launcher::{self, Program, ProgramLauncher};
+use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher};
 use crate::workspace::discovery::scan::manifest_of;
 use crate::workspace::discovery::suggest::find_enclosing_workspace;
 use crate::{Error, Result};
@@ -169,7 +171,8 @@ pub struct CodexBackend {
     /// The version the executable launched last reported, and that
     /// executable.
     version: Mutex<Option<(OsString, VersionCheck)>>,
-    /// The catalog of the executable launched last.
+    /// The catalog of the executable launched last, for the version it
+    /// reports.
     catalogs: Arc<catalogs::Catalogs>,
 }
 
@@ -242,28 +245,31 @@ impl CodexBackend {
     /// read; `None` with none to ask, one that printed no catalog, or one
     /// that did not answer.
     pub fn catalog(&self) -> Option<models::Catalog> {
-        let executable = self.executable_found()?.into_os_string();
-        self.catalogs.read(&executable, self.session_env())
+        let executable = self.executable_found()?;
+        let identity = FileIdentity::of(&executable);
+        self.catalogs
+            .read(&executable.into_os_string(), identity, self.session_env())
     }
 
     /// Its catalog as far as it has been read, without waiting; a read is
     /// started where none has been.
     fn catalog_known(&self) -> Option<models::Catalog> {
-        let executable = self.executable_found()?.into_os_string();
-        self.catalogs.read_ahead(&executable, self.session_env());
+        let executable = self.executable_found()?;
+        let identity = FileIdentity::of(&executable);
+        let executable = executable.into_os_string();
+        self.catalogs
+            .read_ahead(&executable, identity, self.session_env());
         self.catalogs.known(&executable)
     }
 
     /// Why a launch of `model` cannot be given `effort`, or `None` when it
     /// can: the model's own levels, or with no model named those of every
     /// model Codex lists.
-    fn effort_refused(&self, model: Option<&str>, effort: EffortLevel) -> Option<String> {
+    fn effort_refused(&self, model: Option<&str>, effort: &EffortLevel) -> Option<String> {
         let model = model.map(str::trim).filter(|model| !model.is_empty());
         let takes = match model {
             Some(model) => self.efforts_of(model),
-            None => self
-                .catalog()
-                .map_or_else(|| models::LADDER.to_vec(), |catalog| catalog.efforts()),
+            None => self.efforts_for_start(),
         };
         models::refusal(model, effort, &takes)
     }
@@ -301,7 +307,7 @@ impl CodexBackend {
         folder: &LaunchFolder,
     ) -> Result<Launch> {
         let mut warnings = Vec::new();
-        if let Some(effort) = composition.effort
+        if let Some(effort) = &composition.effort
             && let Some(refused) = self.effort_refused(composition.model.as_deref(), effort)
         {
             return Err(Error::Refused(refused));
@@ -342,7 +348,7 @@ impl CodexBackend {
             tool_args: &registration.args,
             permission_args: &permission_args,
             model: composition.model.as_deref(),
-            effort: composition.effort.map(models::word_of),
+            effort: composition.effort.as_ref().map(EffortLevel::as_str),
             prompt,
         });
         let program = self.program(&args);
@@ -554,24 +560,39 @@ impl AgentBackend for CodexBackend {
             .unwrap_or_default()
     }
 
-    /// The levels some listed model takes, from its catalog as far as it has
-    /// been read; the whole ladder until it has, or when there is no catalog
-    /// to read, and Codex decides.
+    /// The levels some listed model takes, Codex's own words, from its
+    /// catalog as far as it has been read; the five every client knows until
+    /// it has, or when there is no catalog to read, and Codex decides.
     fn efforts(&self) -> Vec<EffortLevel> {
         self.catalog_known()
-            .map_or_else(|| models::LADDER.to_vec(), |catalog| catalog.efforts())
+            .map_or_else(models::without_catalog, |catalog| catalog.efforts())
+    }
+
+    /// Each listed model's own levels, from its catalog as far as it has
+    /// been read.
+    fn model_efforts(&self) -> Vec<(String, Vec<EffortLevel>)> {
+        self.catalog_known()
+            .map(|catalog| catalog.model_efforts())
+            .unwrap_or_default()
     }
 
     /// The model's own levels, listed or hidden, waiting for the catalog to
     /// be read; those of every listed model for one the catalog does not
-    /// know, and the whole ladder with no catalog.
+    /// know, and the five every client knows with no catalog.
     fn efforts_of(&self, model: &str) -> Vec<EffortLevel> {
         let Some(catalog) = self.catalog() else {
-            return models::LADDER.to_vec();
+            return models::without_catalog();
         };
         catalog
             .model(model)
             .map_or_else(|| catalog.efforts(), |known| known.efforts.clone())
+    }
+
+    /// The levels some listed model takes, waiting for the catalog to be
+    /// read.
+    fn efforts_for_start(&self) -> Vec<EffortLevel> {
+        self.catalog()
+            .map_or_else(models::without_catalog, |catalog| catalog.efforts())
     }
 
     fn read_choices_ahead(&self) {
@@ -824,7 +845,13 @@ impl ExecutableSetup for CodexBackend {
             .or_else(|| self.executable_found())?;
         let answer = self.ask(executable.as_os_str(), &["--version"]).answer()?;
         let said = answer.stdout.trim();
-        (answer.succeeded && !said.is_empty()).then(|| said.to_owned())
+        if !(answer.succeeded && !said.is_empty()) {
+            return None;
+        }
+        // Setup and the status checks ask afresh; a catalog kept for another
+        // version is not served after this one has been seen.
+        self.catalogs.reported(&executable.into_os_string(), said);
+        Some(said.to_owned())
     }
 
     fn version_command(&self) -> &str {

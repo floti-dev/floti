@@ -10,8 +10,8 @@ import {
 import {
   agentOptions,
   agentValuesNote,
+  effortsOf,
   modeChoices,
-  notTakenNote,
   plainTabNote,
   resolveLaunch,
   runnableAgent,
@@ -269,15 +269,24 @@ describe('modeChoices', () => {
   })
 })
 
-describe('notTakenNote', () => {
-  it('names each part the backend will not take, and nothing when it takes them all', () => {
-    expect(notTakenNote('Other Agent', [])).toBeNull()
-    expect(notTakenNote('Other Agent', ['commands'])).toBe(
-      'Other Agent will not take the slash commands in this profile’s projects; it starts without it.'
-    )
-    expect(notTakenNote('Claude Code', ['codex', 'pi'])).toBe(
-      'Claude Code will not take the Codex folder and Pi folder in this profile’s projects; it starts without them.'
-    )
+describe('effortsOf', () => {
+  const codex = {
+    id: 'codex',
+    name: 'Codex',
+    models: ['gpt-6.3-astra', 'gpt-6.3-mini'],
+    efforts: ['low', 'medium', 'high', 'ultra', 'persistent'],
+    modelEfforts: { 'gpt-6.3-mini': ['low', 'medium'] },
+    auto: true
+  }
+
+  it('is the model’s own levels where the backend names them, the backend’s otherwise, and none with no backend', () => {
+    expect(effortsOf(codex, 'gpt-6.3-mini')).toEqual(['low', 'medium'])
+    expect(effortsOf(codex, ' gpt-6.3-mini ')).toEqual(['low', 'medium'])
+    expect(effortsOf(codex, 'gpt-6.3-astra')).toEqual(codex.efforts)
+    expect(effortsOf(codex, null)).toEqual(codex.efforts)
+    const { modelEfforts: _unnamed, ...withoutModels } = codex
+    expect(effortsOf(withoutModels, 'gpt-6.3-mini')).toEqual(codex.efforts)
+    expect(effortsOf(null, 'gpt-6.3-mini')).toEqual([])
   })
 })
 

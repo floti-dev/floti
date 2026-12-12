@@ -15,11 +15,8 @@ import { shortcutLabel } from '../lib/platform'
 import { homePath, launchSentence, profileFor, profilesInOrder, rankProjects } from '../lib/launcher'
 import {
   agentOptions,
-  notTakenNote,
   sandboxNote,
   plainTabNote,
-  type ReadNotTaken,
-  useNotTaken,
   resolveLaunch,
   runnableAgent,
   worktreePlan,
@@ -70,8 +67,6 @@ export interface NewSessionPopoverProps {
   agents?: LaunchAgents | null | undefined
   /** The agent it opens with picked: a pane's + menu's Agent session. */
   initialAgent?: string | null | undefined
-  /** What a launch on a backend with a profile would not take (`session:notTaken`); absent says nothing. */
-  readNotTaken?: ReadNotTaken | undefined
 }
 
 /**
@@ -144,8 +139,7 @@ export function NewSessionPopover({
   onDismiss,
   hostName,
   agents = null,
-  initialAgent = null,
-  readNotTaken
+  initialAgent = null
 }: NewSessionPopoverProps): JSX.Element {
   const ids = useId()
   const popupRef = useRef<HTMLDivElement>(null)
@@ -191,9 +185,7 @@ export function NewSessionPopover({
     touched: chosenProfile === null ? {} : { profile: chosenProfile }
   })
   const { profile, mode, model, effort } = launch
-  const notTaken = useNotTaken(readNotTaken, launch.command === null ? launch.backend : null, profile?.id ?? null)
   const backendShown = launch.backends.find((each) => each.id === launch.backend)?.name ?? launch.backend
-  const notTakenLine = backendShown === null ? null : notTakenNote(backendShown, notTaken)
   const sandboxLine = sandboxNote(launch.backends.find((each) => each.id === launch.backend) ?? null, mode)
   const place_ = hostName ?? 'This PC'
   const plan = selected === null ? null : worktreePlan(agent, selected, selected.name, homePath(selected.path, home))
@@ -389,11 +381,6 @@ export function NewSessionPopover({
             {refused !== null && (
               <p data-launch-refused role="alert" className="text-[11.5px] leading-[1.55] text-danger">
                 {refused}
-              </p>
-            )}
-            {notTakenLine !== null && (
-              <p data-not-taken className="-mt-1 text-[10.5px] leading-[1.5] text-warn">
-                {notTakenLine}
               </p>
             )}
             {sandboxLine !== null && (

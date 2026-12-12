@@ -34,7 +34,7 @@ pub(super) struct Argv<'a> {
     /// The agent tool registration, already composed.
     pub tool_args: &'a [OsString],
     pub model: Option<&'a str>,
-    pub effort: Option<EffortLevel>,
+    pub effort: Option<&'a EffortLevel>,
     /// The permission flag, already composed by the backend's permissions.
     pub permission_args: &'a [OsString],
     pub agent: Option<&'a str>,
@@ -90,7 +90,7 @@ pub(super) fn build(argv: &Argv<'_>) -> Vec<OsString> {
         push(&[&"--model", &model]);
     }
     if let Some(effort) = argv.effort {
-        push(&[&"--effort", &effort_name(effort)]);
+        push(&[&"--effort", &effort.as_str()]);
     }
     out.extend(argv.permission_args.iter().cloned());
     let mut push = |args: &[&dyn AsRefOs]| out.extend(args.iter().map(|arg| arg.os()));
@@ -119,16 +119,6 @@ pub(super) fn permission_mode_name(mode: PermissionMode) -> &'static str {
         PermissionMode::Manual => "manual",
         PermissionMode::DontAsk => "dontAsk",
         PermissionMode::Plan => "plan",
-    }
-}
-
-fn effort_name(effort: EffortLevel) -> &'static str {
-    match effort {
-        EffortLevel::Low => "low",
-        EffortLevel::Medium => "medium",
-        EffortLevel::High => "high",
-        EffortLevel::Xhigh => "xhigh",
-        EffortLevel::Max => "max",
     }
 }
 

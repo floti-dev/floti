@@ -1014,7 +1014,7 @@ async fn s3_a_bad_agent_file_is_skipped_and_named_and_a_start_naming_it_is_refus
     world.agent("broken", "---\ndescription: [unclosed\n---\n");
     world.agent(
         "odd",
-        "---\nworktree: maybe\neffort:\n  claude-code: loud\n---\n",
+        "---\nworktree: maybe\neffort:\n  claude-code: very loud\n---\n",
     );
     world.agent("naked", "no front matter at all\n");
     let host = world.host().await;
@@ -3438,8 +3438,8 @@ async fn a_person_starts_a_session_as_an_agent_composed_as_a_childs_with_no_pare
         "{launched:?}"
     );
     assert_eq!(
-        (launched.model.as_deref(), launched.effort),
-        (Some("opus"), Some(EffortLevel::High))
+        (launched.model.as_deref(), launched.effort.clone()),
+        (Some("opus"), Some(EffortLevel::new("high")))
     );
     assert_eq!(launched.allowed_tools, ["Read", "Grep"]);
     assert_eq!(launched.disallowed_tools, ["Edit", "Write"]);

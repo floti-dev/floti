@@ -46,7 +46,10 @@ export const AGENT_PERMISSIONS: ReadonlyArray<{ word: string; label: string }> =
   { word: 'bypass-permissions', label: 'Bypass permissions' }
 ]
 
-/** The efforts an agent file takes, lowest first. */
+/**
+ * Claude Code's effort levels, lowest first: what the form offers for a
+ * backend the host lacks. Each installed backend offers its own words.
+ */
 export const AGENT_EFFORTS: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 /** One top-level field of the front matter as the file writes it. */

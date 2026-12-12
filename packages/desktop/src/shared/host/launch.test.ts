@@ -20,6 +20,7 @@ function descriptor(id: string, name: string, features: P.BackendFeature[]): P.B
     workspace: { instructionFiles: [], parts: [] } as unknown as P.WorkspaceSupport,
     models: [],
     efforts: [],
+    modelEfforts: {},
     auto: false,
     sandboxRunsWorkspaceActions: false,
     resumeCommand: null
@@ -147,6 +148,22 @@ describe('launchAgentsFromHost', () => {
       backends
     )
     expect(written.agents.map((agent) => agent.name)).toEqual(['default', 'lead', 'docs-writer'])
+  })
+
+  it('takes a 4.7 host’s backends from the listing, as they are now, with each model’s own levels', () => {
+    const fromWelcome = [descriptor('codex', 'Codex', ['run', 'resume'])]
+    const now = {
+      ...descriptor('codex', 'Codex', ['run', 'resume']),
+      models: ['gpt-6.3-astra', 'gpt-6.3-mini'],
+      efforts: ['low', 'medium', 'ultra'],
+      modelEfforts: { 'gpt-6.3-mini': ['low', 'medium'] }
+    }
+    const listing: P.AgentsListing = { folder: 'agents', readOnly: null, agents: [], bad: [], shipped: [] }
+    expect(launchAgentsFromHost(listing, fromWelcome).backends[0]?.models).toEqual([])
+    const listed = launchAgentsFromHost({ ...listing, installed: [now] }, fromWelcome).backends[0]
+    expect(listed?.models).toEqual(['gpt-6.3-astra', 'gpt-6.3-mini'])
+    expect(listed?.efforts).toEqual(['low', 'medium', 'ultra'])
+    expect(listed?.modelEfforts).toEqual({ 'gpt-6.3-mini': ['low', 'medium'] })
   })
 
   it('counts as agent backends only those that do more than run a command line', () => {

@@ -671,11 +671,24 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     client's welcome is made as it connects, waiting up to three seconds for
     a read still in flight, so a client that connects later is offered a
     catalog read since. A read that went unanswered is asked again a minute
-    later; one Codex answered is kept. A launch waits for the read, within
-    its bound. The launchers offer the models Codex's picker lists
-    (`visibility: list`), in its order, and the levels of Floti's ladder
-    some listed model takes; with no catalog to read they offer no model and
-    the whole ladder, and Codex decides. A launch passes `-m <slug>` and
+    later; one Codex answered is kept for the version `codex --version`
+    reported when it was read and for the identity of the file the
+    executable runs (`FileIdentity` in `platform/launcher`: an npm shim's
+    script, else the program, by size and modified and created time, read
+    without running anything). While that file is unchanged nothing is run,
+    so opening a launcher (`agents:list`) starts no process. Once it changes
+    the version is asked again before the catalog is used: the same version
+    keeps it, any other reads the catalog afresh, and a version setup or the
+    status checks see drops a catalog kept for another, so an update in place
+    (`npm i -g @openai/codex`) shows its models without a host restart and
+    an older version's catalog is never served for a newer one. A launch,
+    and a start judging an agent's effort with no model
+    (`AgentBackend::efforts_for_start`), waits for the read within its
+    bound. The launchers offer the models Codex's picker lists
+    (`visibility: list`), in its order, and each model's own levels, Codex's
+    words as its catalog prints them (`ultra`, `persistent` and any other);
+    with no catalog to read they offer no model and the five levels every
+    client knows, and Codex decides. A launch passes `-m <slug>` and
     `-c model_reasoning_effort="<level>"`, from the launcher, a profile or a
     Floti agent alike, and an effort the named model lacks
     (`AgentBackend::efforts_of`, hidden models included) is refused before
@@ -780,14 +793,31 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   models a launch can pick, the effort levels it takes and whether it has
   Auto. A host before protocol 4.4 names none of the three; the desktop reads
   that as no model offered, no effort and no Auto (`welcomeWithChoices`).
+  `agents:list` (protocol 4.7) carries the same descriptors as they are when
+  it is asked (`installed`), so an agent CLI updated since the connection
+  was made offers its new models; the desktop's launchers take them from
+  there, and from the welcome for an older host.
+- An effort is a word its backend defines, spelled as the agent's own option
+  takes it (`EffortLevel`, protocol 4.7): Claude Code's five for every model,
+  Codex's from its catalog per model. A descriptor's `efforts` are the
+  backend's levels, lowest first, and `modelEfforts` narrows them per model;
+  a model it does not name takes `efforts`. A launch naming a level its
+  model lacks is refused in a sentence. A client on 4.6 read five words
+  only, so the host sends such a client only those
+  (`EffortLevel::known_at`, and `efforts_known_at` on every channel in
+  `EFFORT_CHANNELS`): another level reads as none, and a profile it saves
+  with none keeps the level it was not shown.
 - A launcher's Backend picker lists the agent backends of the host it starts
   on, in the host's order, and shows only with two or more; it chooses the
   person's pick, then the profile's backend, then Claude Code
   (`resolveLaunch` in `ui/src/lib/launchAgent.ts`). Model, Effort and
   Permissions offer what the chosen backend's descriptor takes: its models
-  (a model it does not list is kept, since the host passes any on), its
-  effort levels, and Plan, Ask, Accept edits, Don't ask and Bypass, then Auto
-  where it has Auto. A value it does not take is shown and sent as Default.
+  (a model it does not list is kept, since the host passes any on), the
+  chosen model's effort levels (`effortsOf`), and Plan, Ask, Accept edits,
+  Don't ask and Bypass, then Auto where it has Auto. A value it does not take
+  is shown and sent as Default, and so is a level the model chosen lacks;
+  the profile editor and the agent form drop a level the model changed to
+  lacks.
   With no descriptor (no backends listed, or `agents:list` still read or
   failed) the launcher and the profile editor offer Default and the five
   modes only: no model, effort or Auto is assumed.
@@ -798,11 +828,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   only Claude Code reads, for Claude Code alone; a value they hold is kept
   while hidden. A 4.3 client knows no backend: a profile it saves keeps the
   backend the host has stored for it, and a new one has none.
-- Before a launch, the launcher asks `session:notTaken` (protocol 4.4) what a
-  launch on the chosen backend with the chosen profile would leave out of the
-  profile's projects, the parts a launch's `notTaken` would name, and says so
-  under the pickers. It is asked again whenever either changes; a host that
-  cannot answer says nothing.
+- The host answers `session:notTaken` (protocol 4.4): the parts a launch on a
+  backend with a profile would leave out of the profile's projects, as a
+  launch's `notTaken` names them. The desktop does not ask it and shows
+  neither: a launch says nothing about the parts it leaves out.
 - A session's row, the sessions pane and History name the backend that ran it
   where it is not Claude Code, and History's preview names it always, with
   the command it resumes with (`resumeCommand`). A plain

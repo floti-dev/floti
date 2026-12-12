@@ -1,5 +1,5 @@
 import type { InstalledBackend } from '@floti/core/types'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -518,21 +518,59 @@ describe('NewSessionDialog: the Agent picker', () => {
     )
   })
 
-  it('says before a launch what of the profile’s projects the backend chosen will not take', async () => {
-    const OTHER: InstalledBackend = { id: 'other-agent', name: 'Other Agent', models: [], efforts: [], auto: false }
-    const readNotTaken = vi.fn((backend: string) =>
-      Promise.resolve(backend === 'other-agent' ? (['commands', 'subagents'] as const) : ([] as const))
+  it('offers Codex’s own levels for the chosen model, past max included, and shows Default for a model that lacks the one picked', async () => {
+    const CODEX: InstalledBackend = {
+      id: 'codex',
+      name: 'Codex',
+      models: ['gpt-6.2-astra', 'gpt-6.3-astra', 'gpt-6.3-mini'],
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'],
+      modelEfforts: {
+        'gpt-6.2-astra': ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+        'gpt-6.3-mini': ['low', 'medium']
+      },
+      auto: true
+    }
+    const props = renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, CODEX] }, initialPath: timepiece.path })
+    const labels = (name: string): string[] => Array.from(picker(name).options).map((option) => option.textContent ?? '')
+    // Claude Code keeps its five.
+    expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max'])
+
+    await userEvent.selectOptions(picker('Backend'), 'Codex')
+    await userEvent.selectOptions(picker('Model'), 'gpt-6.2-astra')
+    expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
+    await userEvent.selectOptions(picker('Model'), 'gpt-6.3-astra')
+    expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'])
+    await userEvent.selectOptions(picker('Effort'), 'ultra')
+    expect(picker('Effort').value).toBe('ultra')
+
+    await userEvent.selectOptions(picker('Model'), 'gpt-6.3-mini')
+    expect(labels('Effort')).toEqual(['Default', 'low', 'medium'])
+    expect(picker('Effort').value).toBe('')
+
+    await userEvent.selectOptions(picker('Model'), 'gpt-6.3-astra')
+    await userEvent.selectOptions(picker('Effort'), 'ultra')
+    await userEvent.click(within(dialog()).getByRole('button', { name: /Start$/ }))
+    expect(props.onStart).toHaveBeenLastCalledWith(
+      expect.objectContaining({ backend: 'codex', chosen: { model: 'gpt-6.3-astra', effort: 'ultra' } })
     )
-    renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, OTHER] }, initialPath: timepiece.path, readNotTaken })
-    await waitFor(() => expect(readNotTaken).toHaveBeenCalledWith('claude-code', 2))
-    expect(dialog().querySelector('[data-not-taken]')).toBeNull()
+  })
+
+  it('says nothing about what of a profile’s projects a backend does not take, and keeps the sandbox line', async () => {
+    const SANDBOXED: InstalledBackend = {
+      id: 'other-agent',
+      name: 'Other Agent',
+      models: [],
+      efforts: [],
+      auto: false,
+      sandboxRunsWorkspaceActions: true
+    }
+    renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, SANDBOXED] }, initialPath: timepiece.path })
     await userEvent.selectOptions(picker('Backend'), 'Other Agent')
-    await waitFor(() =>
-      expect(dialog().querySelector('[data-not-taken]')?.textContent).toBe(
-        'Other Agent will not take the slash commands and subagents in this profile’s projects; it starts without them.'
-      )
+    await userEvent.selectOptions(picker('Permissions'), 'Ask')
+    expect(dialog().textContent).not.toMatch(/will not take|starts without/)
+    expect(dialog().querySelector('[data-sandbox-note]')?.textContent).toBe(
+      'In Ask, Other Agent runs commands and edits inside the workspace without asking; it asks before anything leaves it.'
     )
-    expect(readNotTaken).toHaveBeenLastCalledWith('other-agent', 2)
   })
 
   it('starts an agent with a command line as a plain tab, saying it gets none of a session’s parts', async () => {

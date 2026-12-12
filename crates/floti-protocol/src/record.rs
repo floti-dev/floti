@@ -324,6 +324,14 @@ fn extends(old: &Value, new: &Value) -> bool {
                         .filter(|name| !before.contains_key(*name))
                         .all(|added| !required.contains(added.as_str()))
             }
+            // A closed set of words opened to any word keeps every word it
+            // had; its sender keeps a connection on the earlier minor to the
+            // old words, as it does a new variant.
+            "enum"
+                if after.is_none() && new.get("type").and_then(Value::as_str) == Some("string") =>
+            {
+                true
+            }
             "oneOf" | "anyOf" | "enum" => {
                 let empty = Vec::new();
                 let before = before.and_then(Value::as_array).unwrap_or(&empty);
@@ -388,6 +396,9 @@ mod tests {
             &json!({"oneOf": [{"const": "a"}, {"const": "b"}, {"const": "c"}]})
         ));
         assert!(!extends(&choices, &json!({"oneOf": [{"const": "a"}]})));
+        let words = json!({"enum": ["a", "b"], "type": "string"});
+        assert!(extends(&words, &json!({"type": "string"})));
+        assert!(!extends(&words, &json!({"type": "integer"})));
         assert!(extends(
             &json!({"enum": ["a"]}),
             &json!({"enum": ["a", "b"]})

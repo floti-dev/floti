@@ -1034,7 +1034,7 @@ mod registry_tests {
     use floti_protocol::channels::sessions::EffortLevel;
 
     use super::*;
-    use crate::agent::claude_code::{EFFORTS, MODELS};
+    use crate::agent::claude_code::{MODELS, efforts as claude_efforts};
     use crate::testkit::TestDirs;
 
     fn ids(backends: &[Arc<dyn AgentBackend>]) -> Vec<String> {
@@ -1099,8 +1099,8 @@ mod registry_tests {
         let all = host_backends(&dirs.user_env());
         let claude = all[0].capabilities();
         assert_eq!(claude.models, MODELS);
-        assert_eq!(claude.efforts, EFFORTS);
-        assert_eq!(claude.efforts.first(), Some(&EffortLevel::Low));
+        assert_eq!(claude.efforts, claude_efforts());
+        assert_eq!(claude.efforts.first(), Some(&EffortLevel::new("low")));
         assert!(claude.auto);
         assert!(!claude.sandbox_runs_workspace_actions);
         let shell = all[2].capabilities();
@@ -1119,7 +1119,7 @@ mod registry_tests {
         assert!(codex.auto, "0.174.0 has --approve-for-me");
         assert!(codex.sandbox_runs_workspace_actions);
         assert!(codex.models.is_empty());
-        assert_eq!(codex.efforts, EFFORTS);
+        assert_eq!(codex.efforts, claude_efforts());
     }
 
     #[test]
@@ -1138,7 +1138,9 @@ mod registry_tests {
         all[1].choices_read_within(crate::testkit::PATIENCE);
         let descriptor = all[1].capabilities();
         assert_eq!(descriptor.models, ["gpt-6-luna", "gpt-5.6-luna"]);
-        assert_eq!(descriptor.efforts, EFFORTS);
+        assert_eq!(descriptor.efforts, claude_efforts());
+        // Both listed models take the same levels, so none is named apart.
+        assert!(descriptor.model_efforts.is_empty());
     }
 
     /// Every agent backend the host has names its config folder and its
