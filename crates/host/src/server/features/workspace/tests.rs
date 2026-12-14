@@ -16,6 +16,7 @@ use floti_protocol::message::Request;
 use floti_protocol::{BackendId, CapabilitySet, Knowable, Message};
 use tokio::sync::broadcast;
 
+use super::super::blocking::answered;
 use super::super::{Caller, Features};
 use crate::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use crate::agent::{AgentBackend, VersionCheck};
@@ -92,11 +93,11 @@ impl World {
         let mut router = Router::new(&CATALOGUE, CapabilitySet::default());
         self.features
             .requests(Caller::new(ClientId(1)), &mut router);
-        let answer = router.dispatch(&Request {
+        let answer = answered(router.route(&Request {
             id: 7,
             channel: C::NAME.to_owned(),
             payload: to_payload(request).unwrap(),
-        });
+        }));
         match answer {
             Message::Response(response) => Ok(from_payload(&response.payload).unwrap()),
             Message::Error(error) => Err(error.message),

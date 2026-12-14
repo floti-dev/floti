@@ -7,6 +7,10 @@
 //! fill, import into or delete a template, each confined to one template's
 //! folder.
 //!
+//! Reading a template walks its folder off the connection's task, and every
+//! change (and `workspace:create`) takes effect in the order it was asked
+//! for.
+//!
 //! `workspace:create` makes the workspace, then adds it to the scan roots unless
 //! a root already covers it, so the launcher sees what the user made without
 //! listing it twice. The outcome carries the roots after.
@@ -21,7 +25,7 @@ use floti_protocol::channels::workspace::{
     SaveFolderAsTemplate, SubstituteTemplateFile, TemplateImportResult, WriteTemplateMetadata,
 };
 
-use super::config::off_the_workers;
+use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent_config::{ConfigAgents, normalize};
 use crate::server::hosted::Hosted;
@@ -39,6 +43,14 @@ use crate::workspace::templates::workspace::create_workspace;
 use crate::workspace::templates::{below, templates_folder};
 
 pub(crate) struct Templates {
+    shared: Arc<Shared>,
+    /// Every change to the templates folder and every workspace made from
+    /// it, in the order they were asked for.
+    changes: Ordered,
+}
+
+/// What every template request reads.
+struct Shared {
     hosted: Arc<Hosted>,
     settings: Arc<SettingsService>,
     dir: PathBuf,
@@ -57,12 +69,17 @@ impl Templates {
             log_line!("floti host: {problem}");
         }
         Ok(Self {
-            hosted: Arc::clone(&context.hosted),
-            settings: Arc::clone(&context.workspace.settings),
-            dir,
+            shared: Arc::new(Shared {
+                hosted: Arc::clone(&context.hosted),
+                settings: Arc::clone(&context.workspace.settings),
+                dir,
+            }),
+            changes: Ordered::default(),
         })
     }
+}
 
+impl Shared {
     fn workspace(
         &self,
         request: &floti_protocol::channels::workspace::CreateWorkspaceRequest,
@@ -124,47 +141,73 @@ fn covers(root: &Path, path: &Path) -> bool {
 
 impl Feature for Templates {
     fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
-        let dir = self.dir.as_path();
+        let shared = || Arc::clone(&self.shared);
+        let changes = &self.changes;
         router
-            .handle::<ListTemplates>(move |()| Ok(off_the_workers(|| list_templates(dir))))
-            .handle::<PreviewTemplate>(move |request| {
-                Ok(off_the_workers(|| {
-                    preview_template(dir, &request.template, request.mode)
-                }))
+            .handle_blocking::<ListTemplates, _>(move |()| {
+                let shared = shared();
+                move || Ok(list_templates(&shared.dir))
             })
-            .handle::<ReadTemplateDetail>(move |template| {
-                Ok(off_the_workers(|| {
-                    read_template_detail(dir, &template.template)
-                }))
+            .handle_blocking::<PreviewTemplate, _>(move |request| {
+                let shared = shared();
+                move || Ok(preview_template(&shared.dir, &request.template, request.mode))
             })
-            .handle::<CreateTemplate>(move |request| {
-                let store = self.hosted.ledger().store();
-                Ok(create_template(store.connection(), dir, &request))
+            .handle_blocking::<ReadTemplateDetail, _>(move |template| {
+                let shared = shared();
+                move || Ok(read_template_detail(&shared.dir, &template.template))
             })
-            .handle::<RenameTemplate>(move |request| Ok(rename_template(dir, &request)))
-            .handle::<DeleteTemplate>(move |template| {
-                Ok(off_the_workers(|| delete_template(dir, &template.template)))
+            .handle_ordered::<CreateTemplate, _>(changes, move |request| {
+                let shared = shared();
+                move || {
+                    let store = shared.hosted.ledger().store();
+                    Ok(create_template(store.connection(), &shared.dir, &request))
+                }
             })
-            .handle::<WriteTemplateMetadata>(move |request| {
-                let store = self.hosted.ledger().store();
-                Ok(write_template_metadata(store.connection(), dir, &request))
+            .handle_ordered::<RenameTemplate, _>(changes, move |request| {
+                let shared = shared();
+                move || Ok(rename_template(&shared.dir, &request))
             })
-            .handle::<SubstituteTemplateFile>(move |request| Ok(make_substitutable(dir, &request)))
-            .handle::<ImportIntoTemplate>(move |request| {
-                Ok(off_the_workers(|| self.import(&request)))
+            .handle_ordered::<DeleteTemplate, _>(changes, move |template| {
+                let shared = shared();
+                move || Ok(delete_template(&shared.dir, &template.template))
             })
-            .handle::<PreviewFolderTemplate>(|request| {
-                Ok(off_the_workers(|| {
-                    preview_folder_as_template(&request.dir, request.kind)
-                }))
+            .handle_ordered::<WriteTemplateMetadata, _>(changes, move |request| {
+                let shared = shared();
+                move || {
+                    let store = shared.hosted.ledger().store();
+                    Ok(write_template_metadata(
+                        store.connection(),
+                        &shared.dir,
+                        &request,
+                    ))
+                }
             })
-            .handle::<SaveFolderAsTemplate>(move |request| {
-                Ok(off_the_workers(|| {
-                    let store = self.hosted.ledger().store();
-                    save_folder_as_template(store.connection(), dir, &request)
-                }))
+            .handle_ordered::<SubstituteTemplateFile, _>(changes, move |request| {
+                let shared = shared();
+                move || Ok(make_substitutable(&shared.dir, &request))
             })
-            .handle::<CreateWorkspace>(move |request| off_the_workers(|| self.workspace(&request)));
+            .handle_ordered::<ImportIntoTemplate, _>(changes, move |request| {
+                let shared = shared();
+                move || Ok(shared.import(&request))
+            })
+            .handle_blocking::<PreviewFolderTemplate, _>(|request| {
+                move || Ok(preview_folder_as_template(&request.dir, request.kind))
+            })
+            .handle_ordered::<SaveFolderAsTemplate, _>(changes, move |request| {
+                let shared = shared();
+                move || {
+                    let store = shared.hosted.ledger().store();
+                    Ok(save_folder_as_template(
+                        store.connection(),
+                        &shared.dir,
+                        &request,
+                    ))
+                }
+            })
+            .handle_ordered::<CreateWorkspace, _>(changes, move |request| {
+                let shared = shared();
+                move || shared.workspace(&request)
+            });
     }
 }
 

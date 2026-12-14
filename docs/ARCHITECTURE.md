@@ -22,6 +22,17 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   any other channel at once. `e2e/boundary.spec.ts` fails naming any channel
   that crossed. Main runs no session, terminal, config reader, content,
   template or scan service of its own; those are the host's.
+- A host connection reads, routes and writes on one task, so a handler that
+  ran blocking work there would hold up every key typed into that
+  connection's sessions and all their output. A request whose work reads the
+  disk, runs a program such as `git` or holds the store's lock is served with
+  `handle_blocking` (a read, beside other reads) or `handle_ordered` (a
+  change, after every change to the same feature routed before it), from
+  `server/features/blocking.rs`: its work starts on the runtime's blocking
+  threads as it is routed, and the connection answers once it ends. The
+  window sends `git:refresh` each time it gets the focus back; one refresh
+  runs at a time, and those asked for while it runs share one more
+  (`workspace/discovery/sweeps.rs`).
 - What a window answers for a host, it answers on its own connection to that
   host: the floti-desktop tools (`agentDesktop:call`, which it declares
   `desktop` for, `renderer/src/app/host/desktopTools.ts`), and which of that

@@ -27,6 +27,7 @@ mod fake_agent;
 mod fake_agent_input;
 mod files;
 mod forwards;
+mod git_refresh;
 mod hearing;
 mod highlighting;
 mod history;

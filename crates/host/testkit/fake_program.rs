@@ -20,7 +20,10 @@
 //! Every other argument is only reported. With `FLOTI_FAKE_PROGRAM_RECORD`
 //! set, the report is also appended to the file it names, one line a run,
 //! for a test whose program is run by another (`floti update` running it as
-//! the desktop's installer).
+//! the desktop's installer). With `FLOTI_FAKE_PROGRAM_HOLD` set too, a run
+//! that has recorded itself waits while the file that variable names
+//! exists, up to [`HOLD_LIMIT`], before it writes anything or exits: a
+//! program another runs (the host's `git`) held until the test lets it go.
 //!
 //! `--in-job <line>`, as its only arguments, is another program altogether:
 //! a transport that stands for Windows OpenSSH's server. It puts itself in a
@@ -33,7 +36,11 @@
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// The longest a run waits on `FLOTI_FAKE_PROGRAM_HOLD`, so a test that
+/// fails before letting it go leaves nothing running for long.
+const HOLD_LIMIT: Duration = Duration::from_secs(60);
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -102,6 +109,13 @@ fn main() {
             .open(record)
             .expect("open the record");
         writeln!(file, "{report}").expect("record the run");
+        drop(file);
+        if let Some(hold) = std::env::var_os("FLOTI_FAKE_PROGRAM_HOLD") {
+            let until = Instant::now() + HOLD_LIMIT;
+            while std::path::Path::new(&hold).exists() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
     }
     let mut stdout = std::io::stdout().lock();
     writeln!(stdout, "{report}").expect("write the report");

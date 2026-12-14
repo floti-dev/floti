@@ -188,8 +188,6 @@ export interface HostWorkspace extends WorkspaceService {
   lastScan(): DiscoveryResult | null
   /** The discovered project at `cwd`, by the path the host's discovery spells it, or null. */
   knownProject(cwd: string): string | null
-  /** Asks the host to read git again; the window hears the answer on `git:updated`. */
-  refreshGit(): Promise<void>
   shutdown(): void
 }
 
@@ -330,11 +328,6 @@ export function createHostWorkspace({
       const wanted = cwd.toLowerCase()
       const projects: ReadonlyArray<{ path: string }> = scanned?.projects ?? cached
       return projects.find((project) => project.path.toLowerCase() === wanted)?.path ?? null
-    },
-
-    async refreshGit() {
-      // The host pushes what it read on `git:updated`, which is relayed above.
-      await (await host()).request('git:refresh', null)
     },
 
     async settings() {

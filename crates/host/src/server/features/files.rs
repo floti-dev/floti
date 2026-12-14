@@ -10,7 +10,7 @@
 //! watch behind.
 //!
 //! git runs as a program for status, changed lines and listings, off the
-//! runtime's workers, so other clients are never kept waiting on it.
+//! connection's task, so nothing else the connection carries waits on it.
 
 use std::sync::Arc;
 
@@ -19,13 +19,13 @@ use floti_protocol::channels::workspace::{
     FilesChanged, ListFiles, ReadFile, ReadFilesDir, ReadFilesStatus, WatchFiles,
 };
 
-use super::config::off_the_workers;
+use super::blocking::BlockingRoutes;
 use super::{Caller, Feature, FeatureContext};
 use crate::session::ClientId;
 use crate::workspace::files::FilesService;
 
 pub(crate) struct Files {
-    service: FilesService,
+    service: Arc<FilesService>,
 }
 
 impl Files {
@@ -41,22 +41,33 @@ impl Files {
                 }
             },
         );
-        Ok(Self { service })
+        Ok(Self {
+            service: Arc::new(service),
+        })
     }
 }
 
 impl Feature for Files {
     fn requests<'a>(&'a self, Caller { client, .. }: Caller, router: &mut Router<'a>) {
         let service = &self.service;
+        let files = || Arc::clone(service);
         router
-            .handle::<ReadFilesDir>(|request| {
-                off_the_workers(|| service.dir(&request.root, &request.rel_path))
+            .handle_blocking::<ReadFilesDir, _>(move |request| {
+                let service = files();
+                move || service.dir(&request.root, &request.rel_path)
             })
-            .handle::<ReadFilesStatus>(|request| off_the_workers(|| service.status(&request.root)))
-            .handle::<ReadFile>(|request| {
-                off_the_workers(|| service.read(&request.root, &request.path))
+            .handle_blocking::<ReadFilesStatus, _>(move |request| {
+                let service = files();
+                move || service.status(&request.root)
             })
-            .handle::<ListFiles>(|request| off_the_workers(|| service.list(&request.root)))
+            .handle_blocking::<ReadFile, _>(move |request| {
+                let service = files();
+                move || service.read(&request.root, &request.path)
+            })
+            .handle_blocking::<ListFiles, _>(move |request| {
+                let service = files();
+                move || service.list(&request.root)
+            })
             .handle::<WatchFiles>(move |request| {
                 service.watch(client, &request.roots);
                 Ok(())

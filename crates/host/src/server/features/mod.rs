@@ -6,6 +6,10 @@
 //! them by name: it asks the features, so a feature grows without touching
 //! the connection.
 //!
+//! A handler whose work blocks (a disk, a child process, the store's lock)
+//! never runs on the connection's task: it is served through
+//! [`blocking::BlockingRoutes`].
+//!
 //! - [`sessions`]: launch and live sessions, and plain terminals.
 //! - [`history`]: history, the transcript archive and usage.
 //! - [`config`]: what composition reads of an agent's config.
@@ -40,6 +44,7 @@ mod agent_browser;
 mod agent_desktop;
 mod agent_plugin;
 mod agents;
+mod blocking;
 mod carry;
 mod config;
 mod content;

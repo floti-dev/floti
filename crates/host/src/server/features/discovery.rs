@@ -4,9 +4,12 @@
 //! Scans happen when today's app has them: one when the host starts, as the
 //! desktop's main process scans once its window is up, and one whenever a
 //! client asks (after it adds or removes a root, say). Git is read again
-//! when a client asks with `git:refresh`, which a client sends when its
-//! window comes back to the front, as the desktop's main process does on
-//! its window's focus.
+//! when a client asks with `git:refresh`, which the desktop's window sends
+//! each time it gets the focus back. A scan and a refresh read every project
+//! on the disk and run `git` in each, so both run off the connection's task:
+//! the keys typed into the sessions on that connection, and their output,
+//! never wait on them. Refreshes asked for together share their reads
+//! ([`DiscoveryService::refresh_git`]).
 //!
 //! What subscribers see of a scan, in order: `scan:status` running, then the
 //! result on `discovery:updated` (and, when it read git, the same git state
@@ -21,7 +24,7 @@ use floti_protocol::channels::workspace::{
     RemoveRoot, ScanForProjects, ScanStatus, ScanStatusChanged, SuggestRoots,
 };
 
-use super::config::off_the_workers;
+use super::blocking::BlockingRoutes;
 use super::{Caller, Feature, FeatureContext};
 use crate::server::events::Events;
 use crate::workspace::discovery::{AgentProjects, DiscoveryService, GitStates, ScanTicket, scan};
@@ -175,9 +178,7 @@ impl Scanner {
     }
 
     fn refresh_git(&self) -> Result<GitStates, String> {
-        let states = self.service.refresh_git().map_err(|err| err.to_string())?;
-        self.git(&states);
-        Ok(states)
+        self.service.refresh_git(|states| self.git(states))
     }
 }
 
@@ -188,10 +189,14 @@ impl Feature for Discovery {
             .handle::<ReadCachedDiscovery>(|()| {
                 scanner.service.cached().map_err(|err| err.to_string())
             })
-            .handle::<ScanForProjects>(|request| {
-                off_the_workers(|| scanner.scan(request.include_git.unwrap_or(true)))
+            .handle_blocking::<ScanForProjects, _>(|request| {
+                let scanner = Arc::clone(scanner);
+                move || scanner.scan(request.include_git.unwrap_or(true))
             })
-            .handle::<RefreshGit>(|()| off_the_workers(|| scanner.refresh_git()))
+            .handle_blocking::<RefreshGit, _>(|()| {
+                let scanner = Arc::clone(scanner);
+                move || scanner.refresh_git()
+            })
             .handle::<SuggestRoots>(|()| Ok(scanner.service.suggest()))
             .handle::<AcceptRoot>(|root| scanner.service.accept(&root.path))
             .handle::<RemoveRoot>(|root| scanner.service.remove(&root.path));

@@ -12,7 +12,6 @@
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::workspace::{ListConfigScopes, ReadConfigTree, ReadEffectiveView};
-use tokio::runtime::{Handle, RuntimeFlavor};
 
 use super::{Caller, Feature, FeatureContext};
 use crate::agent_config::{ConfigReader, NO_AGENT_CONFIG};
@@ -43,17 +42,5 @@ impl Feature for Config {
             .handle::<ListConfigScopes>(|()| self.reader()?.scopes())
             .handle::<ReadConfigTree>(|scope| self.reader()?.tree(&scope.scope_path))
             .handle::<ReadEffectiveView>(|request| self.reader()?.effective(&request));
-    }
-}
-
-/// Runs `work`, which may wait on a child process for a long time, without
-/// holding up a runtime worker: on a multi-threaded runtime the worker's
-/// other tasks move to another thread while it runs.
-pub(super) fn off_the_workers<T>(work: impl FnOnce() -> T) -> T {
-    match Handle::try_current() {
-        Ok(handle) if handle.runtime_flavor() == RuntimeFlavor::MultiThread => {
-            tokio::task::block_in_place(work)
-        }
-        _ => work(),
     }
 }

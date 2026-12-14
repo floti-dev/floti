@@ -6,6 +6,7 @@
 //!   there.
 //! - [`git`]: a working tree's branch and change counts, by running `git`.
 //! - [`suggest`]: first-run guesses for a scan root.
+//! - [`sweeps`]: git refreshes asked for together, sharing their reads.
 //!
 //! [`DiscoveryService`] is what the host keeps between requests: the last
 //! scan, the discovery cache in the store (which [`KnownRoots`] reads, so a
@@ -19,12 +20,12 @@ pub mod git;
 pub mod inventory;
 pub mod scan;
 pub mod suggest;
+mod sweeps;
 
 pub use inventory::AgentProjects;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use floti_protocol::channels::workspace::{
@@ -36,6 +37,7 @@ use crate::store::Store;
 use crate::store::projects::{cache_projects, forget_projects, read_cached_projects};
 use crate::workspace::settings::SettingsService;
 use crate::{Error, Result};
+use sweeps::Sweeps;
 
 /// Git state by project path; `None` where the folder is not a repository.
 pub type GitStates = BTreeMap<String, Option<GitState>>;
@@ -66,12 +68,9 @@ pub struct DiscoveryService {
     /// Where suggestions look for `~/.harness`.
     home: Option<PathBuf>,
     scans: Mutex<Scans>,
-    /// Held while git is read again, so refreshes never overlap.
-    refreshing: Mutex<()>,
-    /// How many refreshes have finished: one asked while another ran sees
-    /// it move and answers that one's result.
-    refreshed: AtomicU64,
-    last_git: Mutex<GitStates>,
+    /// Git read again, one refresh at a time, shared by everyone who asked
+    /// for it while the one before ran.
+    refreshes: Sweeps<std::result::Result<GitStates, String>>,
 }
 
 impl DiscoveryService {
@@ -87,9 +86,7 @@ impl DiscoveryService {
             agents,
             home,
             scans: Mutex::new(Scans::default()),
-            refreshing: Mutex::new(()),
-            refreshed: AtomicU64::new(0),
-            last_git: Mutex::new(GitStates::new()),
+            refreshes: Sweeps::default(),
         }
     }
 
@@ -164,14 +161,24 @@ impl DiscoveryService {
 
     /// Reads git again for the projects the last scan found, or the cached
     /// ones before any scan, and records it on the last scan and its cached
-    /// rows. A refresh asked while one runs waits for it and answers what it
-    /// read rather than reading again.
-    pub fn refresh_git(&self) -> Result<GitStates> {
-        let seen = self.refreshed.load(Ordering::SeqCst);
-        let _one_at_a_time = lock(&self.refreshing);
-        if self.refreshed.load(Ordering::SeqCst) != seen {
-            return Ok(lock(&self.last_git).clone());
-        }
+    /// rows. One refresh runs at a time. A refresh asked for while one runs
+    /// waits for it and is answered by the next, which starts as it ends and
+    /// answers everyone who asked meanwhile: a burst of asks reads git at
+    /// most twice, and nobody is answered with state read before they asked.
+    /// `read` is told what each refresh read, once, by whoever ran it.
+    pub fn refresh_git(
+        &self,
+        read: impl FnOnce(&GitStates),
+    ) -> std::result::Result<GitStates, String> {
+        self.refreshes.run(|| {
+            let states = self.read_git_again().map_err(|err| err.to_string())?;
+            read(&states);
+            Ok(states)
+        })
+    }
+
+    /// One refresh: git read for every project, and recorded.
+    fn read_git_again(&self) -> Result<GitStates> {
         let paths: Vec<String> = match self.last() {
             Some(last) => last.projects.into_iter().map(|p| p.path).collect(),
             None => self.cached()?.into_iter().map(|row| row.path).collect(),
@@ -198,8 +205,6 @@ impl DiscoveryService {
                 )?;
             }
         }
-        *lock(&self.last_git) = states.clone();
-        self.refreshed.fetch_add(1, Ordering::SeqCst);
         Ok(states)
     }
 

@@ -24,7 +24,7 @@ use floti_protocol::channels::workspace::{
     WriteSettings,
 };
 
-use super::config::off_the_workers;
+use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::agent_config::AgentConfigFolders;
@@ -99,6 +99,15 @@ fn use_chosen_executables(backends: &[Arc<dyn AgentBackend>], settings: &HostSet
 }
 
 pub(crate) struct Workspace {
+    shared: Arc<Shared>,
+    /// Every settings write, in the order it was asked for: a chosen
+    /// executable is checked before it is kept, and a write asked after it
+    /// waits for it.
+    writes: Ordered,
+}
+
+/// What the settings and setup requests read.
+struct Shared {
     hosted: Arc<Hosted>,
     context: Arc<WorkspaceContext>,
 }
@@ -116,11 +125,16 @@ impl Workspace {
             }
         });
         Ok(Self {
-            hosted: Arc::clone(&context.hosted),
-            context: workspace,
+            shared: Arc::new(Shared {
+                hosted: Arc::clone(&context.hosted),
+                context: workspace,
+            }),
+            writes: Ordered::default(),
         })
     }
+}
 
+impl Shared {
     fn settings(&self) -> Result<HostSettings, String> {
         self.context.settings.read().map_err(|err| err.to_string())
     }
@@ -182,24 +196,38 @@ impl Workspace {
 
 impl Feature for Workspace {
     fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
+        let workspace = &self.shared;
+        let shared = || Arc::clone(workspace);
         router
             .handle::<ReadAppInfo>(|()| {
-                let store = self.hosted.ledger().store();
+                let store = workspace.hosted.ledger().store();
                 Ok(app::app_info(
-                    &self.context.run,
-                    &self.context.folders,
+                    &workspace.context.run,
+                    &workspace.context.folders,
                     &store,
                 ))
             })
-            .handle::<ReadSettings>(|()| self.settings())
-            .handle::<WriteSettings>(|patch| self.write(&patch))
-            .handle::<ReadSetupStatus>(|()| off_the_workers(|| self.setup_status()))
-            .handle::<LocateBackend>(|request| off_the_workers(|| self.locate(&request)))
-            .handle::<CompleteSetup>(|()| {
-                self.write(&HostSettingsPatch {
-                    first_run_completed_at: Some(Some(now_iso())),
-                    ..HostSettingsPatch::default()
-                })
+            .handle::<ReadSettings>(|()| workspace.settings())
+            .handle_ordered::<WriteSettings, _>(&self.writes, move |patch| {
+                let shared = shared();
+                move || shared.write(&patch)
+            })
+            .handle_blocking::<ReadSetupStatus, _>(move |()| {
+                let shared = shared();
+                move || shared.setup_status()
+            })
+            .handle_ordered::<LocateBackend, _>(&self.writes, move |request| {
+                let shared = shared();
+                move || shared.locate(&request)
+            })
+            .handle_ordered::<CompleteSetup, _>(&self.writes, move |()| {
+                let shared = shared();
+                move || {
+                    shared.write(&HostSettingsPatch {
+                        first_run_completed_at: Some(Some(now_iso())),
+                        ..HostSettingsPatch::default()
+                    })
+                }
             });
     }
 }
