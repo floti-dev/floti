@@ -25,17 +25,30 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
 - A host connection reads, routes and writes on one task, so a handler that
   ran blocking work there would hold up every key typed into that
   connection's sessions and all their output. A request whose work reads the
-  disk, runs a program such as `git` or holds the store's lock is served with
-  `handle_blocking` (a read, beside other reads) or `handle_ordered` (a
-  change, after every change to the same feature routed before it), from
-  `server/features/blocking.rs`: its work starts on the runtime's blocking
-  threads as it is routed, and the connection answers once it ends. Only an
-  answer from memory runs inline. Reads answer side by side, so two reads of
-  one file can land out of order: the Files view's file tabs (`useFiles`) and
-  a document's reload (`useDocument`) keep only the latest ask's answer. The
-  window sends `git:refresh` each time it gets the focus back; one refresh
-  runs at a time, and those asked for while it runs share one more
-  (`workspace/discovery/sweeps.rs`).
+  disk, starts or ends a process, runs a program such as `git`, or holds the
+  store's lock (or a lock held across any of those) is served from
+  `server/features/blocking.rs` with `handle_blocking` (a read, or a change
+  that may run beside others, such as a session's start), `handle_ordered` (a
+  change, after every change to the same feature routed before it) or
+  `handle_keyed` (a change to one or more things, such as sessions by id,
+  after every change routed before it to any of them, and beside changes to
+  others): its work starts on the runtime's blocking threads as it is routed,
+  and the connection answers once it ends. Only an answer from memory runs
+  inline. The router records how it serves each channel, and a host test
+  (`server/features/tests.rs`) fails naming any channel served inline that
+  is not on its list of answers from memory, each listed with why; it
+  builds both routers a connection may be served by, a client's and the
+  host's own shell's. A feature's queue is named beside its routes. A
+  connection keeps the blocking work its requests have running, and
+  `host:quit` and the carrying out of `host:stop` wait for what that
+  connection asked for before them, so a start asked just before a quit
+  ends with it rather than outliving it. No blocking work waits on a
+  person, so neither can. Reads answer side by side, so
+  two reads of one file can land out of order: the Files view's file tabs
+  (`useFiles`) and a document's reload (`useDocument`) keep only the latest
+  ask's answer. The window sends `git:refresh` each time it gets the focus
+  back; one refresh runs at a time, and those asked for while it runs share
+  one more (`workspace/discovery/sweeps.rs`).
 - What a window answers for a host, it answers on its own connection to that
   host: the floti-desktop tools (`agentDesktop:call`, which it declares
   `desktop` for, `renderer/src/app/host/desktopTools.ts`), and which of that

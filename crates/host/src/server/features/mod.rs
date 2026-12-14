@@ -6,9 +6,11 @@
 //! them by name: it asks the features, so a feature grows without touching
 //! the connection.
 //!
-//! A handler whose work blocks (a disk, a child process, the store's lock)
-//! never runs on the connection's task: it is served through
-//! [`blocking::BlockingRoutes`].
+//! A handler whose work blocks (a disk, a child process, the store's lock
+//! or a lock held across one of those) never runs on the connection's task:
+//! it is served through [`blocking::BlockingRoutes`]. Only an answer from
+//! memory is served inline, and the guard test ([`tests`]) holds every
+//! channel served inline to a list that says why each one may be.
 //!
 //! - [`sessions`]: launch and live sessions, and plain terminals.
 //! - [`history`]: history, the transcript archive and usage.
@@ -63,6 +65,9 @@ mod workspace;
 mod worktrees;
 mod wsl;
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
@@ -82,6 +87,7 @@ use crate::platform::folders::Folders;
 use crate::session::{ClientId, Session, SessionOutput};
 pub(crate) use agent_browser::BrowserRelay;
 pub(crate) use agent_desktop::{DesktopCaller, DesktopRelay};
+pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
 pub use resources::ResourcesHandle;
 pub(crate) use sessions::ActivityHandle;
 pub(crate) use update::Updates;

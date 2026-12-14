@@ -16,6 +16,7 @@ use floti_protocol::channels::carry::{
     CarryStatusRead, CarryUsage,
 };
 
+use super::blocking::{BlockingRoutes, Ordered};
 use super::history::HistoryHandle;
 use super::{Caller, Feature, FeatureContext};
 use crate::carry;
@@ -24,6 +25,14 @@ use crate::server::hosted::Hosted;
 use crate::store::Store;
 
 pub(crate) struct Carry {
+    state: Arc<CarryState>,
+    /// Every batch merged and the finish, in the order they were routed.
+    changes: Ordered,
+}
+
+/// What every carry request reads and merges into, off the connection's
+/// task.
+struct CarryState {
     hosted: Arc<Hosted>,
     history: HistoryHandle,
 }
@@ -31,11 +40,16 @@ pub(crate) struct Carry {
 impl Carry {
     pub fn new(context: &FeatureContext, history: HistoryHandle) -> Self {
         Self {
-            hosted: Arc::clone(&context.hosted),
-            history,
+            state: Arc::new(CarryState {
+                hosted: Arc::clone(&context.hosted),
+                history,
+            }),
+            changes: Ordered::default(),
         }
     }
+}
 
+impl CarryState {
     fn store(&self) -> MutexGuard<'_, Store> {
         self.hosted.ledger().store()
     }
@@ -58,54 +72,72 @@ fn said(merged: CarryMerged, what: &str) {
 
 impl Feature for Carry {
     fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
+        let state = || Arc::clone(&self.state);
+        let changes = &self.changes;
         router
-            .handle::<CarryStatusRead>(|()| {
-                carry::status(self.store().connection()).map_err(|err| err.to_string())
+            .handle_blocking::<CarryStatusRead, _>(move |()| {
+                let carry = state();
+                move || carry::status(carry.store().connection()).map_err(|err| err.to_string())
             })
-            .handle::<CarryMissing>(|request| {
-                carry::missing(self.store().connection(), &request.session_ids)
-                    .map(|session_ids| CarrySessionIds { session_ids })
-                    .map_err(|err| err.to_string())
-            })
-            .handle::<CarryNames>(|request| {
-                let merged = carry::merge_names(self.store().connection(), &request.names)
-                    .map_err(|err| err.to_string())?;
-                said(merged, "session names");
-                if merged.added > 0 {
-                    self.stored_changed(true);
+            .handle_blocking::<CarryMissing, _>(move |request| {
+                let carry = state();
+                move || {
+                    carry::missing(carry.store().connection(), &request.session_ids)
+                        .map(|session_ids| CarrySessionIds { session_ids })
+                        .map_err(|err| err.to_string())
                 }
-                Ok(merged)
             })
-            .handle::<CarryUsage>(|request| {
-                let merged = carry::merge_usage(self.store().connection(), &request.rows)
-                    .map_err(|err| err.to_string())?;
-                said(merged, "usage rows");
-                Ok(merged)
-            })
-            .handle::<CarryConversations>(|request| {
-                // Compressed before the store is taken.
-                let parts = carry::encode(&request.parts);
-                let merged = {
-                    let store = self.store();
-                    let conn = store.connection();
-                    archive::ceiling(conn)
-                        .and_then(|ceiling| carry::merge_conversations(conn, &parts, ceiling))
-                        .map_err(|err| err.to_string())?
-                };
-                log_line!(
-                    "floti host: copied {} archived conversations ({} messages) from the desktop, kept {} parts already here, dropped {} to stay under the archive's limit",
-                    merged.added, merged.messages, merged.kept, merged.evicted
-                );
-                if merged.added > 0 || merged.messages > 0 || merged.evicted > 0 {
-                    self.stored_changed(false);
+            .handle_ordered::<CarryNames, _>(changes, move |request| {
+                let carry = state();
+                move || {
+                    let merged = carry::merge_names(carry.store().connection(), &request.names)
+                        .map_err(|err| err.to_string())?;
+                    said(merged, "session names");
+                    if merged.added > 0 {
+                        carry.stored_changed(true);
+                    }
+                    Ok(merged)
                 }
-                Ok(merged)
             })
-            .handle::<CarryFinish>(|()| {
-                let status =
-                    carry::finish(self.store().connection()).map_err(|err| err.to_string())?;
-                log_line!("floti host: copying the desktop's data finished");
-                Ok(status)
+            .handle_ordered::<CarryUsage, _>(changes, move |request| {
+                let carry = state();
+                move || {
+                    let merged = carry::merge_usage(carry.store().connection(), &request.rows)
+                        .map_err(|err| err.to_string())?;
+                    said(merged, "usage rows");
+                    Ok(merged)
+                }
+            })
+            .handle_ordered::<CarryConversations, _>(changes, move |request| {
+                let carry = state();
+                move || {
+                    // Compressed before the store is taken.
+                    let parts = carry::encode(&request.parts);
+                    let merged = {
+                        let store = carry.store();
+                        let conn = store.connection();
+                        archive::ceiling(conn)
+                            .and_then(|ceiling| carry::merge_conversations(conn, &parts, ceiling))
+                            .map_err(|err| err.to_string())?
+                    };
+                    log_line!(
+                        "floti host: copied {} archived conversations ({} messages) from the desktop, kept {} parts already here, dropped {} to stay under the archive's limit",
+                        merged.added, merged.messages, merged.kept, merged.evicted
+                    );
+                    if merged.added > 0 || merged.messages > 0 || merged.evicted > 0 {
+                        carry.stored_changed(false);
+                    }
+                    Ok(merged)
+                }
+            })
+            .handle_ordered::<CarryFinish, _>(changes, move |()| {
+                let carry = state();
+                move || {
+                    let status = carry::finish(carry.store().connection())
+                        .map_err(|err| err.to_string())?;
+                    log_line!("floti host: copying the desktop's data finished");
+                    Ok(status)
+                }
             });
     }
 }

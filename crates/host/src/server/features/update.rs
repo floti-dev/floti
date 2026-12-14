@@ -39,6 +39,7 @@ use floti_protocol::channels::update::{
 use jiff::Timestamp;
 use tokio::sync::{mpsc, oneshot};
 
+use super::blocking::BlockingRoutes;
 use super::{Caller, Feature};
 use crate::platform::process_tree::{self, ProcessTree};
 use crate::server::events::Events;
@@ -184,7 +185,12 @@ impl Feature for Updates {
     fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
         router
             .handle_later::<UpdateCheckNow>(|()| Ok(self.shared.check_now()))
-            .handle::<UpdateInstall>(|()| self.shared.install());
+            // It reads the run file and starts `floti update`. Two at once
+            // start one: the second finds the first's under the state's lock.
+            .handle_blocking::<UpdateInstall, _>(|()| {
+                let shared = Arc::clone(&self.shared);
+                move || shared.install()
+            });
     }
 }
 

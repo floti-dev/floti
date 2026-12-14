@@ -34,6 +34,7 @@ use floti_protocol::channels::sessions::StartSessionRequest;
 use floti_protocol::{BackendId, Payload};
 use tokio::sync::oneshot;
 
+use super::super::blocking::BlockingRoutes;
 use super::sessions::PluginSessions;
 use crate::agent::new_conversation_id;
 use crate::platform::command_shell::{self, CommandShell};
@@ -178,14 +179,19 @@ impl Pages {
             .handle::<PluginsAnswer>(move |request| {
                 self.secret_closed(caller.client, &request.request_id)
             })
-            .handle::<PluginsSession>(move |request| {
-                self.session_answered(
-                    caller,
-                    &request.request_id,
-                    request.start,
-                    request.cols,
-                    request.rows,
-                )
+            // A yes starts a session, which reads the store and starts a
+            // process; starts run side by side.
+            .handle_blocking::<PluginsSession, _>(move |request| {
+                let pages = Arc::clone(self);
+                move || {
+                    pages.session_answered(
+                        caller,
+                        &request.request_id,
+                        request.start,
+                        request.cols,
+                        request.rows,
+                    )
+                }
             });
     }
 

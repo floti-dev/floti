@@ -16,6 +16,7 @@ use floti_protocol::message::Request;
 use floti_protocol::{CapabilitySet, Message};
 use tokio::sync::broadcast;
 
+use super::super::blocking::answered;
 use super::super::{Caller, Features};
 use crate::agent::AgentBackend;
 use crate::server::events::{Publication, Start};
@@ -70,11 +71,11 @@ impl World {
     ) -> Result<C::Response, String> {
         let mut router = Router::new(&CATALOGUE, CapabilitySet::default());
         self.features.requests(caller, &mut router);
-        let answer = router.dispatch(&Request {
+        let answer = answered(router.route(&Request {
             id: 7,
             channel: C::NAME.to_owned(),
             payload: to_payload(request).unwrap(),
-        });
+        }));
         match answer {
             Message::Response(response) => Ok(from_payload(&response.payload).unwrap()),
             Message::Error(error) => Err(error.message),
@@ -140,7 +141,7 @@ fn names(listed: &[Profile]) -> Vec<String> {
     listed.iter().map(|profile| profile.name.clone()).collect()
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn every_subscriber_to_profile_changes_gets_the_whole_list_after_each_change() {
     let world = World::new();
     assert_eq!(world.snapshot(), Vec::<Profile>::new());
@@ -172,7 +173,7 @@ async fn every_subscriber_to_profile_changes_gets_the_whole_list_after_each_chan
     assert_eq!(names(&world.ask::<ProfileList>(&()).unwrap()), ["Beta"]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn a_refused_save_or_a_delete_of_nothing_changes_nothing_and_tells_nobody() {
     let world = World::new();
     world.save("hub dev");
@@ -193,7 +194,7 @@ async fn a_refused_save_or_a_delete_of_nothing_changes_nothing_and_tells_nobody(
     assert_eq!(names(&world.snapshot()), ["hub dev"]);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread")]
 async fn an_export_is_the_profiles_yaml_document_and_an_import_is_validated_before_it_is_saved() {
     let world = World::new();
     let saved = world.save("Acme cloud sync").profile.unwrap();

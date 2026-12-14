@@ -29,6 +29,7 @@ mod files;
 mod forwards;
 mod git_refresh;
 mod hearing;
+mod held_start;
 mod highlighting;
 mod history;
 mod hook;

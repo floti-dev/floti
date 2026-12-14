@@ -27,7 +27,7 @@ use floti_protocol::channels::agents::{
 };
 use floti_protocol::{BackendDescriptor, ClientChannels, EventChannel as _};
 
-use super::blocking::{BlockingRoutes, Ordered};
+use super::blocking::{BlockingRoutes, Keyed, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent_definitions::editing::{
     self, AgentEditor, FileState, READ_ONLY, canonical, unused_lines,
@@ -60,6 +60,11 @@ pub(crate) struct Agents {
     state: Arc<AgentsState>,
     /// Every change to the agents folder, in the order it was asked for.
     changes: Ordered,
+    /// Each client's start and end of listening, in the order they came, by
+    /// client: a watch starts by reading the folder, off the connection's
+    /// task. A client's listing waits for its listening before it, so an
+    /// answer to a listing asked after a subscription means the watch is on.
+    listens: Keyed<ClientId>,
 }
 
 /// What every agents request reads, and the watch kept for listeners.
@@ -88,6 +93,7 @@ impl Agents {
                 watching: Mutex::new(Watching::default()),
             }),
             changes: Ordered::default(),
+            listens: Keyed::default(),
         })
     }
 }
@@ -317,13 +323,14 @@ fn shipped_entry(agent: &AgentDefinition) -> ShippedAgent {
 }
 
 impl Feature for Agents {
-    fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
+    fn requests<'a>(&'a self, Caller { client, .. }: Caller, router: &mut Router<'a>) {
         let state = || Arc::clone(&self.state);
         let changes = &self.changes;
         router
-            .handle_blocking::<ListAgents, _>(move |()| {
+            // After this client's listening routed before it.
+            .handle_keyed::<ListAgents, _, _, _>(&self.listens, move |()| {
                 let agents = state();
-                move || {
+                ([client], move || {
                     agents.list().map(|mut listing| {
                         listing.installed = Some(agents.installed());
                         // The host's order, as a start that names nothing
@@ -335,7 +342,7 @@ impl Feature for Agents {
                             .map(|backend| backend.id().clone());
                         listing
                     })
-                }
+                })
             })
             .handle_blocking::<ReadAgent, _>(move |request| {
                 let agents = state();
@@ -364,10 +371,14 @@ impl Feature for Agents {
 
     fn subscriptions_changed(&self, client: ClientId, channels: &ClientChannels<'_>) {
         let listens = !channels.subscriptions_to(AgentsChanged::NAME).is_empty();
-        self.state.listening(client, listens);
+        let state = Arc::clone(&self.state);
+        self.listens
+            .spawn([client], move || state.listening(client, listens));
     }
 
     fn client_left(&self, client: ClientId) {
-        self.state.listening(client, false);
+        let state = Arc::clone(&self.state);
+        self.listens
+            .spawn([client], move || state.listening(client, false));
     }
 }

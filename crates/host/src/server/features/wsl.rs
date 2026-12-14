@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use floti_protocol::channel::Router;
 use floti_protocol::channels::wsl::{WslKeepAwake, WslKeepAwakeRequest};
 
+use super::blocking::BlockingRoutes;
 use super::{Caller, Feature, FeatureContext};
 use tokio::io::AsyncReadExt;
 
@@ -51,7 +52,12 @@ impl Wsl {
 
 impl Feature for Wsl {
     fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
-        router.handle::<WslKeepAwake>(|request| self.holds.keep_awake(request));
+        // It starts `wsl.exe`. Two asks for one distro start one hold: the
+        // second finds the first's under the holds' lock.
+        router.handle_blocking::<WslKeepAwake, _>(|request| {
+            let holds = Arc::clone(&self.holds);
+            move || holds.keep_awake(request)
+        });
     }
 }
 

@@ -1,10 +1,12 @@
 //! What the tests of `floti update` and `floti add` share: an HTTP server on
 //! a loopback port serving a release, and a minisign key made for the test
-//! to sign it with. The typing tests share [`typed`], and tests that compare
-//! a folder with one a process reports share [`paths`].
+//! to sign it with. The typing tests share [`typed`], tests that compare a
+//! folder with one a process reports share [`paths`], and tests that hold
+//! the host's `git` share [`held_git`].
 
 #![allow(dead_code)]
 
+pub mod held_git;
 pub mod paths;
 pub mod typed;
 

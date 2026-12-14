@@ -20,12 +20,20 @@ use floti_protocol::channels::sessions::{
     ProfileSave, ProfilesChanged,
 };
 
+use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
 use crate::workspace::profiles::{self, store};
 
 pub(crate) struct Profiles {
+    state: Arc<ProfilesState>,
+    /// Every save, delete, pin and import, in the order it was routed.
+    changes: Ordered,
+}
+
+/// What every profiles request reads and writes, off the connection's task.
+struct ProfilesState {
     hosted: Arc<Hosted>,
     events: Arc<Events>,
     home: Option<PathBuf>,
@@ -33,16 +41,21 @@ pub(crate) struct Profiles {
 
 impl Profiles {
     pub fn new(context: &FeatureContext) -> crate::Result<Self> {
-        let feature = Self {
+        let state = ProfilesState {
             hosted: Arc::clone(&context.hosted),
             events: Arc::clone(&context.events),
             home: context.workspace.run.home.clone(),
         };
-        let listed = store::list(feature.hosted.ledger().store().connection())?;
-        feature.events.serve_state::<ProfilesChanged, _>(&listed)?;
-        Ok(feature)
+        let listed = store::list(state.hosted.ledger().store().connection())?;
+        state.events.serve_state::<ProfilesChanged, _>(&listed)?;
+        Ok(Self {
+            state: Arc::new(state),
+            changes: Ordered::default(),
+        })
     }
+}
 
+impl ProfilesState {
     /// Sends every subscriber the whole list as it is now.
     fn changed(&self) -> Result<(), String> {
         let listed = store::list(self.hosted.ledger().store().connection()).map_err(text)?;
@@ -54,54 +67,73 @@ impl Profiles {
 
 impl Feature for Profiles {
     fn requests<'a>(&'a self, _: Caller, router: &mut Router<'a>) {
+        let state = || Arc::clone(&self.state);
+        let changes = &self.changes;
         router
-            .handle::<ProfileList>(|()| {
-                store::list(self.hosted.ledger().store().connection()).map_err(text)
+            .handle_blocking::<ProfileList, _>(move |()| {
+                let state = state();
+                move || store::list(state.hosted.ledger().store().connection()).map_err(text)
             })
-            .handle::<ProfileSave>(move |request| {
-                let saved = {
-                    let held = self.hosted.ledger().store();
-                    let conn = held.connection();
-                    profiles::save(conn, &request).map_err(text)?
-                };
-                if saved.profile.is_some() {
-                    self.changed()?;
+            .handle_ordered::<ProfileSave, _>(changes, move |request| {
+                let state = state();
+                move || {
+                    let saved = {
+                        let held = state.hosted.ledger().store();
+                        let conn = held.connection();
+                        profiles::save(conn, &request).map_err(text)?
+                    };
+                    if saved.profile.is_some() {
+                        state.changed()?;
+                    }
+                    Ok(saved)
                 }
-                Ok(saved)
             })
-            .handle::<ProfileDelete>(|profile| {
-                let deleted = store::delete(self.hosted.ledger().store().connection(), profile.id)
+            .handle_ordered::<ProfileDelete, _>(changes, move |profile| {
+                let state = state();
+                move || {
+                    let deleted =
+                        store::delete(state.hosted.ledger().store().connection(), profile.id)
+                            .map_err(text)?;
+                    if deleted {
+                        state.changed()?;
+                    }
+                    Ok(ProfileDeleted { deleted })
+                }
+            })
+            .handle_ordered::<ProfilePin, _>(changes, move |request| {
+                let state = state();
+                move || {
+                    store::set_pinned(state.hosted.ledger().store().connection_mut(), &request.ids)
+                        .map_err(text)?;
+                    state.changed()?;
+                    store::list(state.hosted.ledger().store().connection()).map_err(text)
+                }
+            })
+            .handle_blocking::<ProfileExport, _>(move |profile| {
+                let state = state();
+                move || {
+                    profiles::export(
+                        state.hosted.ledger().store().connection(),
+                        profile.id,
+                        state.home.as_deref(),
+                    )
+                    .map_err(text)?
+                }
+            })
+            .handle_ordered::<ProfileImport, _>(changes, move |document| {
+                let state = state();
+                move || {
+                    let imported = profiles::import(
+                        state.hosted.ledger().store().connection(),
+                        &document,
+                        state.home.as_deref(),
+                    )
                     .map_err(text)?;
-                if deleted {
-                    self.changed()?;
+                    if imported.profile.is_some() {
+                        state.changed()?;
+                    }
+                    Ok(imported)
                 }
-                Ok(ProfileDeleted { deleted })
-            })
-            .handle::<ProfilePin>(|request| {
-                store::set_pinned(self.hosted.ledger().store().connection_mut(), &request.ids)
-                    .map_err(text)?;
-                self.changed()?;
-                store::list(self.hosted.ledger().store().connection()).map_err(text)
-            })
-            .handle::<ProfileExport>(|profile| {
-                profiles::export(
-                    self.hosted.ledger().store().connection(),
-                    profile.id,
-                    self.home.as_deref(),
-                )
-                .map_err(text)?
-            })
-            .handle::<ProfileImport>(|document| {
-                let imported = profiles::import(
-                    self.hosted.ledger().store().connection(),
-                    &document,
-                    self.home.as_deref(),
-                )
-                .map_err(text)?;
-                if imported.profile.is_some() {
-                    self.changed()?;
-                }
-                Ok(imported)
             });
     }
 }
