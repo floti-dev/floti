@@ -150,7 +150,13 @@ impl Feature for Templates {
             })
             .handle_blocking::<PreviewTemplate, _>(move |request| {
                 let shared = shared();
-                move || Ok(preview_template(&shared.dir, &request.template, request.mode))
+                move || {
+                    Ok(preview_template(
+                        &shared.dir,
+                        &request.template,
+                        request.mode,
+                    ))
+                }
             })
             .handle_blocking::<ReadTemplateDetail, _>(move |template| {
                 let shared = shared();

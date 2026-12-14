@@ -129,7 +129,10 @@ async fn ordered_changes_take_effect_in_the_order_they_were_routed_though_the_fi
 
     open.send(()).unwrap();
     let (first, second) = tokio::join!(answer(first), answer(second));
-    assert_eq!((first, second), (Ok(GitStates::new()), Ok(GitStates::new())));
+    assert_eq!(
+        (first, second),
+        (Ok(GitStates::new()), Ok(GitStates::new()))
+    );
     assert_eq!(*effects.lock().unwrap(), vec![1, 2]);
 }
 

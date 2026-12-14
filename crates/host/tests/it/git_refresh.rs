@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use floti_host::fake_agent;
-use floti_host::testkit::{FakeAgent, HostProcess, PATIENCE, TestClient, TestDirs, record_test_host};
+use floti_host::testkit::{
+    FakeAgent, HostProcess, PATIENCE, TestClient, TestDirs, record_test_host,
+};
 use floti_protocol::channel::{RequestChannel, from_payload, to_payload};
 use floti_protocol::channels::sessions::{SessionStart, StartSessionRequest};
 use floti_protocol::channels::workspace::{
@@ -212,7 +214,11 @@ async fn a_git_refresh_holds_up_nothing_else_on_its_connection_and_a_refresh_ask
     let second = client
         .send_request(RefreshGit::NAME, to_payload(&()).unwrap())
         .await;
-    assert_eq!(git.status_runs(), 1, "git ran again while the first was held");
+    assert_eq!(
+        git.status_runs(),
+        1,
+        "git ran again while the first was held"
+    );
 
     git.release();
     // Read once git was let go, by the run the test held: not stopped for

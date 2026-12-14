@@ -182,7 +182,10 @@ mod tests {
         assert_eq!(first.join().unwrap(), 1);
         // Every caller who asked while the first ran is answered by the
         // second, which started after they asked.
-        let answers: Vec<u64> = burst.into_iter().map(|caller| caller.join().unwrap()).collect();
+        let answers: Vec<u64> = burst
+            .into_iter()
+            .map(|caller| caller.join().unwrap())
+            .collect();
         assert_eq!(answers, vec![2; 5]);
         assert_eq!(world.count.load(Ordering::SeqCst), 2);
     }
@@ -199,8 +202,7 @@ mod tests {
         let sweeps = Arc::new(Sweeps::default());
         let panicked = {
             let sweeps = Arc::clone(&sweeps);
-            std::thread::spawn(move || sweeps.run(|| -> u64 { panic!("the sweep failed") }))
-                .join()
+            std::thread::spawn(move || sweeps.run(|| -> u64 { panic!("the sweep failed") })).join()
         };
         assert!(panicked.is_err());
         assert_eq!(sweeps.run(|| 7), 7);
