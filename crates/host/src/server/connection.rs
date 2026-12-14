@@ -80,7 +80,9 @@ use tokio::task::JoinSet;
 
 use super::attached::{Attached, Attachment};
 use super::events::{Publication, Start};
-use super::features::{Caller, Features, StreamAttachment, StreamOpening};
+use super::features::{
+    BlockingRoutes, Caller, Earlier, Features, InFlight, StreamAttachment, StreamOpening,
+};
 use super::hosted::Hosted;
 use super::stopper::ReservedStop;
 use super::{CATALOGUE, Stopper, unserved};
@@ -267,9 +269,9 @@ pub(crate) async fn serve(
     if entry == Entry::Shell {
         if let Some(sealed) = Sealed::new(stream, transport, &rest) {
             let serving = (&identity, &context.admission, &mut shutdown);
-            let sessions = || context.hosted.list();
+            let hosted = Arc::clone(&context.hosted);
             let control = ShellControl {
-                sessions: &sessions,
+                sessions: Arc::new(move || hosted.list()),
                 stopper: &context.stopper,
             };
             serve_shell(sealed, client, device, serving, control).await;
@@ -297,6 +299,7 @@ pub(crate) async fn serve(
         closing: BTreeSet::new(),
         stop_after_flush: None,
         later: Vec::new(),
+        in_flight: Arc::default(),
         unsent: Vec::new(),
         unsent_from: 0,
     };
@@ -548,11 +551,24 @@ impl<S: AsyncRead + AsyncWrite> Sealed<S> {
     }
 }
 
+/// Carries out `reserved` once `earlier` has finished: now when nothing was
+/// running, otherwise on a blocking thread, so the connection serves on.
+fn carry_out_after(reserved: ReservedStop, earlier: Earlier) {
+    if earlier.is_empty() {
+        drop(reserved);
+        return;
+    }
+    drop(tokio::task::spawn_blocking(move || {
+        earlier.wait();
+        drop(reserved);
+    }));
+}
+
 /// What the host's own shell is served: the sessions the host runs, which
 /// `floti update-stop` counts, and stopping the host, which it asks for an
 /// update.
 pub(crate) struct ShellControl<'a> {
-    pub sessions: &'a (dyn Fn() -> Result<Vec<SessionRecord>, String> + Send + Sync),
+    pub sessions: Arc<dyn Fn() -> Result<Vec<SessionRecord>, String> + Send + Sync>,
     pub stopper: &'a Stopper,
 }
 
@@ -589,7 +605,11 @@ async fn serve_shell<S: AsyncRead + AsyncWrite>(
             Message::Request(request) => {
                 if SHELL_CHANNELS.contains(&request.channel.as_str()) {
                     let mut stop = None;
-                    let answer = shell_router(capabilities, &control, &mut stop).dispatch(&request);
+                    let routed = shell_router(capabilities, &control, &mut stop).route(&request);
+                    let answer = match routed {
+                        Routed::Now(answer) => answer,
+                        Routed::Later(answer) => answer.await,
+                    };
                     if matches!(answer, Message::Response(_)) {
                         reserved = stop.and_then(|reason| control.stopper.reserve(reason));
                     }
@@ -624,16 +644,19 @@ async fn serve_shell<S: AsyncRead + AsyncWrite>(
     }
 }
 
-/// What answers the host's own shell: the session list, and `host:stop`,
-/// which records the stop asked for in `stop`.
-fn shell_router<'a>(
+/// What answers the host's own shell: the session list, read off the task
+/// that routes, and `host:stop`, which records the stop asked for in `stop`.
+pub(super) fn shell_router<'a>(
     capabilities: CapabilitySet,
     control: &'a ShellControl<'a>,
     stop: &'a mut Option<HostStopReason>,
 ) -> Router<'a> {
     let mut router = Router::new(&CATALOGUE, capabilities);
     router
-        .handle::<SessionList>(|()| (control.sessions)())
+        .handle_blocking::<SessionList, _>(|()| {
+            let sessions = Arc::clone(&control.sessions);
+            move || sessions()
+        })
         .handle::<HostStop>(move |request| {
             *stop = Some(request.reason);
             Ok(())
@@ -702,7 +725,12 @@ struct Connection {
     closing: BTreeSet<u64>,
     /// A stop a client asked for, reserved when it was answered and carried
     /// out once the answer has been sent.
-    stop_after_flush: Option<ReservedStop>,
+    /// A stop taken, with the work this connection had running when it was
+    /// asked for, which it is carried out after.
+    stop_after_flush: Option<(ReservedStop, Earlier)>,
+    /// The blocking work this connection's requests have started and not
+    /// finished.
+    in_flight: Arc<InFlight>,
     /// Answers routed to be worked out, not yet handed to the loop that
     /// waits on them.
     later: Vec<LaterAnswer>,
@@ -859,7 +887,9 @@ impl Connection {
                 if self.send_all().await.is_err() {
                     return;
                 }
-                drop(self.stop_after_flush.take());
+                if let Some((reserved, earlier)) = self.stop_after_flush.take() {
+                    carry_out_after(reserved, earlier);
+                }
             }
             let unsent = self.unsent_from < self.unsent.len();
             let ended = tokio::select! {
@@ -982,15 +1012,16 @@ impl Connection {
         let mut stop = None;
         let caller = Caller::speaking(self.client, self.protocol);
         let mut router = router(&self.features, channels.capabilities(), caller, &mut stop);
-        let answer = router.route(request);
+        let answer = self.in_flight.routing(|| router.route(request));
         drop(router);
         // Taken before the answer is queued, so nothing asked once the client
         // has its answer replaces it. A later stop finds it taken and is
-        // answered all the same. `host:stop` is answered at once.
+        // answered all the same. `host:stop` is answered at once, and carried
+        // out once what this connection asked for before it has finished.
         if matches!(answer, Routed::Now(Message::Response(_)))
             && let Some(reserved) = stop.and_then(|reason| self.stopper.reserve(reason))
         {
-            self.stop_after_flush = Some(reserved);
+            self.stop_after_flush = Some((reserved, self.in_flight.earlier()));
         }
         answer
     }

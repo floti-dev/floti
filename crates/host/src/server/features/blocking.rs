@@ -20,6 +20,13 @@
 //!   routed for each thing they name, through a [`Keyed`] queue, and side by
 //!   side for different ones.
 //!
+//! A connection keeps the blocking work it has started and not finished
+//! ([`InFlight`]), so what has to act after everything a client asked
+//! before it (a quit, a stop) waits for exactly that: [`earlier_here`] while
+//! a request is routed, [`InFlight::earlier`] after. No blocking work waits
+//! on a person (a dialog's answer is a request of its own), so neither can
+//! wait on one.
+//!
 //! Only an answer from memory is served inline, with [`Router::handle`]. The
 //! router records how it serves each channel ([`Router::inline`]), and the
 //! host's guard test (`features/tests.rs`) fails naming any channel served
@@ -29,6 +36,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -41,7 +49,7 @@ use tokio::runtime::Handle;
 
 /// The work a blocking handler hands back for one request, run off the
 /// connection's task.
-pub(super) trait Work<T>: FnOnce() -> Result<T, String> + Send + 'static {}
+pub(crate) trait Work<T>: FnOnce() -> Result<T, String> + Send + 'static {}
 
 impl<T, F> Work<T> for F where F: FnOnce() -> Result<T, String> + Send + 'static {}
 
@@ -219,8 +227,85 @@ impl<K: Eq + Hash> Keyed<K> {
     }
 }
 
+/// The blocking work one connection has started and not finished.
+#[derive(Default)]
+pub(crate) struct InFlight {
+    running: Mutex<Vec<Arc<Finished>>>,
+}
+
+thread_local! {
+    /// The connection whose request is being routed on this thread, while
+    /// [`InFlight::routing`] runs.
+    static ROUTING: RefCell<Option<Arc<InFlight>>> = const { RefCell::new(None) };
+}
+
+impl InFlight {
+    /// `route`, with the blocking work it starts kept as this connection's.
+    pub(crate) fn routing<T>(self: &Arc<Self>, route: impl FnOnce() -> T) -> T {
+        /// Puts back what was routing before, however `route` ends.
+        struct Restore(Option<Arc<InFlight>>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                let before = self.0.take();
+                ROUTING.with(|routing| *routing.borrow_mut() = before);
+            }
+        }
+        let _restore = Restore(ROUTING.with(|routing| routing.replace(Some(Arc::clone(self)))));
+        route()
+    }
+
+    /// The work this connection has running now: what a step that comes
+    /// after it waits for.
+    pub(crate) fn earlier(&self) -> Earlier {
+        Earlier(
+            lock(&self.running)
+                .iter()
+                .filter(|work| !work.is_done())
+                .cloned()
+                .collect(),
+        )
+    }
+
+    /// One more piece of work running, finished when the turn is dropped.
+    fn begin(&self) -> Turn {
+        let finished = Arc::new(Finished::default());
+        let mut running = lock(&self.running);
+        running.retain(|work| !work.is_done());
+        running.push(Arc::clone(&finished));
+        Turn(finished)
+    }
+}
+
+/// The blocking work a connection had running when a step that comes after
+/// it was asked for.
+pub(crate) struct Earlier(Vec<Arc<Finished>>);
+
+impl Earlier {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// Waits, on this thread, until all of it has finished.
+    pub(crate) fn wait(&self) {
+        for work in &self.0 {
+            work.wait();
+        }
+    }
+}
+
+/// The work the connection whose request is being routed on this thread has
+/// running now; none outside [`InFlight::routing`].
+pub(crate) fn earlier_here() -> Earlier {
+    ROUTING.with(|routing| {
+        routing
+            .borrow()
+            .as_ref()
+            .map_or(Earlier(Vec::new()), |in_flight| in_flight.earlier())
+    })
+}
+
 /// The router's ways to serve a channel whose work blocks.
-pub(super) trait BlockingRoutes<'a> {
+pub(crate) trait BlockingRoutes<'a> {
     /// Serves `C`, a channel that changes nothing, with `handler`, which
     /// takes the request and hands back the work answering it. The work
     /// starts on a blocking thread as the request is routed, beside any
@@ -305,13 +390,19 @@ impl<'a> BlockingRoutes<'a> for Router<'a> {
     }
 }
 
-/// Starts `work` on the runtime's blocking threads now, and hands back its
-/// answer to wait for. Dropping the answer leaves the work running: a change
-/// a client sent takes effect even when its connection has gone.
+/// Starts `work` on the runtime's blocking threads now, kept as the routing
+/// connection's until it finishes, and hands back its answer to wait for.
+/// Dropping the answer leaves the work running: a change a client sent takes
+/// effect even when its connection has gone.
 fn start<T: Send + 'static>(channel: &str, work: impl Work<T>) -> Result<Later<T>, String> {
     let runtime = Handle::try_current()
         .map_err(|_| format!("`{channel}` is served only inside the host's runtime."))?;
-    let running = runtime.spawn_blocking(work);
+    let turn = ROUTING.with(|routing| routing.borrow().as_ref().map(|in_flight| in_flight.begin()));
+    let running = runtime.spawn_blocking(move || {
+        let answer = work();
+        drop(turn);
+        answer
+    });
     let channel = channel.to_owned();
     Ok(Box::pin(async move {
         running

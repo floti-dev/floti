@@ -7,7 +7,8 @@
 //! [`FROM_MEMORY`] lists every channel served inline, each with why it may
 //! be. A channel served inline that is not on it fails the test, by name: a
 //! new handler either moves off the connection's task or says here why it
-//! answers from memory.
+//! answers from memory. Both routers a connection may be served by are
+//! held to it: a client's, and the host's own shell's.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
@@ -20,8 +21,9 @@ use floti_protocol::channels::workspace::AppMode;
 use super::{Caller, Features};
 use crate::agent::AgentBackend;
 use crate::server::HostRun;
-use crate::server::connection::router;
+use crate::server::connection::{ShellControl, router, shell_router};
 use crate::server::hosted::Hosted;
+use crate::server::stopper::Stopper;
 use crate::session::ClientId;
 use crate::store::Store;
 use crate::testkit::{FakeAgent, TestDirs};
@@ -106,13 +108,23 @@ async fn only_answers_from_memory_are_served_on_a_connections_task() {
         &mut stop,
     );
 
+    let (stopper, _stop_asked) = Stopper::new();
+    let control = ShellControl {
+        sessions: Arc::new(|| Ok(Vec::new())),
+        stopper: &stopper,
+    };
+    let mut shell_stop: Option<HostStopReason> = None;
+    let shell = shell_router(CapabilitySet::default(), &control, &mut shell_stop);
+
     let listed: BTreeMap<&str, &str> = FROM_MEMORY.iter().copied().collect();
     let unlisted: Vec<&str> = {
         let mut inline: Vec<&str> = router
             .inline()
+            .chain(shell.inline())
             .filter(|channel| !listed.contains_key(channel))
             .collect();
         inline.sort_unstable();
+        inline.dedup();
         inline
     };
     assert!(
@@ -130,6 +142,7 @@ async fn only_answers_from_memory_are_served_on_a_connections_task() {
         stale.is_empty(),
         "listed as answering from memory, but not served inline: {stale:?}"
     );
+    drop(shell);
     drop(router);
     drop(features);
 }

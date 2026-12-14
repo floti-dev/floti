@@ -36,8 +36,14 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   and the connection answers once it ends. Only an answer from memory runs
   inline. The router records how it serves each channel, and a host test
   (`server/features/tests.rs`) fails naming any channel served inline that
-  is not on its list of answers from memory, each listed with why. A
-  feature's queue is named beside its routes. Reads answer side by side, so
+  is not on its list of answers from memory, each listed with why; it
+  builds both routers a connection may be served by, a client's and the
+  host's own shell's. A feature's queue is named beside its routes. A
+  connection keeps the blocking work its requests have running, and
+  `host:quit` and the carrying out of `host:stop` wait for what that
+  connection asked for before them, so a start asked just before a quit
+  ends with it rather than outliving it. No blocking work waits on a
+  person, so neither can. Reads answer side by side, so
   two reads of one file can land out of order: the Files view's file tabs
   (`useFiles`) and a document's reload (`useDocument`) keep only the latest
   ask's answer. The window sends `git:refresh` each time it gets the focus

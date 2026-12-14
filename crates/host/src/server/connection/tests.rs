@@ -548,9 +548,8 @@ impl Fixture {
         let serving = tokio::spawn(async move {
             let identity = identity();
             let serving = (&identity, &admission, &mut shutdown);
-            let sessions = || Ok(Vec::new());
             let control = ShellControl {
-                sessions: &sessions,
+                sessions: Arc::new(|| Ok(Vec::new())),
                 stopper: &stopper,
             };
             serve_shell(sealed, ClientId(1), key, serving, control).await;

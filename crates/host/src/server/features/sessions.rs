@@ -43,10 +43,11 @@
 //! side, so one slow start holds up no other. A change to a session that
 //! runs (a rename, a close and its answer, a remove, a quit) takes effect in
 //! the order it was routed for each session it names, through the feature's
-//! [`Keyed`] queue, and the plain terminals' opens and closes one at a time,
-//! in order, through theirs. A resize, a size, the focus and a stream's
-//! attach answer from memory, inline, in order with the keys typed on the
-//! same connection.
+//! [`Keyed`] queue; a quit also waits for every start, launch and change its
+//! connection asked for before it. The plain terminals' opens and closes take
+//! effect one at a time, in order, through their own queue. A resize, a
+//! size, the focus and a stream's attach answer from memory, inline, in
+//! order with the keys typed on the same connection.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::mpsc;
@@ -69,7 +70,7 @@ use floti_protocol::channels::sessions::{
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 
-use super::blocking::{BlockingRoutes, Keyed, Ordered};
+use super::blocking::{BlockingRoutes, Keyed, Ordered, earlier_here};
 use super::{Caller, Feature, FeatureContext, Streams, TerminalAttachment};
 use crate::server::events::Events;
 use crate::server::hosted::{Closing, Hosted, label_of, session_id};
@@ -563,16 +564,22 @@ impl Feature for Sessions {
                 }
             })
             // After every change routed before it to a session that runs now,
-            // any of which it may end.
+            // any of which it may end, and after the work this connection
+            // asked for before it: a start still in flight ends with the quit
+            // rather than outliving it.
             .handle_keyed::<HostQuit, _, _, _>(changes, move |request| {
                 let changing = changing();
+                let earlier = earlier_here();
                 let running: Vec<u64> = live
                     .sessions()
                     .list()
                     .iter()
                     .filter_map(|session| u64::try_from(session.id().0).ok())
                     .collect();
-                (running, move || changing.quit(client, request.end))
+                (running, move || {
+                    earlier.wait();
+                    changing.quit(client, request.end)
+                })
             })
             .handle_blocking::<SessionRestore, _>(move |request| {
                 let changing = changing();
