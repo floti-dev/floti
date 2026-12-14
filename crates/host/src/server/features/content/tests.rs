@@ -16,6 +16,7 @@ use floti_protocol::channels::workspace::{
 use floti_protocol::message::Request;
 use floti_protocol::{Capability, CapabilitySet, Message};
 
+use super::super::blocking::answered;
 use super::super::{Caller, Features};
 use crate::agent::AgentBackend;
 use crate::agent_config::{hash_content, normalize};
@@ -111,11 +112,11 @@ impl World {
         let mut router = Router::new(&CATALOGUE, CapabilitySet::from_names(["files"]));
         self.features
             .requests(Caller::new(ClientId(1)), &mut router);
-        let answer = router.dispatch(&Request {
+        let answer = answered(router.route(&Request {
             id: 7,
             channel: C::NAME.to_owned(),
             payload: to_payload(request).unwrap(),
-        });
+        }));
         match answer {
             Message::Response(response) => Ok(from_payload(&response.payload).unwrap()),
             Message::Error(error) => Err(error.message),

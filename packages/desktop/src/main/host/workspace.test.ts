@@ -148,7 +148,6 @@ function world(
       }
     ])
     .answer('discovery:scan', () => scanResult(2))
-    .answer('git:refresh', () => ({ [ALPHA]: git(5) }))
     .answer('roots:suggest', () => [HUB])
     .answer('roots:accept', ({ path }) => (host = { ...host, scanRoots: [...host.scanRoots, path] }).scanRoots)
     .answer(
@@ -236,7 +235,6 @@ describe('the workspace through the local host', () => {
       name: 'Hub',
       template: 'ignored'
     })
-    await ws.refreshGit()
     await ws.templates.list()
     await ws.templates.preview({ template: 'minimal' })
     await ws.templates.create({ name: 'mine' })
@@ -256,7 +254,6 @@ describe('the workspace through the local host', () => {
       { mode: 'new', dir: ELSEWHERE, name: null, template: 'minimal' },
       { mode: 'convert', dir: HUB, name: 'Hub', template: null }
     ])
-    expect(p('git:refresh')).toEqual([null])
     expect(p('template:list')).toEqual([null])
     expect(p('template:preview')).toEqual([{ template: 'minimal', mode: null }])
     expect(p('template:create')).toEqual([{ name: 'mine', label: null, description: null }])

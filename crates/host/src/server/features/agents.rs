@@ -27,7 +27,7 @@ use floti_protocol::channels::agents::{
 };
 use floti_protocol::{BackendDescriptor, ClientChannels, EventChannel as _};
 
-use super::config::off_the_workers;
+use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent_definitions::editing::{
     self, AgentEditor, FileState, READ_ONLY, canonical, unused_lines,
@@ -57,6 +57,13 @@ const NO_FOLDER: &str =
 type Watching = Listening<ClientId, AgentsWatch>;
 
 pub(crate) struct Agents {
+    state: Arc<AgentsState>,
+    /// Every change to the agents folder, in the order it was asked for.
+    changes: Ordered,
+}
+
+/// What every agents request reads, and the watch kept for listeners.
+struct AgentsState {
     hosted: Arc<Hosted>,
     store: Arc<Mutex<Store>>,
     events: Arc<Events>,
@@ -72,15 +79,20 @@ impl Agents {
     pub fn new(context: &FeatureContext) -> crate::Result<Self> {
         context.events.serve_events::<AgentsChanged>();
         Ok(Self {
-            hosted: Arc::clone(&context.hosted),
-            store: context.hosted.ledger().shared_store(),
-            events: Arc::clone(&context.events),
-            read_only: context.workspace.run.config_read_only,
-            runtime: tokio::runtime::Handle::try_current().ok(),
-            watching: Mutex::new(Watching::default()),
+            state: Arc::new(AgentsState {
+                hosted: Arc::clone(&context.hosted),
+                store: context.hosted.ledger().shared_store(),
+                events: Arc::clone(&context.events),
+                read_only: context.workspace.run.config_read_only,
+                runtime: tokio::runtime::Handle::try_current().ok(),
+                watching: Mutex::new(Watching::default()),
+            }),
+            changes: Ordered::default(),
         })
     }
+}
 
+impl AgentsState {
     /// `work` on the folder the host reads its agents from now.
     fn with_folder<T>(
         &self,
@@ -306,48 +318,56 @@ fn shipped_entry(agent: &AgentDefinition) -> ShippedAgent {
 
 impl Feature for Agents {
     fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
+        let state = || Arc::clone(&self.state);
+        let changes = &self.changes;
         router
-            .handle::<ListAgents>(|()| {
-                off_the_workers(|| {
-                    self.list().map(|mut listing| {
-                        listing.installed = Some(self.installed());
+            .handle_blocking::<ListAgents, _>(move |()| {
+                let agents = state();
+                move || {
+                    agents.list().map(|mut listing| {
+                        listing.installed = Some(agents.installed());
                         // The host's order, as a start that names nothing
                         // takes it; a host with no backend names none.
-                        listing.starts_on = self
+                        listing.starts_on = agents
                             .hosted
                             .backend(None, None)
                             .ok()
                             .map(|backend| backend.id().clone());
                         listing
                     })
-                })
+                }
             })
-            .handle::<ReadAgent>(|request| {
-                off_the_workers(|| self.edit(|editor| editor.read(&request.name)))
+            .handle_blocking::<ReadAgent, _>(move |request| {
+                let agents = state();
+                move || agents.edit(|editor| editor.read(&request.name))
             })
-            .handle::<WriteAgent>(|request| {
-                off_the_workers(|| self.change(|editor| editor.write(&request)))
+            .handle_ordered::<WriteAgent, _>(changes, move |request| {
+                let agents = state();
+                move || agents.change(|editor| editor.write(&request))
             })
-            .handle::<DeleteAgent>(|request| {
-                off_the_workers(|| self.change(|editor| editor.delete(&request)))
+            .handle_ordered::<DeleteAgent, _>(changes, move |request| {
+                let agents = state();
+                move || agents.change(|editor| editor.delete(&request))
             })
-            .handle::<RestoreAgent>(|request| {
-                off_the_workers(|| self.change(|editor| editor.restore(&request.name)))
+            .handle_ordered::<RestoreAgent, _>(changes, move |request| {
+                let agents = state();
+                move || agents.change(|editor| editor.restore(&request.name))
             })
-            .handle::<AddShippedAgent>(|request| {
-                off_the_workers(|| self.change(|editor| editor.add_shipped(&request.name)))
+            .handle_ordered::<AddShippedAgent, _>(changes, move |request| {
+                let agents = state();
+                move || agents.change(|editor| editor.add_shipped(&request.name))
             })
-            .handle::<RenderAgentInstructions>(|request| {
-                off_the_workers(move || Ok(render_markdown(&request.text, None, None)))
+            .handle_blocking::<RenderAgentInstructions, _>(|request| {
+                move || Ok(render_markdown(&request.text, None, None))
             });
     }
 
     fn subscriptions_changed(&self, client: ClientId, channels: &ClientChannels<'_>) {
         let listens = !channels.subscriptions_to(AgentsChanged::NAME).is_empty();
-        self.listening(client, listens);
+        self.state.listening(client, listens);
     }
 
     fn client_left(&self, client: ClientId) {
-        self.listening(client, false);
+        self.state.listening(client, false);
     }
 }

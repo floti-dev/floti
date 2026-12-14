@@ -12,6 +12,11 @@
 //! whole state on `history:changed` or `archive:changed`; a rename sends
 //! `history:changed` too, so every client lists the new name.
 //!
+//! Reading the index or the archive takes the store's lock and a pass reads
+//! the agent's files, so every request but the summary and usage, which are
+//! answered from memory, runs off the connection's task. Renames take effect
+//! in the order they were asked for.
+//!
 //! No backend reports usage, so `usage:read` answers, and `usage:changed`
 //! serves, an empty set of readings: a client paints nothing from it.
 
@@ -29,6 +34,7 @@ use floti_protocol::channels::sessions::{
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::time::MissedTickBehavior;
 
+use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::history::index::HistoryIndex;
@@ -43,6 +49,8 @@ const PASS_EVERY: Duration = Duration::from_secs(15);
 
 pub(crate) struct History {
     shared: Arc<Shared>,
+    /// Renames, in the order they were asked for.
+    renames: Ordered,
 }
 
 /// What the requests and the timers share.
@@ -100,7 +108,10 @@ impl History {
         });
         every(&shared, PASS_EVERY, |shared| shared.pass().map(drop));
         tokio::spawn(pass_on_exits(exits, Arc::downgrade(&shared)));
-        Ok(Self { shared })
+        Ok(Self {
+            shared,
+            renames: Ordered::default(),
+        })
     }
 
     /// Tells the feature something else wrote what it serves.
@@ -134,34 +145,52 @@ impl Drop for History {
 
 impl Feature for History {
     fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
-        let shared = &*self.shared;
+        let memory = &*self.shared;
+        let shared = || Arc::clone(&self.shared);
         router
-            .handle::<ReadHistorySummary>(|()| Ok(shared.last().summary.clone()))
-            .handle::<HistorySessions>(|query| shared.with_index(|index| index.sessions(&query)))
-            .handle::<HistoryPrompts>(|request| {
-                shared.with_index(|index| index.prompts(&request.session_id))
+            .handle::<ReadHistorySummary>(|()| Ok(memory.last().summary.clone()))
+            .handle_blocking::<HistorySessions, _>(move |query| {
+                let shared = shared();
+                move || shared.with_index(|index| index.sessions(&query))
             })
-            .handle::<HistoryProjects>(|()| shared.with_index(|index| index.projects()))
-            .handle::<HistoryRefresh>(|()| {
-                shared
-                    .pass()
-                    .map(|indexed| indexed.summary)
-                    .map_err(|err| err.to_string())
+            .handle_blocking::<HistoryPrompts, _>(move |request| {
+                let shared = shared();
+                move || shared.with_index(|index| index.prompts(&request.session_id))
             })
-            .handle::<HistoryRename>(|request| {
-                shared.rename(&request.session_id, request.name.as_deref())
+            .handle_blocking::<HistoryProjects, _>(move |()| {
+                let shared = shared();
+                move || shared.with_index(|index| index.projects())
             })
-            .handle::<ArchiveConversation>(|request| {
-                let store = shared.store();
-                archive::read_conversation(store.connection(), &request.session_id)
-                    .map_err(|err| err.to_string())
+            .handle_blocking::<HistoryRefresh, _>(move |()| {
+                let shared = shared();
+                move || {
+                    shared
+                        .pass()
+                        .map(|indexed| indexed.summary)
+                        .map_err(|err| err.to_string())
+                }
             })
-            .handle::<ReadArchiveStats>(|()| {
-                let store = shared.store();
-                let conn = store.connection();
-                archive::ceiling(conn)
-                    .and_then(|ceiling| archive::read_stats(conn, ceiling))
-                    .map_err(|err| err.to_string())
+            .handle_ordered::<HistoryRename, _>(&self.renames, move |request| {
+                let shared = shared();
+                move || shared.rename(&request.session_id, request.name.as_deref())
+            })
+            .handle_blocking::<ArchiveConversation, _>(move |request| {
+                let shared = shared();
+                move || {
+                    let store = shared.store();
+                    archive::read_conversation(store.connection(), &request.session_id)
+                        .map_err(|err| err.to_string())
+                }
+            })
+            .handle_blocking::<ReadArchiveStats, _>(move |()| {
+                let shared = shared();
+                move || {
+                    let store = shared.store();
+                    let conn = store.connection();
+                    archive::ceiling(conn)
+                        .and_then(|ceiling| archive::read_stats(conn, ceiling))
+                        .map_err(|err| err.to_string())
+                }
             })
             .handle::<ReadUsage>(|()| Ok(Vec::<UsageSnapshot>::new()));
     }

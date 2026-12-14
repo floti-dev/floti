@@ -339,18 +339,31 @@ export function useFiles({ host = LOCAL_HOST_KEY, active, follow, shown, revisio
   // File tabs
   // -------------------------------------------------------------------------
 
+  /*
+   * The latest ask for each file tab. The host answers reads side by side, so
+   * an older read can land after a newer one; only the latest ask's answer is
+   * kept.
+   */
+  const readTickets = useRef(new Map<string, number>())
+
   /** A file tab's file, read on the host it was opened from. */
   const readFile = useCallback((fileHost: string, fileRoot: string, path: string) => {
     const key = fileKey(path, fileHost)
+    const ticket = (readTickets.current.get(key) ?? 0) + 1
+    readTickets.current.set(key, ticket)
+    const latest = (): boolean => readTickets.current.get(key) === ticket
     void bridgeFor(fileHost)
       .invoke('files:read', { root: fileRoot, path })
-      .then((view) => setTabs((current) => new Map(current).set(key, { view, error: null })))
-      .catch((err: unknown) =>
+      .then((view) => {
+        if (latest()) setTabs((current) => new Map(current).set(key, { view, error: null }))
+      })
+      .catch((err: unknown) => {
+        if (!latest()) return
         setTabs((current) => {
           const before = current.get(key)
           return new Map(current).set(key, { view: before?.view ?? null, error: readable(err) })
         })
-      )
+      })
   }, [])
 
   /*

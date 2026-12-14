@@ -10,7 +10,9 @@
 //! watch behind.
 //!
 //! git runs as a program for status, changed lines and listings, off the
-//! runtime's workers, so other clients are never kept waiting on it.
+//! connection's task, so nothing else the connection carries waits on it.
+//! Setting a client's watches reads the store and the disk, so it runs there
+//! too, in the order the client asked, and its leaving comes after them.
 
 use std::sync::Arc;
 
@@ -19,13 +21,15 @@ use floti_protocol::channels::workspace::{
     FilesChanged, ListFiles, ReadFile, ReadFilesDir, ReadFilesStatus, WatchFiles,
 };
 
-use super::config::off_the_workers;
+use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::session::ClientId;
 use crate::workspace::files::FilesService;
 
 pub(crate) struct Files {
-    service: FilesService,
+    service: Arc<FilesService>,
+    /// Each client's watches, set and forgotten in the order it asked.
+    watches: Ordered,
 }
 
 impl Files {
@@ -41,29 +45,46 @@ impl Files {
                 }
             },
         );
-        Ok(Self { service })
+        Ok(Self {
+            service: Arc::new(service),
+            watches: Ordered::default(),
+        })
     }
 }
 
 impl Feature for Files {
     fn requests<'a>(&'a self, Caller { client, .. }: Caller, router: &mut Router<'a>) {
         let service = &self.service;
+        let files = || Arc::clone(service);
         router
-            .handle::<ReadFilesDir>(|request| {
-                off_the_workers(|| service.dir(&request.root, &request.rel_path))
+            .handle_blocking::<ReadFilesDir, _>(move |request| {
+                let service = files();
+                move || service.dir(&request.root, &request.rel_path)
             })
-            .handle::<ReadFilesStatus>(|request| off_the_workers(|| service.status(&request.root)))
-            .handle::<ReadFile>(|request| {
-                off_the_workers(|| service.read(&request.root, &request.path))
+            .handle_blocking::<ReadFilesStatus, _>(move |request| {
+                let service = files();
+                move || service.status(&request.root)
             })
-            .handle::<ListFiles>(|request| off_the_workers(|| service.list(&request.root)))
-            .handle::<WatchFiles>(move |request| {
-                service.watch(client, &request.roots);
-                Ok(())
+            .handle_blocking::<ReadFile, _>(move |request| {
+                let service = files();
+                move || service.read(&request.root, &request.path)
+            })
+            .handle_blocking::<ListFiles, _>(move |request| {
+                let service = files();
+                move || service.list(&request.root)
+            })
+            .handle_ordered::<WatchFiles, _>(&self.watches, move |request| {
+                let service = files();
+                move || {
+                    service.watch(client, &request.roots);
+                    Ok(())
+                }
             });
     }
 
+    /// Forgotten after any watch it asked for, so none outlives it.
     fn client_left(&self, client: ClientId) {
-        self.service.forget(client);
+        let service = Arc::clone(&self.service);
+        self.watches.spawn(move || service.forget(client));
     }
 }
