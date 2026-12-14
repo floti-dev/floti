@@ -428,6 +428,18 @@ enum Handled {
 
 type Handler<'a> = Box<dyn FnMut(&Payload) -> Handled + 'a>;
 
+/// How a [`Router`] serves a channel, as its handler was registered: what a
+/// host checks to keep blocking work off the task that routes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Served {
+    /// By [`Router::handle`]: the answer is worked out on the task that
+    /// routes the request, before that task does anything else.
+    Inline,
+    /// By [`Router::handle_later`]: the handler gives back an answer to wait
+    /// for, and the task that routes goes on meanwhile.
+    Later,
+}
+
 /// What [`Router::route`] came to for one request.
 pub enum Routed {
     /// The response or error reply, now.
@@ -444,7 +456,7 @@ pub enum Routed {
 pub struct Router<'a> {
     catalogue: &'a Catalogue,
     capabilities: CapabilitySet,
-    handlers: HashMap<&'static str, Handler<'a>>,
+    handlers: HashMap<&'static str, (Served, Handler<'a>)>,
 }
 
 impl<'a> Router<'a> {
@@ -469,12 +481,15 @@ impl<'a> Router<'a> {
         );
         self.handlers.insert(
             C::NAME,
-            Box::new(move |payload| {
-                Handled::Now(from_payload::<C::Request>(payload).and_then(|request| {
-                    let response = handler(request)?;
-                    to_payload(&response).map_err(|error| error.to_string())
-                }))
-            }),
+            (
+                Served::Inline,
+                Box::new(move |payload| {
+                    Handled::Now(from_payload::<C::Request>(payload).and_then(|request| {
+                        let response = handler(request)?;
+                        to_payload(&response).map_err(|error| error.to_string())
+                    }))
+                }),
+            ),
         );
         self
     }
@@ -494,16 +509,19 @@ impl<'a> Router<'a> {
         );
         self.handlers.insert(
             C::NAME,
-            Box::new(move |payload| {
-                let answer = match from_payload::<C::Request>(payload).and_then(&mut handler) {
-                    Ok(answer) => answer,
-                    Err(why) => return Handled::Now(Err(why)),
-                };
-                Handled::Later(Box::pin(async move {
-                    let response = answer.await?;
-                    to_payload(&response).map_err(|error| error.to_string())
-                }))
-            }),
+            (
+                Served::Later,
+                Box::new(move |payload| {
+                    let answer = match from_payload::<C::Request>(payload).and_then(&mut handler) {
+                        Ok(answer) => answer,
+                        Err(why) => return Handled::Now(Err(why)),
+                    };
+                    Handled::Later(Box::pin(async move {
+                        let response = answer.await?;
+                        to_payload(&response).map_err(|error| error.to_string())
+                    }))
+                }),
+            ),
         );
         self
     }
@@ -511,6 +529,20 @@ impl<'a> Router<'a> {
     /// The channels this router has a handler for, in no particular order.
     pub fn handled(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.handlers.keys().copied()
+    }
+
+    /// How `channel` is served, or `None` when nothing serves it.
+    pub fn served(&self, channel: &str) -> Option<Served> {
+        self.handlers.get(channel).map(|(served, _)| *served)
+    }
+
+    /// The channels whose answer is worked out on the task that routes, in
+    /// no particular order.
+    pub fn inline(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.handlers
+            .iter()
+            .filter(|(_, (served, _))| *served == Served::Inline)
+            .map(|(name, _)| *name)
     }
 
     /// The answer to `request`, for a router whose handlers all answer at
@@ -538,7 +570,7 @@ impl<'a> Router<'a> {
             Ok(decl) => decl,
             Err(reply) => return Routed::Now(Message::Error(reply)),
         };
-        let Some(handler) = self.handlers.get_mut(decl.name()) else {
+        let Some((_, handler)) = self.handlers.get_mut(decl.name()) else {
             return Routed::Now(Message::Error(ErrorReply {
                 id: request.id,
                 channel: request.channel.clone(),

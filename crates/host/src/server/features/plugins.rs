@@ -20,6 +20,16 @@
 //! commands, the sessions a plugin may see ([`sessions`]) and a
 //! `BroadcastChannel` post all go out that way, and into the plugin's
 //! background script when it runs in the host's own engine.
+//!
+//! The registry reads plugin folders and the store under the lock every
+//! request takes, so every request is served off the connection's task
+//! ([`super::blocking`]): a read side by side with others, and a change to
+//! the registry or the secret store (an add, a remove, a switch, a reload,
+//! a setting, a command, a secret's save or removal) through the feature's
+//! one queue, in the order it was routed. A page's call answers later on its
+//! own, and its cancel and its answers to a secret dialog answer from
+//! memory; a yes to a session dialog starts the session off the
+//! connection's task.
 
 mod pages;
 mod secrets;
@@ -40,6 +50,7 @@ use floti_protocol::channels::sessions::{
 };
 use tokio::sync::broadcast;
 
+use super::blocking::{BlockingRoutes, Ordered};
 use super::{ActivityHandle, Caller, Feature, FeatureContext};
 use crate::plugins::log::PluginLogs;
 use crate::plugins::net::Net;
@@ -56,6 +67,9 @@ pub(crate) struct Plugins {
     registry: Registry,
     secrets: secrets::Secrets,
     pages: Arc<pages::Pages>,
+    /// Every change to the registry or the secret store, in the order it
+    /// was routed.
+    changes: Ordered,
 }
 
 impl Plugins {
@@ -135,6 +149,7 @@ impl Plugins {
             registry,
             secrets,
             pages,
+            changes: Ordered::default(),
         })
     }
 }
@@ -225,28 +240,59 @@ impl Drop for Plugins {
 impl Feature for Plugins {
     fn requests<'a>(&'a self, caller: Caller, router: &mut Router<'a>) {
         let registry = &self.registry;
+        let changes = &self.changes;
         router
-            .handle::<PluginsList>(|()| Ok(registry.list()))
-            .handle::<PluginsAdd>(|request| registry.add(&request.path))
-            .handle::<PluginsRemove>(|request| {
-                registry.remove(&request.path, &request.delete_secrets)
+            .handle_blocking::<PluginsList, _>(move |()| {
+                let registry = registry.clone();
+                move || Ok(registry.list())
             })
-            .handle::<PluginsSetEnabled>(|request| {
-                registry.set_enabled(&request.path, request.enabled)
+            .handle_ordered::<PluginsAdd, _>(changes, move |request| {
+                let registry = registry.clone();
+                move || registry.add(&request.path)
             })
-            .handle::<PluginsSetTools>(|request| registry.set_tools(&request.path, request.enabled))
-            .handle::<PluginsReload>(|request| registry.reload(&request.path))
-            .handle::<PluginsLog>(|request| registry.log(&request.path))
-            .handle::<PluginsMetrics>(|()| Ok(registry.metrics()))
-            .handle::<PluginsFile>(|request| {
-                Ok(registry.file(&request.plugin, &request.path, request.offset))
+            .handle_ordered::<PluginsRemove, _>(changes, move |request| {
+                let registry = registry.clone();
+                move || registry.remove(&request.path, &request.delete_secrets)
             })
-            .handle::<PluginsSetSetting>(|request| {
-                registry.set_setting(&request.plugin, &request.key, &request.value)
+            .handle_ordered::<PluginsSetEnabled, _>(changes, move |request| {
+                let registry = registry.clone();
+                move || registry.set_enabled(&request.path, request.enabled)
             })
-            .handle::<PluginsCommand>(|request| registry.command(&request.plugin, &request.id))
-            .handle::<PluginsOwnSecrets>(|request| registry.own_secrets(&request.path));
-        self.secrets.requests(registry, router);
+            .handle_ordered::<PluginsSetTools, _>(changes, move |request| {
+                let registry = registry.clone();
+                move || registry.set_tools(&request.path, request.enabled)
+            })
+            .handle_ordered::<PluginsReload, _>(changes, move |request| {
+                let registry = registry.clone();
+                move || registry.reload(&request.path)
+            })
+            .handle_blocking::<PluginsLog, _>(move |request| {
+                let registry = registry.clone();
+                move || registry.log(&request.path)
+            })
+            .handle_blocking::<PluginsMetrics, _>(move |()| {
+                let registry = registry.clone();
+                move || Ok(registry.metrics())
+            })
+            .handle_blocking::<PluginsFile, _>(move |request| {
+                let registry = registry.clone();
+                move || Ok(registry.file(&request.plugin, &request.path, request.offset))
+            })
+            .handle_ordered::<PluginsSetSetting, _>(changes, move |request| {
+                let registry = registry.clone();
+                move || registry.set_setting(&request.plugin, &request.key, &request.value)
+            })
+            // After the changes routed before it: a command to a plugin
+            // being reloaded reaches the plugin as it reads now.
+            .handle_ordered::<PluginsCommand, _>(changes, move |request| {
+                let registry = registry.clone();
+                move || registry.command(&request.plugin, &request.id)
+            })
+            .handle_blocking::<PluginsOwnSecrets, _>(move |request| {
+                let registry = registry.clone();
+                move || registry.own_secrets(&request.path)
+            });
+        self.secrets.requests(registry, changes, router);
         self.pages.requests(registry, caller, router);
     }
 

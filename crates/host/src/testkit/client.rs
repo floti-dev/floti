@@ -542,6 +542,16 @@ impl TestClient {
         self.stream_bytes.get(&stream).map_or(&[], Vec::as_slice)
     }
 
+    /// Whether the answer to request `id` has arrived among what was read
+    /// so far, without reading more.
+    pub fn has_answer(&self, id: u64) -> bool {
+        self.pending.iter().any(|message| match message {
+            Message::Response(response) => response.id == id,
+            Message::Error(error) => error.id == id,
+            _ => false,
+        })
+    }
+
     /// Whether the host closed `stream`, and why.
     pub fn stream_closed(&self, stream: u64) -> Option<&Option<String>> {
         self.closed_streams.get(&stream)

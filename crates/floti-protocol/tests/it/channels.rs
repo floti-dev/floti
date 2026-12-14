@@ -2,7 +2,7 @@
 //! a subscription to state starts with a snapshot and resyncs after a gap.
 //! The channels here are test-only stubs.
 
-use floti_protocol::channel::Routed;
+use floti_protocol::channel::{Routed, Served};
 use floti_protocol::channel::{decode_request, from_payload, to_payload};
 use floti_protocol::message::{ErrorCode, ErrorReply, Request, Subscribe};
 use floti_protocol::{
@@ -45,9 +45,19 @@ impl EventChannel for CounterChanged {
     type Snapshot = Counter;
 }
 
+struct Ping;
+impl RequestChannel for Ping {
+    const NAME: &'static str = "test:ping";
+    type Request = ();
+    type Response = ();
+}
+
 fn catalogue() -> Catalogue {
     let mut catalogue = Catalogue::new();
-    catalogue.request::<Rename>().event::<CounterChanged>();
+    catalogue
+        .request::<Rename>()
+        .request::<Ping>()
+        .event::<CounterChanged>();
     catalogue
 }
 
@@ -272,6 +282,20 @@ fn a_declared_channel_the_host_does_not_serve_answers_unavailable() {
         (error.id, error.channel.as_str(), error.code),
         (8, "test:rename", ErrorCode::Unavailable)
     );
+}
+
+#[test]
+fn the_router_records_which_channels_it_answers_on_the_routing_task() {
+    let catalogue = catalogue();
+    let mut router = Router::new(&catalogue, CapabilitySet::empty());
+    router
+        .handle::<Ping>(|()| Ok(()))
+        .handle_later::<Rename>(|_| Ok(Box::pin(async { Ok(String::new()) })));
+
+    assert_eq!(router.served("test:ping"), Some(Served::Inline));
+    assert_eq!(router.served("test:rename"), Some(Served::Later));
+    assert_eq!(router.served("test:counter"), None);
+    assert_eq!(router.inline().collect::<Vec<_>>(), vec!["test:ping"]);
 }
 
 #[test]

@@ -36,6 +36,17 @@
 //! client agrees on `session:confirmed`. The question outlives the request
 //! because a request is answered at once and a person takes as long as they
 //! take.
+//!
+//! Every request that reads the store, starts or ends a process, or reads
+//! the disk is served off the connection's task ([`super::blocking`]).
+//! Starts, launches, resumes and restores make new sessions and run side by
+//! side, so one slow start holds up no other. A change to a session that
+//! runs (a rename, a close and its answer, a remove, a quit) takes effect in
+//! the order it was routed for each session it names, through the feature's
+//! [`Keyed`] queue, and the plain terminals' opens and closes one at a time,
+//! in order, through theirs. A resize, a size, the focus and a stream's
+//! attach answer from memory, inline, in order with the keys typed on the
+//! same connection.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::mpsc;
@@ -58,6 +69,7 @@ use floti_protocol::channels::sessions::{
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 
+use super::blocking::{BlockingRoutes, Keyed, Ordered};
 use super::{Caller, Feature, FeatureContext, Streams, TerminalAttachment};
 use crate::server::events::Events;
 use crate::server::hosted::{Closing, Hosted, label_of, session_id};
@@ -70,13 +82,26 @@ use crate::session::{ActivityTracker, ClientId, Session, TermSize, TerminalExit,
 pub(crate) const ACTIVITY_POLL: Duration = Duration::from_millis(750);
 
 pub(crate) struct Sessions {
+    changing: Changing,
+    activity: ActivityHandle,
+    /// Every change to a session, in the order it was routed for each
+    /// session it names, by the session's id.
+    changes: Keyed<u64>,
+    /// The plain terminals' opens and closes, in the order they were routed:
+    /// an open reattaches to its folder's own terminal, which the one before
+    /// it may have just opened or closed.
+    terminals: Ordered,
+}
+
+/// What a change to the sessions works with, off the connection's task.
+#[derive(Clone)]
+struct Changing {
     hosted: Arc<Hosted>,
     events: Arc<Events>,
-    confirms: Mutex<Confirms>,
+    confirms: Arc<Mutex<Confirms>>,
     focus: Arc<Mutex<Focus>>,
     /// Asks the activity pass to run now rather than at its next tick.
     nudge: mpsc::Sender<()>,
-    activity: ActivityHandle,
 }
 
 /// Closes waiting for a client to agree.
@@ -231,12 +256,16 @@ impl Sessions {
             .map_err(|err| crate::Error::io("start the session activity reader", err))?;
 
         Ok(Self {
-            hosted,
-            events,
-            confirms: Mutex::new(Confirms::default()),
-            focus,
-            nudge,
+            changing: Changing {
+                hosted,
+                events,
+                confirms: Arc::new(Mutex::new(Confirms::default())),
+                focus,
+                nudge,
+            },
             activity: ActivityHandle(reader),
+            changes: Keyed::default(),
+            terminals: Ordered::default(),
         })
     }
 
@@ -248,9 +277,41 @@ impl Sessions {
     /// What each client has on screen and which was in front last, for the
     /// floti-desktop relay to choose a window by.
     pub fn focus(&self) -> Arc<Mutex<Focus>> {
-        Arc::clone(&self.focus)
+        Arc::clone(&self.changing.focus)
     }
 
+    fn attach_session(
+        &self,
+        client: ClientId,
+        open: SessionStreamOpen,
+    ) -> Result<TerminalAttachment, String> {
+        let SessionStreamOpen { id, watch } = open;
+        let session = session_id(id)
+            .and_then(|id| self.changing.hosted.sessions().get(id))
+            .ok_or_else(|| format!("Session {id} is not running on this Floti host."))?;
+        if watch {
+            return watch_session(client, session);
+        }
+        attach(client, session)
+    }
+
+    fn attach_terminal(
+        &self,
+        client: ClientId,
+        open: PtermStreamOpen,
+    ) -> Result<TerminalAttachment, String> {
+        let PtermStreamOpen { id } = open;
+        let session = self
+            .changing
+            .hosted
+            .terminals()
+            .get(id)
+            .ok_or_else(|| format!("Terminal {id} is not open on this Floti host."))?;
+        attach(client, session)
+    }
+}
+
+impl Changing {
     /// The activity pass runs now: something it reads has just moved.
     fn moved(&self) {
         // A reader that has stopped is a host that is stopping.
@@ -300,18 +361,21 @@ impl Sessions {
         Ok(CloseSessionResult { closed: false })
     }
 
-    /// A client's answer to a close's question. Only the first answer to a
-    /// question counts.
-    fn confirmed(&self, answer: SessionConfirmAnswer) -> Result<(), String> {
-        let session = lock(&self.confirms)
-            .pending
-            .remove(&answer.id)
-            .ok_or_else(|| {
-                format!(
-                    "Confirmation {} is not waiting for an answer: it was answered already or never asked.",
-                    answer.id
-                )
-            })?;
+    /// The session a close's question `answer` answers, taken from the
+    /// questions waiting, so only the first answer to a question counts;
+    /// `None` when it was answered already or never asked.
+    fn answered(&self, answer: &SessionConfirmAnswer) -> Option<u64> {
+        lock(&self.confirms).pending.remove(&answer.id)
+    }
+
+    /// A client's answer to a close's question about `session`.
+    fn confirmed(&self, answer: &SessionConfirmAnswer, session: Option<u64>) -> Result<(), String> {
+        let session = session.ok_or_else(|| {
+            format!(
+                "Confirmation {} is not waiting for an answer: it was answered already or never asked.",
+                answer.id
+            )
+        })?;
         if answer.agreed {
             self.end(session);
         }
@@ -342,165 +406,201 @@ impl Sessions {
         lock(&self.focus).closing(id);
         self.hosted.end(&CloseSessionRequest { id, force: true });
     }
+}
 
-    /// Attaches `client` to `session`: the stream carries its current
-    /// screen, then its live output.
-    fn attach(client: ClientId, session: Arc<Session>) -> Result<TerminalAttachment, String> {
-        let attachment = session
-            .attach(client, session.size())
-            .map_err(|err| err.to_string())?;
-        Ok(TerminalAttachment {
-            session,
-            redraw: attachment.redraw,
-            output: attachment.output,
-        })
-    }
+/// Attaches `client` to `session`: the stream carries its current screen,
+/// then its live output.
+fn attach(client: ClientId, session: Arc<Session>) -> Result<TerminalAttachment, String> {
+    let attachment = session
+        .attach(client, session.size())
+        .map_err(|err| err.to_string())?;
+    Ok(TerminalAttachment {
+        session,
+        redraw: attachment.redraw,
+        output: attachment.output,
+    })
+}
 
-    /// Attaches `client` to `session` to watch only: its current screen and
-    /// live output reach the client, and its keys and sizes reach nothing.
-    fn watch(client: ClientId, session: Arc<Session>) -> Result<TerminalAttachment, String> {
-        let attachment = session.watch(client).map_err(|err| err.to_string())?;
-        Ok(TerminalAttachment {
-            session,
-            redraw: attachment.redraw,
-            output: attachment.output,
-        })
-    }
-
-    fn attach_session(
-        &self,
-        client: ClientId,
-        open: SessionStreamOpen,
-    ) -> Result<TerminalAttachment, String> {
-        let SessionStreamOpen { id, watch } = open;
-        let session = session_id(id)
-            .and_then(|id| self.hosted.sessions().get(id))
-            .ok_or_else(|| format!("Session {id} is not running on this Floti host."))?;
-        if watch {
-            return Self::watch(client, session);
-        }
-        Self::attach(client, session)
-    }
-
-    fn attach_terminal(
-        &self,
-        client: ClientId,
-        open: PtermStreamOpen,
-    ) -> Result<TerminalAttachment, String> {
-        let PtermStreamOpen { id } = open;
-        let session = self
-            .hosted
-            .terminals()
-            .get(id)
-            .ok_or_else(|| format!("Terminal {id} is not open on this Floti host."))?;
-        Self::attach(client, session)
-    }
+/// Attaches `client` to `session` to watch only: its current screen and live
+/// output reach the client, and its keys and sizes reach nothing.
+fn watch_session(client: ClientId, session: Arc<Session>) -> Result<TerminalAttachment, String> {
+    let attachment = session.watch(client).map_err(|err| err.to_string())?;
+    Ok(TerminalAttachment {
+        session,
+        redraw: attachment.redraw,
+        output: attachment.output,
+    })
 }
 
 impl Feature for Sessions {
     fn requests<'a>(&'a self, Caller { client, protocol }: Caller, router: &mut Router<'a>) {
-        let hosted = &self.hosted;
-        let terminals = hosted.terminals();
+        let changing = || self.changing.clone();
+        let hosted = || Arc::clone(&self.changing.hosted);
+        let live = &self.changing.hosted;
+        let changes = &self.changes;
         router
-            .handle::<SessionList>(|()| hosted.list())
-            .handle::<SessionEndings>(|request| Ok(hosted.endings(&request.ids)))
-            .handle::<SessionStart>(move |request| {
-                let started = hosted
-                    .start(client, request)
-                    .map(|launched| launched.session);
-                self.moved();
-                started
+            .handle_blocking::<SessionList, _>(move |()| {
+                let hosted = hosted();
+                move || hosted.list()
             })
-            .handle::<SessionLaunch>(move |request| {
-                let launched = hosted.launch(client, request);
-                self.moved();
-                launched.map(|launched| launched.known_at(protocol))
+            .handle_blocking::<SessionEndings, _>(move |request| {
+                let hosted = hosted();
+                move || Ok(hosted.endings(&request.ids))
             })
-            .handle::<SessionNotTaken>(move |request| {
-                hosted.not_taken(&request).map(|parts| {
-                    parts
-                        .into_iter()
-                        .filter(|part| part.known_at(protocol))
-                        .collect()
+            // A start makes a new session: starts run side by side.
+            .handle_blocking::<SessionStart, _>(move |request| {
+                let changing = changing();
+                move || {
+                    let started = changing.hosted.start(client, request);
+                    changing.moved();
+                    started.map(|launched| launched.session)
+                }
+            })
+            .handle_blocking::<SessionLaunch, _>(move |request| {
+                let changing = changing();
+                move || {
+                    let launched = changing.hosted.launch(client, request);
+                    changing.moved();
+                    launched.map(|launched| launched.known_at(protocol))
+                }
+            })
+            .handle_blocking::<SessionNotTaken, _>(move |request| {
+                let hosted = hosted();
+                move || {
+                    hosted.not_taken(&request).map(|parts| {
+                        parts
+                            .into_iter()
+                            .filter(|part| part.known_at(protocol))
+                            .collect()
+                    })
+                }
+            })
+            .handle_blocking::<ProfileLaunch, _>(move |request| {
+                let changing = changing();
+                move || {
+                    let launched = changing.hosted.launch_profile(client, request);
+                    changing.moved();
+                    launched
+                }
+            })
+            .handle_blocking::<HistoryResume, _>(move |request| {
+                let changing = changing();
+                move || {
+                    let resumed = changing.hosted.resume(client, request);
+                    changing.moved();
+                    resumed
+                }
+            })
+            .handle_keyed::<SessionRename, _, _, _>(changes, move |request| {
+                let changing = changing();
+                ([request.id], move || {
+                    let renamed = changing.hosted.rename(request);
+                    changing.moved();
+                    renamed
                 })
             })
-            .handle::<ProfileLaunch>(move |request| {
-                let launched = hosted.launch_profile(client, request);
-                self.moved();
-                launched
+            .handle_blocking::<SessionOpenBackground, _>(move |request| {
+                let changing = changing();
+                move || {
+                    let opened = changing.hosted.open_background(client, request);
+                    changing.moved();
+                    opened
+                }
             })
-            .handle::<HistoryResume>(move |request| {
-                let resumed = hosted.resume(client, request);
-                self.moved();
-                resumed
-            })
-            .handle::<SessionRename>(|request| {
-                let renamed = hosted.rename(request);
-                self.moved();
-                renamed
-            })
-            .handle::<SessionOpenBackground>(move |request| {
-                let opened = hosted.open_background(client, request);
-                self.moved();
-                opened
-            })
-            .handle_later::<SessionStopBackground>(|request| {
-                // The stop waits for the agent's own command to exit, so it
-                // runs off the connection's task.
-                let hosted = Arc::clone(&self.hosted);
-                let nudge = self.nudge.clone();
-                Ok(Box::pin(async move {
-                    let stopped =
-                        tokio::task::spawn_blocking(move || hosted.stop_background(&request))
-                            .await
-                            .map_err(|err| format!("The stop did not finish: {err}"))?;
+            .handle_blocking::<SessionStopBackground, _>(move |request| {
+                // The stop waits for the agent's own command to exit.
+                let changing = changing();
+                move || {
+                    let stopped = changing.hosted.stop_background(&request);
                     // Its record is gone once it stopped: the lists say so now.
-                    let _ = nudge.send(());
+                    changing.moved();
                     stopped
-                }))
+                }
             })
-            .handle::<SessionRemove>(|request| {
-                let removed = hosted.remove_kept(&request.ids);
-                self.moved();
-                Ok(RemovedSessions {
-                    removed: u32::try_from(removed).unwrap_or(u32::MAX),
+            .handle_keyed::<SessionRemove, _, _, _>(changes, move |request| {
+                let changing = changing();
+                (request.ids.clone(), move || {
+                    let removed = changing.hosted.remove_kept(&request.ids);
+                    changing.moved();
+                    Ok(RemovedSessions {
+                        removed: u32::try_from(removed).unwrap_or(u32::MAX),
+                    })
                 })
             })
-            .handle::<SessionClose>(|request| self.close(request))
-            .handle::<SessionConfirmed>(|answer| self.confirmed(answer))
-            .handle::<SessionResize>(move |request| hosted.resize(client, request))
+            .handle_keyed::<SessionClose, _, _, _>(changes, move |request| {
+                let changing = changing();
+                ([request.id], move || changing.close(request))
+            })
+            .handle_keyed::<SessionConfirmed, _, _, _>(changes, move |answer| {
+                // Taken now, so a second answer routed after this one finds
+                // the question answered.
+                let changing = changing();
+                let session = changing.answered(&answer);
+                (session, move || changing.confirmed(&answer, session))
+            })
+            .handle::<SessionResize>(move |request| live.resize(client, request))
             .handle::<SessionSize>(|request| {
-                hosted.size(request.id).map(|size| SessionSizeResult {
+                live.size(request.id).map(|size| SessionSizeResult {
                     cols: size.cols,
                     rows: size.rows,
                 })
             })
             .handle::<SessionFocus>(move |request| {
-                lock(&self.focus).set(client, request.ids, request.active);
+                lock(&self.changing.focus).set(client, request.ids, request.active);
                 Ok(())
             })
-            .handle::<SessionRestorable>(|()| Ok(hosted.restorable()))
-            .handle::<HostDeviceSessions>(move |()| {
-                Ok(hosted
-                    .device_of(client)
-                    .map(|device| hosted.started_by(&device))
-                    .unwrap_or_default())
+            .handle_blocking::<SessionRestorable, _>(move |()| {
+                let hosted = hosted();
+                move || Ok(hosted.restorable())
             })
-            .handle::<HostQuit>(move |request| self.quit(client, request.end))
-            .handle::<SessionRestore>(move |request| {
-                let restored = hosted.restore(client, request);
-                self.moved();
-                Ok(restored.known_at(protocol))
+            .handle_blocking::<HostDeviceSessions, _>(move |()| {
+                let hosted = hosted();
+                move || {
+                    Ok(hosted
+                        .device_of(client)
+                        .map(|device| hosted.started_by(&device))
+                        .unwrap_or_default())
+                }
             })
-            .handle::<PtermShells>(|()| Ok(terminals.shells()))
-            .handle::<PtermCheckShell>(|request| Ok(check_shell(&request.path)))
-            .handle::<PtermOpen>(move |request| hosted.open_terminal(client, request))
-            .handle::<PtermClose>(|request| {
-                terminals.close(request.id);
-                Ok(())
+            // After every change routed before it to a session that runs now,
+            // any of which it may end.
+            .handle_keyed::<HostQuit, _, _, _>(changes, move |request| {
+                let changing = changing();
+                let running: Vec<u64> = live
+                    .sessions()
+                    .list()
+                    .iter()
+                    .filter_map(|session| u64::try_from(session.id().0).ok())
+                    .collect();
+                (running, move || changing.quit(client, request.end))
+            })
+            .handle_blocking::<SessionRestore, _>(move |request| {
+                let changing = changing();
+                move || {
+                    let restored = changing.hosted.restore(client, request);
+                    changing.moved();
+                    Ok(restored.known_at(protocol))
+                }
+            })
+            // Found once, on the first ask, by looking on the disk.
+            .handle_blocking::<PtermShells, _>(move |()| {
+                let hosted = hosted();
+                move || Ok(hosted.terminals().shells())
+            })
+            .handle_blocking::<PtermCheckShell, _>(|request| move || Ok(check_shell(&request.path)))
+            .handle_ordered::<PtermOpen, _>(&self.terminals, move |request| {
+                let hosted = hosted();
+                move || hosted.open_terminal(client, request)
+            })
+            .handle_ordered::<PtermClose, _>(&self.terminals, move |request| {
+                let hosted = hosted();
+                move || {
+                    hosted.terminals().close(request.id);
+                    Ok(())
+                }
             })
             .handle::<PtermResize>(move |request| {
-                terminals.resize(
+                live.terminals().resize(
                     client,
                     request.id,
                     TermSize::new(request.cols, request.rows),
@@ -515,7 +615,7 @@ impl Feature for Sessions {
     }
 
     fn client_left(&self, client: ClientId) {
-        lock(&self.focus).leave(client);
+        lock(&self.changing.focus).leave(client);
     }
 }
 

@@ -98,7 +98,7 @@ const READ_CHUNK: usize = 64 * 1024;
 /// The router that answers `caller`'s requests: every feature's handlers,
 /// `devices:disconnect`, answered from `attached`, and `host:stop`, which
 /// records the stop asked for in `stop`.
-fn router<'a>(
+pub(super) fn router<'a>(
     features: &'a Features,
     capabilities: CapabilitySet,
     caller: Caller,

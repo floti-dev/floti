@@ -14,12 +14,15 @@ use floti_protocol::channels::sessions::{
     AllowMoreStarts, AllowMoreStartsResult, DismissNotice, NoticesChanged,
 };
 
+use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::server::events::Events;
 use crate::server::hosted::Hosted;
 
 pub(crate) struct Notices {
     hosted: Arc<Hosted>,
+    /// Every dismissal and every allowance, in the order it was routed.
+    changes: Ordered,
 }
 
 impl Notices {
@@ -43,7 +46,10 @@ impl Notices {
                 send(&events, listed);
             }
         });
-        Ok(Self { hosted })
+        Ok(Self {
+            hosted,
+            changes: Ordered::default(),
+        })
     }
 }
 
@@ -68,12 +74,19 @@ fn send(
 
 impl Feature for Notices {
     fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
+        let hosted = || Arc::clone(&self.hosted);
         router
-            .handle::<DismissNotice>(|request| self.hosted.dismiss_notice(&request.id))
-            .handle::<AllowMoreStarts>(|request| {
-                self.hosted
-                    .allow_more_starts(request.parent_id)
-                    .map(|added| AllowMoreStartsResult { added })
+            .handle_ordered::<DismissNotice, _>(&self.changes, move |request| {
+                let hosted = hosted();
+                move || hosted.dismiss_notice(&request.id)
+            })
+            .handle_ordered::<AllowMoreStarts, _>(&self.changes, move |request| {
+                let hosted = hosted();
+                move || {
+                    hosted
+                        .allow_more_starts(request.parent_id)
+                        .map(|added| AllowMoreStartsResult { added })
+                }
             });
     }
 }

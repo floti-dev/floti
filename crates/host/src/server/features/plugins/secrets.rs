@@ -13,6 +13,7 @@ use std::sync::Arc;
 use floti_protocol::channel::Router;
 use floti_protocol::channels::plugins::{SecretsChanged, SecretsList, SecretsRemove, SecretsSave};
 
+use super::super::blocking::{BlockingRoutes, Ordered};
 use crate::plugins::Registry;
 use crate::plugins::secrets::{SecretStore, seal};
 use crate::server::features::FeatureContext;
@@ -46,21 +47,37 @@ impl Secrets {
         Arc::clone(&self.store)
     }
 
-    pub fn requests<'a>(&'a self, registry: &'a Registry, router: &mut Router<'a>) {
-        let store = &self.store;
+    /// Registers the secrets' channels: a save or a removal in `changes`,
+    /// the plugins' queue, since each tells the registry.
+    pub fn requests<'a>(
+        &'a self,
+        registry: &'a Registry,
+        changes: &'a Ordered,
+        router: &mut Router<'a>,
+    ) {
+        let store = || Arc::clone(&self.store);
         router
-            .handle::<SecretsList>(|()| store.snapshot())
-            .handle::<SecretsSave>(|input| {
-                let state = store.save(&input)?;
-                registry.secrets_changed();
-                Ok(state)
+            .handle_blocking::<SecretsList, _>(move |()| {
+                let store = store();
+                move || store.snapshot()
             })
-            .handle::<SecretsRemove>(|request| {
-                let (state, removed) = store.remove(&request.key)?;
-                if removed {
+            .handle_ordered::<SecretsSave, _>(changes, move |input| {
+                let (store, registry) = (store(), registry.clone());
+                move || {
+                    let state = store.save(&input)?;
                     registry.secrets_changed();
+                    Ok(state)
                 }
-                Ok(state)
+            })
+            .handle_ordered::<SecretsRemove, _>(changes, move |request| {
+                let (store, registry) = (store(), registry.clone());
+                move || {
+                    let (state, removed) = store.remove(&request.key)?;
+                    if removed {
+                        registry.secrets_changed();
+                    }
+                    Ok(state)
+                }
             });
     }
 }

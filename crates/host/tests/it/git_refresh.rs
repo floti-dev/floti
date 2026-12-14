@@ -5,116 +5,17 @@
 //! share their reads is a unit test of `workspace::discovery::sweeps`, where
 //! a caller waiting on a sweep can be seen.
 //!
-//! The host is a `floti host` process of its own, so the `git` it finds on
-//! its `PATH` is the test's stand-in and no other test's: a copy of
-//! `floti-fake-program` named `git`, which records each run and waits while
-//! the test's hold file exists.
-
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+//! The host's `git` is the test's own stand-in ([`crate::common::held_git`]).
 
 use floti_host::fake_agent;
-use floti_host::testkit::{
-    FakeAgent, HostProcess, PATIENCE, TestClient, TestDirs, record_test_host,
-};
+use floti_host::testkit::{TestClient, TestDirs};
 use floti_protocol::channel::{RequestChannel, from_payload, to_payload};
-use floti_protocol::channels::sessions::{SessionStart, StartSessionRequest};
 use floti_protocol::channels::workspace::{
     DiscoveryResult, GitState, HostSettings, HostSettingsPatch, ReadSettings, RefreshGit,
     ScanForProjects, ScanRequest, WriteSettings,
 };
 
-const TERMINAL: &[&str] = &["terminal"];
-
-const LOOK_AGAIN: Duration = Duration::from_millis(20);
-
-/// The test's `git`: where it is, the record of its runs, and the file that
-/// holds a run while it exists.
-struct GitStandIn {
-    folder: PathBuf,
-    record: PathBuf,
-    hold: PathBuf,
-}
-
-impl GitStandIn {
-    fn new(dirs: &TestDirs) -> Self {
-        let folder = dirs.folder("git stand in");
-        std::fs::copy(
-            env!("CARGO_BIN_EXE_floti-fake-program"),
-            folder.join(format!("git{}", std::env::consts::EXE_SUFFIX)),
-        )
-        .expect("copy the fake program as git");
-        Self {
-            folder,
-            record: dirs.root().join("git runs.jsonl"),
-            hold: dirs.root().join("git held"),
-        }
-    }
-
-    fn hold(&self) {
-        std::fs::write(&self.hold, "").expect("hold git");
-    }
-
-    fn release(&self) {
-        std::fs::remove_file(&self.hold).expect("let git go");
-    }
-
-    /// How many `git status` runs have started: one per refresh of the one
-    /// project. A session's start asks git for its branch too, and that run
-    /// is not counted.
-    fn status_runs(&self) -> usize {
-        std::fs::read_to_string(&self.record)
-            .unwrap_or_default()
-            .lines()
-            .filter(|line| {
-                let run: serde_json::Value = serde_json::from_str(line).expect("a recorded run");
-                run["args"]
-                    .as_array()
-                    .is_some_and(|args| args.iter().any(|arg| arg == "status"))
-            })
-            .count()
-    }
-
-    /// Waits until `runs` `git status` runs have started.
-    async fn until_status_runs(&self, runs: usize) {
-        let deadline = Instant::now() + PATIENCE;
-        while self.status_runs() < runs {
-            assert!(
-                Instant::now() < deadline,
-                "git status did not run {runs} times within {PATIENCE:?}"
-            );
-            tokio::time::sleep(LOOK_AGAIN).await;
-        }
-    }
-}
-
-/// `floti host` over `dirs`, finding the stand-in first on its `PATH`, with
-/// the fake agent's runs recorded.
-fn host(dirs: &TestDirs, agent: &FakeAgent, git: &GitStandIn) -> HostProcess {
-    record_test_host(&dirs.floti_endpoint(), &dirs.data);
-    let path = dirs
-        .floti_env()
-        .into_iter()
-        .find_map(|(name, value)| (name == "PATH").then_some(value))
-        .expect("the host's PATH");
-    let path = std::env::join_paths(
-        std::iter::once(git.folder.clone()).chain(std::env::split_paths(&path)),
-    )
-    .expect("a PATH");
-    let (log_var, log_dir) = agent.log_env();
-    let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
-    command
-        .arg("host")
-        .env(log_var, log_dir)
-        .env("PATH", path)
-        .env("FLOTI_FAKE_PROGRAM_RECORD", &git.record)
-        .env("FLOTI_FAKE_PROGRAM_HOLD", &git.hold);
-    HostProcess::spawn(command)
-}
-
-fn text(path: &Path) -> String {
-    path.to_string_lossy().into_owned()
-}
+use crate::common::held_git::{GitStandIn, TERMINAL, a_session_running_the_fake_agent, host, text};
 
 /// A project the host knows: a repository folder in a scan root, scanned
 /// without git.
@@ -142,37 +43,6 @@ async fn a_project(dirs: &TestDirs, client: &mut TestClient) -> String {
         scanned.projects
     );
     project
-}
-
-/// A shell session on stream 1 with the fake agent running in it, which has
-/// answered a first line.
-async fn a_session_running_the_fake_agent(
-    dirs: &TestDirs,
-    agent: &FakeAgent,
-    client: &mut TestClient,
-) {
-    let folder = dirs.folder("a session");
-    let session = client
-        .request::<SessionStart>(&StartSessionRequest {
-            cwd: text(&folder),
-            backend: client.plain_backend(),
-            cols: 80,
-            rows: 24,
-            ..StartSessionRequest::default()
-        })
-        .await
-        .unwrap();
-    client.attach(1, session.id).await;
-    client.read_stream_until(1, |bytes| !bytes.is_empty()).await;
-    client
-        .type_into(1, format!("\"{}\"\r", agent.exe().display()).as_bytes())
-        .await;
-    client.type_into(1, b"ready\r").await;
-    client
-        .read_stream_until(1, |bytes| {
-            String::from_utf8_lossy(bytes).contains("echo: ready")
-        })
-        .await;
 }
 
 async fn refresh_answer(client: &mut TestClient, id: u64) -> Vec<(String, Option<GitState>)> {

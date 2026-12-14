@@ -1,6 +1,7 @@
 //! A blocking route answers later and runs its work off the routing task,
-//! and an ordered one takes effect in the order it was routed, the first
-//! change held until the test lets it go.
+//! an ordered one takes effect in the order it was routed, the first change
+//! held until the test lets it go, and a keyed one in that order for each
+//! thing it changes and side by side for different things.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,7 @@ use floti_protocol::channels::workspace::RefreshGit;
 use floti_protocol::message::Request;
 use floti_protocol::{CapabilitySet, Message, Payload};
 
-use super::{BlockingRoutes, Ordered};
+use super::{BlockingRoutes, Keyed, Ordered};
 use crate::server::CATALOGUE;
 use crate::testkit::PATIENCE;
 use crate::workspace::discovery::GitStates;
@@ -150,4 +151,63 @@ async fn an_ordered_change_whose_answer_nobody_waits_for_still_takes_effect_in_i
     open.send(()).unwrap();
     assert_eq!(answer(second).await, Ok(GitStates::new()));
     assert_eq!(*effects.lock().unwrap(), vec![1, 2]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn keyed_changes_keep_their_order_per_key_and_run_side_by_side_across_keys() {
+    let queue: Keyed<&'static str> = Keyed::default();
+    let (open, held) = gate();
+    let effects: Arc<Mutex<Vec<u32>>> = Arc::default();
+    let mut router = Router::new(&CATALOGUE, CapabilitySet::default());
+    {
+        let effects = Arc::clone(&effects);
+        let mut routed = 0;
+        // 1 and 3 change "a", the first held; 2 changes "b"; 4 changes both.
+        router.handle_keyed::<RefreshGit, _, _, _>(&queue, move |()| {
+            routed += 1;
+            let number = routed;
+            let keys = match number {
+                1 | 3 => vec!["a"],
+                2 => vec!["b"],
+                _ => vec!["a", "b", "a"],
+            };
+            let (held, effects) = (Arc::clone(&held), Arc::clone(&effects));
+            (keys, move || {
+                if number == 1 {
+                    pass(&held)?;
+                }
+                effects.lock().unwrap().push(number);
+                Ok(GitStates::new())
+            })
+        });
+    }
+
+    let first = router.route(&request(1));
+    let second = router.route(&request(2));
+    // "b" waits on nothing: it takes effect while "a" is held.
+    assert_eq!(answer(second).await, Ok(GitStates::new()));
+    assert_eq!(*effects.lock().unwrap(), vec![2]);
+    let third = router.route(&request(3));
+    let fourth = router.route(&request(4));
+    let deadline = Instant::now() + PATIENCE;
+    while queue.waiting() < 2 {
+        assert!(
+            Instant::now() < deadline,
+            "the changes to \"a\" did not wait within {PATIENCE:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(*effects.lock().unwrap(), vec![2]);
+
+    open.send(()).unwrap();
+    let (first, third, fourth) = tokio::join!(answer(first), answer(third), answer(fourth));
+    assert_eq!(
+        (first, third, fourth),
+        (
+            Ok(GitStates::new()),
+            Ok(GitStates::new()),
+            Ok(GitStates::new())
+        )
+    );
+    assert_eq!(*effects.lock().unwrap(), vec![2, 1, 3, 4]);
 }
