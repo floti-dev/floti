@@ -68,6 +68,22 @@ impl Ordered {
         }
     }
 
+    /// Starts `work` in its turn, with nobody waiting for its end: what a
+    /// connection does as it goes (its client leaving) after the changes it
+    /// asked for. Outside a runtime it runs now, after the changes before it.
+    pub(crate) fn spawn(&self, work: impl FnOnce() + Send + 'static) {
+        let queued = self.queue(move || {
+            work();
+            Ok(())
+        });
+        match Handle::try_current() {
+            Ok(runtime) => drop(runtime.spawn_blocking(queued)),
+            Err(_) => {
+                let _: Result<(), String> = queued();
+            }
+        }
+    }
+
     /// How many changes are waiting for one before them to finish.
     #[cfg(test)]
     pub(crate) fn waiting(&self) -> usize {

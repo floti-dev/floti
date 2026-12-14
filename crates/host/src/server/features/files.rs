@@ -11,6 +11,8 @@
 //!
 //! git runs as a program for status, changed lines and listings, off the
 //! connection's task, so nothing else the connection carries waits on it.
+//! Setting a client's watches reads the store and the disk, so it runs there
+//! too, in the order the client asked, and its leaving comes after them.
 
 use std::sync::Arc;
 
@@ -19,13 +21,15 @@ use floti_protocol::channels::workspace::{
     FilesChanged, ListFiles, ReadFile, ReadFilesDir, ReadFilesStatus, WatchFiles,
 };
 
-use super::blocking::BlockingRoutes;
+use super::blocking::{BlockingRoutes, Ordered};
 use super::{Caller, Feature, FeatureContext};
 use crate::session::ClientId;
 use crate::workspace::files::FilesService;
 
 pub(crate) struct Files {
     service: Arc<FilesService>,
+    /// Each client's watches, set and forgotten in the order it asked.
+    watches: Ordered,
 }
 
 impl Files {
@@ -43,6 +47,7 @@ impl Files {
         );
         Ok(Self {
             service: Arc::new(service),
+            watches: Ordered::default(),
         })
     }
 }
@@ -68,13 +73,18 @@ impl Feature for Files {
                 let service = files();
                 move || service.list(&request.root)
             })
-            .handle::<WatchFiles>(move |request| {
-                service.watch(client, &request.roots);
-                Ok(())
+            .handle_ordered::<WatchFiles, _>(&self.watches, move |request| {
+                let service = files();
+                move || {
+                    service.watch(client, &request.roots);
+                    Ok(())
+                }
             });
     }
 
+    /// Forgotten after any watch it asked for, so none outlives it.
     fn client_left(&self, client: ClientId) {
-        self.service.forget(client);
+        let service = Arc::clone(&self.service);
+        self.watches.spawn(move || service.forget(client));
     }
 }

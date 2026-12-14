@@ -25,6 +25,16 @@ beforeEach(() => {
 
 afterEach(() => bridge.reset())
 
+/** Answers the read at `index`, which must have been asked. */
+const settle = <T>(reads: Array<(value: T) => void>, index: number, value: T): void => {
+  const answer = reads[index]
+  if (answer === undefined) throw new Error(`read ${index} was never asked`)
+  answer(value)
+}
+
+/** Every promise callback already queued has run: a task runs only once the microtasks before it have. */
+const drained = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+
 const options = (over: Partial<DocumentOptions> = {}): DocumentOptions => ({
   scopePath: ROOT,
   path: PATH,
@@ -47,6 +57,24 @@ describe('useDocument', () => {
     // The save is followed by a fresh read, so the next save is against the new hash.
     await waitFor(() => expect(result.current.document?.content.hash).toBe('h2'))
     expect(result.current.saving).toBe(false)
+  })
+
+  it('keeps the answer to the latest read of the file when a reload on a change lands before an older one', async () => {
+    const { result } = renderHook(() => useDocument(options()))
+    await waitFor(() => expect(result.current.document?.content.hash).toBe('h1'))
+    const reads: Array<(document: ContentDocument) => void> = []
+    bridge.answer('content:document', () => new Promise<ContentDocument>((resolve) => reads.push(resolve)))
+
+    act(() => bridge.emit('files:changed', { root: ROOT, paths: ['notes/a.md'] }))
+    act(() => bridge.emit('files:changed', { root: ROOT, paths: ['notes/a.md'] }))
+    await waitFor(() => expect(reads).toHaveLength(2))
+    act(() => settle(reads, 1, noteDocument(PATH, 'notes/a.md', '# A\nnewer\n', 'h3')))
+    await waitFor(() => expect(result.current.document?.content.hash).toBe('h3'))
+    await act(async () => {
+      settle(reads, 0, noteDocument(PATH, 'notes/a.md', '# A\nolder\n', 'h2'))
+      await drained()
+    })
+    expect(result.current.document?.content.hash).toBe('h3')
   })
 
   it('says the save history could not be read rather than showing no versions', async () => {

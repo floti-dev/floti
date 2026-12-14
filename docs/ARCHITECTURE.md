@@ -29,7 +29,10 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   `handle_blocking` (a read, beside other reads) or `handle_ordered` (a
   change, after every change to the same feature routed before it), from
   `server/features/blocking.rs`: its work starts on the runtime's blocking
-  threads as it is routed, and the connection answers once it ends. The
+  threads as it is routed, and the connection answers once it ends. Only an
+  answer from memory runs inline. Reads answer side by side, so two reads of
+  one file can land out of order: the Files view's file tabs (`useFiles`) and
+  a document's reload (`useDocument`) keep only the latest ask's answer. The
   window sends `git:refresh` each time it gets the focus back; one refresh
   runs at a time, and those asked for while it runs share one more
   (`workspace/discovery/sweeps.rs`).

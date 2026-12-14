@@ -119,12 +119,17 @@ export function useDocument({
   // The file, and the versions of it the save history holds - on open, after a
   // save or a restore, and on Reload.
   const seq = useRef(0)
+  // Every read of the file - this load and each reload on `files:changed` -
+  // takes a ticket, and only the latest ask's answer is kept: the host answers
+  // reads side by side, so an older one can land last.
+  const documentSeq = useRef(0)
   useEffect(() => {
     const ticket = ++seq.current
+    const read = ++documentSeq.current
     void desktop
       .invoke('content:document', { scopePath, path })
       .then((next) => {
-        if (ticket !== seq.current) return
+        if (read !== documentSeq.current) return
         setDocument(next)
         // A draft typed against a version of the file that is no longer the one
         // on disk: kept, and the conflict said, exactly as if the file had
@@ -135,7 +140,7 @@ export function useDocument({
         }
       })
       .catch((err: unknown) => {
-        if (ticket === seq.current) setError(readable(err))
+        if (read === documentSeq.current) setError(readable(err))
       })
     void desktop
       .invoke('content:snapshots', { scopePath, path })
@@ -186,9 +191,11 @@ export function useDocument({
       desktop.on('files:changed', ({ root, paths }) => {
         if (!inside(root, path)) return
         if (paths !== null && !paths.some((changed) => sameFile(changed, relativeTo(root, path)))) return
+        const read = ++documentSeq.current
         void desktop
           .invoke('content:document', { scopePath, path })
           .then((next) => {
+            if (read !== documentSeq.current) return
             const before = live.current.document
             if (before !== null && before.content.hash === next.content.hash) return
             if (live.current.dirty) {

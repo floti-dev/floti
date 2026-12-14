@@ -8,16 +8,20 @@
 //! one's shape, and the effective view is the one a launch on the backend
 //! the request names would be given. Every channel is served whether or not
 //! such a backend exists; with none, each is answered with a sentence saying
-//! so. None of them writes anything.
+//! so. None of them writes anything. Each reads the disk, so each runs off
+//! the connection's task.
+
+use std::sync::Arc;
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::workspace::{ListConfigScopes, ReadConfigTree, ReadEffectiveView};
 
+use super::blocking::BlockingRoutes;
 use super::{Caller, Feature, FeatureContext};
 use crate::agent_config::{ConfigReader, NO_AGENT_CONFIG};
 
 pub(crate) struct Config {
-    reader: Option<ConfigReader>,
+    reader: Option<Arc<ConfigReader>>,
 }
 
 impl Config {
@@ -25,22 +29,34 @@ impl Config {
         let reader = ConfigReader::of(
             context.hosted.backends(),
             context.hosted.ledger().shared_store(),
-        );
+        )
+        .map(Arc::new);
         Ok(Self { reader })
     }
+}
 
-    fn reader(&self) -> Result<&ConfigReader, String> {
-        self.reader
-            .as_ref()
-            .ok_or_else(|| NO_AGENT_CONFIG.to_owned())
-    }
+/// The reader, or the sentence for a host whose backends keep no config.
+fn reader(reader: Option<&Arc<ConfigReader>>) -> Result<&ConfigReader, String> {
+    reader
+        .map(Arc::as_ref)
+        .ok_or_else(|| NO_AGENT_CONFIG.to_owned())
 }
 
 impl Feature for Config {
     fn requests<'a>(&'a self, _: Caller, router: &mut Router<'a>) {
+        let shared = || self.reader.clone();
         router
-            .handle::<ListConfigScopes>(|()| self.reader()?.scopes())
-            .handle::<ReadConfigTree>(|scope| self.reader()?.tree(&scope.scope_path))
-            .handle::<ReadEffectiveView>(|request| self.reader()?.effective(&request));
+            .handle_blocking::<ListConfigScopes, _>(move |()| {
+                let held = shared();
+                move || reader(held.as_ref())?.scopes()
+            })
+            .handle_blocking::<ReadConfigTree, _>(move |scope| {
+                let held = shared();
+                move || reader(held.as_ref())?.tree(&scope.scope_path)
+            })
+            .handle_blocking::<ReadEffectiveView, _>(move |request| {
+                let held = shared();
+                move || reader(held.as_ref())?.effective(&request)
+            });
     }
 }

@@ -43,6 +43,16 @@ const view = (root: string, path: string, content: string): FileView => ({
 
 const NONE: FilesOptions['shown'] = []
 
+/** Answers the read at `index`, which must have been asked. */
+const settle = <T>(reads: Array<(value: T) => void>, index: number, value: T): void => {
+  const answer = reads[index]
+  if (answer === undefined) throw new Error(`read ${index} was never asked`)
+  answer(value)
+}
+
+/** Every promise callback already queued has run: a task runs only once the microtasks before it have. */
+const drained = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
+
 beforeEach(() => {
   bridge.answer('files:editor', () => ({ name: 'Visual Studio Code' }))
   bridge.answer('content:scopes', () => [
@@ -238,6 +248,26 @@ describe('useFiles: file tabs', () => {
     const reads = bridge.invoked('files:read').length
     act(() => bridge.emit('files:changed', { root: A, paths: ['src/other.ts'] }))
     expect(bridge.invoked('files:read')).toHaveLength(reads)
+  })
+
+  it('keeps the answer to the latest read of a file when an older one lands after it', async () => {
+    const path = joinRoot(A, 'src/a.ts')
+    const reads: Array<(view: FileView) => void> = []
+    bridge.answer('files:read', () => new Promise<FileView>((resolve) => reads.push(resolve)))
+    const { result } = renderHook((options: FilesOptions) => useFiles(options), {
+      initialProps: { active: false, follow: null, shown: [{ root: A, path }] }
+    })
+    await waitFor(() => expect(reads).toHaveLength(1))
+    act(() => bridge.emit('files:changed', { root: A, paths: ['src/a.ts'] }))
+    await waitFor(() => expect(reads).toHaveLength(2))
+
+    act(() => settle(reads, 1, view(A, path, 'newer\n')))
+    await waitFor(() => expect(result.current.tabs.get(path.toLowerCase())?.view?.content).toBe('newer\n'))
+    await act(async () => {
+      settle(reads, 0, view(A, path, 'older\n'))
+      await drained()
+    })
+    expect(result.current.tabs.get(path.toLowerCase())?.view?.content).toBe('newer\n')
   })
 
   it('keeps what it had and says why when a read fails', async () => {

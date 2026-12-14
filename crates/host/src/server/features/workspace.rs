@@ -44,6 +44,9 @@ pub(crate) struct WorkspaceContext {
     pub agent_config: Arc<AgentConfigFolders>,
     pub folders: Folders,
     pub run: HostRun,
+    /// Every write to the host's settings, whichever feature serves it
+    /// (`settings:*`, `setup:*`, `roots:*`), in the order it was asked for.
+    pub settings_writes: Ordered,
 }
 
 impl WorkspaceContext {
@@ -78,6 +81,7 @@ impl WorkspaceContext {
             agent_config: Arc::new(AgentConfigFolders::of(hosted.backends())),
             folders,
             run,
+            settings_writes: Ordered::default(),
         })
     }
 }
@@ -100,10 +104,6 @@ fn use_chosen_executables(backends: &[Arc<dyn AgentBackend>], settings: &HostSet
 
 pub(crate) struct Workspace {
     shared: Arc<Shared>,
-    /// Every settings write, in the order it was asked for: a chosen
-    /// executable is checked before it is kept, and a write asked after it
-    /// waits for it.
-    writes: Ordered,
 }
 
 /// What the settings and setup requests read.
@@ -129,7 +129,6 @@ impl Workspace {
                 hosted: Arc::clone(&context.hosted),
                 context: workspace,
             }),
-            writes: Ordered::default(),
         })
     }
 }
@@ -196,19 +195,27 @@ impl Shared {
 
 impl Feature for Workspace {
     fn requests<'a>(&'a self, _caller: Caller, router: &mut Router<'a>) {
-        let workspace = &self.shared;
-        let shared = || Arc::clone(workspace);
+        let shared = || Arc::clone(&self.shared);
+        // A chosen executable is checked before it is kept, and a write
+        // asked for after it waits for it.
+        let writes = &self.shared.context.settings_writes;
         router
-            .handle::<ReadAppInfo>(|()| {
-                let store = workspace.hosted.ledger().store();
-                Ok(app::app_info(
-                    &workspace.context.run,
-                    &workspace.context.folders,
-                    &store,
-                ))
+            .handle_blocking::<ReadAppInfo, _>(move |()| {
+                let shared = shared();
+                move || {
+                    let store = shared.hosted.ledger().store();
+                    Ok(app::app_info(
+                        &shared.context.run,
+                        &shared.context.folders,
+                        &store,
+                    ))
+                }
             })
-            .handle::<ReadSettings>(|()| workspace.settings())
-            .handle_ordered::<WriteSettings, _>(&self.writes, move |patch| {
+            .handle_blocking::<ReadSettings, _>(move |()| {
+                let shared = shared();
+                move || shared.settings()
+            })
+            .handle_ordered::<WriteSettings, _>(writes, move |patch| {
                 let shared = shared();
                 move || shared.write(&patch)
             })
@@ -216,11 +223,11 @@ impl Feature for Workspace {
                 let shared = shared();
                 move || shared.setup_status()
             })
-            .handle_ordered::<LocateBackend, _>(&self.writes, move |request| {
+            .handle_ordered::<LocateBackend, _>(writes, move |request| {
                 let shared = shared();
                 move || shared.locate(&request)
             })
-            .handle_ordered::<CompleteSetup, _>(&self.writes, move |()| {
+            .handle_ordered::<CompleteSetup, _>(writes, move |()| {
                 let shared = shared();
                 move || {
                     shared.write(&HostSettingsPatch {

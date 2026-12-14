@@ -1,8 +1,9 @@
 //! A `git:refresh` never holds up the connection that asked for it. While
 //! the host's `git` is held, the same connection answers other requests and
 //! carries the keys typed into a session and the session's output; once
-//! `git` is let go, the refresh answers, and a refresh asked for meanwhile
-//! is answered by one more read of git, not two.
+//! `git` is let go, the refresh answers. How refreshes asked for together
+//! share their reads is a unit test of `workspace::discovery::sweeps`, where
+//! a caller waiting on a sweep can be seen.
 //!
 //! The host is a `floti host` process of its own, so the `git` it finds on
 //! its `PATH` is the test's stand-in and no other test's: a copy of
@@ -185,8 +186,7 @@ async fn refresh_answer(client: &mut TestClient, id: u64) -> Vec<(String, Option
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_git_refresh_holds_up_nothing_else_on_its_connection_and_a_refresh_asked_meanwhile_reads_git_once_more()
- {
+async fn a_git_refresh_holds_up_nothing_else_on_its_connection() {
     let dirs = TestDirs::new();
     let agent = fake_agent!(&dirs);
     let git = GitStandIn::new(&dirs);
@@ -211,14 +211,6 @@ async fn a_git_refresh_holds_up_nothing_else_on_its_connection_and_a_refresh_ask
             String::from_utf8_lossy(bytes).contains("echo: while git runs")
         })
         .await;
-    let second = client
-        .send_request(RefreshGit::NAME, to_payload(&()).unwrap())
-        .await;
-    assert_eq!(
-        git.status_runs(),
-        1,
-        "git ran again while the first was held"
-    );
 
     git.release();
     // Read once git was let go, by the run the test held: not stopped for
@@ -229,10 +221,6 @@ async fn a_git_refresh_holds_up_nothing_else_on_its_connection_and_a_refresh_ask
     assert_eq!(read[0].0, project);
     let state = read[0].1.as_ref().expect("the project is a repository");
     assert_eq!(state.error, None, "{state:?}");
-    // The second ask was answered by one more read, which started after it.
-    let again = refresh_answer(&mut client, second).await;
-    assert_eq!(again.len(), 1, "{again:?}");
-    assert_eq!(git.status_runs(), 2);
 
     host.stop(client).await;
 }
