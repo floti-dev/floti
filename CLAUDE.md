@@ -68,7 +68,7 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   which kind a change needs.
 - While building, run only the tests for what changed, once each. A full
   suite is a regression check that CI runs; nobody runs one locally unless
-  the owner asks. End-to-end tests run only before a release is cut (the
+  the owner asks. End-to-end tests run only before a stable release is cut (the
   `procedures` skill): never while building, to check a fix or to finish a
   task. Something only an end-to-end run caught is a gap in the lower tiers:
   add the unit or integration test that fails for it, then fix it.

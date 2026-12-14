@@ -56,9 +56,10 @@ When the owner asks for a suite, the command sets `OWNER_ASKED_FULL_SUITE=1`.
 CI and a person's own terminal never run the hook.
 
 **Unit and integration tests validate the work; end-to-end tests run only
-before a release is cut.** An end-to-end run builds the app and drives it,
+before a stable release is cut.** An end-to-end run builds the app and drives it,
 which costs minutes and a great deal of memory. `pnpm test:e2e` runs as a step
-of cutting a release (the `procedures` skill) and at no other time: never while
+of cutting a stable release (the `procedures` skill) and at no other time: not
+for a preview, never while
 building, to check a fix or to finish a task.
 
 Floti is a local app, so nearly everything can be shown by a unit or

@@ -62,8 +62,8 @@ flotis the app carries - unless `-f platforms=all` asks for every platform.
 (`--ref <branch>`). Two dispatched previews never run at once, so they never
 take the same number. GitHub keeps one waiting: a third dispatched while one
 runs and one waits cancels the waiting one, so dispatch again if that was the
-one you wanted. Run `pnpm test:e2e` locally first; CI does not run the
-end-to-end tests.
+one you wanted. A preview runs no tests first, end-to-end or otherwise:
+dispatch it as soon as it is asked for.
 
 **A stable release** is a version bump merged to `main`:
 
