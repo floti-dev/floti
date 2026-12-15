@@ -587,14 +587,14 @@ describe('BrowserPane - the address bar', () => {
     })
     expect(address().value).toBe('https://example.com/docs')
     expect(screen.getByRole('status').textContent).toBe(problem)
-    await user.click(screen.getByRole('button', { name: 'Open in your own browser' }))
+    await user.click(screen.getByRole('button', { name: 'Open in default browser' }))
     expect(props.onOpenExternal).toHaveBeenCalledWith('https://example.com/docs')
   })
 
   it('has nothing to open in your own browser on an empty tab', () => {
     renderPane({ state: { ...STATE, url: '', refusedUrl: null } })
     expect(address().value).toBe('')
-    expect(screen.getByRole('button', { name: 'Open in your own browser' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Open in default browser' })).toHaveProperty('disabled', true)
   })
 
   it('on an empty tab, says No pages open where the page would be, and Open a page puts the caret in the address bar', async () => {
@@ -703,7 +703,7 @@ describe('BrowserPane - the controls', () => {
       'Reload (hold Shift to ignore the cache)',
       'Share with a session',
       'Find in page',
-      'Open in your own browser',
+      'Open in default browser',
       'More'
     ])
   })
@@ -765,7 +765,7 @@ describe('BrowserPane - the controls', () => {
       const user = userEvent.setup()
       renderPane({ onShareTargets: vi.fn(() => Promise.resolve([])) })
       const menu = await openShare(user)
-      const none = within(menu).getByRole('menuitem', { name: 'No session to share with' })
+      const none = within(menu).getByRole('menuitem', { name: 'No sessions available to share with' })
       expect(none.getAttribute('aria-disabled')).toBe('true')
     })
 
@@ -773,14 +773,14 @@ describe('BrowserPane - the controls', () => {
       const user = userEvent.setup()
       const props = renderPane({ state: { ...STATE, sharedWith: { session: 1, name: 'alpha' } } })
       const note = screen.getByRole('note')
-      expect(note.textContent).toBe('Shared with “alpha”: that session can read and drive this page.Stop sharing')
+      expect(note.textContent).toBe('“alpha” can read and control this page.Stop sharing')
       await user.click(within(note).getByRole('button', { name: 'Stop sharing' }))
       expect(props.onShare).toHaveBeenCalledWith(null)
     })
 
     it("says an agent's page is the session's while it runs, and nothing once it has ended", () => {
       renderPane({ state: { ...STATE, openedBy: 'alpha', openerRunning: true } })
-      expect(screen.getByRole('note').textContent).toBe('“alpha” opened this page and can drive it.')
+      expect(screen.getByRole('note').textContent).toBe('“alpha” opened this page and can control it.')
       cleanup()
       renderPane({ state: { ...STATE, openedBy: 'alpha', openerRunning: false } })
       expect(screen.queryByRole('note')).toBeNull()

@@ -22,7 +22,7 @@ describe('BrowserOff', () => {
 
     expect(container.querySelector('code')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Copy command' })).toBeNull()
-    expect(screen.getByText(/Start it with the sandbox/)).toBeTruthy()
+    expect(screen.getByText(/Restart Floti with the sandbox enabled/)).toBeTruthy()
     await userEvent.setup().click(screen.getByRole('button', { name: 'How this works' }))
     expect(onReadMore).toHaveBeenCalledOnce()
   })

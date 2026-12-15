@@ -190,7 +190,7 @@ test('the user shares a page with a session, which reads and drives it until the
     // The menu is drawn in the browser's menu layer, over the page.
     await (await menuLayer(desktop)).getByRole('menu', { name: 'Share' }).getByRole('menuitemcheckbox', { name: /alpha/ }).click()
     const note = window.getByRole('note')
-    await expect(note).toHaveText('Shared with “alpha”: that session can read and drive this page.Stop sharing')
+    await expect(note).toHaveText('“alpha” can read and control this page.Stop sharing')
     await expect(pageTab.getByText('shared', { exact: true })).toBeVisible()
     await expect(window.getByRole('button', { name: 'Shared with alpha' })).toBeVisible()
 

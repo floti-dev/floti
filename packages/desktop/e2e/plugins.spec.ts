@@ -485,7 +485,7 @@ test("a session calls the plugin's tools, its background module answers, and tur
   await expect(group.locator('[data-plugin-tools] li')).toHaveCount(2)
   await expect(group.locator('[data-plugin-tool="list_items"] [data-plugin-tool-read-only]')).toHaveText('read-only')
   await expect(group.locator('[data-plugin-tool="create_item"] [data-plugin-tool-read-only]')).toHaveCount(0)
-  await group.getByRole('checkbox', { name: 'Offer to sessions' }).click()
+  await group.getByRole('checkbox', { name: 'Allow sessions to use these tools' }).click()
   await expect(group.locator('[data-plugin-tools-state]')).toHaveText('No session gets them.')
   expect((await rpc(tools.url, token, 'tools/list')).status).toBe(404)
   // The desktop's own tools are another family, and stay.
