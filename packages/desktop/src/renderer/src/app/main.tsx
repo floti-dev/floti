@@ -5,6 +5,7 @@ import { App } from './App'
 import { desktop, localHostStep } from './bridge'
 import { installOverlayInspector, installRoutedBridge, installTerminalInspector } from './inspect'
 import { SetupWindow } from './setup/SetupWindow'
+import { watchForRepaint } from './terminalRepaint'
 import { applyShape, applyTheme } from './theme'
 
 const container = document.getElementById('root')
@@ -22,6 +23,8 @@ const setupWindow = new URLSearchParams(window.location.search).get('window') ==
 installTerminalInspector()
 installOverlayInspector()
 installRoutedBridge(desktop)
+// The terminals live outside React too, and so does what spoils their glyphs.
+watchForRepaint(desktop)
 
 /*
  * The theme and the shape are painted before React's first frame, not after:

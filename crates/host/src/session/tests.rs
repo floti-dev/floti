@@ -744,6 +744,40 @@ fn a_session_nobody_has_typed_into_takes_the_size_its_clients_terminal_reports()
 }
 
 #[test]
+fn a_client_that_reconnects_has_its_first_resize_applied_without_typing() {
+    let fx = Fixture::new();
+    let folder = fx.dirs.folder("project");
+    let small = TermSize::new(80, 24);
+    let session = fx.start(&folder, &[], small);
+    let mut a = Watcher::attach(&session, A, small);
+    session.input(A, b"first\r").unwrap();
+    a.wait_for_text("echo: first");
+
+    // The window's connection drops while it was the one that typed last, and
+    // it comes back as a new client: every connection is one.
+    session.detach(A);
+    let again = ClientId(3);
+    let _again = Watcher::attach(&session, again, small);
+    let wide = TermSize::new(132, 50);
+    session.resize(again, wide).unwrap();
+    assert_eq!(session.size(), wide, "the new connection's size is applied");
+    assert_eq!(session.pty_size(), Some(wide));
+    assert_eq!(session.with_screen(|screen| screen.size()), Some(wide));
+
+    // Detaching a client that did not type last leaves the typist as it is.
+    let _b = Watcher::attach(&session, B, small);
+    session.detach(B);
+    session.input(again, b"mine\r").unwrap();
+    let _a = Watcher::attach(&session, A, small);
+    session.detach(A);
+    session.resize(B, small).unwrap();
+    assert_eq!(session.size(), wide, "a client gone is not the one typing");
+
+    session.end_now().unwrap();
+    assert!(session.wait_exit(PATIENCE).is_some());
+}
+
+#[test]
 fn a_watching_client_gets_the_screen_and_output_but_sets_no_size_and_types_nothing() {
     let fx = Fixture::new();
     let folder = fx.dirs.folder("project");

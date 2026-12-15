@@ -99,10 +99,21 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     deps.shelf.write(JSON.stringify({ version: SHELF_KEY_VERSION, shells }))
   }
 
+  /**
+   * Each shell's size as its terminal here last asked, kept while there is no
+   * connection: a terminal reports its size only when its grid changes, so one
+   * asked for between connections is sent once its stream is opened again.
+   */
+  const sizes = new Map<number, { cols: number; rows: number }>()
+
   const drop = (id: number): void => {
     open.delete(id)
+    sizes.delete(id)
     streams.close('pterm:data', id)
   }
+
+  const failed = (channel: string) => (error: unknown) =>
+    deps.log(`host: ${channel} was not taken (${(error as Error).message})`)
 
   link.onConnected((connection) => {
     subscription?.unsubscribe()
@@ -110,6 +121,8 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     for (const id of open.keys()) {
       streams.close('pterm:data', id)
       streams.open('pterm:data', id)
+      const size = sizes.get(id)
+      if (size !== undefined) connection.request('pterm:resize', { id, ...size }).catch(failed('pterm:resize'))
     }
     subscription = connection.subscribe('pterm:exit', {
       event: ({ id, exitCode }) => {
@@ -148,9 +161,6 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
     if (separate) keep()
     deps.events.tell('pterm:exit', { id, exitCode: null, lost: true })
   }
-
-  const failed = (channel: string) => (error: unknown) =>
-    deps.log(`host: ${channel} was not taken (${(error as Error).message})`)
 
   return {
     streamClosed,
@@ -197,6 +207,7 @@ export function createTerminalsAdapter(deps: TerminalsAdapterDeps): TerminalsAda
       'pterm:input': ({ id, data }) => streams.write('pterm:data', id, data),
       'pterm:resize': ({ id, cols, rows }) => {
         if (!open.has(id)) return
+        sizes.set(id, { cols, rows })
         deps
           .current()
           ?.request('pterm:resize', { id, cols, rows })

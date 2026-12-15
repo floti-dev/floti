@@ -14,7 +14,7 @@ import {
   type TerminalPrefs
 } from './terminal'
 import { applyTerminalSettings } from './app/termprefs'
-import { FakeResizeObserver, FitAddon, layout, Terminal } from './app/terminal.testkit'
+import { FakeResizeObserver, FitAddon, layout, Terminal, WebglAddon } from './app/terminal.testkit'
 
 vi.mock('@xterm/xterm', () => import('./app/terminal.testkit'))
 vi.mock('@xterm/addon-fit', () => import('./app/terminal.testkit'))
@@ -552,5 +552,54 @@ describe('applyPrefs', () => {
 
     expect(latest().options['cursorBlink']).toBe(false)
     expect(latest().options['fontSize']).toBe(16)
+  })
+})
+
+describe('a lost GL context', () => {
+  beforeEach(() => {
+    WebglAddon.instances = []
+    WebglAddon.failingLoads = 0
+  })
+
+  const webgl = (index: number): WebglAddon => {
+    const addon = WebglAddon.instances[index]
+    if (addon === undefined) throw new Error(`no WebGL renderer ${String(index)} was made`)
+    return addon
+  }
+
+  it('tries a fresh WebGL renderer once, then stays on the DOM renderer for good', () => {
+    const host = createTerminal(container(), { cols: 80, rows: 24, fit: false }, hooks())
+    expect(host.rendererKind).toBe('webgl')
+
+    webgl(0).loseContext()
+    expect(webgl(0).disposed).toBe(true)
+    expect(WebglAddon.instances).toHaveLength(2)
+    expect(host.rendererKind).toBe('webgl')
+
+    webgl(1).loseContext()
+    expect(webgl(1).disposed).toBe(true)
+    expect(WebglAddon.instances).toHaveLength(2)
+    expect(host.rendererKind).toBe('dom')
+  })
+
+  it('stays on the DOM renderer when the fresh WebGL renderer cannot be made', () => {
+    const host = createTerminal(container(), { cols: 80, rows: 24, fit: false }, hooks())
+    WebglAddon.failingLoads = 1
+
+    webgl(0).loseContext()
+
+    expect(WebglAddon.instances).toHaveLength(2)
+    expect(host.rendererKind).toBe('dom')
+  })
+
+  it('clears the atlas of the renderer it has now when repainted', () => {
+    const host = createTerminal(container(), { cols: 80, rows: 24, fit: false }, hooks())
+    webgl(0).loseContext()
+
+    host.repaint()
+
+    expect(webgl(0).atlasClears).toBe(0)
+    expect(webgl(1).atlasClears).toBe(1)
+    expect(latest().refreshed.at(-1)).toEqual([0, 23])
   })
 })

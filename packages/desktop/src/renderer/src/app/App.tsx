@@ -316,7 +316,7 @@ import { disposeTerminal, estimateGrid } from "./terminals";
 import { readable } from "./errors";
 import { TerminalPane, type HostLost } from "./TerminalPane";
 import { TerminalTabPane } from "./TerminalTabPane";
-import { terminalFontStack } from "../terminal";
+import { repaintTerminals, terminalFontStack } from "../terminal";
 import { SessionCrumb } from "./SessionCrumb";
 import {
   agentRow,
@@ -541,6 +541,8 @@ type OnHost<T> = T & { host: string };
 /** The surfaces that show one host's data at a time, with a switch while more than one is connected. */
 /** The command palette's entry for History: Floti's own, so no slash, which every plugin command has. */
 const HISTORY_COMMAND = "history";
+/** The command palette's entry for redrawing every terminal, Floti's own as History's is. */
+const REDRAW_COMMAND = "redraw-terminal";
 
 /** `settings` is Settings' Floti host group: Programs through Updates, Plugins and Secrets among them. */
 type HostSurface = "history" | "files" | "settings" | "agents";
@@ -6442,6 +6444,12 @@ export function App(): JSX.Element {
       source: "Ctrl+H",
       icon: <HistoryIcon width={13} height={13} />,
     },
+    {
+      key: REDRAW_COMMAND,
+      title: "Redraw terminal",
+      source: "Floti",
+      icon: <RefreshIcon width={13} height={13} />,
+    },
     ...[...plugins.entries()].flatMap(([id, plugin]) =>
       plugin.commands.map((command) => ({
         key: `${id}/${command.id}`,
@@ -6461,6 +6469,12 @@ export function App(): JSX.Element {
     setPaletteOpen(false);
     if (key === HISTORY_COMMAND) {
       openHistory();
+      return;
+    }
+    // A user's way back when the terminals draw the wrong glyphs and nothing
+    // Floti watches for spoiled them (`repaintTerminals`).
+    if (key === REDRAW_COMMAND) {
+      repaintTerminals();
       return;
     }
     const slash = key.indexOf("/");

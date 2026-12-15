@@ -774,9 +774,16 @@ impl Session {
         })
     }
 
-    /// Detaches `client`. The session runs on.
+    /// Detaches `client`. The session runs on. A client that typed last and
+    /// leaves is no longer the one whose size the session keeps: every
+    /// connection is a new client, so a window that reconnects would
+    /// otherwise have its sizes stored and not applied until it typed.
     pub fn detach(&self, client: ClientId) {
-        lock(&self.state).clients.remove(&client);
+        let mut state = lock(&self.state);
+        state.clients.remove(&client);
+        if state.typist == Some(client) {
+            state.typist = None;
+        }
     }
 
     /// `client`'s terminal is now `size`. The session takes it when that

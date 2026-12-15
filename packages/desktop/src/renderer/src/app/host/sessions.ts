@@ -197,9 +197,36 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   /** The connection's first list, which `session:list` waits for. */
   let listed: Promise<void> = Promise.resolve()
 
-  /** Carries a session's terminal while it runs and has a tab here. */
+  /**
+   * Each session's size as its terminal here last asked, kept while there is
+   * no connection, and the connection it was last sent on. Every connection is
+   * a new client to the host, which attaches it at the session's own size, and
+   * a terminal reports its size only when its grid changes; so a size asked
+   * for while the window had no host, or before a host restart, reaches the
+   * host only when it is sent again on the connection that carries the
+   * session's stream.
+   */
+  const sizes = new Map<number, { cols: number; rows: number }>()
+  const sizedOn = new Map<number, HostConnection>()
+  const sendSize = (id: number): void => {
+    const size = sizes.get(id)
+    const connection = current
+    if (size === undefined || connection === null || sizedOn.get(id) === connection) return
+    sizedOn.set(id, connection)
+    connection.request('session:resize', { id, ...size }).catch((error: unknown) => {
+      log(`host: session:resize was not taken (${(error as Error).message})`)
+    })
+  }
+  const forgetSize = (id: number): void => {
+    sizes.delete(id)
+    sizedOn.delete(id)
+  }
+
+  /** Carries a session's terminal while it runs and has a tab here, at the size its terminal asked for. */
   const carry = (record: SessionRecord): void => {
-    if (isRunning(record) && shown.has(record.id)) streams.open('session:data', record.id)
+    if (!isRunning(record) || !shown.has(record.id)) return
+    streams.open('session:data', record.id)
+    sendSize(record.id)
   }
 
   /** A session started here, which opens in a tab here. */
@@ -214,6 +241,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   const ended = (record: SessionRecord): void => {
     records.set(record.id, record)
     streams.close('session:data', record.id)
+    forgetSize(record.id)
     events.tell('session:exit', record)
   }
 
@@ -363,6 +391,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   const onExit = (row: P.SessionRecord): void => {
     const record = sessionFromHost(row)
     streams.close('session:data', record.id)
+    forgetSize(record.id)
     // A session whose tab was closed has nobody to tell. A command a session started that
     // ended before the window was told of it is the one exit nobody was told of (the host
     // lists running sessions only), and it is kept like any other, to show how it ended.
@@ -562,6 +591,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         closed.add(req.id)
         shown.delete(req.id)
         streams.close('session:data', req.id)
+        forgetSize(req.id)
         if (focused.includes(req.id)) {
           focused = focused.filter((id) => id !== req.id)
           sendFocus()
@@ -619,9 +649,9 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       'session:input': ({ id, data }) => streams.write('session:data', id, data),
       'session:resize': ({ id, cols, rows }) => {
         if (!records.has(id)) return
-        current?.request('session:resize', { id, cols, rows }).catch((error: unknown) => {
-          log(`host: session:resize was not taken (${(error as Error).message})`)
-        })
+        sizes.set(id, { cols, rows })
+        sizedOn.delete(id)
+        sendSize(id)
       },
       'session:focus': ({ ids }) => {
         focused = [...ids]
