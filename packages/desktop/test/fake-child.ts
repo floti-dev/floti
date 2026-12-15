@@ -66,29 +66,34 @@ export class FakeChild extends EventEmitter implements HostChild {
 export type Program = (child: FakeChild) => void
 
 /** A bridge connected to a host: it welcomes the hello and exits successfully when its input closes. */
-export const connects: Program = (child) => {
-  const decoder = new FrameDecoder()
-  child.stdin.on('data', (chunk: Uint8Array) => {
-    decoder.push(chunk)
-    for (let next = decoder.next(); next !== null; next = decoder.next()) {
-      if ('message' in next && next.message.type === 'hello') {
-        child.stdout.write(
-          encodeFrame({
-            type: 'welcome',
-            protocol: {
-              major: PROTOCOL_VERSION.major,
-              minor: PROTOCOL_VERSION.minor
-            },
-            hostVersion: '0.4.1',
-            capabilities: ['terminal'],
-            backends: []
-          })
-        )
+export const connects: Program = (child) => connectsAs('0.4.1')(child)
+
+/** A bridge connected to a host running floti `hostVersion`, which its welcome names. */
+export const connectsAs =
+  (hostVersion: string): Program =>
+  (child) => {
+    const decoder = new FrameDecoder()
+    child.stdin.on('data', (chunk: Uint8Array) => {
+      decoder.push(chunk)
+      for (let next = decoder.next(); next !== null; next = decoder.next()) {
+        if ('message' in next && next.message.type === 'hello') {
+          child.stdout.write(
+            encodeFrame({
+              type: 'welcome',
+              protocol: {
+                major: PROTOCOL_VERSION.major,
+                minor: PROTOCOL_VERSION.minor
+              },
+              hostVersion,
+              capabilities: ['terminal'],
+              backends: []
+            })
+          )
+        }
       }
-    }
-  })
-  child.stdin.once('end', () => child.exit(0))
-}
+    })
+    child.stdin.once('end', () => child.exit(0))
+  }
 
 /**
  * A bridge to a host that answers a restart frame with `state`, records the

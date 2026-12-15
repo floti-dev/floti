@@ -440,6 +440,79 @@ export function hostUpdatePlan(
   }
 }
 
+/**
+ * What is known of a host that welcomed this desktop, gathered step by step
+ * as `welcomedHostUpdatePlan` asks for it: where it runs, the floti it runs
+ * (its welcome's `hostVersion`), the floti this desktop runs and the keeper
+ * link that floti takes back (`keeperLink`, built into this desktop with
+ * it); then the plan for the floti a restart starts (`hostUpdatePlan`, with
+ * no refusal), and then the link of the keeper the host holds its sessions
+ * and plain terminals in, as its `restartAsk` answer names it (null when it
+ * runs no keeper).
+ */
+export interface WelcomedHostFacts {
+  /** Whether the host runs on another computer. */
+  remote: boolean
+  hostVersion: string
+  desktopVersion: string
+  keeperLink: number
+  target?: HostUpdatePlan
+  host?: { keeperLink: number | null }
+}
+
+/**
+ * What Floti does about a host that welcomed it, with the next fact it needs:
+ * - `keep`: the host is left running; `why` is the line to log, null when
+ *   there is nothing to say (the host is not older, or is on another computer).
+ * - `askTarget`: run `floti version` on the floti a restart starts.
+ * - `askHost`: ask the host which keeper it runs (`restartAsk`).
+ * - `restart`: restart it onto `to`; its keeper carries every session and
+ *   plain terminal over, so nothing ends.
+ */
+export type WelcomedHostUpdate =
+  | { kind: 'keep'; why: string | null }
+  | { kind: 'askTarget' }
+  | { kind: 'askHost'; to: string }
+  | { kind: 'restart'; to: string }
+
+/**
+ * Whether a host that welcomed this desktop is brought onto the floti this
+ * desktop runs. Only this PC's host, only when it runs an older floti than
+ * this desktop, only onto a floti a restart starts that is this desktop's own
+ * release (whose keeper link is the one this desktop was built with; any other
+ * floti's link is not known, so nothing restarts) and can serve it, and only
+ * when the host holds everything in a keeper that floti takes back. Then the
+ * keeper carries every session and plain terminal over, whatever their
+ * number, and nothing ends. A host with no keeper, or a keeper on another
+ * link, would end them all, so it is left running, keeping its offer in
+ * Settings › Hosts.
+ */
+export function welcomedHostUpdatePlan(facts: WelcomedHostFacts): WelcomedHostUpdate {
+  if (facts.remote || !hostFlotiOlder(facts.hostVersion, facts.desktopVersion)) return { kind: 'keep', why: null }
+  const { target, host } = facts
+  if (target === undefined) return { kind: 'askTarget' }
+  if (target.kind === 'cannot') return { kind: 'keep', why: target.sentence }
+  const kept = `Floti did not restart this PC’s host on floti ${facts.hostVersion} onto floti ${target.to}`
+  const offered = 'Restart host to update in Settings › Hosts offers it.'
+  if (target.to !== facts.desktopVersion) {
+    return {
+      kind: 'keep',
+      why: `${kept}: that floti is not this Floti’s own ${facts.desktopVersion}, so whether it takes the host’s sessions and terminals over is not known. ${offered}`
+    }
+  }
+  if (host === undefined) return { kind: 'askHost', to: target.to }
+  if (host.keeperLink === null) {
+    return { kind: 'keep', why: `${kept}: the host runs no session keeper, so its sessions and terminals would end. ${offered}` }
+  }
+  if (host.keeperLink !== facts.keeperLink) {
+    return {
+      kind: 'keep',
+      why: `${kept}: its session keeper speaks link ${String(host.keeperLink)} and floti ${target.to} takes back link ${String(facts.keeperLink)}, so its sessions and terminals would end. ${offered}`
+    }
+  }
+  return { kind: 'restart', to: target.to }
+}
+
 /** `floti 2.4.0`, or `Floti protocol 2.0` for a side named by its protocol. */
 function sideName(side: string): string {
   return side.startsWith('protocol ') ? `Floti ${side}` : `floti ${side}`

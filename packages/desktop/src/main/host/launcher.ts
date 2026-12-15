@@ -4,7 +4,7 @@ import type { Readable, Writable } from 'node:stream'
 import { RECONNECT_FIRST_MS } from '../../shared/host/reconnect'
 import { unreachable } from '../../shared/host/sentences'
 import { HostRefusedError, connectHost, restartFrame, streamTransport, type HostConnection } from './client'
-import { hostUpdatePlan, type HostUpdatePlan } from '@floti/core/types'
+import { hostFlotiOlder, hostUpdatePlan, welcomedHostUpdatePlan, type HostUpdatePlan, type WelcomedHostFacts } from '@floti/core/types'
 import {
   KEEPER_LINK_VERSION,
   PROTOCOL_VERSION,
@@ -82,6 +82,12 @@ export const HOST_ALREADY_RUNNING_EXIT = 3
  * the folders, and the first wait before a lost connection is tried again.
  */
 export const HOST_RETRY_MS = RECONNECT_FIRST_MS
+
+/**
+ * How long a connect waits for a host that welcomed it to answer `restartAsk`
+ * before it keeps that host as it is: the window waits on the connect.
+ */
+export const RESTART_ASK_DEADLINE_MS = 10_000
 
 /**
  * The longest socket path macOS takes, in bytes (`sun_path` is 104 with its
@@ -656,12 +662,13 @@ export async function startLocalHost(
  * in place of a `hello`: `restartAsk` (what a restart would mean) or, with
  * `restart`, `restart` itself. Resolves with the host's answer, or null when
  * no host answered on the socket. Never starts a host. Rejects with a
- * `LocalHostError` for any other failure.
+ * `LocalHostError` for any other failure, `signal` aborting the wait included.
  */
 export async function localHostRestartFrame(
   places: HostPlaces,
   deps: Omit<LauncherDeps, 'setTimeout' | 'clearTimeout'>,
-  restart: boolean
+  restart: boolean,
+  signal?: AbortSignal
 ): Promise<RestartState | null> {
   const binary = flotiBinary(places, deps)
   if (!deps.exists(binary)) throw failure(`Floti could not find the local host program at ${binary}`)
@@ -681,7 +688,8 @@ export async function localHostRestartFrame(
       transport: streamTransport(child.stdout, child.stdin),
       appVersion: deps.appVersion,
       ...(deps.deviceName !== undefined ? { deviceName: deps.deviceName } : {}),
-      restart
+      restart,
+      ...(signal !== undefined ? { signal } : {})
     })
     closeInput(child)
     await exited
@@ -897,6 +905,104 @@ export function failedTargetKey(path: string, versionLine: string | null): strin
 }
 
 /**
+ * Brings a local host that welcomed this desktop with an older floti onto the
+ * floti a restart starts, inside the connect that reached it, when that ends
+ * nothing (`welcomedHostUpdatePlan`): a host on the same protocol is never
+ * refused, so a desktop update would otherwise leave it running the old floti.
+ * The host is asked which keeper it runs (`restartAsk`, bounded by
+ * `RESTART_ASK_DEADLINE_MS`) first, and one whose keeper that floti would not
+ * take back, with every session and plain terminal in it, is left running,
+ * with its offer in Settings › Hosts, as is one that does not answer. Otherwise the connection is closed, the host is
+ * restarted as Restart host to update restarts it (`restartLocalHost`), and
+ * the host it starts is connected to. One restart at most: a restart that
+ * fails, or whose host still runs an older floti, puts that floti in
+ * `failedTargets` and the connect goes on with whichever host answers. Each
+ * host kept and each failure is logged.
+ */
+async function updateWelcomedLocalHost(
+  places: HostPlaces,
+  deps: LauncherDeps,
+  options: {
+    versionOf: (binary: string) => Promise<string | null>
+    step: (step: LocalHostStepSaid) => void
+    starting: () => void
+    failedTargets: Set<string>
+  },
+  local: LocalHost
+): Promise<LocalHost> {
+  const { hostVersion } = local.connection.welcome
+  const facts: WelcomedHostFacts = {
+    remote: false,
+    hostVersion,
+    desktopVersion: deps.appVersion,
+    keeperLink: KEEPER_LINK_VERSION
+  }
+  let plan = welcomedHostUpdatePlan(facts)
+  if (plan.kind !== 'askTarget') return local
+  const path = flotiBinary(places, deps)
+  const versionLine = await options.versionOf(path)
+  const target = failedTargetKey(path, versionLine)
+  facts.target = hostUpdatePlan(null, { path, versionLine }, deps.protocol ?? PROTOCOL_VERSION)
+  plan = welcomedHostUpdatePlan(facts)
+  if (plan.kind === 'keep') {
+    deps.log(`host: the local host runs floti ${hostVersion}, older than this Floti, and was kept: ${plan.why ?? ''}`)
+    return local
+  }
+  if (plan.kind !== 'askHost') return local
+  const to = plan.to
+  if (options.failedTargets.has(target)) {
+    deps.log(`host: the local host runs floti ${hostVersion}; restarting it onto floti ${to} did not take once in this run, so it is not restarted again`)
+    return local
+  }
+  const deadline = new AbortController()
+  const timer = deps.setTimeout(() => deadline.abort(), RESTART_ASK_DEADLINE_MS)
+  let state: RestartState | null
+  try {
+    state = await localHostRestartFrame(places, deps, false, deadline.signal)
+  } catch (error) {
+    deps.log(
+      deadline.signal.aborted
+        ? `host: the local host runs floti ${hostVersion} and was kept: it did not say within ${String(RESTART_ASK_DEADLINE_MS / 1000)}s what a restart would end`
+        : `host: the local host runs floti ${hostVersion} and was kept: asking what a restart would end failed (${(error as Error).message})`
+    )
+    return local
+  } finally {
+    deps.clearTimeout(timer)
+  }
+  if (state === null) {
+    deps.log(`host: the local host runs floti ${hostVersion} and was kept: it did not answer what a restart would end`)
+    return local
+  }
+  facts.host = { keeperLink: state.keeperLink }
+  plan = welcomedHostUpdatePlan(facts)
+  if (plan.kind !== 'restart') {
+    if (plan.kind === 'keep' && plan.why !== null) deps.log(`host: ${plan.why}`)
+    return local
+  }
+  deps.log(`host: the local host runs floti ${hostVersion}, older than this Floti; restarting it onto floti ${to}, which ends nothing`)
+  options.step({ step: 'updating', from: hostVersion, to })
+  await local.close()
+  try {
+    await restartLocalHost(places, deps, null)
+  } catch (error) {
+    if (error instanceof NothingToRestart) {
+      deps.log('host: the local host had gone before it could be restarted; starting the new one')
+      await waitForHostFolders(places, deps, 'This PC’s host stopped before it could be restarted and did not let go of its folders')
+    } else {
+      options.failedTargets.add(target)
+      deps.log(`host: restarting the local host onto floti ${to} failed (${(error as Error).message}); connecting to the host that runs`)
+    }
+  }
+  const after = await startLocalHost(places, deps, { startHost: true, starting: options.starting })
+  const now = after.connection.welcome.hostVersion
+  if (hostFlotiOlder(now, to)) {
+    options.failedTargets.add(target)
+    deps.log(`host: the local host still runs floti ${now} after the restart onto floti ${to}; it is not restarted again in this run`)
+  }
+  return after
+}
+
+/**
  * Connects to the local host as `startLocalHost` does, and updates a host
  * older than this desktop by itself: when the host refuses the `hello` saying to
  * update the host, and the floti a restart starts speaks this desktop's
@@ -912,7 +1018,9 @@ export function failedTargetKey(path: string, versionLine: string | null): strin
  * the keeper over. When the floti cannot serve, nothing is
  * restarted and the refusal says which floti it is and why. With
  * `startHost` false (a host the desktop waits for rather than replaces) a refusal is
- * only reported. `step` hears each step as it begins; `ready`, `refused` and
+ * only reported. A host that welcomes this desktop with an older floti is
+ * restarted onto the floti a restart starts in the same connect when that
+ * ends nothing (`updateWelcomedLocalHost`), and kept running otherwise. `step` hears each step as it begins; `ready`, `refused` and
  * `unreachable` are the caller's to say, from how this settles.
  */
 export async function connectUpdatingLocalHost(
@@ -928,13 +1036,17 @@ export async function connectUpdatingLocalHost(
 ): Promise<LocalHost> {
   const starting = (): void => options.step({ step: 'starting' })
   options.step({ step: 'connecting' })
-  let refusal: LocalHostRefusedError
+  let reached: LocalHost | LocalHostRefusedError
   try {
-    return await startLocalHost(places, deps, { startHost: options.startHost, starting })
+    reached = await startLocalHost(places, deps, { startHost: options.startHost, starting })
   } catch (error) {
     if (!(error instanceof LocalHostRefusedError) || error.refused.update !== 'host' || !options.startHost) throw error
-    refusal = error
+    reached = error
   }
+  if (!(reached instanceof LocalHostRefusedError)) {
+    return options.startHost ? await updateWelcomedLocalHost(places, deps, { ...options, starting }, reached) : reached
+  }
+  const refusal = reached
   const path = flotiBinary(places, deps)
   const versionLine = await options.versionOf(path)
   const plan = hostUpdatePlan(refusal.refused, { path, versionLine }, deps.protocol ?? PROTOCOL_VERSION)

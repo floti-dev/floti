@@ -200,6 +200,8 @@ export interface RestartFrameOptions {
   deviceName?: string
   /** False asks what a restart would mean (`restartAsk`); true restarts the host (`restart`). */
   restart: boolean
+  /** Ends the wait for the answer: the transport is ended and the promise rejects. */
+  signal?: AbortSignal
 }
 
 /**
@@ -207,15 +209,18 @@ export interface RestartFrameOptions {
  * host's `restartState`, after which the host closes the connection. These
  * frames are frozen across protocol versions, so they reach a host that
  * would refuse this desktop's `hello`. Rejects with the sentence saying why when
- * the host answers anything else or the connection ends first.
+ * the host answers anything else, the connection ends first, or `signal`
+ * aborts before the answer.
  */
 export function restartFrame(options: RestartFrameOptions): Promise<RestartState> {
   return new Promise((resolve, reject) => {
     const decoder = new FrameDecoder()
     let settled = false
+    const abandon = (): void => settle({ why: 'The local host did not answer in time.' })
     const settle = (outcome: { state: RestartState } | { why: string }): void => {
       if (settled) return
       settled = true
+      options.signal?.removeEventListener('abort', abandon)
       options.transport.end()
       if ('state' in outcome) resolve(outcome.state)
       else reject(new HostConnectionEnded(outcome.why))
@@ -251,6 +256,8 @@ export function restartFrame(options: RestartFrameOptions): Promise<RestartState
       ...(options.deviceName !== undefined && options.deviceName !== '' ? { deviceName: options.deviceName } : {})
     }
     options.transport.write(encodeFrame(options.restart ? { type: 'restart', client } : { type: 'restartAsk', client }))
+    if (options.signal?.aborted === true) abandon()
+    else options.signal?.addEventListener('abort', abandon, { once: true })
   })
 }
 
