@@ -128,7 +128,7 @@ describe("the Stopped group", () => {
     await act(async () => {
       refused = await hook.result.current.resume([sessions[2]!]);
     });
-    expect(refused).toBe("Floti never learned which conversation Export queue was, so it cannot be resumed.");
+    expect(refused).toBe("Floti couldn’t identify the conversation for Export queue, so it can’t resume it.");
     expect(resume).toHaveBeenCalledTimes(2);
     expect(ids(hook.result.current.shown)).toEqual([2, 3]);
   });
@@ -194,7 +194,7 @@ describe("the Stopped group", () => {
     expect(dismissUnread).toHaveBeenCalledTimes(1);
     expect(raiseUndo).toHaveBeenCalledTimes(1);
     const [, detail, undo] = raiseUndo.mock.calls[0]!;
-    expect(detail).toBe("The sessions the stop took that could not be read are no longer at the top of History.");
+    expect(detail).toBe("Floti couldn’t load the interrupted sessions. They are no longer pinned at the top of History.");
     expect(readAgain).not.toHaveBeenCalled();
     await act(async () => {
       await undo();

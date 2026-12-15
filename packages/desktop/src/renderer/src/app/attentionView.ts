@@ -47,7 +47,7 @@ export function awayTitle(notice: StandingNotice): string {
     case 'needs-you':
       return `${notice.childName ?? 'A session'} needs you`
     case 'limit':
-      return `${notice.parentName} was refused a start`
+      return `${notice.parentName} couldn’t start another agent`
     case 'error': {
       const child = notice.childName ?? notice.parentName
       switch (notice.cause) {
@@ -69,7 +69,7 @@ export function awayDetail(notice: StandingNotice): string {
   const phrase = waitsOnPhrase(notice.text)
   const what = phrase === null ? notice.text.replace(/\.$/, '') : `waiting on ${phrase}`
   const said = `${what.charAt(0).toUpperCase()}${what.slice(1)} since ${clockTime(notice.since)}`
-  return `${said}. Started by ${notice.parentName}, which was told and carried on.`
+  return `${said}. Started by ${notice.parentName}, which Floti notified.`
 }
 
 export interface AwayActions {
@@ -111,19 +111,18 @@ export function limitSentence(notice: StandingNotice): string {
   const limit = /limit of (\d+)/.exec(notice.text)?.[1]
   if (limit === undefined) return notice.text
   const n = Number(limit)
-  const asked = `${notice.parentName} asked for`
   const at = clockTime(notice.since)
   switch (notice.limit) {
     case 'children': {
       const ordinal = ORDINALS[n - 1]
-      return `${asked} ${ordinal === undefined ? 'another' : `a ${ordinal}`} agent at ${at}; a session may run ${limit} at once.`
+      return `At ${at}, ${notice.parentName} asked for ${ordinal === undefined ? 'another' : `a ${ordinal}`} agent, but a session can run only ${limit} agents at once.`
     }
     case 'sessions':
-      return `${asked} another agent at ${at}; this host may run ${limit} agent sessions at once.`
+      return `At ${at}, ${notice.parentName} couldn’t start another agent. This host can run only ${limit} agent sessions at once.`
     case 'starts':
-      return `${asked} another agent at ${at}; a session may start ${limit} in all.`
+      return `At ${at}, ${notice.parentName} asked for another agent but has used all ${limit} starts a session gets. Agents that finished count too.`
     case 'depth':
-      return `${asked} an agent at ${at}; agents nest ${limit} deep at most.`
+      return `At ${at}, ${notice.parentName} couldn’t start an agent at this level. Agents can nest only ${limit} levels deep.`
     case null:
       return notice.text
   }

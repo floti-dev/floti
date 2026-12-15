@@ -142,9 +142,9 @@ function closeDetail(entry: SessionRecord, ending: number, parent: string | null
   const stops = isCommandChild(entry)
     ? `Ending it stops the command running in ${entry.cwd}`
     : `Ending it stops the ${entry.backend === undefined ? 'agent' : backendName(entry.backend)} session in ${entry.cwd}`
-  if (ending === 1) return `${stops}, and the session it started, which ends with it:`
-  if (ending > 1) return `${stops}, and the ${String(ending)} sessions it started, which end with it:`
-  return `${stops}.${parent === null ? '' : ` ${parent}, which started it, is told.`}`
+  if (ending === 1) return `${stops}. It also ends the session it started:`
+  if (ending > 1) return `${stops}. It also ends the ${String(ending)} sessions it started:`
+  return `${stops}.${parent === null ? '' : ` ${parent}, which started it, will be notified.`}`
 }
 
 /** How the window names this PC's own host in a question; a host on another computer goes by its name. */
@@ -308,7 +308,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   deps.front.onChange(sendFocus)
 
   // Questions asked in the window, each answered once, by the id it was asked
-  // with. `keep` is the quit question's Keep running and quit.
+  // with. `keep` is the quit question's Quit and keep sessions running.
   const questions = new Map<number, (agreed: boolean, keep: boolean) => void>()
   let nextQuestion = 1
   const ask = (question: Question, answered: (agreed: boolean, keep: boolean) => void): void => {

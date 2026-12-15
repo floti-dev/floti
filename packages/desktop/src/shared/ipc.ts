@@ -2062,7 +2062,7 @@ export interface IpcSends {
   'session:confirmed': {
     id: number
     agreed: boolean
-    /** The quit question's "Keep running and quit": not agreed to end, but quit all the same. */
+    /** The quit question's "Quit and keep sessions running": not agreed to end, but quit all the same. */
     keep?: boolean
   }
 

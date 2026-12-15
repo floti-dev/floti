@@ -86,7 +86,7 @@ export interface HostSessionsDeps {
   emit: Emit
   confirm: Confirm
   /**
-   * The quit question, with Keep running and quit beside End and quit. Absent,
+   * The quit question, with Quit and keep sessions running beside End sessions and quit. Absent,
    * it is `confirm`'s yes or no, which never keeps them.
    */
   confirmQuit?: QuitConfirm
@@ -130,7 +130,7 @@ export interface HostSessions {
   adoptSession: (row: P.SessionRecord) => SessionRecord
   /**
    * Asks what quitting does to the running sessions this device started
-   * that it would end - End and quit, Keep running and quit, or Cancel -
+   * that it would end - End sessions and quit, Quit and keep sessions running, or Cancel -
    * saying how many and on which host. `local` false leaves out this PC's
    * host (its setting keeps them); `remote` are the hosts on other computers
    * whose setting ends them. Answers End at once when there are none.
@@ -167,10 +167,10 @@ export function quitQuestion(live: readonly SessionRecord[], remote: readonly Ho
       kind: 'quit',
       message,
       detail:
-        `End and quit stops ${them}. Keep running and quit leaves ${them} running where ${total === 1 ? 'it is' : 'they are'}, ` +
-        'this once. Settings › Sessions and Settings › Hosts set what quitting does on each host.',
-      confirmLabel: 'End and quit',
-      keepLabel: 'Keep running and quit',
+        `Choose whether to end ${them} or leave ${them} running. This applies to this quit only. ` +
+        'Settings › Sessions and Settings › Hosts set what quitting does on each host.',
+      confirmLabel: 'End sessions and quit',
+      keepLabel: 'Quit and keep sessions running',
       sessions: [...live],
       otherNames: others.flatMap((part) => part.sessions.map((session) => `${session.name} on ${part.name}`))
     }
@@ -180,15 +180,15 @@ export function quitQuestion(live: readonly SessionRecord[], remote: readonly Ho
     kind: 'quit',
     message: `Quitting Floti ends ${String(count)} session${count === 1 ? '' : 's'} on this PC’s host.`,
     detail:
-      'End and quit stops ' +
+      'Choose whether to end ' +
       (count === 1 ? 'it' : 'them') +
-      '. Keep running and quit leaves ' +
+      ' or leave ' +
       (count === 1 ? 'it' : 'them') +
-      ' running in the host, back in ' +
+      ' running in the host. Sessions left running come back in ' +
       (count === 1 ? 'its tab' : 'their tabs') +
-      ' when Floti opens again. Settings › Sessions sets what quitting does.',
-    confirmLabel: 'End and quit',
-    keepLabel: 'Keep running and quit',
+      ' when Floti opens again. This applies to this quit only. Settings › Sessions sets what quitting does.',
+    confirmLabel: 'End sessions and quit',
+    keepLabel: 'Quit and keep sessions running',
     sessions: [...live]
   }
 }
@@ -570,7 +570,7 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
 
     runningCount: () => runningHere().length,
 
-    // Yes only to End and quit: the answer that ends what this device started.
+    // Yes only to End sessions and quit: the answer that ends what this device started.
     confirmCloseAll: async () => (await askQuit()) === 'end',
 
     shutdown() {

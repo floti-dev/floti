@@ -163,7 +163,7 @@ describe('History with nothing typed', () => {
   it('reads a session that cannot be resumed, saying why', () => {
     const props = renderPalette({ recent: answer([historySession({ transcriptFile: null })]) })
     expect(options()[0]?.textContent).toContain('archived')
-    expect(preview()).toContain('Claude Code removed its transcript')
+    expect(preview()).toContain('Claude Code deleted the transcript')
     press('Enter')
     expect(props.onRead).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'a1' }), null)
   })
@@ -380,7 +380,7 @@ describe('after a crash', () => {
     const props = renderPalette({ stoppedUnread: "The sessions' titles could not be read.", onRetryStopped: vi.fn() })
     expect(document.querySelector('[data-history-section="stopped"]')?.textContent).toContain('Stopped')
     expect(selected().getAttribute('data-history-row')).toBe('stopped-unread')
-    expect(selected().textContent).toContain('Could not read what was running when it stopped')
+    expect(selected().textContent).toContain('Couldn’t load the interrupted sessions')
     expect(preview()).toContain("The sessions' titles could not be read.")
     expect(keys()).toContain('Try again')
     press('Enter')

@@ -53,8 +53,8 @@ const short = (session: RestorableSession): boolean =>
 /** What ticking a session that comes back short does, after the host's sentence for each problem. */
 function shortBy(session: RestorableSession): string | null {
   const said = [
-    session.agentProblem === undefined ? null : `${session.agentProblem} Restored, it comes back without its agent.`,
-    session.profileProblem === undefined ? null : `${session.profileProblem} Restored, it comes back without its profile.`
+    session.agentProblem === undefined ? null : `${session.agentProblem} You can reopen this session without its role.`,
+    session.profileProblem === undefined ? null : `${session.profileProblem} You can reopen this session without its profile.`
   ].filter((line) => line !== null)
   return said.length === 0 ? null : said.join(' ')
 }
@@ -176,8 +176,8 @@ export function RestorePane({
         </ul>
 
         <p className="mt-3 mb-[18px] text-[11.5px] leading-normal text-fg-subtle">
-          Each one is reopened by the agent CLI it ran on, in its own folder with its own profile and agent, in the
-          tab it had. Not now keeps them at the top of History (Ctrl+H).
+          Reopen the selected sessions in their original tabs, with the same program, folder, profile and role. Choose
+          Not now to keep them at the top of History (Ctrl+H).
           {elsewhere !== null && <> {elsewhere}</>}
         </p>
 
@@ -261,8 +261,7 @@ export function RestoreUnreadPane({
         </div>
         <p className="mt-0 mb-1.5 ml-[30px] leading-normal text-warn">{message}</p>
         <p className="mt-0 mb-[18px] ml-[30px] leading-normal text-fg-muted">
-          Sessions it was running may still be waiting to be reopened. Try again reads them again; Not now keeps this
-          at the top of History (Ctrl+H).
+          Try again to check for sessions you can reopen. Choose Not now to keep this at the top of History (Ctrl+H).
         </p>
         <div className="flex items-center justify-end gap-2">
           <button
@@ -321,8 +320,7 @@ export function RestoreWaitingPane({ hostName, onNotNow }: RestoreWaitingPanePro
           </h1>
         </div>
         <p className="mt-0 mb-[18px] ml-[30px] leading-normal text-fg-muted">
-          What was running when it stopped shows here once it answers. Not now keeps this at the top of History
-          (Ctrl+H).
+          Your sessions will appear here when {hostName} responds. Choose Not now to check later in History (Ctrl+H).
         </p>
         <div className="flex items-center justify-end gap-2">
           <button

@@ -100,7 +100,7 @@ impl Hosted {
             // always one.
             DefinitionLookup::Missing if is_default_name(name) => Ok(self.built_in_default_agent()),
             DefinitionLookup::Missing => Err(format!(
-                "{} is no longer among this host's agents: it was renamed or deleted.",
+                "The role {} no longer exists on this host. It was renamed or deleted.",
                 name.trim()
             )),
         }

@@ -287,11 +287,11 @@ export function ChildPeek({
         <span className="mr-auto text-[11px] text-fg-subtle">
           {ended
             ? screenSeen
-              ? 'Ended. Open as tab shows its last screen.'
-              : 'Ended. This window saw none of its screen.'
+              ? 'Session ended. Open the tab to see its last screen.'
+              : 'Session ended. This window captured no output.'
             : onOpen === undefined
-              ? 'Watching only. Open it as a tab to type.'
-              : 'Watching only. Open it to type.'}
+              ? 'Preview only. Open it as a tab to type.'
+              : 'Preview only. Open it to type.'}
         </span>
         {!ended && (
           <button

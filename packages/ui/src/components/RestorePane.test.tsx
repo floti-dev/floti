@@ -117,7 +117,7 @@ describe('RestorePane', () => {
   it('names each session by what History calls it, and says Not now keeps them at the top of History', () => {
     renderPane({ offer: { ...OFFER, sessions: [session(4, 'tab baseline', { title: 'Tabs: keep the baseline' })] } })
     within(row(4)).getByRole('checkbox', { name: 'Tabs: keep the baseline' })
-    expect(document.body.textContent).toContain('Not now keeps them at the top of History (Ctrl+H).')
+    expect(document.body.textContent).toContain('Choose Not now to keep them at the top of History (Ctrl+H).')
   })
 
   it('says how many more are still running elsewhere, and reads one session in the singular', () => {
@@ -148,7 +148,7 @@ describe('RestorePane', () => {
     const box = within(row(5)).getByRole('checkbox', { name: 'research' })
     expect(box).toHaveProperty('checked', false)
     expect(box).toHaveProperty('disabled', false)
-    expect(text(5)).toContain(`${problem} Restored, it comes back without its agent.`)
+    expect(text(5)).toContain(`${problem} You can reopen this session without its role.`)
     expect(text(5)).not.toContain('research · main')
 
     await userEvent.click(button('Resume 1 session'))
@@ -170,7 +170,7 @@ describe('RestorePane', () => {
     expect(box).toHaveProperty('checked', false)
     expect(box).toHaveProperty('disabled', false)
     expect(row(5).hasAttribute('data-restore-profile-problem')).toBe(true)
-    expect(text(5)).toContain(`${problem} Restored, it comes back without its profile.`)
+    expect(text(5)).toContain(`${problem} You can reopen this session without its profile.`)
     expect(text(5)).toContain('Profile unreadable')
 
     await userEvent.click(button('Resume 1 session'))
@@ -217,7 +217,7 @@ describe('when what was running could not be read', () => {
     const onNotNow = vi.fn()
     render(<RestoreWaitingPane hostName="this PC’s host" onNotNow={onNotNow} />)
     const pane = screen.getByRole('region', { name: 'Waiting for this PC’s host' })
-    expect(pane.textContent).toContain('What was running when it stopped shows here once it answers.')
+    expect(pane.textContent).toContain('Your sessions will appear here when')
     expect(pane.textContent).not.toMatch(/Could not|Try again|protocol/)
     await userEvent.click(button('Not now'))
     expect(onNotNow).toHaveBeenCalledTimes(1)

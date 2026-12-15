@@ -208,7 +208,7 @@ describe('the quit gate', () => {
     expect(desktop.asked).toHaveBeenCalledTimes(1)
   })
 
-  it('Keep running and quit quits once, and the window closes without asking again', async () => {
+  it('Quit and keep sessions running quits once, and the window closes without asking again', async () => {
     const { confirm, answer } = question()
     const desktop = desktopWith(2, confirm)
 
@@ -247,7 +247,7 @@ describe('the quit gate', () => {
     expect(desktop.gate.answer()).toBe('keep')
   })
 
-  it('remembers End and quit for before-quit, and nothing while nobody was asked', async () => {
+  it('remembers End sessions and quit for before-quit, and nothing while nobody was asked', async () => {
     const { confirm, answer } = question()
     const desktop = desktopWith(1, confirm)
     expect(desktop.gate.answer()).toBeNull()

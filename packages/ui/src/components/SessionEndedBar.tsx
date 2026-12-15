@@ -109,7 +109,7 @@ export function SessionEndedBar({
             title={
               lost.restoreReady
                 ? 'Resume this conversation in its folder, in this tab'
-                : `Waiting for ${lost.hostName} to offer it back`
+                : `Waiting for ${lost.hostName} to confirm whether you can resume this session`
             }
             className={barButton}
           >

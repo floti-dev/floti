@@ -1558,7 +1558,7 @@ impl Hosted {
                         Err(err) => (
                             None,
                             Some(format!(
-                                "Floti could not read the profile this session was started with ({err}), so it can only be restored without it."
+                                "Floti couldn’t read the profile this session started with ({err}). It can only be restored without the profile."
                             )),
                         ),
                     },
@@ -1631,7 +1631,7 @@ impl Hosted {
         }
         let backend = self.find_backend(&row.backend).ok_or_else(|| {
             format!(
-                "This conversation ran on `{}`, which this Floti host does not have, so it cannot be reopened.",
+                "This conversation requires `{}`, which is unavailable on this host.",
                 row.backend
             )
         })?;
@@ -1736,7 +1736,7 @@ impl Hosted {
             None => None,
             Some(id) => records::read_profile(&self.ledger.store(), id).map_err(|err| {
                 format!(
-                    "Floti could not read the profile this session was started with ({err}). Restore it without its profile to have it back."
+                    "Floti couldn’t read the profile this session started with ({err}). Restore it without its profile to have it back."
                 )
             })?,
         };

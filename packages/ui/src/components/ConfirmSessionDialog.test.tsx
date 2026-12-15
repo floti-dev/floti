@@ -92,30 +92,30 @@ describe('ConfirmSessionDialog', () => {
     ])
   })
 
-  it('asks a quit with sessions in the host with End and quit, Keep running and quit, and Cancel, Cancel in focus', async () => {
+  it('asks a quit with sessions in the host with End sessions and quit, Quit and keep sessions running, and Cancel, Cancel in focus', async () => {
     const props = renderDialog({
       kind: 'quit',
       message: 'Quitting Floti ends 1 session on this PC’s host.',
-      detail: 'End and quit stops it.',
-      confirmLabel: 'End and quit',
-      keepLabel: 'Keep running and quit',
+      detail: 'End sessions and quit stops it.',
+      confirmLabel: 'End sessions and quit',
+      keepLabel: 'Quit and keep sessions running',
       sessionNames: ['review'],
       onKeep: vi.fn()
     })
     const dialog = screen.getByRole('alertdialog', { name: 'Quitting Floti ends 1 session on this PC’s host.' })
     expect(within(dialog).getAllByRole('button').map((button) => button.textContent)).toEqual([
       'Cancel',
-      'Keep running and quit',
-      'End and quit'
+      'Quit and keep sessions running',
+      'End sessions and quit'
     ])
     // The message counts it without naming it, so the one session is listed.
     expect(within(dialog).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['review'])
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' }))
 
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep running and quit' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Quit and keep sessions running' }))
     expect(props.onKeep).toHaveBeenCalledTimes(1)
     expect(props.onConfirm).not.toHaveBeenCalled()
-    await userEvent.click(within(dialog).getByRole('button', { name: 'End and quit' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'End sessions and quit' }))
     expect(props.onConfirm).toHaveBeenCalledTimes(1)
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
     expect(props.onCancel).toHaveBeenCalledTimes(1)
@@ -190,7 +190,7 @@ describe('ConfirmSessionDialog closing a parent', () => {
     expect(ending.querySelector('[data-confirm-child="4"] [data-child-command="running"]')).not.toBeNull()
 
     expect(dialog.querySelector('[data-confirm-outlives]')?.textContent).toBe(
-      'watcher was started to outlive it and keeps running.'
+      'watcher will keep running.'
     )
     expect(dialog.querySelector('[data-confirm-children="outlives"]')).toBeNull()
     expect(dialog.textContent).not.toContain('Keep running')
@@ -232,7 +232,7 @@ describe('ConfirmSessionDialog closing a parent', () => {
     const two = [...outlives, { ...outlives[0]!, id: 6, name: 'logger' }]
     renderDialog({ sessionNames: ['api-refactor'], outlives: two })
     expect(document.querySelector('[data-confirm-outlives]')?.textContent).toBe(
-      'watcher and logger were started to outlive it and keep running.'
+      'watcher and logger will keep running.'
     )
   })
 
