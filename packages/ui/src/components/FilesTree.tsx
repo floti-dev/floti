@@ -4,7 +4,7 @@ import type { ContentDirEntry, ContentDirListing, ContentScope, FilesStatus, Git
 import { changedDirectories, GIT_STATE_LABEL, GIT_STATE_LETTER } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { copyPathLabel, useCopyFeedback } from '../lib/copyFeedback'
-import { shortcutLabel } from '../lib/platform'
+import { shortcutLabel, showInFileManager } from '../lib/platform'
 import { ROW_SELECTED_GROUP } from '../lib/rows'
 import { CaretIcon, CheckIcon, CodeIcon, CopyIcon, DocIcon, FolderIcon, WorkspaceIcon, LinkIcon, SearchIcon, WarnIcon } from './icons'
 import { EmptyState } from './EmptyState'
@@ -342,8 +342,8 @@ function Row({
     entry.path,
     state === undefined ? null : GIT_STATE_LABEL[state],
     changedInside ? 'Holds changed files' : null,
-    entry.ignored ? 'Ignored by git - listed, not read' : null,
-    entry.link ? 'A link. Floti lists it and does not follow it.' : null
+    entry.ignored ? 'Git ignores this file. Floti lists it without reading its contents.' : null,
+    entry.link ? 'Floti shows this link without opening its target.' : null
   ]
     .filter((line) => line !== null)
     .join('\n')
@@ -461,7 +461,7 @@ function RowActions({
         </RowAction>
       )}
       {onReveal !== undefined && (
-        <RowAction label="Reveal in Explorer" onClick={() => onReveal(path)}>
+        <RowAction label={showInFileManager()} onClick={() => onReveal(path)}>
           <FolderIcon width={12} height={12} />
         </RowAction>
       )}

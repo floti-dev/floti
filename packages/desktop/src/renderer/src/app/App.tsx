@@ -172,6 +172,7 @@ import {
   NewWorkspaceDialog,
   NewSessionDialog,
   NewTabMenu,
+  fileManagerName,
   hasPrimaryModifier,
   hostOs,
   isMac,
@@ -6735,7 +6736,7 @@ export function App(): JSX.Element {
               <>
                 {files.host === LOCAL_HOST_KEY && (
                   <SidebarAction
-                    label="Reveal project in Explorer"
+                    label={`Show project in ${fileManagerName()}`}
                     onClick={() => {
                       if (files.root !== null) launcher.reveal(files.root);
                     }}

@@ -521,7 +521,7 @@ export function TabBar({
                     type="button"
                     onClick={() => onClose(tab.id)}
                     aria-label={tab.dirty === true ? `Close ${tab.title}, unsaved changes` : `Close ${tab.title}`}
-                    title={tab.dirty === true ? `Close ${tab.title} - its unsaved changes are kept for when it opens again` : `Close ${tab.title}`}
+                    title={tab.dirty === true ? `Close ${tab.title}. Your unsaved changes will be here when you reopen it.` : `Close ${tab.title}`}
                     data-tab-dirty={tab.dirty === true ? 'true' : undefined}
                     className={cn(
                       'mr-1 grid size-[18px] shrink-0 place-items-center rounded-xs',

@@ -228,7 +228,7 @@ describe('SettingsPane', () => {
       ],
       Appearance: [
         ['radiogroup', 'Theme'],
-        ['checkbox', 'Follow Windows'],
+        ['checkbox', 'Use system appearance'],
         ['button', 'Duplicate Nocturne'],
         ['button', 'Open folder'],
         ['button', 'Increase space between panes'],
@@ -468,7 +468,7 @@ describe('SettingsPane', () => {
 
     it('follows Windows: writes system, records a card in its slot only, and tags each slot’s card', async () => {
       const { props, rerender } = renderPane({ section: 'appearance' })
-      const follow = screen.getByRole('checkbox', { name: 'Follow Windows' })
+      const follow = screen.getByRole('checkbox', { name: 'Use system appearance' })
       expect(follow).toHaveProperty('checked', false)
       expect(screen.queryByText('when dark')).toBeNull()
 
@@ -479,7 +479,7 @@ describe('SettingsPane', () => {
         appearance: { ...props.appearance, theme: 'system' },
         themeState: showing(builtin('nocturne'), 'system')
       })
-      expect(screen.getByRole('checkbox', { name: 'Follow Windows' })).toHaveProperty('checked', true)
+      expect(screen.getByRole('checkbox', { name: 'Use system appearance' })).toHaveProperty('checked', true)
       expect(within(theme(/^Nocturne/)).getByText('when dark')).toBeTruthy()
       expect(within(theme(/^Daylight/)).getByText('when light')).toBeTruthy()
       expect(within(theme(/^Graphite/)).queryByText(/^when /)).toBeNull()
@@ -488,7 +488,7 @@ describe('SettingsPane', () => {
       expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ themeDark: 'graphite' })
 
       // Turning it off pins the kind on screen, so the click changes nothing visible.
-      await userEvent.click(screen.getByRole('checkbox', { name: 'Follow Windows' }))
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Use system appearance' }))
       expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ theme: 'dark' })
     })
 

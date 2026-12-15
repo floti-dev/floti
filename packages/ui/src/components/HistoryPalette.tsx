@@ -19,7 +19,7 @@ import {
   unresumableSentence,
   type HistoryRunning
 } from '../lib/historyPalette'
-import { hasPrimaryModifier, isMac } from '../lib/platform'
+import { hasPrimaryModifier, shortcutLabel } from '../lib/platform'
 import { AgentTag } from './AgentTag'
 import { HostSwitch, type HostChoice } from './HostSwitch'
 import { KeyButton } from './KeyButton'
@@ -129,8 +129,6 @@ type Shown =
   | { kind: 'item'; key: string; item: Item; index: number }
 
 const RECENT = 10
-
-const CTRL = isMac() ? '⌘' : 'Ctrl'
 
 export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
   const { query, recent, titles, conversations, children, running, agents, stopped } = props
@@ -1090,7 +1088,7 @@ function Preview({
         <>
           {gone && <p className="text-warn">The {session.agent} agent is gone. Enter resumes it without the agent.</p>}
           <p className="text-[11px] text-fg-subtle">
-            {item.kind === 'line' ? `${CTRL}+Enter opens this conversation read-only at ${clock(item.line.at)}. Enter resumes it: ` : 'Enter runs '}
+            {item.kind === 'line' ? `${shortcutLabel('Enter')} opens this conversation read-only at ${clock(item.line.at)}. Enter resumes it: ` : 'Enter runs '}
             <LaunchSentence sentence={sentence} command={resume.command} folder={session.project} />, in a new tab
             {parent !== null ? '. Its parent is not told; a lead resumes its own children itself.' : '.'}
           </p>
@@ -1209,7 +1207,7 @@ function Keys({
         </KeyButton>
       )}
       {readable && (
-        <KeyButton keys={`${CTRL} ↵`} onClick={onRead}>
+        <KeyButton keys={shortcutLabel('↵', { separator: ' ' })} onClick={onRead}>
           {item?.kind === 'line' ? `Read at ${clock(item.line.at)}` : 'Read'}
         </KeyButton>
       )}

@@ -195,7 +195,7 @@ describe('SettingsPane - Tools', () => {
       expect(row.textContent?.startsWith(settingEntry(key).label)).toBe(true)
     }
     expect(rows[3]?.textContent).toBe(
-      'Sessions can start agentsSessions started on This PC get the floti-agents tools and floti agent, within the limits in Agents. A profile can turn it off for its own sessions.'
+      'Sessions can start agentsSessions on This PC can start other agents, within the limits under Agents. A profile can turn this off for its sessions.'
     )
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Tools')
     expect(screen.getByText('This PC', { selector: '[data-settings-host-line] span' })).toBeTruthy()
@@ -209,7 +209,7 @@ describe('SettingsPane - Tools', () => {
       sessionAgents: false
     })
     expect(tools('buildbox').textContent).toContain(
-      'Off on buildbox. Sessions started there get no floti-agents tools and no floti agent, whichever window started them.'
+      'Sessions on buildbox cannot start other agents, whichever window started them.'
     )
     expect(document.querySelector('[data-settings-host-line="buildbox"]')?.textContent).toBe(
       'On buildbox. Every window attached to it shows the same values.'
@@ -345,7 +345,7 @@ describe('SettingsPane - Agents', () => {
 
   it('says the host Settings shows enforces the limits', () => {
     renderPane({ host: { name: 'buildbox', remote: true, unknown: null } })
-    expect(limits().textContent).toContain('buildbox enforces each of these whether or not a window is open.')
+    expect(limits().textContent).toContain('buildbox applies these limits even when no window is open.')
   })
 
   it('S16: shows each limit with its default', () => {

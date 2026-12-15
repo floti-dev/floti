@@ -11,7 +11,7 @@ import type {
 } from "@floti/core";
 import { liveSessionId, sessionGivenName } from "@floti/core/types";
 import { cn } from "../lib/cn";
-import { shortcutLabel } from "../lib/platform";
+import { shortcutLabel, showInFileManager } from "../lib/platform";
 import { ROW_SELECTED } from "../lib/rows";
 import {
   SESSION_STATE_DOT,
@@ -1371,7 +1371,7 @@ function Detail({
             <button
               type="button"
               onClick={() => onReveal(cwd)}
-              title="Show in Explorer"
+              title={showInFileManager()}
               className="min-w-0 truncate text-left font-mono text-[11px] text-fg-muted transition-colors hover:text-accent-text"
             >
               {cwd}

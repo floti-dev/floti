@@ -238,11 +238,11 @@ describe('Settings across hosts', () => {
     expect(document.querySelector('[data-settings-host-line="buildbox"]')?.textContent).toBe(
       'On buildbox. Every window attached to it shows the same values.'
     )
-    expect(screen.getByRole('region', { name: 'What sessions on buildbox get' }).textContent).toContain('Off on buildbox.')
+    expect(screen.getByRole('region', { name: 'What sessions on buildbox get' }).textContent).toContain('Sessions on buildbox cannot')
 
     // The pick holds for every section in the group.
     await userEvent.click(screen.getByRole('button', { name: 'Agents' }))
-    expect(screen.getByRole('region', { name: 'Limits' }).textContent).toContain('buildbox enforces each of these')
+    expect(screen.getByRole('region', { name: 'Limits' }).textContent).toContain('buildbox applies these limits')
   })
 
   it('a change lands on the picked host only, and every window attached to it shows the new value', async () => {
@@ -340,7 +340,7 @@ describe('host sections on a host on another computer', () => {
     render(<SettingsPane {...base()} section="programs" host={remote} agents={[THEIRS]} onLocateAgent={undefined} onLocateShell={undefined} onShellPath={onShellPath} />)
     const locate = screen.getByRole('button', { name: 'Locate manually…' })
     expect(locate).toHaveProperty('disabled', true)
-    expect(locate.getAttribute('title')).toBe('The file picker browses this PC, so it cannot choose a program on buildbox')
+    expect(locate.getAttribute('title')).toBe('The file picker only shows files on this PC, so it cannot choose a program on buildbox')
     expect(screen.queryByRole('button', { name: 'Choose…' })).toBeNull()
 
     await userEvent.type(screen.getByRole('textbox', { name: 'Shell path' }), '/usr/bin/fish{Enter}')

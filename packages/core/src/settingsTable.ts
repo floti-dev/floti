@@ -303,7 +303,7 @@ function build(): readonly SettingEntry[] {
       key: 'terminalFontFamily',
       label: 'Font',
       description:
-        'One family name. It goes in front of the built-in stack - Cascadia Mono, SF Mono, Menlo, Consolas - rather than replacing it, so anything it lacks still draws.',
+        'Choose one font. If it lacks a character, Floti draws that character with a default font (Cascadia Mono, SF Mono, Menlo or Consolas).',
       section: 'terminal',
       values: { kind: 'font' }
     }),
@@ -340,7 +340,7 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'terminalScrollback',
       label: 'Scrollback',
-      description: 'Lines of history each terminal keeps. Shrinking it discards what is already past that point.',
+      description: 'Lines kept in each terminal. Lowering this limit immediately discards older lines.',
       section: 'terminal',
       values: integer(TERMINAL_SCROLLBACK)
     }),
@@ -357,7 +357,7 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'projectShellHeightPct',
       label: 'Shell height',
-      description: 'Share of a project page the shell takes, up to half. Dragging its handle changes it too.',
+      description: 'How much of a project page the shell takes, up to half. Dragging the divider changes it too.',
       section: 'terminal',
       values: integer(PROJECT_SHELL_HEIGHT_PCT)
     }),

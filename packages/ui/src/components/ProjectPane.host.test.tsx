@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { EMPTY_INVENTORY, type Project } from '@floti/core/types'
 import { ProjectPane } from './ProjectPane'
+import { showInFileManager } from '../lib/platform'
 
 const API: Project = {
   path: '/home/you/work/infra/repos/api',
@@ -15,11 +16,11 @@ const API: Project = {
 }
 
 describe('ProjectPane for a folder on another host', () => {
-  it('names build-box beside its path, offers no Show in Explorer, and starts a session from it', async () => {
+  it('names build-box beside its path, offers no Show in file manager, and starts a session from it', async () => {
     const onLaunch = vi.fn()
     const { container } = render(<ProjectPane project={API} host="build-box" onLaunch={onLaunch} />)
     expect(container.querySelector('[data-project-host]')?.textContent).toBe('on build-box')
-    expect(screen.queryByTitle('Show in Explorer')).toBeNull()
+    expect(screen.queryByTitle(showInFileManager())).toBeNull()
     expect(container.querySelector('[data-project-path]')?.textContent).toBe('/home/you/work/infra/repos/api')
     await userEvent.click(screen.getAllByRole('button', { name: /Start/ })[0]!)
     expect(onLaunch).toHaveBeenCalledWith(API)

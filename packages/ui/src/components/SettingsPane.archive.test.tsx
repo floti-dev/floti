@@ -156,7 +156,7 @@ describe('SettingsPane - transcript archive', () => {
     expect(within(archiveGroup()).getByText('3 conversations kept')).toBeTruthy()
     expect(fact('Kept')).toBe('3 sessions · 41 messages')
     expect(fact('Stored')).toBe('3.0 MB of 256.0 MB (1.2%)')
-    expect(fact('Dropped')).toBe('2 sessions')
+    expect(fact('Removed from archive')).toBe('2 sessions')
     expect(ceiling().value).toBe(String(256 * MB))
     expect(ceiling().selectedOptions[0]?.textContent).toBe('256 MB')
   })
@@ -165,7 +165,7 @@ describe('SettingsPane - transcript archive', () => {
     renderPane({ archiveStats: stats({ sessions: 1, messages: 1, evictedSessions: 1 }) })
     expect(within(archiveGroup()).getByText('1 conversation kept')).toBeTruthy()
     expect(fact('Kept')).toBe('1 session · 1 message')
-    expect(fact('Dropped')).toBe('1 session')
+    expect(fact('Removed from archive')).toBe('1 session')
     cleanup()
 
     renderPane({ archiveStats: stats({ sessions: 1200, messages: 45_000 }) })

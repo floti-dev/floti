@@ -39,6 +39,7 @@ import {
   type ThemeTokens
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { showInFileManager } from '../lib/platform'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from './SettingsSections'
 import { SEGMENT_ON } from '../lib/segmented'
 import { formatAge, formatBytes } from '../lib/time'
@@ -852,7 +853,7 @@ function AgentBlock({
           disabled={onLocate === undefined || checking}
           title={
             onLocate === undefined
-              ? `The file picker browses this PC, so it cannot choose a program on ${host.name}`
+              ? `The file picker only shows files on this PC, so it cannot choose a program on ${host.name}`
               : `Choose the ${agent.name} program yourself`
           }
         >
@@ -864,8 +865,8 @@ function AgentBlock({
           disabled={!overridden}
           title={
             overridden
-              ? 'Forget the program you picked and use whatever Floti finds'
-              : 'Nothing to clear - Floti found this one itself'
+              ? 'Use the program Floti detects instead of the one you chose'
+              : 'Already using the detected program'
           }
         >
           Clear override
@@ -995,8 +996,8 @@ function ToolsGroup({
       on: desktopMcp,
       set: onDesktopMcpChange,
       hint: desktopMcp
-        ? `Sessions can open Flotiâ€™s views beside them, read and change its settings and diagnose it, in a window attached to ${hostName}.`
-        : `Off on ${hostName}. Sessions started there get no floti-desktop tools and no floti desktop.`
+        ? `Sessions on ${hostName} can open views, read and change settings, and run diagnostics in a connected window.`
+        : `Sessions on ${hostName} cannot open views or change settings.`
     },
     {
       key: 'browserMcp',
@@ -1004,8 +1005,8 @@ function ToolsGroup({
       on: browserMcp,
       set: onBrowserMcpChange,
       hint: browserMcp
-        ? `Sessions can open pages of their own in the browser of a window attached to ${hostName}, and drive a page of yours once you share it.`
-        : `Off on ${hostName}. Sessions started there get no browser tools.`
+        ? `Sessions on ${hostName} can open pages in the browser of a connected window, and use a page of yours once you share it.`
+        : `Sessions on ${hostName} cannot use the browser tools.`
     },
     {
       key: 'sessionAgents',
@@ -1013,8 +1014,8 @@ function ToolsGroup({
       on: sessionAgents,
       set: onSessionAgentsChange,
       hint: sessionAgents
-        ? `Sessions started on ${hostName} get the floti-agents tools and floti agent, within the limits in Agents. A profile can turn it off for its own sessions.`
-        : `Off on ${hostName}. Sessions started there get no floti-agents tools and no floti agent, whichever window started them.`
+        ? `Sessions on ${hostName} can start other agents, within the limits under Agents. A profile can turn this off for its sessions.`
+        : `Sessions on ${hostName} cannot start other agents, whichever window started them.`
     }
   ]
   return (
@@ -1080,7 +1081,7 @@ function WorkspaceGroup({
           <UnknownValue />
         </p>
       ) : roots.length === 0 ? (
-        <p className="mt-1 pb-1 text-[12px] text-fg-subtle">Floti scans nothing until you say what to scan.</p>
+        <p className="mt-1 pb-1 text-[12px] text-fg-subtle">Add a folder to find projects and workspaces.</p>
       ) : (
         <ul className="mt-2 overflow-hidden rounded-well border border-border bg-surface-sunken">
           {roots.map((root) => (
@@ -1287,11 +1288,11 @@ function AppearanceGroup({
           // Turning it off pins whatever is showing now, so the click changes
           // nothing on screen - it only stops the next Windows change moving it.
           onChange={() => onChange({ theme: follow ? (state?.resolved ?? 'dark') : 'system' })}
-          label="Follow Windows"
+          label="Use system appearance"
           mark="data-settings-theme-follow"
         />
         <span>
-          Follow Windows: {light?.name ?? 'the light theme'} when Windows is light,{' '}
+          Uses {light?.name ?? 'the light theme'} when the system is light and{' '}
           {dark?.name ?? 'the dark theme'} when it is dark
         </span>
       </label>
@@ -1613,7 +1614,7 @@ function TemplatesGroup({
         type="button"
         data-settings-templates-dir
         onClick={onReveal}
-        title={`Show ${dir} in Explorer`}
+        title={`${showInFileManager()}: ${dir}`}
         className="mt-1.5 block w-full truncate rounded-well border border-border bg-surface-sunken px-3 py-1.5 text-left font-mono text-[11px] text-fg-muted transition-colors hover:bg-hover hover:text-fg"
       >
         {dir === '' ? NOTHING : dir}
@@ -1730,7 +1731,7 @@ function ArchiveGroup({
               {unknown ? NOTHING : `${formatBytes(used)} of ${formatBytes(maxBytes)} (${percentText})`}
             </span>
           </Fact>
-          <Fact label="Dropped">
+          <Fact label="Removed from archive">
             <span data-settings-archive-evicted={String(stats?.evictedSessions ?? 0)}>
               {unknown ? NOTHING : count(stats?.evictedSessions ?? 0, 'session')}
             </span>
@@ -2082,7 +2083,7 @@ function SessionsGroup({
       </Row>
       <Row
         label="This PC’s host"
-        hint="Stopping it ends every session running in it, whichever device started it, after asking. Floti starts it again when it next needs it."
+        hint="Stopping this host ends all its sessions, including those started on other devices. Floti asks first and restarts the host when needed."
       >
         <Action data-settings-stop-host onClick={onStopHost}>
           Stop host
@@ -2165,7 +2166,7 @@ function AgentLimitsGroup({
     <Group
       name="agent-limits"
       title="Limits"
-      hint={`${hostName} enforces each of these whether or not a window is open. Sessions you start yourself count toward none of them.`}
+      hint={`${hostName} applies these limits even when no window is open. Sessions you start yourself do not count.`}
     >
       {LIMIT_ROWS.map(({ key, bounds, mark }, at) => (
         <div key={key}>
@@ -2500,7 +2501,7 @@ function TerminalGroup({
         ))}
       </div>
       <p className="mt-1.5 text-[11px] leading-[1.5] text-fg-subtle">
-        The terminal keeps its own ground in both themes, so this is what a pane will look like.
+        Terminals use these colors in every theme.
       </p>
     </Group>
   )
@@ -2539,7 +2540,7 @@ function FontRow({
             type="text"
             data-settings-terminal-font={saved}
             aria-label="Terminal font family"
-            placeholder="Built-in stack"
+            placeholder="Default fonts"
             spellCheck={false}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
@@ -2560,8 +2561,8 @@ function FontRow({
             disabled={terminal.terminalFontFamily === null}
             title={
               terminal.terminalFontFamily === null
-                ? 'Nothing to clear - this is the built-in stack'
-                : 'Back to the built-in stack'
+                ? 'Already using the default fonts'
+                : 'Restore default fonts'
             }
           >
             Clear
@@ -2572,8 +2573,8 @@ function FontRow({
             data-settings-terminal-font-missing={terminal.terminalFontFamily}
             className="max-w-[280px] text-right text-[11px] leading-[1.5] text-warn"
           >
-            {terminal.terminalFontFamily} is not installed on this machine, so terminals fall back
-            to the built-in stack.
+            {terminal.terminalFontFamily} is not installed on this machine, so terminals use the
+            default fonts.
           </p>
         )}
       </div>

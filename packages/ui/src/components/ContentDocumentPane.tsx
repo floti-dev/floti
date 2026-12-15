@@ -183,9 +183,9 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
               : 'This file was removed from disk after you opened it'}
           </p>
           <p className="mt-1 text-[11px] leading-relaxed text-fg-muted">
-            Saving is blocked until you decide.{' '}
+            Choose which version to keep before saving.{' '}
             {dirty
-              ? 'Reloading discards what you have typed here.'
+              ? 'Reloading replaces your unsaved edits with the file on disk.'
               : 'Reload to pick up what changed.'}
           </p>
           <div className="mt-2 flex items-center gap-2">
@@ -292,7 +292,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
                 <span aria-hidden>·</span>
                 <span
                   data-editor-degraded
-                  title="Past the size ceiling the editor drops the highlighted underlay entirely rather than getting slow, so the line-number gutter and match painting are off with it. Typing, find and go to line all still work."
+                  title="This file is too large for syntax highlighting, line numbers and highlighted matches. You can still edit, search and go to a line."
                 >
                   plain text: too large to highlight
                 </span>
@@ -341,7 +341,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
                 data-content-save
                 onClick={() => onSave(draft)}
                 disabled={!canSave}
-                title={external !== null ? 'The file changed on disk; decide above first' : 'Write this file'}
+                title={external !== null ? 'The file changed on disk; decide above first' : 'Save file'}
                 className={cn(
                   'flex h-5 items-center gap-1 rounded-xs px-1.5 text-[11px] transition-colors',
                   canSave ? 'text-accent-text hover:bg-accent-soft' : 'cursor-default text-fg-subtle opacity-60'
@@ -403,7 +403,7 @@ function Header({
       {broken > 0 && (
         <span
           data-broken-links={broken}
-          title="Wikilinks with no note behind them yet. In this vault that marks a note worth writing, not a mistake."
+          title="These links point to notes that have not been created yet."
           className="flex shrink-0 items-center gap-1 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 text-[10px] text-warn"
         >
           <LinkIcon width={10} height={10} />
@@ -420,8 +420,8 @@ function Header({
           onClick={() => onWrapChange(!wrap)}
           title={
             wrap
-              ? 'Long lines wrap. Click to let them run off to the right.'
-              : 'Long lines run off to the right. Click to wrap them.'
+              ? 'Turn off line wrapping'
+              : 'Wrap long lines'
           }
           className={cn(
             'flex h-6 shrink-0 items-center gap-1.5 rounded-well border px-2 text-[11px] transition-colors',
@@ -515,7 +515,7 @@ function ArtifactFrame({
       <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface-sunken px-4 py-1.5">
         <ArtifactIcon width={12} height={12} className="shrink-0 text-fg-subtle" />
         <span className="text-[11px] text-fg-subtle">
-          Sandboxed frame · no Node, no network, opaque origin
+          Isolated preview · no Node.js or network access
         </span>
         <span className="flex-1" />
         {/*
@@ -534,7 +534,7 @@ function ArtifactFrame({
           data-artifact-console={counts.errors}
           onClick={() => setConsoleOpen((current) => !current)}
           aria-expanded={consoleOpen}
-          title={consoleOpen ? "Hide what the artifact logged" : "Show what the artifact logged"}
+          title={consoleOpen ? "Hide preview log" : "Show preview log"}
           className={cn(
             'rounded-well px-1.5 py-0.5 text-[11px] tabular-nums transition-colors hover:bg-hover',
             counts.errors > 0 ? 'text-danger' : counts.warnings > 0 ? 'text-warn' : 'text-fg-subtle hover:text-fg'
@@ -586,7 +586,7 @@ function ArtifactFrame({
         entries={entries}
         open={consoleOpen}
         onToggle={() => setConsoleOpen((current) => !current)}
-        note="Read-only. The frame has an opaque origin, so Floti can watch what it logs and cannot run anything inside it."
+        note="You can read log messages here. Running commands in the preview is disabled."
       />
     </div>
   )
@@ -633,7 +633,7 @@ function History({
             type="button"
             data-content-restore={snapshot.id}
             onClick={() => onRestore(snapshot)}
-            title="Put these bytes back, snapshotting what is there now"
+            title="Restore this version and save a copy of the current file first"
             className="flex shrink-0 items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-fg-muted transition-colors hover:bg-hover hover:text-fg"
           >
             <RestoreIcon width={10} height={10} />
