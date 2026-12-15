@@ -1823,7 +1823,7 @@ export function updateOutcome(
     return {
       state: 'unavailable',
       tone: 'todo',
-      text: "This PC's host does not run floti installed on its own, so it checks for nothing and updates nothing."
+      text: "Automatic updates are unavailable for this installation."
     }
   }
   if (update.installing !== null) return { state: 'installing', tone: 'todo', text: update.installing.line }
@@ -1836,7 +1836,7 @@ export function updateOutcome(
     return { state: 'unreachable', tone: 'todo', text: `Could not check for a newer release - ${update.failed}` }
   }
   if (update.newest === null) {
-    return { state: 'unasked', tone: 'todo', text: "This PC's host has not checked for a newer release yet." }
+    return { state: 'unasked', tone: 'todo', text: "No update checks yet." }
   }
   if (update.newer) {
     return {
@@ -2328,7 +2328,7 @@ function UpdatesGroup({
           data-settings-releases
           onClick={onOpenReleases}
           disabled={releasesUrl === null}
-          title={releasesUrl ?? 'Not known until app:info lands'}
+          title={releasesUrl ?? 'Release notes link unavailable'}
         >
           Release notes
         </Action>

@@ -577,7 +577,7 @@ describe('SettingsPane', () => {
       expect(within(updates).getByText("Waiting to hear from this PC's host.")).toBeTruthy()
 
       rerender({ update: view({ newest: null, checkedAt: null }) })
-      expect(within(updates).getByText("This PC's host has not checked for a newer release yet.")).toBeTruthy()
+      expect(within(updates).getByText("No update checks yet.")).toBeTruthy()
 
       rerender({ update: view({ newest: '1.3.0', newer: true }) })
       expect(within(updates).getByText('1.3.0 is available. This build is 1.2.0.')).toBeTruthy()
@@ -606,7 +606,7 @@ describe('SettingsPane', () => {
       expect(within(updates).queryByRole('button', { name: /^Update to/ })).toBeNull()
 
       rerender({ update: view({ unavailable: 'notStandalone', newest: '1.3.0', newer: true }) })
-      expect(within(updates).getByText(/does not run floti installed on its own/)).toBeTruthy()
+      expect(within(updates).getByText(/Automatic updates are unavailable for this installation/)).toBeTruthy()
       expect(within(updates).queryByRole('button', { name: /^Update to/ })).toBeNull()
     })
 
