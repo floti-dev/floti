@@ -503,7 +503,7 @@ over the window, or Electron's own guards on a page.
 | `panes` | two sessions side by side, the waiting one marked; a tab dragged to a pane's side or middle; a divider dragged, the arrangement surviving a restart |
 | `terminal` | a terminal tab per shell, opened from Ctrl+N or a pane's `+` and ending with its tab; a project's own terminal drawn again after a reload |
 | `newtab` | a pane's `+` opening a session, a profile session or a browser tab in that pane |
-| `sidebar` | clicking a tab brings its sidebar back, opened and pointed at it |
+| `sidebar` | clicking a tab points an open sidebar at it and leaves a put-away one put away; the rail opens it |
 | `settings` | the gear opens Settings as a tab with its sections, Ctrl+Tab walks every tab from inside a terminal, and a setting changed there survives a restart |
 | `launcher` | Ctrl+N, a folder typed, a profile and mode picked there; a conversation reopened in the pane beside; a new workspace ending in a session |
 | `profiles` | a profile made in the form, saved in the host, starting with its overlay, name and opening prompt |

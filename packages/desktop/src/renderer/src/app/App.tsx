@@ -240,7 +240,7 @@ import {
   type HostChoiceHost,
   AddHostDialog,
 } from "@floti/ui";
-import { sidebarFor, type SidebarView } from "./sidebarFor";
+import { sidebarOnTabClick, type SidebarView } from "./sidebarFor";
 import { viewRailItems } from "./railViews";
 import { AgentTab } from "./agents/AgentTab";
 import { forgetAgentDraft } from "./agents/useAgentDraft";
@@ -3321,9 +3321,11 @@ export function App(): JSX.Element {
   );
 
   /**
-   * A tab clicked brings the sidebar it carries on from (`sidebarFor`), open
-   * and pointed at it - its file revealed in the tree, its session or project
+   * A tab clicked points an open sidebar at the view it carries on from
+   * (`sidebarFor`) - its file revealed in the tree, its session or project
    * scrolled to - as though its rail item had been pressed and its row found.
+   * A put-away sidebar stays put away: only the rail, the sidebar's own
+   * controls and a request for one of its views open it.
    *
    * A click on a tab, and only that: focus moving between two panes leaves the
    * sidebar alone, or a session beside a file would flip it on every click
@@ -3333,10 +3335,9 @@ export function App(): JSX.Element {
   const { reveal: revealFile } = files;
   const bringSidebarFor = useCallback(
     (ref: PaneRef) => {
-      const view = sidebarFor(ref);
+      const view = sidebarOnTabClick(ref, sidebarHidden);
       if (view === null) return;
       setSidebarView(view);
-      setSidebarHidden(false);
       revealCount.current += 1;
       const seq = revealCount.current;
       if (ref.kind === "file") {
@@ -3353,7 +3354,7 @@ export function App(): JSX.Element {
       else if (ref.kind === "agent" || ref.kind === "agent-draft")
         showHostOn("agents", hostOf(ref));
     },
-    [revealFile, filesHost, showHostOn],
+    [sidebarHidden, revealFile, filesHost, showHostOn],
   );
 
   /**

@@ -4,9 +4,9 @@ import { expect, startSession, test as base } from './desktop'
 
 /**
  * The rail starts a piece of work; the tab it leaves open carries on with it.
- * Clicking a tab brings back the sidebar it belongs to - open, and pointed at
- * the tab's own row - so nobody goes back to the rail for a list the tab
- * already belongs to.
+ * Clicking a tab points an open sidebar at the list it belongs to, at the
+ * tab's own row, so nobody goes back to the rail for it. Only the rail opens
+ * a put-away sidebar; a tab click leaves it put away.
  */
 
 const test = base.extend({
@@ -17,7 +17,7 @@ const test = base.extend({
   }
 })
 
-test('clicking a tab brings its sidebar back, opened and pointed at it', async ({ desktop }) => {
+test('clicking a tab points an open sidebar at it and leaves a closed one closed', async ({ desktop }) => {
   const { window } = desktop
   const rail = (id: string) => window.locator(`[data-rail="${id}"]`)
   const sections = window.getByRole('navigation', { name: 'Settings sections' })
@@ -48,9 +48,17 @@ test('clicking a tab brings its sidebar back, opened and pointed at it', async (
   await window.getByRole('tab', { name: 'app.ts' }).click()
   await expect(files.getByRole('button', { name: /^app\.ts/ })).toHaveAttribute('aria-current', 'true')
 
-  // Put away from the rail, the sidebar comes back for the session's tab.
+  // Put away from the rail, the sidebar stays away through tab clicks...
   await rail('files').click()
   await expect(files).toHaveCount(0)
+  await window.getByRole('tab', { name: 'alpha, ready' }).click()
+  await window.getByRole('tab', { name: 'app.ts' }).click()
+  await expect(files).toHaveCount(0)
+  await expect(sessions).toHaveCount(0)
+  await expect(sections).toHaveCount(0)
+
+  // ...until the rail opens it.
+  await rail('sessions').click()
   await window.getByRole('tab', { name: 'alpha, ready' }).click()
   await expect(sessions.getByRole('button', { name: 'alpha, ready' })).toHaveAttribute('aria-current', 'true')
 
