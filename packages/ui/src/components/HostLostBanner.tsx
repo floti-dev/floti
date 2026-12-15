@@ -51,7 +51,7 @@ export function HostLostBanner({
           type="button"
           data-host-reconnect={hostName}
           onClick={onReconnect}
-          title={`Try ${hostName} again now, rather than after the wait`}
+          title={`Reconnect to ${hostName} now`}
           className={cn(
             'shrink-0 rounded-well border border-border-strong px-2 py-0.5 text-[11.5px] text-fg',
             'transition-colors hover:bg-hover'

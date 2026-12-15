@@ -9,7 +9,7 @@ describe('OwnDataBanner', () => {
 
     const banner = screen.getByRole('status')
     expect(banner.textContent).toContain(
-      'Copying Floti’s history, usage and config versions into the local host did not finish. It will be tried again when Floti next starts.'
+      'Floti couldn’t finish copying history, usage and configuration versions to the local host. It will try again at the next start.'
     )
     // The reason follows in brackets, without its own full stop.
     expect(banner.textContent).toContain('(the local host refused a batch of conversations (failed))')

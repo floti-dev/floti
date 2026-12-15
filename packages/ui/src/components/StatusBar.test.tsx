@@ -199,7 +199,7 @@ describe("StatusBar: the hosts sessions run in", () => {
       name: "This PC · older host",
     });
     expect(item.getAttribute("data-status-host")).toBe("older");
-    expect(item.getAttribute("title")).toContain("floti 2.4.0, older than the floti 2.4.1");
+    expect(item.getAttribute("title")).toContain("floti 2.4.0. This app includes floti 2.4.1");
     item.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
@@ -221,8 +221,8 @@ describe("StatusBar: the hosts sessions run in", () => {
       name: "This PC · older host",
     });
     const title = item.getAttribute("title") ?? "";
-    expect(title).toContain("Floti protocol 1.4, older than the Floti protocol 2.0");
-    expect(title).toContain("keeps every session and terminal running");
+    expect(title).toContain("Floti protocol 1.4. This app includes Floti protocol 2.0");
+    expect(title).toContain("Your sessions and terminals will stay open");
     expect(title).not.toMatch(/History|notification-area|Stop host/);
     item.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
@@ -267,7 +267,7 @@ describe("StatusBar: the hosts sessions run in", () => {
       ],
     });
     const item = screen.getByRole("button", { name: "This PC · update Floti" });
-    expect(item.getAttribute("title")).toContain("Update Floti on this PC.");
+    expect(item.getAttribute("title")).toContain("Update the Floti desktop app on this computer.");
   });
 
   it("S10: with the same floti there is no offer", () => {

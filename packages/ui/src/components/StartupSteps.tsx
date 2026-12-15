@@ -65,7 +65,7 @@ interface Row {
 
 /** What each step says it is waiting on once it has run past `LONG_STEP_MS`. */
 const WAITING_ON: Record<RowKey, string> = {
-  preparing: 'Copying floti into place',
+  preparing: 'Installing the local host',
   connecting: 'Waiting for this PC’s host to answer',
   starting: 'Waiting for floti host to start',
   updating: 'Waiting for the old host to hand over its sessions'
@@ -172,7 +172,7 @@ export function StartupWaiting({ hostName }: StartupWaitingProps): JSX.Element {
     >
       <div role="status" className="max-w-xs text-center">
         <p className="text-[13px] text-fg-muted">Waiting for {hostName}&hellip;</p>
-        <p className="mt-1 text-[12px] text-fg-subtle">Your projects and sessions show here once it answers.</p>
+        <p className="mt-1 text-[12px] text-fg-subtle">Your projects and sessions will appear when the host connects.</p>
       </div>
     </div>
   )

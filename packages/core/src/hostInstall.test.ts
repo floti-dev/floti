@@ -128,7 +128,7 @@ describe('which floti goes to a computer', () => {
   it('S12: none for an OS or CPU no floti is built for, or with no published floti and a computer this build does not fit', () => {
     const freebsd = { os: null, cpu: 'arm64', label: 'FreeBSD · arm64' }
     const none = chooseSource({ system: freebsd, desktop: { platform: 'linux', arch: 'arm64' }, ownBuild: true, version: '2.6.0', sums })
-    expect(none).toEqual({ how: 'none', reason: 'There is no floti for FreeBSD · arm64 yet.' })
+    expect(none).toEqual({ how: 'none', reason: 'The Floti host isn’t available for FreeBSD · arm64 yet.' })
     const macX64 = { os: 'macos' as const, cpu: 'x64', label: 'macOS · x86_64' }
     expect(chooseSource({ system: macX64, desktop: { platform: 'win32', arch: 'x64' }, ownBuild: true, version: '2.6.0', sums }).how).toBe(
       'none'
@@ -136,7 +136,7 @@ describe('which floti goes to a computer', () => {
     const dev = chooseSource({ system: linux, desktop: { platform: 'win32', arch: 'x64' }, ownBuild: true, version: '2.6.0', sums: null })
     expect(dev).toEqual({
       how: 'none',
-      reason: 'This Floti 2.6.0 has no published floti to send, and its own floti is not for Linux · x86_64.'
+      reason: 'Floti 2.6.0 has no published host to send, and the host included with this app isn’t for Linux · x86_64.'
     })
   })
 
@@ -168,13 +168,13 @@ describe('which floti goes to a computer', () => {
 
   it('S15: names the step that failed, and says a floti that was there still works', () => {
     expect(describeInstallFailure('install', 'build-box', '~/.local/bin')).toEqual({
-      title: 'Installing floti on build-box failed',
-      fix: 'Nothing replaced a floti that was there. Check that ~/.local/bin there can be written to, then try again.'
+      title: 'Installing the Floti host on build-box failed',
+      fix: 'Nothing replaced the host that was there. Check that ~/.local/bin on build-box can be written to, then try again.'
     })
     expect(describeInstallFailure('stop', 'build-box', '~/.local/bin').fix).toContain('its sessions are still running')
     expect(describeInstallFailure('update', 'build-box', '~/.local/bin')).toEqual({
-      title: 'floti update failed on build-box',
-      fix: 'floti update replaces nothing until every download has passed its checks, and its sessions keep running. Run floti update in a terminal there to see all of its output, then try again.'
+      title: 'The host update failed on build-box',
+      fix: 'Nothing is replaced until every download has passed its checks, and its sessions keep running. To see all of the update’s output, run floti update in a terminal on build-box, then try again.'
     })
   })
 })
@@ -189,8 +189,8 @@ describe('a download that answers 404', () => {
     ].join('\n')
     const words = describeInstallFailure('install', 'build-box', folder, { said, version: '3.0.0' })
     expect(words).toEqual({
-      title: 'floti 3.0.0 has no published build to download',
-      fix: 'Update Floti on this PC, then try again.'
+      title: 'The Floti host 3.0.0 has no published build to download',
+      fix: 'Update the Floti desktop app on this computer, then try again.'
     })
     expect(JSON.stringify(words)).not.toMatch(/github|reaches/i)
   })
@@ -198,20 +198,20 @@ describe('a download that answers 404', () => {
   it('reads PowerShell’s 404 the same way', () => {
     const said = 'Exception calling "DownloadFile": "The remote server returned an error: (404) Not Found."'
     expect(describeInstallFailure('install', 'win-box', folder, { said, version: '3.0.0' }).title).toBe(
-      'floti 3.0.0 has no published build to download'
+      'The Floti host 3.0.0 has no published build to download'
     )
   })
 
   it('reads the last line when nothing more was written, as install.ps1 writes one line on Windows', () => {
     const lastLine = 'Exception calling "DownloadFile": "The remote server returned an error: (404) Not Found."'
     expect(describeInstallFailure('install', 'win-box', folder, { lastLine, version: '3.0.0' })).toEqual({
-      title: 'floti 3.0.0 has no published build to download',
-      fix: 'Update Floti on this PC, then try again.'
+      title: 'The Floti host 3.0.0 has no published build to download',
+      fix: 'Update the Floti desktop app on this computer, then try again.'
     })
     // What was said wins over the last line.
     expect(
       describeInstallFailure('install', 'win-box', folder, { said: 'curl: (6) no', lastLine, version: '3.0.0' }).title
-    ).toBe('Installing floti on win-box failed')
+    ).toBe('Installing the Floti host on win-box failed')
   })
 
   it('reads wget’s 404, GNU’s ERROR 404 and busybox’s 404 Not Found', () => {
@@ -229,13 +229,13 @@ describe('a download that answers 404', () => {
       said: 'curl: (6) Could not resolve host: github.com',
       version: '3.0.0'
     })
-    expect(other.title).toBe('Installing floti on build-box failed')
+    expect(other.title).toBe('Installing the Floti host on build-box failed')
   })
 
   it('applies to the install step only', () => {
     const said = 'curl: (22) The requested URL returned error: 404'
     expect(describeInstallFailure('setup', 'build-box', folder, { said, version: '3.0.0' }).title).toBe(
-      'floti is installed on build-box, but its setup failed'
+      'The Floti host is installed on build-box, but its setup failed'
     )
   })
 })
@@ -260,21 +260,21 @@ describe('an older floti on another computer, and floti update there', () => {
   it('says how a floti update that ended unsettled ended, never as a failure', () => {
     expect(UPDATE_UP_TO_DATE_EXIT).toBe(4)
     expect(describeUnsettledUpdate('upToDate', 'build-box')).toEqual({
-      title: 'floti on build-box is up to date on its channel',
-      fix: 'Nothing was replaced and no session ended: its channel has nothing newer. Update it from this Floti’s own floti instead.'
+      title: 'The Floti host on build-box is up to date on its channel',
+      fix: 'Nothing was replaced and no session ended. To use the host version included with this app instead, install it on build-box.'
     })
     expect(describeUnsettledUpdate('stoppedWaiting', 'build-box').title).toBe(
-      'Floti stopped waiting for floti update on build-box'
+      'Floti stopped waiting for the update on build-box'
     )
-    expect(describeUnsettledUpdate('stoppedWaiting', 'build-box').fix).toContain('It may still be running there.')
+    expect(describeUnsettledUpdate('stoppedWaiting', 'build-box').fix).toContain('The update may still be running.')
     expect(describeUnsettledUpdate('unconfirmed', 'build-box').title).toBe(
-      'Floti did not see floti update replace floti on build-box'
+      'Floti couldn’t confirm the update on build-box'
     )
   })
 
   it('names both versions for a connected host whose floti is older', () => {
     expect(olderHostSentence('build-box', '2.5.0', '2.6.0')).toBe(
-      'build-box runs floti 2.5.0, older than the floti 2.6.0 this Floti carries.'
+      'The Floti host on build-box is version 2.5.0. This app includes 2.6.0.'
     )
   })
 
@@ -292,13 +292,13 @@ describe('an older floti on another computer, and floti update there', () => {
       talks: true
     }
     expect(flotiUpdateWorkingLine('build-box', offer)).toBe(
-      'Updating floti on build-box from 2.5.0 to 2.6.0, the newest on its channel…'
+      'Updating the Floti host on build-box from 2.5.0 to 2.6.0, the newest on its channel…'
     )
     expect(flotiUpdateWorkingLine('build-box', { ...offer, via: 'login', updatesTo: null, sessions: null })).toBe(
-      'Updating floti on build-box from 2.5.0 to the newest on its channel…'
+      'Updating the Floti host on build-box from 2.5.0 to the newest on its channel…'
     )
     expect(flotiUpdateWorkingLine('build-box', { ...offer, sessions: 3 })).toBe(
-      'Updating floti on build-box from 2.5.0 to 2.6.0, the newest on its channel, ending 3 sessions, which are offered back when it starts…'
+      'Updating the Floti host on build-box from 2.5.0 to 2.6.0, the newest on its channel, ending 3 sessions, which are offered back when it starts…'
     )
   })
 })
@@ -351,25 +351,25 @@ describe('S9: whether this PC’s host runs an older floti than this Floti', () 
 describe('S12 and S13: the restart question says first what ends', () => {
   it('S12: a host whose sessions the carried floti takes over says no session ends', () => {
     const offer = { hostVersion: '2.4.0', sessions: 3, ends: 0 }
-    expect(restartHostQuestion(offer, '2.4.1')).toBe('Restart this PC’s host on floti 2.4.1? No session ends.')
+    expect(restartHostQuestion(offer, '2.4.1')).toBe('Update the host on this computer to 2.4.1? No session ends.')
     expect(restartHostDetail(offer)).toContain('keeps running, with its screen')
   })
 
   it('S13: one whose keeper the carried floti cannot speak to names how many sessions end', () => {
     const offer = { hostVersion: '2.4.0', sessions: 2, ends: 2 }
-    expect(restartHostQuestion(offer, '2.4.1')).toBe('Restart this PC’s host on floti 2.4.1, ending 2 sessions?')
+    expect(restartHostQuestion(offer, '2.4.1')).toBe('Update the host on this computer to 2.4.1 and end 2 sessions?')
     expect(restartHostQuestion({ ...offer, sessions: 1, ends: 1 }, '2.4.1')).toBe(
-      'Restart this PC’s host on floti 2.4.1, ending 1 session?'
+      'Update the host on this computer to 2.4.1 and end 1 session?'
     )
-    expect(restartHostDetail(offer)).toContain('offers them back once')
+    expect(restartHostDetail(offer)).toContain('one chance to resume them')
   })
 
   it('S15 and S16: a protocol-1.x host is asked as ending no session, and says every session and terminal keeps running', () => {
     const offer = { hostVersion: 'protocol 1.4', sessions: null, ends: 0 }
-    expect(restartHostQuestion(offer, '2.4.1')).toBe('Restart this PC’s host on floti 2.4.1? No session ends.')
+    expect(restartHostQuestion(offer, '2.4.1')).toBe('Update the host on this computer to 2.4.1? No session ends.')
     const detail = restartHostDetail(offer)
-    expect(detail).toContain('The host runs Floti protocol 1.4, from before Restart host to update')
-    expect(detail).toContain('Every session and terminal keeps running in its tab')
+    expect(detail).toContain('The host runs Floti protocol 1.4, from before host restarts could be asked for')
+    expect(detail).toContain('Sessions and terminals keep running in their tabs')
     expect(detail).not.toMatch(/History|notification-area|Stop host/)
     expect(restartHostConfirmTone(offer)).toBe('primary')
   })
@@ -413,13 +413,13 @@ describe('which of this PC’s host and this Floti is behind', () => {
 describe('what is said of this PC’s host’s version', () => {
   it('S9: an older host names both flotis and offers the restart', () => {
     expect(localHostVersionsSentence({ older: 'host', host: '2.4.0', desktop: '2.4.1', beforeRestart: false })).toBe(
-      'This PC’s host runs floti 2.4.0, older than the floti 2.4.1 this Floti carries. Restart host to update says first what it ends.'
+      'The host on this computer runs floti 2.4.0. This app includes floti 2.4.1. Restart the host to review which sessions will end before it updates.'
     )
   })
 
   it('S8: a Floti behind its host is told to update Floti on this PC', () => {
     expect(localHostVersionsSentence({ older: 'desktop', host: 'protocol 2.2', desktop: 'protocol 2.0' })).toContain(
-      'runs Floti protocol 2.2, newer than the Floti protocol 2.0 this Floti speaks, so Floti cannot connect to it. Update Floti on this PC.'
+      'runs Floti protocol 2.2, newer than this Floti desktop (Floti protocol 2.0), so Floti cannot connect to it. Update the Floti desktop app on this computer.'
     )
   })
 
@@ -431,7 +431,7 @@ describe('what is said of this PC’s host’s version', () => {
       beforeRestart: true
     })
     expect(sentence).toBe(
-      'This PC’s host runs Floti protocol 1.4, older than the Floti protocol 2.0 this Floti carries. Restart host to update keeps every session and terminal running in its tab.'
+      'The host on this computer runs Floti protocol 1.4. This app includes Floti protocol 2.0. Restart the host to update it. Your sessions and terminals will stay open.'
     )
     expect(sentence).not.toMatch(/History|notification-area|Stop host/)
   })
@@ -463,31 +463,31 @@ describe('whether Floti restarts this PC’s host onto the floti it would start'
     expect(plan).toEqual({
       kind: 'cannot',
       sentence:
-        'Floti did not restart this PC’s host: the floti at /opt/floti tools/floti is 2.4.1-preview.11 and speaks protocol 3.1, older than this Floti’s 4.1, so a host it starts would refuse this Floti too. Put a floti that speaks protocol 4.1 there.'
+        'Floti did not restart the host on this computer: the floti at /opt/floti tools/floti is 2.4.1-preview.11 and speaks protocol 3.1, older than this Floti desktop (4.1), so a host it starts would refuse it too. Put a floti that speaks protocol 4.1 there.'
     })
   })
 
   it('restarts nothing onto a floti too far ahead, and says to update Floti', () => {
     const plan = hostUpdatePlan(older, { path, versionLine: 'floti 4.0.0 protocol 5.0 windows x64' }, ours)
     expect(plan.kind).toBe('cannot')
-    expect(plan.kind === 'cannot' && plan.sentence).toMatch(/is 4\.0\.0 and speaks protocol 5\.0, newer than this Floti’s 4\.1.*Update Floti on this PC\.$/)
+    expect(plan.kind === 'cannot' && plan.sentence).toMatch(/is 4\.0\.0 and speaks protocol 5\.0, newer than this Floti desktop \(4\.1\).*Update the Floti desktop app on this computer\.$/)
   })
 
   it('restarts nothing when the floti could not be run, or its version line does not read', () => {
     expect(hostUpdatePlan(older, { path, versionLine: null }, ours)).toEqual({
       kind: 'cannot',
-      sentence: `Floti did not restart this PC’s host: the floti at ${path} could not be run to say which protocol it speaks.`
+      sentence: `Floti did not restart the host on this computer: the floti at ${path} could not be run to say which protocol it speaks.`
     })
     expect(hostUpdatePlan(older, { path, versionLine: 'floti 2.4.1' }, ours)).toEqual({
       kind: 'cannot',
-      sentence: `Floti did not restart this PC’s host: the floti at ${path} did not say which protocol it speaks.`
+      sentence: `Floti did not restart the host on this computer: the floti at ${path} did not say which protocol it speaks.`
     })
   })
 
   describe('a host that welcomed this Floti', () => {
     const restartable = { kind: 'restart', to: '3.2.0-preview.4' } as const
     const older = { remote: false, hostVersion: '3.2.0-preview.3', desktopVersion: '3.2.0-preview.4', keeperLink: 1 }
-    const offered = 'Restart host to update in Settings › Hosts offers it.'
+    const offered = 'You can restart the host from Settings › Hosts.'
 
     it('asks for the floti a restart starts, then the host’s keeper, then restarts an older host whose keeper that floti takes back', () => {
       expect(welcomedHostUpdatePlan(older)).toEqual({ kind: 'askTarget' })
@@ -501,11 +501,11 @@ describe('whether Floti restarts this PC’s host onto the floti it would start'
     it('keeps an older host running when its keeper speaks another link, or it runs none: its sessions and terminals would end', () => {
       expect(welcomedHostUpdatePlan({ ...older, target: restartable, host: { keeperLink: 2 } })).toEqual({
         kind: 'keep',
-        why: `Floti did not restart this PC’s host on floti 3.2.0-preview.3 onto floti 3.2.0-preview.4: its session keeper speaks link 2 and floti 3.2.0-preview.4 takes back link 1, so its sessions and terminals would end. ${offered}`
+        why: `Floti did not restart the host on this computer from 3.2.0-preview.3 to 3.2.0-preview.4: its session keeper speaks link 2 and floti 3.2.0-preview.4 takes back link 1, so its sessions and terminals would end. ${offered}`
       })
       expect(welcomedHostUpdatePlan({ ...older, target: restartable, host: { keeperLink: null } })).toEqual({
         kind: 'keep',
-        why: `Floti did not restart this PC’s host on floti 3.2.0-preview.3 onto floti 3.2.0-preview.4: the host runs no session keeper, so its sessions and terminals would end. ${offered}`
+        why: `Floti did not restart the host on this computer from 3.2.0-preview.3 to 3.2.0-preview.4: the host runs no session keeper, so its sessions and terminals would end. ${offered}`
       })
     })
 
@@ -528,7 +528,7 @@ describe('whether Floti restarts this PC’s host onto the floti it would start'
       for (const to of ['3.2.0-preview.3', '3.2.0-preview.5']) {
         expect(welcomedHostUpdatePlan({ ...older, target: { kind: 'restart', to }, host: { keeperLink: 1 } })).toEqual({
           kind: 'keep',
-          why: `Floti did not restart this PC’s host on floti 3.2.0-preview.3 onto floti ${to}: that floti is not this Floti’s own 3.2.0-preview.4, so whether it takes the host’s sessions and terminals over is not known. ${offered}`
+          why: `Floti did not restart the host on this computer from 3.2.0-preview.3 to ${to}: that floti is not this Floti’s own 3.2.0-preview.4, so whether it takes the host’s sessions and terminals over is not known. ${offered}`
         })
       }
     })
@@ -539,7 +539,7 @@ describe('whether Floti restarts this PC’s host onto the floti it would start'
     const plan = hostUpdatePlan(newer, { path, versionLine: 'floti 3.0.0 protocol 4.1 windows x64' }, ours)
     expect(plan).toEqual({
       kind: 'cannot',
-      sentence: 'This PC’s host speaks Floti protocol 4.3, newer than this Floti’s 4.1, so restarting it would not help. Update Floti on this PC.'
+      sentence: 'The host on this computer speaks protocol 4.3, newer than this Floti desktop (4.1), so restarting it would not help. Update the Floti desktop app on this computer.'
     })
   })
 })

@@ -557,7 +557,7 @@ function GhostButton({
 // ---------------------------------------------------------------------------
 
 const VIA_HINT: Record<Exclude<HostTransport['kind'], 'ssh'>, string> = {
-  command: `Run without a shell, with ${REMOTE_CONNECT_LINE} added as its last argument. It must carry input and output unchanged and ask nothing.`,
+  command: `Floti runs the command without a shell and adds ${REMOTE_CONNECT_LINE} as the last argument. It must pass input and output through unchanged and must not prompt.`,
   wsl: `Floti runs floti in the distro with wsl.exe -d <distro> -- ${REMOTE_CONNECT_LINE}, through ssh for another PC’s. Nothing is approved in the distro.`
 }
 
@@ -591,7 +591,7 @@ function PickScreen({
       }}
     >
       <p className="text-[11.5px] leading-[1.55] text-fg-muted">
-        {ssh ? 'Pick a computer you reach with ssh.' : 'Give the command that reaches a computer.'}
+        {ssh ? 'Pick a computer you reach with ssh.' : 'Enter the command that connects to the computer.'}
       </p>
       {ssh ? (
         <>
@@ -822,8 +822,8 @@ function SshHostList({
         className="rounded-well border border-border bg-surface-sunken px-3 py-2 text-[11.5px] leading-[1.5] text-fg-muted"
       >
         {list.found
-          ? 'Your ssh config names no host without a wildcard. Type the target you give ssh below.'
-          : 'This PC has no ssh config. Type the target you give ssh below, such as you@build-box.'}
+          ? 'Your SSH config only lists patterns. Enter the SSH target below.'
+          : 'Floti couldn’t find an SSH config on this computer. Enter an SSH target below, such as you@build-box.'}
       </p>
     )
   }
@@ -947,10 +947,10 @@ function InstallScreen({ name, offer }: { name: string; offer: InstallOffer }): 
   const { found, system, action, talks } = offer
   const lead =
     action === 'install'
-      ? `floti isn’t on ${name} yet. It installs in your user folder, with no admin rights.`
+      ? `The Floti host isn’t on ${name} yet. Floti installs it in your user folder. No administrator access is needed.`
       : talks
-        ? `${name} has floti ${found?.version ?? ''}, older than the floti ${offer.version} this Floti carries.`
-        : `${name} has floti ${found?.version ?? ''}, too old for this Floti to talk to.`
+        ? `${name} has host version ${found?.version ?? ''}. This app includes ${offer.version}.`
+        : `Update the host on ${name} to connect. It’s running ${found?.version ?? ''}.`
   return (
     <div data-add-host-install={action} className="flex flex-col gap-3.5">
       <p className="text-[11.5px] leading-[1.55] text-fg-muted">{lead}</p>
@@ -1042,8 +1042,8 @@ function Agents({ name, rows, error }: { name: string; rows: AgentRow[] | null; 
       {rows === null || rows.length === 0 ? (
         <p data-add-host-agents-unknown className="text-[11.5px] leading-[1.5] text-fg-muted">
           {rows === null
-            ? `Floti can’t tell which agents are on ${name}${error === null ? '.' : `: ${error}`}`
-            : `${name} named no agents.`}
+            ? `Floti couldn’t check which programs are installed on ${name}${error === null ? '.' : `: ${error}`}`
+            : `${name} listed no programs.`}
         </p>
       ) : (
         <ul className="flex flex-col gap-1.5">

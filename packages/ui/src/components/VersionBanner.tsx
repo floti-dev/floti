@@ -57,8 +57,8 @@ export function VersionBanner({
         {kind === 'outside-range'
           ? `${name} ${version ?? ''} is outside the range Floti was tested against (${range.min} up to ${range.max}). Nothing is blocked; if a launch misbehaves, suspect this first.`
           : kind === 'unanswered'
-            ? (error ?? `${name} was found but did not report its version.`)
-            : (error ?? `${name} was not found. Its sessions cannot launch until it is.`)}
+            ? (error ?? `${name} is installed, but its version is unknown.`)
+            : (error ?? `Floti couldn’t find ${name}. Install it, or set its location in Settings, to start sessions with it.`)}
       </span>
       {kind === 'missing' && (
         <button

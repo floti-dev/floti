@@ -108,8 +108,8 @@ const CONNECTION_CHIP: Record<RemoteHostConnection['state'], { tone: ChipTone; l
   keyChanged: { tone: 'danger', label: 'Key changed' },
   failed: { tone: 'danger', label: 'Cannot connect' },
   missing: { tone: 'warn', label: 'floti not found' },
-  tooOld: { tone: 'warn', label: 'floti too old' },
-  newer: { tone: 'warn', label: 'Newer floti' },
+  tooOld: { tone: 'warn', label: 'Host too old' },
+  newer: { tone: 'warn', label: 'Host is newer' },
   startsAtSignIn: { tone: 'neutral', label: 'Starts at next sign-in' }
 }
 
@@ -131,7 +131,7 @@ export function HostsSettings({
     <Group
       name="hosts"
       title="Hosts"
-      hint="Hosts on your other computers, reached with your own ssh or a command you choose. Each runs its own sessions."
+      hint="Connect to another computer over SSH or with a command you choose. Sessions run on that computer."
     >
       {localHost !== null && (
         <>
@@ -142,8 +142,7 @@ export function HostsSettings({
       {hosts.length === 0 && (
         <div data-settings-hosts-empty className="flex flex-col items-start gap-2 py-1.5">
           <p className="text-[12px] text-fg-muted">
-            No other hosts yet. A host is Floti on another computer, such as a server or your other PC, reached with
-            your own ssh.
+            No other computers yet. Add one to run sessions there.
           </p>
           <Action data-settings-hosts-empty-add onClick={onAdd}>
             <span className="flex items-center gap-1.5">
@@ -169,7 +168,7 @@ export function HostsSettings({
       ))}
       {hosts.length > 0 && (
         <p className="mt-3 text-[11px] leading-[1.5] text-fg-subtle">
-          Remove forgets a host on this PC. Its sessions keep running there, and your ssh config is not touched.
+          Remove takes a computer off this list. Its sessions keep running and your SSH config doesn’t change.
         </p>
       )}
     </Group>
@@ -367,26 +366,25 @@ function ConnectionDetail({ connection, host }: { connection: RemoteHostConnecti
   if (connection.state === 'tooOld') {
     return (
       <p data-settings-host-too-old className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
-        {host.name}’s floti is too old for this Floti: it speaks protocol{' '}
-        <span className="font-mono text-fg">{connection.host}</span>, and this Floti speaks{' '}
-        <span className="font-mono text-fg">{connection.client}</span>. Update floti there.
+        The Floti host on {host.name} is too old for this Floti desktop. Update it to connect. Host protocol{' '}
+        <span className="font-mono text-fg">{connection.host}</span> · Desktop protocol{' '}
+        <span className="font-mono text-fg">{connection.client}</span>.
       </p>
     )
   }
   if (connection.state === 'newer') {
     return (
       <p data-settings-host-newer className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
-        {host.name} runs a newer floti than this Floti: it speaks protocol{' '}
-        <span className="font-mono text-fg">{connection.host}</span>, and this Floti speaks{' '}
-        <span className="font-mono text-fg">{connection.client}</span>. Update Floti on this PC, then it connects.
+        The Floti host on {host.name} is newer than this Floti desktop. Update the desktop app on this computer to connect. Host protocol{' '}
+        <span className="font-mono text-fg">{connection.host}</span> · Desktop protocol{' '}
+        <span className="font-mono text-fg">{connection.client}</span>.
       </p>
     )
   }
   if (connection.state === 'startsAtSignIn') {
     return (
       <p data-settings-host-starts-at-sign-in className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
-        floti is installed on {host.name}. Nobody is signed in there, so its host starts at the next sign-in, and Floti
-        connects then.
+        The Floti host is installed on {host.name}. It will start at the next sign-in there, and Floti will connect then.
       </p>
     )
   }
@@ -491,9 +489,9 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
     } else if (check.kind === 'noBuild') {
       show({
         step: 'problem',
-        title: `There is no floti Floti can install on ${name}`,
+        title: `The Floti host isn’t available for ${name}`,
         line: check.reason,
-        fix: `Nothing was installed or added: that computer (${check.system.label}) can’t be a host yet.`
+        fix: `Nothing was installed or added: Floti can’t run a host on ${check.system.label} yet.`
       })
     } else {
       show({
@@ -683,8 +681,8 @@ export function OfferDetails({ name, offer }: { name: string; offer: InstallOffe
   const { system, found, action, how, version, folder, sessions } = offer
   const update = action === 'update'
   const behind = offer.talks
-    ? `${name} has floti ${found?.version ?? ''}, older than the floti ${version} this Floti carries.`
-    : `${name} has floti ${found?.version ?? ''}, too old for this Floti to talk to.`
+    ? `${name} has host version ${found?.version ?? ''}. This app includes ${version}.`
+    : `Update the host on ${name} to connect. It’s running ${found?.version ?? ''}.`
   const to =
     offer.updatesTo !== undefined && offer.updatesTo !== null
       ? `, which updates it to ${offer.updatesTo}, the newest floti on its channel`
@@ -729,14 +727,14 @@ export function OfferDetails({ name, offer }: { name: string; offer: InstallOffe
           </li>
           <li>
             {system.os === 'windows'
-              ? 'Runs floti setup: the host starts now, and again at each sign-in, and the folder goes on your Path there if it is not on it'
-              : 'Runs floti setup: the host starts now, and again at each sign-in, and if the folder is not on PATH there, one line that puts it there goes at the end of the startup file your shell reads'}
+              ? 'Runs floti setup. The host starts now and at each sign-in, and the folder is added to your Windows Path if needed'
+              : 'Runs floti setup. The host starts now and at each sign-in, and if needed a line that puts the folder on PATH is added to your shell’s startup file'}
           </li>
         </ul>
       )}
       {how === 'download' && (
         <p className="text-[11px] leading-[1.5] text-fg-subtle">
-          This PC has no floti for {system.label}, so {name} fetches its own. This PC sends only to {name}.
+          The Floti host included with this app isn’t built for {system.label}, so {name} downloads its own. This app sends nothing to other computers.
         </p>
       )}
     </>
@@ -770,14 +768,14 @@ function FlotiUpdateSteps({
       </li>
       <li data-settings-host-offer-sessions>
         {sessions === null
-          ? 'The host there restarts on it and takes its sessions back from its session keeper. Floti cannot tell beforehand whether the new floti takes every one back; any it cannot are ended and offered back when it starts'
+          ? 'The host restarts. Some sessions may end, and Floti will offer to resume those'
           : sessions === 0
-            ? 'The host there restarts on it and takes every session back from its session keeper: no session ends'
-            : `The host there restarts on it, ending ${sessionsWord(sessions)}, whose session keeper the new floti cannot take back; they are offered back when it starts`}
+            ? 'The host restarts. All sessions keep running'
+            : `The host restarts and ends ${sessionsWord(sessions)}. Floti will offer to resume them afterward`}
       </li>
       <li data-settings-host-offer-app>
         {via === 'connection'
-          ? 'Where the desktop app is installed there and older, replaces it too: Floti there is closed for it, its sessions kept running, and opened again once it is replaced'
+          ? 'If the computer has an older desktop app, it is updated too. The app closes and reopens, and its sessions keep running'
           : 'Leaves the desktop app there as it is: its own host offers it the update'}
       </li>
     </ul>

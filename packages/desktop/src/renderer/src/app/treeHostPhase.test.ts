@@ -40,7 +40,7 @@ describe('treeHostPhase', () => {
     const notFound = 'bash: line 1: floti: command not found'
     expect(treeHostPhase(BUILD_BOX, { state: 'missing', lastLine: notFound }, WAS_LIVE)).toEqual({
       kind: 'reconnecting',
-      failure: { reason: 'build-box’s login has no floti to run', lastLine: notFound, retrying: true }
+      failure: { reason: 'The Floti host isn’t installed on build-box', lastLine: notFound, retrying: true }
     })
   })
 
@@ -56,7 +56,7 @@ describe('treeHostPhase', () => {
     const notFound = 'bash: line 1: floti: command not found'
     expect(treeHostPhase(BUILD_BOX, { state: 'missing', lastLine: notFound }, NEVER)).toEqual({
       kind: 'unreachable',
-      failure: { reason: 'build-box’s login has no floti to run', lastLine: notFound, retrying: true }
+      failure: { reason: 'The Floti host isn’t installed on build-box', lastLine: notFound, retrying: true }
     })
   })
 
@@ -64,15 +64,15 @@ describe('treeHostPhase', () => {
     for (const listing of [NEVER, WAS_LIVE]) {
       expect(treeHostPhase(BUILD_BOX, { state: 'keyChanged' }, listing)).toEqual({
         kind: 'unreachable',
-        failure: { reason: 'build-box proved another key than the one this PC pinned for it', retrying: false }
+        failure: { reason: 'The host key for build-box changed, so Floti stopped the connection', retrying: false }
       })
       expect(treeHostPhase(BUILD_BOX, { state: 'tooOld', host: '3.1', client: '3.2' }, listing)).toEqual({
         kind: 'unreachable',
-        failure: { reason: 'build-box’s floti is too old for this Floti', retrying: false }
+        failure: { reason: 'The Floti host on build-box is too old for this Floti desktop', retrying: false }
       })
       expect(treeHostPhase(BUILD_BOX, { state: 'newer', host: '4.0', client: '3.2' }, listing)).toEqual({
         kind: 'unreachable',
-        failure: { reason: 'build-box’s floti speaks protocol 4.0, newer than this Floti’s 3.2', retrying: false }
+        failure: { reason: 'The Floti host on build-box speaks protocol 4.0, newer than this Floti desktop (3.2)', retrying: false }
       })
     }
   })

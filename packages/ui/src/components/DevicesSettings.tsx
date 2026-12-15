@@ -70,7 +70,7 @@ export function DevicesSettings({ hosts, onDisconnect }: DevicesSettingsProps): 
     <Group
       name="devices"
       title="Devices"
-      hint="The devices attached to each host you are connected to, as they come and go. Disconnect closes a device’s connections there; its sessions keep running."
+      hint="The devices connected to each host. Disconnecting a device closes its connections to that host. Its sessions keep running."
     >
       {hosts.length === 0 && (
         <p data-settings-devices-none className="py-1.5 text-[12px] text-fg-muted">

@@ -14,7 +14,7 @@ describe('VersionBanner', () => {
   it('offers Locate only when claude is missing', () => {
     banner({ kind: 'missing' })
     expect(screen.getByRole('button', { name: 'Locate Claude Code…' })).toBeTruthy()
-    expect(screen.getByText(/was not found/)).toBeTruthy()
+    expect(screen.getByText(/couldn’t find/)).toBeTruthy()
   })
 
   it('offers no Locate when claude did not answer', () => {

@@ -165,11 +165,11 @@ describe('the add-a-host dialog', () => {
 
   it('S4: with no ssh config, or one naming only wildcard Hosts, the list says so and the typed target is the way in', async () => {
     const none = world({ config: { found: false, hosts: [] } })
-    expect((await within(none.dialog()).findByText(/This PC has no ssh config\./)).textContent).toContain('Type the target')
+    expect((await within(none.dialog()).findByText(/couldn’t find an SSH config/)).textContent).toContain('Enter an SSH target')
     cleanup()
     const wild = world({ config: { found: true, hosts: [] } })
     expect(
-      (await within(wild.dialog()).findByText(/names no host without a wildcard/)).getAttribute('data-add-host-ssh-empty')
+      (await within(wild.dialog()).findByText(/only lists patterns/)).getAttribute('data-add-host-ssh-empty')
     ).toBe('wildcards')
   })
 
@@ -257,7 +257,7 @@ describe('the add-a-host dialog', () => {
     expect(within(w.dialog()).getByRole('heading').textContent).toBe('Install floti on build-box?')
     expect(w.dialog().querySelector('[data-settings-host-offer-system]')?.textContent).toBe('Linux · x86_64')
     expect(w.dialog().querySelector('[data-settings-host-offer-found]')?.textContent).toBe('floti not found')
-    expect(w.dialog().textContent).toContain('floti isn’t on build-box yet. It installs in your user folder, with no admin rights.')
+    expect(w.dialog().textContent).toContain('The Floti host isn’t on build-box yet. Floti installs it in your user folder. No administrator access is needed.')
     expect(w.button('Back')).toBeTruthy()
     expect(w.actions.install).not.toHaveBeenCalled()
 
@@ -379,8 +379,8 @@ describe('the add-a-host dialog', () => {
     ['S12', { kind: 'failed', lastLine: 'ssh: connect to host 10.0.0.7 port 22: Connection timed out' }, 'unreachable', 'Can’t reach build-box'],
     ['S14', { kind: 'failed', lastLine: 'Host key verification failed.', said: 'No ED25519 host key is known for build-box and you have requested strict checking.\nHost key verification failed.' }, 'unknownKey', 'ssh does not trust build-box yet'],
     ['S15', { kind: 'failed', lastLine: 'Welcome to build-box!', cause: 'loginOutput' }, 'loginOutput', 'build-box’s shell prints text at login'],
-    ['S16', { kind: 'noBuild', system: { os: null, cpu: 'arm64', label: 'FreeBSD · arm64' }, reason: 'There is no floti for FreeBSD · arm64 yet.' }, 'noBuild', 'There is no floti for FreeBSD on arm64 yet'],
-    ['S18', { kind: 'newer', found: { version: '3.2.0', protocol: '2.0' }, ours: '1.0', desktop: '3.0.0' }, 'newer', 'build-box runs floti 3.2.0, newer than this Floti 3.0.0']
+    ['S16', { kind: 'noBuild', system: { os: null, cpu: 'arm64', label: 'FreeBSD · arm64' }, reason: 'There is no floti for FreeBSD · arm64 yet.' }, 'noBuild', 'The Floti host isn’t available for FreeBSD on arm64 yet'],
+    ['S18', { kind: 'newer', found: { version: '3.2.0', protocol: '2.0' }, ours: '1.0', desktop: '3.0.0' }, 'newer', 'The Floti host on build-box is version 3.2.0, newer than this Floti desktop (3.0.0)']
   ] as const)('%s: a check that fails as %s says what went wrong, with the line and the fix', async (_scenario, check, kind, title) => {
     const w = world()
     await pick(w)
@@ -424,9 +424,9 @@ describe('the add-a-host dialog', () => {
       said: `curl: (22) The requested URL returned error: 404\n${lastLine}`
     })
     await vi.waitFor(() => expect(w.step()).toBe('failed'))
-    expect(within(w.dialog()).getByRole('heading').textContent).toBe('floti 3.0.0 has no published build to download')
+    expect(within(w.dialog()).getByRole('heading').textContent).toBe('The Floti host 3.0.0 has no published build to download')
     expect(w.dialog().querySelector('[data-add-host-line]')?.textContent).toBe(lastLine)
-    expect(w.dialog().querySelector('[data-add-host-fix]')?.textContent).toBe('Update Floti on this PC, then try again.')
+    expect(w.dialog().querySelector('[data-add-host-fix]')?.textContent).toBe('Update the Floti desktop app on this computer, then try again.')
     expect(w.dialog().textContent).not.toMatch(/github\.com|reaches/)
   })
 
@@ -444,7 +444,7 @@ describe('the add-a-host dialog', () => {
     w.checks[0]?.answer.resolve({ kind: 'offer', id: 'offer-1', offer: old })
     await vi.waitFor(() => expect(w.step()).toBe('install'))
     expect(within(w.dialog()).getByRole('heading').textContent).toBe('Update floti on build-box?')
-    expect(w.dialog().textContent).toContain('build-box has floti 2.9.0, too old for this Floti to talk to.')
+    expect(w.dialog().textContent).toContain('Update the host on build-box to connect. It’s running 2.9.0.')
     expect(w.button('Update floti on build-box, ending 2 sessions')).toBeTruthy()
   })
 

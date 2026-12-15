@@ -149,7 +149,7 @@ describe('SessionTree with hosts on other computers', () => {
     expect(header().getAttribute('data-host-state')).toBe('reconnecting')
     const word = within(header()).getByText('reconnecting')
     expect(word.className).toContain('text-warn')
-    expect(word.getAttribute('title')).toBe('The connection to build-box dropped; trying again. Its sessions there run on.')
+    expect(word.getAttribute('title')).toBe('Lost the connection to build-box. Reconnecting. Its sessions are still running.')
     expect(remote().querySelector('[data-host-phase="reconnecting"]')?.textContent).toBe('Reconnecting to build-box…')
     expect(remote().querySelector('[data-host-rows]')?.getAttribute('data-host-rows')).toBe('dimmed')
     expect(within(remote()).getByTitle('/home/you/work/infra/repos/api')).toBeTruthy()
@@ -402,7 +402,7 @@ describe('SessionTree with hosts on other computers', () => {
     expect(header.getAttribute('data-host-state')).toBe('waiting')
     expect(header.textContent).toContain('waiting')
     expect(local().querySelector('[data-host-phase="waiting"]')?.textContent).toBe(
-      'Waiting for the host on This PC…Its sessions show here once it answers.'
+      'Waiting for the host on This PC…Its sessions will appear when the host connects.'
     )
     // The notice says why, once: the tree repeats no refusal and offers no fix of its own.
     expect(view.container.querySelector('[data-empty-state="host-unlisted:local"]')).toBeNull()
@@ -470,9 +470,9 @@ describe('SessionTree with hosts on other computers', () => {
       hostActions
     })
     const header = group(view.container, 'h1').querySelector('[data-host-header]') as HTMLElement
-    const older = within(header).getByRole('button', { name: 'older floti: update floti on build-box' })
-    expect(older.textContent).toBe('older floti')
-    expect(older.getAttribute('title')).toBe('It runs floti 2.4.0; this Floti carries 2.5.0. Press to update floti on build-box.')
+    const older = within(header).getByRole('button', { name: 'Host is older: update the host on build-box' })
+    expect(older.textContent).toBe('Host is older')
+    expect(older.getAttribute('title')).toBe('The host runs 2.4.0; this app includes 2.5.0. Press to update the host on build-box.')
     expect(header.getAttribute('data-host-state')).toBe('live')
     await userEvent.click(older)
     expect(hostActions.onUpdateFloti).toHaveBeenCalledWith('h1')
@@ -490,12 +490,12 @@ describe('SessionTree with hosts on other computers', () => {
     })
     const header = (): HTMLElement => group(view.container, 'h1').querySelector('[data-host-header]') as HTMLElement
     expect(header().querySelector('[data-host-phase-word]')).toBeNull()
-    expect(within(header()).getByRole('button', { name: 'floti too old: update floti on build-box' })).toBeTruthy()
+    expect(within(header()).getByRole('button', { name: 'Host too old: update the host on build-box' })).toBeTruthy()
 
     rerender({ hosts: [buildBox({ phase: refused, floti: { verdict: 'newer', host: '4.0', client: '3.2' } })] })
-    const newer = within(header()).getByText('newer floti')
+    const newer = within(header()).getByText('Host is newer')
     expect(newer.tagName).toBe('SPAN')
-    expect(newer.getAttribute('title')).toBe('It speaks protocol 4.0; this Floti speaks 3.2. Update Floti on this PC.')
+    expect(newer.getAttribute('title')).toBe('The host speaks protocol 4.0; this Floti desktop speaks 3.2. Update the desktop app on this computer.')
     expect(header().querySelector('[data-host-phase-word]')).toBeNull()
   })
 
