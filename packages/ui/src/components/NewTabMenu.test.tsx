@@ -424,7 +424,7 @@ describe('NewTabMenu: agent session', () => {
     // Agent sits between Folder and Profile.
     expect(pickers.map((picker) => picker.id.split('-').at(-1))).toEqual(['folder', 'agent', 'profile'])
     expect(within(popover).getByRole('combobox', { name: 'Folder' })).toHaveProperty('value', floti.path)
-    expect(within(popover).getByRole('combobox', { name: 'Agent' })).toHaveProperty('value', 'research-lead')
+    expect(within(popover).getByRole('combobox', { name: 'Role' })).toHaveProperty('value', 'research-lead')
     expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe(
       'Runs claude in ~\\.harness\\dev\\repos\\floti as the research-lead agent, and --model opus --effort xhigh --permission-mode plan and its tool rules. It can start agents of its own.'
     )
@@ -460,11 +460,11 @@ describe('NewTabMenu: agent session', () => {
     expect(screen.queryByRole('menu', { name: 'Start an agent session' })).toBeNull()
   })
 
-  it('opens the session popover at No agent, and a Recent row starts with No agent', async () => {
+  it('opens the session popover at No role, and a Recent row starts with No role', async () => {
     const { props } = renderMenu({ agents: AGENTS })
     const popover = await chooseSession('Claude Code')
-    expect(within(popover).getByRole('combobox', { name: 'Agent' })).toHaveProperty('value', '')
-    await userEvent.selectOptions(within(popover).getByRole('combobox', { name: 'Agent' }), 'research-lead')
+    expect(within(popover).getByRole('combobox', { name: 'Role' })).toHaveProperty('value', '')
+    await userEvent.selectOptions(within(popover).getByRole('combobox', { name: 'Role' }), 'research-lead')
     const recent = within(popover).getByRole('list', { name: 'Recent' })
     await userEvent.click(within(recent).getAllByRole('button')[1]!)
     const started = vi.mocked(props.onStart).mock.calls.at(-1)?.[0]
@@ -526,10 +526,10 @@ describe('NewTabMenu: one session row per agent CLI', () => {
     const pickers = within(popover).getAllByRole('combobox')
     // Backend sits between Agent and Profile.
     expect(pickers.map((picker) => picker.id.split('-').at(-1))).toEqual(['folder', 'agent', 'backend', 'profile'])
-    expect(within(popover).getByRole('combobox', { name: 'Backend' })).toHaveProperty('value', 'codex')
+    expect(within(popover).getByRole('combobox', { name: 'Program' })).toHaveProperty('value', 'codex')
     // The popover's Backend picker shows the chosen CLI's mark beside its value.
     expect(
-      within(popover).getByRole('combobox', { name: 'Backend' }).parentElement?.querySelector('[data-backend-mark]')?.getAttribute('data-backend-mark')
+      within(popover).getByRole('combobox', { name: 'Program' }).parentElement?.querySelector('[data-backend-mark]')?.getAttribute('data-backend-mark')
     ).toBe('codex')
     expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe('Runs Codex in ~\\.harness\\dev\\repos\\floti.')
     expect(saidBy(popover).toLowerCase()).not.toContain('claude')
@@ -540,7 +540,7 @@ describe('NewTabMenu: one session row per agent CLI', () => {
   it('launches on what its Backend picker shows once changed', async () => {
     const { props } = renderMenu({ agents: withBackends(CLAUDE_CODE, CODEX), defaultBackend: 'codex' })
     const popover = await chooseSession('Codex')
-    await userEvent.selectOptions(within(popover).getByRole('combobox', { name: 'Backend' }), 'Claude Code')
+    await userEvent.selectOptions(within(popover).getByRole('combobox', { name: 'Program' }), 'Claude Code')
     expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe('Runs claude in ~\\.harness\\dev\\repos\\floti.')
     await userEvent.click(within(popover).getByRole('button', { name: 'Start session' }))
     expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'claude-code' }))
@@ -549,7 +549,7 @@ describe('NewTabMenu: one session row per agent CLI', () => {
   it('opens on the default from the single Session row while the backends are read, and a Recent row starts on it', async () => {
     const { props } = renderMenu({ agents: null, defaultBackend: 'codex' })
     const popover = await chooseSession()
-    expect(within(popover).queryByRole('combobox', { name: 'Backend' })).toBeNull()
+    expect(within(popover).queryByRole('combobox', { name: 'Program' })).toBeNull()
     // Unread, Codex has no descriptor: Floti's own name for it stands in.
     expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe('Runs Codex in ~\\.harness\\dev\\repos\\floti.')
     const recent = within(popover).getByRole('list', { name: 'Recent' })
@@ -565,7 +565,7 @@ describe('NewTabMenu: one session row per agent CLI', () => {
     await userEvent.click(screen.getByText('lead'))
     const popover = screen.getByRole('dialog', { name: 'New session' })
     // lead runs on Claude Code alone: one backend, no picker.
-    expect(within(popover).queryByRole('combobox', { name: 'Backend' })).toBeNull()
+    expect(within(popover).queryByRole('combobox', { name: 'Program' })).toBeNull()
     await userEvent.click(within(popover).getByRole('button', { name: 'Start session' }))
     expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'claude-code', agent: 'lead' }))
   })

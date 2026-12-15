@@ -202,7 +202,7 @@ describe('the settings table', () => {
     expect(settingHint('sessionAgents')).toBe(settingEntry('sessionAgents').description)
     expect(() => settingEntry('paneLayout')).toThrow()
     expect(findSettingEntry('paneLayout')).toBeNull()
-    expect(findSettingEntry('agentDepth')?.label).toBe('Depth')
+    expect(findSettingEntry('agentDepth')?.label).toBe('Delegation depth')
   })
 
   it('says a value as the page would', () => {

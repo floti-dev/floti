@@ -317,7 +317,7 @@ export function worktreePlan(
   if (project.git === null) {
     return {
       kind: 'refused',
-      reason: `${agent.name} works in a worktree of its own, and ${folderShown} is not in a git repository. Pick a folder in one, or No agent.`
+      reason: `${agent.name} works in a worktree of its own, and ${folderShown} is not in a git repository. Pick a folder in one, or No role.`
     }
   }
   const separator = project.path.includes('\\') && !project.path.includes('/') ? '\\' : '/'

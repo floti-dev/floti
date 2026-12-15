@@ -286,7 +286,7 @@ describe('Settings across hosts', () => {
       [...group.querySelectorAll('[data-settings-unknown-row]')].map((row) => row.getAttribute('data-settings-unknown-row'))
     ).toEqual([
       'Let sessions see each other',
-      "Sessions can use Floti's window",
+      'Let sessions open views and change settings',
       'Let sessions drive the browser',
       'Sessions can start agents'
     ])
@@ -307,7 +307,7 @@ describe('Settings across hosts', () => {
 
     expect(document.querySelector('[data-settings-host-line]')).toBeNull()
     const claude = screen.getByRole('region', { name: 'Agents in this browser' })
-    expect((within(claude).getByRole('checkbox', { name: 'Hold agents to localhost' }) as HTMLInputElement).checked).toBe(true)
+    expect((within(claude).getByRole('checkbox', { name: 'Limit agents to localhost' }) as HTMLInputElement).checked).toBe(true)
     expect(screen.queryByRole('checkbox', { name: 'Let sessions drive the browser' })).toBeNull()
 
     await userEvent.click(within(claude).getByRole('button', { name: 'Floti host › Tools' }))

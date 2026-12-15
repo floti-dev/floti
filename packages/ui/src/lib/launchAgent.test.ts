@@ -482,7 +482,7 @@ describe('worktreePlan', () => {
     expect(worktreePlan(worker, { ...repo, git: null }, 'notes', '~\\notes')).toEqual({
       kind: 'refused',
       reason:
-        'worker works in a worktree of its own, and ~\\notes is not in a git repository. Pick a folder in one, or No agent.'
+        'worker works in a worktree of its own, and ~\\notes is not in a git repository. Pick a folder in one, or No role.'
     })
     expect(worktreePlan(researchLead, repo, 'orbit-api', '~\\orbit-api')).toBeNull()
     expect(worktreePlan(null, repo, 'orbit-api', '~\\orbit-api')).toBeNull()

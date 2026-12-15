@@ -1418,7 +1418,7 @@ quarantine nor Windows' mark of the web applies to, and `--noqtn` keeps
 
 A host keeps floti up to date by itself (`crates/host/src/update/background.rs`)
 while its `updateCheck` setting is on: on by default, kept in `floti.db` and
-shown in Settings → Updates as "Update floti by itself". Only a host running
+shown in Settings → Updates as "Update automatically". Only a host running
 floti installed on its own does it; one run from a development build, from
 inside the desktop app, or with `FLOTI_CONFIG_READ_ONLY` set (every
 development run and check) never looks.

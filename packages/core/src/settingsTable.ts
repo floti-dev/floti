@@ -267,21 +267,21 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'paneGap',
       label: 'Space between panes',
-      description: `Pixels of canvas between islands, ${String(PANE_GAP.min)} to ${String(PANE_GAP.max)}.`,
+      description: `Space between panes in pixels, ${String(PANE_GAP.min)} to ${String(PANE_GAP.max)}.`,
       section: 'appearance',
       values: integer(PANE_GAP)
     }),
     plain({
       key: 'cornerRadius',
       label: 'Corner radius',
-      description: 'Panels take it; buttons, fields and popups are one pixel rounder.',
+      description: 'How round panel corners are, in pixels. Buttons, fields and popups are one pixel rounder.',
       section: 'appearance',
       values: integer(CORNER_RADIUS)
     }),
     plain({
       key: 'density',
       label: 'Density',
-      description: 'How tightly lists and the tab strip pack. Text keeps its size.',
+      description: 'Compact reduces the spacing in lists and tabs. Text size stays the same.',
       section: 'appearance',
       values: {
         kind: 'choice',
@@ -377,16 +377,16 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'defaultBackend',
-      label: 'Default agent CLI',
+      label: 'Default program',
       description:
-        'The agent CLI a session starts on when nothing picks another: a launcher, a project’s Start, a profile on Default and a plugin’s session. Kept by each host; one it does not have installed falls back to the first it does.',
+        'New sessions use this program unless you choose another. Each host keeps its own. If a host does not have it installed, that host uses the first program it has.',
       section: 'sessions',
       values: { kind: 'backend' },
       scope: 'host'
     }),
     plain({
       key: 'restoreWithoutAsking',
-      label: 'Resume after a crash without asking',
+      label: 'Restore sessions after a crash without asking',
       description:
         'When Floti stops without shutting down, the next start reopens every session it was running, in the tab it had. Off, it lists them and asks which to reopen.',
       hint: {
@@ -436,7 +436,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'desktopMcp',
-      label: "Sessions can use Floti's window",
+      label: 'Let sessions open views and change settings',
       description:
         "Every session you start gets the floti-desktop tools and floti desktop: asked to show you something, it opens a file, Files, a project's page, History or Settings beside its tab, and the keyboard stays in its terminal. It can read these settings, and change them or narrow what agents may do, with a toast you can undo.",
       section: 'tools',
@@ -445,7 +445,7 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'showChildrenInParentTab',
-      label: "Show children in their parent's tab",
+      label: 'Show agents in the tab of the session that started them',
       description:
         "On this device. A parent's tab shows its running children beside its terminal while its pane has room, and never takes the focus from it. Off, the parent shows alone, with its children as chips in its crumb and rows in the tree.",
       section: 'sessions',
@@ -453,8 +453,8 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'agentChildrenPerParent',
-      label: 'Children per parent',
-      description: 'Sessions one session may have running at once that it started. A start past it is refused.',
+      label: 'Concurrent agents per session',
+      description: 'How many agents one session can run at once. A start past the limit is refused.',
       section: 'agents',
       values: integer(AGENT_CHILDREN_PER_PARENT),
       narrows: noHigher,
@@ -462,9 +462,9 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'agentCommandsPerParent',
-      label: 'Command children per parent',
+      label: 'Concurrent commands per session',
       description:
-        'Commands one session may have running at once that it started with floti agent run. Counted apart from the agent limits: a command takes none of their places, and an agent takes none of this one. A run past it is refused.',
+        'How many commands one session can run at once with floti agent run. Commands and agents are counted separately. A run past the limit is refused.',
       section: 'agents',
       values: integer(AGENT_COMMANDS_PER_PARENT),
       narrows: noHigher,
@@ -472,9 +472,9 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'agentSessionsPerHost',
-      label: 'Agent sessions per host',
+      label: 'Concurrent agents on this host',
       description:
-        'Sessions started by agents that may run on one host at once. Sessions you start yourself count toward none of these limits.',
+        'How many sessions started by agents can run on one host at once. Sessions you start yourself do not count toward these limits.',
       section: 'agents',
       values: integer(AGENT_SESSIONS_PER_HOST),
       narrows: noHigher,
@@ -482,9 +482,9 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'agentDepth',
-      label: 'Depth',
+      label: 'Delegation depth',
       description:
-        'How many generations a family may reach. 2 is a session, the sessions it starts and the ones they start, and no further.',
+        'How many levels of agents can start other agents. At 2, a session can start an agent, and that agent can start one more.',
       section: 'agents',
       values: integer(AGENT_DEPTH),
       narrows: noHigher,
@@ -492,8 +492,8 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'agentStartsPerParent',
-      label: 'Starts per parent',
-      description: 'Sessions one session may start in its life, whether or not they are still running.',
+      label: 'Total agent starts per session',
+      description: 'How many sessions one session can start in total, including ones that have finished.',
       section: 'agents',
       values: integer(AGENT_STARTS_PER_PARENT),
       narrows: noHigher,
@@ -510,19 +510,19 @@ function build(): readonly SettingEntry[] {
 
     plain({
       key: 'browserReach',
-      label: 'Where the pane may go',
+      label: 'Allowed sites',
       description:
-        'Anywhere you navigate to, or this machine only: anything that is not localhost, 127.0.0.1 or ::1 is then refused with a sentence and nothing is fetched.',
+        'Which sites the browser pane can open: all sites, or this machine only. With this machine only, anything that is not localhost, 127.0.0.1 or ::1 is refused and nothing is fetched.',
       hint: {
         local:
           'This machine only. Anything that is not localhost, 127.0.0.1 or ::1 is refused with a sentence and nothing is fetched.',
-        web: 'Anywhere. Floti still opens no page you did not ask for - the pane fetches the address you navigate to and nothing else.'
+        web: 'All sites. Floti still opens no page you did not ask for - the pane fetches the address you navigate to and nothing else.'
       },
       section: 'browser',
       values: {
         kind: 'choice',
         options: [
-          { value: 'web', label: 'Anywhere I navigate to' },
+          { value: 'web', label: 'All sites' },
           { value: 'local', label: 'This machine only' }
         ]
       },
@@ -557,12 +557,12 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'browserMcpLocalOnly',
-      label: 'Hold agents to localhost',
+      label: 'Limit agents to localhost',
       description:
-        'Holds agent sessions’ browser tools to localhost, from a session on any host, even where the pane may go further. Off, they reach as far as the pane does, and never further. Kept on this device.',
+        'Limits the browser tools of agent sessions on any host to localhost, even when the browser pane can open more. Off, agents can open the same sites as the browser pane. Kept on this device.',
       hint: {
-        true: 'Agents’ browser tools reach only pages on this computer, from a session on any host, even where the pane may go further. You can still go anywhere yourself.',
-        false: 'Agents’ browser tools reach as far as the pane does, and never further - the narrower of these two settings always wins.'
+        true: 'Agents on any host can open only pages on this computer, even when the browser pane can open more. You can still open any site yourself.',
+        false: 'Agents can open the same sites as the browser pane. If either setting is more limited, the more limited one applies.'
       },
       section: 'browser',
       values: { kind: 'boolean' },
@@ -571,8 +571,8 @@ function build(): readonly SettingEntry[] {
 
     plain({
       key: 'transcriptArchiveMaxBytes',
-      label: 'Keep at most',
-      description: 'At the limit the oldest conversation is dropped whole. Lowering it can drop some at once.',
+      label: 'Archive size limit',
+      description: 'Floti removes the oldest archived conversations first. Lowering this limit can delete saved copies immediately.',
       section: 'archive',
       values: integer(TRANSCRIPT_ARCHIVE_BYTES),
       session: 'nothing',
@@ -582,9 +582,9 @@ function build(): readonly SettingEntry[] {
 
     plain({
       key: 'updateCheck',
-      label: 'Update floti by itself',
+      label: 'Update automatically',
       description:
-        "This PC's host looks for a newer floti at most once a day and installs it without ending a session. Check now works either way.",
+        "This PC's host checks for a new version at most once a day and installs it without ending sessions. Check now works either way.",
       section: 'updates',
       values: { kind: 'boolean' },
       scope: 'host',

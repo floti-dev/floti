@@ -179,7 +179,7 @@ describe('SettingsPane - Tools', () => {
     const rows = [...tools().querySelectorAll('label')]
     expect(rows.map((row) => row.querySelector('input[type="checkbox"]')?.getAttribute('aria-label'))).toEqual([
       'Let sessions see each other',
-      "Sessions can use Floti's window",
+      'Let sessions open views and change settings',
       'Let sessions drive the browser',
       'Sessions can start agents'
     ])
@@ -218,14 +218,14 @@ describe('SettingsPane - Tools', () => {
 
   it('keeps the choice to let sessions use Floti’s window, on by default', async () => {
     const props = renderPane({ section: 'tools' })
-    const tick = within(tools()).getByRole('checkbox', { name: "Sessions can use Floti's window" }) as HTMLInputElement
+    const tick = within(tools()).getByRole('checkbox', { name: 'Let sessions open views and change settings' }) as HTMLInputElement
     expect(tick.checked).toBe(true)
     await userEvent.click(tick)
     expect(props.onDesktopMcpChange).toHaveBeenCalledWith(false)
     cleanup()
 
     const off = renderPane({ section: 'tools', desktopMcp: false })
-    const offTick = within(tools()).getByRole('checkbox', { name: "Sessions can use Floti's window" }) as HTMLInputElement
+    const offTick = within(tools()).getByRole('checkbox', { name: 'Let sessions open views and change settings' }) as HTMLInputElement
     expect(offTick.checked).toBe(false)
     await userEvent.click(offTick)
     expect(off.onDesktopMcpChange).toHaveBeenCalledWith(true)
@@ -263,7 +263,7 @@ describe('SettingsPane - Sessions: children in their parent’s tab', () => {
   it('keeps the choice, on by default and kept for this device, with no host line', async () => {
     const props = renderPane({ section: 'sessions' })
     const sessions = screen.getByRole('region', { name: 'Sessions' })
-    const tick = within(sessions).getByRole('checkbox', { name: "Show children in their parent's tab" }) as HTMLInputElement
+    const tick = within(sessions).getByRole('checkbox', { name: 'Show agents in the tab of the session that started them' }) as HTMLInputElement
     expect(tick.checked).toBe(true)
     await userEvent.click(tick)
     expect(props.onShowChildrenInParentTabChange).toHaveBeenCalledWith(false)
@@ -273,7 +273,7 @@ describe('SettingsPane - Sessions: children in their parent’s tab', () => {
 
     const off = renderPane({ section: 'sessions', showChildrenInParentTab: false })
     const offTick = within(screen.getByRole('region', { name: 'Sessions' })).getByRole('checkbox', {
-      name: "Show children in their parent's tab"
+      name: 'Show agents in the tab of the session that started them'
     }) as HTMLInputElement
     expect(offTick.checked).toBe(false)
     await userEvent.click(offTick)
@@ -281,7 +281,7 @@ describe('SettingsPane - Sessions: children in their parent’s tab', () => {
   })
 })
 
-describe('SettingsPane - Sessions: Default agent CLI', () => {
+describe('SettingsPane - Sessions: Default program', () => {
   const setup = (id: string, name: string, installed: boolean): AgentSetup => ({
     id,
     name,
@@ -305,7 +305,7 @@ describe('SettingsPane - Sessions: Default agent CLI', () => {
       agents: [setup('claude-code', 'Claude Code', true), setup('codex', 'Codex', true), setup('gemini', 'Gemini', false)]
     })
     const picker = within(screen.getByRole('region', { name: 'Sessions' })).getByRole('combobox', {
-      name: 'Default agent CLI'
+      name: 'Default program'
     }) as HTMLSelectElement
     expect(picker.value).toBe('claude-code')
     expect(Array.from(picker.options).map((option) => option.textContent)).toEqual(['Claude Code', 'Codex'])
@@ -324,12 +324,12 @@ describe('SettingsPane - Sessions: Default agent CLI', () => {
         (within(screen.getByRole('region', { name: 'Sessions' })).getByRole('combobox', { name }) as HTMLSelectElement)
           .options
       ).map((option) => option.textContent ?? '')
-    expect(options('Default agent CLI')).toEqual(['Claude Code', 'Codex (not installed)'])
+    expect(options('Default program')).toEqual(['Claude Code', 'Codex (not installed)'])
     cleanup()
 
     renderPane({ section: 'sessions', defaultBackend: 'codex', agents: null })
     // Unread, the host has not named Codex: Floti's own name for it stands in.
-    expect(options('Default agent CLI')).toEqual(['Codex'])
+    expect(options('Default program')).toEqual(['Codex'])
   })
 })
 
@@ -352,11 +352,11 @@ describe('SettingsPane - Agents', () => {
     renderPane()
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Agents')
-    expect(limit('Children per parent').value).toBe('4')
-    expect(limit('Command children per parent').value).toBe('4')
-    expect(limit('Agent sessions per host').value).toBe('8')
-    expect(limit('Depth').value).toBe('2')
-    expect(limit('Starts per parent').value).toBe('16')
+    expect(limit('Concurrent agents per session').value).toBe('4')
+    expect(limit('Concurrent commands per session').value).toBe('4')
+    expect(limit('Concurrent agents on this host').value).toBe('8')
+    expect(limit('Delegation depth').value).toBe('2')
+    expect(limit('Total agent starts per session').value).toBe('16')
   })
 
   it('S16: shows what the settings hold when they are not the defaults', () => {
@@ -369,11 +369,11 @@ describe('SettingsPane - Agents', () => {
         agentStartsPerParent: 40
       }
     })
-    expect(limit('Children per parent').value).toBe('6')
-    expect(limit('Command children per parent').value).toBe('9')
-    expect(limit('Agent sessions per host').value).toBe('12')
-    expect(limit('Depth').value).toBe('3')
-    expect(limit('Starts per parent').value).toBe('40')
+    expect(limit('Concurrent agents per session').value).toBe('6')
+    expect(limit('Concurrent commands per session').value).toBe('9')
+    expect(limit('Concurrent agents on this host').value).toBe('12')
+    expect(limit('Delegation depth').value).toBe('3')
+    expect(limit('Total agent starts per session').value).toBe('40')
   })
 
   it('S16: keeps a value the user enters, for each limit, on Enter', async () => {
@@ -383,11 +383,11 @@ describe('SettingsPane - Agents', () => {
       await userEvent.clear(field)
       await userEvent.type(field, `${value}{Enter}`)
     }
-    await enter('Children per parent', '6')
-    await enter('Command children per parent', '3')
-    await enter('Agent sessions per host', '20')
-    await enter('Depth', '3')
-    await enter('Starts per parent', '50')
+    await enter('Concurrent agents per session', '6')
+    await enter('Concurrent commands per session', '3')
+    await enter('Concurrent agents on this host', '20')
+    await enter('Delegation depth', '3')
+    await enter('Total agent starts per session', '50')
 
     expect(vi.mocked(props.onAgentLimitsChange).mock.calls).toEqual([
       [{ agentChildrenPerParent: 6 }],
@@ -400,13 +400,13 @@ describe('SettingsPane - Agents', () => {
 
   it('S16: keeps a value on leaving the field, and writes nothing for a value that did not change', async () => {
     const props = renderPane()
-    const field = limit('Depth')
+    const field = limit('Delegation depth')
     await userEvent.clear(field)
     await userEvent.type(field, '4')
     await userEvent.tab()
     expect(props.onAgentLimitsChange).toHaveBeenCalledWith({ agentDepth: 4 })
 
-    const same = limit('Children per parent')
+    const same = limit('Concurrent agents per session')
     await userEvent.click(same)
     await userEvent.tab()
     expect(props.onAgentLimitsChange).toHaveBeenCalledTimes(1)
@@ -419,21 +419,21 @@ describe('SettingsPane - Agents', () => {
       await userEvent.clear(field)
       await userEvent.type(field, `${value}{Enter}`)
     }
-    await enter('Children per parent', '0')
-    await enter('Command children per parent', '500')
-    await enter('Depth', '99')
-    await enter('Starts per parent', '5000')
+    await enter('Concurrent agents per session', '0')
+    await enter('Concurrent commands per session', '500')
+    await enter('Delegation depth', '99')
+    await enter('Total agent starts per session', '5000')
     expect(vi.mocked(props.onAgentLimitsChange).mock.calls).toEqual([
       [{ agentChildrenPerParent: 1 }],
       [{ agentCommandsPerParent: 32 }],
       [{ agentDepth: 8 }],
       [{ agentStartsPerParent: 1000 }]
     ])
-    expect(limit('Children per parent').value).toBe('1')
-    expect(limit('Depth').value).toBe('8')
+    expect(limit('Concurrent agents per session').value).toBe('1')
+    expect(limit('Delegation depth').value).toBe('8')
 
-    await enter('Agent sessions per host', 'many')
-    expect(limit('Agent sessions per host').value).toBe('8')
+    await enter('Concurrent agents on this host', 'many')
+    expect(limit('Concurrent agents on this host').value).toBe('8')
     expect(props.onAgentLimitsChange).toHaveBeenCalledTimes(4)
   })
 
@@ -444,26 +444,26 @@ describe('SettingsPane - Agents', () => {
         .getAllByRole('textbox')
         .map((field) => field.getAttribute('aria-label'))
     ).toEqual([
-      'Children per parent',
-      'Command children per parent',
-      'Agent sessions per host',
-      'Depth',
-      'Starts per parent'
+      'Concurrent agents per session',
+      'Concurrent commands per session',
+      'Concurrent agents on this host',
+      'Delegation depth',
+      'Total agent starts per session'
     ])
     expect(limits().textContent).not.toMatch(/heavy/i)
     expect(limits().querySelector('[data-settings-agent-heavy-per-host]')).toBeNull()
   })
 
-  it('S20: shows Command children per parent at 4, says it is counted apart from the agent limits, and keeps a new number', async () => {
+  it('S20: shows Concurrent commands per session at 4, says it is counted apart from the agent limits, and keeps a new number', async () => {
     const props = renderPane()
-    expect(limit('Command children per parent').value).toBe('4')
-    expect(within(limits()).getByText(/Counted apart from the agent limits/)).toBeTruthy()
+    expect(limit('Concurrent commands per session').value).toBe('4')
+    expect(within(limits()).getByText(/counted separately/)).toBeTruthy()
 
-    const field = limit('Command children per parent')
+    const field = limit('Concurrent commands per session')
     await userEvent.clear(field)
     await userEvent.type(field, '2{Enter}')
     expect(props.onAgentLimitsChange).toHaveBeenCalledWith({ agentCommandsPerParent: 2 })
-    expect(limit('Command children per parent').value).toBe('2')
+    expect(limit('Concurrent commands per session').value).toBe('2')
     // Only the number the person changed is written.
     expect(props.onAgentLimitsChange).toHaveBeenCalledTimes(1)
   })

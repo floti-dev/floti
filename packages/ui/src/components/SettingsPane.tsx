@@ -840,8 +840,8 @@ function AgentBlock({
           data-settings-version-warning
           className="mt-3 rounded-well border border-warn/30 bg-warn/10 px-3 py-2 text-[11.5px] leading-[1.55] text-warn"
         >
-          Floti was tested against {agent.name} {agent.testedRange.min} up to (not including) {agent.testedRange.max}.{' '}
-          {agent.semver ?? agent.version} is outside that, so a flag may have moved. Nothing is blocked.
+          Floti was tested with {agent.name} {agent.testedRange.min} up to (not including) {agent.testedRange.max}.{' '}
+          {agent.semver ?? agent.version} is outside that range, so some options may not work. Nothing is blocked.
         </p>
       )}
 
@@ -995,7 +995,7 @@ function ToolsGroup({
       on: desktopMcp,
       set: onDesktopMcpChange,
       hint: desktopMcp
-        ? `Sessions can open Floti’s views beside them, read and change its settings and diagnose it, in a window attached to ${hostName}.`
+        ? `Sessions can open Flotiâ€™s views beside them, read and change its settings and diagnose it, in a window attached to ${hostName}.`
         : `Off on ${hostName}. Sessions started there get no floti-desktop tools and no floti desktop.`
     },
     {
@@ -1260,7 +1260,7 @@ function AppearanceGroup({
     <Group
       name="appearance"
       title="Appearance"
-      hint="Themes change Floti's chrome. Terminals keep their own colours."
+      hint="The theme changes Floti’s interface. Terminal colors stay the same."
     >
       <div
         role="radiogroup"
@@ -1314,7 +1314,7 @@ function AppearanceGroup({
         <div className="min-w-[220px] flex-1">
           <p className="text-[12.5px] text-fg">Your own themes</p>
           <p className="mt-0.5 text-[11px] leading-[1.5] text-fg-subtle">
-            One JSON file of colours per theme. Saving one repaints Floti.
+            Each theme is one JSON file of colors. Floti updates as soon as you save one.
           </p>
           {/* Its own line, truncated from the left of nothing: a path wrapped
               mid-sentence breaks at whichever backslash the width lands on. */}
@@ -1815,7 +1815,7 @@ export function updateOutcome(
     return {
       state: 'unavailable',
       tone: 'todo',
-      text: 'This is a development run: its host checks for nothing and updates nothing.'
+      text: 'Update checks are turned off in development builds.'
     }
   }
   if (update.unavailable === 'notStandalone') {
@@ -1925,11 +1925,11 @@ function BrowserGroup({
         <Row label={labelOf('browserReach')} hint={hintOf('browserReach', reach)}>
           <Select
             value={reach}
-            label="Where the browser pane may go"
+            label="Allowed sites"
             data-settings-browser-reach={reach}
             onChange={(value) => onReachChange(value as BrowserReach)}
           >
-            <option value="web">Anywhere I navigate to</option>
+            <option value="web">All sites</option>
             <option value="local">This machine only</option>
           </Select>
         </Row>
@@ -2091,7 +2091,7 @@ function SessionsGroup({
       {hostLogFile !== null && (
         <Row
           label="Log file"
-          hint="Where this PC’s host writes what it says about itself, a crash included. It holds no key, code, prompt or session output."
+          hint="Where this PC’s host logs its activity and crashes. The log holds no keys, code, prompts or session output."
         >
           <span
             data-settings-host-log
@@ -2117,7 +2117,7 @@ function AgentsGroup({ overview }: { overview: AgentsOverview | undefined }): JS
             ? `Agents on ${overview.hostName}`
             : `${overview.count} ${overview.count === 1 ? 'agent' : 'agents'} on ${overview.hostName}`
         }
-        hint={`Lead, worker, reviewer and the rest: what a session started as one of them runs with.${
+        hint={`Roles set the instructions and permissions a session runs with, such as lead, worker or reviewer.${
           overview.folder === null ? '' : ` Kept as files in ${overview.folder}.`
         }`}
       >

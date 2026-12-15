@@ -71,7 +71,7 @@ describe('FileView', () => {
 
   it('says a file is gone, binary or too large, and offers somewhere else to open it', () => {
     const { rerender, props } = renderView({ view: { ...VIEW, exists: false, content: '' } })
-    expect(screen.getByText('This file is not there any more')).toBeTruthy()
+    expect(screen.getByText('File moved or deleted')).toBeTruthy()
     // A file that is not there cannot be opened in VS Code; Explorer still can show its folder.
     expect(screen.queryByRole('button', { name: 'Open in VS Code' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Reveal in Explorer' }))

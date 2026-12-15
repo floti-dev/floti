@@ -238,16 +238,16 @@ describe('SettingsPane', () => {
       ],
       Files: [['checkbox', 'Wrap long lines in files']],
       Browser: [
-        ['combobox', 'Where the browser pane may go'],
+        ['combobox', 'Allowed sites'],
         ['combobox', 'Search from the address bar']
       ],
       'Agents in this browser': [
-        ['checkbox', 'Hold agents to localhost'],
+        ['checkbox', 'Limit agents to localhost'],
         ['button', 'Floti host › Tools']
       ],
       Sessions: [
-        ['checkbox', 'Resume after a crash without asking'],
-        ['checkbox', "Show children in their parent's tab"],
+        ['checkbox', 'Restore sessions after a crash without asking'],
+        ['checkbox', 'Show agents in the tab of the session that started them'],
         ['combobox', 'When you quit Floti'],
         ['button', 'Stop host']
       ],
@@ -258,16 +258,16 @@ describe('SettingsPane', () => {
       ],
       'What sessions on This PC get': [
         ['checkbox', 'Let sessions see each other'],
-        ["checkbox", "Sessions can use Floti's window"],
+        ["checkbox", 'Let sessions open views and change settings'],
         ['checkbox', 'Let sessions drive the browser'],
         ['checkbox', 'Sessions can start agents']
       ],
       Agents: [['button', 'Open Agents']],
       Limits: [
-        ['textbox', 'Children per parent'],
-        ['textbox', 'Agent sessions per host'],
-        ['textbox', 'Depth'],
-        ['textbox', 'Starts per parent']
+        ['textbox', 'Concurrent agents per session'],
+        ['textbox', 'Concurrent agents on this host'],
+        ['textbox', 'Delegation depth'],
+        ['textbox', 'Total agent starts per session']
       ],
       Updates: [
         ['checkbox', 'Look for a newer floti once a day and install it'],
@@ -398,7 +398,7 @@ describe('SettingsPane', () => {
           { ...DISCOVERED, id: 'other-agent', name: 'Other agent', tested: false, testedRange: { min: '', max: '' } }
         ]
       })
-      expect(within(block('claude-code')).getByText(/Floti was tested against Claude Code 2\.1\.0 up to/)).toBeTruthy()
+      expect(within(block('claude-code')).getByText(/Floti was tested with Claude Code 2\.1\.0 up to/)).toBeTruthy()
       expect(block('other-agent').querySelector('[data-settings-version-warning]')).toBeNull()
     })
 
@@ -600,7 +600,7 @@ describe('SettingsPane', () => {
       const { rerender } = renderPane({ section: 'updates', update: view({ unavailable: 'readOnly', newest: null }) })
       const updates = group('Updates')
       expect(
-        within(updates).getByText('This is a development run: its host checks for nothing and updates nothing.')
+        within(updates).getByText('Update checks are turned off in development builds.')
       ).toBeTruthy()
       expect(within(updates).getByRole('button', { name: 'Check now' })).toHaveProperty('disabled', true)
       expect(within(updates).queryByRole('button', { name: /^Update to/ })).toBeNull()
@@ -724,7 +724,7 @@ describe('SettingsPane', () => {
   it('turns resuming after a crash without asking on, and says what each answer does', async () => {
     const { props, rerender } = renderPane({ section: 'sessions', restoreWithoutAsking: false })
     const sessions = group('Sessions')
-    const tick = within(sessions).getByRole('checkbox', { name: 'Resume after a crash without asking' })
+    const tick = within(sessions).getByRole('checkbox', { name: 'Restore sessions after a crash without asking' })
     expect(sessions.textContent).toContain('lists the sessions it was running and asks which to reopen')
 
     await userEvent.click(tick)

@@ -243,7 +243,7 @@ describe('NewSessionDialog', () => {
     await userEvent.keyboard('{Control>}{Enter}{/Control}')
     expect(props.onStart).toHaveBeenLastCalledWith(expect.objectContaining({ project: builder, beside: true }))
 
-    await userEvent.click(within(dialog()).getByRole('button', { name: /Start beside/ }))
+    await userEvent.click(within(dialog()).getByRole('button', { name: /Open in split view/ }))
     expect(props.onStart).toHaveBeenCalledTimes(2)
 
     await userEvent.dblClick(within(list()).getByRole('option', { name: 'dev' }))
@@ -398,36 +398,36 @@ const inGit = (of: Project): Project => ({
 
 /** The Agent picker's rows: name, second line, and whether it is disabled. */
 const agentRows = (): { name: string; detail: string; disabled: boolean }[] =>
-  Array.from(picker('Agent').options).map((option) => ({
+  Array.from(picker('Role').options).map((option) => ({
     name: option.label,
     detail: option.dataset.detail ?? '',
     disabled: option.disabled
   }))
 
 describe('NewSessionDialog: the Agent picker', () => {
-  it('comes first at No agent, lists each agent with its description, one that cannot run here and a bad file disabled with why', () => {
+  it('comes first at No role, lists each role with its description, one that cannot run here and a bad file disabled with why', () => {
     renderDialog({ agents: AGENTS })
-    const footer = picker('Agent').closest('div')!
-    expect(within(footer).getAllByRole('combobox')[0]).toBe(picker('Agent'))
-    expect(picker('Agent').value).toBe('')
+    const footer = picker('Role').closest('div')!
+    expect(within(footer).getAllByRole('combobox')[0]).toBe(picker('Role'))
+    expect(picker('Role').value).toBe('')
     expect(agentRows()).toEqual([
-      { name: 'No agent', detail: 'A plain session, as now.', disabled: false },
+      { name: 'No role', detail: 'A session with no role.', disabled: false },
       { name: 'docs-writer', detail: 'Runs only on codex, which This PC does not have.', disabled: true },
       { name: 'research-lead', detail: 'Researches a new project with you and writes the plan.', disabled: false },
       { name: 'worker', detail: 'Does one piece of work in its own worktree.', disabled: false },
       { name: 'deploy-check', detail: 'Cannot be loaded: permission must be plan or auto', disabled: true }
     ])
     // The bad file is set apart under a rule.
-    expect(picker('Agent').querySelector('hr')?.nextElementSibling?.getAttribute('data-agent-option')).toBe(
+    expect(picker('Role').querySelector('hr')?.nextElementSibling?.getAttribute('data-agent-option')).toBe(
       'deploy-check'
     )
-    expect(dialog().querySelector('footer')?.textContent).toContain('Tab Agent')
+    expect(dialog().querySelector('footer')?.textContent).toContain('Tab Role')
     expect(dialog().querySelector('[data-agent-note]')).toBeNull()
   })
 
   it('fills the pickers with the agent’s values, says whose they are, and starts with them and the agent', async () => {
     const props = renderDialog({ agents: AGENTS, initialPath: timepiece.path })
-    await userEvent.selectOptions(picker('Agent'), 'research-lead')
+    await userEvent.selectOptions(picker('Role'), 'research-lead')
     expect(picker('Profile').selectedOptions[0]?.textContent).toBe('dev')
     expect(picker('Model').value).toBe('opus')
     expect(picker('Effort').value).toBe('xhigh')
@@ -454,14 +454,14 @@ describe('NewSessionDialog: the Agent picker', () => {
   it('keeps a picker the person changed, and another agent changes only the untouched ones', async () => {
     const props = renderDialog({ agents: AGENTS, initialPath: timepiece.path })
     await userEvent.selectOptions(picker('Effort'), 'low')
-    await userEvent.selectOptions(picker('Agent'), 'research-lead')
+    await userEvent.selectOptions(picker('Role'), 'research-lead')
     expect(picker('Effort').value).toBe('low')
     expect(picker('Permissions').value).toBe('plan')
     expect(dialog().querySelector('[data-agent-note]')?.textContent).toBe(
       "Model, permissions and profile are research-lead's. Change any of them before starting."
     )
     await userEvent.selectOptions(picker('Permissions'), 'Default')
-    await userEvent.selectOptions(picker('Agent'), '')
+    await userEvent.selectOptions(picker('Role'), '')
     // Back to the folder's profile and its values, but for what was changed.
     expect(picker('Profile').selectedOptions[0]?.textContent).toBe('Timepiece')
     expect(picker('Model').value).toBe('opus')
@@ -477,20 +477,20 @@ describe('NewSessionDialog: the Agent picker', () => {
     renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND] }, initialPath: timepiece.path })
     expect(picker('Model').value).toBe('opus')
     expect(picker('Effort').value).toBe('')
-    expect(within(dialog()).queryByRole('combobox', { name: 'Backend' })).toBeNull()
+    expect(within(dialog()).queryByRole('combobox', { name: 'Program' })).toBeNull()
   })
 
   it('draws the Backend picker with two backends installed, and an agent narrows it to its own', async () => {
     const OTHER: InstalledBackend = { id: 'other-agent', name: 'Other Agent', models: ['small', 'large'], efforts: ['low', 'medium', 'high'], auto: false }
     renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, OTHER] } })
-    expect(Array.from(picker('Backend').options).map((option) => option.textContent)).toEqual([
+    expect(Array.from(picker('Program').options).map((option) => option.textContent)).toEqual([
       'Claude Code',
       'Other Agent'
     ])
-    expect(picker('Backend').value).toBe('claude-code')
-    await userEvent.selectOptions(picker('Agent'), 'research-lead')
+    expect(picker('Program').value).toBe('claude-code')
+    await userEvent.selectOptions(picker('Role'), 'research-lead')
     // One backend left: there is nothing to choose, so no picker.
-    expect(within(dialog()).queryByRole('combobox', { name: 'Backend' })).toBeNull()
+    expect(within(dialog()).queryByRole('combobox', { name: 'Program' })).toBeNull()
   })
 
   it('starts on the default agent CLI, naming it and not Claude Code, and on the first installed when the host lacks it', async () => {
@@ -500,17 +500,17 @@ describe('NewSessionDialog: the Agent picker', () => {
       initialPath: floti.path,
       defaultBackend: 'codex'
     })
-    expect(picker('Backend').value).toBe('codex')
+    expect(picker('Program').value).toBe('codex')
     expect(sentence()).toBe('Runs Codex in ~\\.harness\\dev\\repos\\floti.')
     // Beside its value, the chosen CLI's brand mark.
-    expect(picker('Backend').parentElement?.querySelector('[data-backend-mark]')?.getAttribute('data-backend-mark')).toBe('codex')
+    expect(picker('Program').parentElement?.querySelector('[data-backend-mark]')?.getAttribute('data-backend-mark')).toBe('codex')
     expect(sentence().toLowerCase()).not.toContain('claude')
     await userEvent.keyboard('{Enter}')
     expect(props.onStart).toHaveBeenCalledWith(expect.objectContaining({ backend: 'codex', agent: null }))
     cleanup()
 
     renderDialog({ agents: { ...AGENTS, backends: [CODEX, CLAUDE_BACKEND] }, defaultBackend: 'retired-agent' })
-    expect(picker('Backend').value).toBe('codex')
+    expect(picker('Program').value).toBe('codex')
   })
 
   it('reopens a conversation on the backend that ran it, whatever the default', async () => {
@@ -547,7 +547,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     expect(picker('Model').value).toBe('opus')
     await userEvent.keyboard('{ArrowDown}')
     // Reopening the Codex conversation: Codex's pickers, its default model, no Backend choice.
-    expect(within(dialog()).queryByLabelText('Backend')).toBeNull()
+    expect(within(dialog()).queryByLabelText('Program')).toBeNull()
     expect(picker('Model').value).toBe('')
     expect(Array.from(picker('Model').options).map((option) => option.value)).toEqual(['', 'gpt-6.3', 'gpt-6.3-mini'])
     expect(sentence()).toMatch(/^Reopens “codex refactor” with codex resume in /)
@@ -572,7 +572,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max'])
     expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass', 'Auto'])
 
-    await userEvent.selectOptions(picker('Backend'), 'Other Agent')
+    await userEvent.selectOptions(picker('Program'), 'Other Agent')
     // The folder's profile keeps opus for Claude Code alone: Other Agent
     // starts on its own default.
     expect(picker('Model').value).toBe('')
@@ -603,7 +603,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     // Claude Code keeps its five.
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max'])
 
-    await userEvent.selectOptions(picker('Backend'), 'Codex')
+    await userEvent.selectOptions(picker('Program'), 'Codex')
     await userEvent.selectOptions(picker('Model'), 'gpt-6.2-astra')
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'])
     await userEvent.selectOptions(picker('Model'), 'gpt-6.3-astra')
@@ -633,7 +633,7 @@ describe('NewSessionDialog: the Agent picker', () => {
       sandboxRunsWorkspaceActions: true
     }
     renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, SANDBOXED] }, initialPath: timepiece.path })
-    await userEvent.selectOptions(picker('Backend'), 'Other Agent')
+    await userEvent.selectOptions(picker('Program'), 'Other Agent')
     await userEvent.selectOptions(picker('Permissions'), 'Ask')
     expect(dialog().textContent).not.toMatch(/will not take|starts without/)
     expect(dialog().querySelector('[data-sandbox-note]')?.textContent).toBe(
@@ -644,7 +644,7 @@ describe('NewSessionDialog: the Agent picker', () => {
   it('starts an agent with a command line as a plain tab, saying it gets none of a session’s parts', async () => {
     const watcher = launchAgent('watcher', { command: 'npm run watch', backends: ['shell'], listedBackends: [] })
     const props = renderDialog({ agents: { ...AGENTS, agents: [watcher] }, initialPath: timepiece.path })
-    await userEvent.selectOptions(picker('Agent'), 'watcher')
+    await userEvent.selectOptions(picker('Role'), 'watcher')
     expect(dialog().querySelector('[data-plain-tab]')?.textContent).toBe(
       'watcher runs its command line as a plain tab: no tools, rules, history or workspace parts.'
     )
@@ -669,7 +669,7 @@ describe('NewSessionDialog: the Agent picker', () => {
   it('names the new worktree of an agent that works in one, and outside git refuses with Start off', async () => {
     const repoFolder = inGit(timepiece)
     const props = renderDialog({ agents: AGENTS, projects: [repoFolder, floti], initialPath: repoFolder.path })
-    await userEvent.selectOptions(picker('Agent'), 'worker')
+    await userEvent.selectOptions(picker('Role'), 'worker')
     expect(sentence()).toBe(
       "Runs claude in a new worktree, ~\\.harness\\dev\\repos\\timepiece\\.floti\\worktrees\\timepiece on branch agent/timepiece cut from main, as the worker agent with the Timepiece profile, composing dev and timepiece, and --model opus --permission-mode acceptEdits and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It gets no floti-agents tools."
     )
@@ -677,35 +677,35 @@ describe('NewSessionDialog: the Agent picker', () => {
     await userEvent.click(within(list()).getByRole('option', { name: 'floti' }))
     expect(dialog().querySelector('[data-launch-sentence]')).toBeNull()
     expect(dialog().querySelector('[data-launch-refused]')?.textContent).toBe(
-      'worker works in a worktree of its own, and ~\\.harness\\dev\\repos\\floti is not in a git repository. Pick a folder in one, or No agent.'
+      'worker works in a worktree of its own, and ~\\.harness\\dev\\repos\\floti is not in a git repository. Pick a folder in one, or No role.'
     )
     expect(within(dialog()).getByRole('button', { name: /Start$/ })).toHaveProperty('disabled', true)
-    expect(within(dialog()).getByRole('button', { name: /Start beside/ })).toHaveProperty('disabled', true)
+    expect(within(dialog()).getByRole('button', { name: /Open in split view/ })).toHaveProperty('disabled', true)
     await userEvent.keyboard('{Enter}')
     expect(props.onStart).not.toHaveBeenCalled()
   })
 
-  it('switched to a host without the agent goes back to No agent and says so', async () => {
+  it('switched to a host without the agent goes back to No role and says so', async () => {
     const hosts = [
       { id: 'local', name: 'This PC', remote: false },
       { id: 'buildbox', name: 'buildbox', remote: true }
     ]
     const props = renderDialog({ agents: AGENTS, hosts, host: 'local' })
-    await userEvent.selectOptions(picker('Agent'), 'research-lead')
+    await userEvent.selectOptions(picker('Role'), 'research-lead')
     expect(picker('Model').value).toBe('opus')
     // buildbox's agents arrive once it is switched to.
     lastView!.rerender(
       <NewSessionDialog {...props} host="buildbox" agents={{ ...AGENTS, agents: [workerAgent] }} />
     )
-    expect(picker('Agent').value).toBe('')
+    expect(picker('Role').value).toBe('')
     expect(dialog().querySelector('[data-agent-dropped]')?.textContent).toBe(
-      'buildbox has no agent called research-lead, so Agent is back to No agent.'
+      'buildbox has no role called research-lead, so Role is back to No role.'
     )
     // What the agent had set goes back to what it was before it.
     expect(picker('Effort').value).toBe('')
     // A host that has it keeps it.
-    await userEvent.selectOptions(picker('Agent'), 'worker')
+    await userEvent.selectOptions(picker('Role'), 'worker')
     lastView!.rerender(<NewSessionDialog {...props} host="local" agents={AGENTS} />)
-    expect(picker('Agent').value).toBe('worker')
+    expect(picker('Role').value).toBe('worker')
   })
 })

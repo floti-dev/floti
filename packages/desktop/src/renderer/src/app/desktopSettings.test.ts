@@ -99,7 +99,7 @@ describe('desktop_settings in the window', () => {
     const depth = listed.settings.find((each) => each.name === 'agentDepth')
     expect(depth).toEqual({
       name: 'agentDepth',
-      label: 'Depth',
+      label: 'Delegation depth',
       section: 'agents',
       description: settingsTable().find((entry) => entry.key === 'agentDepth')!.description,
       values: 'a whole number from 1 to 8',
@@ -127,7 +127,7 @@ describe('desktop_settings in the window', () => {
     ])
     // The words a person reads: every setting by name, with what it is and takes.
     expect(sentence).toContain(`agentDepth ${LOCAL_HOST_KEY}: 3 · ${BUILD_BOX}: 2`)
-    expect(sentence).toContain('Depth (Agents, kept per host; narrow only')
+    expect(sentence).toContain('Delegation depth (Agents, kept per host; narrow only')
     // This device's own: one value.
     expect(sentence).toContain('browserMcpLocalOnly = false')
     expect(sentence).toContain('Takes a whole number from 1 to 8. Default 2.')
@@ -217,7 +217,7 @@ describe('desktop_set in the window', () => {
       [{ backendPaths: { 'claude-code': 'C:\\other\\claude.exe' } }, 'is changed only by the user, in Settings > Programs'],
       [{ transcriptArchiveMaxBytes: 2048 }, 'an undo cannot bring them back'],
       // What Floti or its sessions do on their own goes only toward doing less.
-      [{ updateCheck: true }, 'Update floti by itself (updateCheck) can only be narrowed from a session'],
+      [{ updateCheck: true }, 'Update automatically (updateCheck) can only be narrowed from a session'],
       [{ browserSearch: 'bing' }, 'Search from the address bar (browserSearch) can only be narrowed'],
       [{ quitSessions: 'keep' }, 'When you quit Floti (quitSessions) can only be narrowed'],
       [{ restoreWithoutAsking: true }, 'Settings > Sessions'],
@@ -252,7 +252,7 @@ describe('desktop_set in the window', () => {
     expect(result.isError).toBe(true)
     const [sentence] = texts(result)
     expect(sentence).toContain('theme (Theme) takes one of system, light, dark; "purple" is not one.')
-    expect(sentence).toContain('agentDepth (Depth) takes a whole number from 1 to 8; 99 is not one.')
+    expect(sentence).toContain('agentDepth (Delegation depth) takes a whole number from 1 to 8; 99 is not one.')
     expect(sentence).toContain('terminalCursorBlink (Blink the cursor) takes true or false; "yes" is not one.')
     expect(sentence).toContain('paneLayout is not a setting but something Floti remembers')
     expect(sentence).toContain('nonsense is not one of Floti’s settings')
@@ -298,7 +298,7 @@ describe('desktop_set in the window', () => {
     // Naming another host: what this device keeps still lands here, and the answer says so.
     const named = await setSettings(set({ density: 'compact', updateCheck: false }, { host: 'local' }, BUILD_BOX), w.window)
     expect(texts(named)[0]).toContain(
-      'Changed for This PC (local): Density: Compact (density) on this device; Update floti by itself: off (updateCheck) on This PC.'
+      'Changed for This PC (local): Density: Compact (density) on this device; Update automatically: off (updateCheck) on This PC.'
     )
     const elsewhere = await setSettings(set({ terminalFontSize: 16 }, { host: BUILD_BOX }), w.window)
     expect(texts(elsewhere)[0]).toContain('Changed for Build box (build-box): Size: 16 (terminalFontSize) on this device.')

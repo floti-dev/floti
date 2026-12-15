@@ -133,8 +133,8 @@ export function FileView({
 
   if (!view.exists) {
     return (
-      <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="This file is not there any more">
-        It was deleted or renamed since this tab opened. If it comes back, it shows here again.
+      <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="File moved or deleted">
+        Floti reloads this file if it comes back at the same path.
         {handOff}
       </Notice>
     )
