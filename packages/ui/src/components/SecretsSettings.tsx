@@ -117,7 +117,7 @@ export function SecretDialog({
     const host = hostDraft.trim().replace(/\/+$/, '')
     if (host === '') return
     if (!/^https?:\/\/[^\s/]+$/i.test(host)) {
-      setProblem(`"${host}" is not an origin. Write it as https://api.example.com or https://*.example.com.`)
+      setProblem('Enter an address with a scheme, such as https://api.example.com or https://*.example.com.')
       return
     }
     setProblem(null)
@@ -162,12 +162,12 @@ export function SecretDialog({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
         <p className="text-[11px] leading-[1.55] text-fg-muted">
-          Stored encrypted on this computer. A plugin you tick can put it in requests to the hosts you tick, and in
-          the programs it runs; its pages never see the value.
+          Floti stores this secret encrypted on the computer that runs the plugin. Selected plugins can use it in
+          requests to the addresses you allow and in programs they run. Plugin pages can&rsquo;t read the value.
         </p>
 
         {!available && (
-          <DialogProblem>Floti cannot encrypt on this computer, so it will not store a secret.</DialogProblem>
+          <DialogProblem>Encryption is unavailable on this computer. Floti can’t save secrets here.</DialogProblem>
         )}
 
         <label className="mt-4 block">
@@ -236,9 +236,9 @@ export function SecretDialog({
         </fieldset>
 
         <fieldset className="mt-[14px]">
-          <legend className={cn(dialogLabel, 'mb-1.5')}>Hosts it may be sent to</legend>
+          <legend className={cn(dialogLabel, 'mb-1.5')}>Allowed destinations for requests</legend>
           {hostChoices.length === 0 ? (
-            <p className="text-[11px] text-fg-subtle">None. Without a host it reaches only the programs a plugin runs.</p>
+            <p className="text-[11px] text-fg-subtle">No addresses selected. Allowed plugins can still use this secret in programs they run.</p>
           ) : (
             <div className="flex flex-col gap-1">
               {hostChoices.map((host) => (
@@ -372,7 +372,7 @@ export function SecretsPage({
       <Group
         name="secrets"
         title="Secrets"
-        hint="Tokens and keys plugins use in requests, stored encrypted on this computer. Each goes only to the hosts and plugins you allow."
+        hint="Manage encrypted tokens and keys. Choose which plugins can use them and which addresses requests can send them to."
       >
         {unknown ? (
           <p className="pb-1">
@@ -410,7 +410,7 @@ export function SecretsPage({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-mono text-[12px] text-fg">{secret.key}</span>
                   <span className="block truncate font-mono text-[11px] text-fg-subtle">
-                    {secret.hosts.length === 0 ? 'No hosts - programs only' : secret.hosts.join(', ')}
+                    {secret.hosts.length === 0 ? 'Programs only · no addresses selected' : secret.hosts.join(', ')}
                   </span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end">

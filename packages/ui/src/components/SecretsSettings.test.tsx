@@ -105,7 +105,7 @@ describe('SecretDialog', () => {
 
   it('says why it cannot save when this computer cannot encrypt, and does not let it', () => {
     const { onSave } = dialog({ available: false })
-    expect(screen.getByRole('alert').textContent).toContain('cannot encrypt')
+    expect(screen.getByRole('alert').textContent).toContain('Encryption is unavailable')
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: 's3cret' } })
     expect(save()).toHaveProperty('disabled', true)
     fireEvent.click(save())
@@ -117,7 +117,7 @@ describe('SecretDialog', () => {
     const host = screen.getByRole('textbox', { name: 'Another host' })
     fireEvent.change(host, { target: { value: 'api.example.com/path' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add host' }))
-    expect(screen.getByRole('alert').textContent).toContain('is not an origin')
+    expect(screen.getByRole('alert').textContent).toContain('Enter an address with a scheme')
     fireEvent.change(host, { target: { value: 'https://*.example.com/' } })
     fireEvent.keyDown(host, { key: 'Enter' })
     expect(screen.queryByRole('alert')).toBeNull()
@@ -184,7 +184,7 @@ describe('SecretsPage', () => {
     expect(row.textContent).toContain('Sample, gone')
     expect(row.textContent).toContain('3m')
     const programOnly = screen.getByRole('button', { name: /^program-only/ })
-    expect(programOnly.textContent).toContain('No hosts - programs only')
+    expect(programOnly.textContent).toContain('Programs only · no addresses selected')
     expect(programOnly.textContent).toContain('No plugin')
     fireEvent.click(row)
     expect(screen.getByRole('dialog', { name: 'Change sample-token' })).toBeTruthy()

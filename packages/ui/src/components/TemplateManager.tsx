@@ -141,8 +141,7 @@ export function TemplateManager({
       </header>
 
       <p className="shrink-0 px-[22px] pt-2 text-[11px] leading-[1.55] text-fg-muted">
-        A template is a folder. Creating a workspace from it copies the folder in, and that is the
-        whole mechanism - so editing one is a job for your own editor.
+        New workspaces get a copy of the template folder. Edit its files in your usual editor.
       </p>
       <button
         type="button"
@@ -408,7 +407,7 @@ function TemplateDetailPane({
         <div className="space-y-2.5">
           <Field
             label="Folder name"
-            hint="The folder this template is, and what a workspace records as its provenance."
+            hint="New workspaces record this folder name as their template."
           >
             <input
               value={name}
@@ -541,7 +540,7 @@ function FileList({
         <p className="text-[11.5px] text-fg-subtle">Reading…</p>
       ) : detail.files.length === 0 ? (
         <p className="text-[11.5px] leading-[1.55] text-fg-subtle">
-          Nothing in it yet. Copy a skill in below, or open the folder and write one.
+          This template is empty. Copy a skill below or add files to the folder.
         </p>
       ) : (
         <ul data-template-files className="-mx-1 space-y-px">
@@ -590,7 +589,7 @@ function FileList({
                     'hover:bg-hover hover:text-fg'
                   )}
                 >
-                  Make substitutable
+                  Enable variables (.tpl)
                 </button>
               )}
             </li>
@@ -704,7 +703,7 @@ function ImportPicker({
             <p className="mt-2 text-[11.5px] text-fg-subtle">Reading…</p>
           ) : importable.length === 0 ? (
             <p className="mt-2 text-[11.5px] text-fg-subtle">
-              Nothing here to copy - that scope has no skills, commands, agents or settings.
+              No skills, commands, agents or settings to copy from this location.
             </p>
           ) : (
             <ul
@@ -751,11 +750,11 @@ function ImportPicker({
                 setTicked([])
               }}
             >
-              {ticked.length === 0 ? 'Copy in' : `Copy ${ticked.length} in`}
+              {ticked.length === 0 ? 'Copy selected items' : `Copy ${ticked.length} selected ${ticked.length === 1 ? 'item' : 'items'}`}
             </SmallButton>
             <p className="text-[10.5px] leading-[1.5] text-fg-subtle">
-              Copied as plain files, with no link back - a skill&rsquo;s whole folder travels with
-              it.
+              Floti copies the entire skill folder. Files with the same name in the template are
+              replaced. Later edits to the original won&rsquo;t change the copy.
             </p>
           </div>
         </>

@@ -279,7 +279,7 @@ describe('NewSessionDialog', () => {
 
     expect(within(list()).getByRole('option', { name: 'timepiece' }).textContent).toContain('2 running')
     expect(within(dialog()).getByRole('note').textContent).toBe(
-      'Already running here: accruals report, pid 42. Another one means two sessions in one working tree.'
+      'Already running here: accruals report, pid 42. Another one could edit the same files.'
     )
     expect(within(dialog()).getByRole('alert').textContent).toBe('Claude Code CLI not found.')
   })
@@ -296,7 +296,7 @@ describe('NewSessionDialog', () => {
     renderDialog({ projects: many })
     expect(within(dialog()).getByText('3 more - keep typing to narrow them')).toBeTruthy()
     await userEvent.keyboard('zzz')
-    expect(within(dialog()).getByText('Nothing is called “zzz”.')).toBeTruthy()
+    expect(within(dialog()).getByText('No folders match “zzz”.')).toBeTruthy()
     expect(sentence()).toBe('')
   })
 

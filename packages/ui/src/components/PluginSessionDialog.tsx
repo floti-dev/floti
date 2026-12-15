@@ -94,8 +94,8 @@ export function PluginSessionDialog({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-4">
         <p className="text-[11px] leading-[1.55] text-fg-muted">
-          {agent.name} opens in this folder and is sent this as its first message. After that the session is yours:{' '}
-          {pluginName} cannot type into it or read it.
+          {agent.name} will open in this folder with the message below. {pluginName} can&rsquo;t read the
+          session or send more messages.
         </p>
 
         <dl className="mt-4 flex flex-col gap-[14px]">

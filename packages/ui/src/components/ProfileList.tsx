@@ -150,7 +150,7 @@ export function ProfileList({
           title={host === undefined || !host.remote ? 'No profiles yet' : `No profiles on ${host.name} yet`}
           action={newProfile === undefined ? undefined : { label: 'New profile', onClick: newProfile }}
         >
-          Save a folder and an agent, to launch in one click.
+          Save a folder and launch settings for next time.
         </EmptyState>
       ) : (
         <ul

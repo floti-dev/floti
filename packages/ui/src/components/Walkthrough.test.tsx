@@ -38,10 +38,7 @@ describe('Step 1, Welcome', () => {
     expect(screen.getByRole('heading', { name: 'Welcome to Floti' })).toBeTruthy()
     expect(screen.getByText('Step 1 of 5')).toBeTruthy()
     expect(progress()).toEqual(['done', 'todo', 'todo', 'todo', 'todo'])
-    expect(screen.getByText('Be the captain of your fleet.')).toBeTruthy()
-    expect(
-      screen.getByText('Run your coding agents side by side, on this PC or your other computers. A few steps and you’re ready.')
-    ).toBeTruthy()
+    expect(screen.getByText('Run coding sessions side by side on this computer or another one.')).toBeTruthy()
     // Get started has the focus, so Enter moves on.
     expect(document.activeElement).toBe(button('Get started'))
     await userEvent.click(button('Skip setup'))
@@ -51,7 +48,7 @@ describe('Step 1, Welcome', () => {
   })
 })
 
-describe('Step 2, Your agents', () => {
+describe('Step 2, Coding programs', () => {
   function renderAgents(overrides: Partial<AgentsStepProps> = {}): AgentsStepProps {
     const props: AgentsStepProps = {
       agents: [READY],
@@ -73,7 +70,7 @@ describe('Step 2, Your agents', () => {
 
   it('shows an agent that is installed and signed in with its version, and no Check again', () => {
     renderAgents()
-    expect(screen.getByRole('heading', { name: 'Your agents' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Coding programs' })).toBeTruthy()
     expect(screen.getByText('Floti runs the agents you already have.')).toBeTruthy()
     expect(within(row()).getByText('Claude Code')).toBeTruthy()
     expect(within(row()).getByText('claude 2.1.319')).toBeTruthy()
@@ -228,7 +225,7 @@ describe('Step 3, The host on this computer', () => {
     const end = within(quit).getByRole('radio', { name: /End my sessions/ })
     expect(end.getAttribute('aria-checked')).toBe('true')
     expect(end.textContent).toContain('Default')
-    expect(end.textContent).toContain('Like closing a terminal.')
+    expect(end.textContent).toContain('Quitting Floti stops the sessions you started here.')
     const keep = within(quit).getByRole('radio', { name: /Keep them running/ })
     expect(keep.textContent).toContain('Pick them up when you open Floti again.')
     expect(screen.getByText('You can change this in Settings.')).toBeTruthy()
@@ -302,7 +299,7 @@ describe('Step 4, A workspace', () => {
       'Find the ones I havePoint Floti at where they are.'
     ])
     expect(choices[0]?.getAttribute('aria-checked')).toBe('true')
-    expect(screen.getByLabelText('Create it inside')).toHaveProperty('value', 'C:\\Users\\you\\Projects')
+    expect(screen.getByLabelText('Parent folder')).toHaveProperty('value', 'C:\\Users\\you\\Projects')
     await userEvent.click(button('Create workspace'))
     expect(props.onSubmit).toHaveBeenCalledTimes(1)
     await userEvent.click(choices[2] as HTMLElement)
@@ -350,14 +347,13 @@ describe('Step 5, Around the window', () => {
   it('names each place on the rail and History on Ctrl+H, a few words each', () => {
     render(<TourStep onSkip={vi.fn()} onBack={vi.fn()} onContinue={vi.fn()} />)
     expect(screen.getByRole('heading', { name: 'Around the window' })).toBeTruthy()
-    expect(screen.getByText('A quick look around.')).toBeTruthy()
     expect(
       [...document.querySelectorAll('[data-walkthrough-tour]')].map((place) => place.textContent)
     ).toEqual([
       'SessionsWorkspaces and running agents',
       'ProfilesSaved launches',
       'AgentsRoles with their own instructions',
-      'FilesNotes and docs, rendered',
+      'FilesRead notes and documents',
       'BrowserPages for you and your agents',
       'PluginsPanels and tools you add',
       'SettingsHosts, themes and this tour',

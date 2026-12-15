@@ -304,7 +304,7 @@ describe('NewTabMenu: session', () => {
     expect(resume).toHaveProperty('disabled', true)
     expect(resume.getAttribute('title')).toBe('Reading the conversations in floti…')
     rerender(<NewTabMenu {...props} resumable={new Map([[floti.path.toLowerCase(), []]])} />)
-    expect(resume.getAttribute('title')).toBe('Nothing in floti can be reopened')
+    expect(resume.getAttribute('title')).toBe('No conversations to resume in floti.')
   })
 
   it('says why a launch failed, and closes on Escape', async () => {

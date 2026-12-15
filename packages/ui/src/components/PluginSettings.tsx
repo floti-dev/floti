@@ -102,8 +102,8 @@ export function PluginsPage({
         title="Plugins"
         hint={
           remoteHost === undefined
-            ? 'Folders that hold a floti-plugin.json. Each runs in a process of its own and reaches only the hosts, programs and secrets its manifest declares.'
-            : `Folders on ${remoteHost} that hold a floti-plugin.json. Each runs there, in a process of its own, and reaches only the hosts, programs and secrets its manifest declares.`
+            ? 'Choose a folder containing floti-plugin.json. The plugin runs in a separate process. Its manifest lists the addresses, programs and secrets it can use.'
+            : `Choose a folder on ${remoteHost} containing floti-plugin.json. The plugin runs there in a separate process. Its manifest lists the addresses, programs and secrets it can use.`
         }
       >
         {remoteHost !== undefined && typing !== null && (
@@ -148,7 +148,7 @@ export function PluginsPage({
             size="list"
             name="plugins-unavailable"
             icon={<PlugIcon width={18} height={18} />}
-            title={remoteHost === undefined ? 'The local host could not be reached' : `Unknown: ${remoteHost} could not be read`}
+            title={remoteHost === undefined ? 'The local host could not be reached' : `Couldn’t load plugins from ${remoteHost}.`}
           >
             {unavailable}
           </EmptyState>
@@ -288,7 +288,7 @@ export function PluginPage({
       sole={false}
       aside={
         <>
-          <Action onClick={onReload} data-plugin-reload title="Read the folder again and restart its pages">
+          <Action onClick={onReload} data-plugin-reload title="Reload the plugin folder and restart its pages">
             <span className="flex items-center gap-1.5">
               <RefreshIcon width={11} height={11} />
               Reload
@@ -359,7 +359,7 @@ export function PluginPage({
       )}
 
       {loaded && looseSecrets.length > 0 && (
-        <Group name="plugin-secrets" title="Secrets" hint="Values it puts in requests and programs. Its pages never see them.">
+        <Group name="plugin-secrets" title="Secrets" hint="The plugin can use these secrets in requests and programs. Its pages can’t read the values.">
           {looseSecrets.map((entry, index) => (
             <div key={entry.key}>
               {index > 0 && <Divider />}
@@ -378,7 +378,7 @@ export function PluginPage({
         <Group
           name="plugin-network"
           title="Network"
-          hint="The only origins it can reach. Redirects are checked against the same list."
+          hint="The plugin can contact only these addresses, including after a redirect."
         >
           {plugin.network.length === 0 ? (
             <p className="text-[12px] text-fg-muted">None. It makes no requests.</p>
@@ -397,7 +397,7 @@ export function PluginPage({
       {loaded && plugin.runsPrograms && (
         <Group name="plugin-programs" title="Programs">
           <div className="pb-2.5">
-            <Verdict tone="warn" text="Runs programs on this computer, with your rights." data-plugin-runs-programs />
+            <Verdict tone="warn" text={`Programs run with your account’s permissions on ${hostName ?? 'this computer'}.`} data-plugin-runs-programs />
           </div>
           <ul className="flex flex-col gap-1.5 pl-6" data-plugin-exec>
             {plugin.exec.map((program) => (
@@ -436,14 +436,14 @@ export function PluginPage({
             {plugin.seesSessions && (
               <Verdict
                 tone="warn"
-                text="Sees the sessions Floti starts: names, folders and whether each is working. Never what is said in them."
+                text="Can see the names, folders and status of sessions started in Floti. Conversation text stays private."
                 data-plugin-sees-sessions
               />
             )}
             {plugin.startsSessions && (
               <Verdict
                 tone="warn"
-                text="Can ask to start sessions. You see the folder and first message of each, and start it or not."
+                text="Can request a new session. You review the folder and first message before it starts."
                 data-plugin-starts-sessions
               />
             )}
@@ -455,7 +455,7 @@ export function PluginPage({
         <SessionTools agent={plugin.agent} pluginOn={plugin.enabled} onSetTools={onSetTools} />
       )}
 
-      <Group name="plugin-log" title="Log" hint="What its programs and service printed, and what Floti noted. The last 500 lines.">
+      <Group name="plugin-log" title="Log" hint="The last 500 lines from the plugin’s programs, service and Floti’s log.">
         <PluginLog log={log} />
       </Group>
 
@@ -515,7 +515,7 @@ function SessionTools({
   const state = !pluginOn
     ? 'The plugin is turned off, so no session has them.'
     : agent.enabled
-      ? `Sessions Floti starts get them as ${agent.server}. Turning this off takes them from sessions already running.`
+      ? `Sessions use these tools through ${agent.server}. Turning them off removes them from running sessions too.`
       : 'No session gets them.'
   const hint = agent.tools.some((tool) => tool.readOnly)
     ? "Agent sessions can call these. Its background answers, and the answer goes into the session's conversation. Read-only ones run without asking; the others ask first."
@@ -524,12 +524,12 @@ function SessionTools({
     <Group name="plugin-tools" title="Tools for sessions" hint={hint}>
       <label className="flex items-center justify-between gap-4 py-1.5" data-plugin-tools-switch>
         <span className="min-w-[220px] flex-1">
-          <span className="block text-[12.5px] text-fg">Offer to sessions</span>
+          <span className="block text-[12.5px] text-fg">Allow sessions to use these tools</span>
           <span className="mt-0.5 block text-[11px] leading-[1.5] text-fg-subtle" data-plugin-tools-state>
             {state}
           </span>
         </span>
-        <Checkbox checked={agent.enabled} onChange={() => onSetTools(!agent.enabled)} label="Offer to sessions" />
+        <Checkbox checked={agent.enabled} onChange={() => onSetTools(!agent.enabled)} label="Allow sessions to use these tools" />
       </label>
       <ul className="mt-2 flex flex-col gap-1.5 pl-6" data-plugin-tools>
         {agent.tools.map((tool) => (
@@ -564,8 +564,8 @@ function backgroundSentence(background: NonNullable<PluginInfo['background']>): 
       return 'Its background is not running.'
     case 'crashed':
       return background.error === null
-        ? 'Its background stopped. Reload starts it again.'
-        : `Its background stopped: ${clause(background.error)}. Reload starts it again.`
+        ? 'The background service stopped. Reload the plugin to restart it.'
+        : `The background service stopped: ${clause(background.error)}. Reload the plugin to restart it.`
   }
 }
 
@@ -684,7 +684,7 @@ function SecretRow({
   onEdit: () => void
 }): JSX.Element {
   const said =
-    state === 'ready' ? 'Stored' : state === 'missing' ? 'Not stored yet' : 'Stored, but this plugin may not use it'
+    state === 'ready' ? 'Stored' : state === 'missing' ? 'Not stored yet' : 'Saved. This plugin doesn’t have permission to use it.'
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1.5" data-plugin-secret={label}>
       <div className="min-w-[220px] flex-1">
@@ -857,12 +857,12 @@ function RemovePluginDialog({
       <DialogHeader icon={<TrashIcon width={13} height={13} />} title={`Remove ${name}?`} onClose={onCancel} />
       <div className="px-[22px] pt-2 pb-1">
         <p className="text-[12px] leading-[1.55] text-fg-muted">
-          Floti forgets the folder and closes the plugin&rsquo;s tabs. Nothing in the folder is deleted, and adding it
-          again brings it back.
+          Floti closes the plugin&rsquo;s tabs. The folder stays on disk, so you can add it again.
+          {ownSecrets.length > 0 && ' Its secrets stay saved unless you delete them below.'}
         </p>
         {ownSecrets.length > 0 && (
           <fieldset className="mt-4">
-            <legend className="mb-1.5 text-[11.5px] text-fg">Also delete the secrets only it uses</legend>
+            <legend className="mb-1.5 text-[11.5px] text-fg">Also delete secrets used only by this plugin</legend>
             <div className="flex flex-col gap-1">
               {ownSecrets.map((key) => (
                 <label key={key} className="flex items-center gap-2.5 py-0.5">

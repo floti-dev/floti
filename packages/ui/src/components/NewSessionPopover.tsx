@@ -358,7 +358,7 @@ export function NewSessionPopover({
         )}
         <span className="flex-1" />
         <span
-          title="The launcher, from the keyboard"
+          title="Open the session launcher"
           className="rounded-xs border border-border px-[5px] font-mono text-[10.5px] leading-4 text-fg-subtle"
         >
           {shortcutLabel('N', { separator: ' ' })}
@@ -481,7 +481,7 @@ export function NewSessionPopover({
               : resumes === undefined
                 ? `Reading the conversations in ${selected.name}…`
                 : resumes.length === 0
-                  ? `Nothing in ${selected.name} can be reopened`
+                  ? `No conversations to resume in ${selected.name}.`
                   : undefined
           }
           onClick={(event) =>

@@ -72,7 +72,7 @@ describe('the setup window', () => {
     openAt({ step: 3, workspace: null })
     expect(await screen.findByRole('heading', { name: 'The host on this computer' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(await screen.findByRole('heading', { name: 'Your agents' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Coding programs' })).toBeTruthy()
     await waitFor(() => expect(lastStep()).toEqual({ step: 2, workspace: null }), PATIENCE)
     await userEvent.click(screen.getByRole('button', { name: 'Skip' }))
     await waitFor(() => expect(lastStep()).toEqual({ step: 3, workspace: null }), PATIENCE)
@@ -269,7 +269,7 @@ describe('the setup window', () => {
       problems: []
     }))
     openAt({ step: 4, workspace: null })
-    await waitFor(() => expect(screen.getByLabelText('Create it inside')).toHaveProperty('value', 'C:\\Users\\you\\Projects'), PATIENCE)
+    await waitFor(() => expect(screen.getByLabelText('Parent folder')).toHaveProperty('value', 'C:\\Users\\you\\Projects'), PATIENCE)
     await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
     await waitFor(() => expect(bridge.invoked('walkthrough:openShell')).toHaveLength(1), PATIENCE)
     expect(bridge.invoked('workspace:create')).toEqual([
@@ -282,7 +282,7 @@ describe('the setup window', () => {
   it('stays on step 4 and says why when the workspace cannot be made', async () => {
     bridge.answer('workspace:create', () => ({ path: null, created: [], roots: [], problems: ['my-work is already there.'] }))
     openAt({ step: 4, workspace: null })
-    await waitFor(() => expect(screen.getByLabelText('Create it inside')).toHaveProperty('value', 'C:\\Users\\you\\Projects'), PATIENCE)
+    await waitFor(() => expect(screen.getByLabelText('Parent folder')).toHaveProperty('value', 'C:\\Users\\you\\Projects'), PATIENCE)
     await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
     expect((await screen.findByRole('alert')).textContent).toBe('my-work is already there.')
     expect(bridge.invoked('walkthrough:openShell')).toEqual([])

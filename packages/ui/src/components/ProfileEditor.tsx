@@ -405,10 +405,10 @@ export function ProfileEditor({
               className={inputClass}
             />
           </Field>
-          <Field label="Root" hint="The working directory. Config resolves from here.">
+          <Field label="Starting folder" hint="Sessions start here and use this folder’s configuration.">
             <input
               value={root}
-              aria-label="Root directory"
+              aria-label="Starting folder"
               onChange={(e) => setRoot(e.target.value)}
               spellCheck={false}
               className={cn(inputClass, 'font-mono text-[11px] text-fg-muted')}
@@ -423,12 +423,12 @@ export function ProfileEditor({
             the Compose and Access columns off the right edge of this table
             at 1280x820. Both fieldsets here take it. */}
         <fieldset className="mt-4 min-w-0">
-          <legend className={labelClass}>Composition</legend>
+          <legend className={labelClass}>Projects</legend>
           <p className="mt-1.5 mb-2 text-[11px] leading-[1.55] text-fg-muted">
-            <strong className="font-medium text-fg">Compose</strong> loads a project&rsquo;s
-            skills, subagents and commands under its own namespace.{' '}
-            <strong className="font-medium text-fg">Access</strong> lets the session read and
-            write its files.
+            <strong className="font-medium text-fg">Tools</strong> loads this project&rsquo;s
+            skills, commands and subagents under the project name.{' '}
+            <strong className="font-medium text-fg">Files</strong> allows the session to read
+            and edit this project&rsquo;s files.
           </p>
 
           <input
@@ -443,8 +443,8 @@ export function ProfileEditor({
           <div className="mt-2 overflow-hidden rounded-raised border border-border">
             <div className="flex items-center bg-surface-raised px-3 py-1.5">
               <span className={cn(labelClass, 'flex-1 text-[9px]')}>Project</span>
-              <span className={cn(labelClass, 'w-[70px] text-center text-[9px]')}>Compose</span>
-              <span className={cn(labelClass, 'w-[70px] text-center text-[9px]')}>Access</span>
+              <span className={cn(labelClass, 'w-[70px] text-center text-[9px]')}>Tools</span>
+              <span className={cn(labelClass, 'w-[70px] text-center text-[9px]')}>Files</span>
             </div>
             <div className="max-h-56 overflow-y-auto">
               {visible.length === 0 ? (
@@ -476,14 +476,14 @@ export function ProfileEditor({
                       <Checkbox
                         checked={has(overlays, project.path)}
                         onChange={() => toggleOverlay(project.path)}
-                        label={`Compose ${project.name}`}
+                        label={`Include tools from ${project.name}`}
                       />
                     </span>
                     <span className="flex w-[70px] justify-center">
                       <Checkbox
                         checked={has(access, project.path)}
                         onChange={() => toggleAccess(project.path)}
-                        label={`Grant access to ${project.name}`}
+                        label={`Allow file access to ${project.name}`}
                       />
                     </span>
                   </div>
@@ -545,14 +545,13 @@ export function ProfileEditor({
               label="Subagent"
               hint={
                 <>
-                  Placed on the session&rsquo;s argv as <code className={codeClass}>--agent</code>,
-                  so it starts as that subagent.
+                  Start the session as the selected subagent.
                   {agentNote !== null && (
                     <span className={cn('mt-[3px] block', agentNote.tone)}>{agentNote.text}</span>
                   )}
                   {settled && agentUnlisted && (
                     <span data-agent-unresolved={agent} className="mt-[3px] block text-warn">
-                      Nothing at this root resolves <span className="font-mono">{agent}</span>. It
+                      Nothing in this folder resolves <span className="font-mono">{agent}</span>. It
                       is still saved.
                     </span>
                   )}
@@ -560,8 +559,7 @@ export function ProfileEditor({
                       list has nothing for this name in it. */}
                   {settled && !agentUnlisted && predictedAgents.length === 0 && (
                     <span className="mt-[3px] block">
-                      No subagents resolve here - neither this root nor the composed projects
-                      define one.
+                      No subagents are defined in this folder or the projects you included.
                     </span>
                   )}
                 </>
@@ -610,9 +608,8 @@ export function ProfileEditor({
           <span className="min-w-0">
             <span className="block text-[12px] text-fg">Sessions can start agents</span>
             <span className="mt-[3px] block text-[10px] text-fg-subtle">
-              Sessions from this profile get the tools to start, list and stop agents of their
-              own. Off, they get none. On follows Settings &gt; Tools, which can turn them off
-              for every session on the host.
+              Let these sessions start, list and stop other agents. The host must also allow this
+              in Settings &gt; Tools.
             </span>
           </span>
         </label>
@@ -650,10 +647,10 @@ export function ProfileEditor({
           <fieldset className="mt-4 min-w-0">
             <legend className={labelClass}>MCP servers</legend>
             <p className="mt-1.5 mb-2 text-[11px] leading-[1.55] text-fg-muted">
-              Saved with the profile and carried by its YAML export.{' '}
-              <strong className="font-medium text-fg">Not applied at launch</strong> - a session
-              loads whatever is configured for its root, which the agent&rsquo;s own commands
-              manage (<code className="font-mono">/mcp</code> for Claude Code), not this list.
+              This list is saved in the profile and its YAML export.{' '}
+              <strong className="font-medium text-fg">Changing it does not change which servers start.</strong>{' '}
+              Sessions use the MCP servers configured for the starting folder, which the program&rsquo;s
+              own commands manage (<code className="font-mono">/mcp</code> for Claude Code).
             </p>
 
             <div className="overflow-hidden rounded-raised border border-border">
@@ -663,7 +660,7 @@ export function ProfileEditor({
                   className="px-3 py-5 text-center text-[11.5px] text-fg-subtle"
                 >
                   {settled
-                    ? 'No MCP servers are configured for this root.'
+                    ? 'No MCP servers are configured for this folder.'
                     : (serverNote?.text ?? '')}
                 </p>
               ) : (
@@ -754,9 +751,6 @@ const inputClass = cn(
 const labelClass =
   'block text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
 
-/** A flag quoted inside a hint. Mono, because it is machine data (DESIGN.md 2). */
-const codeClass = 'rounded-sm bg-surface-sunken px-1 py-px font-mono text-[9.5px] text-fg-muted'
-
 /**
  * Why a picker is empty, when the reason is not "nothing resolves here".
  *
@@ -770,11 +764,11 @@ function predictionNote(
 ): { text: string; tone: string } | null {
   switch (prediction.state) {
     case 'no-root':
-      return { text: `Set a root to see which ${plural} resolve here.`, tone: 'text-fg-subtle' }
+      return { text: `Choose a starting folder to see available ${plural}.`, tone: 'text-fg-subtle' }
     case 'predicting':
-      return { text: 'Resolving what this root and its overlays offer…', tone: 'text-fg-subtle' }
+      return { text: 'Checking the folder and included projects…', tone: 'text-fg-subtle' }
     case 'failed':
-      return { text: `This root could not be resolved: ${prediction.message}`, tone: 'text-warn' }
+      return { text: `This folder could not be checked: ${prediction.message}`, tone: 'text-warn' }
     case 'ready':
       return null
   }

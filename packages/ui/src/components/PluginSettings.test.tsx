@@ -169,7 +169,7 @@ describe('PluginPage: what it is', () => {
       })
     })
     expect(document.querySelector('[data-plugin-background="crashed"]')?.textContent).toBe(
-      'Its background stopped: the module ended unexpectedly. Reload starts it again.'
+      'The background service stopped: the module ended unexpectedly. Reload the plugin to restart it.'
     )
   })
 
@@ -201,11 +201,11 @@ describe('PluginPage: what it may reach', () => {
     expect(document.querySelector('[data-settings-group="plugin-sessions"]')).toBeNull()
     cleanup()
     renderPage({ plugin: plugin({ startsSessions: true }) })
-    expect(group('plugin-sessions').textContent).toContain('Can ask to start sessions.')
+    expect(group('plugin-sessions').textContent).toContain('Can request a new session.')
     expect(document.querySelector('[data-plugin-sees-sessions]')).toBeNull()
     cleanup()
     renderPage({ plugin: plugin({ seesSessions: true }) })
-    expect(group('plugin-sessions').textContent).toContain('Sees the sessions Floti starts')
+    expect(group('plugin-sessions').textContent).toContain('Can see the names, folders and status of sessions')
     expect(document.querySelector('[data-plugin-starts-sessions]')).toBeNull()
   })
 
@@ -227,7 +227,7 @@ describe('PluginPage: what it may reach', () => {
       })
     })
     const programs = group('plugin-programs')
-    expect(within(programs).getByText('Runs programs on this computer, with your rights.')).toBeTruthy()
+    expect(within(programs).getByText('Programs run with your account’s permissions on this computer.')).toBeTruthy()
     expect(programs.querySelector('[data-plugin-exec] li')?.textContent).toBe('echonode programs/echo.mjs')
     const service = programs.querySelector('[data-plugin-service="crashed"]')!
     expect(service.textContent).toContain('service/main.mjs')
@@ -240,7 +240,7 @@ describe('PluginPage: what it may reach', () => {
 
   it('has no programs group for a plugin that runs nothing', () => {
     renderPage()
-    expect(screen.queryByText('Runs programs on this computer, with your rights.')).toBeNull()
+    expect(screen.queryByText('Programs run with your account’s permissions on this computer.')).toBeNull()
   })
 })
 
@@ -263,9 +263,9 @@ describe('PluginPage: its tools for sessions', () => {
       'create_itemAdds an item.'
     ])
     expect(tools.querySelector('[data-plugin-tools-state]')?.textContent).toBe(
-      'Sessions Floti starts get them as floti-plugin-sample. Turning this off takes them from sessions already running.'
+      'Sessions use these tools through floti-plugin-sample. Turning them off removes them from running sessions too.'
     )
-    expect(within(tools).getByRole<HTMLInputElement>('checkbox', { name: 'Offer to sessions' }).checked).toBe(true)
+    expect(within(tools).getByRole<HTMLInputElement>('checkbox', { name: 'Allow sessions to use these tools' }).checked).toBe(true)
   })
 
   it('marks the read-only tools, and says they run without asking while the others ask', () => {
@@ -284,7 +284,7 @@ describe('PluginPage: its tools for sessions', () => {
 
   it('turns them off and on from its switch', () => {
     const props = renderPage({ plugin: plugin({ agent }) })
-    fireEvent.click(within(group('plugin-tools')).getByRole('checkbox', { name: 'Offer to sessions' }))
+    fireEvent.click(within(group('plugin-tools')).getByRole('checkbox', { name: 'Allow sessions to use these tools' }))
     expect(props.onSetTools).toHaveBeenCalledWith(false)
   })
 

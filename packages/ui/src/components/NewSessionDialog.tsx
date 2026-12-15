@@ -491,7 +491,7 @@ export function NewSessionDialog({
           <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">
             {projects.length === 0
               ? 'No folders yet. Add one to scan from the sidebar.'
-              : `Nothing is called “${query.trim()}”.`}
+              : `No folders match “${query.trim()}”.`}
           </p>
         )}
         {matches.length > shown.length && (

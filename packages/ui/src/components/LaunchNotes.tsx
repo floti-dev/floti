@@ -54,7 +54,7 @@ export function RunningHere({ sessions }: { sessions: readonly LiveSession[] }):
         <span className="text-fg">
           {sessions.map((session) => session.name ?? `pid ${String(session.pid)}`).join(', ')}
         </span>
-        . <span className="text-fg-muted">Another one means two sessions in one working tree.</span>
+        . <span className="text-fg-muted">Another one could edit the same files.</span>
       </span>
     </p>
   )

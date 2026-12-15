@@ -101,7 +101,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
   const nameHint: ReactNode =
     issue?.kind === 'invalid' ? (
       <>
-        An agent's name is lowercase letters, digits and dashes.
+        Use lowercase letters, numbers and hyphens.
         {issue.suggestion !== null && (
           <>
             {' '}
@@ -214,8 +214,8 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
           <span className="text-[12px] text-fg-muted">
             Your edit is kept here and not saved.{' '}
             {external.text === null
-              ? 'Save yours to put the file back, or close the page.'
-              : 'Compare the two, take the file as it is now, or save yours over it. Either can be undone.'}
+              ? 'Save to recreate the file, or close this page.'
+              : 'Compare versions, reload the file or overwrite it with your changes. You can undo either change.'}
           </span>
           <span className="flex gap-1.5">
             {external.text !== null && (
@@ -229,7 +229,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
               </button>
             )}
             <button type="button" data-agent-save-mine className={cn(STRIP_BUTTON, 'border-accent text-accent-text hover:bg-accent-soft')} disabled={readOnly !== null} onClick={() => { setComparing(false); props.onSaveMine() }}>
-              Save mine
+              Overwrite file
             </button>
           </span>
         </div>
@@ -255,7 +255,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
                 )}
                 {refused && (
                   <span className="block">
-                    {isNew ? 'Nothing was written, and your edit is kept.' : 'The file on disk is as it was, and your edit is kept.'}
+                    {isNew ? 'Couldn’t save. Nothing was written, and your edits are still here.' : 'Couldn’t save. Your edits are still here, and the file on disk hasn’t changed.'}
                     {view === 'form' && unplaced.length < problems.length && ' The problems are marked on their fields.'}
                   </span>
                 )}
@@ -359,7 +359,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
           data-agent-save
           disabled={!canSave}
           onClick={props.onSave}
-          title={external !== null ? 'The file changed on disk; decide above first' : 'Ctrl+S'}
+          title={external !== null ? 'Choose which version to keep before saving.' : 'Ctrl+S'}
           className={cn(
             'flex h-6 items-center gap-1.5 rounded-raised px-2 text-[11.5px] transition-colors',
             canSave ? 'text-accent-text hover:bg-accent-soft' : 'cursor-default text-fg-subtle opacity-60'

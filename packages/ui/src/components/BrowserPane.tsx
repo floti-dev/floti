@@ -513,13 +513,13 @@ export function BrowserPane({
       kind: 'item',
       id: 'clear-history',
       label: 'Clear browsing history',
-      title: 'Every page the address bar suggests'
+      title: 'Clear the list of pages suggested in the address bar.'
     },
     {
       kind: 'item',
       id: 'clear-storage',
       label: 'Clear cookies and site data',
-      title: "Every site's, in Floti's browser: you will be signed out of all of them"
+      title: 'Clearing site data signs you out of every site in Floti’s browser.'
     }
   ]
 
@@ -553,7 +553,7 @@ export function BrowserPane({
                 {
                   kind: 'item' as const,
                   id: 'share-none',
-                  label: 'No session to share with',
+                  label: 'No sessions available to share with',
                   disabled: true,
                   title: 'An agent session Floti started while its browser tools were on can be given this page.'
                 }
@@ -584,9 +584,9 @@ export function BrowserPane({
   /** Who besides the user can drive this page, said above it. */
   const driver =
     shared !== null
-      ? { text: `Shared with “${shared.name}”: that session can read and drive this page.`, stop: true }
+      ? { text: `“${shared.name}” can read and control this page.`, stop: true }
       : state.openedBy !== null && state.openerRunning
-        ? { text: `“${state.openedBy}” opened this page and can drive it.`, stop: false }
+        ? { text: `“${state.openedBy}” opened this page and can control it.`, stop: false }
         : null
 
   const choose = (id: string): void => {
@@ -769,7 +769,7 @@ export function BrowserPane({
               data-browser-shared={shared === null ? undefined : String(shared.session)}
               title={
                 shared === null
-                  ? 'Let a session read and drive this page'
+                  ? 'Let a session read and control this page'
                   : `Shared with “${shared.name}”`
               }
               aria-label={shared === null ? 'Share with a session' : `Shared with ${shared.name}`}
@@ -809,7 +809,7 @@ export function BrowserPane({
             <SearchIcon width={14} height={14} />
           </BarButton>
           <BarButton
-            label="Open in your own browser"
+            label="Open in default browser"
             disabled={address === ''}
             onClick={() => onOpenExternal(address)}
             data-browser="external"

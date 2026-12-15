@@ -169,11 +169,11 @@ describe('TemplateManager', () => {
 
   it('offers to make a plain file substitutable, and nothing else', async () => {
     const props = renderManager({ selected: 'client', detail: DETAIL })
-    expect(within(fileRow('CLAUDE.md.tpl')).queryByRole('button', { name: 'Make substitutable' })).toBeNull()
-    expect(within(fileRow('linked')).queryByRole('button', { name: 'Make substitutable' })).toBeNull()
-    expect(screen.getAllByRole('button', { name: 'Make substitutable' })).toHaveLength(2)
+    expect(within(fileRow('CLAUDE.md.tpl')).queryByRole('button', { name: 'Enable variables (.tpl)' })).toBeNull()
+    expect(within(fileRow('linked')).queryByRole('button', { name: 'Enable variables (.tpl)' })).toBeNull()
+    expect(screen.getAllByRole('button', { name: 'Enable variables (.tpl)' })).toHaveLength(2)
 
-    await userEvent.click(within(fileRow('tools/run.mjs')).getByRole('button', { name: 'Make substitutable' }))
+    await userEvent.click(within(fileRow('tools/run.mjs')).getByRole('button', { name: 'Enable variables (.tpl)' }))
     expect(props.onMakeSubstitutable).toHaveBeenCalledWith('tools/run.mjs')
   })
 
@@ -199,7 +199,7 @@ describe('TemplateManager', () => {
     ).toEqual(['Copy think', 'Copy reviewer'])
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Copy think' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Copy 1 in' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Copy 1 selected item' }))
     expect(props.onImport).toHaveBeenCalledWith([USER_TREE.files[0]?.path])
   })
 

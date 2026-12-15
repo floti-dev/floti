@@ -162,8 +162,8 @@ export function NewWorkspaceDialog({
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
         <p className="text-[11px] leading-[1.55] text-fg-muted">
           {host === undefined
-            ? 'A workspace is a working root with its own config, repos and sessions. Projects and Config always resolve inside one.'
-            : `A workspace there is a folder on ${host}, and its sessions run there. It is created on ${host}; nothing is written on this PC.`}
+            ? 'A workspace groups your projects, settings and sessions in one folder.'
+            : `Floti creates this folder on ${host}. Sessions run there, and your local files stay unchanged.`}
         </p>
 
         <div
@@ -221,7 +221,7 @@ export function NewWorkspaceDialog({
 
         <label className="mt-[14px] block">
           <span className={cn(labelClass, 'mb-1.5')}>
-            {mode === 'new' ? 'Create it inside' : 'The folder'}
+            {mode === 'new' ? 'Parent folder' : 'The folder'}
           </span>
           <span className="flex gap-2">
             {host === undefined ? (
@@ -357,7 +357,7 @@ export function NewWorkspaceDialog({
         )}
 
         <div className="mt-4">
-          <span className={cn(labelClass, 'mb-1.5')}>What gets written</span>
+          <span className={cn(labelClass, 'mb-1.5')}>Files Floti will create</span>
           <div className="rounded-raised border border-border bg-surface-sunken px-3 py-2.5">
             <p
               className="truncate font-mono text-[11px] text-fg-muted"
@@ -411,7 +411,7 @@ export function NewWorkspaceDialog({
               : 'cursor-default border-border text-fg-subtle opacity-60'
           )}
         >
-          {busy ? 'Creating…' : mode === 'new' ? 'Create workspace' : 'Convert'}
+          {busy ? 'Creating…' : mode === 'new' ? 'Create workspace' : 'Use as workspace'}
         </button>
       </footer>
     </Overlay>

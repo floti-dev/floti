@@ -113,7 +113,7 @@ describe('AgentPage', () => {
     const name = screen.getByRole('textbox', { name: 'Name' })
     await userEvent.clear(name)
     await userEvent.type(name, 'Android Worker')
-    expect(screen.getByText(/lowercase letters, digits and dashes/).textContent).toContain('android-worker would do')
+    expect(screen.getByText(/lowercase letters, numbers and hyphens/).textContent).toContain('android-worker would do')
     expect((screen.getByRole('button', { name: /^Save/ }) as HTMLButtonElement).disabled).toBe(true)
 
     await userEvent.clear(name)
@@ -177,12 +177,12 @@ describe('AgentPage', () => {
     const problems = [{ field: 'effort', line: 5, message: 'effort for claude-code must be low, medium, high, xhigh or max' }]
     const { unmount } = render(<AgentPage {...props({ savedName: null, name: 'triage', dirty: true, problems })} />)
     const strip = screen.getByRole('alert')
-    expect(strip.textContent).toContain('Nothing was written, and your edit is kept.')
+    expect(strip.textContent).toContain('Couldn’t save. Nothing was written, and your edits are still here.')
     expect(strip.textContent).not.toContain('The file on disk')
     unmount()
 
     render(<AgentPage {...props({ dirty: true, problems })} />)
-    expect(screen.getByRole('alert').textContent).toContain('The file on disk is as it was, and your edit is kept.')
+    expect(screen.getByRole('alert').textContent).toContain('Couldn’t save. Your edits are still here, and the file on disk hasn’t changed.')
   })
 
   it('saves on Ctrl+S only while Save is on', async () => {
@@ -293,7 +293,7 @@ describe('AgentPage', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull()
   })
 
-  it('offers Compare, Reload from disk and Save mine for an outside change, and Save waits until one is picked', async () => {
+  it('offers Compare, Reload from disk and Overwrite file for an outside change, and Save waits until one is picked', async () => {
     const start = props({ dirty: true, draft: `${TEXT}mine\n`, external: { text: `${TEXT}theirs\n`, at: '14:31' } })
     render(<AgentPage {...start} />)
     expect(screen.getByText('research-lead.md changed on disk after you opened it')).toBeTruthy()
@@ -304,7 +304,7 @@ describe('AgentPage', () => {
     expect(disk.textContent).toContain('On disk now · changed 14:31')
     expect([...disk.querySelectorAll('[data-compare-line="changed"]')].map((l) => l.textContent)).toEqual(['10theirs'])
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save mine' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Overwrite file' }))
     expect(start.onSaveMine).toHaveBeenCalledOnce()
     await userEvent.click(screen.getByRole('button', { name: 'Reload from disk' }))
     expect(start.onReload).toHaveBeenCalledOnce()

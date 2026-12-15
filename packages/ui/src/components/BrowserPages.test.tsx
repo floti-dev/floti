@@ -57,7 +57,7 @@ describe('BrowserPages', () => {
       ]
     })
     const tab = screen.getByRole('tab', { name: /^example\.com/ })
-    expect(tab.getAttribute('title')).toBe('https://example.com/docs\nRefused, so nothing has loaded')
+    expect(tab.getAttribute('title')).toBe('https://example.com/docs\nBlocked address. No page loaded.')
   })
 
   it('says "shared" on a page the user shared with a session, and names the session on hover', () => {
