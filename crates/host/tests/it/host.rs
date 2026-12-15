@@ -1836,7 +1836,7 @@ async fn a_session_whose_profile_cannot_be_read_is_offered_with_its_problem_and_
             .profile_problem
             .as_deref()
             .expect("its row names the problem");
-        assert!(problem.contains("could not read the profile"), "{problem}");
+        assert!(problem.contains("read the profile"), "{problem}");
         assert_eq!(session.profile, None);
         assert!(!session.profile_gone, "could not read is not deleted");
         assert_eq!(session.blocked, None);

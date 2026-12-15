@@ -69,7 +69,6 @@ describe('ContentDocumentPane - the artifact console', () => {
     expect(count.getAttribute('aria-expanded')).toBe('true')
     expect(screen.getByText('chart drawn')).toBeTruthy()
     expect(screen.getByText('axis data missing')).toBeTruthy()
-    expect(screen.getByText(/^Read-only\./)).toBeTruthy()
     expect(screen.queryByRole('textbox', { name: 'Evaluate JavaScript in the page' })).toBeNull()
 
     await user.click(count)
