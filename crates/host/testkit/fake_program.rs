@@ -108,7 +108,9 @@ fn main() {
             .append(true)
             .open(record)
             .expect("open the record");
-        writeln!(file, "{report}").expect("record the run");
+        // One write call for the whole line, so a reader never sees it without its newline.
+        file.write_all(format!("{report}\n").as_bytes())
+            .expect("record the run");
         drop(file);
         if let Some(hold) = std::env::var_os("FLOTI_FAKE_PROGRAM_HOLD") {
             let until = Instant::now() + HOLD_LIMIT;
