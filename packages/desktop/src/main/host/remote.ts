@@ -38,7 +38,7 @@ import type { WslKeepAwake } from './wsl-awake'
  *   holds the key it pinned: adding the same target again pins whatever key
  *   the host proves then.
  * - A quit tells each connected host whether the sessions this device started
- *   there end, by that host's own choice (Keep them running unless set).
+ *   there end, by that host's own choice (Keep sessions running unless set).
  * - Where each stands goes to the window on `remoteHosts:changed`. A
  *   connected host whose floti is older than this desktop's says so, with this
  *   desktop's version, and is offered Update floti. A host

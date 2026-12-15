@@ -11,6 +11,7 @@ import type {
 // imports behind it.
 import { backendName, CLAUDE_CODE_BACKEND } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { showInFileManager } from '../lib/platform'
 import { ROW_SELECTED } from '../lib/rows'
 import { formatAge, formatBytes } from '../lib/time'
 import { Checkbox } from './Checkbox'
@@ -147,7 +148,7 @@ export function TemplateManager({
         type="button"
         data-template-dir
         onClick={() => onReveal(templatesDir)}
-        title={`Show ${templatesDir} in Explorer`}
+        title={`${showInFileManager()}: ${templatesDir}`}
         className="mx-[22px] mt-1 shrink-0 truncate text-left font-mono text-[10.5px] text-fg-subtle transition-colors hover:text-accent-text"
       >
         {templatesDir}
@@ -452,7 +453,7 @@ function TemplateDetailPane({
             onClick={() => onReveal(detail?.dir ?? choice.id)}
             icon={<FolderIcon width={12} height={12} />}
           >
-            Show in Explorer
+            {showInFileManager()}
           </SmallButton>
           <span className="flex-1" />
           {confirmingDelete ? (

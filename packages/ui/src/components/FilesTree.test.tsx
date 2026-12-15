@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ContentDirEntry, ContentDirListing, FilesStatus } from '@floti/core'
 import { FilesEmpty, FilesRootPicker, FilesStatusNote, FilesTree, type FilesTreeProps } from './FilesTree'
 import { COPY_REFUSED } from '../lib/copyFeedback'
+import { showInFileManager } from '../lib/platform'
 
 const ROOT = 'C:\\p'
 
@@ -155,7 +156,7 @@ describe('FilesTree', () => {
 
   it('offers no Explorer on any row of a host on another computer, and opens nothing for a folder it will not walk', () => {
     const props = renderTree({ onReveal: undefined, onOpenInEditor: null })
-    expect(within(row('src/a.ts')).queryByRole('button', { name: 'Reveal in Explorer' })).toBeNull()
+    expect(within(row('src/a.ts')).queryByRole('button', { name: showInFileManager() })).toBeNull()
     expect(within(row('src/a.ts')).getByRole('button', { name: 'Copy path' })).toBeTruthy()
     fireEvent.click(within(row('node_modules')).getByRole('button', { name: /node_modules/ }))
     expect(props.onOpen).not.toHaveBeenCalled()
@@ -167,7 +168,7 @@ describe('FilesTree', () => {
 
     const actions = within(row('src/a.ts'))
     fireEvent.click(actions.getByRole('button', { name: 'Open file in VS Code' }))
-    fireEvent.click(actions.getByRole('button', { name: 'Reveal in Explorer' }))
+    fireEvent.click(actions.getByRole('button', { name: showInFileManager() }))
     fireEvent.click(actions.getByRole('button', { name: 'Copy path' }))
     expect(props.onOpenInEditor).toHaveBeenCalledWith(`${ROOT}\\src\\a.ts`)
     expect(props.onReveal).toHaveBeenCalledWith(`${ROOT}\\src\\a.ts`)

@@ -2,6 +2,7 @@ import { useRef, useState, type JSX, type ReactNode } from 'react'
 import type { AgentWorktree, AgentWorktreeRemoval, Workspace, LiveSession, Project } from '@floti/core'
 import type { BackendInventory, ClaudeInventory, InstalledBackend } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { showInFileManager } from '../lib/platform'
 import type { PopupAnchor } from '../lib/popup'
 import { GitChip } from './GitChip'
 import { Menu, type MenuEntry } from './Menu'
@@ -170,7 +171,7 @@ export function ProjectPane({
             <button
               type="button"
               onClick={() => onReveal(project.path)}
-              title="Show in Explorer"
+              title={showInFileManager()}
               className="min-w-0 truncate text-left font-mono text-[11px] text-fg-subtle transition-colors hover:text-accent-text"
             >
               {project.path}

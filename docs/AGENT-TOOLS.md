@@ -28,15 +28,15 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `crates/host/src/server/browser_tools.json`, `desktop_tools.json`,
   `session_tools.json` and `floti_agents.json`. Main reads the browser table
   too, for the tools it answers.
-- `browserMcp`, `desktopMcp` ("Sessions can use Floti's window"),
-  `sessionMcp`, `sessionAgents` ("Sessions can start agents"), the four agent
+- `browserMcp`, `desktopMcp` ("Let sessions open views and change settings"),
+  `sessionMcp`, `sessionAgents` ("Let sessions start other agents"), the four agent
   limits (`agentChildrenPerParent`, `agentSessionsPerHost`, `agentDepth`,
   `agentStartsPerParent`) and the command-children limit
   (`agentCommandsPerParent`, counted apart from the agent limits) are each
   host's own settings, kept in its `floti.db` and changed from any window
   attached to it (Settings > Floti host > Tools and Agents); the families and
   limits follow a change on that host at once, with no client attached.
-  `browserMcpLocalOnly` ("Hold agents to localhost", Settings > Floti desktop >
+  `browserMcpLocalOnly` ("Limit agents to localhost", Settings > Floti desktop >
   Browser) is the desktop's, because it limits the desktop's browser pane:
   main applies it to every agent navigation, from whichever host's session.
 - Agent tools are registered per launch for every backend that takes them,
@@ -159,7 +159,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   click in Settings does, and plugins' switches through that host's
   `plugins:setEnabled` and `plugins:setTools`. A set is judged whole before
   anything is written. A setting that decides what agents may reach or do
-  (the tool families' switches, Sessions can start agents, the browser's
+  (the tool families' switches, Let sessions start other agents, the browser's
   reach and local-only rule, the five agent limits, plugins' switches and the
   folders Floti scans, each kept folder compared exactly) or what Floti or
   its sessions do on their own (`updateCheck`, `browserSearch`,

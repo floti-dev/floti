@@ -310,7 +310,7 @@ export function QuickOpenDialog({
           ) : null
         ) : !typed ? (
           <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">
-            Type a word or part of one. Notes, data and code are searched for it; every file by its name.
+            Search file names and the contents of notes, data files and code.
           </p>
         ) : failed ? (
           <p role="alert" className="px-2.5 pt-1 pb-3 text-[12px] text-danger">
@@ -335,7 +335,7 @@ export function QuickOpenDialog({
             ? listing === null
               ? ''
               : listing.truncated
-                ? `The first ${listing.files.length.toLocaleString()} files - this folder is not a repository, so it was walked and the walk stopped`
+                ? `Showing the first ${listing.files.length.toLocaleString()} files. Floti reached its scan limit for folders outside Git.`
                 : `${listing.files.length.toLocaleString()} files${listing.source === 'git' ? ', as git lists them' : ''}`
             : search === null
               ? ''

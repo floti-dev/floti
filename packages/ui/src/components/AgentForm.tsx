@@ -224,7 +224,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
       <Flag
         field="can_start"
         label="Can start agents of its own"
-        hint="Gets the floti-agents tools and floti agent, while Sessions can start agents is on in Settings."
+        hint="Gets the floti-agents tools and floti agent, while “Let sessions start other agents” is on in Settings."
         checked={fields.canStart}
         readOnly={readOnly}
         problems={problemOf('can_start')}
@@ -399,7 +399,7 @@ function BackendTable({
       <div className="grid grid-cols-[18px_18px_minmax(0,1fr)_140px_120px] items-center gap-2 border-b border-border bg-surface-sunken px-2 py-1 text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase">
         <span />
         <span />
-        <span>Backend</span>
+        <span>Program</span>
         <span>Model</span>
         <span>Effort</span>
       </div>

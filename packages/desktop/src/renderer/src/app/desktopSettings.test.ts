@@ -99,7 +99,7 @@ describe('desktop_settings in the window', () => {
     const depth = listed.settings.find((each) => each.name === 'agentDepth')
     expect(depth).toEqual({
       name: 'agentDepth',
-      label: 'Depth',
+      label: 'Delegation depth',
       section: 'agents',
       description: settingsTable().find((entry) => entry.key === 'agentDepth')!.description,
       values: 'a whole number from 1 to 8',
@@ -127,7 +127,7 @@ describe('desktop_settings in the window', () => {
     ])
     // The words a person reads: every setting by name, with what it is and takes.
     expect(sentence).toContain(`agentDepth ${LOCAL_HOST_KEY}: 3 · ${BUILD_BOX}: 2`)
-    expect(sentence).toContain('Depth (Agents, kept per host; narrow only')
+    expect(sentence).toContain('Delegation depth (Agents, kept per host; narrow only')
     // This device's own: one value.
     expect(sentence).toContain('browserMcpLocalOnly = false')
     expect(sentence).toContain('Takes a whole number from 1 to 8. Default 2.')
@@ -166,7 +166,7 @@ describe('desktop_set in the window', () => {
     expect(w.settingsOn(LOCAL_HOST_KEY).sessionAgents).toBe(false)
     const [sentence, json] = texts(result)
     expect(sentence).toBe(
-      'Changed for This PC (local): Sessions can start agents: off (sessionAgents) on This PC. The user sees a toast naming your session, with Undo. This PC follows at once: sessions it starts from now on get what it says.'
+      'Changed for This PC (local): Let sessions start other agents: off (sessionAgents) on This PC. The user sees a toast naming your session, with Undo. This PC follows at once: sessions it starts from now on get what it says.'
     )
     expect(JSON.parse(json!)).toEqual({
       changed: [{ name: 'sessionAgents', from: true, to: false, landed: 'on This PC' }],
@@ -174,7 +174,7 @@ describe('desktop_set in the window', () => {
       hostName: 'This PC'
     })
     expect(w.toasts.map(({ title, detail }) => ({ title, detail }))).toEqual([
-      { title: 'lead changed a setting', detail: 'Sessions can start agents: off' }
+      { title: 'lead changed a setting', detail: 'Let sessions start other agents: off' }
     ])
 
     await expect(w.toasts[0]!.undo()).resolves.toBeNull()
@@ -209,7 +209,7 @@ describe('desktop_set in the window', () => {
 
   it('refuses a change that would widen what agents may reach or do, saying the user makes it in Settings, and changes nothing', async () => {
     for (const [changes, says] of [
-      [{ sessionAgents: true }, 'Sessions can start agents (sessionAgents) can only be narrowed from a session'],
+      [{ sessionAgents: true }, 'Let sessions start other agents (sessionAgents) can only be narrowed from a session'],
       [{ agentDepth: 5 }, 'The user changes it in Settings > Agents.'],
       [{ browserMcpLocalOnly: false, browserReach: 'local' }, 'Settings > Browser'],
       [{ scanRoots: ['C:\\work', 'D:\\new'] }, 'Settings > Workspace'],
@@ -217,7 +217,7 @@ describe('desktop_set in the window', () => {
       [{ backendPaths: { 'claude-code': 'C:\\other\\claude.exe' } }, 'is changed only by the user, in Settings > Programs'],
       [{ transcriptArchiveMaxBytes: 2048 }, 'an undo cannot bring them back'],
       // What Floti or its sessions do on their own goes only toward doing less.
-      [{ updateCheck: true }, 'Update floti by itself (updateCheck) can only be narrowed from a session'],
+      [{ updateCheck: true }, 'Update automatically (updateCheck) can only be narrowed from a session'],
       [{ browserSearch: 'bing' }, 'Search from the address bar (browserSearch) can only be narrowed'],
       [{ quitSessions: 'keep' }, 'When you quit Floti (quitSessions) can only be narrowed'],
       [{ restoreWithoutAsking: true }, 'Settings > Sessions'],
@@ -252,7 +252,7 @@ describe('desktop_set in the window', () => {
     expect(result.isError).toBe(true)
     const [sentence] = texts(result)
     expect(sentence).toContain('theme (Theme) takes one of system, light, dark; "purple" is not one.')
-    expect(sentence).toContain('agentDepth (Depth) takes a whole number from 1 to 8; 99 is not one.')
+    expect(sentence).toContain('agentDepth (Delegation depth) takes a whole number from 1 to 8; 99 is not one.')
     expect(sentence).toContain('terminalCursorBlink (Blink the cursor) takes true or false; "yes" is not one.')
     expect(sentence).toContain('paneLayout is not a setting but something Floti remembers')
     expect(sentence).toContain('nonsense is not one of Floti’s settings')
@@ -277,7 +277,7 @@ describe('desktop_set in the window', () => {
     ])
     expect(w.toasts[0]?.title).toBe('build-box:7 changed 2 settings')
     expect(texts(onBuildBox)[0]).toContain(
-      'Changed for Build box (build-box): When you quit Floti: End the sessions it started (quitSessions) on this device, for Build box; Folders Floti scans: none (scanRoots) on Build box.'
+      'Changed for Build box (build-box): When you quit Floti: End sessions started by Floti (quitSessions) on this device, for Build box; Folders Floti scans: none (scanRoots) on Build box.'
     )
 
     // A session on the build box turns agents off there, and only there.
@@ -287,7 +287,7 @@ describe('desktop_set in the window', () => {
     expect(w.settingsOn(BUILD_BOX).sessionAgents).toBe(false)
     expect(w.settingsOn(LOCAL_HOST_KEY).sessionAgents).toBe(true)
     expect(sentence).toBe(
-      'Changed for Build box (build-box): Sessions can start agents: off (sessionAgents) on Build box. The user sees a toast naming your session, with Undo. Build box follows at once: sessions it starts from now on get what it says.'
+      'Changed for Build box (build-box): Let sessions start other agents: off (sessionAgents) on Build box. The user sees a toast naming your session, with Undo. Build box follows at once: sessions it starts from now on get what it says.'
     )
     expect(JSON.parse(json!)).toEqual({
       changed: [{ name: 'sessionAgents', from: true, to: false, landed: 'on Build box' }],
@@ -298,7 +298,7 @@ describe('desktop_set in the window', () => {
     // Naming another host: what this device keeps still lands here, and the answer says so.
     const named = await setSettings(set({ density: 'compact', updateCheck: false }, { host: 'local' }, BUILD_BOX), w.window)
     expect(texts(named)[0]).toContain(
-      'Changed for This PC (local): Density: Compact (density) on this device; Update floti by itself: off (updateCheck) on This PC.'
+      'Changed for This PC (local): Density: Compact (density) on this device; Update automatically: off (updateCheck) on This PC.'
     )
     const elsewhere = await setSettings(set({ terminalFontSize: 16 }, { host: BUILD_BOX }), w.window)
     expect(texts(elsewhere)[0]).toContain('Changed for Build box (build-box): Size: 16 (terminalFontSize) on this device.')
@@ -315,7 +315,7 @@ describe('desktop_set in the window', () => {
     // Off on the build box: turning it on there widens, though it is on here.
     const widen = await setSettings(set({ sessionAgents: true }, { host: BUILD_BOX }), w.window)
     expect(widen.isError).toBe(true)
-    expect(texts(widen)[0]).toContain('Sessions can start agents (sessionAgents) can only be narrowed from a session')
+    expect(texts(widen)[0]).toContain('Let sessions start other agents (sessionAgents) can only be narrowed from a session')
     expect(texts(widen)[0]).toMatch(/Nothing was changed on Build box \(build-box\)\.$/)
     const deeper = await setSettings(set({ agentDepth: 2 }, {}, BUILD_BOX), w.window)
     expect(deeper.isError).toBe(true)
@@ -380,12 +380,12 @@ describe('desktop_set in the window', () => {
     )
     expect(result.isError).toBe(true)
     expect(texts(result)[0]).toBe(
-      'Changed for This PC (local): Sessions can start agents: off (sessionAgents) on This PC; Folders Floti scans: none (scanRoots) on This PC; Trackr’s tools: off (plugin.trackr.tools) on This PC, but Floti could not save quiet is on: off (plugin.quiet.on): the plugin is busy. The user sees a toast naming your session, with Undo, for what changed. This PC follows at once: sessions it starts from now on get what it says.'
+      'Changed for This PC (local): Let sessions start other agents: off (sessionAgents) on This PC; Folders Floti scans: none (scanRoots) on This PC; Trackr’s tools: off (plugin.trackr.tools) on This PC, but Floti could not save quiet is on: off (plugin.quiet.on): the plugin is busy. The user sees a toast naming your session, with Undo, for what changed. This PC follows at once: sessions it starts from now on get what it says.'
     )
     expect(w.toasts.map(({ title, detail }) => ({ title, detail }))).toEqual([
       {
         title: 'lead changed 3 settings',
-        detail: 'Sessions can start agents: off · Folders Floti scans: none · Trackr’s tools: off'
+        detail: 'Let sessions start other agents: off · Folders Floti scans: none · Trackr’s tools: off'
       }
     ])
 

@@ -389,7 +389,7 @@ export function NewSessionPopover({
           </Picker>
 
           <label htmlFor={`${ids}-agent`} className={cn(CAPS, 'mb-[5px] block')}>
-            Agent
+            Role
           </label>
           <AgentPicker
             id={`${ids}-agent`}
@@ -402,7 +402,7 @@ export function NewSessionPopover({
           {launch.backends.length > 1 && (
             <>
               <label htmlFor={`${ids}-backend`} className={cn(CAPS, 'mb-[5px] block')}>
-                Backend
+                Program
               </label>
               <BackendPicker
                 id={`${ids}-backend`}

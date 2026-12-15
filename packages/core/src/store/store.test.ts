@@ -389,7 +389,7 @@ describe('settings', () => {
     })
   })
 
-  it('S11: keeps each remote host’s quit choice on this device, Keep them running until set, while this PC’s still defaults to End', async () => {
+  it('S11: keeps each remote host’s quit choice on this device, Keep sessions running until set, while this PC’s still defaults to End', async () => {
     await withFile((file, onFile) => {
       const hosts = [
         { id: 'h-build', name: 'build-box', transport: { kind: 'ssh', target: 'build-box' } },

@@ -261,7 +261,7 @@ function HostRow({
           onChange={(value) => onQuitChange(host.id, value === 'end' ? 'end' : 'keep')}
         >
           <option value="end">End my sessions there</option>
-          <option value="keep">Keep them running</option>
+          <option value="keep">Keep sessions running</option>
         </Select>
         <span className="flex-1" />
         {offersUpdate && flow.panel === null && (

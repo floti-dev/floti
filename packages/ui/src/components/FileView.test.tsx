@@ -4,6 +4,7 @@ import { COPIED_SHOWN_MS, COPY_REFUSED, REFUSED_SHOWN_MS } from '../lib/copyFeed
 import type { FileView as FileViewData } from '@floti/core'
 import { installLayoutStandIns } from './CodeEditor.testkit'
 import { FileActions, FileCrumb, FileView, revealRange, type FileViewProps } from './FileView'
+import { showInFileManager } from '../lib/platform'
 
 installLayoutStandIns()
 
@@ -71,10 +72,10 @@ describe('FileView', () => {
 
   it('says a file is gone, binary or too large, and offers somewhere else to open it', () => {
     const { rerender, props } = renderView({ view: { ...VIEW, exists: false, content: '' } })
-    expect(screen.getByText('This file is not there any more')).toBeTruthy()
+    expect(screen.getByText('File moved or deleted')).toBeTruthy()
     // A file that is not there cannot be opened in VS Code; Explorer still can show its folder.
     expect(screen.queryByRole('button', { name: 'Open in VS Code' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal in Explorer' }))
+    fireEvent.click(screen.getByRole('button', { name: showInFileManager() }))
     expect(props.onReveal).toHaveBeenCalledWith(VIEW.path)
 
     rerender(<FileView {...props} view={{ ...VIEW, binary: true, content: '', size: 2048 }} />)
@@ -111,7 +112,7 @@ describe('FileCrumb', () => {
 describe('FileActions', () => {
   it('offers no Explorer for a file on a host on another computer, whose folders are not on this PC', () => {
     render(<FileActions path="/srv/app/a.ts" onOpenInEditor={null} onCopyPath={() => Promise.resolve(true)} />)
-    expect(screen.queryByRole('button', { name: 'Reveal in Explorer' })).toBeNull()
+    expect(screen.queryByRole('button', { name: showInFileManager() })).toBeNull()
     expect(screen.getByRole('button', { name: 'Copy path' })).toBeTruthy()
   })
 
@@ -121,7 +122,7 @@ describe('FileActions', () => {
     const onCopyPath = vi.fn(() => Promise.resolve(true))
     render(<FileActions path={'C:\\p\\a.ts'} onOpenInEditor={onOpenInEditor} onReveal={onReveal} onCopyPath={onCopyPath} />)
     fireEvent.click(screen.getByRole('button', { name: 'Open in VS Code' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Reveal in Explorer' }))
+    fireEvent.click(screen.getByRole('button', { name: showInFileManager() }))
     fireEvent.click(screen.getByRole('button', { name: 'Copy path' }))
     expect(onOpenInEditor).toHaveBeenCalled()
     expect(onReveal).toHaveBeenCalledWith('C:\\p\\a.ts')

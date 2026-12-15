@@ -117,7 +117,7 @@ test('Ctrl+P opens a file by a few letters, and a file goes to VS Code, Explorer
   await pane.getByRole('button', { name: 'Copy path' }).click()
   await expect.poll(() => runClipboard(desktop)).toBe(file)
 
-  await pane.getByRole('button', { name: 'Reveal in Explorer' }).click()
+  await pane.getByRole('button', { name: 'Show in File Explorer' }).click()
   await expect.poll(() => app.evaluate(() => (globalThis as { shown?: string[] }).shown)).toEqual([file])
 
   await pane.getByRole('button', { name: 'Open in VS Code' }).click()

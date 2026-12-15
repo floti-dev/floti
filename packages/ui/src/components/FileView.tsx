@@ -5,6 +5,7 @@ import { changedLineSet, describeFileChanges } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { COPY_REFUSED, copyPathLabel, useCopyFeedback } from '../lib/copyFeedback'
 import { languageName } from '../lib/languages'
+import { showInFileManager } from '../lib/platform'
 import { formatBytes } from '../lib/time'
 import { CodeEditor, type CodeEditorHandle, type EditorLineMarks, type EditorStatus } from './CodeEditor'
 import { CheckIcon, CodeIcon, CopyIcon, DocIcon, FolderIcon, WarnIcon, WrapIcon } from './icons'
@@ -125,7 +126,7 @@ export function FileView({
       {onReveal !== undefined && (
         <HandOff onClick={() => onReveal(view.path)}>
           <FolderIcon width={13} height={13} />
-          Reveal in Explorer
+          {showInFileManager()}
         </HandOff>
       )}
     </div>
@@ -133,8 +134,8 @@ export function FileView({
 
   if (!view.exists) {
     return (
-      <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="This file is not there any more">
-        It was deleted or renamed since this tab opened. If it comes back, it shows here again.
+      <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="File moved or deleted">
+        Floti reloads this file if it comes back at the same path.
         {handOff}
       </Notice>
     )
@@ -320,7 +321,7 @@ export function FileActions({
         type="button"
         onClick={onOpenInEditor ?? undefined}
         disabled={onOpenInEditor === null}
-        title={onOpenInEditor === null ? 'VS Code is not installed on this machine' : 'Open this file in VS Code, at the line the caret is on'}
+        title={onOpenInEditor === null ? 'VS Code is not installed on this machine' : 'Open in VS Code at the current line'}
         className={cn(
           'flex h-[26px] items-center gap-1.5 rounded-well border border-border-strong px-2 text-[12px] text-fg transition-colors',
           'hover:bg-hover disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent'
@@ -330,7 +331,7 @@ export function FileActions({
         Open in VS Code
       </button>
       {onReveal !== undefined && (
-        <IconAction label="Reveal in Explorer" onClick={() => onReveal(path)}>
+        <IconAction label={showInFileManager()} onClick={() => onReveal(path)}>
           <FolderIcon width={14} height={14} />
         </IconAction>
       )}

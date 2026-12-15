@@ -226,7 +226,7 @@ describe('Step 3, The host on this computer', () => {
     expect(end.getAttribute('aria-checked')).toBe('true')
     expect(end.textContent).toContain('Default')
     expect(end.textContent).toContain('Quitting Floti stops the sessions you started here.')
-    const keep = within(quit).getByRole('radio', { name: /Keep them running/ })
+    const keep = within(quit).getByRole('radio', { name: /Keep sessions running/ })
     expect(keep.textContent).toContain('Pick them up when you open Floti again.')
     expect(screen.getByText('You can change this in Settings.')).toBeTruthy()
 

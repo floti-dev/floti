@@ -39,8 +39,8 @@ export function AgentPicker({
       onChange={(picked) => onChange(picked === '' ? null : picked)}
       {...(className === undefined ? {} : { className })}
     >
-      <option value="" data-detail="A plain session, as now.">
-        No agent
+      <option value="" data-detail="A session with no role.">
+        No role
       </option>
       {agents.map((option) => (
         <option

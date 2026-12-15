@@ -228,7 +228,7 @@ describe('SettingsPane', () => {
       ],
       Appearance: [
         ['radiogroup', 'Theme'],
-        ['checkbox', 'Follow Windows'],
+        ['checkbox', 'Use system appearance'],
         ['button', 'Duplicate Nocturne'],
         ['button', 'Open folder'],
         ['button', 'Increase space between panes'],
@@ -238,16 +238,16 @@ describe('SettingsPane', () => {
       ],
       Files: [['checkbox', 'Wrap long lines in files']],
       Browser: [
-        ['combobox', 'Where the browser pane may go'],
+        ['combobox', 'Allowed sites'],
         ['combobox', 'Search from the address bar']
       ],
       'Agents in this browser': [
-        ['checkbox', 'Hold agents to localhost'],
+        ['checkbox', 'Limit agents to localhost'],
         ['button', 'Floti host › Tools']
       ],
       Sessions: [
-        ['checkbox', 'Resume after a crash without asking'],
-        ['checkbox', "Show children in their parent's tab"],
+        ['checkbox', 'Restore sessions after a crash without asking'],
+        ['checkbox', 'Show agents in the tab of the session that started them'],
         ['combobox', 'When you quit Floti'],
         ['button', 'Stop host']
       ],
@@ -258,16 +258,16 @@ describe('SettingsPane', () => {
       ],
       'What sessions on This PC get': [
         ['checkbox', 'Let sessions see each other'],
-        ["checkbox", "Sessions can use Floti's window"],
+        ["checkbox", 'Let sessions open views and change settings'],
         ['checkbox', 'Let sessions drive the browser'],
-        ['checkbox', 'Sessions can start agents']
+        ['checkbox', 'Let sessions start other agents']
       ],
       Agents: [['button', 'Open Agents']],
       Limits: [
-        ['textbox', 'Children per parent'],
-        ['textbox', 'Agent sessions per host'],
-        ['textbox', 'Depth'],
-        ['textbox', 'Starts per parent']
+        ['textbox', 'Concurrent agents per session'],
+        ['textbox', 'Concurrent agents on this host'],
+        ['textbox', 'Delegation depth'],
+        ['textbox', 'Total agent starts per session']
       ],
       Updates: [
         ['checkbox', 'Look for a newer floti once a day and install it'],
@@ -309,7 +309,7 @@ describe('SettingsPane', () => {
       'Bing',
       'Off'
     ])
-    expect(group('Browser').textContent).toContain('goes to Google when you press Enter')
+    expect(group('Browser').textContent).toContain('search with Google')
     await user.selectOptions(search, 'off')
     expect(props.onBrowserSearchChange).toHaveBeenCalledWith('off')
   })
@@ -398,7 +398,7 @@ describe('SettingsPane', () => {
           { ...DISCOVERED, id: 'other-agent', name: 'Other agent', tested: false, testedRange: { min: '', max: '' } }
         ]
       })
-      expect(within(block('claude-code')).getByText(/Floti was tested against Claude Code 2\.1\.0 up to/)).toBeTruthy()
+      expect(within(block('claude-code')).getByText(/Floti was tested with Claude Code 2\.1\.0 up to/)).toBeTruthy()
       expect(block('other-agent').querySelector('[data-settings-version-warning]')).toBeNull()
     })
 
@@ -468,7 +468,7 @@ describe('SettingsPane', () => {
 
     it('follows Windows: writes system, records a card in its slot only, and tags each slot’s card', async () => {
       const { props, rerender } = renderPane({ section: 'appearance' })
-      const follow = screen.getByRole('checkbox', { name: 'Follow Windows' })
+      const follow = screen.getByRole('checkbox', { name: 'Use system appearance' })
       expect(follow).toHaveProperty('checked', false)
       expect(screen.queryByText('when dark')).toBeNull()
 
@@ -479,7 +479,7 @@ describe('SettingsPane', () => {
         appearance: { ...props.appearance, theme: 'system' },
         themeState: showing(builtin('nocturne'), 'system')
       })
-      expect(screen.getByRole('checkbox', { name: 'Follow Windows' })).toHaveProperty('checked', true)
+      expect(screen.getByRole('checkbox', { name: 'Use system appearance' })).toHaveProperty('checked', true)
       expect(within(theme(/^Nocturne/)).getByText('when dark')).toBeTruthy()
       expect(within(theme(/^Daylight/)).getByText('when light')).toBeTruthy()
       expect(within(theme(/^Graphite/)).queryByText(/^when /)).toBeNull()
@@ -488,7 +488,7 @@ describe('SettingsPane', () => {
       expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ themeDark: 'graphite' })
 
       // Turning it off pins the kind on screen, so the click changes nothing visible.
-      await userEvent.click(screen.getByRole('checkbox', { name: 'Follow Windows' }))
+      await userEvent.click(screen.getByRole('checkbox', { name: 'Use system appearance' }))
       expect(props.onAppearanceChange).toHaveBeenLastCalledWith({ theme: 'dark' })
     })
 
@@ -577,7 +577,7 @@ describe('SettingsPane', () => {
       expect(within(updates).getByText("Waiting to hear from this PC's host.")).toBeTruthy()
 
       rerender({ update: view({ newest: null, checkedAt: null }) })
-      expect(within(updates).getByText("This PC's host has not checked for a newer release yet.")).toBeTruthy()
+      expect(within(updates).getByText("No update checks yet.")).toBeTruthy()
 
       rerender({ update: view({ newest: '1.3.0', newer: true }) })
       expect(within(updates).getByText('1.3.0 is available. This build is 1.2.0.')).toBeTruthy()
@@ -600,13 +600,13 @@ describe('SettingsPane', () => {
       const { rerender } = renderPane({ section: 'updates', update: view({ unavailable: 'readOnly', newest: null }) })
       const updates = group('Updates')
       expect(
-        within(updates).getByText('This is a development run: its host checks for nothing and updates nothing.')
+        within(updates).getByText('Update checks are turned off in development builds.')
       ).toBeTruthy()
       expect(within(updates).getByRole('button', { name: 'Check now' })).toHaveProperty('disabled', true)
       expect(within(updates).queryByRole('button', { name: /^Update to/ })).toBeNull()
 
       rerender({ update: view({ unavailable: 'notStandalone', newest: '1.3.0', newer: true }) })
-      expect(within(updates).getByText(/does not run floti installed on its own/)).toBeTruthy()
+      expect(within(updates).getByText(/Automatic updates are unavailable for this installation/)).toBeTruthy()
       expect(within(updates).queryByRole('button', { name: /^Update to/ })).toBeNull()
     })
 
@@ -724,7 +724,7 @@ describe('SettingsPane', () => {
   it('turns resuming after a crash without asking on, and says what each answer does', async () => {
     const { props, rerender } = renderPane({ section: 'sessions', restoreWithoutAsking: false })
     const sessions = group('Sessions')
-    const tick = within(sessions).getByRole('checkbox', { name: 'Resume after a crash without asking' })
+    const tick = within(sessions).getByRole('checkbox', { name: 'Restore sessions after a crash without asking' })
     expect(sessions.textContent).toContain('lists the sessions it was running and asks which to reopen')
 
     await userEvent.click(tick)
@@ -741,8 +741,8 @@ describe('SettingsPane', () => {
     const quit = within(group('Sessions')).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit Floti' })
     expect(quit.value).toBe('end')
     expect([...quit.options].map((option) => option.textContent)).toEqual([
-      'End the sessions it started',
-      'Keep them running'
+      'End sessions started by Floti',
+      'Keep sessions running'
     ])
     expect(group('Sessions').textContent).toContain('For this PC’s host. Quitting ends the sessions Floti started there')
 
@@ -755,7 +755,7 @@ describe('SettingsPane', () => {
     expect(group('Sessions').textContent).toContain('Quitting leaves the sessions Floti started running there')
   })
 
-  it('S11: lists each remote host with its own When you quit choice, Keep them running when never set, and changes only that host’s', async () => {
+  it('S11: lists each remote host with its own When you quit choice, Keep sessions running when never set, and changes only that host’s', async () => {
     const hosts: SettingsHost[] = [
       {
         host: { id: 'h-build', name: 'build-box', transport: { kind: 'ssh', target: 'build-box' } },
@@ -779,9 +779,9 @@ describe('SettingsPane', () => {
     const labQuit = within(lab).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit, on lab' })
     expect([...buildQuit.options].map((option) => option.textContent)).toEqual([
       'End my sessions there',
-      'Keep them running'
+      'Keep sessions running'
     ])
-    // Never set: Keep them running. This PC's own still defaults to End.
+    // Never set: Keep sessions running. This PC's own still defaults to End.
     expect(buildQuit.value).toBe('keep')
     expect(labQuit.value).toBe('end')
     expect(quitChoice({ quitSessions: {} })).toBe('end')
@@ -827,7 +827,7 @@ describe('SettingsPane', () => {
   it('S1: with no host the page says so and offers Add a host…', async () => {
     const { props } = renderPane({ section: 'hosts', hosts: [] })
     const empty = document.querySelector('[data-settings-hosts-empty]') as HTMLElement
-    expect(empty.textContent).toContain('No other hosts yet.')
+    expect(empty.textContent).toContain('No other computers yet.')
     await userEvent.click(within(empty).getByRole('button', { name: 'Add a host…' }))
     expect(props.onAddHost).toHaveBeenCalledTimes(1)
   })
@@ -1006,7 +1006,7 @@ describe('SettingsPane', () => {
         }
       ]
     })
-    expect(group('Hosts').textContent).toContain('Its sessions keep running there')
+    expect(group('Hosts').textContent).toContain('Its sessions keep running')
     await userEvent.click(
       within(screen.getByRole('group', { name: 'build-box' })).getByRole('button', { name: 'Remove' })
     )

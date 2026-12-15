@@ -306,9 +306,11 @@ export {
 // browser pane's `WebContentsView` first. `Overlay` is the only writer.
 export { overlayMounted, overlayOpen, subscribeOverlay, useOverlayOpen } from './lib/overlay'
 export {
+  fileManagerName,
   hasPrimaryModifier,
   hostOs,
   isMac,
+  showInFileManager,
   shortcutLabel,
   type HostOs,
   type ModifierState,

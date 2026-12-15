@@ -70,3 +70,15 @@ export function shortcutLabel(key: string, options: ShortcutLabelOptions = {}): 
   if (mac) return `${alt ? '⌥' : ''}${shift ? '⇧' : ''}⌘${key}`
   return ['Ctrl', ...(shift ? ['Shift'] : []), ...(alt ? ['Alt'] : []), key].join(separator)
 }
+
+/** What this OS calls its file manager, as a name that reads after "in". */
+export function fileManagerName(os: HostOs = hostOs()): string {
+  if (os === 'darwin') return 'Finder'
+  if (os === 'win32') return 'File Explorer'
+  return 'file manager'
+}
+
+/** The action that opens a folder or file in this OS's file manager: "Show in Finder", "Show in File Explorer". */
+export function showInFileManager(os: HostOs = hostOs()): string {
+  return `Show in ${fileManagerName(os)}`
+}

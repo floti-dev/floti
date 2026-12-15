@@ -257,7 +257,7 @@ describe('the setup window', () => {
     const end = await screen.findByRole('radio', { name: /End my sessions/ })
     expect(end.getAttribute('aria-checked')).toBe('true')
     expect(await screen.findByText('floti 3.0.0')).toBeTruthy()
-    await userEvent.click(screen.getByRole('radio', { name: /Keep them running/ }))
+    await userEvent.click(screen.getByRole('radio', { name: /Keep sessions running/ }))
     await waitFor(() => expect(written().at(-1)).toEqual({ quitSessions: { local: 'keep' } }), PATIENCE)
   })
 

@@ -562,7 +562,7 @@ function startApp(options: AppOptions = {}): void {
 
   /*
    * Whether quitting ends what this device started, as the quit setting for
-   * each host says (End for this PC's when unset, Keep them running for a
+   * each host says (End for this PC's when unset, Keep sessions running for a
    * remote one), read at the quit so a change in Settings counts at once.
    */
   const settingEnds = (): boolean => quitEndsSessions(services.settings)
@@ -893,7 +893,7 @@ function startApp(options: AppOptions = {}): void {
    * `HOST_STOP_DEADLINE_MS`; the quit then goes on as it always has. The
    * host, left with no session and no client, exits by itself. Each host on
    * another computer this device is connected to is told the same at the
-   * same time, by its own setting (Keep them running unless set) unless the
+   * same time, by its own setting (Keep sessions running unless set) unless the
    * answer kept them this once; one not connected is told nothing. A desktop that
    * ends any other way tells no host anything, so nothing ends and the next
    * start reattaches.

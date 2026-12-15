@@ -5,6 +5,7 @@ import type { ArchiveMessage, ArchivedConversation } from '@floti/core'
 import { historyMoment } from '../lib/historyPalette'
 import { historySession } from '../lib/historyPalette.testkit'
 import { ConversationTab, readAsTurns, summariseTools, type ConversationTabProps } from './ConversationTab'
+import { showInFileManager } from '../lib/platform'
 
 const message = (uuid: string, role: 'user' | 'assistant', text: string, minute: number): ArchiveMessage => ({
   uuid,
@@ -127,12 +128,12 @@ describe('a conversation read back', () => {
     expect(props.onRename).toHaveBeenLastCalledWith(null)
   })
 
-  it('has Resume and Show in Explorer only where they can be done', async () => {
+  it('has Resume and Show in file manager only where they can be done', async () => {
     const onResume = vi.fn()
     const onReveal = vi.fn()
     renderTab({ onResume, onReveal })
     await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Show in Explorer' }))
+    await userEvent.click(screen.getByRole('button', { name: showInFileManager() }))
     expect(onResume).toHaveBeenCalled()
     expect(onReveal).toHaveBeenCalled()
   })

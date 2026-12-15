@@ -222,7 +222,7 @@ function Window({
 
 const agentsTick = (host: string): HTMLInputElement =>
   within(screen.getByRole('region', { name: `What sessions on ${host} get` })).getByRole('checkbox', {
-    name: 'Sessions can start agents'
+    name: 'Let sessions start other agents'
   }) as HTMLInputElement
 
 describe('Settings across hosts', () => {
@@ -238,11 +238,11 @@ describe('Settings across hosts', () => {
     expect(document.querySelector('[data-settings-host-line="buildbox"]')?.textContent).toBe(
       'On buildbox. Every window attached to it shows the same values.'
     )
-    expect(screen.getByRole('region', { name: 'What sessions on buildbox get' }).textContent).toContain('Off on buildbox.')
+    expect(screen.getByRole('region', { name: 'What sessions on buildbox get' }).textContent).toContain('Sessions on buildbox cannot')
 
     // The pick holds for every section in the group.
     await userEvent.click(screen.getByRole('button', { name: 'Agents' }))
-    expect(screen.getByRole('region', { name: 'Limits' }).textContent).toContain('buildbox enforces each of these')
+    expect(screen.getByRole('region', { name: 'Limits' }).textContent).toContain('buildbox applies these limits')
   })
 
   it('a change lands on the picked host only, and every window attached to it shows the new value', async () => {
@@ -254,13 +254,13 @@ describe('Settings across hosts', () => {
 
     await userEvent.click(inFirst.getByRole('radio', { name: 'buildbox' }))
     await userEvent.click(inSecond.getByRole('radio', { name: 'buildbox' }))
-    await userEvent.click(inFirst.getByRole('checkbox', { name: 'Sessions can start agents' }))
+    await userEvent.click(inFirst.getByRole('checkbox', { name: 'Let sessions start other agents' }))
 
     expect(stores.h1.write).toHaveBeenCalledWith({ sessionAgents: false })
     expect(stores.local.write).not.toHaveBeenCalled()
     expect(stores.h1.get()?.sessionAgents).toBe(false)
     expect(stores.local.get()?.sessionAgents).toBe(true)
-    expect((inSecond.getByRole('checkbox', { name: 'Sessions can start agents' }) as HTMLInputElement).checked).toBe(false)
+    expect((inSecond.getByRole('checkbox', { name: 'Let sessions start other agents' }) as HTMLInputElement).checked).toBe(false)
   })
 
   it('S4: with one host there is no switch, and its name sits beside the label', () => {
@@ -286,9 +286,9 @@ describe('Settings across hosts', () => {
       [...group.querySelectorAll('[data-settings-unknown-row]')].map((row) => row.getAttribute('data-settings-unknown-row'))
     ).toEqual([
       'Let sessions see each other',
-      "Sessions can use Floti's window",
+      'Let sessions open views and change settings',
       'Let sessions drive the browser',
-      'Sessions can start agents'
+      'Let sessions start other agents'
     ])
 
     await userEvent.click(screen.getByRole('button', { name: 'Agents' }))
@@ -307,7 +307,7 @@ describe('Settings across hosts', () => {
 
     expect(document.querySelector('[data-settings-host-line]')).toBeNull()
     const claude = screen.getByRole('region', { name: 'Agents in this browser' })
-    expect((within(claude).getByRole('checkbox', { name: 'Hold agents to localhost' }) as HTMLInputElement).checked).toBe(true)
+    expect((within(claude).getByRole('checkbox', { name: 'Limit agents to localhost' }) as HTMLInputElement).checked).toBe(true)
     expect(screen.queryByRole('checkbox', { name: 'Let sessions drive the browser' })).toBeNull()
 
     await userEvent.click(within(claude).getByRole('button', { name: 'Floti host › Tools' }))
@@ -340,7 +340,7 @@ describe('host sections on a host on another computer', () => {
     render(<SettingsPane {...base()} section="programs" host={remote} agents={[THEIRS]} onLocateAgent={undefined} onLocateShell={undefined} onShellPath={onShellPath} />)
     const locate = screen.getByRole('button', { name: 'Locate manually…' })
     expect(locate).toHaveProperty('disabled', true)
-    expect(locate.getAttribute('title')).toBe('The file picker browses this PC, so it cannot choose a program on buildbox')
+    expect(locate.getAttribute('title')).toBe('The file picker only shows files on this PC, so it cannot choose a program on buildbox')
     expect(screen.queryByRole('button', { name: 'Choose…' })).toBeNull()
 
     await userEvent.type(screen.getByRole('textbox', { name: 'Shell path' }), '/usr/bin/fish{Enter}')

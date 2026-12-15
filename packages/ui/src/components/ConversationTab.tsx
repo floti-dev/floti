@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ArchiveMessage, ArchivedConversation, HistoryCommand, HistoryPrompt, HistorySession } from '@floti/core'
 import { HISTORY_NAME_MAX } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { showInFileManager } from '../lib/platform'
 import { clock, commandWord, endedWord, historyMoment, marks, paletteName, queryWords } from '../lib/historyPalette'
 import { formatMoment } from '../lib/time'
 import { AgentTag } from './AgentTag'
@@ -227,8 +228,8 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
           <button
             type="button"
             data-conversation-reveal
-            aria-label="Show in Explorer"
-            title="Show in Explorer"
+            aria-label={showInFileManager()}
+            title={showInFileManager()}
             onClick={props.onReveal}
             className={ICON_BUTTON}
           >

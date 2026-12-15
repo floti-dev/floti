@@ -215,7 +215,7 @@ describe('the add-a-host dialog', () => {
     expect(agent.querySelector('[data-add-host-agent-fix]')).toBeNull()
 
     // S7: Keep is the default; End is written for the new host at once.
-    const keep = within(w.dialog()).getByRole('radio', { name: /Keep them running/ })
+    const keep = within(w.dialog()).getByRole('radio', { name: /Keep sessions running/ })
     expect(keep.getAttribute('aria-checked')).toBe('true')
     expect(keep.textContent).toContain('Default')
     await userEvent.click(within(w.dialog()).getByRole('radio', { name: /End my sessions there/ }))

@@ -413,7 +413,7 @@ export function NewSessionDialog({
           aria-activedescendant={highlighted?.id}
           aria-autocomplete="list"
           spellCheck={false}
-          placeholder="Type a folder's name"
+          placeholder="Search projects"
           // The field is the whole header, so it carries no well of its own:
           // a box drawn inside the palette's own top edge would be two frames
           // around one thing.
@@ -504,7 +504,7 @@ export function NewSessionDialog({
       <div className="flex shrink-0 flex-col gap-2.5 border-t border-border bg-surface px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={`${ids}-agent`} className="w-[52px] text-[12px] text-fg-subtle">
-            Agent
+            Role
           </label>
           <AgentPicker
             id={`${ids}-agent`}
@@ -539,7 +539,7 @@ export function NewSessionDialog({
         </div>
         {dropped !== null && (
           <p data-agent-dropped className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-muted">
-            {hostName} has no agent called {dropped}, so Agent is back to No agent.
+            {hostName} has no role called {dropped}, so Role is back to No role.
           </p>
         )}
         {/* A row of its own, above the choices it decides: beside Agent and
@@ -547,7 +547,7 @@ export function NewSessionDialog({
         {launch.backends.length > 1 && (
           <div className="flex items-center gap-2">
             <label htmlFor={`${ids}-backend`} className="w-[52px] text-[12px] text-fg-subtle">
-              Backend
+              Program
             </label>
             <BackendPicker
               id={`${ids}-backend`}
@@ -659,7 +659,7 @@ export function NewSessionDialog({
           onClick={() => start(true)}
           disabled={busy || selected === null || refused !== null}
         >
-          Start beside
+          Open in split view
         </KeyButton>
         {onTerminal !== undefined && (
           <KeyButton keys={isMac() ? '⌥↵' : 'Alt ↵'} onClick={() => terminal(false)} disabled={busy || selected === null}>
@@ -667,7 +667,7 @@ export function NewSessionDialog({
           </KeyButton>
         )}
         <span className="px-1.5">
-          <span className="font-mono text-fg-muted">Tab</span> Agent
+          <span className="font-mono text-fg-muted">Tab</span> Role
         </span>
         <span className="flex-1" />
         <KeyButton keys="Esc" onClick={dismiss}>
