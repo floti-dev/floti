@@ -919,13 +919,15 @@ overrides the gate; keep it.
   is in front.
 
   **The rail starts a piece of work; a tab carries it on.** Clicking a tab
-  brings back the view it belongs to, opened if the sidebar was put away and
+  while the sidebar is open switches it to the view the tab belongs to,
   pointed at the tab's own row: a session's or a project page's tab brings
   Sessions with its row unfolded and scrolled to, a file's tab brings Files on
   its project with every folder down to it open, and Settings' tab brings its
   sections. A tab with no list of its own (a conversation from History, the
-  Browser) leaves the sidebar alone. Only a click on a tab does
-  this: focus moving between two panes does not, or a session beside a file
+  Browser) leaves the sidebar alone. A put-away sidebar stays put away: only
+  a rail icon, the sidebar's own controls or a request for one of its views
+  (a link to Files or Settings, a session's `floti desktop open`) opens it,
+  and only the user closes it. Only a click on a tab switches the view: focus moving between two panes does not, or a session beside a file
   would flip the sidebar on every click across. A maximized pane keeps the
   window, and the view still switches for when it is given back.
 

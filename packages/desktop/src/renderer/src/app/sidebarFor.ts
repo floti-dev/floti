@@ -7,8 +7,8 @@ export type SidebarView = 'sessions' | 'files' | 'profiles' | 'agents' | 'settin
  * The sidebar a tab carries on from, or null for a tab that needs none.
  *
  * The rail starts a piece of work and the tab it leaves open carries on with
- * it: clicking the tab brings this view back, so nobody has to return to the
- * rail for a list the tab already belongs to. A tab with no list of its own
+ * it: clicking the tab, while the sidebar is open, points it at this view, so
+ * nobody has to return to the rail for a list the tab already belongs to. A tab with no list of its own
  * (Browser, a conversation from History) leaves the sidebar as it is. An agent's page brings back Agents. Profiles is reached from the rail alone - a session started
  * from a profile is a session, and belongs to Sessions.
  */
@@ -33,4 +33,15 @@ export function sidebarFor(ref: PaneRef): SidebarView | null {
     case 'plugin-pages':
       return null
   }
+}
+
+/**
+ * The view a tab click switches the sidebar to, or null to leave it as it is.
+ *
+ * Only the rail, the sidebar's own controls and a request for one of its views
+ * open the sidebar; a tab click never does. A put-away sidebar stays put away,
+ * and an open one follows the tab clicked.
+ */
+export function sidebarOnTabClick(ref: PaneRef, sidebarHidden: boolean): SidebarView | null {
+  return sidebarHidden ? null : sidebarFor(ref)
 }
