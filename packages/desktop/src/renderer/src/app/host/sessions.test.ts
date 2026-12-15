@@ -851,6 +851,35 @@ describe('sessions over the window’s own connection', () => {
       expect(w.streams[0]!.text()).toBe('')
     })
 
+    it('sends the new host the size each session’s terminal asked for while there was no host, once its stream is open again', async () => {
+      const w = await shownWorld()
+      send(w.adapters, 'session:resize', { id: 7, cols: 120, rows: 40 })
+      expect(w.first.payloads('session:resize')).toEqual([{ id: 7, cols: 120, rows: 40 }])
+      w.link.lose({ planned: false, restarts: true })
+      await settle()
+
+      // The window was made smaller while the host was gone: nothing carries it yet.
+      send(w.adapters, 'session:resize', { id: 9, cols: 90, rows: 30 })
+      const second = new FakeConnection().answer('session:list', () => [
+        row({ id: 7 }),
+        row({ id: 9, cwd: '/work dir/api' })
+      ])
+      await w.link.reconnect(second)
+      await settle()
+
+      // Each new stream is a new client, attached at the session's own size: the
+      // window's sizes follow its streams, unasked, and once each.
+      expect(second.streamsFor('session:data', 7)).toHaveLength(1)
+      expect(second.streamsFor('session:data', 9)).toHaveLength(1)
+      expect(second.payloads('session:resize')).toEqual([
+        { id: 7, cols: 120, rows: 40 },
+        { id: 9, cols: 90, rows: 30 }
+      ])
+      await ask(w.adapters, 'session:list')
+      await settle()
+      expect(second.payloads('session:resize')).toHaveLength(2)
+    })
+
     it('takes back each session the new host lists running, on a new stream that starts with its screen and takes keys, and resumes nothing, when the killed host’s sessions survived', async () => {
       const w = await shownWorld()
       w.link.lose({ planned: false, restarts: true })
@@ -1397,6 +1426,26 @@ describe('plain terminals over the window’s own connection', () => {
       await ask(w.adapters, 'pterm:close', { id: 3 })
       expect(second.payloads('pterm:close')).toEqual([{ id: 3 }])
       expect(second.payloads('pterm:open')).toEqual([])
+    })
+
+    it('sends the new host the size each shell’s terminal asked for while there was no host, as its stream opens again', async () => {
+      const w = await shellWorld()
+      send(w.adapters, 'pterm:resize', { id: 3, cols: 100, rows: 30 })
+      w.link.lose({ planned: false, restarts: true })
+      await settle()
+
+      send(w.adapters, 'pterm:resize', { id: 4, cols: 132, rows: 50 })
+      expect(w.first.payloads('pterm:resize')).toEqual([{ id: 3, cols: 100, rows: 30 }])
+      const second = new FakeConnection().answer('session:list', () => [])
+      await w.link.reconnect(second)
+      await settle()
+
+      expect(second.streamsFor('pterm:data', 3)).toHaveLength(1)
+      expect(second.streamsFor('pterm:data', 4)).toHaveLength(1)
+      expect(second.payloads('pterm:resize')).toEqual([
+        { id: 3, cols: 100, rows: 30 },
+        { id: 4, cols: 132, rows: 50 }
+      ])
     })
 
     it('ends no shell when the host was stopped on purpose', async () => {
