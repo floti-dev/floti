@@ -399,11 +399,43 @@ export class WebLinksAddon implements Addon {
   }
 }
 
-/** jsdom has no WebGL, so the real addon would throw on load; this one loads. */
+/**
+ * jsdom has no WebGL, so the real addon would throw on load; this one loads,
+ * counts the times its glyph atlas was cleared, and loses its GL context when
+ * a test says so.
+ */
 export class WebglAddon implements Addon {
-  activate(): void {}
-  dispose(): void {}
-  onContextLoss(_listener: () => void): { dispose: () => void } {
-    return { dispose: () => undefined }
+  static instances: WebglAddon[] = []
+  /** How many of the next loads fail, as the real addon's does where no WebGL2 context can be made. */
+  static failingLoads = 0
+
+  disposed = false
+  atlasClears = 0
+  private readonly lossListeners = new Set<() => void>()
+
+  constructor() {
+    WebglAddon.instances.push(this)
+  }
+
+  activate(): void {
+    if (WebglAddon.failingLoads > 0) {
+      WebglAddon.failingLoads--
+      throw new Error('WebGL2 is not supported')
+    }
+  }
+  dispose(): void {
+    this.disposed = true
+  }
+  onContextLoss(listener: () => void): { dispose: () => void } {
+    this.lossListeners.add(listener)
+    return { dispose: () => this.lossListeners.delete(listener) }
+  }
+  clearTextureAtlas(): void {
+    this.atlasClears++
+  }
+
+  /** The GL context lost for good, as xterm reports it once it has stopped waiting for it back. */
+  loseContext(): void {
+    for (const listener of [...this.lossListeners]) listener()
   }
 }

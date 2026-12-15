@@ -2166,6 +2166,12 @@ export interface IpcEvents {
   /** A user theme file was added, changed or removed. The whole listing. */
   'themes:changed': ThemeListing
   /**
+   * This computer woke from sleep or its screen was unlocked (Electron's
+   * `powerMonitor`). The window draws its terminals again with a fresh glyph
+   * atlas, which the GPU can spoil across either without losing the context.
+   */
+  'power:resumed': null
+  /**
    * The session index moved. Pushed rather than polled: the file is shared
    * with every `claude` on the machine, so the change that matters most is the
    * one the desktop did not cause.
@@ -2587,6 +2593,7 @@ export const EVENT_CHANNELS = Object.keys({
   'profiles:changed': true,
   'theme:changed': true,
   'themes:changed': true,
+  'power:resumed': true,
   'history:changed': true,
   'archive:changed': true,
   'content:artifactConsole': true,

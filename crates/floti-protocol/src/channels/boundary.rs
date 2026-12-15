@@ -51,6 +51,10 @@ pub const CLIENT_ONLY: &[Outside] = &[
     outside("theme:*", "the theme of the client's window"),
     outside("themes:*", "theme files the client's window draws with"),
     outside(
+        "power:resumed",
+        "the client's own computer woke or unlocked its screen, and its window draws its terminals again",
+    ),
+    outside(
         "plugins:theme",
         "the theme plugin pages see is the theme of the window framing them",
     ),

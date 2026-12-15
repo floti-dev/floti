@@ -5,6 +5,7 @@ import {
   ipcMain,
   Menu,
   nativeTheme,
+  powerMonitor,
   protocol,
   screen,
   shell,
@@ -882,6 +883,13 @@ function startApp(options: AppOptions = {}): void {
     relaunch: () => app.relaunch()
   })
   app.on('activate', () => reopen.activate())
+
+  // Sleep or a GPU change can spoil the terminals' shared glyph atlas without
+  // losing the GL context, and nothing in the page can tell: the window is told
+  // to draw them again (`renderer/src/app/terminalRepaint.ts`).
+  const terminalsResumed = (): void => emit(win, 'power:resumed', null)
+  powerMonitor.on('resume', terminalsResumed)
+  powerMonitor.on('unlock-screen', terminalsResumed)
 
   /*
    * The host owns the sessions' lifetime and outlives the desktop. A deliberate quit tells it what becomes of what this device started,

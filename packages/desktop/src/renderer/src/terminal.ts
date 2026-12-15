@@ -223,8 +223,33 @@ export interface TerminalHost {
   lastWheel: () => WheelRecord | null
   /** Re-measure against the container. Call after the pane becomes visible. */
   refit: () => void
+  /**
+   * Throws away the WebGL glyph atlas and draws the whole screen again from
+   * the buffer. Nothing on the DOM renderer, which keeps no atlas. See
+   * `repaintTerminals`.
+   */
+  repaint: () => void
   /** Releases the terminal, its addons, and the resize observer. */
   dispose: () => void
+}
+
+/** Every terminal this window has made and not yet disposed, whoever holds it. */
+const liveTerminals = new Set<TerminalHost>()
+
+/**
+ * Draws every terminal in the window again with a fresh glyph atlas.
+ *
+ * The WebGL renderer draws each cell from a texture of glyphs it rasterised
+ * once, and xterm shares that texture between every terminal with the same
+ * font, ratio and colours. Waking from sleep or a change of GPU can spoil the
+ * texture without the GL context being lost, which leaves every terminal,
+ * new ones included, drawing the wrong glyphs; a resize does not help, because
+ * it is handed the same cached atlas. Each terminal clears it here before any
+ * of them draws, so the shared texture is rasterised once, from clean, on the
+ * next frame.
+ */
+export function repaintTerminals(): void {
+  for (const host of liveTerminals) host.repaint()
 }
 
 export interface TerminalHooks {
@@ -373,20 +398,33 @@ export function createTerminal(
   // handler fires long after `createTerminal` has returned: copying the
   // variable into the returned host would freeze it at 'webgl' and the fallback
   // would never be visible to anything that asks.
-  const renderer: { kind: 'webgl' | 'dom' } = { kind: 'dom' }
-  try {
-    const webgl = new WebglAddon()
-    webgl.onContextLoss(() => {
-      // A lost GL context leaves a blank pane; drop back to the DOM renderer
-      // rather than showing nothing.
-      webgl.dispose()
+  const renderer: { kind: 'webgl' | 'dom'; webgl: WebglAddon | null } = { kind: 'dom', webgl: null }
+  /**
+   * Puts the terminal on a WebGL renderer, or leaves it on the DOM renderer
+   * when that cannot be made. A lost GL context leaves a blank pane, so the
+   * renderer that lost it is dropped. xterm has already waited for the context
+   * to come back before saying it is lost, but a GPU reset or a wake from sleep
+   * loses it once and then works, so a fresh renderer is tried once; a second
+   * loss stays on the DOM renderer for good rather than blanking again.
+   */
+  const loadWebgl = (retries: number): void => {
+    try {
+      const webgl = new WebglAddon()
+      webgl.onContextLoss(() => {
+        webgl.dispose()
+        renderer.kind = 'dom'
+        renderer.webgl = null
+        if (retries > 0) loadWebgl(retries - 1)
+      })
+      term.loadAddon(webgl)
+      renderer.kind = 'webgl'
+      renderer.webgl = webgl
+    } catch {
       renderer.kind = 'dom'
-    })
-    term.loadAddon(webgl)
-    renderer.kind = 'webgl'
-  } catch {
-    renderer.kind = 'dom'
+      renderer.webgl = null
+    }
   }
+  loadWebgl(1)
 
   term.onData(hooks.onInput)
   term.onBinary((data) => {
@@ -452,7 +490,7 @@ export function createTerminal(
   // leaves it there: the cursor it draws is the outline of a terminal without it.
   if (opts.focus !== false) term.focus()
   else drawCursorWithoutFocus(term)
-  return {
+  const host: TerminalHost = {
     term,
     serialize,
     fit,
@@ -462,7 +500,13 @@ export function createTerminal(
     element: container,
     lastWheel: () => wheel,
     refit: applyFit,
+    repaint: () => {
+      if (renderer.webgl === null) return
+      renderer.webgl.clearTextureAtlas()
+      term.refresh(0, term.rows - 1)
+    },
     dispose: () => {
+      liveTerminals.delete(host)
       observer?.disconnect()
       observer = null
       links.dispose()
@@ -472,6 +516,8 @@ export function createTerminal(
       term.dispose()
     }
   }
+  liveTerminals.add(host)
+  return host
 }
 
 /**
