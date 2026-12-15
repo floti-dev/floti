@@ -43,7 +43,7 @@ describe('ProjectPane - a workspace in either shape, from a host before protocol
       '.mcp.jsonabsent'
     ])
     expect(stat('skills')).toBe('2')
-    expect(screen.queryByText(/Nothing to compose/)).toBeNull()
+    expect(screen.queryByText(/nothing here to load/)).toBeNull()
   })
 
   it('shows a folder in Claude’s shape as it always has, with no line for the shared shape', () => {
@@ -126,7 +126,7 @@ describe('ProjectPane - what each agent CLI keeps in the folder', () => {
   it('says no agent CLI keeps anything in a folder with none of their files', () => {
     renderPane(project(false, { backends: [] }))
     expect(screen.getByText('No agent CLI keeps anything in this folder.')).toBeTruthy()
-    expect(screen.getByText(/Nothing to compose/)).toBeTruthy()
+    expect(screen.getByText(/nothing here to load/)).toBeTruthy()
     expect(screen.queryByText('skills')).toBeNull()
   })
 })

@@ -142,8 +142,8 @@ describe('ProfileEditor', () => {
     renderEditor()
     expect(screen.getByRole('dialog', { name: 'New profile' })).toBeTruthy()
     for (const name of ['hub', 'tools', 'docs']) {
-      expect(screen.getByRole('checkbox', { name: `Compose ${name}` })).toBeTruthy()
-      expect(screen.getByRole('checkbox', { name: `Grant access to ${name}` })).toBeTruthy()
+      expect(screen.getByRole('checkbox', { name: `Include tools from ${name}` })).toBeTruthy()
+      expect(screen.getByRole('checkbox', { name: `Allow file access to ${name}` })).toBeTruthy()
     }
     expect(screen.getAllByText('workspace root')).toHaveLength(1)
   })
@@ -152,9 +152,9 @@ describe('ProfileEditor', () => {
     const props = renderEditor({ backends: [CLAUDE] })
 
     type('Profile name', '  hub dev ')
-    type('Root directory', HUB)
-    tick('Compose tools')
-    tick('Grant access to docs')
+    type('Starting folder', HUB)
+    tick('Include tools from tools')
+    tick('Allow file access to docs')
     choose('Model', 'sonnet')
     type('Opening prompt', '/recap')
     fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
@@ -201,8 +201,8 @@ describe('ProfileEditor', () => {
 
     it('says what it covers, and that Settings can turn the tools off for every session', () => {
       renderEditor()
-      expect(screen.getByText(/get the tools to start, list and stop agents of their own/)).toBeTruthy()
-      expect(screen.getByText(/follows Settings > Tools/)).toBeTruthy()
+      expect(screen.getByText(/Let these sessions start, list and stop other agents/)).toBeTruthy()
+      expect(screen.getByText(/must also allow this in Settings > Tools/)).toBeTruthy()
     })
   })
 
@@ -241,24 +241,24 @@ describe('ProfileEditor', () => {
     })
   })
 
-  it('ticks Access when Compose is ticked, and Access can be unticked after', () => {
+  it('ticks file access when tools are included, and Access can be unticked after', () => {
     renderEditor()
-    expect(checked('Grant access to tools')).toBe(false)
+    expect(checked('Allow file access to tools')).toBe(false)
 
-    tick('Compose tools')
-    expect(checked('Grant access to tools')).toBe(true)
+    tick('Include tools from tools')
+    expect(checked('Allow file access to tools')).toBe(true)
 
-    tick('Grant access to tools')
-    expect(checked('Grant access to tools')).toBe(false)
-    expect(checked('Compose tools')).toBe(true)
+    tick('Allow file access to tools')
+    expect(checked('Allow file access to tools')).toBe(false)
+    expect(checked('Include tools from tools')).toBe(true)
   })
 
   it('asks for a root before offering agents or MCP servers, rather than an empty list', async () => {
     const props = renderEditor()
     await settle()
 
-    expect(screen.getByText('Set a root to see which servers resolve here.')).toBeTruthy()
-    expect(screen.getByText('Set a root to see which subagents resolve here.')).toBeTruthy()
+    expect(screen.getByText('Choose a starting folder to see available servers.')).toBeTruthy()
+    expect(screen.getByText('Choose a starting folder to see available subagents.')).toBeTruthy()
     expect(screen.queryAllByRole('checkbox', { name: /^MCP server/ })).toEqual([])
     expect(optionsOf('Subagent')).toEqual(['Default'])
     expect(props.predict).not.toHaveBeenCalled()
@@ -269,7 +269,7 @@ describe('ProfileEditor', () => {
     await settle()
     expect(optionsOf('Subagent')).toEqual(['Default', 'planner'])
 
-    tick('Compose tools')
+    tick('Include tools from tools')
     await settle()
     expect(optionsOf('Subagent')).toEqual(['Default', 'planner', 'tools:reviewer'])
     // Asked of the backend the profile runs on: Claude Code, the default.
@@ -286,7 +286,7 @@ describe('ProfileEditor', () => {
     ])
     expect(screen.getAllByRole('textbox').map((box) => box.getAttribute('aria-label'))).toEqual([
       'Profile name',
-      'Root directory',
+      'Starting folder',
       'Filter projects',
       'Opening prompt'
     ])
@@ -294,7 +294,7 @@ describe('ProfileEditor', () => {
 
   it('saves the agent picked and the servers ticked', async () => {
     const props = renderEditor({ initial: { ...BLANK, name: 'hub dev', root: HUB } })
-    tick('Compose tools')
+    tick('Include tools from tools')
     await settle()
 
     choose('Subagent', 'tools:reviewer')
@@ -322,8 +322,8 @@ describe('ProfileEditor', () => {
 
     expect((screen.getByRole('combobox', { name: 'Subagent' }) as HTMLSelectElement).value).toBe('ghost:helper')
     expect(optionsOf('Subagent')).toContain('ghost:helper - unresolved')
-    expect(screen.getByText(/Nothing at this root resolves/).textContent).toBe(
-      'Nothing at this root resolves ghost:helper. It is still saved.'
+    expect(screen.getByText(/Nothing in this folder resolves/).textContent).toBe(
+      'Nothing in this folder resolves ghost:helper. It is still saved.'
     )
     const gone = screen.getByRole('checkbox', { name: 'MCP server gone-server' })
     expect((gone as HTMLInputElement).checked).toBe(true)

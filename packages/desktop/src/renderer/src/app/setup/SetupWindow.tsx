@@ -460,7 +460,7 @@ function WorkspaceScreen({
       }
       folders={folders}
       onAddFolders={() =>
-        void choose('Choose a folder your workspaces are in').then((path) => {
+        void choose('Choose the folder containing your workspaces').then((path) => {
           if (path === null) return
           setFolders((current) =>
             current.some((known) => known.toLowerCase() === path.toLowerCase()) ? current : [...current, path]

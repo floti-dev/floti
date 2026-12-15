@@ -105,7 +105,7 @@ describe('ProfileList on a host', () => {
     renderList({ profiles: [], onNew })
     const empty = document.querySelector<HTMLElement>('[data-empty-state="profiles"]')!
     expect(within(empty).getByText('No profiles yet')).toBeTruthy()
-    expect(within(empty).getByText('Save a folder and an agent, to launch in one click.')).toBeTruthy()
+    expect(within(empty).getByText('Save a folder and launch settings for next time.')).toBeTruthy()
     expect(screen.queryByRole('list', { name: 'Saved profiles' })).toBeNull()
     await userEvent.click(within(empty).getByRole('button', { name: 'New profile' }))
     expect(onNew).toHaveBeenCalledOnce()

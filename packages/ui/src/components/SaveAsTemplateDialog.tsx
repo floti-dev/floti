@@ -133,8 +133,8 @@ export function SaveAsTemplateDialog({
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
         <p className="text-[11px] leading-[1.55] text-fg-muted">
           {kind === 'workspace'
-            ? 'The layout is copied into a new template; this workspace is not touched. Nothing here re-applies afterwards - a template makes a workspace and the workspace is then its own.'
-            : 'The folder is copied into a new template; the folder is not touched.'}
+            ? 'Floti copies the layout into a new template. This workspace stays as it is, and editing the template later won’t change workspaces already made from it.'
+            : 'Floti copies the folder into a new template. The original stays as it is.'}
         </p>
 
         <label className="mt-4 block">
@@ -185,7 +185,7 @@ export function SaveAsTemplateDialog({
             onChange={(event) => setLabel(event.target.value)}
             data-save-template-label
             aria-label="Template label"
-            placeholder="What the picker shows"
+            placeholder="Name shown when choosing a template"
             className={INPUT}
           />
         </label>
@@ -216,7 +216,7 @@ export function SaveAsTemplateDialog({
             {preview === null ? (
               <p className="px-1.5 py-1 text-[11.5px] text-fg-subtle">Reading the folder…</p>
             ) : entries.length === 0 ? (
-              <p className="px-1.5 py-1 text-[11.5px] text-fg-subtle">There is nothing in it.</p>
+              <p className="px-1.5 py-1 text-[11.5px] text-fg-subtle">This folder is empty.</p>
             ) : (
               <ul data-save-template-entries>
                 {entries.map((entry) => {

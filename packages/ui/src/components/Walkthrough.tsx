@@ -257,9 +257,8 @@ export function WelcomeStep({ onSkipSetup, onGetStarted }: WelcomeStepProps): JS
       }
       foot={<Foot skip="Skip setup" onSkip={onSkipSetup} primary="Get started" onPrimary={onGetStarted} />}
     >
-      <p className="mb-2 text-[15px] text-fg">Be the captain of your fleet.</p>
       <p className="text-[13px] text-fg-muted">
-        Run your coding agents side by side, on this PC or your other computers. A few steps and you’re ready.
+        Run coding sessions side by side on this computer or another one.
       </p>
     </StepFrame>
   )
@@ -406,7 +405,7 @@ export function AgentsStep({
   return (
     <StepFrame
       step={2}
-      title="Your agents"
+      title="Coding programs"
       lead="Floti runs the agents you already have."
       foot={<Foot onSkip={onSkip} onBack={onBack} primary="Continue" onPrimary={onContinue} extra={checkAgain} />}
     >
@@ -474,7 +473,7 @@ export interface HostStepProps {
 }
 
 const HOST_QUIT: readonly { value: WalkthroughQuit; title: string; detail: string }[] = [
-  { value: 'end', title: 'End my sessions', detail: 'Like closing a terminal.' },
+  { value: 'end', title: 'End my sessions', detail: 'Quitting Floti stops the sessions you started here.' },
   { value: 'keep', title: 'Keep them running', detail: 'Pick them up when you open Floti again.' }
 ]
 
@@ -686,7 +685,7 @@ export function WorkspaceStep(props: WorkspaceStepProps): JSX.Element {
               />
             </label>
             <PathField
-              label="Create it inside"
+              label="Parent folder"
               path={parent}
               onChoose={onChooseParent}
               data-walkthrough-workspace-parent
@@ -747,7 +746,7 @@ const TOUR: readonly { key: string; icon: ReactNode; name: string; what: string;
   { key: 'sessions', icon: <TerminalIcon width={15} height={15} />, name: 'Sessions', what: 'Workspaces and running agents' },
   { key: 'profiles', icon: <LayersIcon width={15} height={15} />, name: 'Profiles', what: 'Saved launches' },
   { key: 'agents', icon: <AgentIcon width={15} height={15} />, name: 'Agents', what: 'Roles with their own instructions' },
-  { key: 'files', icon: <DocIcon width={15} height={15} />, name: 'Files', what: 'Notes and docs, rendered' },
+  { key: 'files', icon: <DocIcon width={15} height={15} />, name: 'Files', what: 'Read notes and documents' },
   { key: 'browser', icon: <GlobeIcon width={15} height={15} />, name: 'Browser', what: 'Pages for you and your agents' },
   { key: 'plugins', icon: <PlugIcon width={15} height={15} />, name: 'Plugins', what: 'Panels and tools you add' },
   { key: 'settings', icon: <GearIcon width={15} height={15} />, name: 'Settings', what: 'Hosts, themes and this tour' },
@@ -765,7 +764,6 @@ export function TourStep({ onSkip, onBack, onContinue }: TourStepProps): JSX.Ele
     <StepFrame
       step={5}
       title="Around the window"
-      lead="A quick look around."
       foot={<Foot onSkip={onSkip} onBack={onBack} primary="Continue" onPrimary={onContinue} />}
     >
       <ul className="grid grid-cols-2 gap-x-3.5 gap-y-0.5">

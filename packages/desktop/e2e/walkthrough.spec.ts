@@ -37,7 +37,7 @@ test('a first start walks from Welcome to the home screen with a new Starter wor
   await setup.getByRole('button', { name: 'Get started' }).click()
 
   // Step 2: the backend's own check finds the fake installed and signed in.
-  await expect(setup.getByRole('heading', { name: 'Your agents' })).toBeVisible()
+  await expect(setup.getByRole('heading', { name: 'Coding programs' })).toBeVisible()
   const agent = setup.locator('[data-walkthrough-agent="claude-code"]')
   await expect(agent.getByText('Installed')).toBeVisible()
   await expect(agent.getByText('Signed in')).toBeVisible()
@@ -52,7 +52,7 @@ test('a first start walks from Welcome to the home screen with a new Starter wor
   // Step 4: a new workspace from Starter, inside the folder the picker gave.
   await expect(setup.getByRole('heading', { name: 'A workspace' })).toBeVisible()
   await setup.getByRole('button', { name: 'Choose…' }).click()
-  await expect(setup.getByLabel('Create it inside')).toHaveValue(world.projectsDir)
+  await expect(setup.getByLabel('Parent folder')).toHaveValue(world.projectsDir)
   const shellOpens = app.waitForEvent('window')
   await setup.getByRole('button', { name: 'Create workspace' }).click()
 

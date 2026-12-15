@@ -113,7 +113,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
       <Field
         label="Description"
         problems={problemOf('description')}
-        hint="Shown in the list and the Agent picker, and to a session choosing an agent for a child."
+        hint="This description appears in the role picker and helps sessions choose a role."
       >
         <input
           data-agent-field="description"
@@ -203,7 +203,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
           onChange={(value) => change({ field: 'allowedTools', value })}
         />
       </Field>
-      <Field label="Disallowed tools" problems={problemOf('disallowed_tools')} hint="Never used, whatever else allows them.">
+      <Field label="Disallowed tools" problems={problemOf('disallowed_tools')} hint="Block these tools even if another rule allows them.">
         <RuleWell
           field="disallowed_tools"
           rules={fields.disallowedTools}
@@ -214,8 +214,8 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
       </Field>
       <Flag
         field="worktree"
-        label="Works in a worktree of its own"
-        hint="A new agent/<name> branch in .floti/worktrees, cut from what the folder has checked out. Needs a git repository."
+        label="Use a separate Git worktree"
+        hint="Create agent/<name> from the current checkout in .floti/worktrees. Requires a Git repository."
         checked={fields.worktree}
         readOnly={readOnly}
         problems={problemOf('worktree')}
@@ -233,7 +233,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
       <div>
         <span className={LABEL}>Instructions</span>
         <span className={cn(HINT, 'mb-1.5')}>
-          Composed into the session's instructions after the project's. Never typed into its terminal.
+          Floti adds these instructions after the project instructions. They won’t appear as a terminal message.
         </span>
         {props.instructions}
       </div>

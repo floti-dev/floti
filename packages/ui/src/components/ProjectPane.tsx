@@ -227,7 +227,7 @@ export function ProjectPane({
               type="button"
               data-project-save-template
               onClick={() => onSaveAsTemplate(project)}
-              title={`Freeze ${project.name}'s layout into a template`}
+              title={`Save ${project.name} as a template`}
               className={cn(
                 'flex items-center gap-2 rounded-well border border-border-strong px-3.5 py-1.5',
                 'text-[12px] text-fg transition-colors hover:bg-hover'
@@ -302,7 +302,7 @@ export function ProjectPane({
           </Panel>
         </div>
 
-        <Panel title="What this project would contribute to a session" className="mt-6">
+        <Panel title="What sessions can use from this project" className="mt-6">
           <Contribution inventory={inventory} />
         </Panel>
 
@@ -434,7 +434,7 @@ function AgentWorktreeRow({
             onClick={onRemove}
             disabled={busy}
             aria-label={`Remove the ${worktree.name} worktree`}
-            title="Takes the checkout away with git. Its branch stays."
+            title="Git removes the working folder and keeps the branch."
             className={cn(
               'shrink-0 rounded-well border border-border-strong px-3 py-1 text-[11.5px] text-fg-muted',
               'transition-colors',
@@ -520,7 +520,7 @@ function AlreadyRunning({ sessions }: { sessions: readonly LiveSession[] }): JSX
           </>
         )}{' '}
         <span className="text-fg-muted">
-          Starting another one here means two sessions in one working tree.
+          Both sessions could edit the same files.
         </span>
       </span>
     </p>
@@ -611,9 +611,9 @@ function ScannedFolder({
             place beside the button and turned into a six-line column 180px
             wide - which is what a docked pane at 370px does to it. */}
         <p className="min-w-0 grow basis-80 text-[11px] leading-[1.55] text-fg-subtle">
-          Floti scans this folder. Removing it takes this folder - and anything Floti found inside
-          it - out of the launcher. <span className="text-fg-muted">Nothing on disk is deleted</span>
-          , and adding it again brings it all back.
+          Floti scans this folder. Removing it hides this folder and the projects Floti found inside
+          it from the launcher. <span className="text-fg-muted">Nothing on disk is deleted</span>
+          , and adding it again brings them back.
         </p>
       </div>
     </Panel>
@@ -807,7 +807,7 @@ function Contribution({ inventory }: { inventory: ClaudeInventory }): JSX.Elemen
       </div>
       {nothing && (
         <Muted className={groups.length === 0 ? undefined : 'mt-3'}>
-          Nothing to compose. A session launched elsewhere loses nothing by not reaching this project.
+          There’s nothing here to load into another session.
         </Muted>
       )}
     </>
