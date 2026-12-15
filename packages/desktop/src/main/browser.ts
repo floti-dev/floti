@@ -1651,21 +1651,38 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       source: url,
       line: 0
     })
+    /*
+     * Whether the person is in this popup, kept from the window's own focus
+     * events. Only a popup that has the keyboard when it closes hands it back:
+     * one the user left for a terminal, their phone or another app closes
+     * without moving anything, so a sign-in that finishes on its own (or a
+     * page, or an agent, closing the popup through its handle) never switches
+     * the strip or raises Floti over what the user is in.
+     */
+    let hasKeyboard = child.isFocused()
+    child.on('focus', () => {
+      hasKeyboard = true
+    })
+    child.on('blur', () => {
+      hasKeyboard = false
+    })
+
     child.on('closed', () => {
       exempt.delete(cwc.id)
       popups.delete(cwc.id)
       log(owner, { level: 'info', message: 'the popup window closed', source: 'floti', line: 0 })
-      returnFromPopup(owner, opener)
+      if (hasKeyboard) returnFromPopup(owner, opener)
     })
   }
 
   /**
-   * Where the keyboard goes when a popup closes: back to what opened it, as a
-   * browser does. A popup opened by a popup that is still open hands it to
-   * that window. Otherwise the tab that opened the chain comes to the front of
-   * the strip and takes the keyboard, so the page that was waiting for the
-   * sign-in is the one in front when it finishes. Nothing, when that tab is
-   * gone: a popup also closes because the tab that opened it did.
+   * Where the keyboard goes when a popup that had it closes: back to what
+   * opened it, as a browser does. A popup opened by a popup that is still open
+   * hands it to that window. Otherwise the tab that opened the chain comes to
+   * the front of the strip and takes the keyboard, so the page that was
+   * waiting for the sign-in is the one in front when it finishes. Nothing,
+   * when that tab is gone: a popup also closes because the tab that opened it
+   * did.
    */
   const returnFromPopup = (owner: View, opener: BrowserWindow | null): void => {
     if (opener !== null && !opener.isDestroyed()) {

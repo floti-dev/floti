@@ -409,8 +409,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   keyboard (a person signing in on it); while the agent drives it in the
   background, its opens are more of its pages. A popup's own popups join the
   registry under the tab that opened the chain, with its reach and cap. When a
-  popup closes, the keyboard goes back to the popup that opened it, or else
-  that tab comes to the front of the strip and takes it.
+  popup that has the keyboard closes, the keyboard goes back to the popup that
+  opened it, or else that tab comes to the front of the strip and takes it. A
+  popup closing without the keyboard (the user went elsewhere, or Floti is
+  minimised or behind another app) moves nothing.
 - Sign-ins survive a restart. `browserSession()` installs `keepSignIns`
   (`main/browserCookies.ts`): every cookie a page sets without an expiry is set
   again with one 30 days out. A change to the cookie cancels a rewrite still
