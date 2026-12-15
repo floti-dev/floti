@@ -69,7 +69,7 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   file versions kept in `desktop.db` are not copied; those already in
   `floti.db` stay there.
 - A setting is kept where it acts. What governs a host's sessions (the tool
-  families' switches, Sessions can start agents, the five agent limits, the
+  families' switches, Let sessions start other agents, the five agent limits, the
   `claude` executable, the project shell, the archive's ceiling), the
   folders it scans and its update check are host settings: fields of
   `HostSettings` in `floti.db` (`crates/host/src/workspace/settings.rs`),

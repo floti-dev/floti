@@ -5638,7 +5638,7 @@ export function App(): JSX.Element {
         }
         onStopHost={askStopHost}
         hostLogFile={info?.hostLogFile ?? null}
-        // Each host's own quit choice, Keep them running until set, and where
+        // Each host's own quit choice, Keep sessions running until set, and where
         // main's link to it stands.
         hosts={remoteHosts.map((host) => ({
           host,

@@ -2220,7 +2220,7 @@ export const QUIT_SESSIONS: readonly QuitSessions[] = ['end', 'keep']
 
 /**
  * What quitting the desktop does to the sessions it started on `host`: what the
- * setting says, and otherwise End for this PC's own host and Keep them running
+ * setting says, and otherwise End for this PC's own host and Keep sessions running
  * for a host on another computer, whose sessions are usually long work meant
  * to outlive the laptop that started them.
  */

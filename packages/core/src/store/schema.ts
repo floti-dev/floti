@@ -51,7 +51,7 @@ export const profiles = sqliteTable(
     pinnedOrder: integer('pinned_order'),
     /**
      * Whether this profile's sessions can start agents of their own. Null
-     * follows the host's "Sessions can start agents" setting; 0 turns the
+     * follows the host's "Let sessions start other agents" setting; 0 turns the
      * agents tools off for the sessions started from this profile. There is no
      * 1: a profile cannot turn them on against the setting, so the column
      * holds only the one choice a profile makes.

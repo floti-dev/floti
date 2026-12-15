@@ -934,7 +934,7 @@ function HostLine({
 }
 
 const QUIT_OPTIONS: readonly { value: QuitSessions; title: string }[] = [
-  { value: 'keep', title: 'Keep them running' },
+  { value: 'keep', title: 'Keep sessions running' },
   { value: 'end', title: 'End my sessions there' }
 ]
 

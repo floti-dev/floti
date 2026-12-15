@@ -496,10 +496,10 @@ export function ProfileEditor({
         <div className="mt-4 grid gap-[14px] sm:grid-cols-2">
           {offered.length > 1 || backendUnlisted ? (
             <Field
-              label="Backend"
-              hint="The agent CLI its sessions run on. Default is this host's default agent CLI, set in Settings, Sessions."
+              label="Program"
+              hint="The program its sessions run. Default is this host's default program, set in Settings, Sessions."
             >
-              <Select value={backend} onChange={setBackend} label="Backend">
+              <Select value={backend} onChange={setBackend} label="Program">
                 <option value="">{defaultLabel}</option>
                 {backendUnlisted && <option value={backend}>{`${backend} - not installed`}</option>}
                 {offered.map((option) => (
@@ -602,11 +602,11 @@ export function ProfileEditor({
             <Checkbox
               checked={sessionAgents}
               onChange={() => setSessionAgents((on) => !on)}
-              label="Sessions can start agents"
+              label="Let sessions start other agents"
             />
           </span>
           <span className="min-w-0">
-            <span className="block text-[12px] text-fg">Sessions can start agents</span>
+            <span className="block text-[12px] text-fg">Let sessions start other agents</span>
             <span className="mt-[3px] block text-[10px] text-fg-subtle">
               Let these sessions start, list and stop other agents. The host must also allow this
               in Settings &gt; Tools.

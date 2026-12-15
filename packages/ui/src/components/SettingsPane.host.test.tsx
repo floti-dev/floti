@@ -222,7 +222,7 @@ function Window({
 
 const agentsTick = (host: string): HTMLInputElement =>
   within(screen.getByRole('region', { name: `What sessions on ${host} get` })).getByRole('checkbox', {
-    name: 'Sessions can start agents'
+    name: 'Let sessions start other agents'
   }) as HTMLInputElement
 
 describe('Settings across hosts', () => {
@@ -254,13 +254,13 @@ describe('Settings across hosts', () => {
 
     await userEvent.click(inFirst.getByRole('radio', { name: 'buildbox' }))
     await userEvent.click(inSecond.getByRole('radio', { name: 'buildbox' }))
-    await userEvent.click(inFirst.getByRole('checkbox', { name: 'Sessions can start agents' }))
+    await userEvent.click(inFirst.getByRole('checkbox', { name: 'Let sessions start other agents' }))
 
     expect(stores.h1.write).toHaveBeenCalledWith({ sessionAgents: false })
     expect(stores.local.write).not.toHaveBeenCalled()
     expect(stores.h1.get()?.sessionAgents).toBe(false)
     expect(stores.local.get()?.sessionAgents).toBe(true)
-    expect((inSecond.getByRole('checkbox', { name: 'Sessions can start agents' }) as HTMLInputElement).checked).toBe(false)
+    expect((inSecond.getByRole('checkbox', { name: 'Let sessions start other agents' }) as HTMLInputElement).checked).toBe(false)
   })
 
   it('S4: with one host there is no switch, and its name sits beside the label', () => {
@@ -288,7 +288,7 @@ describe('Settings across hosts', () => {
       'Let sessions see each other',
       'Let sessions open views and change settings',
       'Let sessions drive the browser',
-      'Sessions can start agents'
+      'Let sessions start other agents'
     ])
 
     await userEvent.click(screen.getByRole('button', { name: 'Agents' }))

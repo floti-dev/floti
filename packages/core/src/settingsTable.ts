@@ -411,8 +411,8 @@ function build(): readonly SettingEntry[] {
       values: {
         kind: 'choice',
         options: [
-          { value: 'end', label: 'End the sessions it started' },
-          { value: 'keep', label: 'Keep them running' }
+          { value: 'end', label: 'End sessions started by Floti' },
+          { value: 'keep', label: 'Keep sessions running' }
         ]
       },
       scope: 'host',
@@ -427,7 +427,7 @@ function build(): readonly SettingEntry[] {
 
     plain({
       key: 'sessionAgents',
-      label: 'Sessions can start agents',
+      label: 'Let sessions start other agents',
       description:
         'Every session you start gets the floti-agents tools and floti agent. A profile can turn it off for its own sessions.',
       section: 'tools',

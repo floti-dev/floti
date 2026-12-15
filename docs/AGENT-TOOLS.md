@@ -29,7 +29,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   `session_tools.json` and `floti_agents.json`. Main reads the browser table
   too, for the tools it answers.
 - `browserMcp`, `desktopMcp` ("Let sessions open views and change settings"),
-  `sessionMcp`, `sessionAgents` ("Sessions can start agents"), the four agent
+  `sessionMcp`, `sessionAgents` ("Let sessions start other agents"), the four agent
   limits (`agentChildrenPerParent`, `agentSessionsPerHost`, `agentDepth`,
   `agentStartsPerParent`) and the command-children limit
   (`agentCommandsPerParent`, counted apart from the agent limits) are each
@@ -159,7 +159,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   click in Settings does, and plugins' switches through that host's
   `plugins:setEnabled` and `plugins:setTools`. A set is judged whole before
   anything is written. A setting that decides what agents may reach or do
-  (the tool families' switches, Sessions can start agents, the browser's
+  (the tool families' switches, Let sessions start other agents, the browser's
   reach and local-only rule, the five agent limits, plugins' switches and the
   folders Floti scans, each kept folder compared exactly) or what Floti or
   its sessions do on their own (`updateCheck`, `browserSearch`,

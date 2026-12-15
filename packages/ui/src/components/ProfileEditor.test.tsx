@@ -170,10 +170,10 @@ describe('ProfileEditor', () => {
     })
   })
 
-  describe('Sessions can start agents', () => {
+  describe('Let sessions start other agents', () => {
     it('is on for a new profile, and a profile saved with it on has no choice stored', () => {
       const props = renderEditor({ initial: { ...BLANK, name: 'Hub', root: HUB } })
-      expect(checked('Sessions can start agents')).toBe(true)
+      expect(checked('Let sessions start other agents')).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledTimes(1)
       expect(vi.mocked(props.onSave).mock.calls[0]?.[0]).not.toHaveProperty('sessionAgents')
@@ -181,20 +181,20 @@ describe('ProfileEditor', () => {
 
     it('S3: saves the choice to turn it off, and no other field changes with it', () => {
       const props = renderEditor({ initial: { ...BLANK, name: 'Hub', root: HUB } })
-      tick('Sessions can start agents')
-      expect(checked('Sessions can start agents')).toBe(false)
+      tick('Let sessions start other agents')
+      expect(checked('Let sessions start other agents')).toBe(false)
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledWith({ ...BLANK, name: 'Hub', root: HUB, sessionAgents: false })
     })
 
     it('shows a profile that turned it off as off, keeps the choice when saved again, and drops it when turned on', () => {
       const props = renderEditor({ initial: { ...BLANK, name: 'No agents', root: HUB, sessionAgents: false } })
-      expect(checked('Sessions can start agents')).toBe(false)
+      expect(checked('Let sessions start other agents')).toBe(false)
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenLastCalledWith(expect.objectContaining({ sessionAgents: false }))
 
-      tick('Sessions can start agents')
-      expect(checked('Sessions can start agents')).toBe(true)
+      tick('Let sessions start other agents')
+      expect(checked('Let sessions start other agents')).toBe(true)
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(vi.mocked(props.onSave).mock.calls.at(-1)?.[0]).not.toHaveProperty('sessionAgents')
     })
@@ -234,10 +234,10 @@ describe('ProfileEditor', () => {
       expect(vi.mocked(props.onSave).mock.calls.at(-1)?.[0]).not.toHaveProperty('remoteControl')
     })
 
-    it('does not change Sessions can start agents', () => {
+    it('does not change Let sessions start other agents', () => {
       renderEditor()
       tick('Remote Control')
-      expect(checked('Sessions can start agents')).toBe(true)
+      expect(checked('Let sessions start other agents')).toBe(true)
     })
   })
 
@@ -333,7 +333,7 @@ describe('ProfileEditor', () => {
     expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ agent: 'ghost:helper', mcp: ['gone-server'] }))
   })
 
-  describe('Backend', () => {
+  describe('Program', () => {
     it('offers Default and the five modes only while the host’s backends are unknown', () => {
       for (const backends of [null, undefined, []]) {
         const { unmount } = render(
@@ -346,7 +346,7 @@ describe('ProfileEditor', () => {
             onCancel={vi.fn()}
           />
         )
-        expect(screen.queryByRole('combobox', { name: 'Backend' })).toBeNull()
+        expect(screen.queryByRole('combobox', { name: 'Program' })).toBeNull()
         expect(optionsOf('Model')).toEqual(['Default'])
         expect(optionsOf('Effort')).toEqual(['Default'])
         expect(optionsOf('Permission mode')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass'])
@@ -366,22 +366,22 @@ describe('ProfileEditor', () => {
           efforts: { 'other-agent': 'high' }
         }
       })
-      expect(screen.queryByRole('combobox', { name: 'Backend' })).toBeNull()
+      expect(screen.queryByRole('combobox', { name: 'Program' })).toBeNull()
       expect(optionsOf('Model')).toEqual(['Default', 'large'])
       expect(optionsOf('Effort')).toEqual(['Default', 'high'])
     })
 
-    it('offers no Backend picker with Claude Code alone, and Claude Code’s lists', () => {
+    it('offers no Program picker with Claude Code alone, and Claude Code’s lists', () => {
       renderEditor({ backends: [CLAUDE] })
-      expect(screen.queryByRole('combobox', { name: 'Backend' })).toBeNull()
+      expect(screen.queryByRole('combobox', { name: 'Program' })).toBeNull()
       expect(optionsOf('Model')).toEqual(['Default', 'opus', 'sonnet', 'haiku', 'fable'])
       expect(optionsOf('Permission mode')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass', 'Auto'])
     })
 
     it('offers the host’s backends in its order, and the backend chosen decides the other pickers’ lists', () => {
       renderEditor({ backends: [CLAUDE, OTHER] })
-      expect(optionsOf('Backend')).toEqual(['Default (Claude Code)', 'Claude Code', 'Other Agent'])
-      choose('Backend', 'other-agent')
+      expect(optionsOf('Program')).toEqual(['Default (Claude Code)', 'Claude Code', 'Other Agent'])
+      choose('Program', 'other-agent')
       expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
       expect(optionsOf('Effort')).toEqual(['Default', 'low', 'medium', 'high'])
       expect(optionsOf('Permission mode')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass'])
@@ -394,7 +394,7 @@ describe('ProfileEditor', () => {
       })
       expect(screen.getByRole('combobox', { name: 'Subagent' })).toBeTruthy()
       expect(screen.getByText('MCP servers')).toBeTruthy()
-      choose('Backend', 'other-agent')
+      choose('Program', 'other-agent')
       expect(screen.queryByRole('combobox', { name: 'Subagent' })).toBeNull()
       expect(screen.queryByText('MCP servers')).toBeNull()
       choose('Model', 'large')
@@ -422,7 +422,7 @@ describe('ProfileEditor', () => {
       expect(props.predict).not.toHaveBeenCalled()
 
       // Back on Claude Code, the pickers are filled from Claude Code's config.
-      choose('Backend', 'claude-code')
+      choose('Program', 'claude-code')
       await settle()
       expect(optionsOf('Subagent')).toContain('planner')
       expect(props.predict).toHaveBeenLastCalledWith(HUB, [], 'claude-code')
@@ -480,17 +480,17 @@ describe('ProfileEditor', () => {
       })
       const value = (name: string): string => (screen.getByRole('combobox', { name }) as HTMLSelectElement).value
       expect([value('Model'), value('Effort')]).toEqual(['opus', 'max'])
-      choose('Backend', 'other-agent')
+      choose('Program', 'other-agent')
       // Other Agent's own, and Default where it has none: never Claude Code's.
       expect([value('Model'), value('Effort')]).toEqual(['small', ''])
       choose('Model', 'large')
       choose('Effort', 'medium')
-      choose('Backend', 'claude-code')
+      choose('Program', 'claude-code')
       expect([value('Model'), value('Effort')]).toEqual(['opus', 'max'])
       choose('Effort', '')
-      choose('Backend', 'other-agent')
+      choose('Program', 'other-agent')
       expect([value('Model'), value('Effort')]).toEqual(['large', 'medium'])
-      choose('Backend', 'claude-code')
+      choose('Program', 'claude-code')
       expect(value('Effort')).toBe('')
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledWith(
@@ -504,16 +504,16 @@ describe('ProfileEditor', () => {
 
     it('says which agent CLI Default means, and offers that one’s lists on Default', () => {
       renderEditor({ backends: [CLAUDE, OTHER], defaultBackend: 'other-agent' })
-      expect(optionsOf('Backend')).toEqual(['Default (Other Agent)', 'Claude Code', 'Other Agent'])
+      expect(optionsOf('Program')).toEqual(['Default (Other Agent)', 'Claude Code', 'Other Agent'])
       expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
       expect(screen.queryByRole('combobox', { name: 'Subagent' })).toBeNull()
-      const picker = screen.getByRole('combobox', { name: 'Backend' }).closest('label, div')
+      const picker = screen.getByRole('combobox', { name: 'Program' }).closest('label, div')
       expect(picker?.textContent ?? '').not.toContain('Default is Claude Code')
     })
 
     it('means the first installed agent CLI by Default when the host’s default is not installed', () => {
       renderEditor({ backends: [OTHER, CLAUDE], defaultBackend: 'codex' })
-      expect(optionsOf('Backend')[0]).toBe('Default (Other Agent)')
+      expect(optionsOf('Program')[0]).toBe('Default (Other Agent)')
       expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
     })
 
@@ -522,14 +522,14 @@ describe('ProfileEditor', () => {
         backends: [CLAUDE, OTHER],
         initial: { ...BLANK, name: 'Hub', root: HUB, backend: 'retired-agent' }
       })
-      expect(optionsOf('Backend')).toEqual([
+      expect(optionsOf('Program')).toEqual([
         'Default (Claude Code)',
         'retired-agent - not installed',
         'Claude Code',
         'Other Agent'
       ])
-      expect((screen.getByRole('combobox', { name: 'Backend' }) as HTMLSelectElement).value).toBe('retired-agent')
-      choose('Backend', '')
+      expect((screen.getByRole('combobox', { name: 'Program' }) as HTMLSelectElement).value).toBe('retired-agent')
+      choose('Program', '')
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
       expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ backend: null }))
     })

@@ -260,7 +260,7 @@ describe('SettingsPane', () => {
         ['checkbox', 'Let sessions see each other'],
         ["checkbox", 'Let sessions open views and change settings'],
         ['checkbox', 'Let sessions drive the browser'],
-        ['checkbox', 'Sessions can start agents']
+        ['checkbox', 'Let sessions start other agents']
       ],
       Agents: [['button', 'Open Agents']],
       Limits: [
@@ -741,8 +741,8 @@ describe('SettingsPane', () => {
     const quit = within(group('Sessions')).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit Floti' })
     expect(quit.value).toBe('end')
     expect([...quit.options].map((option) => option.textContent)).toEqual([
-      'End the sessions it started',
-      'Keep them running'
+      'End sessions started by Floti',
+      'Keep sessions running'
     ])
     expect(group('Sessions').textContent).toContain('For this PC’s host. Quitting ends the sessions Floti started there')
 
@@ -755,7 +755,7 @@ describe('SettingsPane', () => {
     expect(group('Sessions').textContent).toContain('Quitting leaves the sessions Floti started running there')
   })
 
-  it('S11: lists each remote host with its own When you quit choice, Keep them running when never set, and changes only that host’s', async () => {
+  it('S11: lists each remote host with its own When you quit choice, Keep sessions running when never set, and changes only that host’s', async () => {
     const hosts: SettingsHost[] = [
       {
         host: { id: 'h-build', name: 'build-box', transport: { kind: 'ssh', target: 'build-box' } },
@@ -779,9 +779,9 @@ describe('SettingsPane', () => {
     const labQuit = within(lab).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit, on lab' })
     expect([...buildQuit.options].map((option) => option.textContent)).toEqual([
       'End my sessions there',
-      'Keep them running'
+      'Keep sessions running'
     ])
-    // Never set: Keep them running. This PC's own still defaults to End.
+    // Never set: Keep sessions running. This PC's own still defaults to End.
     expect(buildQuit.value).toBe('keep')
     expect(labQuit.value).toBe('end')
     expect(quitChoice({ quitSessions: {} })).toBe('end')

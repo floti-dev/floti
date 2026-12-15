@@ -181,7 +181,7 @@ describe('SettingsPane - Tools', () => {
       'Let sessions see each other',
       'Let sessions open views and change settings',
       'Let sessions drive the browser',
-      'Sessions can start agents'
+      'Let sessions start other agents'
     ])
     // The tick leads the row and the text follows it, so it sits to the left of its words.
     for (const row of rows) {
@@ -195,7 +195,7 @@ describe('SettingsPane - Tools', () => {
       expect(row.textContent?.startsWith(settingEntry(key).label)).toBe(true)
     }
     expect(rows[3]?.textContent).toBe(
-      'Sessions can start agentsSessions on This PC can start other agents, within the limits under Agents. A profile can turn this off for its sessions.'
+      'Let sessions start other agentsSessions on This PC can start other agents, within the limits under Agents. A profile can turn this off for its sessions.'
     )
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Tools')
     expect(screen.getByText('This PC', { selector: '[data-settings-host-line] span' })).toBeTruthy()
@@ -233,20 +233,20 @@ describe('SettingsPane - Tools', () => {
 
   it('a tick is also switched by pressing its words', async () => {
     const props = renderPane({ section: 'tools' })
-    await userEvent.click(within(tools()).getByText('Sessions can start agents', { selector: 'span.block' }))
+    await userEvent.click(within(tools()).getByText('Let sessions start other agents', { selector: 'span.block' }))
     expect(props.onSessionAgentsChange).toHaveBeenCalledWith(false)
   })
 
   it('S16: keeps the choice to let sessions start agents', async () => {
     const props = renderPane({ section: 'tools' })
-    const tick = within(tools()).getByRole('checkbox', { name: 'Sessions can start agents' }) as HTMLInputElement
+    const tick = within(tools()).getByRole('checkbox', { name: 'Let sessions start other agents' }) as HTMLInputElement
     expect(tick.checked).toBe(true)
     await userEvent.click(tick)
     expect(props.onSessionAgentsChange).toHaveBeenCalledWith(false)
     cleanup()
 
     const off = renderPane({ section: 'tools', sessionAgents: false })
-    await userEvent.click(within(tools()).getByRole('checkbox', { name: 'Sessions can start agents' }))
+    await userEvent.click(within(tools()).getByRole('checkbox', { name: 'Let sessions start other agents' }))
     expect(off.onSessionAgentsChange).toHaveBeenCalledWith(true)
   })
 

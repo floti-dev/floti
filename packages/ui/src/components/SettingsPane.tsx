@@ -2077,8 +2077,8 @@ function SessionsGroup({
           data-settings-quit-sessions={quit}
           onChange={(value) => onQuitChange(value === 'keep' ? 'keep' : 'end')}
         >
-          <option value="end">End the sessions it started</option>
-          <option value="keep">Keep them running</option>
+          <option value="end">End sessions started by Floti</option>
+          <option value="keep">Keep sessions running</option>
         </Select>
       </Row>
       <Row

@@ -474,7 +474,7 @@ export interface HostStepProps {
 
 const HOST_QUIT: readonly { value: WalkthroughQuit; title: string; detail: string }[] = [
   { value: 'end', title: 'End my sessions', detail: 'Quitting Floti stops the sessions you started here.' },
-  { value: 'keep', title: 'Keep them running', detail: 'Pick them up when you open Floti again.' }
+  { value: 'keep', title: 'Keep sessions running', detail: 'Pick them up when you open Floti again.' }
 ]
 
 export function HostStep({
