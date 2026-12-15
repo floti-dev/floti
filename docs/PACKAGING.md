@@ -420,9 +420,10 @@ folder (design I12, `src/main/dataFolder.ts`), so its Chromium profile and
   floti with no question, once that floti says it speaks Floti's protocol,
   and the keeper hands its sessions to the new host. That holds whether the
   old host refuses the new Floti's `hello` or accepts it on the same
-  protocol; one that accepts it is restarted only when the host says no
-  session or terminal ends, and is otherwise left running with Restart host
-  to update offered in Settings › Hosts.
+  protocol; one that accepts it is restarted only onto this Floti's own
+  floti, and only when the host's session keeper is one that floti takes
+  back with every session and terminal, and is otherwise left running with
+  Restart host to update offered in Settings › Hosts.
 - **It stops a host still running from inside the install, after saying
   what that ends.** Until `install-self` has worked, the desktop runs its
   host from `resources\floti.exe` inside the install folder, and the previous

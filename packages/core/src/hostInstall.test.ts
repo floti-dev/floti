@@ -486,25 +486,26 @@ describe('whether Floti restarts this PC’s host onto the floti it would start'
 
   describe('a host that welcomed this Floti', () => {
     const restartable = { kind: 'restart', to: '3.2.0-preview.4' } as const
-    const older = { remote: false, hostVersion: '3.2.0-preview.3', desktopVersion: '3.2.0-preview.4' }
+    const older = { remote: false, hostVersion: '3.2.0-preview.3', desktopVersion: '3.2.0-preview.4', keeperLink: 1 }
+    const offered = 'Restart host to update in Settings › Hosts offers it.'
 
-    it('asks for the floti a restart starts, then what the host would end, then restarts an older host when nothing ends', () => {
+    it('asks for the floti a restart starts, then the host’s keeper, then restarts an older host whose keeper that floti takes back', () => {
       expect(welcomedHostUpdatePlan(older)).toEqual({ kind: 'askTarget' })
       expect(welcomedHostUpdatePlan({ ...older, target: restartable })).toEqual({ kind: 'askHost', to: '3.2.0-preview.4' })
-      expect(welcomedHostUpdatePlan({ ...older, target: restartable, offer: { ends: 0 } })).toEqual({
+      expect(welcomedHostUpdatePlan({ ...older, target: restartable, host: { keeperLink: 1 } })).toEqual({
         kind: 'restart',
         to: '3.2.0-preview.4'
       })
     })
 
-    it('keeps an older host running when the restart would end something, and says so', () => {
-      expect(welcomedHostUpdatePlan({ ...older, target: restartable, offer: { ends: 2 } })).toEqual({
+    it('keeps an older host running when its keeper speaks another link, or it runs none: its sessions and terminals would end', () => {
+      expect(welcomedHostUpdatePlan({ ...older, target: restartable, host: { keeperLink: 2 } })).toEqual({
         kind: 'keep',
-        why: 'Floti did not restart this PC’s host on floti 3.2.0-preview.3 onto floti 3.2.0-preview.4: it would end 2 sessions. Restart host to update in Settings › Hosts offers it.'
+        why: `Floti did not restart this PC’s host on floti 3.2.0-preview.3 onto floti 3.2.0-preview.4: its session keeper speaks link 2 and floti 3.2.0-preview.4 takes back link 1, so its sessions and terminals would end. ${offered}`
       })
-      expect(welcomedHostUpdatePlan({ ...older, target: restartable, offer: { ends: 1 } })).toMatchObject({
+      expect(welcomedHostUpdatePlan({ ...older, target: restartable, host: { keeperLink: null } })).toEqual({
         kind: 'keep',
-        why: expect.stringContaining('it would end 1 session.') as unknown
+        why: `Floti did not restart this PC’s host on floti 3.2.0-preview.3 onto floti 3.2.0-preview.4: the host runs no session keeper, so its sessions and terminals would end. ${offered}`
       })
     })
 
@@ -515,19 +516,21 @@ describe('whether Floti restarts this PC’s host onto the floti it would start'
     })
 
     it('keeps a host on another computer, asking nothing', () => {
-      expect(welcomedHostUpdatePlan({ ...older, remote: true, target: restartable, offer: { ends: 0 } })).toEqual({
+      expect(welcomedHostUpdatePlan({ ...older, remote: true, target: restartable, host: { keeperLink: 1 } })).toEqual({
         kind: 'keep',
         why: null
       })
     })
 
-    it('keeps an older host when the floti a restart starts cannot serve this Floti or is no newer than the host', () => {
+    it('keeps an older host when the floti a restart starts cannot serve this Floti, or is another release whose keeper link is not known', () => {
       const cannot = { kind: 'cannot', sentence: 'Floti did not restart this PC’s host: the floti at x could not be run to say which protocol it speaks.' } as const
       expect(welcomedHostUpdatePlan({ ...older, target: cannot })).toEqual({ kind: 'keep', why: cannot.sentence })
-      expect(welcomedHostUpdatePlan({ ...older, target: { kind: 'restart', to: '3.2.0-preview.3' } })).toEqual({
-        kind: 'keep',
-        why: 'Floti did not restart this PC’s host: it runs floti 3.2.0-preview.3, and the floti a restart starts is 3.2.0-preview.3, no newer.'
-      })
+      for (const to of ['3.2.0-preview.3', '3.2.0-preview.5']) {
+        expect(welcomedHostUpdatePlan({ ...older, target: { kind: 'restart', to }, host: { keeperLink: 1 } })).toEqual({
+          kind: 'keep',
+          why: `Floti did not restart this PC’s host on floti 3.2.0-preview.3 onto floti ${to}: that floti is not this Floti’s own 3.2.0-preview.4, so whether it takes the host’s sessions and terminals over is not known. ${offered}`
+        })
+      }
     })
   })
 

@@ -124,9 +124,11 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   version` there says it speaks a protocol the `hello` is accepted by
   (`hostUpdatePlan` in `@floti/core`); the keeper hands its sessions to the
   new host. A host that welcomes the desktop on an accepted protocol but runs
-  an older floti than the desktop and the floti a restart starts is
-  restarted the same way in the same connect, only once the host answers
-  `restartAsk` saying the restart ends no session or terminal
+  an older floti than the desktop is restarted the same way in the same
+  connect, only onto the desktop's own release (whose keeper link the
+  desktop was built with) and only once the host answers `restartAsk`,
+  within `RESTART_ASK_DEADLINE_MS`, naming a keeper on that link, which
+  carries every session and plain terminal over
   (`welcomedHostUpdatePlan`); otherwise it keeps running, the reason goes to
   main.log and Settings › Hosts keeps offering Restart host to update. A
   restart that fails leaves the connect on whichever host answers, and that

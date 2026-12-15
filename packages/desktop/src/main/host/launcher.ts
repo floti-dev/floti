@@ -84,6 +84,12 @@ export const HOST_ALREADY_RUNNING_EXIT = 3
 export const HOST_RETRY_MS = RECONNECT_FIRST_MS
 
 /**
+ * How long a connect waits for a host that welcomed it to answer `restartAsk`
+ * before it keeps that host as it is: the window waits on the connect.
+ */
+export const RESTART_ASK_DEADLINE_MS = 10_000
+
+/**
  * The longest socket path macOS takes, in bytes (`sun_path` is 104 with its
  * terminating NUL); Linux takes 107, so this holds on both.
  */
@@ -656,12 +662,13 @@ export async function startLocalHost(
  * in place of a `hello`: `restartAsk` (what a restart would mean) or, with
  * `restart`, `restart` itself. Resolves with the host's answer, or null when
  * no host answered on the socket. Never starts a host. Rejects with a
- * `LocalHostError` for any other failure.
+ * `LocalHostError` for any other failure, `signal` aborting the wait included.
  */
 export async function localHostRestartFrame(
   places: HostPlaces,
   deps: Omit<LauncherDeps, 'setTimeout' | 'clearTimeout'>,
-  restart: boolean
+  restart: boolean,
+  signal?: AbortSignal
 ): Promise<RestartState | null> {
   const binary = flotiBinary(places, deps)
   if (!deps.exists(binary)) throw failure(`Floti could not find the local host program at ${binary}`)
@@ -681,7 +688,8 @@ export async function localHostRestartFrame(
       transport: streamTransport(child.stdout, child.stdin),
       appVersion: deps.appVersion,
       ...(deps.deviceName !== undefined ? { deviceName: deps.deviceName } : {}),
-      restart
+      restart,
+      ...(signal !== undefined ? { signal } : {})
     })
     closeInput(child)
     await exited
@@ -901,9 +909,10 @@ export function failedTargetKey(path: string, versionLine: string | null): strin
  * floti a restart starts, inside the connect that reached it, when that ends
  * nothing (`welcomedHostUpdatePlan`): a host on the same protocol is never
  * refused, so a desktop update would otherwise leave it running the old floti.
- * The host is asked what a restart would end (`restartAsk`) first, and one
- * whose restart would end a session or terminal is left running, with its
- * offer in Settings › Hosts. Otherwise the connection is closed, the host is
+ * The host is asked which keeper it runs (`restartAsk`, bounded by
+ * `RESTART_ASK_DEADLINE_MS`) first, and one whose keeper that floti would not
+ * take back, with every session and plain terminal in it, is left running,
+ * with its offer in Settings › Hosts, as is one that does not answer. Otherwise the connection is closed, the host is
  * restarted as Restart host to update restarts it (`restartLocalHost`), and
  * the host it starts is connected to. One restart at most: a restart that
  * fails, or whose host still runs an older floti, puts that floti in
@@ -922,7 +931,12 @@ async function updateWelcomedLocalHost(
   local: LocalHost
 ): Promise<LocalHost> {
   const { hostVersion } = local.connection.welcome
-  const facts: WelcomedHostFacts = { remote: false, hostVersion, desktopVersion: deps.appVersion }
+  const facts: WelcomedHostFacts = {
+    remote: false,
+    hostVersion,
+    desktopVersion: deps.appVersion,
+    keeperLink: KEEPER_LINK_VERSION
+  }
   let plan = welcomedHostUpdatePlan(facts)
   if (plan.kind !== 'askTarget') return local
   const path = flotiBinary(places, deps)
@@ -931,7 +945,7 @@ async function updateWelcomedLocalHost(
   facts.target = hostUpdatePlan(null, { path, versionLine }, deps.protocol ?? PROTOCOL_VERSION)
   plan = welcomedHostUpdatePlan(facts)
   if (plan.kind === 'keep') {
-    deps.log(`host: the local host runs an older floti and was kept (${plan.why ?? 'nothing to restart onto'})`)
+    deps.log(`host: the local host runs floti ${hostVersion}, older than this Floti, and was kept: ${plan.why ?? ''}`)
     return local
   }
   if (plan.kind !== 'askHost') return local
@@ -940,18 +954,26 @@ async function updateWelcomedLocalHost(
     deps.log(`host: the local host runs floti ${hostVersion}; restarting it onto floti ${to} did not take once in this run, so it is not restarted again`)
     return local
   }
+  const deadline = new AbortController()
+  const timer = deps.setTimeout(() => deadline.abort(), RESTART_ASK_DEADLINE_MS)
   let state: RestartState | null
   try {
-    state = await localHostRestartFrame(places, deps, false)
+    state = await localHostRestartFrame(places, deps, false, deadline.signal)
   } catch (error) {
-    deps.log(`host: the local host runs floti ${hostVersion} and was kept: asking what a restart would end failed (${(error as Error).message})`)
+    deps.log(
+      deadline.signal.aborted
+        ? `host: the local host runs floti ${hostVersion} and was kept: it did not say within ${String(RESTART_ASK_DEADLINE_MS / 1000)}s what a restart would end`
+        : `host: the local host runs floti ${hostVersion} and was kept: asking what a restart would end failed (${(error as Error).message})`
+    )
     return local
+  } finally {
+    deps.clearTimeout(timer)
   }
   if (state === null) {
     deps.log(`host: the local host runs floti ${hostVersion} and was kept: it did not answer what a restart would end`)
     return local
   }
-  facts.offer = restartOffer(state)
+  facts.host = { keeperLink: state.keeperLink }
   plan = welcomedHostUpdatePlan(facts)
   if (plan.kind !== 'restart') {
     if (plan.kind === 'keep' && plan.why !== null) deps.log(`host: ${plan.why}`)
