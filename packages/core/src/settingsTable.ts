@@ -199,8 +199,8 @@ function build(): readonly SettingEntry[] {
       return [
         search,
         engine === null
-          ? 'Off. Something that is not an address gets a sentence saying so, and nothing is fetched.'
-          : `Something that is not an address goes to ${engine} when you press Enter. Nothing is sent while you type.`
+          ? 'Search is off. If the text is not an address, Floti does not send it anywhere.'
+          : `Press Enter to search with ${engine} when the text is not an address. Nothing is sent as you type.`
       ]
     })
   )
@@ -515,7 +515,7 @@ function build(): readonly SettingEntry[] {
         'Which sites the browser pane can open: all sites, or this machine only. With this machine only, anything that is not localhost, 127.0.0.1 or ::1 is refused and nothing is fetched.',
       hint: {
         local:
-          'This machine only. Anything that is not localhost, 127.0.0.1 or ::1 is refused with a sentence and nothing is fetched.',
+          'Only localhost, 127.0.0.1 and ::1 are allowed. Other addresses are refused and nothing is fetched.',
         web: 'All sites. Floti still opens no page you did not ask for - the pane fetches the address you navigate to and nothing else.'
       },
       section: 'browser',
@@ -546,9 +546,9 @@ function build(): readonly SettingEntry[] {
       key: 'browserMcp',
       label: 'Let sessions drive the browser',
       description:
-        'Sessions Floti hosts can open pages of their own, read them, click and type, and drive a page of yours only once you share it from the browser bar.',
+        'Sessions can open and control their own pages. They can read and control one of your pages only after you share it from the browser bar.',
       hint: {
-        true: 'Sessions Floti hosts can open pages of their own, read them, click and type, and drive a page of yours only once you share it from the browser bar. Floti serves the tools on a loopback port with a token unique to each session.',
+        true: 'Sessions can open and control their own pages. They can read and control one of your pages only after you share it from the browser bar. Floti serves the tools on a loopback port with a token unique to each session.',
         false: 'Off. Floti opens no port at all and sessions are started without the tools, exactly as they were before.'
       },
       section: 'tools',

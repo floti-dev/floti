@@ -67,7 +67,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     id: 'browser',
     label: 'Browser',
     group: 'desktop',
-    hint: 'Pages in the Browser tab. Sites may copy to your clipboard and go full screen; downloads go to your own browser, and nothing else a site asks for is allowed.'
+    hint: 'Pages in the Browser tab. Sites can copy to your clipboard and enter full screen. Downloads open in your default browser. Other permission requests are blocked.'
   },
   { id: 'files', label: 'Files', group: 'desktop' },
   { id: 'hosts', label: 'Hosts', group: 'desktop' },
