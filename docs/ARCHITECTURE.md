@@ -405,8 +405,14 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `window.opener` (OAuth needs it), and a middle-click loads its link in a new
   page there. Both share the partition,
   permissions, reach rule and exemption registry. A popup shows its host in
-  its title bar and is never an agent's: an agent page's opens are more of its
-  pages.
+  its title bar. A page an agent opened gets a popup only while it has the
+  keyboard (a person signing in on it); while the agent drives it in the
+  background, its opens are more of its pages. A popup's own popups join the
+  registry under the tab that opened the chain, with its reach and cap. When a
+  popup that has the keyboard closes, the keyboard goes back to the popup that
+  opened it, or else that tab comes to the front of the strip and takes it. A
+  popup closing without the keyboard (the user went elsewhere, or Floti is
+  minimised or behind another app) moves nothing.
 - Sign-ins survive a restart. `browserSession()` installs `keepSignIns`
   (`main/browserCookies.ts`): every cookie a page sets without an expiry is set
   again with one 30 days out. A change to the cookie cancels a rewrite still

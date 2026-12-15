@@ -464,7 +464,11 @@ export interface BrowserHostOptions {
    */
   history: BrowserHistory
   onChanged: (state: BrowserState) => void
-  /** A page the window did not ask for: a page's `window.open`, or an agent's. */
+  /**
+   * A page the window did not ask for: a page's `window.open`, or an agent's.
+   * Also a page the window already has, brought to the front of the strip: the
+   * one a popup window opened from, when that popup closes.
+   */
   onOpened: (opened: BrowserOpened) => void
   onClosed: (id: number) => void
   /** A Browser tab key pressed with the caret in a page - see `before-input-event` in `create`. */
@@ -1572,7 +1576,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
      * redirect after it - which is all of an OAuth flow - arrives here first.
      */
     wc.on('did-create-window', (child, details) => {
-      registerPopup(entry, child, details.url)
+      registerPopup(entry, child, details.url, null)
     })
 
     attach(entry)
@@ -1587,12 +1591,25 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
    * for loopback and nowhere else - because those are session handlers and a
    * popup is on the same session. What is left is per-window.
    */
-  const registerPopup = (owner: View, child: BrowserWindow, url: string): void => {
+  const registerPopup = (owner: View, child: BrowserWindow, url: string, opener: BrowserWindow | null): void => {
     const cwc = child.webContents
     exempt.add(cwc.id)
     popups.set(cwc.id, { window: child, ownerViewId: owner.id })
 
     child.setMenu(null)
+
+    /*
+     * A popup this popup opened: a chained sign-in, where the account picker
+     * opens the provider's own window. Electron emits `did-create-window` on
+     * the contents that called `window.open`, which is this popup and not the
+     * view, so without this listener the second window was made but never
+     * registered, and the guard refused every redirect inside it. It joins
+     * under the same owner, so it is held to that tab's reach and counted
+     * toward that tab's cap, however deep the chain goes.
+     */
+    cwc.on('did-create-window', (grandchild: BrowserWindow, details: { url: string }) => {
+      registerPopup(owner, grandchild, details.url, child)
+    })
 
     /*
      * The address, in the title bar, always.
@@ -1634,11 +1651,80 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       source: url,
       line: 0
     })
+    /*
+     * Whether the person is in this popup, kept from the window's own focus
+     * events. Only a popup that has the keyboard when it closes hands it back:
+     * one the user left for a terminal, their phone or another app closes
+     * without moving anything, so a sign-in that finishes on its own (or a
+     * page, or an agent, closing the popup through its handle) never switches
+     * the strip or raises Floti over what the user is in.
+     */
+    let hasKeyboard = child.isFocused()
+    child.on('focus', () => {
+      hasKeyboard = true
+    })
+    child.on('blur', () => {
+      hasKeyboard = false
+    })
+    /*
+     * Decided when the close starts, before the window is torn down: an OS
+     * may take the keyboard off a window it is destroying (macOS resigns key),
+     * and that `blur` would read as the person having left. The web contents'
+     * `close` is the first signal of both a page's `window.close()` and the
+     * window's X button, ahead of `closed` and of any `blur` (measured on
+     * Electron 43.8.10, Windows). The event is Electron's own and not in its
+     * typings, hence the plain emitter. A window destroyed outright gives no
+     * `close`, nor would an Electron that dropped it, and then the flag as it
+     * stands decides.
+     */
+    let closingWithKeyboard: boolean | null = null
+    ;(cwc as unknown as NodeJS.EventEmitter).once('close', () => {
+      closingWithKeyboard = hasKeyboard
+    })
+
     child.on('closed', () => {
       exempt.delete(cwc.id)
       popups.delete(cwc.id)
       log(owner, { level: 'info', message: 'the popup window closed', source: 'floti', line: 0 })
+      if (closingWithKeyboard ?? hasKeyboard) returnFromPopup(owner, opener)
     })
+  }
+
+  /**
+   * Where the keyboard goes when a popup that had it closes: back to what
+   * opened it, as a browser does. A popup opened by a popup that is still open
+   * hands it to that window. Otherwise the tab that opened the chain comes to
+   * the front of the strip and takes the keyboard, so the page that was
+   * waiting for the sign-in is the one in front when it finishes. Nothing,
+   * when that tab is gone: a popup also closes because the tab that opened it
+   * did.
+   */
+  const returnFromPopup = (owner: View, opener: BrowserWindow | null): void => {
+    if (opener !== null && !opener.isDestroyed()) {
+      opener.focus()
+      return
+    }
+    if (views.get(owner.id) !== owner) return
+    const wc = contentsOf(owner)
+    if (wc === null) return
+    options.onOpened({ state: state(owner), after: null, background: false })
+    const win = options.window()
+    if (win !== null && !win.isDestroyed()) win.focus()
+    wc.focus()
+  }
+
+  /** The web contents of a page or popup this host holds, by id, or null when they are gone. */
+  const contentsById = (webContentsId: number): WebContents | null => {
+    const popup = popups.get(webContentsId)
+    if (popup !== undefined) {
+      if (popup.window.isDestroyed()) return null
+      const wc = popup.window.webContents
+      return wc.isDestroyed() ? null : wc
+    }
+    for (const entry of views.values()) {
+      if (entry.webContentsId === webContentsId) return contentsOf(entry)
+    }
+    return null
   }
 
   /**
@@ -1848,14 +1934,20 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
        * *are* tabs. A shift-click is `new-window` with no features: a page,
        * because nothing in it asked for a dialog's shape.
        *
-       * And never for a page an agent opened. The reach rules already say an
-       * agent may not go anywhere the pane could not; this says it may not put
-       * a window on the user's screen either. Its `window.open` gets another
-       * of its pages, with the opener kept, which is the surface `browser_tabs`
-       * and `browser_close` already describe.
+       * A page an agent opened gets a window only while a person is in it:
+       * the page that asked has the keyboard, the same test `pageMay` puts to
+       * a permission. That is a person signing in on a page an agent left
+       * them, and they get the popup a browser would give. An agent driving
+       * its page in the background never has the keyboard, so it cannot put a
+       * window on the user's screen: its `window.open` gets another of its
+       * pages, with the opener kept, which is the surface `browser_tabs` and
+       * `browser_close` already describe.
        */
+      const personIsIn = (): boolean => contentsById(webContentsId)?.isFocused() === true
       const wantsWindow =
-        disposition === 'new-window' && details.features.trim() !== '' && entry.openedBy === null
+        disposition === 'new-window' &&
+        details.features.trim() !== '' &&
+        (entry.openedBy === null || personIsIn())
       if (!wantsWindow) {
         if (views.size >= BROWSER_TABS_MAX) return refuseOverCap(entry, url)
         return {

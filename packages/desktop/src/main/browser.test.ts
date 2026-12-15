@@ -1492,7 +1492,7 @@ describe('browser host - popups and pages that close themselves', () => {
     expect(stateOf(h, id).problem).toContain('127.0.0.2')
   })
 
-  it("gives window.open from a session's tab another of that session's pages, never a window", async () => {
+  it("gives window.open from a session's tab nobody is in another of that session's pages, not a window", async () => {
     vi.useFakeTimers()
     const h = workspace()
     const opener = { key: 'token-alpha', name: 'agent alpha' }
@@ -1524,6 +1524,190 @@ describe('browser host - popups and pages that close themselves', () => {
     expect(FakeWebContentsView.created.at(-1)!.webContents).toBe(guest)
     guest.commit('http://127.0.0.1:8080/popup')
     await vi.advanceTimersByTimeAsync(1000)
+  })
+
+  it("gives a session's tab a real popup while a person is in it, and _blank still a page", async () => {
+    vi.useFakeTimers()
+    const h = workspace()
+    const opener = { key: 'token-alpha', name: 'agent alpha' }
+    const pending = h.host.openFor(opener, 'http://127.0.0.1:8080/signin')
+    const agentPage = FakeWebContentsView.created.at(-1)!.webContents!
+    agentPage.commit('http://127.0.0.1:8080/signin')
+    await vi.advanceTimersByTimeAsync(1000)
+    const agentTab = (await pending).state!
+    // The person clicked into the page: it has the keyboard.
+    agentPage.hasFocus = true
+    const made = FakeWebContentsView.created.length
+
+    const answer = browserWindowOpen(agentPage.id, {
+      url: 'http://127.0.0.1:8080/popup',
+      disposition: 'new-window',
+      features: 'width=480,height=640'
+    })
+    if (answer.action !== 'allow') throw new Error('the popup was refused')
+    // A window around the contents Chromium made, so window.opener is kept:
+    // nothing adopts them into a page.
+    expect(answer.createWindow).toBeUndefined()
+    expect(answer.outlivesOpener).toBe(false)
+    expect(answer.overrideBrowserWindowOptions?.parent).toBe(h.window)
+    expect(answer.overrideBrowserWindowOptions?.width).toBe(480)
+    expect(FakeWebContentsView.created.length).toBe(made)
+
+    // Held to the agent's reach, like the tab it came from.
+    const popup = new FakeBrowserWindow()
+    agentPage.emit('did-create-window', popup, { url: 'http://127.0.0.1:8080/popup' })
+    expect(exemptedWebContents()).toContain(popup.webContents.id)
+    h.patch({ browserMcpLocalOnly: true })
+    expect(browserWillNavigate(popup.webContents.id, 'https://example.com/oauth')).toBe(false)
+    expect(stateOf(h, agentTab.id).problem).not.toBeNull()
+    expect(browserWillNavigate(popup.webContents.id, 'http://localhost:9000/callback')).toBe(true)
+
+    // target=_blank is a tab in any browser, and stays one here.
+    const blank = browserWindowOpen(agentPage.id, {
+      url: 'http://127.0.0.1:8080/two',
+      disposition: 'foreground-tab',
+      features: ''
+    })
+    expect(blank.action === 'allow' && blank.createWindow !== undefined).toBe(true)
+    popup.destroy()
+  })
+
+  it("registers a popup's own popup under the tab that opened the chain, and hands the keyboard back as each closes", () => {
+    const h = workspace()
+    const { id, wc } = openTab(h, 'http://127.0.0.1:8080/signin')
+    wc.commit('http://127.0.0.1:8080/signin')
+    const other = openTab(h, 'http://127.0.0.1:8080/elsewhere')
+    other.wc.commit('http://127.0.0.1:8080/elsewhere')
+
+    const first = new FakeBrowserWindow()
+    wc.emit('did-create-window', first, { url: 'http://127.0.0.1:8080/picker' })
+
+    // The picker opens the provider's window: Electron asks the picker, and
+    // tells the picker when it made the window.
+    const answer = browserWindowOpen(first.webContents.id, {
+      url: 'http://127.0.0.1:8080/provider',
+      disposition: 'new-window',
+      features: 'popup'
+    })
+    if (answer.action !== 'allow') throw new Error('the chained popup was refused')
+    expect(answer.createWindow).toBeUndefined()
+    expect(answer.overrideBrowserWindowOptions?.parent).toBe(h.window)
+    const second = new FakeBrowserWindow()
+    first.webContents.emit('did-create-window', second, { url: 'http://127.0.0.1:8080/provider' })
+
+    // In the registry, under the first tab's reach, said on the first tab.
+    expect(exemptedWebContents()).toContain(second.webContents.id)
+    expect(messages(h, id)).toContain('opened a popup window for http://127.0.0.1:8080/provider')
+    h.patch({ browserReach: 'local' })
+    expect(browserWillNavigate(second.webContents.id, 'http://localhost:9000/callback')).toBe(true)
+    expect(browserWillNavigate(second.webContents.id, 'http://example.com/oauth')).toBe(false)
+    expect(stateOf(h, id).problem).toContain('example.com')
+
+    // The person is in the provider's window; another tab is in front of the strip.
+    first.loseKeyboard()
+    second.takeKeyboard()
+    const front = h.opened.length
+    const windowFocus = h.window.focused
+    const pageFocus = wc.focused
+
+    // The provider's window closes: the picker gets the keyboard back.
+    second.destroy()
+    expect(exemptedWebContents()).not.toContain(second.webContents.id)
+    expect(first.focused).toBe(1)
+    expect(h.opened.length).toBe(front)
+    expect(h.window.focused).toBe(windowFocus)
+
+    // The picker, with the keyboard, closes: the tab that opened it comes to
+    // the front and takes the keyboard.
+    first.takeKeyboard()
+    first.destroy()
+    expect(h.opened.slice(front)).toEqual([
+      expect.objectContaining({ state: expect.objectContaining({ id }), background: false })
+    ])
+    expect(h.window.focused).toBe(windowFocus + 1)
+    expect(wc.focused).toBe(pageFocus + 1)
+  })
+
+  it('brings nothing forward when a popup closes after the tab that opened it', () => {
+    const h = workspace()
+    const { id, wc } = openTab(h, 'http://127.0.0.1:8080/signin')
+    wc.commit('http://127.0.0.1:8080/signin')
+    const popup = new FakeBrowserWindow()
+    wc.emit('did-create-window', popup, { url: 'http://127.0.0.1:8080/popup' })
+    popup.takeKeyboard()
+    const front = h.opened.length
+    const windowFocus = h.window.focused
+
+    h.host.close(id)
+    popup.destroy()
+    expect(h.opened.length).toBe(front)
+    expect(h.window.focused).toBe(windowFocus)
+    expect(exemptedWebContents()).not.toContain(popup.webContents.id)
+  })
+
+  it('decides when the close starts, so a blur the OS sends while tearing the popup down changes nothing', () => {
+    const h = workspace()
+    const { id, wc } = openTab(h, 'http://127.0.0.1:8080/signin')
+    wc.commit('http://127.0.0.1:8080/signin')
+    const front = h.opened.length
+
+    // The person is in it and it closes itself; the window loses the keyboard
+    // on its way out, as macOS resigning key would.
+    const popup = new FakeBrowserWindow()
+    wc.emit('did-create-window', popup, { url: 'http://127.0.0.1:8080/popup' })
+    popup.takeKeyboard()
+    popup.webContents.emit('close')
+    popup.loseKeyboard()
+    popup.destroy()
+    expect(h.opened.slice(front)).toEqual([
+      expect.objectContaining({ state: expect.objectContaining({ id }), background: false })
+    ])
+
+    // And the other way round: left before the close started, a focus on the
+    // way out does not bring it back.
+    const left = new FakeBrowserWindow()
+    wc.emit('did-create-window', left, { url: 'http://127.0.0.1:8080/popup' })
+    left.webContents.emit('close')
+    left.takeKeyboard()
+    left.destroy()
+    expect(h.opened.length).toBe(front + 1)
+  })
+
+  it('moves nothing when a popup the person is not in closes', () => {
+    const h = workspace()
+    const { wc } = openTab(h, 'http://127.0.0.1:8080/signin')
+    wc.commit('http://127.0.0.1:8080/signin')
+    const front = h.opened.length
+    const windowFocus = h.window.focused
+    const pageFocus = wc.focused
+
+    // Never had the keyboard: the person went to a terminal while the popup
+    // opened, and the page (or an agent through it) closes the popup later.
+    const never = new FakeBrowserWindow()
+    wc.emit('did-create-window', never, { url: 'http://127.0.0.1:8080/popup' })
+    never.destroy()
+    expect(exemptedWebContents()).not.toContain(never.webContents.id)
+
+    // Had it, then lost it: Floti was minimised, or the person went to another
+    // app to approve the sign-in on their phone.
+    const left = new FakeBrowserWindow()
+    wc.emit('did-create-window', left, { url: 'http://127.0.0.1:8080/popup' })
+    left.takeKeyboard()
+    left.loseKeyboard()
+    left.destroy()
+
+    // A chained popup without the keyboard does not focus the popup that opened it.
+    const first = new FakeBrowserWindow()
+    wc.emit('did-create-window', first, { url: 'http://127.0.0.1:8080/picker' })
+    const second = new FakeBrowserWindow()
+    first.webContents.emit('did-create-window', second, { url: 'http://127.0.0.1:8080/provider' })
+    second.destroy()
+    expect(first.focused).toBe(0)
+    first.destroy()
+
+    expect(h.opened.length).toBe(front)
+    expect(h.window.focused).toBe(windowFocus)
+    expect(wc.focused).toBe(pageFocus)
   })
 })
 

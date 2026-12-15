@@ -605,6 +605,26 @@ export class FakeBrowserWindow extends EventEmitter {
     return { ...this.contentBounds }
   }
   setMenu(): void {}
+  /** How many times the desktop gave this window the keyboard. */
+  focused = 0
+  focus(): void {
+    this.focused += 1
+  }
+  /** Whether the window has the keyboard; a test moves it with `takeKeyboard`/`loseKeyboard`. */
+  hasFocus = false
+  isFocused(): boolean {
+    return this.hasFocus
+  }
+  /** The person clicked into this window: Electron emits `focus`. */
+  takeKeyboard(): void {
+    this.hasFocus = true
+    this.emit('focus')
+  }
+  /** The person went elsewhere, or the window was minimised: Electron emits `blur`. */
+  loseKeyboard(): void {
+    this.hasFocus = false
+    this.emit('blur')
+  }
   setTitle(title: string): void {
     this.title = title
   }
