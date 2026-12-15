@@ -309,7 +309,7 @@ describe('SettingsPane', () => {
       'Bing',
       'Off'
     ])
-    expect(group('Browser').textContent).toContain('goes to Google when you press Enter')
+    expect(group('Browser').textContent).toContain('search with Google')
     await user.selectOptions(search, 'off')
     expect(props.onBrowserSearchChange).toHaveBeenCalledWith('off')
   })
