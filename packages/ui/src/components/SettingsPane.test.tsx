@@ -827,7 +827,7 @@ describe('SettingsPane', () => {
   it('S1: with no host the page says so and offers Add a host…', async () => {
     const { props } = renderPane({ section: 'hosts', hosts: [] })
     const empty = document.querySelector('[data-settings-hosts-empty]') as HTMLElement
-    expect(empty.textContent).toContain('No other hosts yet.')
+    expect(empty.textContent).toContain('No other computers yet.')
     await userEvent.click(within(empty).getByRole('button', { name: 'Add a host…' }))
     expect(props.onAddHost).toHaveBeenCalledTimes(1)
   })
@@ -1006,7 +1006,7 @@ describe('SettingsPane', () => {
         }
       ]
     })
-    expect(group('Hosts').textContent).toContain('Its sessions keep running there')
+    expect(group('Hosts').textContent).toContain('Its sessions keep running')
     await userEvent.click(
       within(screen.getByRole('group', { name: 'build-box' })).getByRole('button', { name: 'Remove' })
     )
