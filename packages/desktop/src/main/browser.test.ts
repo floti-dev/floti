@@ -1645,6 +1645,34 @@ describe('browser host - popups and pages that close themselves', () => {
     expect(exemptedWebContents()).not.toContain(popup.webContents.id)
   })
 
+  it('decides when the close starts, so a blur the OS sends while tearing the popup down changes nothing', () => {
+    const h = workspace()
+    const { id, wc } = openTab(h, 'http://127.0.0.1:8080/signin')
+    wc.commit('http://127.0.0.1:8080/signin')
+    const front = h.opened.length
+
+    // The person is in it and it closes itself; the window loses the keyboard
+    // on its way out, as macOS resigning key would.
+    const popup = new FakeBrowserWindow()
+    wc.emit('did-create-window', popup, { url: 'http://127.0.0.1:8080/popup' })
+    popup.takeKeyboard()
+    popup.webContents.emit('close')
+    popup.loseKeyboard()
+    popup.destroy()
+    expect(h.opened.slice(front)).toEqual([
+      expect.objectContaining({ state: expect.objectContaining({ id }), background: false })
+    ])
+
+    // And the other way round: left before the close started, a focus on the
+    // way out does not bring it back.
+    const left = new FakeBrowserWindow()
+    wc.emit('did-create-window', left, { url: 'http://127.0.0.1:8080/popup' })
+    left.webContents.emit('close')
+    left.takeKeyboard()
+    left.destroy()
+    expect(h.opened.length).toBe(front + 1)
+  })
+
   it('moves nothing when a popup the person is not in closes', () => {
     const h = workspace()
     const { wc } = openTab(h, 'http://127.0.0.1:8080/signin')

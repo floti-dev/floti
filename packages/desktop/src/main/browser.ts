@@ -1666,12 +1666,27 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     child.on('blur', () => {
       hasKeyboard = false
     })
+    /*
+     * Decided when the close starts, before the window is torn down: an OS
+     * may take the keyboard off a window it is destroying (macOS resigns key),
+     * and that `blur` would read as the person having left. The web contents'
+     * `close` is the first signal of both a page's `window.close()` and the
+     * window's X button, ahead of `closed` and of any `blur` (measured on
+     * Electron 43.8.10, Windows). The event is Electron's own and not in its
+     * typings, hence the plain emitter. A window destroyed outright gives no
+     * `close`, nor would an Electron that dropped it, and then the flag as it
+     * stands decides.
+     */
+    let closingWithKeyboard: boolean | null = null
+    ;(cwc as unknown as NodeJS.EventEmitter).once('close', () => {
+      closingWithKeyboard = hasKeyboard
+    })
 
     child.on('closed', () => {
       exempt.delete(cwc.id)
       popups.delete(cwc.id)
       log(owner, { level: 'info', message: 'the popup window closed', source: 'floti', line: 0 })
-      if (hasKeyboard) returnFromPopup(owner, opener)
+      if (closingWithKeyboard ?? hasKeyboard) returnFromPopup(owner, opener)
     })
   }
 
