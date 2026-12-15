@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { PATIENCE } from '../../../../../test/patience'
 import { RUN_ROOT_PREFIX } from '../../../../../test/run-root'
-import { FakeChild, answersRestart, connects, type Program } from '../../../test/fake-child'
+import { FakeChild, answersRestart, connects, connectsAs, type Program } from '../../../test/fake-child'
 import { FrameDecoder, encodeFrame } from './frame'
-import { KEEPER_LINK_VERSION } from './protocol'
+import { KEEPER_LINK_VERSION, PROTOCOL_VERSION } from './protocol'
 import {
   HOST_ALREADY_RUNNING_EXIT,
   HOST_RETRY_MS,
@@ -1250,5 +1250,145 @@ describe('a local host older than this Floti, updated by itself', { timeout: PAT
     // A different floti in the same place (a new build) is a new target, and would be tried.
     expect(failedTargets.has(failedTargetKey(flotiBinary(WIN_PLACES, world.deps()), 'floti 2.5.0 protocol 2.1 windows x64'))).toBe(true)
     expect(failedTargets.has(failedTargetKey(flotiBinary(WIN_PLACES, world.deps()), 'floti 2.5.1 protocol 2.1 windows x64'))).toBe(false)
+  })
+})
+
+describe('a local host that welcomes this Floti with an older floti', { timeout: PATIENCE }, () => {
+  // The World's desktop runs floti 2.4.0; the floti a restart starts says 2.5.0 on this desktop's protocol.
+  const ours = `${String(PROTOCOL_VERSION.major)}.${String(PROTOCOL_VERSION.minor)}`
+  const newerFloti = `floti 2.5.0 protocol ${ours} windows x64\n`
+  const folder = clientFolder(WIN_PLACES, 'win32')
+  const steps = (): { said: string[]; step: (step: { step: string }) => void } => {
+    const said: string[] = []
+    return { said, step: (step) => said.push(JSON.stringify(step)) }
+  }
+  const connect = (world: World, failedTargets: Set<string>, versionsAsked: string[] = [], step = steps().step) =>
+    connectUpdatingLocalHost(WIN_PLACES, world.deps(), {
+      startHost: true,
+      failedTargets,
+      versionOf: async (binary) => {
+        versionsAsked.push(binary)
+        return newerFloti
+      },
+      step
+    })
+
+  it('restarts it onto the floti a restart starts, with no question, when nothing ends, and connects to the new host', async () => {
+    const asked: string[] = []
+    const versionsAsked: string[] = []
+    const world = new World({
+      bridges: [
+        connectsAs('2.3.0'),
+        answersRestart({ hostVersion: '2.3.0', sessions: 3, keeperLink: KEEPER_LINK_VERSION }, asked),
+        answersRestart({ hostVersion: '2.3.0', sessions: 3, keeperLink: KEEPER_LINK_VERSION }, asked),
+        // The old host has gone from the socket, and the new one answers.
+        exits(3),
+        connectsAs('2.5.0')
+      ],
+      hosts: [foldersFree]
+    })
+    const heard = steps()
+    const failedTargets = new Set<string>()
+    const connecting = connect(world, failedTargets, versionsAsked, heard.step)
+    await expect.poll(() => world.timers.length, { timeout: PATIENCE }).toBe(1)
+    world.timers[0]!()
+    const local = await connecting
+    expect(local.connection.welcome.hostVersion).toBe('2.5.0')
+    await local.close()
+    expect(versionsAsked).toEqual([flotiBinary(WIN_PLACES, world.deps())])
+    expect(asked).toEqual(['restartAsk', 'restart'])
+    expect(world.programs()).toEqual([
+      `bridge ${folder}`,
+      `bridge ${folder}`,
+      `bridge ${folder}`,
+      `bridge ${folder}`,
+      'wait-host-exit',
+      `bridge ${folder}`
+    ])
+    // The connection to the old host was closed before it was restarted.
+    expect(world.spawned[0]!.exitCode).toBe(0)
+    expect(heard.said).toEqual([
+      JSON.stringify({ step: 'connecting' }),
+      JSON.stringify({ step: 'updating', from: '2.3.0', to: '2.5.0' })
+    ])
+    expect(failedTargets.size).toBe(0)
+  })
+
+  it('keeps it running, and says why in the log, when the restart would end a session', async () => {
+    const asked: string[] = []
+    const world = new World({
+      bridges: [
+        connectsAs('2.3.0'),
+        // Its keeper speaks another link: every session would end.
+        answersRestart({ hostVersion: '2.3.0', sessions: 2, keeperLink: KEEPER_LINK_VERSION + 1 }, asked)
+      ]
+    })
+    const heard = steps()
+    const local = await connect(world, new Set(), [], heard.step)
+    expect(local.connection.welcome.hostVersion).toBe('2.3.0')
+    await local.close()
+    expect(asked).toEqual(['restartAsk'])
+    expect(world.programs()).toEqual([`bridge ${folder}`, `bridge ${folder}`])
+    expect(heard.said).toEqual([JSON.stringify({ step: 'connecting' })])
+    expect(world.log.join('\n')).toContain('it would end 2 sessions. Restart host to update in Settings › Hosts offers it.')
+  })
+
+  it('never restarts a host on the same or a newer floti, nor asks the floti a restart starts', async () => {
+    for (const hostVersion of ['2.4.0', '2.6.0']) {
+      const world = new World({ bridges: [connectsAs(hostVersion)] })
+      const versionsAsked: string[] = []
+      const local = await connect(world, new Set(), versionsAsked)
+      expect(local.connection.welcome.hostVersion).toBe(hostVersion)
+      await local.close()
+      expect(versionsAsked).toEqual([])
+      expect(world.programs()).toEqual([`bridge ${folder}`])
+    }
+  })
+
+  it('never restarts a host it waits for rather than replaces', async () => {
+    const world = new World({ bridges: [connectsAs('2.3.0')] })
+    const versionsAsked: string[] = []
+    const local = await connectUpdatingLocalHost(WIN_PLACES, world.deps(), {
+      startHost: false,
+      failedTargets: new Set(),
+      versionOf: async (binary) => {
+        versionsAsked.push(binary)
+        return newerFloti
+      },
+      step: () => undefined
+    })
+    await local.close()
+    expect(versionsAsked).toEqual([])
+    expect(world.programs()).toEqual([`bridge ${folder}`])
+  })
+
+  it('connects to the old host when the restart fails, logs it, and does not restart it again in this run', async () => {
+    const asked: string[] = []
+    const failedTargets = new Set<string>()
+    const world = new World({
+      bridges: [
+        connectsAs('2.3.0'),
+        answersRestart({ hostVersion: '2.3.0', sessions: 1, keeperLink: KEEPER_LINK_VERSION }, asked),
+        // The restart frame's bridge fails before the host answers.
+        exits(1),
+        connectsAs('2.3.0'),
+        // A later connect in the same run.
+        connectsAs('2.3.0')
+      ]
+    })
+    const first = await connect(world, failedTargets)
+    expect(first.connection.welcome.hostVersion).toBe('2.3.0')
+    await first.close()
+    expect(asked).toEqual(['restartAsk'])
+    expect(failedTargets.has(failedTargetKey(flotiBinary(WIN_PLACES, world.deps()), newerFloti))).toBe(true)
+    expect(world.log.some((line) => line.startsWith('host: restarting the local host onto floti 2.5.0 failed'))).toBe(true)
+    expect(world.programs()).toHaveLength(4)
+
+    const later = await connect(world, failedTargets)
+    await later.close()
+    // Only the bridge: no restart asked, no restart sent.
+    expect(asked).toEqual(['restartAsk'])
+    expect(world.programs()).toHaveLength(5)
+    expect(world.timers).toHaveLength(0)
   })
 })

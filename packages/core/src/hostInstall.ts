@@ -440,6 +440,65 @@ export function hostUpdatePlan(
   }
 }
 
+/**
+ * What is known of a host that welcomed this desktop, gathered step by step
+ * as `welcomedHostUpdatePlan` asks for it: where it runs, the floti it runs
+ * (its welcome's `hostVersion`) and the floti this desktop runs; then the
+ * plan for the floti a restart starts (`hostUpdatePlan`, with no refusal),
+ * and then what the host says a restart would end (`restartAsk`).
+ */
+export interface WelcomedHostFacts {
+  /** Whether the host runs on another computer. */
+  remote: boolean
+  hostVersion: string
+  desktopVersion: string
+  target?: HostUpdatePlan
+  offer?: Pick<LocalHostRestartOffer, 'ends'>
+}
+
+/**
+ * What Floti does about a host that welcomed it, with the next fact it needs:
+ * - `keep`: the host is left running; `why` is the line to log, null when
+ *   there is nothing to say (the host is not older, or is on another computer).
+ * - `askTarget`: run `floti version` on the floti a restart starts.
+ * - `askHost`: ask the host what restarting it onto `to` would end.
+ * - `restart`: restart it onto `to`; nothing ends.
+ */
+export type WelcomedHostUpdate =
+  | { kind: 'keep'; why: string | null }
+  | { kind: 'askTarget' }
+  | { kind: 'askHost'; to: string }
+  | { kind: 'restart'; to: string }
+
+/**
+ * Whether a host that welcomed this desktop is brought onto the floti it
+ * runs. Only this PC's host, only when it runs an older floti than both this
+ * desktop and the floti a restart starts, only onto a floti that can serve
+ * this desktop, and only when the restart ends no session or terminal: the
+ * keeper carries every one over. Anything else leaves the host running, and
+ * an older one keeps its offer in Settings › Hosts.
+ */
+export function welcomedHostUpdatePlan(facts: WelcomedHostFacts): WelcomedHostUpdate {
+  if (facts.remote || !hostFlotiOlder(facts.hostVersion, facts.desktopVersion)) return { kind: 'keep', why: null }
+  const { target, offer } = facts
+  if (target === undefined) return { kind: 'askTarget' }
+  if (target.kind === 'cannot') return { kind: 'keep', why: target.sentence }
+  if (!hostFlotiOlder(facts.hostVersion, target.to)) {
+    return {
+      kind: 'keep',
+      why: `Floti did not restart this PC’s host: it runs floti ${facts.hostVersion}, and the floti a restart starts is ${target.to}, no newer.`
+    }
+  }
+  if (offer === undefined) return { kind: 'askHost', to: target.to }
+  if (offer.ends > 0) {
+    return {
+      kind: 'keep',
+      why: `Floti did not restart this PC’s host on floti ${facts.hostVersion} onto floti ${target.to}: it would end ${String(offer.ends)} session${offer.ends === 1 ? '' : 's'}. Restart host to update in Settings › Hosts offers it.`
+    }
+  }
+  return { kind: 'restart', to: target.to }
+}
+
 /** `floti 2.4.0`, or `Floti protocol 2.0` for a side named by its protocol. */
 function sideName(side: string): string {
   return side.startsWith('protocol ') ? `Floti ${side}` : `floti ${side}`

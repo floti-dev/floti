@@ -123,7 +123,15 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   (`connectUpdatingLocalHost` in `main/host/launcher.ts`), once `floti
   version` there says it speaks a protocol the `hello` is accepted by
   (`hostUpdatePlan` in `@floti/core`); the keeper hands its sessions to the
-  new host. A host that is ending stops answering on its socket before it
+  new host. A host that welcomes the desktop on an accepted protocol but runs
+  an older floti than the desktop and the floti a restart starts is
+  restarted the same way in the same connect, only once the host answers
+  `restartAsk` saying the restart ends no session or terminal
+  (`welcomedHostUpdatePlan`); otherwise it keeps running, the reason goes to
+  main.log and Settings › Hosts keeps offering Restart host to update. A
+  restart that fails leaves the connect on whichever host answers, and that
+  floti is not restarted onto again in the run. Hosts on other computers are
+  never restarted this way. A host that is ending stops answering on its socket before it
   lets go of its data folder, so the desktop waits for that too (`floti
   wait-host-exit`), after a restart and whenever a host it starts finds the
   folders held, and then starts one more host, not one per try. At most one such restart runs per connect, and a floti that
