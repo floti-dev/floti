@@ -577,6 +577,32 @@ async fn codex_listens(codex: &FakeCodex) {
     codex_log(codex, |log| log["listening"] == true).await;
 }
 
+/// Waits until the rollout at `rollout` holds `prompt` as a user's message,
+/// polled up to the shared patience.
+async fn rollout_holds_prompt(rollout: &Path, prompt: &str) {
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        let held = std::fs::read_to_string(rollout).is_ok_and(|text| {
+            text.lines()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .any(|item| {
+                    item["type"] == "event_msg"
+                        && item["payload"]["type"] == "user_message"
+                        && item["payload"]["message"] == prompt
+                })
+        });
+        if held {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the rollout at {} never held {prompt:?}",
+            rollout.display()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+}
+
 /// Every run log the fake Codex wrote, for a failure to show what it did.
 fn codex_runs(codex: &FakeCodex) -> String {
     serde_json::to_string_pretty(&codex.logs()).unwrap_or_default()
@@ -913,6 +939,13 @@ async fn a_codex_session_stopped_for_an_update_is_restored_with_codex_resume_in_
     })
     .await;
     let conversation = first["conversation"].as_str().unwrap().to_owned();
+    // The fake logs a prompt before its turn reaches the rollout, and a stop
+    // for an update in between leaves `codex resume` nothing to reopen.
+    rollout_holds_prompt(
+        Path::new(first["rollout"].as_str().unwrap()),
+        "plan the release",
+    )
+    .await;
     let deadline = std::time::Instant::now() + PATIENCE;
     loop {
         let listed = client.request::<SessionList>(&()).await.unwrap();
