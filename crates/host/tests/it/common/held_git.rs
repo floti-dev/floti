@@ -60,8 +60,10 @@ impl GitStandIn {
 
     /// How many runs have started whose arguments include `arg`.
     pub fn runs_with(&self, arg: &str) -> usize {
-        std::fs::read_to_string(&self.record)
-            .unwrap_or_default()
+        let record = std::fs::read_to_string(&self.record).unwrap_or_default();
+        // A last piece without its newline is a run still being written.
+        let complete = record.rfind('\n').map_or("", |end| &record[..end]);
+        complete
             .lines()
             .filter(|line| {
                 let run: serde_json::Value = serde_json::from_str(line).expect("a recorded run");
