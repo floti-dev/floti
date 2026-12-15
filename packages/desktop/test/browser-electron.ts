@@ -605,6 +605,11 @@ export class FakeBrowserWindow extends EventEmitter {
     return { ...this.contentBounds }
   }
   setMenu(): void {}
+  /** How many times the desktop gave this window the keyboard. */
+  focused = 0
+  focus(): void {
+    this.focused += 1
+  }
   setTitle(title: string): void {
     this.title = title
   }
