@@ -170,7 +170,7 @@ describe('installing floti on a host’s computer, from the desktop', () => {
     expect(await w.installer.check({ transport: SSH })).toEqual({
       kind: 'noBuild',
       system: { os: null, cpu: 'arm64', label: 'FreeBSD · arm64' },
-      reason: 'There is no floti for FreeBSD · arm64 yet.'
+      reason: 'The Floti host isn’t available for FreeBSD · arm64 yet.'
     })
     await expect(w.installer.install('offer-1')).rejects.toThrow()
   })
@@ -178,7 +178,7 @@ describe('installing floti on a host’s computer, from the desktop', () => {
   it('S12: a build with no published floti offers nothing for a computer its own floti does not fit', async () => {
     const w = world([NO_FLOTI, [SYSTEM_LINE, { stdout: 'Darwin arm64\n' }]], { sums: async () => null })
     const check = await w.installer.check({ transport: SSH })
-    expect(check).toMatchObject({ kind: 'noBuild', reason: expect.stringContaining('no published floti') })
+    expect(check).toMatchObject({ kind: 'noBuild', reason: expect.stringContaining('no published host') })
   })
 
   it('a floti where the install script puts it, off the login’s PATH, is ready and kept by its full path', async () => {

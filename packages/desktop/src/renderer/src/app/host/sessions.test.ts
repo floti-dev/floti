@@ -247,7 +247,7 @@ describe('sessions over the window’s own connection', () => {
       expect.objectContaining({
         kind: 'close-session',
         message: '“reviewer” is still running on this PC’s host.',
-        detail: 'Ending it stops the Claude Code session in /work dir/app. lead, which started it, is told.',
+        detail: 'Ending it stops the Claude Code session in /work dir/app. lead, which started it, will be notified.',
         folder: '/work dir/app'
       })
     ])
@@ -273,7 +273,7 @@ describe('sessions over the window’s own connection', () => {
     expect(questions).toEqual([
       expect.objectContaining({
         message: '“lint” is still running on this PC’s host.',
-        detail: 'Ending it stops the command running in /work dir/app. lead, which started it, is told.'
+        detail: 'Ending it stops the command running in /work dir/app. lead, which started it, will be notified.'
       })
     ])
   })
@@ -325,7 +325,7 @@ describe('sessions over the window’s own connection', () => {
         })
       ])
       expect((questions[0] as SessionConfirmRequest).detail).toBe(
-        'Ending it stops the Claude Code session in /work dir/app, and the 2 sessions it started, which end with it:'
+        'Ending it stops the Claude Code session in /work dir/app. It also ends the 2 sessions it started:'
       )
       expect(connection.payloads('session:close')).toEqual([])
 
@@ -520,16 +520,16 @@ describe('sessions over the window’s own connection', () => {
       id,
       kind: 'quit',
       message: 'Quitting Floti ends 2 sessions on this PC’s host.',
-      detail: 'End and quit stops them.',
-      confirmLabel: 'End and quit',
-      keepLabel: 'Keep running and quit',
+      detail: 'End sessions and quit stops them.',
+      confirmLabel: 'End sessions and quit',
+      keepLabel: 'Quit and keep sessions running',
       sessionNames: ['app', 'api']
     })
     bridge.push('windowSessions:quitConfirm', quitQuestion(41))
     bridge.push('windowSessions:quitConfirm', quitQuestion(42))
     bridge.push('windowSessions:quitConfirm', quitQuestion(43))
     expect(questions).toEqual([
-      expect.objectContaining({ kind: 'quit', confirmLabel: 'End and quit', keepLabel: 'Keep running and quit' }),
+      expect.objectContaining({ kind: 'quit', confirmLabel: 'End sessions and quit', keepLabel: 'Quit and keep sessions running' }),
       expect.anything(),
       expect.anything()
     ])

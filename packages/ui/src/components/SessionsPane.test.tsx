@@ -269,7 +269,7 @@ describe("SessionsPane", () => {
     const tree = screen.getByRole("region", { name: "Process tree" });
     expect(items(tree)).toEqual([]);
     expect(tree.textContent).toContain(
-      "Nothing but the session itself was running",
+      "Only the session itself was running",
     );
   });
 
@@ -323,7 +323,7 @@ describe("SessionsPane", () => {
     expect(screen.getByRole("button", { name: "C:\\work\\api" })).toBeDefined();
     expect(
       screen.getByRole("region", { name: "What Floti knows" }).textContent,
-    ).toContain("Floti did not start this session");
+    ).toContain("This session started outside Floti");
     expect(screen.queryByRole("region", { name: "Process tree" })).toBeNull();
     expect(
       screen.queryByRole("region", { name: "Listening ports" }),
@@ -906,10 +906,10 @@ describe("SessionsPane: every host under its name", () => {
     });
     const lab = screen.getByRole("region", { name: "lab" });
     expect(lab.querySelector("[data-sessions-host-floti]")?.textContent).toBe(
-      "floti too old",
+      "Host too old",
     );
     expect(lab.textContent).toContain(
-      "Its floti speaks protocol 0.9; this Floti speaks 1.0.",
+      "The host speaks protocol 0.9; this Floti desktop speaks 1.0.",
     );
     await userEvent.click(
       within(lab).getByRole("button", { name: "Update floti" }),
@@ -918,10 +918,10 @@ describe("SessionsPane: every host under its name", () => {
 
     const far = screen.getByRole("region", { name: "far" });
     expect(far.querySelector("[data-sessions-host-floti]")?.textContent).toBe(
-      "newer floti",
+      "Host is newer",
     );
     expect(far.textContent).toContain(
-      "It speaks protocol 2.0; this Floti speaks 1.0. Update Floti on this PC.",
+      "The host speaks protocol 2.0; this Floti desktop speaks 1.0. Update the desktop app on this computer.",
     );
     expect(
       within(far).queryByRole("button", { name: "Update floti" }),
@@ -941,10 +941,10 @@ describe("SessionsPane: every host under its name", () => {
     });
     const build = screen.getByRole("region", { name: "build-box" });
     expect(build.querySelector("[data-sessions-host-floti]")?.textContent).toBe(
-      "older floti",
+      "Host is older",
     );
     expect(build.textContent).toContain(
-      "It runs floti 2.5.0; this Floti carries 2.6.0.",
+      "The host runs 2.5.0; this app includes 2.6.0.",
     );
     expect(build.textContent).not.toContain("not connected");
     expect(

@@ -201,9 +201,9 @@ export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
         if (open.has(session.sessionId)) {
           const kids = children.get(session.sessionId)
           if (kids === undefined || kids === null) {
-            out.push({ kind: 'note', key: `${session.sessionId}-reading`, text: 'Reading its children…' })
+            out.push({ kind: 'note', key: `${session.sessionId}-reading`, text: 'Loading sessions this session started…' })
           } else if ('error' in kids) {
-            out.push({ kind: 'note', key: `${session.sessionId}-error`, text: `Could not read its children: ${kids.error}` })
+            out.push({ kind: 'note', key: `${session.sessionId}-error`, text: `Couldn’t load the sessions this session started. ${kids.error}` })
           } else {
             kids.sessions.forEach((child, at) =>
               push({
@@ -681,7 +681,7 @@ function BlockedBody({
       return body(
         'The archive could not be searched',
         <>
-          Floti’s database answered: {state.message}. Titles and prompts were searched; switch to them with Tab.
+          Database error: {state.message}. Titles and prompts were searched instead. Press Tab to see them.
         </>
       )
     case 'failed':
@@ -792,7 +792,7 @@ function ItemRow({
     return (
       <div {...common} data-history-row="stopped-unread" className={cn(ROW, 'h-[34px] pr-2.5 pl-[30px] text-[12.5px]', chosen ? CHOSEN : 'hover:bg-hover')}>
         {chosen && EDGE}
-        <span className="min-w-0 truncate text-warn">Could not read what was running when it stopped</span>
+        <span className="min-w-0 truncate text-warn">Couldn’t load the interrupted sessions</span>
         <span className="ml-auto shrink-0 text-[11px] text-fg-subtle">Try again</span>
       </div>
     )
@@ -965,9 +965,9 @@ function Foot({
     const t = count(titles)
     const c = count(conversations)
     if (list === 'conversations' && c !== null && c > 0) {
-      text = `${c === 1 ? 'One conversation mentions' : `${String(c)} conversations mention`} it, newest first.${t === null ? '' : ` Tab shows the ${String(t)} ${t === 1 ? 'session whose title or prompts do' : 'sessions whose titles or prompts do'}.`}`
+      text = `${c === 1 ? 'One matching conversation' : `${String(c)} matching conversations`}, newest first.${t === null ? '' : ` Press Tab for ${String(t)} matching ${t === 1 ? 'session' : 'sessions'}.`}`
     } else if (list === 'titles' && t !== null && t > 0) {
-      text = `${t === 1 ? 'One session matches' : `${String(t)} sessions match`} in its name, title, prompts or folder, newest first.${c === null ? '' : ` Tab shows the ${String(c)} ${c === 1 ? 'conversation that mentions' : 'conversations that mention'} it.`}`
+      text = `${t === 1 ? 'One matching session' : `${String(t)} matching sessions`}, newest first.${c === null ? '' : ` Press Tab for ${String(c)} matching ${c === 1 ? 'conversation' : 'conversations'}.`}`
     }
   }
   if (text === null) return null
@@ -1011,7 +1011,7 @@ function Preview({
       <>
         <p className="text-warn">{item.message}</p>
         <p className="text-[11px] text-fg-subtle">
-          Sessions it was running may still be waiting to be reopened. Enter reads them again.
+          Press Enter to check again for sessions you can reopen.
         </p>
       </>
     )

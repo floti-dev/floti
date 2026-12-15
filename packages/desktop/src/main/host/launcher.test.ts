@@ -1149,7 +1149,7 @@ describe('a local host older than this Floti, updated by itself', { timeout: PAT
     const binary = flotiBinary(WIN_PLACES, world.deps())
     expect((error as Error).message).toContain('2.1 and the host speaks 2.0. Update the host.')
     expect((error as Error).message).toContain(
-      `Floti did not restart this PC’s host: the floti at ${binary} is 2.4.0 and speaks protocol 2.0, older than this Floti’s 2.1`
+      `Floti did not restart the host on this computer: the floti at ${binary} is 2.4.0 and speaks protocol 2.0, older than this Floti desktop (2.1)`
     )
     expect(world.programs()).toEqual([`bridge ${folder}`])
     expect(heard.said).toEqual([JSON.stringify({ step: 'connecting' })])
@@ -1337,7 +1337,7 @@ describe('a local host that welcomes this Floti with an older floti', { timeout:
       expect(asked).toEqual(['restartAsk'])
       expect(world.programs()).toEqual([`bridge ${folder}`, `bridge ${folder}`])
       expect(heard.said).toEqual([JSON.stringify({ step: 'connecting' })])
-      expect(world.log.join('\n')).toContain('so its sessions and terminals would end. Restart host to update in Settings › Hosts offers it.')
+      expect(world.log.join('\n')).toContain('so its sessions and terminals would end. You can restart the host from Settings › Hosts.')
     }
   })
 

@@ -103,8 +103,8 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   host ends every session. The plain terminals a client opened end when it
   quits. Floti's setting is `quitSessions`, kept in `desktop.db` keyed by host
   (this PC's is `local`, End when absent; a remote host's is its id, Keep when
-  absent). Quitting with sessions it would end asks first: End and quit, Keep
-  running and quit (this quit only, never written to the setting), or Cancel.
+  absent). Quitting with sessions it would end asks first: End sessions and quit, Quit and
+  keep sessions running (this quit only, never written to the setting), or Cancel.
   A quit is held until every host has been told, so a reopen in that wait
   (macOS's `activate`) opens no window in the quitting process; Floti calls
   `app.relaunch()` as the quit finishes and a fresh Floti starts once the old

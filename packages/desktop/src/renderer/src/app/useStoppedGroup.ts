@@ -101,7 +101,7 @@ export function useStoppedGroup({
       const answered = new Map<string, string | null>();
       for (const lost of sessions) {
         if (lost.conversationId === undefined) {
-          refused = `Floti never learned which conversation ${lost.title ?? lost.name} was, so it cannot be resumed.`;
+          refused = `Floti couldn’t identify the conversation for ${lost.title ?? lost.name}, so it can’t resume it.`;
           continue;
         }
         const conversation = lost.conversationId.toLowerCase();
@@ -144,7 +144,7 @@ export function useStoppedGroup({
     raiseUndo(
       "Stopped sessions dismissed",
       count === 0
-        ? "The sessions the stop took that could not be read are no longer at the top of History."
+        ? "Floti couldn’t load the interrupted sessions. They are no longer pinned at the top of History."
         : `${String(count)} ${count === 1 ? "session" : "sessions"} the stop took ${count === 1 ? "is" : "are"} no longer at the top of History.`,
       async () => {
         if (was !== null) {

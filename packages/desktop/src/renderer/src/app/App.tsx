@@ -5131,7 +5131,7 @@ export function App(): JSX.Element {
             ? "No session is running in this PC’s host."
             : `Stopping this PC’s host ends ${String(stopHostAsk)} session${stopHostAsk === 1 ? "" : "s"}.`
         }
-        detail="Every session running in it ends, whichever device started it, and none is offered back. Floti starts the host again when it next needs it."
+        detail="This ends sessions started from any device, and Floti won’t offer to restore them. Floti starts the host again when it is needed."
         confirmLabel="Stop host"
         sessionNames={[]}
         onConfirm={stopHost}

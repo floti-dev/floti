@@ -91,7 +91,7 @@ test('a session starts in a project, takes input and the pane’s size, is drawn
   await expect(window.getByRole('contentinfo')).toContainText('No sessions running')
 })
 
-test('quitting asks first, and End and quit ends every session, everything a session started, and the host and its bridges', async ({
+test('quitting asks first, and End sessions and quit ends every session, everything a session started, and the host and its bridges', async ({
   desktop,
   world
 }) => {
@@ -130,7 +130,7 @@ test('quitting asks first, and End and quit ends every session, everything a ses
   await answer(
     window
       .getByRole('alertdialog', { name: 'Quitting Floti ends 2 sessions on this PC’s host.' })
-      .getByRole('button', { name: 'End and quit' })
+      .getByRole('button', { name: 'End sessions and quit' })
   )
   await expect.poll(() => [main, ...pids, ...floti].filter(processAlive)).toEqual([])
 })

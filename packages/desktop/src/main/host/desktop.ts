@@ -105,7 +105,7 @@ export interface DesktopHostDeps {
   services: Services
   window: () => BrowserWindow | null
   confirm: Confirm
-  /** The quit question, with Keep running and quit beside End and quit. */
+  /** The quit question, with Quit and keep sessions running beside End sessions and quit. */
   confirmQuit: QuitConfirm
   /** The desktop's browser tools, which answer the calls; null until they exist. */
   browserTools: () => BrowserMcpHost | null

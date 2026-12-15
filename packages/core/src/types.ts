@@ -2130,7 +2130,7 @@ export interface AppSettings {
    * (`quitEndsSessions`).
    *
    * Kept on this device, never in the host: each client decides for itself
-   * what its quitting does. The quit question's "Keep running and quit" applies to that one quit and
+   * what its quitting does. The quit question's "Quit and keep sessions running" applies to that one quit and
    * never writes here; only Settings does.
    */
   quitSessions: Readonly<Record<string, QuitSessions>>

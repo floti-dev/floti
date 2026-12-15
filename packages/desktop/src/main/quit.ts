@@ -18,7 +18,7 @@ import type { QuitAnswer } from '../shared/ipc'
  * the other, so a quit agreed to from the menu closes the window without a
  * second question, and a second request while the question is on screen waits
  * for that answer rather than opening another. Cancel ends nothing and leaves
- * the app open. The question has a third answer, Keep running and quit, which quits and leaves the sessions running
+ * the app open. The question has a third answer, Quit and keep sessions running, which quits and leaves the sessions running
  * there; it applies to this quit only and never changes the setting.
  *
  * A quit code starts is not held here. One that calls `app.quit()` - the E2E
@@ -56,8 +56,8 @@ export function nextQuitStep({ running, agreed, asking }: QuitState): QuitStep {
 
 /**
  * Whether a deliberate quit ends the sessions this device started on one
- * host: where that host's setting ends them, unless the user answered Keep
- * running and quit this once. The question names only the hosts whose setting
+ * host: where that host's setting ends them, unless the user answered Quit
+ * and keep sessions running this once. The question names only the hosts whose setting
  * ends them, so an End answer never ends sessions on a host set to keep them;
  * with nobody asked (nothing would end, or a quit code started) the setting
  * decides.
@@ -88,7 +88,7 @@ export interface QuitGate {
   answer(): Exclude<QuitAnswer, 'cancel'> | null
   /**
    * Quits asking nothing and leaving every session running, on every host,
-   * as Keep running and quit does: what the app does when `floti update`
+   * as Quit and keep sessions running does: what the app does when `floti update`
    * waits for it to quit to replace it (`followHostUpdate`). A question on
    * screen is answered by it.
    */

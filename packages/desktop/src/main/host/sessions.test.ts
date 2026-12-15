@@ -479,7 +479,7 @@ describe('sessions through the local host', () => {
     w.connection.push('session:activity', [])
     await expect.poll(() => w.host.sessions.runningCount()).toBe(2)
     await expect(w.host.sessions.confirmCloseAll()).resolves.toBe(true)
-    expect(w.asked).toEqual([expect.objectContaining({ kind: 'quit', confirmLabel: 'End and quit' })])
+    expect(w.asked).toEqual([expect.objectContaining({ kind: 'quit', confirmLabel: 'End sessions and quit' })])
     expect(w.connection.streamsFor('session:data', 7)).toHaveLength(0)
 
     w.connection.push('session:notify', row({ status: 'exited', exitCode: 0 }))
@@ -502,7 +502,7 @@ describe('sessions through the local host', () => {
     expect(w.asked).toEqual([
       expect.objectContaining({
         kind: 'quit',
-        confirmLabel: 'End and quit',
+        confirmLabel: 'End sessions and quit',
         sessions: [expect.objectContaining({ id: 7 }), expect.objectContaining({ id: 9 })]
       })
     ])
@@ -516,8 +516,8 @@ describe('sessions through the local host', () => {
       expect.objectContaining({
         kind: 'quit',
         message: 'Quitting Floti ends 2 sessions on this PC’s host.',
-        confirmLabel: 'End and quit',
-        keepLabel: 'Keep running and quit'
+        confirmLabel: 'End sessions and quit',
+        keepLabel: 'Quit and keep sessions running'
       })
     )
     expect(quitQuestion(w.host.sessions.list().slice(0, 1)).message).toBe(
@@ -525,7 +525,7 @@ describe('sessions through the local host', () => {
     )
     // Without a three-way question, a yes is End and a no is Cancel.
     await expect(w.host.askQuit()).resolves.toBe('end')
-    expect(w.asked).toEqual([expect.objectContaining({ kind: 'quit', keepLabel: 'Keep running and quit' })])
+    expect(w.asked).toEqual([expect.objectContaining({ kind: 'quit', keepLabel: 'Quit and keep sessions running' })])
   })
 
   it('answers End at once when nothing this device started is running', async () => {
@@ -551,9 +551,9 @@ describe('sessions through the local host', () => {
       expect.objectContaining({
         kind: 'quit',
         message: 'Quitting Floti ends 2 sessions on build-box.',
-        detail: expect.stringContaining('Keep running and quit leaves them running where they are, this once.'),
-        confirmLabel: 'End and quit',
-        keepLabel: 'Keep running and quit',
+        detail: expect.stringContaining('Choose whether to end them or leave them running. This applies to this quit only.'),
+        confirmLabel: 'End sessions and quit',
+        keepLabel: 'Quit and keep sessions running',
         sessions: [],
         otherNames: ['tests on build-box', 'deploy on build-box']
       })
@@ -561,7 +561,7 @@ describe('sessions through the local host', () => {
     expect(quitQuestion([], [lab])).toEqual(
       expect.objectContaining({
         message: 'Quitting Floti ends 1 session on lab.',
-        detail: expect.stringContaining('leaves it running where it is, this once.'),
+        detail: expect.stringContaining('Choose whether to end it or leave it running. This applies to this quit only.'),
         otherNames: ['notes on lab']
       })
     )
@@ -577,7 +577,7 @@ describe('sessions through the local host', () => {
     expect(quitQuestion(live, [buildBox, lab])).toEqual(
       expect.objectContaining({
         message: 'Quitting Floti ends 4 sessions: 1 on this PC’s host, 2 on build-box and 1 on lab.',
-        keepLabel: 'Keep running and quit',
+        keepLabel: 'Quit and keep sessions running',
         sessions: [expect.objectContaining({ id: live[0]?.id })],
         otherNames: ['tests on build-box', 'deploy on build-box', 'notes on lab']
       })

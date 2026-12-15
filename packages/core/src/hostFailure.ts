@@ -168,7 +168,7 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
             'noTransport',
             `Floti could not find ${transport.program} on this PC`,
             'Not found',
-            `Check that ${transport.program} is installed and the command names it as it is, then try again.`,
+            `Check that ${transport.program} is installed and that the command uses the right name or path, then try again.`,
             'Floti said'
           )
     case 'loginOutput':
@@ -182,35 +182,35 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
     case 'keyChanged':
       return failure(
         'pinChanged',
-        `${name} proved another key than the one this PC pinned for it`,
+        `The host key for ${name} changed, so Floti stopped the connection`,
         'Key changed',
-        `If floti was reinstalled there on purpose, remove ${name} and add it again.`,
+        `Verify the new key before reconnecting. If the Floti host was reinstalled on ${name} on purpose, remove ${name} and add it again.`,
         'floti said'
       )
     case 'newer':
       return failure(
         'newer',
         cause.by === 'version'
-          ? `${name} runs floti ${cause.host}, newer than this Floti ${cause.ours}`
-          : `${name}’s floti speaks protocol ${cause.host}, newer than this Floti’s ${cause.ours}`,
-        'Newer floti',
-        'Update Floti on this PC, then try again.',
+          ? `The Floti host on ${name} is version ${cause.host}, newer than this Floti desktop (${cause.ours})`
+          : `The Floti host on ${name} speaks protocol ${cause.host}, newer than this Floti desktop (${cause.ours})`,
+        'Host is newer',
+        `Update the Floti desktop app on this computer to connect to ${name}, then try again.`,
         'floti said'
       )
     case 'tooOld':
       return failure(
         'tooOld',
-        `${name}’s floti is too old for this Floti`,
-        'floti too old',
-        `It speaks protocol ${cause.host}, and this Floti speaks ${cause.ours}. Update floti there, then try again.`,
+        `The Floti host on ${name} is too old for this Floti desktop`,
+        'Host too old',
+        `Update the Floti host on ${name} and try again. Host protocol ${cause.host} · Desktop protocol ${cause.ours}.`,
         'floti said'
       )
     case 'noBuild':
       return failure(
         'noBuild',
-        `There is no floti for ${cause.system.replace(' · ', ' on ')} yet`,
+        `The Floti host isn’t available for ${cause.system.replace(' · ', ' on ')} yet`,
         'No build',
-        'That computer can’t be a host yet.',
+        'Floti can’t run a host on that computer yet.',
         'Floti said'
       )
     case 'install': {
@@ -219,7 +219,7 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
         const said404 = saysDownloadNotFound(cause.said ?? lastLine) && cause.version !== undefined
         const words = said404
           ? describeInstallFailure('install', name, cause.folder, { said: cause.said ?? lastLine, version: cause.version })
-          : { title: `Installing floti on ${name} failed`, fix: 'Run the install command there to see its full output.' }
+          : { title: `Installing the Floti host on ${name} failed`, fix: 'Run the install command there to see its full output.' }
         return failure('installFailed', words.title, 'Install failed', words.fix, 'The install script said')
       }
       const words = describeInstallFailure(cause.step, name, cause.folder)
@@ -235,7 +235,7 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
         'noDistro',
         `WSL has no distro named ${wsl.distro} on ${wslPc}`,
         'No distro',
-        `wsl --list in a terminal${wsl.through === undefined ? '' : ` on ${wslPc}`} shows the distros there. Pick one of those, then try again.`,
+        `Run wsl --list${wsl.through === undefined ? '' : ` on ${wslPc}`}, then choose a distribution from the list and try again.`,
         'wsl.exe said'
       )
     }
@@ -285,18 +285,18 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
   if (lastLine === NO_HOST_LINE) {
     return failure(
       'notRunning',
-      `floti is on ${name}, but its host is not running`,
+      `The Floti host on ${name} is not running`,
       'Not running',
-      'Run floti setup there in a terminal, or sign in there so the host starts, then try again.',
+      `Run floti setup on ${name}, or sign in there to start the host. Then try again.`,
       'floti said'
     )
   }
   if (saysNotFound(null, lastLine)) {
     return failure(
       'missing',
-      `${name}’s login has no floti to run`,
-      'floti not found',
-      'Try again: Floti checks it and offers to install floti there.'
+      `The Floti host isn’t installed on ${name}`,
+      'Host not found',
+      'Try again. Floti will check and offer to install the host there.'
     )
   }
   return failure(

@@ -162,7 +162,7 @@ export function StatusBar({
         <button
           type="button"
           data-update-available={update.latest}
-          title={`Floti ${update.latest} was released. Opens Settings > Updates, where Update installs it.`}
+          title={`Floti ${update.latest} is available. Open Settings > Updates to install it.`}
           onClick={() => onOpenUpdate()}
           className={cn(
             "-mx-1 shrink-0 rounded px-1 text-accent underline decoration-dotted",

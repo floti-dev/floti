@@ -476,7 +476,7 @@ export function SessionsPane({
             {hostedHere.length === 0 && (
               <p className="px-2.5 py-2 text-[11px] text-fg-subtle">
                 {notOpenHere.length === 0
-                  ? "Floti is hosting no sessions."
+                  ? "No sessions are running in Floti."
                   : "No session is open here."}
               </p>
             )}
@@ -730,10 +730,10 @@ function HostSection({
             {floti === null
               ? "not connected, retrying"
               : floti.verdict === "tooOld"
-                ? "floti too old"
+                ? "Host too old"
                 : floti.verdict === "older"
-                  ? "older floti"
-                  : "newer floti"}
+                  ? "Host is older"
+                  : "Host is newer"}
           </span>
         )}
       </div>
@@ -741,10 +741,10 @@ function HostSection({
         <div className="flex min-w-0 items-center gap-2 px-2.5 pb-1.5 pl-[22px]">
           <span className="min-w-0 flex-1 text-[11px] leading-[1.4] text-fg-muted">
             {floti.verdict === "tooOld"
-              ? `Its floti speaks protocol ${floti.host}; this Floti speaks ${floti.client}.`
+              ? `The host speaks protocol ${floti.host}; this Floti desktop speaks ${floti.client}.`
               : floti.verdict === "older"
-                ? `It runs floti ${floti.host}; this Floti carries ${floti.client}.`
-                : `It speaks protocol ${floti.host}; this Floti speaks ${floti.client}. Update Floti on this PC.`}
+                ? `The host runs ${floti.host}; this app includes ${floti.client}.`
+                : `The host speaks protocol ${floti.host}; this Floti desktop speaks ${floti.client}. Update the desktop app on this computer.`}
           </span>
           {floti.verdict !== "newer" && onUpdateFloti !== undefined && (
             <button
@@ -1053,7 +1053,7 @@ function Row({
           <Chip
             tone="neutral"
             dense
-            title={`Floti holds this process; ${backend === undefined ? "the agent" : agentCliName(backend)} has not written its record yet`}
+            title={`Floti started this session. Waiting for ${backend === undefined ? "the program" : agentCliName(backend)} to save its details.`}
           >
             starting
           </Chip>
@@ -1243,7 +1243,7 @@ function NothingSelected({ count }: { count: number }): JSX.Element {
     >
       {count === 0
         ? "Nothing is running on this machine."
-        : "See what it is working in, and for Floti's own, the processes and ports it holds."}
+        : "Select a session to see its folder. Sessions started in Floti also show their processes and ports."}
     </EmptyState>
   );
 }
@@ -1448,10 +1448,9 @@ function Detail({
         <Group label="What Floti knows">
           <p className="text-[11.5px] leading-[1.6] text-fg-subtle">
             {session.background === null
-              ? "Floti did not start this session, so it has no branch, no profile, no argv, no process tree and no ports for it."
+              ? "This session started outside Floti, so Floti has no branch, profile, command line, processes or ports for it."
               : "This session runs in the background, with no terminal of its own. Open shows it in a tab here; Stop ends it and keeps its conversation."}{" "}
-            Everything above is what the agent recorded about it, and that is
-            the whole of what is knowable from here.
+            Only the details the program recorded are available.
           </p>
         </Group>
       ) : (
@@ -1698,7 +1697,7 @@ function Ports({
         </p>
       ) : resources.ports.length === 0 ? (
         <p className="text-[11.5px] text-fg-subtle">
-          Nothing in this session&rsquo;s process tree is listening.
+          No process in this session is listening on a port.
         </p>
       ) : (
         <ul className="flex flex-col gap-1">
@@ -1762,8 +1761,8 @@ function Tree({
     return (
       <Group label="Process tree">
         <p className="text-[11.5px] leading-[1.6] text-fg-subtle">
-          The session&rsquo;s own process was not in the last pass, so it has
-          exited since Floti last looked.
+          The session&rsquo;s process wasn&rsquo;t running at the last check, so it
+          has probably exited.
         </p>
       </Group>
     );
@@ -1775,7 +1774,7 @@ function Tree({
     <Group label="Process tree">
       {children.length === 0 ? (
         <p className="text-[11.5px] text-fg-subtle">
-          Nothing but the session itself was running when Floti last looked.
+          Only the session itself was running at the last check.
         </p>
       ) : (
         <ul data-session-tree className="flex flex-col">

@@ -79,12 +79,12 @@ describe('installing floti from a host’s row in Settings > Hosts', () => {
     expect(within(missing).getByRole('button', { name: 'Install floti' })).toBeTruthy()
 
     const old = screen.getByRole('group', { name: 'b' })
-    expect(old.textContent).toContain('floti too old')
+    expect(old.textContent).toContain('Host too old')
     expect(within(old).getByRole('button', { name: 'Update floti' })).toBeTruthy()
 
     const newer = screen.getByRole('group', { name: 'c' })
     expect(newer.querySelector('[data-settings-host-newer]')?.textContent).toContain(
-      'it speaks protocol 2.0, and this Floti speaks 1.0. Update Floti on this PC, then it connects.'
+      'Update the desktop app on this computer to connect. Host protocol 2.0 · Desktop protocol 1.0.'
     )
     expect(within(newer).queryByRole('button', { name: 'Update floti' })).toBeNull()
 
@@ -105,9 +105,9 @@ describe('installing floti from a host’s row in Settings > Hosts', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'Install floti' }))
     await userEvent.click(await within(row).findByRole('button', { name: 'Install on build-box' }))
     const problem = await screen.findByRole('alert')
-    expect(problem.textContent).toContain('floti 3.0.0 has no published build to download')
+    expect(problem.textContent).toContain('The Floti host 3.0.0 has no published build to download')
     expect(problem.querySelector('[data-settings-host-problem-line]')?.textContent).toBe(line)
-    expect(problem.textContent).toContain('Update Floti on this PC, then try again.')
+    expect(problem.textContent).toContain('Update the Floti desktop app on this computer, then try again.')
     expect(problem.textContent).not.toMatch(/github\.com/)
   })
 
@@ -151,7 +151,7 @@ describe('updating an older floti from a connected host’s row in Settings > Ho
     const row = screen.getByRole('group', { name: 'build-box' })
     expect(within(row).getByText('Older floti')).toBeTruthy()
     expect(row.querySelector('[data-settings-host-older]')?.textContent).toBe(
-      'build-box runs floti 2.5.0, older than the floti 2.6.0 this Floti carries.'
+      'The Floti host on build-box is version 2.5.0. This app includes 2.6.0.'
     )
     await userEvent.click(within(row).getByRole('button', { name: 'Update floti' }))
     expect(install.check).toHaveBeenCalledWith({ host: 'h-build' })
@@ -169,7 +169,7 @@ describe('updating an older floti from a connected host’s row in Settings > Ho
     const hosts = [host({ state: 'connected', version: '2.5.0', olderThan: '2.6.0' })]
     const { rerender } = renderHosts(install, { hosts })
     rerender({ hosts, updateRequest: { id: 'h-build', nonce: 1 } })
-    expect(await screen.findByText('Updating floti on build-box from 2.5.0 to 2.6.0, the newest on its channel…')).toBeTruthy()
+    expect(await screen.findByText('Updating the Floti host on build-box from 2.5.0 to 2.6.0, the newest on its channel…')).toBeTruthy()
     expect(install.install).toHaveBeenCalledWith('offer-3', 'h-build')
     expect(screen.queryByText('Update floti on build-box?')).toBeNull()
   })
@@ -182,7 +182,7 @@ describe('updating an older floti from a connected host’s row in Settings > Ho
     const row = screen.getByRole('group', { name: 'build-box' })
     await userEvent.click(within(row).getByRole('button', { name: 'Update floti' }))
     await userEvent.click(await within(row).findByRole('button', { name: 'Back' }))
-    expect(row.querySelector('[data-settings-host-older]')?.textContent).toContain('build-box runs floti 2.5.0')
+    expect(row.querySelector('[data-settings-host-older]')?.textContent).toContain('The Floti host on build-box is version 2.5.0')
   })
 
   it('a floti update over the login that went well records no path, so the link tries to connect at once', async () => {
@@ -208,7 +208,7 @@ describe('updating an older floti from a connected host’s row in Settings > Ho
     const row = screen.getByRole('group', { name: 'build-box' })
     await userEvent.click(within(row).getByRole('button', { name: 'Update floti' }))
     const first = await within(row).findByText(
-      'Updating floti on build-box from 2.5.0 to the newest on its channel, ending 3 sessions, which are offered back when it starts…'
+      'Updating the Floti host on build-box from 2.5.0 to the newest on its channel, ending 3 sessions, which are offered back when it starts…'
     )
     expect(first.closest('[data-settings-host-working]')).toBeTruthy()
     expect(install.install).toHaveBeenCalledWith('offer-3', 'h-build')
@@ -223,7 +223,7 @@ describe('updating an older floti from a connected host’s row in Settings > Ho
     const row = screen.getByRole('group', { name: 'build-box' })
     await userEvent.click(within(row).getByRole('button', { name: 'Update floti' }))
     const problem = await screen.findByRole('alert')
-    expect(problem.textContent).toContain('floti update failed on build-box')
+    expect(problem.textContent).toContain('The host update failed on build-box')
     expect(problem.querySelector('[data-settings-host-problem-line]')?.textContent).toBe(
       'floti-2.6.0-linux-x64 does not match its signature.'
     )
@@ -284,14 +284,14 @@ describe('a floti update running from a host’s row, and how it ends', () => {
     renderHosts(r.install, { hosts: [host({ state: 'connected', version: '2.5.0', olderThan: '2.6.0' })] })
     const row = screen.getByRole('group', { name: 'build-box' })
     await userEvent.click(within(row).getByRole('button', { name: 'Update floti' }))
-    const working = (await within(row).findByText(/^Updating floti on build-box/)).closest('[data-settings-host-working]') as HTMLElement
+    const working = (await within(row).findByText(/^Updating the Floti host on build-box/)).closest('[data-settings-host-working]') as HTMLElement
     return { ...r, row, working }
   }
 
   it('over the login, its first line names the floti it replaces and that it fetches the newest on its channel', async () => {
     const { working, install } = await startUpdate(UPDATE_OFFER)
     expect(working.querySelector('[data-settings-host-working-first]')?.textContent).toBe(
-      'Updating floti on build-box from 2.5.0 to the newest on its channel…'
+      'Updating the Floti host on build-box from 2.5.0 to the newest on its channel…'
     )
     expect(install.install).toHaveBeenCalledWith('offer-7', 'h-build')
     expect(screen.queryByText('Update floti on build-box?')).toBeNull()
@@ -300,7 +300,7 @@ describe('a floti update running from a host’s row, and how it ends', () => {
   it('over the connection, its first line names the version it installs', async () => {
     const { working } = await startUpdate({ ...UPDATE_OFFER, via: 'connection', updatesTo: '2.6.0', sessions: 0 })
     expect(working.querySelector('[data-settings-host-working-first]')?.textContent).toBe(
-      'Updating floti on build-box from 2.5.0 to 2.6.0, the newest on its channel…'
+      'Updating the Floti host on build-box from 2.5.0 to 2.6.0, the newest on its channel…'
     )
   })
 
@@ -314,8 +314,8 @@ describe('a floti update running from a host’s row, and how it ends', () => {
     expect(r.install.cancel).toHaveBeenCalledWith('offer-7')
     act(() => r.finish({ ok: null, ended: 'stoppedWaiting', lastLine: 'Downloading floti-2.6.0-linux-x64.' }))
     const notice = await screen.findByRole('status')
-    expect(notice.textContent).toContain('Floti stopped waiting for floti update on build-box')
-    expect(notice.textContent).toContain('It may still be running there.')
+    expect(notice.textContent).toContain('Floti stopped waiting for the update on build-box')
+    expect(notice.textContent).toContain('The update may still be running.')
     expect(within(notice).queryByRole('button', { name: 'Update from this Floti’s floti' })).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -324,7 +324,7 @@ describe('a floti update running from a host’s row, and how it ends', () => {
     const r = await startUpdate(UPDATE_OFFER)
     act(() => r.finish({ ok: null, ended: 'upToDate', lastLine: 'floti 2.5.0 is up to date on stable (its newest is 2.5.0).' }))
     const notice = await screen.findByRole('status')
-    expect(notice.textContent).toContain('floti on build-box is up to date on its channel')
+    expect(notice.textContent).toContain('The Floti host on build-box is up to date on its channel')
     expect(notice.querySelector('[data-settings-host-notice-line]')?.textContent).toBe(
       'floti 2.5.0 is up to date on stable (its newest is 2.5.0).'
     )
@@ -346,7 +346,7 @@ describe('what the install offer says setup does there', () => {
 
   it('says that on macOS and Linux setup adds one line to the startup file the shell reads', () => {
     expect(steps(NOT_FOUND_OFFER).at(-1)).toBe(
-      'Runs floti setup: the host starts now, and again at each sign-in, and if the folder is not on PATH there, one line that puts it there goes at the end of the startup file your shell reads'
+      'Runs floti setup. The host starts now and at each sign-in, and if needed a line that puts the folder on PATH is added to your shell’s startup file'
     )
   })
 
@@ -357,7 +357,7 @@ describe('what the install offer says setup does there', () => {
       folder: '%LOCALAPPDATA%\\Programs\\Floti\\bin'
     }
     expect(steps(windows).at(-1)).toBe(
-      'Runs floti setup: the host starts now, and again at each sign-in, and the folder goes on your Path there if it is not on it'
+      'Runs floti setup. The host starts now and at each sign-in, and the folder is added to your Windows Path if needed'
     )
   })
 })

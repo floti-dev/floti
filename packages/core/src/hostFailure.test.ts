@@ -92,8 +92,8 @@ describe('what went wrong reaching a host, one row of the design’s table each'
     const failure = classify('There is no floti for FreeBSD · arm64 yet.', { cause: { kind: 'noBuild', system: 'FreeBSD · arm64' } })
     expect(failure).toMatchObject({
       kind: 'noBuild',
-      title: 'There is no floti for FreeBSD on arm64 yet',
-      fix: 'That computer can’t be a host yet.'
+      title: 'The Floti host isn’t available for FreeBSD on arm64 yet',
+      fix: 'Floti can’t run a host on that computer yet.'
     })
   })
 
@@ -104,10 +104,10 @@ describe('what went wrong reaching a host, one row of the design’s table each'
     })
     expect(failure).toMatchObject({
       kind: 'installFailed',
-      title: 'floti 3.0.0 has no published build to download',
+      title: 'The Floti host 3.0.0 has no published build to download',
       saidBy: 'The install script said',
       line: 'could not download https://example.test/floti-3.0.0-linux-x64.',
-      fix: 'Update Floti on this PC, then try again.'
+      fix: 'Update the Floti desktop app on this computer, then try again.'
     })
     expect(JSON.stringify(failure)).not.toMatch(/github|reaches/i)
   })
@@ -118,7 +118,7 @@ describe('what went wrong reaching a host, one row of the design’s table each'
     })
     expect(failure).toMatchObject({
       kind: 'installFailed',
-      title: 'Installing floti on build-box failed',
+      title: 'Installing the Floti host on build-box failed',
       saidBy: 'The install script said',
       line: 'floti-install: the SHA-256 does not match'
     })
@@ -129,9 +129,9 @@ describe('what went wrong reaching a host, one row of the design’s table each'
     const line = 'Exception calling "DownloadFile": "The remote server returned an error: (404) Not Found."'
     const failure = classify(line, { cause: { kind: 'install', step: 'install', folder: '%LOCALAPPDATA%\\Programs\\Floti\\bin', version: '3.0.0' } })
     expect(failure).toMatchObject({
-      title: 'floti 3.0.0 has no published build to download',
+      title: 'The Floti host 3.0.0 has no published build to download',
       line,
-      fix: 'Update Floti on this PC, then try again.'
+      fix: 'Update the Floti desktop app on this computer, then try again.'
     })
   })
 
@@ -139,8 +139,8 @@ describe('what went wrong reaching a host, one row of the design’s table each'
     const failure = classify('floti 3.2.0 protocol 2.0 linux x64', {
       cause: { kind: 'newer', host: '3.2.0', ours: '3.0.0', by: 'version' }
     })
-    expect(failure).toMatchObject({ kind: 'newer', title: 'build-box runs floti 3.2.0, newer than this Floti 3.0.0' })
-    expect(failure.fix).toBe('Update Floti on this PC, then try again.')
+    expect(failure).toMatchObject({ kind: 'newer', title: 'The Floti host on build-box is version 3.2.0, newer than this Floti desktop (3.0.0)' })
+    expect(failure.fix).toBe('Update the Floti desktop app on this computer to connect to build-box, then try again.')
   })
 
   it('S19: a connection that fails after the check shows floti’s line with its fix, never a pairing code', () => {
@@ -191,7 +191,7 @@ describe('what went wrong reaching a WSL distro', () => {
       saidBy: 'wsl.exe said',
       line: lastLine
     })
-    expect(failure.fix).toContain('wsl --list in a terminal shows the distros there')
+    expect(failure.fix).toContain('Run wsl --list, then choose a distribution from the list')
     const there = classifyHostFailure({
       name: 'Ubuntu on win-box',
       transport: THERE,
@@ -199,7 +199,7 @@ describe('what went wrong reaching a WSL distro', () => {
       said
     })
     expect(there.title).toBe('WSL has no distro named Ubuntu on win-box')
-    expect(there.fix).toContain('wsl --list in a terminal on win-box')
+    expect(there.fix).toContain('Run wsl --list on win-box')
   })
 
   it('S10: this PC has no WSL: its wsl.exe is not there, or says WSL is not installed; the fix is wsl --install', () => {

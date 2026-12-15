@@ -690,13 +690,13 @@ function phaseTitle(phase: TreeHostPhase, name: string): string {
     case 'updating':
       return `Floti is updating the host on ${name}. Its sessions carry over.`
     case 'waiting':
-      return `Waiting for the host on ${name}; its sessions show once it answers`
+      return `Waiting for the host on ${name}. Its sessions will appear when it connects`
     case 'unknown':
       return `Floti could not list the sessions on ${name}. ${phase.reason}`
     case 'live':
       return ''
     case 'reconnecting':
-      return `The connection to ${name} dropped; trying again. Its sessions there run on.${
+      return `Lost the connection to ${name}. Reconnecting. Its sessions are still running.${
         phase.failure === undefined ? '' : ` ${phase.failure.reason}.`
       }`
     case 'unreachable':
@@ -817,13 +817,13 @@ function HostFlotiLabel({
   onUpdate: (() => void) | undefined
 }): JSX.Element {
   const label =
-    floti.verdict === 'tooOld' ? 'floti too old' : floti.verdict === 'older' ? 'older floti' : 'newer floti'
+    floti.verdict === 'tooOld' ? 'Host too old' : floti.verdict === 'older' ? 'Host is older' : 'Host is newer'
   const said =
     floti.verdict === 'tooOld'
-      ? `Its floti speaks protocol ${floti.host}; this Floti speaks ${floti.client}.`
+      ? `The host speaks protocol ${floti.host}; this Floti desktop speaks ${floti.client}.`
       : floti.verdict === 'older'
-        ? `It runs floti ${floti.host}; this Floti carries ${floti.client}.`
-        : `It speaks protocol ${floti.host}; this Floti speaks ${floti.client}. Update Floti on this PC.`
+        ? `The host runs ${floti.host}; this app includes ${floti.client}.`
+        : `The host speaks protocol ${floti.host}; this Floti desktop speaks ${floti.client}. Update the desktop app on this computer.`
   if (onUpdate === undefined) {
     return (
       <span data-host-floti={floti.verdict} className="shrink-0 font-normal text-warn" title={said}>
@@ -836,8 +836,8 @@ function HostFlotiLabel({
       type="button"
       data-host-floti={floti.verdict}
       onClick={onUpdate}
-      title={`${said} Press to update floti on ${name}.`}
-      aria-label={`${label}: update floti on ${name}`}
+      title={`${said} Press to update the host on ${name}.`}
+      aria-label={`${label}: update the host on ${name}`}
       className="shrink-0 font-normal text-warn underline-offset-2 hover:underline"
     >
       {label}
@@ -936,7 +936,7 @@ function PhaseLine({
       return (
         <p data-host-phase="waiting" className={line}>
           Waiting for the host on {name}&hellip;
-          <span className="block">Its sessions show here once it answers.</span>
+          <span className="block">Its sessions will appear when the host connects.</span>
         </p>
       )
     case 'unknown':

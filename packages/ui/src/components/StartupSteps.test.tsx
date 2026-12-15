@@ -69,7 +69,7 @@ describe('StartupWaiting', () => {
   it('says it waits for the host, and repeats no reason and offers no fix', () => {
     const { container } = render(<StartupWaiting hostName="this PC’s host" />)
     expect(screen.getByRole('status').textContent).toBe(
-      'Waiting for this PC’s host…Your projects and sessions show here once it answers.'
+      'Waiting for this PC’s host…Your projects and sessions will appear when the host connects.'
     )
     expect(container.querySelector('button')).toBeNull()
   })
@@ -137,7 +137,7 @@ describe('StartupSteps', () => {
   })
 
   it.each([
-    ['preparing', at('preparing'), 'Copying floti into place'],
+    ['preparing', at('preparing'), 'Installing the local host'],
     ['connecting', at('connecting'), 'Waiting for this PC’s host to answer'],
     ['starting', at('starting'), 'Waiting for floti host to start'],
     ['updating', updating('3.0.0'), 'Waiting for the old host to hand over its sessions']

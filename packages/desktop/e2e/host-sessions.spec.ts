@@ -31,7 +31,7 @@ type Bridge = { __flotiRouted: { invoke: (channel: string, payload?: unknown) =>
 const invoke = <T>(window: Page, channel: string): Promise<T> =>
   window.evaluate((name) => (window as unknown as Bridge).__flotiRouted.invoke(name), channel) as Promise<T>
 
-test('closing the window asks first; Cancel changes nothing, and Keep running and quit leaves the sessions in the host, where the next start brings back this device’s tabs, panes and split, their screens and input', async ({
+test('closing the window asks first; Cancel changes nothing, and Quit and keep sessions running leaves the sessions in the host, where the next start brings back this device’s tabs, panes and split, their screens and input', async ({
   desktop,
   world
 }) => {
@@ -69,7 +69,7 @@ test('closing the window asks first; Cancel changes nothing, and Keep running an
 
   const question = window.getByRole('alertdialog', { name: 'Quitting Floti ends 2 sessions on this PC’s host.' })
   await closeWindow(desktop.app)
-  await expect(question.getByRole('button')).toHaveText(['Cancel', 'Keep running and quit', 'End and quit'])
+  await expect(question.getByRole('button')).toHaveText(['Cancel', 'Quit and keep sessions running', 'End sessions and quit'])
   await question.getByRole('button', { name: 'Cancel' }).click()
   await expect(question).toHaveCount(0)
   await expect(first.getByRole('tab', { name: 'alpha, ready' })).toBeVisible()
@@ -77,7 +77,7 @@ test('closing the window asks first; Cancel changes nothing, and Keep running an
 
   const main = await mainPid(desktop)
   await closeWindow(desktop.app)
-  await answer(question.getByRole('button', { name: 'Keep running and quit' }))
+  await answer(question.getByRole('button', { name: 'Quit and keep sessions running' }))
   await expect.poll(() => processAlive(main)).toBe(false)
   // The desktop is gone; the host and the sessions it runs are not.
   expect([host!, ...runs].every(processAlive)).toBe(true)

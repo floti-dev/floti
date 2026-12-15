@@ -57,7 +57,7 @@ export interface ConfirmRequest {
    * word the same decision two different ways.
    */
   confirmLabel: string
-  /** The quit question's Keep running and quit; absent from a tab's close question. */
+  /** The quit question's Quit and keep sessions running; absent from a tab's close question. */
   keepLabel?: string
   /** The sessions the answer decides the fate of. */
   sessions: SessionRecord[]

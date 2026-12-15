@@ -3857,7 +3857,7 @@ async fn an_agent_that_is_gone_or_cannot_be_loaded_is_named_and_nothing_starts()
         .await
         .expect_err("there is no such agent");
     assert!(
-        gone.contains("research-lead is no longer among this host's agents"),
+        gone.contains("The role research-lead no longer exists on this host"),
         "{gone}"
     );
     let bad = world
@@ -3916,7 +3916,7 @@ async fn history_names_a_conversations_agent_and_resuming_composes_it_from_its_f
         .await
         .expect_err("the agent is gone");
     assert!(
-        refused.contains("research-lead is no longer among this host's agents")
+        refused.contains("The role research-lead no longer exists on this host")
             && refused.ends_with("Resume without the agent; nothing was started."),
         "{refused}"
     );
@@ -3995,7 +3995,7 @@ async fn the_restore_offer_names_an_agents_problem_and_restores_it_without_the_a
     assert!(
         gone.agent_problem
             .as_deref()
-            .is_some_and(|problem| problem.contains("scribe is no longer among")),
+            .is_some_and(|problem| problem.contains("The role scribe no longer exists")),
         "{gone:?}"
     );
 

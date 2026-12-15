@@ -78,9 +78,7 @@ function outlivesSentence(items: readonly ConfirmChild[]): string {
   const names = items.map(({ name }) => name)
   const last = names.pop()
   const who = names.length === 0 ? (last ?? '') : `${names.join(', ')} and ${last ?? ''}`
-  return items.length === 1
-    ? `${who} was started to outlive it and keeps running.`
-    : `${who} were started to outlive it and keep running.`
+  return `${who} will keep running.`
 }
 
 /**

@@ -121,7 +121,7 @@ export function sessionConfirm(window: () => BrowserWindow | null): Confirm {
 /**
  * How the desktop asks before it quits with sessions in the local host it would end:
  * in the window on `windowSessions:quitConfirm`, with the native box behind it,
- * and answered End and quit, Keep running and quit, or Cancel.
+ * and answered End sessions and quit, Quit and keep sessions running, or Cancel.
  */
 export function quitConfirm(window: () => BrowserWindow | null): QuitConfirm {
   return rendererAsk(window, nativeAsk(window), 'windowSessions:quitConfirm')
