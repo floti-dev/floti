@@ -27,9 +27,19 @@
 // feature has it (`dev-host.mjs` builds the dev host so), and only where the
 // window's environment names its folder in `DRIVE_AGENT_ENV`, beside Claude
 // Code's; its program is chosen in the dev database as Claude Code's is.
+//
+// The carry lands in the dev host's own settings, which live in the dev run's
+// folder and outlast the window: every later run in that folder, plain
+// `pnpm dev` included, from any checkout, starts the same host database. A
+// plain run copies a database that has carried long ago, so it carries
+// nothing, and the carry only lays programs over the host's, never takes one
+// out. So a plain run takes the fakes out itself (`forgetDriveAgents`), before
+// its window opens: every program under the isolated base is a fake some
+// `--drive` run chose, since no real agent is installed there.
 
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
+import Database from 'better-sqlite3'
 import { carryHostSettingsAgain, openStore, settleWalkthrough, writeSettings, type AppSettings } from '@floti/core'
 import { FAKE_AGENTS, writeFakeAgent, type FakeBackend } from '../../../test/fake-agents/programs.mjs'
 
@@ -117,5 +127,91 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
     otherAgentHome,
     codexHome,
     env: { CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, [DRIVE_AGENT_ENV]: otherAgentHome }
+  }
+}
+
+/**
+ * The dev host's database under a dev run's data folder: the window gives
+ * the host it starts `<dataDir>/host/data` (`hostEnvironment` in
+ * `src/main/host/launcher.ts`).
+ */
+export function devHostDatabase(dataDir: string): string {
+  return join(dataDir, 'host', 'data', 'floti.db')
+}
+
+/** Whether `program` lies inside `base`, by `platform`'s path rules (Windows' ignore case). */
+export function isUnder(base: string, program: string, platform: NodeJS.Platform): boolean {
+  const paths = platform === 'win32' ? win32 : posix
+  const fold = (path: string): string => (platform === 'win32' ? path.toLowerCase() : path)
+  if (!paths.isAbsolute(program)) return false
+  const rel = paths.relative(fold(paths.resolve(base)), fold(paths.resolve(program)))
+  return rel !== '' && !rel.startsWith('..') && !paths.isAbsolute(rel)
+}
+
+/** `paths` without the programs a `--drive` run chose: every one under the isolated base. */
+export function withoutDrivePrograms(
+  paths: Readonly<Record<string, unknown>>,
+  isolatedBase: string,
+  platform: NodeJS.Platform
+): { kept: Record<string, unknown>; dropped: string[] } {
+  const kept: Record<string, unknown> = {}
+  const dropped: string[] = []
+  for (const [backend, program] of Object.entries(paths)) {
+    if (typeof program === 'string' && isUnder(isolatedBase, program, platform)) dropped.push(backend)
+    else kept[backend] = program
+  }
+  return { kept, dropped }
+}
+
+/**
+ * Takes the fakes a `--drive` run chose out of the dev host's settings in
+ * `dataDir`, so a plain dev window's agents are the real ones again. Answers
+ * the backends whose program it took out; a host that has no database yet,
+ * or chose nothing there, answers none. The host reads its settings from the
+ * database on every use, so a host still running from an earlier window sees
+ * the change too.
+ *
+ * `claudePath` is the row Claude Code's program was kept in before every
+ * agent had one, which the host still reads when `backendPaths` is absent.
+ */
+export function forgetDriveAgents(
+  dataDir: string,
+  isolatedBase: string,
+  platform: NodeJS.Platform = process.platform
+): string[] {
+  const file = devHostDatabase(dataDir)
+  if (!existsSync(file)) return []
+  const db = new Database(file, { fileMustExist: true, timeout: 5_000 })
+  try {
+    const read = db.prepare<[string], { value: string }>('SELECT value FROM app_settings WHERE key = ?')
+    const parse = (key: string): unknown => {
+      const row = read.get(key)
+      if (row === undefined) return undefined
+      try {
+        return JSON.parse(row.value) as unknown
+      } catch {
+        return undefined
+      }
+    }
+    const dropped: string[] = []
+    const forget = db.transaction(() => {
+      const paths = parse('backendPaths')
+      if (typeof paths === 'object' && paths !== null && !Array.isArray(paths)) {
+        const { kept, dropped: gone } = withoutDrivePrograms(paths as Record<string, unknown>, isolatedBase, platform)
+        if (gone.length > 0) {
+          db.prepare('UPDATE app_settings SET value = ? WHERE key = ?').run(JSON.stringify(kept), 'backendPaths')
+          dropped.push(...gone)
+        }
+      }
+      const legacy = parse('claudePath')
+      if (typeof legacy === 'string' && isUnder(isolatedBase, legacy, platform)) {
+        db.prepare('DELETE FROM app_settings WHERE key = ?').run('claudePath')
+        if (!dropped.includes('claude-code')) dropped.push('claude-code')
+      }
+    })
+    forget()
+    return dropped
+  } finally {
+    db.close()
   }
 }
