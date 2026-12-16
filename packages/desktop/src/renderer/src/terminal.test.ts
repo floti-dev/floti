@@ -248,6 +248,60 @@ describe('a terminal’s keys', () => {
     term.selection = 'again'
     expect(term.press({ key: 'c', code: 'KeyC', metaKey: true })).toBe(true)
   })
+
+  /**
+   * Another program's paste: it puts its text on the clipboard, injects the
+   * paste chord with a virtual-key code and no scan code (so `code` is empty),
+   * and puts the old clipboard back straight after. The read is asked for in
+   * the keystroke, as `clipboard:read` is, so it sees the text the chord was
+   * for.
+   */
+  function clipboardSwap(): { h: ReturnType<typeof hooks>; board: { text: string } } {
+    const board = { text: 'what was copied before' }
+    const h = {
+      ...hooks(),
+      readClipboard: (): Promise<ClipboardRead> => Promise.resolve({ text: board.text })
+    }
+    return { h, board }
+  }
+
+  const injected = { key: 'v', code: '', keyCode: 0x56, ctrlKey: true }
+
+  it('on Windows pastes another program’s clipboard-swap paste once, though its keys carry no code', async () => {
+    runningOn('Win32')
+    const { h, board } = clipboardSwap()
+    createTerminal(container(), { cols: 80, rows: 24, fit: false }, h)
+    const term = latest()
+
+    board.text = 'dictated text'
+    expect(term.press(injected)).toBe(false)
+    board.text = 'what was copied before'
+
+    await vi.waitFor(() => expect(term.pasted).toEqual(['dictated text']))
+    expect(h.onInput).not.toHaveBeenCalled()
+  })
+
+  it('on Windows takes an injected Ctrl+Shift+V and Ctrl+C as the keys they are', async () => {
+    const { term, h } = await terminalOn('Win32')
+    expect(term.press({ ...injected, key: 'V', shiftKey: true })).toBe(false)
+    await vi.waitFor(() => expect(term.pasted).toEqual(['pasted']))
+    term.selection = 'some output'
+    expect(term.press({ key: 'c', code: '', keyCode: 0x43, ctrlKey: true })).toBe(false)
+    expect(h.writeClipboard).toHaveBeenCalledWith('some output')
+  })
+
+  it('matches a key that has a code on the code alone, so another layout’s letters change nothing', async () => {
+    const { term } = await terminalOn('Win32')
+    // Dvorak's V sits where QWERTY has the period: its keyCode is V's, its code is not.
+    expect(term.press({ key: 'v', code: 'Period', keyCode: 0x56, ctrlKey: true })).toBe(true)
+    expect(term.pasted).toEqual([])
+  })
+
+  it('on macOS pastes an injected Cmd+V once', async () => {
+    const { term } = await terminalOn('MacIntel')
+    expect(term.press({ key: 'v', code: '', keyCode: 0x56, metaKey: true })).toBe(false)
+    await vi.waitFor(() => expect(term.pasted).toEqual(['pasted']))
+  })
 })
 
 describe('a clipboard that refuses', () => {
