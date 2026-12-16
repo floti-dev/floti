@@ -3375,7 +3375,7 @@ async fn s15_a_child_is_told_its_parent_and_agent_beside_its_agents_and_the_fami
             "tell your user",
             "Stop children with agents_stop once you have what you need",
             "Pass keep: true only when you expect to give that child more work",
-            "You can reach only the sessions you started.",
+            "These tools reach only the sessions you started. To message a session you did not start, call sessions_send with its session number from sessions_list.",
         ] {
             assert!(manual.contains(sentence), "{sentence}\n{manual}");
         }

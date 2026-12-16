@@ -1290,7 +1290,8 @@ mod tests {
             "agents_wait",
             "floti agent run --name <name> -- <command>",
             "call it again",
-            "You can reach only the sessions you started",
+            "These tools reach only the sessions you started",
+            "To message a session you did not start, call sessions_send with its session number from sessions_list",
         ] {
             assert!(instructions.contains(word), "{word} in {instructions}");
         }
