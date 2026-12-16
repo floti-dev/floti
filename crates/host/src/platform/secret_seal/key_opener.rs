@@ -15,6 +15,12 @@
 //! A read that fails leaves the error for [`SecretSeal::standing`] to say,
 //! and the next use reads again: a prompt denied or closed asks again, and a
 //! keyring that starts later is found then.
+//!
+//! The standing says the store is waiting on the user only once a caller has
+//! waited out its patience: a read the store answers at once is never shown
+//! as waiting. Whoever watches the standing is told then, and when the read
+//! ends, one at a time, each reading the standing as it is by its turn, so
+//! the last thing told is always where the read ended.
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -44,11 +50,17 @@ struct Shared {
     /// Notified when a read ends.
     ended: Condvar,
     moved: Mutex<Option<StandingMoved>>,
+    /// Held while the watcher is told, so tellings never overlap.
+    telling: Mutex<()>,
 }
 
 enum State {
     Unasked,
-    Opening,
+    /// A read is going. `waited`: a caller has waited out its patience on
+    /// it, so the store is waiting on the user.
+    Opening {
+        waited: bool,
+    },
     Open(Arc<KeySeal>),
     Failed(SealError),
 }
@@ -58,9 +70,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Shared {
-    /// Tells whoever watches the standing. Never called with `state` held:
-    /// what it is told reads the standing.
+    /// Tells whoever watches the standing, after any telling still going.
+    /// Never called with `state` held: what it is told reads the standing.
     fn tell(&self) {
+        let _turn = lock(&self.telling);
         let moved = lock(&self.moved).clone();
         if let Some(moved) = moved {
             moved();
@@ -82,6 +95,7 @@ impl KeyOpener {
                 state: Mutex::new(State::Unasked),
                 ended: Condvar::new(),
                 moved: Mutex::new(None),
+                telling: Mutex::new(()),
             }),
             open: Arc::new(open),
             waiting: waiting.into(),
@@ -95,33 +109,38 @@ impl KeyOpener {
         let mut state = lock(&self.shared.state);
         match &*state {
             State::Open(key) => return Ok(Arc::clone(key)),
-            State::Opening => {}
+            State::Opening { .. } => {}
             State::Unasked | State::Failed(_) => {
-                let started = self.start();
-                *state = if started {
-                    State::Opening
+                if self.start() {
+                    *state = State::Opening { waited: false };
                 } else {
-                    State::Failed(SealError::Unavailable)
-                };
-                drop(state);
-                self.shared.tell();
-                if !started {
+                    *state = State::Failed(SealError::Unavailable);
+                    drop(state);
+                    self.shared.tell();
                     return Err(SealError::Unavailable);
                 }
-                state = lock(&self.shared.state);
             }
         }
-        let (state, _) = self
+        let (mut state, _) = self
             .shared
             .ended
             .wait_timeout_while(state, self.patience, |state| {
-                matches!(state, State::Opening)
+                matches!(state, State::Opening { .. })
             })
             .unwrap_or_else(PoisonError::into_inner);
-        match &*state {
+        match &mut *state {
             State::Open(key) => Ok(Arc::clone(key)),
             State::Failed(err) => Err(err.clone()),
-            State::Unasked | State::Opening => Err(SealError::Waiting(self.waiting.clone())),
+            State::Opening { waited } => {
+                let first = !*waited;
+                *waited = true;
+                drop(state);
+                if first {
+                    self.shared.tell();
+                }
+                Err(SealError::Waiting(self.waiting.clone()))
+            }
+            State::Unasked => Err(SealError::Waiting(self.waiting.clone())),
         }
     }
 
@@ -148,8 +167,8 @@ impl KeyOpener {
 impl SecretSeal for KeyOpener {
     fn standing(&self) -> SealStanding {
         match &*lock(&self.shared.state) {
-            State::Unasked => SealStanding::Unasked,
-            State::Opening => SealStanding::Waiting(self.waiting.clone()),
+            State::Unasked | State::Opening { waited: false } => SealStanding::Unasked,
+            State::Opening { waited: true } => SealStanding::Waiting(self.waiting.clone()),
             State::Open(_) => SealStanding::Ready,
             State::Failed(SealError::Unavailable) => SealStanding::Unavailable,
             State::Failed(
@@ -181,7 +200,7 @@ impl std::fmt::Debug for KeyOpener {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::sync::mpsc;
 
     use super::*;
@@ -266,6 +285,67 @@ mod tests {
         assert_eq!(fake.opener.unseal(&sealed).unwrap(), b"value");
         assert_eq!(fake.opener.standing(), SealStanding::Ready);
         assert_eq!(fake.reads.load(Ordering::SeqCst), 1, "read once, then kept");
+        // A read answered within the caller's patience is never shown as
+        // waiting: the watcher is told once, of its end.
+        assert_eq!(fake.next_move(), SealStanding::Ready);
+        assert!(fake.moved.try_recv().is_err(), "told only of the end");
+    }
+
+    #[test]
+    fn a_reads_end_is_told_last_even_when_a_callers_wait_is_told_late() {
+        let key = KeySeal::random_key().unwrap();
+        let (gate, gate_rx) = mpsc::sync_channel::<()>(0);
+        let gate_rx = Mutex::new(gate_rx);
+        let opener = Arc::new(KeyOpener::new(
+            move || {
+                lock(&gate_rx).recv().expect("the test opens the gate");
+                Ok(KeySeal::new(&key))
+            },
+            WAITING,
+            Duration::ZERO,
+        ));
+        // The first telling (the caller's wait) reads the standing, then is
+        // held until the read has ended, as a slow subscriber would be.
+        let (told_tx, told) = mpsc::channel();
+        let (holding_tx, holding) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        let first = AtomicBool::new(true);
+        let watched = Arc::downgrade(&opener);
+        opener.when_standing_moves(Arc::new(move || {
+            let Some(opener) = watched.upgrade() else {
+                return;
+            };
+            let standing = opener.standing();
+            if first.swap(false, Ordering::SeqCst) {
+                holding_tx.send(()).unwrap();
+                lock(&release_rx).recv().unwrap();
+            }
+            told_tx.send(standing).unwrap();
+        }));
+
+        let caller = {
+            let opener = Arc::clone(&opener);
+            std::thread::spawn(move || opener.seal(b"value"))
+        };
+        holding.recv_timeout(PATIENCE).unwrap();
+        gate.send(()).unwrap();
+        let deadline = std::time::Instant::now() + PATIENCE;
+        while opener.standing() != SealStanding::Ready {
+            assert!(std::time::Instant::now() < deadline, "the read never ended");
+            std::thread::yield_now();
+        }
+        release.send(()).unwrap();
+
+        assert_eq!(
+            caller.join().unwrap(),
+            Err(SealError::Waiting(WAITING.into()))
+        );
+        assert_eq!(
+            told.recv_timeout(PATIENCE).unwrap(),
+            SealStanding::Waiting(WAITING.into())
+        );
+        assert_eq!(told.recv_timeout(PATIENCE).unwrap(), SealStanding::Ready);
     }
 
     #[test]
@@ -278,7 +358,10 @@ mod tests {
             Err(SealError::Waiting(WAITING.into()))
         );
         fake.started.recv_timeout(PATIENCE).unwrap();
-        assert_eq!(fake.opener.standing(), SealStanding::Waiting(WAITING.into()));
+        assert_eq!(
+            fake.opener.standing(),
+            SealStanding::Waiting(WAITING.into())
+        );
         assert_eq!(
             fake.opener.unseal(b"anything"),
             Err(SealError::Waiting(WAITING.into()))

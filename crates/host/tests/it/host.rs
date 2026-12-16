@@ -1072,7 +1072,10 @@ async fn a_host_whose_secrets_key_read_never_ends_runs_sessions_and_stops_on_sig
     startup::terminate(host.id()).expect("signal the host");
     let status = wait_exit(&mut host);
     let (stdout, stderr) = output_of(host);
-    assert!(status.success(), "the host exited with {status}: {stdout}{stderr}");
+    assert!(
+        status.success(),
+        "the host exited with {status}: {stdout}{stderr}"
+    );
     assert!(
         stdout.contains("Floti host is stopping"),
         "{stdout}{stderr}"

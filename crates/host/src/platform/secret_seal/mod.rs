@@ -102,7 +102,8 @@ pub enum SealStanding {
     /// It seals.
     Ready,
     /// Its key is opened the first time a value is sealed or unsealed, and
-    /// has not been yet.
+    /// has not been yet, or is being read and no use has waited out its
+    /// patience on it.
     Unasked,
     /// Its key is being read and the OS's store is waiting on the user: a
     /// sentence saying what to look for.
@@ -123,7 +124,8 @@ pub trait SecretSeal: Send + Sync {
     fn standing(&self) -> SealStanding;
 
     /// Has `moved` told each time [`standing`] moves on its own, such as a
-    /// key read that the user answered. A seal whose standing never moves
+    /// key read that the user answered, one telling at a time, the last
+    /// always where the standing ended. A seal whose standing never moves
     /// keeps nothing.
     ///
     /// [`standing`]: SecretSeal::standing
