@@ -226,6 +226,11 @@ pub enum Outcome {
     /// The manifest is not there (404): no release has been published yet.
     /// Not a failure.
     NothingPublished,
+    /// The channel has floti `version`, newer than this one, and it was not
+    /// put in place alone: the desktop app `app` on this computer is older,
+    /// and a host on the new floti could refuse it. Only an update that
+    /// holds for the desktop ([`Updater::hold_for_desktop`]) ends this way.
+    HeldForDesktop { version: String, app: String },
 }
 
 /// What an update says when the manifest is not there.
@@ -307,6 +312,13 @@ pub struct Updater<'a> {
     /// Whether the desktop app is updated too. The host's background
     /// update leaves it.
     pub with_desktop: bool,
+    /// Whether floti is left as it is while the desktop app installed on
+    /// this computer is older than the release, or its version cannot be
+    /// told: the host's background update, which never replaces the app,
+    /// would otherwise relaunch the host on a protocol that app may not
+    /// speak, and the app could then neither reach its host nor update.
+    /// The desktop's Update replaces both together.
+    pub hold_for_desktop: bool,
     /// Waits, between looks at a running app.
     pub pause: &'a dyn Fn(Duration),
     /// The user, for where the desktop app is.
@@ -387,6 +399,18 @@ impl Updater<'_> {
         } else {
             None
         };
+        if floti.is_some()
+            && self.hold_for_desktop
+            && let Some(app) = self.older_desktop(&version)
+        {
+            self.say(&format!(
+                "floti {version} is not put in place alone: {app} on this computer is older and could not reach a host running it. Floti's Update replaces both."
+            ));
+            return Ok(Outcome::HeldForDesktop {
+                version: version.to_string(),
+                app,
+            });
+        }
         let desktop = self.desktop_step(installed, &release);
         if floti.is_none() && desktop.is_none() {
             self.say(&format!(
@@ -613,6 +637,19 @@ impl Updater<'_> {
                 ));
                 None
             }
+        }
+    }
+
+    /// The desktop app installed on this computer, named with its version
+    /// where it can be told, when that version is older than `version` or
+    /// cannot be told.
+    fn older_desktop(&self, version: &Version) -> Option<String> {
+        let app = self.installs.desktop(&self.env)?;
+        match self.installs.desktop_version(&app) {
+            Some(told) => Version::parse(&told)
+                .is_none_or(|current| current < *version)
+                .then(|| format!("{} {told}", app.name)),
+            None => Some(app.name.to_owned()),
         }
     }
 
@@ -898,6 +935,7 @@ fn run_native(options: Options, relaunch_host: RelaunchHost<'_>) -> Result<Outco
         is_alive: &is_alive,
         relaunch_host: Some(relaunch_host),
         with_desktop: !floti_only,
+        hold_for_desktop: false,
         pause: &pause,
         env,
         running_binary,

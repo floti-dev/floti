@@ -1442,6 +1442,21 @@ update`'s for floti alone: the same manifest, the same checks, the same
 replacement through `platform/standalone`. The desktop app is left to `floti
 update`. Each line the check says goes to the host's log.
 
+While the desktop app installed on this computer is older than the newer
+floti, or its version cannot be told, the check leaves floti as it is and
+only tells clients the newer version (`Updater::hold_for_desktop`). A host
+relaunched on a newer protocol would refuse that app, which could then
+neither reach its host nor ask it for an update. The desktop's Update replaces
+both together.
+
+A host that refuses a desktop as older than its protocol, while the app on
+its computer is known to be older than its floti, starts `floti update
+--from-desktop` for it, once in its run, and refuses that desktop with a
+sentence saying it is being updated and to quit it. The update waits for the
+app to quit, replaces it and opens it again. This is how a desktop left
+behind by an earlier host's floti-only update gets back
+(`Updates::update_refused_desktop`).
+
 ### The handover
 
 Once a newer floti is in place, the host relaunches on it without waiting for
@@ -1629,7 +1644,8 @@ release from this PC's host, over the window's own connection
 - **Check now** is `update:check`: the host checks at once, whatever
   `updateCheck` says and however recently it last did, and answers once the
   check has ended. It keeps no throttle. A check that finds a newer floti
-  puts it in place and relaunches the host, as the background check does.
+  puts it in place and relaunches the host, as the background check does,
+  and holds back as it does for an older desktop app on this computer.
   Offline is an expected answer, said with its reason, never as "up to date".
 - **Update** is `update:install`: the host starts `floti update
   --from-desktop` apart from itself, so it outlives the host and the app and

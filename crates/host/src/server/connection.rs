@@ -64,15 +64,15 @@ use floti_protocol::channels::devices::DevicesDisconnect;
 use floti_protocol::channels::host::{HostPing, HostStop, HostStopReason};
 use floti_protocol::channels::sessions::SessionList;
 use floti_protocol::message::{
-    ClientInfo, ErrorCode, ErrorReply, Event, Hello, Request, RestartState, Snapshot, StreamClose,
-    StreamCredit, StreamData, StreamOpen, Subscribe, SubscriptionError,
+    ClientInfo, ClientKind, ErrorCode, ErrorReply, Event, Hello, Request, RestartState, Snapshot,
+    StreamClose, StreamCredit, StreamData, StreamOpen, Subscribe, SubscriptionError,
 };
 use floti_protocol::noise::{
     KeyPair, NoiseError, Opener, PublicKey, Responder, ResponderStep, Sealer, Transport,
 };
 use floti_protocol::{
     CapabilitySet, ClientChannels, CreditReceiver, DEFAULT_INITIAL_CREDIT, FrameDecoder,
-    HostIdentity, Message, Outbox, ProtocolError, ProtocolVersion, encode_frame,
+    HostIdentity, Message, Outbox, ProtocolError, ProtocolVersion, UpdateSide, encode_frame,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
@@ -853,6 +853,19 @@ impl Connection {
             welcome.away = self.away;
             welcome.device = Some(self.device.fingerprint());
             self.protocol = welcome.protocol;
+        }
+        if let Message::Refused(refused) = &mut answer
+            && refused.update == UpdateSide::Client
+            && hello.client.kind == ClientKind::Desktop
+        {
+            // A desktop too old to talk to this host cannot ask it for an
+            // update, so the host updates this computer's app itself.
+            let updates = self.features.updates().clone();
+            if let Ok(Some(sentence)) =
+                tokio::task::spawn_blocking(move || updates.update_refused_desktop()).await
+            {
+                sentence.clone_into(&mut refused.message);
+            }
         }
         self.write(&answer).await.ok()?;
         let capabilities = capabilities?;

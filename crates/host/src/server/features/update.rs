@@ -26,8 +26,20 @@
 //!   too, and an Update pressed meanwhile starts nothing. An update whose
 //!   process ended with its run file still there failed; one the host
 //!   started that makes no run file within [`STARTUP_WAIT`] did not start.
+//! - A desktop refused as too old for this host's protocol cannot ask for
+//!   anything, `update:install` included. So when this host refuses one and
+//!   the desktop app installed on this computer is older than this floti,
+//!   the host starts that `floti update --from-desktop` itself, once in its
+//!   run, and refuses the desktop with [`UPDATING_REFUSED_DESKTOP`] while
+//!   the update runs ([`Updates::update_refused_desktop`]). The update waits
+//!   for the app to quit, replaces it and opens it again. A host's own
+//!   floti-only update holds back for such an app
+//!   ([`Updater::hold_for_desktop`](crate::update::Updater::hold_for_desktop)),
+//!   but a host updated alone by an earlier floti, which did not, leaves one
+//!   behind.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -41,10 +53,13 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::blocking::BlockingRoutes;
 use super::{Caller, Feature};
+use crate::platform::folders::UserEnv;
+use crate::platform::installs::{self, Installs};
 use crate::platform::process_tree::{self, ProcessTree};
 use crate::server::events::Events;
 use crate::update::background::{self, Ask, Checked, Told};
 use crate::update::run_file::{self, Look};
+use crate::update::versions::Version;
 use crate::update::{APP_POLL, STARTING_LINE, channel};
 use crate::version::FLOTI_VERSION;
 
@@ -68,6 +83,14 @@ pub(crate) type Start = Box<dyn Fn(&Path) -> std::io::Result<()> + Send + Sync>;
 /// Whether a process is alive.
 pub(crate) type IsAlive = Box<dyn Fn(u32) -> Knowable<bool> + Send + Sync>;
 
+/// Whether the desktop app installed on this computer is known to be older
+/// than this floti.
+pub(crate) type DesktopBehind = Box<dyn Fn() -> bool + Send + Sync>;
+
+/// What a host refuses a desktop with while it updates the older desktop
+/// app on its computer: the desktop shows it as it is, whatever its version.
+pub const UPDATING_REFUSED_DESKTOP: &str = "This Floti is older than this computer's Floti host, which is updating it now. Quit Floti: it opens again updated, and your sessions keep running.";
+
 /// The host's updates: the state its clients are told, the asks for a check
 /// now, and the `floti update` it starts. A clone is the same updates.
 #[derive(Clone)]
@@ -86,6 +109,11 @@ struct Shared {
     asked: Mutex<Option<mpsc::UnboundedReceiver<Ask>>>,
     start: Start,
     is_alive: IsAlive,
+    desktop_behind: DesktopBehind,
+    /// Whether this host has started an update for a desktop it refused:
+    /// once in its run, so one that fails is not started again at each
+    /// refusal.
+    started_for_refused: AtomicBool,
 }
 
 impl Updates {
@@ -105,11 +133,13 @@ impl Updates {
             config_read_only,
             Box::new(start_native),
             Box::new(|pid| process_tree::Native.is_alive(pid)),
+            Box::new(native_desktop_behind),
         )
     }
 
-    /// As [`Self::new`], starting `floti update` with `start` and telling a
-    /// process alive with `is_alive`.
+    /// As [`Self::new`], starting `floti update` with `start`, telling a
+    /// process alive with `is_alive` and the desktop app here older with
+    /// `desktop_behind`.
     pub fn with(
         events: Arc<Events>,
         data: &Path,
@@ -117,6 +147,7 @@ impl Updates {
         config_read_only: bool,
         start: Start,
         is_alive: IsAlive,
+        desktop_behind: DesktopBehind,
     ) -> crate::Result<Self> {
         let kept = background::kept(data);
         let state = UpdateState {
@@ -144,8 +175,44 @@ impl Updates {
                 asked: Mutex::new(Some(asked)),
                 start,
                 is_alive,
+                desktop_behind,
+                started_for_refused: AtomicBool::new(false),
             }),
         })
+    }
+
+    /// For a desktop this host refused as older than its protocol: what to
+    /// refuse it with instead of the plain refusal, while an update brings
+    /// the desktop app installed on this computer up to this floti. That
+    /// update is `floti update --from-desktop`, which waits for the app to
+    /// quit, replaces it and opens it again. It is started here, once in
+    /// this host's run, when the app is known to be older and no update
+    /// runs; one already running is followed. `None`, starting nothing, on a
+    /// host that does not update, when the app is not known to be older, or
+    /// once the update started for it has ended. It reads the run file and
+    /// may start a process, so it is called off the runtime's threads.
+    pub fn update_refused_desktop(&self) -> Option<&'static str> {
+        let shared = &self.shared;
+        shared.binary.as_ref()?;
+        if !(shared.desktop_behind)() {
+            return None;
+        }
+        if lock(&shared.state).installing.is_some() {
+            return Some(UPDATING_REFUSED_DESKTOP);
+        }
+        if shared.started_for_refused.swap(true, Ordering::SeqCst) {
+            return None;
+        }
+        log_line!(
+            "floti host: refused a desktop older than this floti, and the desktop app here is older too; updating it."
+        );
+        match shared.install() {
+            Ok(()) => Some(UPDATING_REFUSED_DESKTOP),
+            Err(why) => {
+                log_line!("floti host: the desktop app here could not be updated: {why}");
+                None
+            }
+        }
     }
 
     /// The asks for a check now, for the background check to answer: given
@@ -407,6 +474,22 @@ fn refusal(why: UpdateUnavailable) -> String {
         UpdateUnavailable::ReadOnly => "This host runs on another host's config folder, as a development run or a check does, so it neither checks for updates nor updates anything.".to_owned(),
         UpdateUnavailable::NotStandalone => "This host does not run floti installed on its own, so floti update does not update it.".to_owned(),
     }
+}
+
+/// Whether the desktop app installed on this computer says a version older
+/// than this floti. An app whose version cannot be told is not known to be
+/// older: on Linux none can be, and an update started for nothing would
+/// wait on an app nobody means to quit.
+fn native_desktop_behind() -> bool {
+    let native = installs::Native;
+    let Some(app) = native.desktop(&UserEnv::from_process()) else {
+        return false;
+    };
+    let ours = Version::parse(FLOTI_VERSION);
+    let theirs = native
+        .desktop_version(&app)
+        .and_then(|told| Version::parse(&told));
+    matches!((theirs, ours), (Some(theirs), Some(ours)) if theirs < ours)
 }
 
 /// Starts `<binary> update --from-desktop` apart from this process.

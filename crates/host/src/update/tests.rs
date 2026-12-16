@@ -442,6 +442,7 @@ impl World {
             relaunch_host: (!self.host_s_own.get())
                 .then_some(&relaunch as &dyn Fn() -> HostRelaunch),
             with_desktop: !self.host_s_own.get(),
+            hold_for_desktop: self.host_s_own.get(),
             pause: &pause,
             env: UserEnv::default(),
             running_binary: self.running_binary.clone(),
@@ -1220,7 +1221,8 @@ fn the_host_s_own_update_replaces_floti_alone_and_asks_no_host() {
     world.host_s_own.set(true);
     let release = Published::new("2.1.0").with_desktop();
     world.publish(&[("stable", &release)]);
-    let installs = world.installs(true);
+    // The app here is already the release's, so a host on it reaches it.
+    let installs = world.installs(true).at_version("2.1.0");
     let run = world.update(&installs, 0, None);
     assert_eq!(
         run.result.unwrap(),
@@ -1236,6 +1238,66 @@ fn the_host_s_own_update_replaces_floti_alone_and_asks_no_host() {
     assert!(
         !world.network.asked().contains(&release.desktop_url()),
         "the app is not downloaded"
+    );
+}
+
+#[test]
+fn the_host_s_own_update_leaves_floti_while_this_computer_s_app_is_older() {
+    // A host relaunched on a newer floti alone could refuse the older app on
+    // its own computer, which could then neither reach it nor update.
+    for (told, named) in [(Some("2.0.0"), "Floti 2.0.0"), (None, "Floti")] {
+        let world = World::new();
+        world.host_s_own.set(true);
+        let release = Published::new("2.1.0").with_desktop();
+        world.publish(&[("stable", &release)]);
+        let installs = match told {
+            Some(version) => world.installs(true).at_version(version),
+            None => world.installs(true),
+        };
+        let before = world.binary();
+        let run = world.update(&installs, 0, None);
+        assert_eq!(
+            run.result.unwrap(),
+            Outcome::HeldForDesktop {
+                version: "2.1.0".into(),
+                app: named.into(),
+            }
+        );
+        assert!(
+            run.out.contains(&format!(
+                "floti 2.1.0 is not put in place alone: {named} on this computer is older"
+            )),
+            "{}",
+            run.out
+        );
+        assert_eq!(world.binary(), before, "floti is left as it is");
+        assert_eq!(world.relaunches.get(), 0);
+        assert!(installs.desktop_installs.lock().unwrap().is_empty());
+        assert!(
+            !world.network.asked().contains(&release.floti_url()),
+            "nothing is downloaded"
+        );
+    }
+}
+
+#[test]
+fn an_update_that_replaces_the_app_too_is_not_held_for_it() {
+    let world = World::new();
+    let release = Published::new("2.1.0").with_desktop();
+    world.publish(&[("stable", &release)]);
+    let installs = world.installs(true).at_version("2.0.0");
+    let run = world.update(&installs, 0, None);
+    assert!(
+        matches!(
+            run.result,
+            Ok(Outcome::Updated {
+                floti: true,
+                desktop: Some(_),
+                ..
+            })
+        ),
+        "{}",
+        run.out
     );
 }
 

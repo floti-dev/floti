@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use floti_protocol::Knowable;
@@ -16,7 +17,7 @@ use floti_protocol::channels::update::{
 use jiff::Timestamp;
 use tokio::sync::broadcast;
 
-use super::{ENDED_UNSAID, NOT_STARTED, STARTUP_WAIT, Start, Updates};
+use super::{ENDED_UNSAID, NOT_STARTED, STARTUP_WAIT, Start, UPDATING_REFUSED_DESKTOP, Updates};
 use crate::server::events::{Events, Publication};
 use crate::testkit::{PATIENCE, TestDirs};
 use crate::update::background::{self, Checked, Told};
@@ -42,6 +43,8 @@ struct World {
     started: Mutex<Vec<PathBuf>>,
     /// What a start does to the data folder, as `floti update` would.
     on_start: Mutex<Option<OnStart>>,
+    /// Whether the desktop app on this computer is older than this floti.
+    desktop_behind: AtomicBool,
 }
 
 struct Fixture {
@@ -69,6 +72,7 @@ fn fixture(binary: Option<&str>, read_only: bool, prepare: impl FnOnce(&TestDirs
         Ok(())
     });
     let asking = Arc::clone(&world);
+    let behind = Arc::clone(&world);
     let updates = Updates::with(
         events,
         &dirs.data,
@@ -84,6 +88,7 @@ fn fixture(binary: Option<&str>, read_only: bool, prepare: impl FnOnce(&TestDirs
                 .cloned()
                 .unwrap_or(Knowable::Unknown)
         }),
+        Box::new(move || behind.desktop_behind.load(Ordering::SeqCst)),
     )
     .unwrap();
     Fixture {
@@ -539,6 +544,7 @@ async fn an_update_that_could_not_be_started_is_refused_with_why() {
         false,
         start,
         Box::new(|_| Knowable::Unknown),
+        Box::new(|| false),
     )
     .unwrap();
     let refused = updates.shared.install().unwrap_err();
@@ -548,4 +554,59 @@ async fn an_update_that_could_not_be_started_is_refused_with_why() {
     );
     assert!(refused.ends_with(": no such file."), "{refused}");
     assert_eq!(updates.state().installing, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_desktop_whose_app_here_is_older_gets_that_app_updated_once() {
+    let mut fx = standalone();
+    fx.world.desktop_behind.store(true, Ordering::SeqCst);
+    fx.alive(UPDATE, true);
+    fx.on_start(|data| write_run(data, UPDATE, STARTING_LINE, false));
+
+    let refused = |fx: &Fixture| {
+        let updates = fx.updates.clone();
+        async move {
+            tokio::task::spawn_blocking(move || updates.update_refused_desktop())
+                .await
+                .unwrap()
+        }
+    };
+    assert_eq!(refused(&fx).await, Some(UPDATING_REFUSED_DESKTOP));
+    assert_eq!(fx.starts(), 1);
+    assert_eq!(
+        progress(&fx.updates.state()),
+        Some((STARTING_LINE.to_owned(), false))
+    );
+    // The desktop tries again while the update waits for it: the same
+    // sentence, and no second update.
+    write_run(fx.data(), UPDATE, WAITING, true);
+    assert_eq!(refused(&fx).await, Some(UPDATING_REFUSED_DESKTOP));
+    assert_eq!(fx.starts(), 1);
+
+    // An update that ended, here failing, is not started again at the next
+    // refusal: the plain refusal stands.
+    write_ended(fx.data(), UPDATE, false, "Floti could not be replaced.");
+    fx.until_ended().await;
+    assert_eq!(refused(&fx).await, None);
+    assert_eq!(fx.starts(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_desktop_starts_nothing_unless_the_app_here_is_older_on_a_host_that_updates() {
+    let fx = standalone();
+    let updates = fx.updates.clone();
+    let said = tokio::task::spawn_blocking(move || updates.update_refused_desktop())
+        .await
+        .unwrap();
+    assert_eq!(said, None, "the app here is not older");
+    assert_eq!(fx.starts(), 0);
+
+    let fx = fixture(None, false, |_| {});
+    fx.world.desktop_behind.store(true, Ordering::SeqCst);
+    let updates = fx.updates.clone();
+    let said = tokio::task::spawn_blocking(move || updates.update_refused_desktop())
+        .await
+        .unwrap();
+    assert_eq!(said, None, "a host that does not update starts nothing");
+    assert_eq!(fx.starts(), 0);
 }
