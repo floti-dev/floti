@@ -28,6 +28,7 @@ use super::{
 use crate::Result;
 use crate::agent::LaunchSpec;
 use crate::keeper::{Held, HeldKind, Keeper, Label};
+use crate::platform::login_env::LoginEnv;
 use crate::platform::process_tree::ProcessTree;
 
 /// A plain terminal whose shell ended, with its exit code.
@@ -106,6 +107,12 @@ impl Terminals {
             shells: OnceLock::new(),
             chosen: Mutex::new(None),
         }
+    }
+
+    /// Every shell opened from now on carries `login`'s variables
+    /// ([`SessionHost::use_login_env`]).
+    pub fn use_login_env(&self, login: LoginEnv) {
+        self.host.use_login_env(login);
     }
 
     /// Opens a terminal whose open names no shell in `shell` from now on, or

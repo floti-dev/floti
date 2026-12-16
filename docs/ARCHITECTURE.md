@@ -621,6 +621,21 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   `createTerminal`; never route a setting through `term:*`. The palette and
   contrast options are fixed. `estimateGrid` must keep measuring the way xterm
   does.
+- On macOS and Linux every session and plain terminal starts from the user's
+  login-shell environment, as a terminal app's window would. The host, which
+  launchd or systemd may have started with a bare `PATH` and which every
+  update relaunches, reads it once in the background as it starts
+  (`platform/login_env`: `$SHELL -l -i -c` running `floti login-env` between
+  markers, standard input from `/dev/null`, no terminal), and every launch
+  carries it ahead of its backend's own variables (`login_launch_env` in
+  `session/env.rs`), so a keeper that has run since before, an older
+  release's included, applies it like any launch's. Floti's session
+  variables apply on top, and a session's PATH with floti's folder first is
+  built on the login shell's. Only a launch waits for the read, never past
+  10 s; the socket and the host's start never do. A shell that fails, hangs
+  or is not set leaves sessions the host's own environment, and the host log
+  says why once. Windows adds nothing. A host built for tests reads nothing
+  when `FLOTI_TEST_NO_LOGIN_ENV` is set, as the testkit sets it.
 - Session state comes from each backend's own signals, read only: its
   records, or the record `floti hook` writes into the launch folder. Each
   adapter names one source (`AgentBackend::status_origin`), which wins; OSC

@@ -7,6 +7,7 @@
 //! test ends with a deliberate stop, which ends the keeper and everything it
 //! holds; a keeper a failed test leaves exits once this process has gone.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output};
 use std::sync::Arc;
@@ -17,6 +18,7 @@ use floti_host::bridge::BridgeExit;
 use floti_host::client::ClientKeys;
 use floti_host::fake_agent;
 use floti_host::keeper::{KEEPER_LOG, TEST_KEEPER_LINK_VERSION, TEST_KEEPER_VERSION};
+use floti_host::platform::login_env;
 use floti_host::platform::process_table::{self, ProcessTable};
 use floti_host::platform::process_tree::{Ending, Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::network_listeners;
@@ -132,9 +134,14 @@ fn in_process(dirs: &TestDirs, agent: &FakeAgent, args: &[&str]) -> RunningHost 
         backends: vec![Arc::new(agent.backend(args.iter().copied())) as Arc<dyn AgentBackend>],
         // A plain terminal running the fake agent logs its run too.
         inherited_env: std::env::vars_os()
-            .chain(std::iter::once(agent.log_env()))
+            .chain([agent.log_env(), no_login_env()])
             .collect(),
     })
+}
+
+/// What tells a host built for tests to read no login shell.
+fn no_login_env() -> (OsString, OsString) {
+    (login_env::TEST_OFF_VAR.into(), "1".into())
 }
 
 fn start_request(folder: &Path) -> StartSessionRequest {
@@ -1444,7 +1451,7 @@ fn s11_a_host_dropped_without_a_stop_leaves_its_sessions_running_in_the_keeper()
         folders: dirs.folders(),
         endpoint: dirs.floti_endpoint(),
         backends: vec![Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>],
-        inherited_env: std::env::vars_os().collect(),
+        inherited_env: std::env::vars_os().chain([no_login_env()]).collect(),
     };
     record_test_host(&dirs.floti_endpoint(), &dirs.data);
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");

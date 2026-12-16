@@ -88,6 +88,7 @@ use crate::agent_definitions::seed::seed_agents;
 use crate::keeper::Keeper;
 use crate::keys::{load_or_create_key_pair, read_key_pair};
 use crate::platform::folders::{self, Folders, UserEnv};
+use crate::platform::login_env::{self, LoginEnv};
 use crate::platform::node_runtime;
 use crate::platform::private_files::sweep_stale_temps;
 use crate::platform::process_tree::{self, ProcessTree};
@@ -394,6 +395,27 @@ impl Default for HostRun {
     }
 }
 
+/// The login shell's environment, read through `floti` (the host's keeper
+/// program, which is this floti) on threads of its own, for every launch
+/// to carry ([`login_env`]). A host with no keeper, which only a test runs,
+/// reads none, nor does a host built for tests whose environment `inherited`
+/// says not to ([`login_env::TEST_OFF_VAR`]), as the testkit's do but the
+/// login shell's own tests'.
+fn read_login_env(floti: Option<&Path>, inherited: &[(OsString, OsString)]) -> LoginEnv {
+    let off = cfg!(feature = "testkit")
+        && inherited
+            .iter()
+            .any(|(name, _)| name == login_env::TEST_OFF_VAR);
+    match floti {
+        Some(floti) if !off => LoginEnv::read(Some(floti), inherited, |why| {
+            log_line!(
+                "floti host: the login shell's environment was not read, so sessions keep the host's own: {why}"
+            );
+        }),
+        _ => LoginEnv::nothing(),
+    }
+}
+
 /// One agent adapter the host has: the backend it makes for the user `env`
 /// describes, or `None` where it has nothing to find the agent from, such as
 /// no home folder.
@@ -561,6 +583,8 @@ impl Host {
         });
         let store = Arc::new(Mutex::new(store));
         let store_kept = Arc::clone(&store);
+        // Read on threads of its own: nothing but a launch waits for it.
+        let login = read_login_env(run.keeper.as_deref(), &inherited_env);
         let hosted = Arc::new(Hosted::new(
             store,
             folders.data.clone(),
@@ -576,6 +600,7 @@ impl Host {
         if let Some(floti) = &run.keeper {
             hosted.use_floti(floti);
         }
+        hosted.use_login_env(login);
         // The agents a session starts children as are files in the config
         // folder, read afresh at every start. A folder still called `roles`
         // is moved to `agents` first, and only a host with neither seeds. A

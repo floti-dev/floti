@@ -37,6 +37,7 @@ mod host;
 mod host_plugin_tools;
 mod install_self;
 mod keeper;
+mod login_env;
 mod noise_sessions;
 mod notices;
 mod os_conditionals;
