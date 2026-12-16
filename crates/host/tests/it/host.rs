@@ -21,7 +21,7 @@ use floti_host::platform::node_runtime::NODE_VAR;
 use floti_host::platform::process_table::{self, ProcessTable};
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree, descendants};
 use floti_host::platform::socket::{self, Endpoint, LocalSocket, Native as NativeSocket};
-use floti_host::platform::startup;
+use floti_host::platform::startup::{self, StopAsks};
 use floti_host::server::{Host, HostConfig, SOCKET_NAME, unserved};
 use floti_host::store::Store;
 use floti_host::testkit::{
@@ -1033,6 +1033,14 @@ async fn s11_ctrl_c_ends_every_tree_and_records_rows_exited() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn s11_sigterm_ends_every_tree_and_records_rows_exited() {
+    // On macOS and Linux SIGTERM is the service manager's stop: the host
+    // hands its sessions to the keeper and ends nothing, which
+    // `keeper.rs` (`sigterm_from_the_service_manager_leaves_every_session...`)
+    // covers, ending the keeper and its trees itself. Only a terminate that
+    // stops for good (Windows' console event) ends every tree here.
+    if startup::TERMINATE_ASKS != StopAsks::ForGood {
+        return;
+    }
     stop_floti_host_with(startup::terminate).await;
 }
 
