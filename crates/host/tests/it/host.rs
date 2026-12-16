@@ -1079,6 +1079,14 @@ async fn a_host_whose_secrets_key_read_never_ends_runs_sessions_and_stops_on_sig
 
     startup::terminate(host.id()).expect("signal the host");
     let status = wait_exit(&mut host);
+    // On macOS and Linux the stop hands the session to the keeper, which
+    // outlives the host: end it and what it holds here, before any assertion
+    // can fail, so the test leaves nothing running.
+    let held: Vec<u32> = keeper_of(&dirs)
+        .into_iter()
+        .flat_map(|keeper| std::iter::once(keeper).chain(descendants_of(keeper)))
+        .collect();
+    end_all(&held);
     let (stdout, stderr) = output_of(host);
     assert!(
         status.success(),
@@ -1088,6 +1096,7 @@ async fn a_host_whose_secrets_key_read_never_ends_runs_sessions_and_stops_on_sig
         stdout.contains("Floti host is stopping"),
         "{stdout}{stderr}"
     );
+    assert_all_end(&held).await;
 }
 
 // ---------------------------------------------------------------------------
