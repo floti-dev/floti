@@ -135,6 +135,14 @@ pub trait Installs {
     /// `None` when `env` names no folder for it.
     fn desktop_target(&self, env: &UserEnv) -> Option<Desktop>;
 
+    /// The installed desktop app when it is where `floti add desktop`
+    /// installs a new one, in the user's own folder: the one a host updates
+    /// by itself. Windows and Linux look in that one place only; macOS also
+    /// looks in `/Applications`, which this leaves out.
+    fn own_desktop(&self, env: &UserEnv) -> Option<Desktop> {
+        self.desktop(env)
+    }
+
     /// The installed `desktop`'s version, or `None` when it cannot be told.
     fn desktop_version(&self, desktop: &Desktop) -> Option<String>;
 

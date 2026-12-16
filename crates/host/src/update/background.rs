@@ -10,6 +10,12 @@
 //!   floti, downloads and checks it exactly as `floti update` does
 //!   ([`Updater`] with no desktop step), then puts it in place
 //!   ([`Standalone::replace`]). The desktop app is not touched.
+//! - While the desktop app installed on this computer is older than that
+//!   floti, or its version cannot be told, floti is left as it is and the
+//!   newer version is only told to clients
+//!   ([`Updater::hold_for_desktop`]): a host relaunched on a newer protocol
+//!   would refuse that app, which could then neither reach its host nor
+//!   update. The desktop's Update replaces both together.
 //! - Once a newer floti is in place the host relaunches on it, without
 //!   waiting for any session to end: it lets go of its session keeper
 //!   ([`HostStopReason::Relaunch`]), so every session and plain terminal runs
@@ -358,6 +364,7 @@ pub fn check_now(data: &Path, binary: &Path) -> Checked {
         running_version: FLOTI_VERSION,
         target: format!("{}-{}", os_name(), cpu_name()),
         manifest_url: super::manifest_url(data),
+        releases: super::release_file::releases_url(data),
         key: &key,
         network: &network,
         installs: &installs::Native,
@@ -367,6 +374,8 @@ pub fn check_now(data: &Path, binary: &Path) -> Checked {
         is_alive: &is_alive,
         relaunch_host: None,
         with_desktop: false,
+        hold_for_desktop: true,
+        release_of_running: false,
         pause: &pause,
         env: UserEnv::from_process(),
         running_binary: binary.to_path_buf(),
@@ -388,6 +397,8 @@ pub fn check_now(data: &Path, binary: &Path) -> Checked {
         }) => Checked::Replaced { version },
         Ok(super::Outcome::Updated { version, .. }) => Checked::UpToDate { newest: version },
         Ok(super::Outcome::UpToDate { newest, .. }) => Checked::UpToDate { newest },
+        // Offered, not installed: the desktop's Update replaces both.
+        Ok(super::Outcome::HeldForDesktop { version, .. }) => Checked::UpToDate { newest: version },
         Ok(super::Outcome::NothingPublished) => Checked::NothingPublished,
         Err(err) => Checked::Failed {
             soon: retries_soon(&err),

@@ -26,10 +26,14 @@ use crate::platform::standalone::{self, Standalone};
 use crate::sha256::hex_digest;
 use crate::testkit::TestDirs;
 use crate::update::run_file::{self, Look, RunLock, RunRecord};
+use crate::update::versions::Version;
 
 const RUNNING: &str = "2.0.0";
 const TARGET: &str = "linux-x64";
 const MANIFEST: &str = "https://floti.test/update.json";
+/// Where each release's files are, under `v<version>/`, as [`Published`]
+/// serves them.
+const RELEASES: &str = "https://floti.test/download/";
 const APP: &str = "Floti";
 
 /// Installs that rename as the real ones do and record the desktop's.
@@ -280,6 +284,8 @@ struct World {
     alive: RefCell<HashMap<u32, Knowable<bool>>>,
     /// Whether the desktop's Update started the update.
     from_desktop: Cell<bool>,
+    /// Whether the app is brought to the running floti's own release.
+    desktop_to_floti: Cell<bool>,
     /// What the update did to the host and the app, in order: `relaunch`,
     /// and `open <path>` for each time it opened the app.
     done: RefCell<Vec<String>>,
@@ -301,6 +307,7 @@ impl World {
             host_s_own: Cell::new(false),
             alive: RefCell::default(),
             from_desktop: Cell::new(false),
+            desktop_to_floti: Cell::new(false),
             done: RefCell::default(),
             dirs,
         }
@@ -422,6 +429,9 @@ impl World {
         let installed_from = RefCell::new(Vec::new());
         let install_self = |floti: &Path| {
             installed_from.borrow_mut().push(floti.to_path_buf());
+            self.done
+                .borrow_mut()
+                .push(format!("install-self {}", floti.display()));
             Ok(format!(
                 "floti is at {}.\nFloti host is running.\n",
                 floti.display()
@@ -432,6 +442,7 @@ impl World {
             running_version: self.running_version.get(),
             target: TARGET.into(),
             manifest_url: Url::parse(MANIFEST).unwrap(),
+            releases: Url::parse(RELEASES).unwrap(),
             key: &key,
             network: &self.network,
             installs,
@@ -442,6 +453,8 @@ impl World {
             relaunch_host: (!self.host_s_own.get())
                 .then_some(&relaunch as &dyn Fn() -> HostRelaunch),
             with_desktop: !self.host_s_own.get(),
+            hold_for_desktop: self.host_s_own.get(),
+            release_of_running: self.desktop_to_floti.get(),
             pause: &pause,
             env: UserEnv::default(),
             running_binary: self.running_binary.clone(),
@@ -912,6 +925,7 @@ fn update_takes_nothing_a_channel_or_from_desktop() {
         channel: channel.map(str::to_owned),
         from_desktop,
         floti_only: false,
+        desktop_to_floti: false,
     };
     assert_eq!(super::parse(&args(&[])), Some(options(None, false)));
     assert_eq!(
@@ -950,6 +964,7 @@ fn update_takes_floti_only_once_and_never_with_from_desktop() {
         channel: channel.map(str::to_owned),
         from_desktop: false,
         floti_only: true,
+        desktop_to_floti: false,
     };
     assert_eq!(
         super::parse(&args(&["--floti-only"])),
@@ -1220,7 +1235,8 @@ fn the_host_s_own_update_replaces_floti_alone_and_asks_no_host() {
     world.host_s_own.set(true);
     let release = Published::new("2.1.0").with_desktop();
     world.publish(&[("stable", &release)]);
-    let installs = world.installs(true);
+    // The app here is already the release's, so a host on it reaches it.
+    let installs = world.installs(true).at_version("2.1.0");
     let run = world.update(&installs, 0, None);
     assert_eq!(
         run.result.unwrap(),
@@ -1236,6 +1252,66 @@ fn the_host_s_own_update_replaces_floti_alone_and_asks_no_host() {
     assert!(
         !world.network.asked().contains(&release.desktop_url()),
         "the app is not downloaded"
+    );
+}
+
+#[test]
+fn the_host_s_own_update_leaves_floti_while_this_computer_s_app_is_older() {
+    // A host relaunched on a newer floti alone could refuse the older app on
+    // its own computer, which could then neither reach it nor update.
+    for (told, named) in [(Some("2.0.0"), "Floti 2.0.0"), (None, "Floti")] {
+        let world = World::new();
+        world.host_s_own.set(true);
+        let release = Published::new("2.1.0").with_desktop();
+        world.publish(&[("stable", &release)]);
+        let installs = match told {
+            Some(version) => world.installs(true).at_version(version),
+            None => world.installs(true),
+        };
+        let before = world.binary();
+        let run = world.update(&installs, 0, None);
+        assert_eq!(
+            run.result.unwrap(),
+            Outcome::HeldForDesktop {
+                version: "2.1.0".into(),
+                app: named.into(),
+            }
+        );
+        assert!(
+            run.out.contains(&format!(
+                "floti 2.1.0 is not put in place alone: {named} on this computer is older"
+            )),
+            "{}",
+            run.out
+        );
+        assert_eq!(world.binary(), before, "floti is left as it is");
+        assert_eq!(world.relaunches.get(), 0);
+        assert!(installs.desktop_installs.lock().unwrap().is_empty());
+        assert!(
+            !world.network.asked().contains(&release.floti_url()),
+            "nothing is downloaded"
+        );
+    }
+}
+
+#[test]
+fn an_update_that_replaces_the_app_too_is_not_held_for_it() {
+    let world = World::new();
+    let release = Published::new("2.1.0").with_desktop();
+    world.publish(&[("stable", &release)]);
+    let installs = world.installs(true).at_version("2.0.0");
+    let run = world.update(&installs, 0, None);
+    assert!(
+        matches!(
+            run.result,
+            Ok(Outcome::Updated {
+                floti: true,
+                desktop: Some(_),
+                ..
+            })
+        ),
+        "{}",
+        run.out
     );
 }
 
@@ -1532,6 +1608,129 @@ fn from_the_desktop_the_host_relaunches_once_the_app_is_replaced_and_before_it_o
     let updated = run.out.find("Floti is updated to 2.1.0.").unwrap();
     let opening = run.out.find("Opening Floti again.").unwrap();
     assert!(updated < opening, "{}", run.out);
+}
+
+#[test]
+fn from_the_desktop_the_host_is_relaunched_before_the_new_app_s_floti_runs_install_self() {
+    // install-self runs setup, which waits for the host to welcome it; a host
+    // still on the old floti refuses a newer protocol's hello, and setup gave
+    // up after its wait.
+    let world = World::new();
+    world.from_desktop.set(true);
+    let release = Published::new("2.1.0").with_desktop();
+    world.publish(&[("stable", &release)]);
+    let carried = world.dirs.folder("new app resources").join("floti");
+    std::fs::write(&carried, b"the new app's floti").unwrap();
+    let installs = world.installs(true).carrying_floti(carried.clone());
+    let run = world.update(&installs, 1, None);
+    assert!(run.result.is_ok(), "{}", run.out);
+    let app = world.dirs.folder("apps").join(APP).join("Floti.exe");
+    assert_eq!(
+        *world.done.borrow(),
+        vec![
+            "relaunch".to_owned(),
+            format!("install-self {}", carried.display()),
+            format!("open {}", app.display()),
+        ]
+    );
+}
+
+#[test]
+fn desktop_to_floti_brings_the_app_to_this_floti_s_own_release_whatever_the_channel_says() {
+    // The channel names a newer release; a host on 2.0.0 brings its app to
+    // 2.0.0, from the release's own signed desktop list.
+    let world = World::new();
+    world.from_desktop.set(true);
+    world.desktop_to_floti.set(true);
+    world.publish(&[("stable", &Published::new("2.1.0").with_desktop())]);
+    let running = Version::parse(RUNNING).unwrap();
+    let file = crate::add::desktop_file(&running, TARGET).unwrap();
+    let list = crate::add::desktop_sums_name(&running);
+    let folder = format!("{RELEASES}v{RUNNING}/");
+    let app_bytes = b"Floti 2.0.0 for this computer".to_vec();
+    world.serve_signed(
+        &format!("{folder}{file}"),
+        &app_bytes,
+        &format!("floti {RUNNING} {file}"),
+    );
+    world.serve_signed(
+        &format!("{folder}{list}"),
+        format!("{}  {file}\n", hex_digest(&app_bytes)).as_bytes(),
+        &format!("floti {RUNNING} {list}"),
+    );
+    // The new app carries a floti, as on macOS and Linux: it is the one in
+    // place, so install-self, and with it setup, is not run.
+    let carried = world.dirs.folder("new app resources").join("floti");
+    std::fs::write(&carried, b"this floti").unwrap();
+    let installs = world
+        .installs(true)
+        .at_version("1.0.0")
+        .carrying_floti(carried);
+    let before = world.binary();
+    let run = world.update(&installs, 1, None);
+    assert_eq!(
+        run.result.unwrap(),
+        Outcome::Updated {
+            version: RUNNING.into(),
+            floti: false,
+            desktop: Some(APP.into()),
+        }
+    );
+    assert_eq!(
+        *installs.desktop_installs.lock().unwrap(),
+        vec![app_bytes.clone()]
+    );
+    assert_eq!(world.binary(), before, "floti is left as it is");
+    assert_eq!(world.relaunches.get(), 0);
+    assert!(
+        !world
+            .network
+            .asked()
+            .iter()
+            .any(|url| url.starts_with(MANIFEST)),
+        "update.json is not read"
+    );
+    let app = world.dirs.folder("apps").join(APP).join("Floti.exe");
+    assert_eq!(
+        *world.done.borrow(),
+        vec![format!("open {}", app.display())]
+    );
+
+    // An app already on this floti's release is left as it is.
+    let world = World::new();
+    world.desktop_to_floti.set(true);
+    world.serve_signed(
+        &format!("{folder}{list}"),
+        format!("{}  {file}\n", hex_digest(&app_bytes)).as_bytes(),
+        &format!("floti {RUNNING} {list}"),
+    );
+    let installs = world.installs(true).at_version(RUNNING);
+    let run = world.update(&installs, 0, None);
+    assert!(
+        matches!(run.result, Ok(Outcome::UpToDate { .. })),
+        "{}",
+        run.out
+    );
+    assert!(installs.desktop_installs.lock().unwrap().is_empty());
+}
+
+#[test]
+fn desktop_to_floti_is_taken_alone() {
+    let args = |list: &[&str]| list.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        super::parse(&args(&["--desktop-to-floti"])),
+        Some(Options {
+            desktop_to_floti: true,
+            ..Options::default()
+        })
+    );
+    for with in [
+        &["--desktop-to-floti", "--from-desktop"][..],
+        &["--channel", "beta", "--desktop-to-floti"],
+        &["--desktop-to-floti", "--desktop-to-floti"],
+    ] {
+        assert_eq!(super::parse(&args(with)), None, "{with:?}");
+    }
 }
 
 #[test]

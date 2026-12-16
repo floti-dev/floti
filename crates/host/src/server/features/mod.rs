@@ -412,7 +412,8 @@ impl Features {
         &self.host_plugin_tools
     }
 
-    /// The host's updates, for the background check to tell and answer.
+    /// The host's updates, for the background check to tell and answer,
+    /// and for a desktop refused as older to have its app updated.
     pub fn updates(&self) -> &Updates {
         &self.updates
     }

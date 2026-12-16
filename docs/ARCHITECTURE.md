@@ -178,7 +178,9 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   ([PACKAGING.md](PACKAGING.md#floti-update)), and asks the host on this
   computer to start the new floti in its place; it asks the person nothing.
   The host updates floti by itself too, at most once a day while its
-  `updateCheck` setting is on. Either way the host relaunches without ending
+  `updateCheck` setting is on, but not while the desktop app on this
+  computer is older than the new floti: a host on a newer protocol would
+  refuse it. Either way the host relaunches without ending
   a session: it lets go of its keeper, starts the new floti in its place
   (`exec` on macOS and Linux, a new process on Windows that waits for the old
   one to end) and exits, and the new host takes the keeper back, or, when it

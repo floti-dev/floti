@@ -1325,7 +1325,13 @@ floti alone (**The host's own update**, below), and runs `floti update
 `floti update --floti-only` replaces floti alone and never waits for the
 app, which this computer's host then offers its own update; it exits 4
 rather than 0 when floti is up to date. Another computer's desktop runs it
-over the login ("Installing floti on a host's computer").
+over the login ("Installing floti on a host's computer"). `floti update
+--desktop-to-floti` is `--from-desktop` for the desktop app alone, brought to
+the running floti's own release rather than the channel's: it reads that
+release's signed desktop SHA-256 list as `floti add desktop` does, not
+`update.json`. It runs no `install-self`: the app's floti is the one in
+place, and the app's start places it anyway. A host runs it for a desktop it refused (**The host's own
+update**).
 
 **The manifest.** It reads `https://floti.dev/update.json` and its signature
 `update.json.minisig`, which each stable release writes and copies there
@@ -1441,6 +1447,25 @@ the day has passed; turning it off stops the next check. Each check is `floti
 update`'s for floti alone: the same manifest, the same checks, the same
 replacement through `platform/standalone`. The desktop app is left to `floti
 update`. Each line the check says goes to the host's log.
+
+While the desktop app installed on this computer is older than the newer
+floti, or its version cannot be told, the check leaves floti as it is and
+only tells clients the newer version (`Updater::hold_for_desktop`). A host
+relaunched on a newer protocol would refuse that app, which could then
+neither reach its host nor ask it for an update. The desktop's Update replaces
+both together.
+
+A host that refuses a desktop as older than its protocol, while the app on
+its computer is known to be older than its floti and is where `floti add
+desktop` installs it (the user's own folder: `~/Applications` on macOS, not
+`/Applications`), starts `floti update --desktop-to-floti` for it, once in its
+run, and refuses that desktop with a sentence saying it is being updated and
+to quit it. The update waits for the app to quit, replaces it with the
+host's own release, whatever `update.json` names, and opens it again, ending
+no session. Any other older app, one whose version cannot be told, and one
+whose update has ended, gets a refusal saying to quit Floti, run `floti
+update` and open it again. This is how a desktop left behind by an earlier
+host's floti-only update gets back (`Updates::update_refused_desktop`).
 
 ### The handover
 
@@ -1629,7 +1654,8 @@ release from this PC's host, over the window's own connection
 - **Check now** is `update:check`: the host checks at once, whatever
   `updateCheck` says and however recently it last did, and answers once the
   check has ended. It keeps no throttle. A check that finds a newer floti
-  puts it in place and relaunches the host, as the background check does.
+  puts it in place and relaunches the host, as the background check does,
+  and holds back as it does for an older desktop app on this computer.
   Offline is an expected answer, said with its reason, never as "up to date".
 - **Update** is `update:install`: the host starts `floti update
   --from-desktop` apart from itself, so it outlives the host and the app and
@@ -1645,8 +1671,10 @@ release from this PC's host, over the window's own connection
   nothing and Check now rests. When the run file says the update waits for
   the app, Floti's main process quits, asking nothing and keeping every
   session on every host running (`followHostUpdate`, `quitKeeping`). The
-  update asks the host to relaunch only once the app is replaced, then opens
-  the app again (replaced, or as it was when replacing it failed); on Linux
+  update asks the host to relaunch only once the app is replaced, then runs
+  `floti install-self` from the new app's floti (its setup waits for the
+  host to welcome it, which a host still on the old floti would refuse when
+  the protocol moved more than a minor), then opens the app again (replaced, or as it was when replacing it failed); on Linux
   with the display and session-bus variables the app ran with, read from its
   own process, since a host started by the systemd user unit has none. An
   update that fails says its last line in Settings → Updates until the next
