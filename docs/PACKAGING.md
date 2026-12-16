@@ -1329,7 +1329,8 @@ over the login ("Installing floti on a host's computer"). `floti update
 --desktop-to-floti` is `--from-desktop` for the desktop app alone, brought to
 the running floti's own release rather than the channel's: it reads that
 release's signed desktop SHA-256 list as `floti add desktop` does, not
-`update.json`. A host runs it for a desktop it refused (**The host's own
+`update.json`. It runs no `install-self`: the app's floti is the one in
+place, and the app's start places it anyway. A host runs it for a desktop it refused (**The host's own
 update**).
 
 **The manifest.** It reads `https://floti.dev/update.json` and its signature

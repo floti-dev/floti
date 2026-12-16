@@ -1658,7 +1658,14 @@ fn desktop_to_floti_brings_the_app_to_this_floti_s_own_release_whatever_the_chan
         format!("{}  {file}\n", hex_digest(&app_bytes)).as_bytes(),
         &format!("floti {RUNNING} {list}"),
     );
-    let installs = world.installs(true).at_version("1.0.0");
+    // The new app carries a floti, as on macOS and Linux: it is the one in
+    // place, so install-self, and with it setup, is not run.
+    let carried = world.dirs.folder("new app resources").join("floti");
+    std::fs::write(&carried, b"this floti").unwrap();
+    let installs = world
+        .installs(true)
+        .at_version("1.0.0")
+        .carrying_floti(carried);
     let before = world.binary();
     let run = world.update(&installs, 1, None);
     assert_eq!(

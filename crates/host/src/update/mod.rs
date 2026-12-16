@@ -509,7 +509,10 @@ impl Updater<'_> {
                 if relaunch_after_app {
                     self.relaunch_host(&version);
                 }
-                if result.is_ok() {
+                // Brought to this floti's own release, the app carries the
+                // floti in place already, and its start places it anyway:
+                // nothing here runs setup, which re-registers the host.
+                if result.is_ok() && !self.release_of_running {
                     self.carried_install_self(&app);
                 }
                 if let Some(display) = waited {

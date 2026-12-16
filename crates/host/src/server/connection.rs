@@ -64,8 +64,8 @@ use floti_protocol::channels::devices::DevicesDisconnect;
 use floti_protocol::channels::host::{HostPing, HostStop, HostStopReason};
 use floti_protocol::channels::sessions::SessionList;
 use floti_protocol::message::{
-    ClientInfo, ClientKind, ErrorCode, ErrorReply, Event, Hello, Request, RestartState, Snapshot,
-    StreamClose, StreamCredit, StreamData, StreamOpen, Subscribe, SubscriptionError,
+    ClientInfo, ClientKind, ErrorCode, ErrorReply, Event, Hello, Refused, Request, RestartState,
+    Snapshot, StreamClose, StreamCredit, StreamData, StreamOpen, Subscribe, SubscriptionError,
 };
 use floti_protocol::noise::{
     KeyPair, NoiseError, Opener, PublicKey, Responder, ResponderStep, Sealer, Transport,
@@ -90,6 +90,7 @@ use crate::platform::socket::LocalStream;
 use crate::session::{ClientId, SessionOutput};
 
 mod streams;
+
 #[cfg(test)]
 mod tests;
 
@@ -855,11 +856,8 @@ impl Connection {
             self.protocol = welcome.protocol;
         }
         if let Message::Refused(refused) = &mut answer
-            && refused.update == UpdateSide::Client
-            && hello.client.kind == ClientKind::Desktop
+            && updates_local_desktop(refused, hello.client.kind, self.away)
         {
-            // A desktop too old to talk to this host cannot ask it for an
-            // update, so the host updates this computer's app itself.
             let updates = self.features.updates().clone();
             if let Ok(Some(sentence)) =
                 tokio::task::spawn_blocking(move || updates.update_refused_desktop()).await
@@ -1512,4 +1510,16 @@ impl Connection {
             }
         }
     }
+}
+
+/// Whether a refusal is one this host answers by looking at its own
+/// computer's desktop app ([`Updates::update_refused_desktop`]): a desktop
+/// too old to talk to this host cannot ask it for an update, so the host
+/// updates this computer's app itself. Only a desktop on this computer: one
+/// reaching it from another computer (`away`) is a different app, which
+/// this host neither updates nor speaks for.
+///
+/// [`Updates::update_refused_desktop`]: crate::server::features::update::Updates::update_refused_desktop
+fn updates_local_desktop(refused: &Refused, kind: ClientKind, away: bool) -> bool {
+    refused.update == UpdateSide::Client && kind == ClientKind::Desktop && !away
 }

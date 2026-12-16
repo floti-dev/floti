@@ -35,7 +35,7 @@ use tokio::time::Instant;
 
 use super::{
     Admission, Entry, Refusal, Sealed, ShellControl, admit_within_deadline, device_name,
-    hello_within_deadline, serve_shell,
+    hello_within_deadline, serve_shell, updates_local_desktop,
 };
 use crate::server::{
     HANDSHAKE_DEADLINE, HELLO_DEADLINE, Stopper, TEST_HANDSHAKE_DEADLINE_MARKER,
@@ -638,4 +638,36 @@ async fn the_shell_lists_the_sessions_and_stops_the_host_for_an_update_once_answ
     assert_eq!(*fx.stop_asked.borrow(), Some(HostStopReason::Update));
     drop(shell.client);
     shell.serving.await.unwrap();
+}
+
+fn refused(update: floti_protocol::UpdateSide) -> floti_protocol::message::Refused {
+    floti_protocol::message::Refused {
+        host: floti_protocol::ProtocolVersion {
+            major: 4,
+            minor: 13,
+        },
+        client: floti_protocol::ProtocolVersion { major: 4, minor: 3 },
+        update,
+        message: "Update the client.".to_owned(),
+    }
+}
+
+#[test]
+fn only_a_desktop_on_this_computer_refused_as_older_has_this_computer_s_app_looked_at() {
+    use floti_protocol::UpdateSide;
+    let older = refused(UpdateSide::Client);
+    assert!(
+        updates_local_desktop(&older, ClientKind::Desktop, false),
+        "local"
+    );
+    assert!(
+        !updates_local_desktop(&older, ClientKind::Desktop, true),
+        "from another computer: the plain refusal, and no local update"
+    );
+    assert!(!updates_local_desktop(&older, ClientKind::Other, false));
+    assert!(!updates_local_desktop(
+        &refused(UpdateSide::Host),
+        ClientKind::Desktop,
+        false
+    ));
 }
