@@ -7,6 +7,7 @@ import Database from 'better-sqlite3'
 import { openStore, readSettings, writeSettings, type AppSettings } from '@floti/core'
 import {
   DRIVE_AGENT_ENV,
+  type DevHostSettings,
   devHostDatabase,
   forgetDriveAgents,
   isUnder,
@@ -188,6 +189,31 @@ describe('the agents a plain dev window runs after a driven one', () => {
     return file
   }
 
+  /** No dev host answers: the database is the one to change. */
+  const NO_HOST = { reach: () => Promise.resolve(null) }
+
+  /** A running dev host holding `programs`, recording what it was asked to choose and whether it was let go. */
+  function runningHost(programs: Record<string, string>): {
+    reach: () => Promise<DevHostSettings>
+    chosen: Array<Record<string, string>>
+    closed: () => boolean
+  } {
+    const chosen: Array<Record<string, string>> = []
+    let closed = false
+    const host: DevHostSettings = {
+      programs: () => Promise.resolve(programs),
+      choose: (next) => {
+        chosen.push(next)
+        return Promise.resolve()
+      },
+      close: () => {
+        closed = true
+        return Promise.resolve()
+      }
+    }
+    return { reach: () => Promise.resolve(host), chosen, closed: () => closed }
+  }
+
   function hostRows(dataDir: string): Record<string, unknown> {
     const db = new Database(devHostDatabase(dataDir), { readonly: true })
     try {
@@ -198,7 +224,7 @@ describe('the agents a plain dev window runs after a driven one', () => {
     }
   }
 
-  it("takes out every fake a driven run's carry left in the dev host, and keeps a real program", () => {
+  it("takes out every fake a driven run's carry left in the dev host, and keeps a real program", async () => {
     const { base, root, dataDir } = isolatedDevRun()
     const drive = prepareDriveAgents(root, dataDir, { fresh: false })
     const real = join(tmpdir(), 'agents', 'real-claude.exe')
@@ -212,44 +238,73 @@ describe('the agents a plain dev window runs after a driven one', () => {
       updateCheck: false
     })
 
-    const dropped = forgetDriveAgents(dataDir, base)
+    const { dropped, through } = await forgetDriveAgents(dataDir, base, NO_HOST)
 
     expect(dropped.sort()).toEqual(['claude-code', 'codex', 'other-agent'])
+    expect(through).toBe('database')
     expect(hostRows(dataDir)).toEqual({ backendPaths: { 'my-agent': real }, updateCheck: false })
-    expect(forgetDriveAgents(dataDir, base)).toEqual([])
+    expect((await forgetDriveAgents(dataDir, base, NO_HOST)).dropped).toEqual([])
   })
 
-  it("takes out a fake from another checkout's run whose program is gone", () => {
+  it("takes out a fake from another checkout's run whose program is gone", async () => {
     const { base, dataDir } = isolatedDevRun()
     const gone = join(base, 'dev', 'fake-agents', 'bin', 'claude.cmd')
     hostDatabase(dataDir, { backendPaths: { 'claude-code': gone } })
 
-    expect(forgetDriveAgents(dataDir, base)).toEqual(['claude-code'])
+    expect((await forgetDriveAgents(dataDir, base, NO_HOST)).dropped).toEqual(['claude-code'])
     expect(hostRows(dataDir)).toEqual({ backendPaths: {} })
   })
 
-  it("takes out Claude Code's program kept in the row from before every agent had one", () => {
+  it("takes out Claude Code's program kept in the row from before every agent had one", async () => {
     const { base, dataDir } = isolatedDevRun()
     hostDatabase(dataDir, { claudePath: join(base, 'dev-2', 'fake-agents', 'bin', 'claude.cmd') })
 
-    expect(forgetDriveAgents(dataDir, base)).toEqual(['claude-code'])
+    expect((await forgetDriveAgents(dataDir, base, NO_HOST)).dropped).toEqual(['claude-code'])
     expect(hostRows(dataDir)).toEqual({})
   })
 
-  it('changes nothing in a dev host that chose no fake', () => {
+  it('changes nothing in a dev host that chose no fake', async () => {
     const { base, dataDir } = isolatedDevRun()
     const real = join(tmpdir(), 'agents', 'claude.exe')
     hostDatabase(dataDir, { backendPaths: { 'claude-code': real }, claudePath: real })
 
-    expect(forgetDriveAgents(dataDir, base)).toEqual([])
+    expect((await forgetDriveAgents(dataDir, base, NO_HOST)).dropped).toEqual([])
     expect(hostRows(dataDir)).toEqual({ backendPaths: { 'claude-code': real }, claudePath: real })
   })
 
-  it('makes no database for a dev host that has never run', () => {
+  it('makes no database for a dev host that has never run', async () => {
     const { base, dataDir } = isolatedDevRun()
 
-    expect(forgetDriveAgents(dataDir, base)).toEqual([])
+    expect((await forgetDriveAgents(dataDir, base, NO_HOST)).dropped).toEqual([])
     expect(existsSync(devHostDatabase(dataDir))).toBe(false)
+  })
+
+  it('tells a running dev host through its own settings write, and leaves its database to it', async () => {
+    const { base, root, dataDir } = isolatedDevRun()
+    const drive = prepareDriveAgents(root, dataDir, { fresh: false })
+    const real = join(tmpdir(), 'agents', 'real-codex.exe')
+    const held = { ...Object.fromEntries(drive.agents.map(({ backend, program }) => [backend, program])), codex: real }
+    hostDatabase(dataDir, { backendPaths: held })
+    const host = runningHost(held)
+
+    const forgotten = await forgetDriveAgents(dataDir, base, { reach: host.reach })
+
+    expect(forgotten).toEqual({ dropped: ['claude-code', 'other-agent'], through: 'host' })
+    expect(host.chosen).toEqual([{ codex: real }])
+    expect(host.closed()).toBe(true)
+    expect(hostRows(dataDir)).toEqual({ backendPaths: held })
+  })
+
+  it('asks a running dev host that chose no fake for nothing', async () => {
+    const { base } = isolatedDevRun()
+    const host = runningHost({ 'claude-code': join(tmpdir(), 'agents', 'claude.exe') })
+
+    expect(await forgetDriveAgents(join(base, 'dev', 'floti-data'), base, { reach: host.reach })).toEqual({
+      dropped: [],
+      through: 'host'
+    })
+    expect(host.chosen).toEqual([])
+    expect(host.closed()).toBe(true)
   })
 
   it('counts a program as a fake only inside the isolated base, by each OS\'s path rules', () => {

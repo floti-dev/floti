@@ -92,20 +92,27 @@ if (drivePort !== null) env.REMOTE_DEBUGGING_PORT = drivePort
  * A plain window's agents are the real ones, so it takes out of its dev
  * host's settings the fakes any earlier `--drive` run in this folder chose,
  * from whichever checkout it ran: they outlast that run, and the carry never
- * removes one (`forgetDriveAgents`). Opening a window whose sessions would
- * run a fake, or a program that no longer exists, is what this prevents, so
- * a failure here opens nothing.
+ * removes one (`forgetDriveAgents`). A dev host still running from an
+ * earlier window is told through its own settings write, since it keeps the
+ * program each agent launches in memory; with none running, its database is
+ * written. Opening a window whose sessions would run a fake, or a program
+ * that no longer exists, is what this prevents, so a failure here opens
+ * nothing.
  */
 const driveAgents = await loadDriveAgents()
 const drive = drivePort === null ? null : driveAgents.prepareDriveAgents(root, dataDir, { fresh })
 if (drive !== null) Object.assign(env, drive.env)
-let forgotten = []
+let forgotten = { dropped: [], through: 'database' }
 if (drive === null) {
   try {
-    forgotten = driveAgents.forgetDriveAgents(dataDir, isolatedBase())
+    const repoRoot = resolve(desktopDir, '..', '..')
+    const appVersion = JSON.parse(readFileSync(join(desktopDir, 'package.json'), 'utf8')).version
+    forgotten = await driveAgents.forgetDriveAgents(dataDir, isolatedBase(), {
+      reach: driveAgents.reachDevHost({ dataDir, repoRoot, appVersion, env })
+    })
   } catch (error) {
     console.error(
-      `\ncould not take the fake agents of an earlier --drive run out of ${driveAgents.devHostDatabase(dataDir)}: ` +
+      `\ncould not take the fake agents of an earlier --drive run out of the dev host's settings (${driveAgents.devHostDatabase(dataDir)}): ` +
         `${error instanceof Error ? error.message : String(error)}\n` +
         'a plain dev window would otherwise run them in place of the real agents - stopping'
     )
@@ -119,8 +126,11 @@ console.log(`  database   ${fresh ? 'none - this is the first-run state' : 'a co
 console.log(`  templates  ${templates}`)
 if (drive === null) {
   console.log(`  ~/.claude  the real one, so sessions are real sessions`)
-  if (forgotten.length > 0) {
-    console.log(`  agents     the real ones; took out the fakes an earlier --drive run chose for ${forgotten.join(', ')}`)
+  if (forgotten.dropped.length > 0) {
+    const where = forgotten.through === 'host' ? 'through the running dev host' : "in the dev host's database"
+    console.log(
+      `  agents     the real ones; took out the fakes an earlier --drive run chose for ${forgotten.dropped.join(', ')}, ${where}`
+    )
   }
 } else {
   for (const agent of drive.agents) console.log(`  agents     ${agent.backend}: ${agent.program} (a fake; only fakes run)`)
