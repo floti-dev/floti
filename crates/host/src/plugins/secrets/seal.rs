@@ -10,8 +10,9 @@
 //! builds), a data folder a test marked ([`TEST_SEAL_MARKER`], which every
 //! `TestDirs` writes, as does the desktop's test world for its local host)
 //! seals with a key file inside that folder instead, or, when the marker says
-//! so, has no store at all. A production build has none of this code, so no folder can make it
-//! seal anything but the OS's way.
+//! so, has no store at all, or one whose key read never ends, as a macOS
+//! keychain prompt that is never drawn. A production build has none of this
+//! code, so no folder can make it seal anything but the OS's way.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -32,6 +33,16 @@ pub const TEST_SEAL_KEY_FILE: &str = "key-file";
 /// What the marker says when the test wants a computer with no store.
 #[cfg(any(test, feature = "testkit"))]
 pub const TEST_SEAL_UNAVAILABLE: &str = "unavailable";
+
+/// What the marker says when the test wants a store whose key read never
+/// ends, and a use that does not wait for it at all.
+#[cfg(any(test, feature = "testkit"))]
+pub const TEST_SEAL_NEVER_ANSWERS: &str = "never-answers";
+
+/// What a use says while that store's read goes on.
+#[cfg(any(test, feature = "testkit"))]
+pub const TEST_SEAL_WAITING: &str =
+    "Floti is waiting for keychain permission. Look for the test's prompt, which never comes.";
 
 /// The seal a host started as `run`, whose data folder is `data`, uses.
 pub fn for_host(run: &HostRun, data: &Path) -> Arc<dyn SecretSeal> {
@@ -55,11 +66,18 @@ pub fn store_entry(run: &HostRun, data: &Path) -> StoreEntry {
 
 #[cfg(any(test, feature = "testkit"))]
 fn test_seal(data: &Path) -> Option<Arc<dyn SecretSeal>> {
-    use crate::platform::secret_seal::{KEY_LEN, KeySeal, Unavailable};
+    use crate::platform::secret_seal::{KEY_LEN, KeyOpener, KeySeal, Unavailable};
 
     let marker = std::fs::read_to_string(data.join(TEST_SEAL_MARKER)).ok()?;
     match marker.trim() {
         TEST_SEAL_UNAVAILABLE => Some(Arc::new(Unavailable)),
+        TEST_SEAL_NEVER_ANSWERS => Some(Arc::new(KeyOpener::new(
+            || loop {
+                std::thread::park();
+            },
+            TEST_SEAL_WAITING,
+            std::time::Duration::ZERO,
+        ))),
         TEST_SEAL_KEY_FILE => {
             let file = data.join(format!("{TEST_SEAL_MARKER}.key"));
             let key = match std::fs::read(&file) {

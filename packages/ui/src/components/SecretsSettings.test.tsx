@@ -203,6 +203,13 @@ describe('SecretsPage', () => {
     expect(screen.getByRole('button', { name: 'Add secret' })).toHaveProperty('disabled', true)
   })
 
+  it('says what the host waits on, such as a keychain prompt, and still offers add', () => {
+    const notice = 'Floti is waiting for keychain permission. Look for the macOS prompt.'
+    page({ available: true, secrets: [], notice })
+    expect(document.querySelector('[data-secrets-notice]')?.textContent).toBe(notice)
+    expect(screen.getByRole('button', { name: 'Add secret' })).toHaveProperty('disabled', false)
+  })
+
   it('says nothing about secrets before main has answered', () => {
     page(null)
     expect(screen.queryByText('No secrets')).toBeNull()

@@ -9521,6 +9521,13 @@
           "description": "Whether the host can encrypt. When it cannot, nothing can be stored.",
           "type": "boolean"
         },
+        "notice": {
+          "description": "Why secrets cannot be used right now although the host can encrypt:\nit is waiting on this computer's own store (such as a macOS keychain\nprompt) or that store refused it. A sentence to show, saying what to\nlook for; absent when there is nothing to say. A host before protocol\n4.14 sends none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "secrets": {
           "items": {
             "$ref": "#/$defs/SecretInfo"
@@ -13966,5 +13973,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.13"
+  "x-protocolVersion": "4.14"
 }

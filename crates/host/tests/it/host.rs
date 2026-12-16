@@ -36,7 +36,7 @@ use floti_protocol::channels::host::{
     HostStopRequest,
 };
 use floti_protocol::channels::plugins::{
-    PluginAddRequest, PluginServiceState, PluginsAdd, PluginsList,
+    PluginAddRequest, PluginServiceState, PluginsAdd, PluginsList, SecretInput, SecretsSave,
 };
 use floti_protocol::channels::sessions::{
     CloseSessionRequest, HistoryRefresh, LaunchSessionRequest, ProfileDelete, ProfileExport,
@@ -1034,6 +1034,49 @@ async fn s11_ctrl_c_ends_every_tree_and_records_rows_exited() {
 #[tokio::test(flavor = "multi_thread")]
 async fn s11_sigterm_ends_every_tree_and_records_rows_exited() {
     stop_floti_host_with(startup::terminate).await;
+}
+
+/// A host whose plugin secrets key read never ends, as a macOS keychain
+/// prompt that is never drawn: it answers, runs sessions, and stops on
+/// SIGTERM all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_whose_secrets_key_read_never_ends_runs_sessions_and_stops_on_sigterm() {
+    let dirs = TestDirs::new();
+    dirs.with_secret_store_that_never_answers();
+    let mut host = HostProcess::spawn(&mut floti_host_command(&dirs));
+    let mut client = TestClient::connect(&binary_endpoint(&dirs), TERMINAL).await;
+    let refused = client
+        .request::<SecretsSave>(&SecretInput {
+            key: "token".into(),
+            value: Some("s3cret".into()),
+            hosts: Vec::new(),
+            plugins: Vec::new(),
+        })
+        .await
+        .expect_err("the key is never read");
+    assert_eq!(
+        refused.message,
+        format!(
+            "{} Nothing was saved.",
+            floti_host::plugins::secrets::seal::TEST_SEAL_WAITING
+        )
+    );
+    let folder = dirs.folder("a project");
+    let session = client
+        .request::<SessionStart>(&shell_request(&folder))
+        .await
+        .unwrap();
+    client.attach(1, session.id).await;
+    client.read_stream_until(1, |bytes| !bytes.is_empty()).await;
+
+    startup::terminate(host.id()).expect("signal the host");
+    let status = wait_exit(&mut host);
+    let (stdout, stderr) = output_of(host);
+    assert!(status.success(), "the host exited with {status}: {stdout}{stderr}");
+    assert!(
+        stdout.contains("Floti host is stopping"),
+        "{stdout}{stderr}"
+    );
 }
 
 // ---------------------------------------------------------------------------

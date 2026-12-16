@@ -12,7 +12,7 @@ use windows_sys::Win32::Security::Cryptography::{
     CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData,
 };
 
-use super::{SealError, SecretSeal, StoreEntry};
+use super::{SealError, SealStanding, SecretSeal, StoreEntry};
 
 /// Mixed into every seal, so a value is Floti's to unseal and not any
 /// program's that unseals the user's DPAPI blobs blindly.
@@ -62,8 +62,8 @@ unsafe fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
 }
 
 impl SecretSeal for Native {
-    fn available(&self) -> bool {
-        true
+    fn standing(&self) -> SealStanding {
+        SealStanding::Ready
     }
 
     fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, SealError> {
@@ -126,7 +126,7 @@ mod tests {
     #[test]
     fn dpapi_seals_for_this_user_and_unseals_what_it_sealed() {
         let native = Native::new(StoreEntry::installed());
-        assert!(native.available());
+        assert_eq!(native.standing(), SealStanding::Ready);
         let plain = "ghp_secret value with spaces and ünïcode".as_bytes();
         let sealed = native.seal(plain).unwrap();
         assert!(

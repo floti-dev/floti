@@ -144,4 +144,10 @@ export interface SecretsState {
   /** Whether this computer can encrypt. When it cannot, nothing can be stored. */
   available: boolean
   secrets: SecretInfo[]
+  /**
+   * Why secrets cannot be used right now although the host can encrypt: it is
+   * waiting on the computer's own store (such as a macOS keychain prompt) or
+   * that store refused it. A sentence to show; absent when there is nothing to say.
+   */
+  notice?: string
 }

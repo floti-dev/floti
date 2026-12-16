@@ -310,6 +310,11 @@ export function PluginPage({
             <Verdict tone="ok" text="On" data-plugin-verdict="on" />
           )}
         </div>
+        {plugin.secrets.length > 0 && secrets?.notice !== undefined && (
+          <div className="pb-2">
+            <Verdict tone="warn" text={secrets.notice} data-plugin-secrets-notice />
+          </div>
+        )}
         {plugin.warnings.length > 0 && (
           <ul className="mb-2 list-none pl-6 text-[11.5px] leading-[1.55] text-warn" data-plugin-warnings>
             {plugin.warnings.map((warning) => (

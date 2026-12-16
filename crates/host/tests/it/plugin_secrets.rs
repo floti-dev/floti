@@ -24,6 +24,7 @@ use floti_host::plugins::background::{
 use floti_host::plugins::call::CallOrigin;
 use floti_host::plugins::call::{CancelToken, PluginCallError};
 use floti_host::plugins::secrets::store::CANNOT_SEAL;
+use floti_host::plugins::secrets::seal::TEST_SEAL_WAITING;
 use floti_host::plugins::secrets::{SecretStore, SecretUse, SecretsAccess, register_methods, seal};
 use floti_host::plugins::{PluginCall, Registry, RegistryParts};
 use floti_host::server::{Host, HostConfig, HostRun, backends, unserved};
@@ -255,7 +256,8 @@ async fn a_saved_value_is_stored_sealed_with_canonical_origins_and_every_client_
         started,
         SecretsState {
             available: true,
-            secrets: Vec::new()
+            secrets: Vec::new(),
+            notice: None,
         }
     );
 
@@ -612,7 +614,10 @@ struct RegistryWorld {
 
 impl RegistryWorld {
     fn new() -> Self {
-        let dirs = TestDirs::new();
+        Self::new_in(TestDirs::new())
+    }
+
+    fn new_in(dirs: TestDirs) -> Self {
         let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
         let secrets = Arc::new(SecretStore::new(
             Arc::clone(&store),
@@ -854,6 +859,42 @@ async fn a_value_is_revealed_only_to_a_plugin_and_origin_the_user_allowed_with_e
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_value_whose_key_read_never_ends_is_refused_at_once_saying_what_to_look_for() {
+    let dirs = TestDirs::new();
+    dirs.with_secret_store_that_never_answers();
+    let world = RegistryWorld::new_in(dirs);
+    // Stored by an earlier run, whose key this one has not read yet.
+    world
+        .store
+        .lock()
+        .unwrap()
+        .connection()
+        .execute(
+            "INSERT INTO secrets (key, value, hosts, plugins, created_at, updated_at)
+             VALUES ('token', ?1, '[]', '[\"sample\"]', '2026-12-16T00:00:00Z', '2026-12-16T00:00:00Z')",
+            [b"sealed by an earlier run".to_vec()],
+        )
+        .unwrap();
+    assert_eq!(
+        world.secrets.state("sample", "token"),
+        PluginSecretState::Ready,
+        "where a secret stands needs no key"
+    );
+    for _ in 0..2 {
+        let error = world
+            .secrets
+            .reveal("sample", &declared(&["token"]), "token", SecretUse::Program)
+            .unwrap_err();
+        assert_eq!(error.code, PluginErrorCode::Secret);
+        assert_eq!(
+            error.message,
+            format!("the secret \"token\" cannot be used now: {TEST_SEAL_WAITING}")
+        );
+    }
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_stored_value_that_cannot_be_unsealed_on_this_computer_fails_the_call_that_needs_it_saying_so()
  {
     let world = RegistryWorld::new();
@@ -885,6 +926,67 @@ async fn a_stored_value_that_cannot_be_unsealed_on_this_computer_fails_the_call_
         error.message,
         "the secret \"token\" could not be decrypted on this computer"
     );
+    world.stop().await;
+}
+
+// ---------------------------------------------------------------------------
+// A store whose key read never ends
+// ---------------------------------------------------------------------------
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_read_that_never_ends_holds_up_nothing_but_secrets_and_every_client_is_told_why() {
+    let dirs = TestDirs::new();
+    dirs.with_secret_store_that_never_answers();
+    // The host starts and answers: nothing on its start reads the key.
+    let mut world = HostWorld::start_in(dirs).await;
+    let (mut watcher, started) = world.watcher().await;
+    assert_eq!(
+        started,
+        SecretsState {
+            available: true,
+            secrets: Vec::new(),
+            notice: None,
+        },
+        "nothing has asked for the key yet"
+    );
+
+    // The first save reads the key, and is answered at once that the
+    // store is waiting on the user. Every client is told why.
+    assert_eq!(
+        world
+            .save(&input("k", Some("v"), &[], &["sample"]))
+            .await
+            .unwrap_err(),
+        format!("{TEST_SEAL_WAITING} Nothing was saved.")
+    );
+    let told: SecretsState = next_on(&mut watcher, SECRETS_CHANGED).await;
+    assert_eq!(told.notice.as_deref(), Some(TEST_SEAL_WAITING));
+    assert!(told.available, "a save can still be tried");
+    let listed = world.list().await;
+    assert_eq!(listed.notice.as_deref(), Some(TEST_SEAL_WAITING));
+    assert!(listed.secrets.is_empty(), "nothing was saved");
+
+    // The same read goes on: the next save waits on it too, and is answered.
+    assert_eq!(
+        world
+            .save(&input("k", Some("v"), &[], &["sample"]))
+            .await
+            .unwrap_err(),
+        format!("{TEST_SEAL_WAITING} Nothing was saved.")
+    );
+
+    // Every other part of plugins keeps working.
+    let folder = world
+        .dirs
+        .plugin_folder("sample", &manifest("sample", &["k"], ""), &[]);
+    let listed = world.add_plugin(&folder).await;
+    assert_eq!(
+        secret_state_of(&listed, "sample", "k"),
+        PluginSecretState::Missing
+    );
+
+    // A stop does not wait on the read.
+    drop(watcher);
     world.stop().await;
 }
 

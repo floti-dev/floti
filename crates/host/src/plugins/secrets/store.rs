@@ -6,15 +6,21 @@
 //! saving one is refused rather than falling back to plain text. The list a
 //! client sees has everything of a secret but its value, and every change
 //! sends it to every subscriber of `secrets:changed`.
+//!
+//! Where the seal's key is kept in this OS's store, reading it can wait on
+//! the user (a macOS keychain prompt). Nothing here reads it but a save or a
+//! reveal, each of which waits for it at most the seal's bound and then
+//! fails saying what the store is waiting on. The list says so too, and is
+//! sent again when the read ends ([`SecretStore::watch_seal`]).
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use floti_protocol::channels::plugins::{PluginSecretState, SecretInfo, SecretInput, SecretsState};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{SecretUse, SecretValue, SecretsAccess, check_declared, refusal};
 use crate::agent_config::time::now_iso;
-use crate::platform::secret_seal::SecretSeal;
+use crate::platform::secret_seal::{SealError, SealStanding, SecretSeal};
 use crate::plugins::call::PluginCallError;
 use crate::plugins::manifest::OriginPattern;
 use crate::store::Store;
@@ -26,6 +32,10 @@ pub const VALUE_MAX: usize = 16 * 1024;
 /// What a refused save says when this computer cannot seal.
 pub const CANNOT_SEAL: &str =
     "Floti cannot encrypt on this computer, so it will not store a secret. Nothing was saved.";
+
+/// What a refused save says when this computer's store is waiting on the
+/// user or refused the key: why, then this.
+const NOTHING_SAVED: &str = "Nothing was saved.";
 
 /// How the store sends every subscriber the whole list.
 pub type PublishSecrets = Box<dyn Fn(&SecretsState) + Send + Sync>;
@@ -142,10 +152,17 @@ impl SecretStore {
         }
     }
 
-    /// Whether this computer can seal: when it cannot, nothing can be
-    /// stored.
-    pub fn available(&self) -> bool {
-        self.seal.available()
+    /// Sends the list again each time the seal's standing moves on its own,
+    /// such as a keychain prompt answered, for as long as the store is there.
+    pub fn watch_seal(self: &Arc<Self>) {
+        let store: Weak<Self> = Arc::downgrade(self);
+        self.seal.when_standing_moves(Arc::new(move || {
+            if let Some(store) = store.upgrade()
+                && let Ok(state) = store.snapshot()
+            {
+                (store.publish)(&state);
+            }
+        }));
     }
 
     /// Every stored secret, without its value, by key.
@@ -154,10 +171,18 @@ impl SecretStore {
     }
 
     /// What `secrets:list` answers and `secrets:changed` carries.
+    /// Never waits on this OS's store: a key not read yet is not read for
+    /// it.
     pub fn snapshot(&self) -> Result<SecretsState, String> {
+        let (available, notice) = match self.seal.standing() {
+            SealStanding::Ready | SealStanding::Unasked => (true, None),
+            SealStanding::Waiting(why) | SealStanding::Refused(why) => (true, Some(why)),
+            SealStanding::Unavailable => (false, None),
+        };
         Ok(SecretsState {
-            available: self.available(),
+            available,
             secrets: self.list()?,
+            notice,
         })
     }
 
@@ -200,14 +225,12 @@ impl SecretStore {
                 if value.encode_utf16().count() > VALUE_MAX {
                     return Err("That value is longer than a secret can be.".into());
                 }
-                if !self.seal.available() {
-                    return Err(CANNOT_SEAL.into());
-                }
-                Some(
-                    self.seal
-                        .seal(value.as_bytes())
-                        .map_err(|_| CANNOT_SEAL.to_owned())?,
-                )
+                Some(self.seal.seal(value.as_bytes()).map_err(|err| match err {
+                    SealError::Waiting(why) | SealError::Refused(why) => {
+                        format!("{why} {NOTHING_SAVED}")
+                    }
+                    SealError::Unavailable | SealError::Failed(_) => CANNOT_SEAL.to_owned(),
+                })?)
             }
         };
         {
@@ -311,7 +334,12 @@ impl SecretsAccess for SecretStore {
                 "the secret \"{key}\" could not be decrypted on this computer"
             ))
         };
-        let plain = self.seal.unseal(&row.sealed).map_err(|_| cannot())?;
+        let plain = self.seal.unseal(&row.sealed).map_err(|err| match err {
+            SealError::Waiting(why) | SealError::Refused(why) => {
+                refusal(format!("the secret \"{key}\" cannot be used now: {why}"))
+            }
+            SealError::Unavailable | SealError::Failed(_) => cannot(),
+        })?;
         String::from_utf8(plain)
             .map(SecretValue::new)
             .map_err(|_| cannot())

@@ -22,6 +22,10 @@
 //! and given [`STATUS_DEADLINE`] apart from it, so a host slow to say how it
 //! stands still counts as answering. None of them is a problem; one it could
 //! not ask is said as a line too, and changes nothing about how doctor ends.
+//! It also asks for the plugin secrets list (`secrets:list`), and a host
+//! whose secret store is waiting on this computer's own store (a macOS
+//! keychain prompt nobody has answered) or was refused by it is a problem,
+//! said in the host's own sentence ([`secrets_line`]).
 //!
 //! Beside this computer's host it reports each problem it finds on this
 //! computer, one line each with the line that fixes it
@@ -57,7 +61,7 @@ use std::time::{Duration, Instant};
 use floti_protocol::BackendId;
 use floti_protocol::channel::RequestChannel;
 use floti_protocol::channels::host::HostPing;
-use floti_protocol::channels::plugins::PluginsList;
+use floti_protocol::channels::plugins::{PluginsList, SecretsList, SecretsState};
 use floti_protocol::channels::workspace::{ReadAppInfo, ReadSettings, ReadSetupStatus};
 use floti_protocol::message::{ClientKind, ErrorReply, Welcome};
 use floti_protocol::noise::KeyPair;
@@ -448,9 +452,11 @@ async fn check_local(folders: &Folders) -> Vec<Line> {
             // It answered: how it stands is asked apart, and never makes it
             // one that does not.
             let standing = within(STATUS_DEADLINE, ask_status(&mut connection, &welcome)).await;
+            let secrets = within(STATUS_DEADLINE, asked::<SecretsList>(&mut connection, 6)).await;
             connection.close().await;
             let mut lines = vec![answer.line(THIS_PC)];
             lines.extend(status_lines(THIS_PC, standing));
+            lines.extend(secrets_line(THIS_PC, secrets));
             lines
         }
         Ok(Err(ClientError::Unreachable { .. })) => {
@@ -532,6 +538,17 @@ fn status_lines(name: &str, standing: Result<HostStatus, String>) -> Vec<Line> {
             well: true,
         })
         .collect()
+}
+
+/// The problem with `name`'s plugin secret store, when the host says it
+/// has one: it is waiting on this computer's own store, or was refused by it.
+/// A list that could not be asked is no line: how it stands says why.
+fn secrets_line(name: &str, secrets: Result<SecretsState, String>) -> Option<Line> {
+    let notice = secrets.ok()?.notice?;
+    Some(Line {
+        text: format!("{name}: plugin secrets: {notice}"),
+        well: false,
+    })
 }
 
 async fn check_remote(host: &RecordedHost) -> Line {
@@ -719,6 +736,27 @@ mod tests {
             within(STATUS_DEADLINE, async { Ok::<_, String>(3) }).await,
             Ok(3)
         );
+    }
+
+    #[test]
+    fn a_secret_store_waiting_on_the_keychain_is_a_problem_in_the_hosts_words() {
+        let state = |notice: Option<&str>| SecretsState {
+            available: true,
+            secrets: Vec::new(),
+            notice: notice.map(str::to_owned),
+        };
+        let waiting = secrets_line(
+            THIS_PC,
+            Ok(state(Some("Floti is waiting for keychain permission."))),
+        )
+        .expect("a line");
+        assert_eq!(
+            waiting.text,
+            "This PC: plugin secrets: Floti is waiting for keychain permission."
+        );
+        assert!(!waiting.well);
+        assert!(secrets_line(THIS_PC, Ok(state(None))).is_none());
+        assert!(secrets_line(THIS_PC, Err("not answered".into())).is_none());
     }
 
     #[test]

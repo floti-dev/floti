@@ -402,6 +402,7 @@ fn secrets() -> SecretsState {
             plugins: vec!["factory".into()],
             updated_at: "2026-10-27T09:00:00Z".into(),
         }],
+        notice: None,
     }
 }
 
@@ -1029,8 +1030,9 @@ fn secrets_requests_round_trip_and_their_list_is_state_with_a_snapshot() {
             key: "factory-token".into(),
         },
         SecretsState {
-            available: false,
+            available: true,
             secrets: vec![],
+            notice: Some("Floti is waiting for keychain permission.".into()),
         },
     );
     state::<SecretsChanged>(secrets());
