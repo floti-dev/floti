@@ -1,11 +1,11 @@
 //! The host's place in the user's sign-in on macOS and Linux: whether it
 //! runs as root, and the signals that stop it (SIGINT for Ctrl+C, SIGTERM
-//! from launchd or systemd when the user signs out, SIGHUP when its terminal
+//! from launchd or systemd when they stop its job, SIGHUP when its terminal
 //! goes).
 
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
-use super::{Account, StopRequest};
+use super::{Account, StopAsks, StopRequest};
 use crate::{Error, Result};
 
 pub(super) fn account() -> Account {
@@ -55,16 +55,13 @@ impl Signals {
     }
 
     pub(super) async fn recv(&mut self) -> StopRequest {
-        let what = tokio::select! {
-            _ = self.interrupt.recv() => "Ctrl+C",
-            _ = self.terminate.recv() => "SIGTERM",
-            _ = self.hangup.recv() => "SIGHUP",
-        };
-        // SIGTERM is also what `systemctl stop` and `launchctl` send, so it
-        // does not say the session is ending.
-        StopRequest {
-            what,
-            session_ending: false,
+        tokio::select! {
+            _ = self.interrupt.recv() => StopRequest { what: "Ctrl+C", asks: StopAsks::ForGood },
+            // What launchd sends at `launchctl bootout` and systemd at
+            // `systemctl stop`, which `floti setup` and an update run as
+            // well as a sign-out: the sessions are handed to the keeper.
+            _ = self.terminate.recv() => StopRequest { what: "SIGTERM", asks: StopAsks::HandOver },
+            _ = self.hangup.recv() => StopRequest { what: "SIGHUP", asks: StopAsks::ForGood },
         }
     }
 
@@ -88,8 +85,13 @@ pub fn interrupt(pid: u32) -> std::io::Result<()> {
     send(pid, libc::SIGINT)
 }
 
-/// Sends process `pid` SIGTERM, as launchd and systemd do when the user
-/// signs out.
+/// What [`terminate`] asks of a host: SIGTERM is its service manager stopping
+/// it, which hands its sessions to the keeper.
+#[cfg(any(test, feature = "testkit"))]
+pub const TERMINATE_ASKS: StopAsks = StopAsks::HandOver;
+
+/// Sends process `pid` SIGTERM, as launchd and systemd do when they stop the
+/// host.
 #[cfg(any(test, feature = "testkit"))]
 pub fn terminate(pid: u32) -> std::io::Result<()> {
     send(pid, libc::SIGTERM)

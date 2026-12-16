@@ -43,7 +43,9 @@ use floti_host::platform::process_table::ProcessRow;
 use floti_host::platform::startup::register::linger_refused_line;
 use floti_host::platform::startup::register::{OsCommand, Ran, SignInSystem};
 use floti_host::platform::startup::{HostStart, StartupDefinition, linux, macos, windows};
-use floti_host::server::{HOST_KEY_FILE, HostConfig, host_public_key, local_endpoint};
+use floti_host::server::{
+    HOST_KEY_FILE, HostConfig, LOCK_FILE as HOST_LOCK_FILE, host_public_key, local_endpoint,
+};
 use floti_host::setup::agent_sentences;
 use floti_host::setup::desktop::{DesktopOutcome, DesktopStep, question};
 use floti_host::setup::{
@@ -51,11 +53,15 @@ use floti_host::setup::{
     RUNNING_LINE, START_ON_CONNECT_FILE, START_ON_CONNECT_LINE, SetupOptions, SetupOutcome,
     WHEN_NEEDED_LINE, parse, setup,
 };
-use floti_host::testkit::{FakeAgent, FakeCodex, PATIENCE, RunningHost, TestDirs, run_floti};
+use floti_host::testkit::{
+    FakeAgent, FakeCodex, PATIENCE, RunningHost, TestClient, TestDirs, run_floti,
+};
 use floti_host::this_computer::{Finding, SETUP_FIX, sign_in_finding, start_at_sign_in};
 use floti_host::update::signature::TEST_UPDATE_MARKER;
 use floti_host::version::FLOTI_VERSION;
+use floti_protocol::channels::common::SessionStatus;
 use floti_protocol::channels::host::HostStopReason;
+use floti_protocol::channels::sessions::{SessionList, SessionStart, StartSessionRequest};
 
 const UNIX_FLOTI: &str = "/home/me/.local/bin/floti";
 const UID: &str = "501";
@@ -76,15 +82,21 @@ fn user(dirs: &TestDirs) -> UserEnv {
     env
 }
 
-fn host_config(dirs: &TestDirs, agent: &FakeAgent) -> HostConfig {
-    HostConfig {
+/// What each host the fake OS starts runs with: the test's folders and the
+/// fake agent, its sessions in a session keeper as an installed host's are.
+fn host_configs(dirs: &TestDirs, agent: &FakeAgent) -> HostConfigs {
+    let folders = dirs.folders();
+    let backend: Arc<dyn AgentBackend> = Arc::new(agent.backend(Vec::<&str>::new()));
+    Box::new(move || HostConfig {
         run: Default::default(),
-        folders: dirs.folders(),
-        endpoint: local_endpoint(&dirs.folders()),
-        backends: vec![Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>],
+        endpoint: local_endpoint(&folders),
+        folders: folders.clone(),
+        backends: vec![Arc::clone(&backend)],
         inherited_env: std::env::vars_os().collect(),
-    }
+    })
 }
+
+type HostConfigs = Box<dyn Fn() -> HostConfig + Send + Sync>;
 
 /// What the fake OS's mechanisms hold.
 #[derive(Default)]
@@ -104,6 +116,9 @@ struct OsState {
     starts: usize,
     /// The host it started, running on the test's folders.
     host: Option<RunningHost>,
+    /// The hosts launchd's bootout took, each with whether it still held
+    /// the data folder then: a bootout sends a running host SIGTERM.
+    booted_out: Vec<(RunningHost, bool)>,
 }
 
 /// What `loginctl enable-linger` writes where policy lets only an
@@ -128,7 +143,9 @@ struct FakeOs {
     /// Runs inside a WSL distro; `Some(answers)` says whether systemd.s user
     /// manager answers there (`systemctl --user show-environment`).
     wsl: Option<bool>,
-    config: Mutex<Option<HostConfig>>,
+    config: HostConfigs,
+    /// The data folder, whose lock says whether a host runs.
+    data: PathBuf,
     state: Mutex<OsState>,
 }
 
@@ -141,7 +158,8 @@ impl FakeOs {
             default_target: Some("graphical.target".to_owned()),
             linger_refused: false,
             wsl: None,
-            config: Mutex::new(Some(host_config(dirs, agent))),
+            config: host_configs(dirs, agent),
+            data: dirs.data.clone(),
             state: Mutex::new(OsState::default()),
         }
     }
@@ -199,9 +217,27 @@ impl FakeOs {
     fn start_host(&self, state: &mut OsState) {
         state.starts += 1;
         if state.host.is_none() {
-            let config = self.config.lock().unwrap().take().expect("one host config");
-            state.host = Some(RunningHost::start(config));
+            state.host = Some(RunningHost::start((self.config)()));
         }
+    }
+
+    /// Whether a host holds the data folder now.
+    fn host_holds_the_data_folder(&self) -> bool {
+        std::fs::File::options()
+            .read(true)
+            .open(self.data.join(HOST_LOCK_FILE))
+            .is_ok_and(|file| file.try_lock().is_err())
+    }
+
+    /// How each host launchd's bootout took had stopped, with whether it
+    /// still ran when it was booted out.
+    async fn booted_out(&self) -> Vec<(HostStopReason, bool)> {
+        let taken = std::mem::take(&mut self.state.lock().unwrap().booted_out);
+        let mut stopped = Vec::new();
+        for (host, running) in taken {
+            stopped.push((host.stop(HostStopReason::Stop).await, running));
+        }
+        stopped
     }
 
     async fn stop(&self) {
@@ -209,6 +245,7 @@ impl FakeOs {
         if let Some(host) = host {
             host.stop(HostStopReason::Stop).await;
         }
+        self.booted_out().await;
     }
 }
 
@@ -278,7 +315,10 @@ impl SignInSystem for FakeOs {
             ("launchctl", ["bootout", service]) => {
                 let label = service.strip_prefix("gui/501/").unwrap_or_default();
                 state.loaded.remove(label);
-                state.host.take();
+                if let Some(host) = state.host.take() {
+                    let running = self.host_holds_the_data_folder();
+                    state.booted_out.push((host, running));
+                }
                 ok("")
             }
             ("launchctl", ["bootstrap", "gui/501", file]) => {
@@ -894,28 +934,39 @@ async fn s6_on_macos_setup_run_again_keeps_one_agent_reloading_it_only_when_it_c
         "{again:?}"
     );
 
-    // A floti somewhere else: the agent is replaced, never added beside.
-    os.stop().await;
+    // A floti somewhere else, while the host runs a session: the agent is
+    // replaced, never added beside, and only once the running host has
+    // handed its session to its keeper and exited; the host the new agent
+    // starts takes it back.
+    let endpoint = local_endpoint(&dirs.folders());
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let session = client
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: client.plain_backend(),
+            cwd: dirs.folder("a project").to_string_lossy().into_owned(),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    drop(client);
     let moved = macos::launch_agent(Path::new("/Users/me/bin/floti")).unwrap();
-    let os_moved = FakeOs::new(&dirs, &agent, true);
-    os_moved
-        .state
-        .lock()
-        .unwrap()
-        .loaded
-        .insert("dev.floti.host".to_owned(), definition.file_bytes());
-    assert_eq!(
-        run_setup(&dirs, &os_moved, &moved).await,
-        SetupOutcome::Running
-    );
-    let runs = os_moved.runs();
+    let before = os.runs().len();
+    assert_eq!(run_setup(&dirs, &os, &moved).await, SetupOutcome::Running);
+    let runs = os.runs()[before..].to_vec();
     let bootout = runs.iter().position(|run| run.contains("bootout")).unwrap();
     let bootstrap = runs
         .iter()
         .position(|run| run.contains("bootstrap"))
         .unwrap();
     assert!(bootout < bootstrap, "{runs:?}");
-    let loaded = os_moved.state.lock().unwrap().loaded.clone();
+    assert_eq!(
+        os.booted_out().await,
+        [(HostStopReason::Restart, false)],
+        "the host handed over and had exited before launchd booted it out"
+    );
+    let loaded = os.state.lock().unwrap().loaded.clone();
     assert_eq!(loaded.len(), 1);
     assert_eq!(loaded["dev.floti.host"], moved.file_bytes());
     let agents: Vec<OsString> = std::fs::read_dir(plist_file(&dirs).parent().unwrap())
@@ -923,7 +974,30 @@ async fn s6_on_macos_setup_run_again_keeps_one_agent_reloading_it_only_when_it_c
         .map(|entry| entry.unwrap().file_name())
         .collect();
     assert_eq!(agents, ["dev.floti.host.plist"]);
-    os_moved.stop().await;
+
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let listed: Vec<(u64, SessionStatus)> = client
+        .request::<SessionList>(&())
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| (row.id, row.status))
+        .collect();
+    assert_eq!(listed, [(session.id, SessionStatus::Running)]);
+    drop(client);
+    assert_eq!(stopped_by(&dirs, session.id), None);
+    os.stop().await;
+}
+
+/// Who the host's store says stopped session `id`, if anybody did.
+fn stopped_by(dirs: &TestDirs, id: u64) -> Option<String> {
+    let db = rusqlite::Connection::open(dirs.data.join("floti.db")).expect("open floti.db");
+    db.query_row(
+        "SELECT stopped_by FROM sessions WHERE id = ?1",
+        [i64::try_from(id).unwrap()],
+        |row| row.get(0),
+    )
+    .expect("the session's row")
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -10,7 +10,11 @@
 //!   `floti.service`), registers it with the OS's per-user mechanism,
 //!   replacing its own entry when there is one, and starts the host through
 //!   that mechanism in the user's signed-in session ([`register`]). With
-//!   nobody signed in, it starts nothing.
+//!   nobody signed in, it starts nothing. Replacing a loaded LaunchAgent
+//!   ends the host it runs, so the running host is first asked to hand its
+//!   sessions to its keeper and exit, with the restart frame a desktop sends
+//!   for an update ([`LocalHost`]); the host the new agent starts takes them
+//!   back, and running setup again ends no session.
 //! - On Windows it registers nothing and starts nothing: the host starts
 //!   when a client needs one, the desktop app when no host answers it, or
 //!   `floti connect`, each with no console. A host setup started would have
@@ -107,25 +111,28 @@ use std::io::{IsTerminal, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use floti_protocol::message::ClientKind;
-use floti_protocol::noise::KeyPair;
+use floti_protocol::Message;
+use floti_protocol::message::{ClientInfo, ClientKind, Restart};
+use floti_protocol::noise::{KeyPair, PublicKey};
 
 use crate::add;
-use crate::client;
+use crate::client::{self, ClientError};
 pub use crate::connect::START_ON_CONNECT_FILE;
 use crate::host_log::LOG_FILE;
 use crate::keys::load_or_create_key_pair;
 use crate::platform::command_shell::{CommandShell, Native as NativeShell};
 use crate::platform::folders::{self, Folders, UserEnv};
 use crate::platform::installs;
+use crate::platform::socket::Endpoint;
 pub use crate::platform::startup::register::Linger;
 use crate::platform::startup::register::{
-    self, NativeSystem, SignInSystem, Started, register_and_start, user_manager_answers,
+    self, HandedOver, HostHandOver, NativeSystem, SignInSystem, Started, register_and_start,
+    user_manager_answers,
 };
 use crate::platform::startup::{self, Account, HostStart, HostStartup, StartupKind};
 use crate::platform::terminal_size::{Foreground, Native as NativeTerminal};
 use crate::platform::user_path::{self, UserPath};
-use crate::server::{HOST_KEY_FILE, local_endpoint};
+use crate::server::{HOST_KEY_FILE, host_exited_within, local_endpoint};
 use crate::this_computer::{self, Finding};
 pub use desktop::DesktopChoice;
 use desktop::DesktopStep;
@@ -160,6 +167,11 @@ const LOOK_AGAIN: Duration = Duration::from_millis(100);
 
 /// The name the host's log sees setup's one connection as.
 const CLIENT_NAME: &str = "floti setup";
+
+/// How long setup waits for a running host it asked to hand its sessions
+/// over to answer, and then to exit: it hands them to its keeper, then
+/// releases its store and its data folder.
+const HAND_OVER_DEADLINE: Duration = Duration::from_secs(60);
 
 /// How setup ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -479,7 +491,11 @@ pub async fn setup(
             ));
         }
     };
-    match register_and_start(system, definition, &home, linger) {
+    let host = LocalHost {
+        folders: &folders,
+        key: &key,
+    };
+    match register_and_start(system, &host, definition, &home, linger) {
         Ok(Started::AtNextSignIn) => SetupOutcome::AtNextSignIn,
         Ok(started @ (Started::Running | Started::KeepsRunning)) => {
             if !answers(&folders, &key, answer_within).await {
@@ -494,6 +510,92 @@ pub async fn setup(
             }
         }
         Err(why) => SetupOutcome::Failed(why),
+    }
+}
+
+/// The host on this user's folders, which proves `key`, as registering
+/// meets it before it replaces the agent that runs it.
+pub struct LocalHost<'a> {
+    pub folders: &'a Folders,
+    pub key: &'a KeyPair,
+}
+
+impl HostHandOver for LocalHost<'_> {
+    /// Sends the restart frame, which a host of any protocol version since
+    /// 2.0 takes in place of `hello`, from a device key made for this one
+    /// connection: the host's own key is served only as its shell, which
+    /// does not restart it. The host lets go of its keeper, answers what it
+    /// ran, closes the connection and exits; this waits until it has let go
+    /// of its data folder. On a thread and runtime of its own, since
+    /// registering is synchronous and setup runs it inside a runtime.
+    fn hand_over(&self) -> Result<HandedOver, String> {
+        let endpoint = local_endpoint(self.folders);
+        let host = self.key.public();
+        let data = self.folders.data.as_path();
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .map_err(|err| format!("could not start: {err}"))?;
+                    let handed = runtime.block_on(async {
+                        match tokio::time::timeout(HAND_OVER_DEADLINE, restart(&endpoint, &host))
+                            .await
+                        {
+                            Ok(Ok(HandedOver::Exited)) => {
+                                host_exited_within(data, HAND_OVER_DEADLINE)
+                                    .await
+                                    .map(|()| HandedOver::Exited)
+                            }
+                            Ok(other) => other,
+                            Err(_) => Err(format!(
+                                "the host did not answer within {HAND_OVER_DEADLINE:?}"
+                            )),
+                        }
+                    });
+                    // A wait for the host's exit that ran out may still be
+                    // blocked on the lock.
+                    runtime.shutdown_background();
+                    handed
+                })
+                .join()
+                .unwrap_or_else(|_| Err("the hand-over's thread panicked".to_owned()))
+        })
+    }
+}
+
+/// Asks the host at `endpoint`, holding it to `host`, to restart, and
+/// answers once it has answered: [`HandedOver::Exited`] means it is exiting,
+/// and [`HandedOver::NoHost`] that none answered on its socket.
+async fn restart(endpoint: &Endpoint, host: &PublicKey) -> Result<HandedOver, String> {
+    let device =
+        KeyPair::generate().map_err(|err| format!("could not make a device key: {err}"))?;
+    let mut connection = match client::connect(endpoint, &device, host).await {
+        Ok(connection) => connection,
+        Err(ClientError::Unreachable { .. }) => return Ok(HandedOver::NoHost),
+        Err(err) => return Err(err.to_string()),
+    };
+    let asked = connection
+        .send(&Message::Restart(Restart {
+            client: ClientInfo {
+                name: CLIENT_NAME.to_owned(),
+                kind: ClientKind::Other,
+                device_name: None,
+            },
+        }))
+        .await;
+    let answer = match asked {
+        Ok(()) => connection.next().await,
+        Err(err) => Err(err),
+    };
+    connection.close().await;
+    match answer {
+        Ok(Some(Message::RestartState(_))) => Ok(HandedOver::Exited),
+        Ok(Some(_)) => Err("the host answered the restart with another message".to_owned()),
+        Ok(None) | Err(_) => {
+            Err("the host closed the connection without answering the restart".to_owned())
+        }
     }
 }
 

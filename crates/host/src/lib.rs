@@ -120,7 +120,7 @@ pub use error::{Error, Result};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use floti_protocol::channels::host::HostStopReason;
@@ -132,7 +132,7 @@ use host_log::HostLog;
 use platform::folders::{Folders, UserEnv};
 use platform::process_tree::{self, ProcessTree};
 use platform::standard_error;
-use platform::startup::{self, StopSignals};
+use platform::startup::{self, StopAsks, StopSignals};
 use platform::tray::{self, NotificationArea};
 use server::idle::{FIRST_CLIENT_WAIT, until_idle};
 use server::{Host, HostConfig, Occupancy, Stopper};
@@ -279,22 +279,21 @@ pub fn run_host(options: HostOptions) -> Result<()> {
                 }
             });
         }
-        let session_ended = Arc::new(AtomicBool::new(false));
+        // What the OS's stop request asked, once it is the stop carried out.
+        let asked = Arc::new(OnceLock::new());
         tokio::spawn({
-            let session_ended = Arc::clone(&session_ended);
+            let asked = Arc::clone(&asked);
             async move {
                 let request = signals.recv().await;
                 say(&format!("Floti host is stopping: {}.", request.what));
-                // The OS ends the sessions' processes too, in no set order. A
-                // stop for an update freezes the records before it ends them,
-                // so none Windows kills meanwhile is recorded as exited, and
-                // leaves every row running for the next start to offer for
-                // restore once. A plain stop would record them stopped, and
-                // none would be offered.
-                if !request.session_ending {
-                    stopper.stop(HostStopReason::Stop);
-                } else if stopper.stop(HostStopReason::Update) {
-                    session_ended.store(true, Ordering::SeqCst);
+                // A session ending: the OS ends the sessions' processes too,
+                // in no set order, so the stop is one for an update, which
+                // freezes the records before it ends them, so none Windows
+                // kills meanwhile is recorded as exited, and leaves every row
+                // running for the next start to offer for restore once. The
+                // service manager's stop hands the sessions to the keeper.
+                if stopper.stop(request.reason()) {
+                    let _ = asked.set(request.asks);
                 }
             }
         });
@@ -305,22 +304,25 @@ pub fn run_host(options: HostOptions) -> Result<()> {
         {
             log_line!("floti host: the notification area: {err}");
         }
-        reason.map(|reason| (reason, session_ended.load(Ordering::SeqCst)))
+        reason.map(|reason| (reason, asked.get().copied()))
     });
     // Not a plain drop, which waits for every blocking task however long it
     // takes: the sessions are ended or handed to the keeper by now.
     runtime.shutdown_timeout(RUNTIME_RELEASE);
-    let (reason, session_ended) = reason?;
-    say(match reason {
-        HostStopReason::Stop => "Floti host stopped.",
-        HostStopReason::Update if session_ended => {
+    let (reason, asked) = reason?;
+    say(match (reason, asked) {
+        (HostStopReason::Stop, _) => "Floti host stopped.",
+        (HostStopReason::Update, Some(StopAsks::SessionEnding)) => {
             "Floti host stopped as the session ended; its next start offers its sessions for restore."
         }
-        HostStopReason::Update => "Floti host stopped for an update.",
-        HostStopReason::Restart => {
+        (HostStopReason::Update, _) => "Floti host stopped for an update.",
+        (HostStopReason::Restart, Some(StopAsks::HandOver)) => {
+            "Floti host stopped as its service manager asked; its sessions run on in the session keeper for the next host to take back."
+        }
+        (HostStopReason::Restart, _) => {
             "Floti host stopped to be restarted for an update; its sessions run on in the session keeper."
         }
-        HostStopReason::Relaunch => {
+        (HostStopReason::Relaunch, _) => {
             "Floti host stopped to start the new floti in its place; its sessions run on in the session keeper."
         }
     });

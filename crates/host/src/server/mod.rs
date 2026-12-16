@@ -904,6 +904,31 @@ fn lock_data_folder(folders: &Folders) -> Result<File> {
     }
 }
 
+/// Waits, at most `deadline`, until the host whose data folder is `data` has
+/// let go of its lock ([`LOCK_FILE`]), which it holds for as long as it runs
+/// and lets go of last, then lets go of it too. With no lock file there is no
+/// host, and it answers at once. `Err` is the one line to say.
+pub async fn host_exited_within(
+    data: &Path,
+    deadline: Duration,
+) -> std::result::Result<(), String> {
+    let path = data.join(LOCK_FILE);
+    let file = match File::options().read(true).open(&path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(format!("could not open {}: {err}", path.display())),
+    };
+    let locked = tokio::task::spawn_blocking(move || file.lock());
+    match tokio::time::timeout(deadline, locked).await {
+        Ok(Ok(Ok(()))) => Ok(()),
+        Ok(Ok(Err(err))) => Err(format!("could not lock {}: {err}", path.display())),
+        Ok(Err(err)) => Err(format!("the wait for the host to exit failed: {err}")),
+        Err(_) => Err(format!(
+            "the host had not let go of its data folder within {deadline:?}."
+        )),
+    }
+}
+
 /// What every accepted connection is served with.
 #[derive(Clone)]
 struct Accepted {

@@ -34,8 +34,7 @@
 //! no host answering is [`BridgeExit::Unreachable`]. Every word besides the
 //! question goes to standard error as one line, and none holds key material.
 
-use std::fs::File;
-use std::io::{ErrorKind, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -44,7 +43,8 @@ use floti_host::client::{self, ClientError, ClientKeys, Connection, is_closed};
 use floti_host::keeper::end_left_keeper;
 use floti_host::keys::read_key_pair;
 use floti_host::platform::folders::{self, Folders, UserEnv};
-use floti_host::server::{HOST_KEY_FILE, LOCK_FILE, local_endpoint};
+pub use floti_host::server::host_exited_within;
+use floti_host::server::{HOST_KEY_FILE, local_endpoint};
 use floti_host::uninstall::HostStop as UninstallHostStop;
 use floti_host::update::HostRelaunch;
 use floti_protocol::channel::{RequestChannel, from_payload, to_payload};
@@ -481,25 +481,6 @@ fn kind_of(message: &Message) -> &'static str {
 /// which it holds for as long as it runs, then lets go of it too.
 pub async fn host_exited(data: &Path) -> Result<(), String> {
     host_exited_within(data, HOST_EXIT_DEADLINE).await
-}
-
-/// [`host_exited`], waiting at most `deadline`.
-pub async fn host_exited_within(data: &Path, deadline: Duration) -> Result<(), String> {
-    let path = data.join(LOCK_FILE);
-    let file = match File::options().read(true).open(&path) {
-        Ok(file) => file,
-        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(format!("could not open {}: {err}", path.display())),
-    };
-    let locked = tokio::task::spawn_blocking(move || file.lock());
-    match tokio::time::timeout(deadline, locked).await {
-        Ok(Ok(Ok(()))) => Ok(()),
-        Ok(Ok(Err(err))) => Err(format!("could not lock {}: {err}", path.display())),
-        Ok(Err(err)) => Err(format!("the wait for the host to exit failed: {err}")),
-        Err(_) => Err(format!(
-            "the host had not let go of its data folder within {deadline:?}."
-        )),
-    }
 }
 
 /// Says `why` on standard error, as one line.
