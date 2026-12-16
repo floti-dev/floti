@@ -239,6 +239,20 @@ fn macos_looks_in_the_user_s_applications_folder_then_the_one_named() {
 }
 
 #[test]
+fn macos_own_app_is_the_one_in_the_user_s_applications_folder_only() {
+    let dirs = TestDirs::new();
+    let user = env(&dirs.home, &[]);
+    assert_eq!(macos::Native.own_desktop(&user), None);
+    let app = dirs.home.join("Applications").join("Floti.app");
+    std::fs::create_dir_all(app.join("Contents")).unwrap();
+    std::fs::write(app.join("Contents").join("Info.plist"), "plist").unwrap();
+    assert_eq!(
+        macos::Native.own_desktop(&user).map(|desktop| desktop.path),
+        Some(app)
+    );
+}
+
+#[test]
 fn macos_counts_processes_run_from_inside_the_bundle() {
     let desktop = Desktop {
         name: "Floti",

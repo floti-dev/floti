@@ -89,6 +89,18 @@ impl Installs for Native {
             })
     }
 
+    fn own_desktop(&self, env: &UserEnv) -> Option<Desktop> {
+        // The first folder looked in: the user's own Applications folder.
+        let app = Self::folders(env)
+            .into_iter()
+            .next()?
+            .join(Self::bundle_name(DESKTOP_NAME));
+        Self::info_plist(&app).is_file().then_some(Desktop {
+            name: DESKTOP_NAME,
+            path: app,
+        })
+    }
+
     fn desktop_target(&self, env: &UserEnv) -> Option<Desktop> {
         // A new install goes in the user's own Applications folder, which
         // needs no admin rights.

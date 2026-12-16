@@ -6,7 +6,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use floti_protocol::Knowable;
@@ -17,7 +16,10 @@ use floti_protocol::channels::update::{
 use jiff::Timestamp;
 use tokio::sync::broadcast;
 
-use super::{ENDED_UNSAID, NOT_STARTED, STARTUP_WAIT, Start, UPDATING_REFUSED_DESKTOP, Updates};
+use super::{
+    DESKTOP_TO_FLOTI_ARGS, ENDED_UNSAID, FROM_DESKTOP_ARGS, LocalDesktop, NOT_STARTED,
+    QUIT_AND_UPDATE_REFUSED_DESKTOP, STARTUP_WAIT, Start, UPDATING_REFUSED_DESKTOP, Updates,
+};
 use crate::server::events::{Events, Publication};
 use crate::testkit::{PATIENCE, TestDirs};
 use crate::update::background::{self, Checked, Told};
@@ -40,11 +42,12 @@ type OnStart = Box<dyn FnMut(&Path) + Send>;
 #[derive(Default)]
 struct World {
     alive: Mutex<HashMap<u32, Knowable<bool>>>,
-    started: Mutex<Vec<PathBuf>>,
+    /// Each start: the floti and what it was run with.
+    started: Mutex<Vec<(PathBuf, Vec<String>)>>,
     /// What a start does to the data folder, as `floti update` would.
     on_start: Mutex<Option<OnStart>>,
-    /// Whether the desktop app on this computer is older than this floti.
-    desktop_behind: AtomicBool,
+    /// Where the desktop app on this computer stands.
+    local_desktop: Mutex<Option<LocalDesktop>>,
 }
 
 struct Fixture {
@@ -64,8 +67,11 @@ fn fixture(binary: Option<&str>, read_only: bool, prepare: impl FnOnce(&TestDirs
     let world = Arc::new(World::default());
     let starting = Arc::clone(&world);
     let data = dirs.data.clone();
-    let start: Start = Box::new(move |binary| {
-        starting.started.lock().unwrap().push(binary.to_path_buf());
+    let start: Start = Box::new(move |binary, args| {
+        starting.started.lock().unwrap().push((
+            binary.to_path_buf(),
+            args.iter().map(|arg| (*arg).to_owned()).collect(),
+        ));
         if let Some(on_start) = starting.on_start.lock().unwrap().as_mut() {
             on_start(&data);
         }
@@ -88,7 +94,13 @@ fn fixture(binary: Option<&str>, read_only: bool, prepare: impl FnOnce(&TestDirs
                 .cloned()
                 .unwrap_or(Knowable::Unknown)
         }),
-        Box::new(move || behind.desktop_behind.load(Ordering::SeqCst)),
+        Box::new(move || {
+            behind
+                .local_desktop
+                .lock()
+                .unwrap()
+                .unwrap_or(LocalDesktop::Current)
+        }),
     )
     .unwrap();
     Fixture {
@@ -536,7 +548,7 @@ async fn a_check_the_running_update_kept_off_is_not_told_as_a_failure() {
 #[tokio::test(start_paused = true)]
 async fn an_update_that_could_not_be_started_is_refused_with_why() {
     let dirs = TestDirs::new();
-    let start: Start = Box::new(|_| Err(std::io::Error::other("no such file")));
+    let start: Start = Box::new(|_, _| Err(std::io::Error::other("no such file")));
     let updates = Updates::with(
         Arc::new(Events::new()),
         &dirs.data,
@@ -544,7 +556,7 @@ async fn an_update_that_could_not_be_started_is_refused_with_why() {
         false,
         start,
         Box::new(|_| Knowable::Unknown),
-        Box::new(|| false),
+        Box::new(|| LocalDesktop::Current),
     )
     .unwrap();
     let refused = updates.shared.install().unwrap_err();
@@ -556,57 +568,101 @@ async fn an_update_that_could_not_be_started_is_refused_with_why() {
     assert_eq!(updates.state().installing, None);
 }
 
+impl Fixture {
+    fn local_desktop(&self, stands: LocalDesktop) {
+        *self.world.local_desktop.lock().unwrap() = Some(stands);
+    }
+
+    /// What this host refuses a desktop it found too old with, asked off the
+    /// runtime's threads as the connection asks it.
+    async fn refused(&self) -> Option<&'static str> {
+        let updates = self.updates.clone();
+        tokio::task::spawn_blocking(move || updates.update_refused_desktop())
+            .await
+            .unwrap()
+    }
+
+    fn started_with(&self) -> Vec<Vec<String>> {
+        let started = self.world.started.lock().unwrap();
+        started.iter().map(|(_, args)| args.clone()).collect()
+    }
+}
+
+fn owned(args: [&str; 2]) -> Vec<String> {
+    args.map(str::to_owned).to_vec()
+}
+
 #[tokio::test(start_paused = true)]
-async fn a_refused_desktop_whose_app_here_is_older_gets_that_app_updated_once() {
+async fn update_runs_floti_update_from_desktop() {
+    let fx = standalone();
+    fx.updates.shared.install().unwrap();
+    assert_eq!(fx.started_with(), vec![owned(FROM_DESKTOP_ARGS)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_desktop_whose_own_app_here_is_older_gets_that_app_updated_once() {
     let mut fx = standalone();
-    fx.world.desktop_behind.store(true, Ordering::SeqCst);
+    fx.local_desktop(LocalDesktop::Behind { own: true });
     fx.alive(UPDATE, true);
     fx.on_start(|data| write_run(data, UPDATE, STARTING_LINE, false));
 
-    let refused = |fx: &Fixture| {
-        let updates = fx.updates.clone();
-        async move {
-            tokio::task::spawn_blocking(move || updates.update_refused_desktop())
-                .await
-                .unwrap()
-        }
-    };
-    assert_eq!(refused(&fx).await, Some(UPDATING_REFUSED_DESKTOP));
-    assert_eq!(fx.starts(), 1);
-    assert_eq!(
-        progress(&fx.updates.state()),
-        Some((STARTING_LINE.to_owned(), false))
-    );
+    assert_eq!(fx.refused().await, Some(UPDATING_REFUSED_DESKTOP));
+    assert_eq!(fx.started_with(), vec![owned(DESKTOP_TO_FLOTI_ARGS)]);
     // The desktop tries again while the update waits for it: the same
     // sentence, and no second update.
     write_run(fx.data(), UPDATE, WAITING, true);
-    assert_eq!(refused(&fx).await, Some(UPDATING_REFUSED_DESKTOP));
+    assert_eq!(fx.refused().await, Some(UPDATING_REFUSED_DESKTOP));
     assert_eq!(fx.starts(), 1);
 
-    // An update that ended, here failing, is not started again at the next
-    // refusal: the plain refusal stands.
+    // An update that ended, here failing, is not started again: the
+    // refusal says how to do it by hand.
     write_ended(fx.data(), UPDATE, false, "Floti could not be replaced.");
     fx.until_ended().await;
-    assert_eq!(refused(&fx).await, None);
+    assert_eq!(fx.refused().await, Some(QUIT_AND_UPDATE_REFUSED_DESKTOP));
     assert_eq!(fx.starts(), 1);
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_refused_desktop_starts_nothing_unless_the_app_here_is_older_on_a_host_that_updates() {
-    let fx = standalone();
-    let updates = fx.updates.clone();
+async fn an_older_app_the_host_does_not_update_gets_the_way_to_update_it_by_hand() {
+    // Not in the user's own folder (macOS's /Applications), or of a version
+    // that cannot be told: nothing is started.
+    for stands in [LocalDesktop::Behind { own: false }, LocalDesktop::Unknown] {
+        let fx = standalone();
+        fx.local_desktop(stands);
+        assert_eq!(
+            fx.refused().await,
+            Some(QUIT_AND_UPDATE_REFUSED_DESKTOP),
+            "{stands:?}"
+        );
+        assert_eq!(fx.starts(), 0, "{stands:?}");
+    }
+    // An update that could not start says the same.
+    let dirs = TestDirs::new();
+    let updates = Updates::with(
+        Arc::new(Events::new()),
+        &dirs.data,
+        Some(dirs.folder("bin").join("floti")),
+        false,
+        Box::new(|_, _| Err(std::io::Error::other("no such file"))),
+        Box::new(|_| Knowable::Unknown),
+        Box::new(|| LocalDesktop::Behind { own: true }),
+    )
+    .unwrap();
     let said = tokio::task::spawn_blocking(move || updates.update_refused_desktop())
         .await
         .unwrap();
-    assert_eq!(said, None, "the app here is not older");
+    assert_eq!(said, Some(QUIT_AND_UPDATE_REFUSED_DESKTOP));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_refused_desktop_changes_nothing_with_no_older_app_here_or_on_a_host_that_does_not_update()
+ {
+    let fx = standalone();
+    assert_eq!(fx.refused().await, None, "no older app here");
     assert_eq!(fx.starts(), 0);
 
     let fx = fixture(None, false, |_| {});
-    fx.world.desktop_behind.store(true, Ordering::SeqCst);
-    let updates = fx.updates.clone();
-    let said = tokio::task::spawn_blocking(move || updates.update_refused_desktop())
-        .await
-        .unwrap();
-    assert_eq!(said, None, "a host that does not update starts nothing");
+    fx.local_desktop(LocalDesktop::Behind { own: true });
+    assert_eq!(fx.refused().await, None, "a host that does not update");
     assert_eq!(fx.starts(), 0);
 }

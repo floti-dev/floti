@@ -90,7 +90,7 @@ pub const STAGING_FOLDER: &str = "add";
 pub const STARTING_LINE: &str = "Starting floti add desktop.";
 
 /// The largest SHA-256 list fetched.
-const SUMS_LIMIT: u64 = 64 * 1024;
+pub(crate) const SUMS_LIMIT: u64 = 64 * 1024;
 
 /// The largest signature fetched, when looking whether a release is there.
 const SIGNATURE_LIMIT: u64 = 16 * 1024;
