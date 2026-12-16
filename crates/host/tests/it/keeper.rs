@@ -7,6 +7,7 @@
 //! test ends with a deliberate stop, which ends the keeper and everything it
 //! holds; a keeper a failed test leaves exits once this process has gone.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output};
 use std::sync::Arc;
@@ -122,10 +123,22 @@ fn in_process(dirs: &TestDirs, agent: &FakeAgent, args: &[&str]) -> RunningHost 
         endpoint: dirs.floti_endpoint(),
         backends: vec![Arc::new(agent.backend(args.iter().copied())) as Arc<dyn AgentBackend>],
         // A plain terminal running the fake agent logs its run too.
-        inherited_env: std::env::vars_os()
+        inherited_env: keeper_env(dirs)
             .chain(std::iter::once(agent.log_env()))
             .collect(),
     })
+}
+
+/// This process's environment with the test's home and `/bin/sh` as the
+/// shell, so the login shell the keeper reads runs no startup file of the
+/// user running the tests.
+fn keeper_env(dirs: &TestDirs) -> impl Iterator<Item = (OsString, OsString)> {
+    std::env::vars_os()
+        .filter(|(name, _)| name != "SHELL" && name != "HOME")
+        .chain([
+            (OsString::from("SHELL"), OsString::from("/bin/sh")),
+            (OsString::from("HOME"), dirs.home.clone().into_os_string()),
+        ])
 }
 
 fn start_request(folder: &Path) -> StartSessionRequest {
@@ -1372,7 +1385,7 @@ fn s11_a_host_dropped_without_a_stop_leaves_its_sessions_running_in_the_keeper()
         folders: dirs.folders(),
         endpoint: dirs.floti_endpoint(),
         backends: vec![Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>],
-        inherited_env: std::env::vars_os().collect(),
+        inherited_env: keeper_env(&dirs).collect(),
     };
     record_test_host(&dirs.floti_endpoint(), &dirs.data);
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");

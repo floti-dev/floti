@@ -20,6 +20,7 @@ pub mod held_files;
 pub mod installs;
 pub mod launcher;
 pub mod links;
+pub mod login_env;
 pub mod node_runtime;
 pub mod path_style;
 pub mod private_files;

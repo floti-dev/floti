@@ -22,7 +22,7 @@ use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -31,7 +31,7 @@ use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
-use super::env::session_env;
+use super::env::{session_env, with_login};
 use super::ledger::{NewSessionRow, SessionId, SessionLedger, SessionOrigin};
 use super::person::is_a_person_typing;
 use super::report::{ProgramStatus, ReportedStatus};
@@ -40,6 +40,7 @@ use super::turn_signs::TurnSigns;
 use crate::agent::LaunchSpec;
 use crate::agent::launch_folder::remove_launch_folder;
 use crate::keeper::{Held, HeldKind, Keeper, KeeperLink, KeptTerminal, Label, StartPty};
+use crate::platform::login_env::LoginEnv;
 use crate::platform::process_tree::{Ending, ProcessTree};
 use crate::{Error, Result};
 
@@ -151,6 +152,9 @@ pub struct SessionHost {
 
 struct Shared {
     inherited_env: Vec<(OsString, OsString)>,
+    /// What the user's login shell adds to `inherited_env`, once
+    /// [`SessionHost::use_login_env`] has named it.
+    login_env: OnceLock<LoginEnv>,
     ledger: Arc<dyn SessionLedger>,
     spawner: Spawner,
     sessions: Mutex<BTreeMap<SessionId, Arc<Session>>>,
@@ -204,12 +208,20 @@ impl SessionHost {
         Self {
             shared: Arc::new(Shared {
                 inherited_env,
+                login_env: OnceLock::new(),
                 ledger,
                 spawner,
                 sessions: Mutex::new(BTreeMap::new()),
                 status_watchers: Mutex::new(Vec::new()),
             }),
         }
+    }
+
+    /// Gives every program started here from now on what `login` adds to
+    /// the inherited environment ([`with_login`]): a start waits while it is
+    /// being read, never past its bound. Asking again changes nothing.
+    pub fn use_login_env(&self, login: LoginEnv) {
+        let _ = self.shared.login_env.set(login);
     }
 
     /// Calls `watcher` each time a session's reported status changes, from
@@ -327,8 +339,12 @@ impl SessionHost {
         command.args(&spec.args);
         command.cwd(&spec.cwd);
         command.env_clear();
+        let login = self.shared.login_env.get().and_then(LoginEnv::wait);
         for (key, value) in session_env(
-            self.shared.inherited_env.iter().cloned(),
+            with_login(
+                self.shared.inherited_env.iter().cloned(),
+                login.as_deref().map(Vec::as_slice),
+            ),
             spec.env.iter().cloned(),
         ) {
             command.env(key, value);

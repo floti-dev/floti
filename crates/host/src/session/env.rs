@@ -21,6 +21,12 @@
 //!   resolves colour depth from `COLORTERM` first, and writes OSC 8 links only
 //!   for a terminal that says it takes them.
 //!
+//! On macOS and Linux the host's own environment is first given what the
+//! user's login shell adds to it ([`with_login`], read by
+//! `platform::login_env`), as a terminal app's new window would have it, so
+//! a session started at sign-in finds what `/etc/paths`, Homebrew or a
+//! version manager put on `PATH`. Everything above is applied on top of it.
+//!
 //! Names are compared without regard to case, because Windows treats them
 //! that way and a duplicate that differs only in case would reach the program.
 
@@ -65,6 +71,31 @@ pub const TERMINAL_ENV: &[(&str, &str)] = &[
     ("COLORTERM", "truecolor"),
     ("FORCE_HYPERLINK", "1"),
 ];
+
+/// What a login shell sets about itself, which says nothing about a session:
+/// its folder, the one before it, its depth and the last command it ran.
+pub const SHELL_OWN_ENV: &[&str] = &["PWD", "OLDPWD", "SHLVL", "_"];
+
+/// `inherited` with each of the `login` shell's variables in place of the
+/// one of the same name, and those it added after them, less
+/// [`SHELL_OWN_ENV`]. Without `login` it is `inherited` as it is.
+pub fn with_login(
+    inherited: impl IntoIterator<Item = (OsString, OsString)>,
+    login: Option<&[(OsString, OsString)]>,
+) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = inherited.into_iter().collect();
+    let Some(login) = login else {
+        return env;
+    };
+    for (name, value) in login {
+        if SHELL_OWN_ENV.iter().any(|own| same_name(name, own)) {
+            continue;
+        }
+        env.retain(|(existing, _)| !same_name(existing, name));
+        env.push((name.clone(), value.clone()));
+    }
+    env
+}
 
 /// The environment for one session: `inherited` (the host's own) with
 /// [`STRIPPED_ENV`] removed and [`TERMINAL_ENV`] set, then the backend's
@@ -193,6 +224,58 @@ mod tests {
             Vec::new(),
         );
         assert!(value(&env, DRIVE_AGENT_ENV).is_empty());
+    }
+
+    #[test]
+    fn path_comes_from_the_login_shell_and_floti_s_variables_win_over_it() {
+        let inherited = pairs(&[
+            ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"),
+            ("HOME", "/Users/someone"),
+            ("TERM", "dumb"),
+        ]);
+        let login = pairs(&[
+            ("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"),
+            ("HOME", "/Users/someone"),
+            ("NVM_DIR", "/Users/someone/.nvm"),
+            ("TERM", "dumb"),
+            ("CLAUDECODE", "1"),
+            ("FLOTI_AGENT_TOKEN", "the shell's"),
+            ("PWD", "/Users/someone"),
+            ("OLDPWD", "/"),
+            ("SHLVL", "2"),
+            ("_", "/usr/bin/env"),
+        ]);
+        let env = session_env(
+            with_login(inherited, Some(&login)),
+            pairs(&[("FLOTI_AGENT_TOKEN", "its own")]),
+        );
+        assert_eq!(
+            value(&env, "PATH"),
+            ["/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"]
+        );
+        assert_eq!(value(&env, "NVM_DIR"), ["/Users/someone/.nvm"]);
+        assert_eq!(value(&env, "HOME"), ["/Users/someone"]);
+        assert_eq!(value(&env, "TERM"), ["xterm-256color"]);
+        assert_eq!(value(&env, "FLOTI_AGENT_TOKEN"), ["its own"]);
+        for gone in ["CLAUDECODE", "PWD", "OLDPWD", "SHLVL", "_"] {
+            assert!(value(&env, gone).is_empty(), "{gone} reached the session");
+        }
+    }
+
+    #[test]
+    fn without_a_login_shell_the_host_s_own_environment_is_kept_as_it_is() {
+        let inherited = pairs(&[("PATH", "/usr/bin:/bin"), ("PWD", "/somewhere")]);
+        assert_eq!(with_login(inherited.clone(), None), inherited);
+    }
+
+    #[test]
+    fn a_variable_the_host_had_and_the_login_shell_did_not_print_is_kept() {
+        let env = with_login(
+            pairs(&[("KEPT", "host"), ("path", "/usr/bin")]),
+            Some(&pairs(&[("PATH", "/usr/local/bin:/usr/bin")])),
+        );
+        assert_eq!(value(&env, "KEPT"), ["host"]);
+        assert_eq!(value(&env, "PATH"), ["/usr/local/bin:/usr/bin"]);
     }
 
     #[test]

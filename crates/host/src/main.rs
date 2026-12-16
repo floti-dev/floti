@@ -104,6 +104,7 @@ use floti_host::bridge::{
 use floti_host::connect::{ConnectStep, run_connect};
 use floti_host::doctor::{DoctorStep, run_doctor};
 use floti_host::keep_awake::run_keep_awake;
+use floti_host::platform::login_env;
 use floti_host::version;
 use floti_host::{ALREADY_RUNNING_EXIT, DesktopCommand, Error, HostOptions, log_line};
 
@@ -118,6 +119,16 @@ fn main() -> ExitCode {
             .map(|arg| arg.to_string_lossy().into_owned())
             .collect();
         return ExitCode::from(floti_host::agent::hook::run(&args));
+    }
+    // What the keeper's read of the login shell runs in the shell's place.
+    if args
+        .first()
+        .is_some_and(|first| first == login_env::SUBCOMMAND)
+    {
+        return match &args[1..] {
+            [marker] => ExitCode::from(login_env::print(&marker.to_string_lossy())),
+            _ => usage(),
+        };
     }
     if args.first().is_some_and(|first| first == "keeper") {
         return match &args[1..] {
