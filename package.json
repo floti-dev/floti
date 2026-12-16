@@ -20,6 +20,7 @@
     "lint:fix": "node scripts/compile-cache.mjs local eslint . --fix",
     "test": "node scripts/compile-cache.mjs off vitest run --coverage",
     "test:watch": "vitest",
+    "test:speed": "vitest run --config vitest.speed.config.ts && cargo nextest run --workspace --lib --run-ignored only -E \"test(/::speed::/)\"",
     "test:e2e": "pnpm --filter @floti/desktop test:e2e",
     "test:posix": "node packages/desktop/scripts/test-posix.mjs",
     "check": "pnpm typecheck && pnpm lint && pnpm test",

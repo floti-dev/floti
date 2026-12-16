@@ -17,6 +17,20 @@ checks.
 | cargo-nextest | the Rust unit and integration tests, of the Floti protocol crate (`crates/floti-protocol`) and host (`crates/host`) | `cargo nextest run --workspace`, and `cargo test --doc --workspace` for doctests |
 | Playwright | the end-to-end tests | `pnpm test:e2e` |
 
+**Speed budgets run only locally, on request, at the end of an effort.** A
+test that holds code to a time (a p95 or latency limit, "within N ms", a
+throughput floor) measures the machine as much as the code, and on a shared CI
+runner it fails for nothing and holds up a release. So no speed budget runs in
+`pnpm test`, `pnpm check`, a Rust test run of the gate or any CI workflow.
+`pnpm test:speed` runs every one of them, and only them: the TypeScript ones
+are `*.speed.test.ts` files, which `vitest.config.ts` leaves out of every
+project and `vitest.speed.config.ts` runs one at a time; the Rust ones sit in
+a `speed` module of a crate's unit tests, marked `#[ignore]`, and
+`cargo nextest run --workspace --lib --run-ignored only -E 'test(/::speed::/)'`
+runs them. Run it after a change that could make something slower, at the end
+of the effort, when asked. A wait bounded by the shared patience is not a speed
+budget: it fails only on a hang, and stays in the gate.
+
 CI runs the unit and integration tests, as `pnpm check` and the host tests, on
 Windows, macOS and Linux runners on every push to `main` and every pull
 request: `pnpm check` from the release workflow, which calls `ci.yml`, and the
@@ -326,6 +340,7 @@ pnpm vitest run <file>             # one file, while building
 pnpm test:posix                    # the POSIX code's tests: under Linux in WSL on Windows, natively elsewhere
 pnpm test:posix <file> ...         # the same, for these files
 pnpm test:e2e                      # builds, then runs every workflow
+pnpm test:speed                    # the speed budgets, TypeScript then Rust; on request only
 pnpm --filter @floti/desktop exec node scripts/playwright.mjs test -c e2e panes   # one spec, after a build; the wrapper keeps Playwright's cache out of the temp folder
 cargo nextest run --workspace      # every crate's tests; CI adds --profile ci
 cargo nextest run -p floti-protocol   # the protocol crate, its ipc.ts coverage and generated-file check included

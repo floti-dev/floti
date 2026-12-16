@@ -91,6 +91,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   folder it makes is under its run's root, and every process it starts ends
   with it. `node scripts/test-leftovers.mjs <test command>` reports what a run
   left; it never deletes or kills.
+- A speed or timing budget never runs in the gate or CI: it is a
+  `*.speed.test.ts` file or a Rust `speed` module marked `#[ignore]`, and
+  `pnpm test:speed` runs it, locally, on request, at the end of an effort.
 - A test waits on an event or a polled condition, bounded by the shared
   patience, never on time. Logic driven by a timer, deadline or grace is tested
   by stepping time.

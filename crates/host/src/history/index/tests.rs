@@ -1079,45 +1079,54 @@ fn the_summary_is_empty_rather_than_broken_before_anything_is_indexed() {
     );
 }
 
-/// The bound a keystroke has to beat. What this catches is a search that
-/// stopped using the index or started doing a query per row, not a busy
-/// machine: each term's best of eight runs is held to the bound, so a test
-/// run sharing the processor with every other test does not fail it.
-#[test]
-fn a_search_over_thousands_of_prompts_answers_within_a_keystroke() {
-    let mut world = Indexed::new();
-    let (alpha, beta) = (world.alpha.clone(), world.beta.clone());
-    let subjects = [
-        "geofencing",
-        "the parser",
-        "release notes",
-        "a flaky test",
-        "the schema",
-    ];
-    let texts: Vec<String> = (0..3200)
-        .map(|n| format!("prompt {n} about {}", subjects[n % subjects.len()]))
-        .collect();
-    let sessions: Vec<String> = (0..800).map(|n| format!("s{n}")).collect();
-    let prompts: Vec<Prompt<'_>> = texts
-        .iter()
-        .enumerate()
-        .map(|(n, text)| {
-            let project = if n % 2 == 0 { &alpha } else { &beta };
-            pin(&sessions[n % sessions.len()], text, project)
-        })
-        .collect();
-    let summary = world.pass(&prompts, Pass::default());
-    assert_eq!((summary.sessions, summary.prompts), (800, 3200));
-    for term in [
-        "geofenc",
-        "parser",
-        "prompt 31",
-        "nothing matches this",
-        "beta",
-    ] {
-        let best = (0..8)
-            .map(|_| world.search(term).took_ms)
-            .fold(f64::INFINITY, f64::min);
-        assert!(best < 100.0, "a search for {term:?} took {best} ms at best");
+/// Speed budgets. They never run in a default test run or on CI: a shared
+/// runner's timing is not the code's, and a budget that fails there stops a
+/// release for nothing. `pnpm test:speed` runs them, locally, on request, at
+/// the end of an effort (docs/TESTING.md).
+mod speed {
+    use super::*;
+
+    /// The bound a keystroke has to beat. What this catches is a search that
+    /// stopped using the index or started doing a query per row, not a busy
+    /// machine: each term's best of eight runs is held to the bound, so a test
+    /// run sharing the processor with every other test does not fail it.
+    #[test]
+    #[ignore = "a speed budget: runs only on request, through `pnpm test:speed`"]
+    fn a_search_over_thousands_of_prompts_answers_within_a_keystroke() {
+        let mut world = Indexed::new();
+        let (alpha, beta) = (world.alpha.clone(), world.beta.clone());
+        let subjects = [
+            "geofencing",
+            "the parser",
+            "release notes",
+            "a flaky test",
+            "the schema",
+        ];
+        let texts: Vec<String> = (0..3200)
+            .map(|n| format!("prompt {n} about {}", subjects[n % subjects.len()]))
+            .collect();
+        let sessions: Vec<String> = (0..800).map(|n| format!("s{n}")).collect();
+        let prompts: Vec<Prompt<'_>> = texts
+            .iter()
+            .enumerate()
+            .map(|(n, text)| {
+                let project = if n % 2 == 0 { &alpha } else { &beta };
+                pin(&sessions[n % sessions.len()], text, project)
+            })
+            .collect();
+        let summary = world.pass(&prompts, Pass::default());
+        assert_eq!((summary.sessions, summary.prompts), (800, 3200));
+        for term in [
+            "geofenc",
+            "parser",
+            "prompt 31",
+            "nothing matches this",
+            "beta",
+        ] {
+            let best = (0..8)
+                .map(|_| world.search(term).took_ms)
+                .fold(f64::INFINITY, f64::min);
+            assert!(best < 100.0, "a search for {term:?} took {best} ms at best");
+        }
     }
 }

@@ -5,6 +5,13 @@ import { TEST_TIMEOUT } from './test/patience'
 const SDK_SVELTE = 'packages/plugin-sdk/test/svelte.test.ts'
 
 /**
+ * Speed budgets: no project here runs them, so `pnpm test`, `pnpm check` and CI
+ * never do. `pnpm test:speed` runs them (`vitest.speed.config.ts`).
+ */
+const SPEED = '**/*.speed.test.{ts,tsx}'
+const EXCLUDE = [...configDefaults.exclude, SPEED]
+
+/**
  * The unit and integration tier (docs/TESTING.md), one project per runtime:
  *
  * - `core`: pure logic in Node.
@@ -66,13 +73,19 @@ export default defineConfig({
     projects: [
       {
         extends: true,
-        test: { name: 'core', include: ['packages/core/src/**/*.test.ts'], environment: 'node' }
+        test: {
+          name: 'core',
+          include: ['packages/core/src/**/*.test.ts'],
+          exclude: EXCLUDE,
+          environment: 'node'
+        }
       },
       {
         extends: true,
         test: {
           name: 'ui',
           include: ['packages/ui/src/**/*.test.{ts,tsx}', 'packages/desktop/src/renderer/**/*.test.{ts,tsx}'],
+          exclude: EXCLUDE,
           environment: 'jsdom',
           setupFiles: ['packages/ui/src/test-setup.ts']
         }
@@ -86,6 +99,7 @@ export default defineConfig({
             'packages/desktop/src/shared/**/*.test.ts',
             'packages/desktop/test/**/*.test.ts'
           ],
+          exclude: EXCLUDE,
           environment: 'node'
         }
       },
@@ -94,7 +108,7 @@ export default defineConfig({
         test: {
           name: 'sdk',
           include: ['packages/plugin-sdk/test/**/*.test.ts'],
-          exclude: [...configDefaults.exclude, SDK_SVELTE],
+          exclude: [...EXCLUDE, SDK_SVELTE],
           environment: 'node'
         }
       },
