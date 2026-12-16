@@ -521,6 +521,28 @@ export function createTerminal(
 }
 
 /**
+ * The virtual-key codes of the clipboard chords' letters, as
+ * `KeyboardEvent.keyCode` carries them on every OS.
+ */
+const VIRTUAL_KEY = { KeyC: 0x43, KeyV: 0x56 } as const
+
+/**
+ * Whether a keydown is the key at `code`, also when it came from another
+ * program.
+ *
+ * A key another program injects with only a virtual-key code (SendInput with
+ * no scan code, as dictation tools that paste by clipboard swap do) arrives
+ * with an empty `code`, because Chromium derives `code` from the scan code.
+ * Its `keyCode` is still the virtual key, which is what Windows Terminal
+ * matches its paste binding on. Without this the paste chord falls through to
+ * xterm, which sends ^V to the program and drops the text. A key that has a
+ * `code` is matched on it alone, so a layout's own letters change nothing.
+ */
+function isKey(e: KeyboardEvent, code: keyof typeof VIRTUAL_KEY): boolean {
+  return e.code === code || (e.code === '' && e.keyCode === VIRTUAL_KEY[code])
+}
+
+/**
  * Windows Terminal's contract, which is the bar this spike is measured against:
  *
  *  - Ctrl-C copies when there is a selection and interrupts otherwise
@@ -642,14 +664,14 @@ function attachKeyBindings(term: Terminal, container: HTMLElement, hooks: Termin
       // with nothing selected is spent too, for the stale-textarea reason
       // below.
       const cmd = e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
-      if (cmd && e.code === 'KeyC') {
+      if (cmd && isKey(e, 'KeyC')) {
         if (term.hasSelection()) {
           void copy()
           term.clearSelection()
         }
         return handled(e)
       }
-      if (cmd && e.code === 'KeyV') {
+      if (cmd && isKey(e, 'KeyV')) {
         void paste()
         return handled(e)
       }
@@ -660,20 +682,20 @@ function attachKeyBindings(term: Terminal, container: HTMLElement, hooks: Termin
     // second of these (PasteAndMatchStyle) and, as measured, nothing to the
     // first. They are cancelled alike regardless, because which chords Blink
     // has a command for is not a fact about the desktop and is not one to encode here.
-    if (mod && e.shiftKey && e.code === 'KeyC') {
+    if (mod && e.shiftKey && isKey(e, 'KeyC')) {
       void copy()
       return handled(e)
     }
-    if (mod && e.shiftKey && e.code === 'KeyV') {
+    if (mod && e.shiftKey && isKey(e, 'KeyV')) {
       void paste()
       return handled(e)
     }
-    if (mod && !e.shiftKey && e.code === 'KeyC' && term.hasSelection()) {
+    if (mod && !e.shiftKey && isKey(e, 'KeyC') && term.hasSelection()) {
       void copy()
       term.clearSelection()
       return handled(e)
     }
-    if (mod && !e.shiftKey && e.code === 'KeyV') {
+    if (mod && !e.shiftKey && isKey(e, 'KeyV')) {
       void paste()
       return handled(e)
     }
