@@ -27,6 +27,10 @@ pnpm dev --drive    # a remote debugging port for drive-dev.mjs, and only the fa
   database, and Claude Code's config folder is `fake-agents/claude`. A new
   session, a restore, a History resume and an agent-started child all run a
   fake, and the console names each program. `--fresh` starts that folder over.
+  The choice reaches the dev host's own settings (`floti-data/host/data`),
+  which outlast the window, so a plain `pnpm dev` takes every program under
+  `Floti Dev` back out of them before its window opens: through a dev host
+  still running (its own settings write), or its database when none runs.
 - `--drive` offers two backends: Claude Code (the default) and the other fake
   agent (`other-agent`, "Other agent"), whose conversations are kept in
   `fake-agents/other-agent`. So the launcher's and the profile editor's

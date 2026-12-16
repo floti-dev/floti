@@ -27,9 +27,39 @@
 // feature has it (`dev-host.mjs` builds the dev host so), and only where the
 // window's environment names its folder in `DRIVE_AGENT_ENV`, beside Claude
 // Code's; its program is chosen in the dev database as Claude Code's is.
+//
+// The carry lands in the dev host's own settings, which live in the dev run's
+// folder and outlast the window: every later run in that folder, plain
+// `pnpm dev` included, from any checkout, starts the same host database. A
+// plain run copies a database that has carried long ago, so it carries
+// nothing, and the carry only lays programs over the host's, never takes one
+// out. So a plain run takes the fakes out itself (`forgetDriveAgents`), before
+// its window opens: every program under the isolated base is a fake some
+// `--drive` run chose, since no real agent is installed there.
+//
+// A dev host outlives its window, and keeps the program each agent launches
+// in memory from its start, changed only by a write of its own settings. So
+// when one answers, the fakes go through its `settings:write`, as the window's
+// own settings writes do; only when none answers (or it refuses this client,
+// and the window will start it again) are they taken out of its database, which
+// a host reads at start.
 
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join, posix, win32 } from 'node:path'
+import Database from 'better-sqlite3'
+import { HostRefusedError, connectHost } from '../src/main/host/client'
+import {
+  BRIDGE_EXIT,
+  clientFolder,
+  closeInput,
+  describeExit,
+  exitOf,
+  flotiBinary,
+  hostEnvironment,
+  type HostPlaces
+} from '../src/main/host/launcher'
 import { carryHostSettingsAgain, openStore, settleWalkthrough, writeSettings, type AppSettings } from '@floti/core'
 import { FAKE_AGENTS, writeFakeAgent, type FakeBackend } from '../../../test/fake-agents/programs.mjs'
 
@@ -117,5 +147,204 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
     otherAgentHome,
     codexHome,
     env: { CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, [DRIVE_AGENT_ENV]: otherAgentHome }
+  }
+}
+
+/**
+ * The dev host's database under a dev run's data folder: the window gives
+ * the host it starts `<dataDir>/host/data` (`hostEnvironment` in
+ * `src/main/host/launcher.ts`).
+ */
+export function devHostDatabase(dataDir: string): string {
+  return join(dataDir, 'host', 'data', 'floti.db')
+}
+
+/** Whether `program` lies inside `base`, by `platform`'s path rules (Windows' ignore case). */
+export function isUnder(base: string, program: string, platform: NodeJS.Platform): boolean {
+  const paths = platform === 'win32' ? win32 : posix
+  const fold = (path: string): string => (platform === 'win32' ? path.toLowerCase() : path)
+  if (!paths.isAbsolute(program)) return false
+  const rel = paths.relative(fold(paths.resolve(base)), fold(paths.resolve(program)))
+  return rel !== '' && !rel.startsWith('..') && !paths.isAbsolute(rel)
+}
+
+/** `paths` without the programs a `--drive` run chose: every one under the isolated base. */
+export function withoutDrivePrograms(
+  paths: Readonly<Record<string, unknown>>,
+  isolatedBase: string,
+  platform: NodeJS.Platform
+): { kept: Record<string, unknown>; dropped: string[] } {
+  const kept: Record<string, unknown> = {}
+  const dropped: string[] = []
+  for (const [backend, program] of Object.entries(paths)) {
+    if (typeof program === 'string' && isUnder(isolatedBase, program, platform)) dropped.push(backend)
+    else kept[backend] = program
+  }
+  return { kept, dropped }
+}
+
+/** A dev host's programs, as `settings:read` answers them and `settings:write` replaces them. */
+export interface DevHostSettings {
+  programs(): Promise<Readonly<Record<string, string | undefined>>>
+  choose(programs: Record<string, string>): Promise<void>
+  close(): Promise<void>
+}
+
+/** The running dev host's settings, or null when none answered or it refused this client. */
+export type DevHostReach = () => Promise<DevHostSettings | null>
+
+export interface ForgetOptions {
+  /** How the running dev host is reached; `reachDevHost` for a real run. */
+  reach: DevHostReach
+  platform?: NodeJS.Platform
+}
+
+export interface Forgotten {
+  /** The backends whose fake program was taken out. */
+  dropped: string[]
+  /** Whether a running host wrote it, or its database did with no host running. */
+  through: 'host' | 'database'
+}
+
+/**
+ * Takes the fakes a `--drive` run chose out of the dev host's settings in
+ * `dataDir`, so a plain dev window's agents are the real ones again: through
+ * the running host when one answers, so it launches the real programs from
+ * then on, and in its database when none does.
+ */
+export async function forgetDriveAgents(
+  dataDir: string,
+  isolatedBase: string,
+  { reach, platform = process.platform }: ForgetOptions
+): Promise<Forgotten> {
+  const host = await reach()
+  if (host === null) return { dropped: forgetInDatabase(dataDir, isolatedBase, platform), through: 'database' }
+  try {
+    const held: Record<string, string> = {}
+    for (const [backend, program] of Object.entries(await host.programs())) {
+      if (program !== undefined) held[backend] = program
+    }
+    const { kept, dropped } = withoutDrivePrograms(held, isolatedBase, platform)
+    if (dropped.length > 0) await host.choose(kept as Record<string, string>)
+    return { dropped, through: 'host' }
+  } finally {
+    await host.close()
+  }
+}
+
+export interface DevHostPlace {
+  /** The dev run's data folder, whose host this reaches. */
+  dataDir: string
+  /** The checkout whose `floti` the window runs. */
+  repoRoot: string
+  /** The desktop's version, for the `hello`. */
+  appVersion: string
+  env?: NodeJS.ProcessEnv
+  platform?: NodeJS.Platform
+}
+
+/**
+ * The dev host the window would connect to, reached as the window reaches it:
+ * `floti bridge` with its client folder and its host's environment. Starts no
+ * host. Null when none answered, or one refused this desktop (an older one the
+ * window restarts, which then reads its database); throws for any other
+ * failure, since a host left unreached could still run the fakes.
+ */
+export function reachDevHost({
+  dataDir,
+  repoRoot,
+  appVersion,
+  env = process.env,
+  platform = process.platform
+}: DevHostPlace): DevHostReach {
+  return async () => {
+    const places: HostPlaces = {
+      appMode: 'dev',
+      dataDir,
+      packaged: false,
+      resourcesPath: repoRoot,
+      repoRoot,
+      templatesDir: join(dataDir, 'templates'),
+      execPath: process.execPath,
+      appPath: join(repoRoot, 'packages', 'desktop')
+    }
+    const deps = { platform, env, tmpdir, exists: existsSync }
+    const binary = flotiBinary(places, deps)
+    const child = spawn(binary, ['bridge', clientFolder(places, platform)], {
+      env: hostEnvironment(places, deps),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true
+    })
+    const exited = exitOf(child)
+    child.stderr.resume()
+    try {
+      const connection = await connectHost({
+        transport: { input: child.stdout, output: child.stdin },
+        appVersion,
+        browser: false
+      })
+      return {
+        programs: async () => (await connection.request('settings:read', null)).backendPaths,
+        choose: async (programs) => {
+          await connection.request('settings:write', { backendPaths: programs })
+        },
+        close: async () => {
+          connection.close()
+          closeInput(child)
+          await exited
+        }
+      }
+    } catch (error) {
+      closeInput(child)
+      const exit = await exited
+      if (error instanceof HostRefusedError) return null
+      if (exit.code === BRIDGE_EXIT.unreachable || exit.code === BRIDGE_EXIT.notPinned) return null
+      throw new Error(`the dev host could not be reached (${describeExit(exit)})`, { cause: error })
+    }
+  }
+}
+
+/**
+ * Takes the fakes out of the dev host's database, for when no host runs.
+ * `claudePath` is the row Claude Code's program was kept in before every
+ * agent had one, which the host still reads when `backendPaths` is absent.
+ * The read and the write are one IMMEDIATE transaction, so a host starting
+ * meanwhile cannot make the write fail on a stale snapshot.
+ */
+function forgetInDatabase(dataDir: string, isolatedBase: string, platform: NodeJS.Platform): string[] {
+  const file = devHostDatabase(dataDir)
+  if (!existsSync(file)) return []
+  const db = new Database(file, { fileMustExist: true, timeout: 5_000 })
+  try {
+    const read = db.prepare<[string], { value: string }>('SELECT value FROM app_settings WHERE key = ?')
+    const parse = (key: string): unknown => {
+      const row = read.get(key)
+      if (row === undefined) return undefined
+      try {
+        return JSON.parse(row.value) as unknown
+      } catch {
+        return undefined
+      }
+    }
+    const forget = db.transaction((): string[] => {
+      const dropped: string[] = []
+      const paths = parse('backendPaths')
+      if (typeof paths === 'object' && paths !== null && !Array.isArray(paths)) {
+        const { kept, dropped: gone } = withoutDrivePrograms(paths as Record<string, unknown>, isolatedBase, platform)
+        if (gone.length > 0) {
+          db.prepare('UPDATE app_settings SET value = ? WHERE key = ?').run(JSON.stringify(kept), 'backendPaths')
+          dropped.push(...gone)
+        }
+      }
+      const legacy = parse('claudePath')
+      if (typeof legacy === 'string' && isUnder(isolatedBase, legacy, platform)) {
+        db.prepare('DELETE FROM app_settings WHERE key = ?').run('claudePath')
+        if (!dropped.includes('claude-code')) dropped.push('claude-code')
+      }
+      return dropped
+    })
+    return forget.immediate()
+  } finally {
+    db.close()
   }
 }

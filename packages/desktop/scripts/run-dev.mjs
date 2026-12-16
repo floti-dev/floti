@@ -34,7 +34,9 @@
 // `pnpm dev --drive` is the other way round: it starts only the fake agents
 // (`drive-agents.ts`), each chosen in the dev database on every launch, with
 // Claude Code's config folder beside them, so a window an agent drives never
-// runs a real agent or writes the real `~/.claude`.
+// runs a real agent or writes the real `~/.claude`. A plain `pnpm dev` after
+// it takes those fakes back out of its dev host's settings, which outlast
+// the window and are the same for both kinds of run in every checkout.
 
 import { spawnSync } from 'node:child_process'
 import { cpSync, existsSync, lstatSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
@@ -42,7 +44,7 @@ import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { ensureDevHostForReal } from './dev-host.mjs'
-import { isolate, isolatedRoot, realDataDir } from './isolate.mjs'
+import { isolate, isolatedBaseFor, isolatedRoot, realDataDir } from './isolate.mjs'
 
 // The window connects to the floti in the cargo target folder, which nothing
 // else builds: build it when it is missing or older than this client, before
@@ -86,9 +88,37 @@ if (drivePort !== null) env.REMOTE_DEBUGGING_PORT = drivePort
  * copy above and before the app opens it. `drive-agents.ts` is TypeScript
  * that writes through `@floti/core`'s own store, so it is loaded through
  * Vite's module runner, the way Vite loads a config file.
+ *
+ * A plain window's agents are the real ones, so it takes out of its dev
+ * host's settings the fakes any earlier `--drive` run in this folder chose,
+ * from whichever checkout it ran: they outlast that run, and the carry never
+ * removes one (`forgetDriveAgents`). A dev host still running from an
+ * earlier window is told through its own settings write, since it keeps the
+ * program each agent launches in memory; with none running, its database is
+ * written. Opening a window whose sessions would run a fake, or a program
+ * that no longer exists, is what this prevents, so a failure here opens
+ * nothing.
  */
-const drive = drivePort === null ? null : await prepareDriveAgents()
+const driveAgents = await loadDriveAgents()
+const drive = drivePort === null ? null : driveAgents.prepareDriveAgents(root, dataDir, { fresh })
 if (drive !== null) Object.assign(env, drive.env)
+let forgotten = { dropped: [], through: 'database' }
+if (drive === null) {
+  try {
+    const repoRoot = resolve(desktopDir, '..', '..')
+    const appVersion = JSON.parse(readFileSync(join(desktopDir, 'package.json'), 'utf8')).version
+    forgotten = await driveAgents.forgetDriveAgents(dataDir, isolatedBase(), {
+      reach: driveAgents.reachDevHost({ dataDir, repoRoot, appVersion, env })
+    })
+  } catch (error) {
+    console.error(
+      `\ncould not take the fake agents of an earlier --drive run out of the dev host's settings (${driveAgents.devHostDatabase(dataDir)}): ` +
+        `${error instanceof Error ? error.message : String(error)}\n` +
+        'a plain dev window would otherwise run them in place of the real agents - stopping'
+    )
+    process.exit(1)
+  }
+}
 
 console.log('')
 console.log(`Floti dev is isolated: ${dataDir}`)
@@ -96,6 +126,12 @@ console.log(`  database   ${fresh ? 'none - this is the first-run state' : 'a co
 console.log(`  templates  ${templates}`)
 if (drive === null) {
   console.log(`  ~/.claude  the real one, so sessions are real sessions`)
+  if (forgotten.dropped.length > 0) {
+    const where = forgotten.through === 'host' ? 'through the running dev host' : "in the dev host's database"
+    console.log(
+      `  agents     the real ones; took out the fakes an earlier --drive run chose for ${forgotten.dropped.join(', ')}, ${where}`
+    )
+  }
 } else {
   for (const agent of drive.agents) console.log(`  agents     ${agent.backend}: ${agent.program} (a fake; only fakes run)`)
   console.log(`  ~/.claude  ${drive.claudeConfigDir} (the fake's own)`)
@@ -138,14 +174,18 @@ report(before, snapshot(realDataDir()))
 reportTemplates(templatesBefore, templatesSnapshot())
 process.exit(status ?? 1)
 
-async function prepareDriveAgents() {
+async function loadDriveAgents() {
   const { runnerImport } = await import('vite')
   const { module } = await runnerImport(join(import.meta.dirname, 'drive-agents.ts'), {
     configFile: false,
     root: desktopDir,
     logLevel: 'error'
   })
-  return module.prepareDriveAgents(root, dataDir, { fresh })
+  return module
+}
+
+function isolatedBase() {
+  return isolatedBaseFor(process.platform, process.env, homedir())
 }
 
 /**
