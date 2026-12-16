@@ -23,6 +23,7 @@ use tokio::time::Instant;
 use super::{PATIENCE, TestClient, TestDirs};
 use crate::host_log::{LOG_FILE, TEST_CRASH_MARKER, TEST_LOG_LIMIT_MARKER};
 use crate::platform::folders::{CONFIG_DIR_VAR, DATA_DIR_VAR, LOG_DIR_VAR, RUNTIME_DIR_VAR};
+use crate::platform::login_env;
 use crate::platform::socket::{Endpoint, LocalSocket, LocalStream, Native as NativeSocket};
 use crate::platform::startup;
 use crate::server::{SOCKET_NAME, host_public_key};
@@ -100,6 +101,9 @@ impl TestDirs {
             .env_remove("SSH_CLIENT")
             .env_remove("SSH_TTY")
             .env("SHELL", "/bin/sh")
+            // No test but the login shell's own runs the system's startup
+            // files through it.
+            .env(login_env::TEST_OFF_VAR, "1")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

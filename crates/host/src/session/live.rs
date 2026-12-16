@@ -31,7 +31,7 @@ use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
 
-use super::env::{session_env, with_login};
+use super::env::{login_launch_env, session_env};
 use super::ledger::{NewSessionRow, SessionId, SessionLedger, SessionOrigin};
 use super::person::is_a_person_typing;
 use super::report::{ProgramStatus, ReportedStatus};
@@ -152,8 +152,8 @@ pub struct SessionHost {
 
 struct Shared {
     inherited_env: Vec<(OsString, OsString)>,
-    /// What the user's login shell adds to `inherited_env`, once
-    /// [`SessionHost::use_login_env`] has named it.
+    /// The user's login shell's variables, which every launch carries once
+    /// [`SessionHost::use_login_env`] has named them.
     login_env: OnceLock<LoginEnv>,
     ledger: Arc<dyn SessionLedger>,
     spawner: Spawner,
@@ -217,11 +217,21 @@ impl SessionHost {
         }
     }
 
-    /// Gives every program started here from now on what `login` adds to
-    /// the inherited environment ([`with_login`]): a start waits while it is
-    /// being read, never past its bound. Asking again changes nothing.
+    /// Every program started from now on carries `login`'s variables
+    /// ahead of its launch's own ([`login_launch_env`]), wherever it runs: a
+    /// start waits while they are being read, never past their bound, and
+    /// nothing else waits for them. Asking again changes nothing.
     pub fn use_login_env(&self, login: LoginEnv) {
         let _ = self.shared.login_env.set(login);
+    }
+
+    /// `request` with the login shell's variables in its launch's.
+    fn with_login_env(&self, mut request: StartSession) -> StartSession {
+        if let Some(login) = self.shared.login_env.get().and_then(LoginEnv::wait) {
+            let extra = std::mem::take(&mut request.spec.env);
+            request.spec.env = login_launch_env(Some(&login), extra);
+        }
+        request
     }
 
     /// Calls `watcher` each time a session's reported status changes, from
@@ -240,6 +250,7 @@ impl SessionHost {
     /// Starts a session: its program in a new pty in its folder, its row
     /// written once it has spawned.
     pub fn start(&self, request: StartSession) -> Result<Arc<Session>> {
+        let request = self.with_login_env(request);
         match &self.shared.spawner {
             Spawner::Here(tree) => self
                 .start_here(request, Arc::clone(tree), None)
@@ -260,6 +271,7 @@ impl SessionHost {
                 "Sessions held by the session keeper are attached through it.".to_owned(),
             ));
         };
+        let request = self.with_login_env(request);
         let (session, attachment) = self.start_here(request, Arc::clone(tree), Some(client))?;
         let attachment = attachment.ok_or_else(|| {
             Error::Refused(format!("Session {} could not be attached.", session.id))
@@ -339,12 +351,8 @@ impl SessionHost {
         command.args(&spec.args);
         command.cwd(&spec.cwd);
         command.env_clear();
-        let login = self.shared.login_env.get().and_then(LoginEnv::wait);
         for (key, value) in session_env(
-            with_login(
-                self.shared.inherited_env.iter().cloned(),
-                login.as_deref().map(Vec::as_slice),
-            ),
+            self.shared.inherited_env.iter().cloned(),
             spec.env.iter().cloned(),
         ) {
             command.env(key, value);

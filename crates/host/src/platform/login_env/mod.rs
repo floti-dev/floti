@@ -57,6 +57,12 @@ pub const BOUND: Duration = Duration::from_secs(10);
 /// The subcommand of `floti` the login shell runs to print its environment.
 pub const SUBCOMMAND: &str = "login-env";
 
+/// Set in a host's environment, it reads no login shell, where the host was
+/// built for tests: the testkit sets it for every host it starts, so no test
+/// runs the system's startup files, and the login shell's own tests take it
+/// away.
+pub const TEST_OFF_VAR: &str = "FLOTI_TEST_NO_LOGIN_ENV";
+
 /// What starts every marker; the rest is random for each read.
 const MARKER_PREFIX: &str = "floti-login-env-";
 

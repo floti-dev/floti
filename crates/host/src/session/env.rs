@@ -21,11 +21,15 @@
 //!   resolves colour depth from `COLORTERM` first, and writes OSC 8 links only
 //!   for a terminal that says it takes them.
 //!
-//! On macOS and Linux the host's own environment is first given what the
-//! user's login shell adds to it ([`with_login`], read by
-//! `platform::login_env`), as a terminal app's new window would have it, so
-//! a session started at sign-in finds what `/etc/paths`, Homebrew or a
-//! version manager put on `PATH`. Everything above is applied on top of it.
+//! On macOS and Linux each launch also carries the user's login shell's
+//! variables (read once by the host, `platform::login_env`), ahead of its
+//! backend's own ([`login_launch_env`]), as a terminal app's new window would
+//! have them, so a session whose host or keeper started at sign-in finds
+//! what `/etc/paths`, Homebrew or a version manager put on `PATH`. They
+//! travel with the launch, so a keeper that has run since before the read,
+//! an older release's included, applies them as it applies any launch's.
+//! Of them, what every session is stripped of or given here is left out, so
+//! everything above still holds over them.
 //!
 //! Names are compared without regard to case, because Windows treats them
 //! that way and a duplicate that differs only in case would reach the program.
@@ -76,23 +80,30 @@ pub const TERMINAL_ENV: &[(&str, &str)] = &[
 /// its folder, the one before it, its depth and the last command it ran.
 pub const SHELL_OWN_ENV: &[&str] = &["PWD", "OLDPWD", "SHLVL", "_"];
 
-/// `inherited` with each of the `login` shell's variables in place of the
-/// one of the same name, and those it added after them, less
-/// [`SHELL_OWN_ENV`]. Without `login` it is `inherited` as it is.
-pub fn with_login(
-    inherited: impl IntoIterator<Item = (OsString, OsString)>,
+/// A launch's own variables: the `login` shell's first, less
+/// [`SHELL_OWN_ENV`] and what [`session_env`] strips or sets for every
+/// session, then the backend's `extra`, which replace them. Without `login`
+/// it is `extra` as it is.
+pub fn login_launch_env(
     login: Option<&[(OsString, OsString)]>,
+    extra: impl IntoIterator<Item = (OsString, OsString)>,
 ) -> Vec<(OsString, OsString)> {
-    let mut env: Vec<(OsString, OsString)> = inherited.into_iter().collect();
-    let Some(login) = login else {
-        return env;
-    };
-    for (name, value) in login {
-        if SHELL_OWN_ENV.iter().any(|own| same_name(name, own)) {
-            continue;
-        }
-        env.retain(|(existing, _)| !same_name(existing, name));
-        env.push((name.clone(), value.clone()));
+    let mut env: Vec<(OsString, OsString)> = login
+        .unwrap_or_default()
+        .iter()
+        .filter(|(name, _)| {
+            !SHELL_OWN_ENV
+                .iter()
+                .chain(STRIPPED_ENV)
+                .chain(TERMINAL_ENV.iter().map(|(set, _)| set))
+                .any(|own| same_name(name, own))
+                && !has_stripped_prefix(name)
+        })
+        .cloned()
+        .collect();
+    for (name, value) in extra {
+        env.retain(|(existing, _)| !same_name(existing, &name));
+        env.push((name, value));
     }
     env
 }
@@ -231,6 +242,7 @@ mod tests {
         let inherited = pairs(&[
             ("PATH", "/usr/bin:/bin:/usr/sbin:/sbin"),
             ("HOME", "/Users/someone"),
+            ("KEPT", "the keeper's"),
             ("TERM", "dumb"),
         ]);
         let login = pairs(&[
@@ -238,7 +250,10 @@ mod tests {
             ("HOME", "/Users/someone"),
             ("NVM_DIR", "/Users/someone/.nvm"),
             ("TERM", "dumb"),
+            ("colorterm", "no"),
+            ("NO_COLOR", "1"),
             ("CLAUDECODE", "1"),
+            ("FLOTI_LAUNCH_DIR", "the shell's"),
             ("FLOTI_AGENT_TOKEN", "the shell's"),
             ("PWD", "/Users/someone"),
             ("OLDPWD", "/"),
@@ -246,8 +261,8 @@ mod tests {
             ("_", "/usr/bin/env"),
         ]);
         let env = session_env(
-            with_login(inherited, Some(&login)),
-            pairs(&[("FLOTI_AGENT_TOKEN", "its own")]),
+            inherited,
+            login_launch_env(Some(&login), pairs(&[("FLOTI_AGENT_TOKEN", "its own")])),
         );
         assert_eq!(
             value(&env, "PATH"),
@@ -255,27 +270,37 @@ mod tests {
         );
         assert_eq!(value(&env, "NVM_DIR"), ["/Users/someone/.nvm"]);
         assert_eq!(value(&env, "HOME"), ["/Users/someone"]);
+        assert_eq!(value(&env, "KEPT"), ["the keeper's"]);
         assert_eq!(value(&env, "TERM"), ["xterm-256color"]);
+        assert_eq!(value(&env, "COLORTERM"), ["truecolor"]);
         assert_eq!(value(&env, "FLOTI_AGENT_TOKEN"), ["its own"]);
-        for gone in ["CLAUDECODE", "PWD", "OLDPWD", "SHLVL", "_"] {
+        for gone in [
+            "NO_COLOR",
+            "CLAUDECODE",
+            "FLOTI_LAUNCH_DIR",
+            "PWD",
+            "OLDPWD",
+            "SHLVL",
+            "_",
+        ] {
             assert!(value(&env, gone).is_empty(), "{gone} reached the session");
         }
     }
 
     #[test]
-    fn without_a_login_shell_the_host_s_own_environment_is_kept_as_it_is() {
-        let inherited = pairs(&[("PATH", "/usr/bin:/bin"), ("PWD", "/somewhere")]);
-        assert_eq!(with_login(inherited.clone(), None), inherited);
+    fn a_backend_variable_replaces_the_login_shell_s() {
+        let env = login_launch_env(
+            Some(&pairs(&[("PATH", "/login"), ("A", "login")])),
+            pairs(&[("path", "/backend")]),
+        );
+        assert_eq!(value(&env, "PATH"), ["/backend"]);
+        assert_eq!(value(&env, "A"), ["login"]);
     }
 
     #[test]
-    fn a_variable_the_host_had_and_the_login_shell_did_not_print_is_kept() {
-        let env = with_login(
-            pairs(&[("KEPT", "host"), ("path", "/usr/bin")]),
-            Some(&pairs(&[("PATH", "/usr/local/bin:/usr/bin")])),
-        );
-        assert_eq!(value(&env, "KEPT"), ["host"]);
-        assert_eq!(value(&env, "PATH"), ["/usr/local/bin:/usr/bin"]);
+    fn without_a_login_shell_a_launch_carries_only_its_own_variables() {
+        let extra = pairs(&[("FLOTI_LAUNCH_DIR", "its own"), ("PWD", "kept")]);
+        assert_eq!(login_launch_env(None, extra.clone()), extra);
     }
 
     #[test]

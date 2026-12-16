@@ -80,7 +80,7 @@ pub(crate) use wait::{Holding, WaitEnd, WaitFor, WaitRequest, Waited};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock, Weak};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 use std::time::Duration;
 
 use floti_protocol::BackendId;
@@ -98,6 +98,7 @@ use crate::agent_definitions::{
     NoDefinitions, default_definition, is_default_name,
 };
 use crate::desktop_cli::DESKTOP_URL_VAR;
+use crate::platform::login_env::LoginEnv;
 use crate::server::desktop_tools::DESKTOP_FAMILY;
 use crate::server::floti_agents::FAMILY;
 use crate::server::records::{self, ExitNotice};
@@ -123,6 +124,9 @@ pub(super) struct Children {
     floti_dir: RwLock<Option<PathBuf>>,
     /// The PATH the host's sessions inherit.
     inherited_path: Option<OsString>,
+    /// The user's login shell's variables, whose PATH a session's is built
+    /// on in place of `inherited_path` once they are named.
+    login_env: OnceLock<LoginEnv>,
     starting: Mutex<()>,
     /// One lock for each child being typed into, held for a whole turn.
     typing: Mutex<HashMap<SessionId, Arc<tokio::sync::Mutex<()>>>>,
@@ -159,6 +163,7 @@ impl Children {
                 .iter()
                 .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
                 .map(|(_, value)| value.clone()),
+            login_env: OnceLock::new(),
             starting: Mutex::new(()),
             typing: Mutex::new(HashMap::new()),
         }
@@ -411,6 +416,16 @@ impl Hosted {
             .map(|dir| dir.join(format!("floti{}", std::env::consts::EXE_SUFFIX)))
     }
 
+    /// Every session and plain terminal started from now on carries `login`'s
+    /// variables (`session::env::login_launch_env`), and the PATH
+    /// [`Hosted::give_agent_env`] gives a session is built on the login
+    /// shell's. Only a launch waits for them.
+    pub(crate) fn use_login_env(&self, login: LoginEnv) {
+        self.sessions.use_login_env(login.clone());
+        self.terminals.use_login_env(login.clone());
+        let _ = self.children.login_env.set(login);
+    }
+
     /// Puts `exe`'s folder on the PATH of the sessions that start from now
     /// on.
     pub(crate) fn use_floti(&self, exe: &std::path::Path) {
@@ -444,6 +459,7 @@ impl Hosted {
             .rev()
             .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
             .map(|(_, value)| value.clone())
+            .or_else(|| self.login_path())
             .or_else(|| self.children.inherited_path.clone());
         set_env(env, TOKEN_VAR, OsString::from(token));
         if let Some(agents) = agents {
@@ -458,6 +474,16 @@ impl Hosted {
         if let Some(path) = self.children.path_with_floti(path.as_ref()) {
             set_env(env, "PATH", path);
         }
+    }
+
+    /// The login shell's PATH, once read, waiting while it is being read.
+    fn login_path(&self) -> Option<OsString> {
+        let login = self.children.login_env.get()?.wait()?;
+        login
+            .iter()
+            .rev()
+            .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
+            .map(|(_, value)| value.clone())
     }
 
     /// Starts a child of `parent` on `request`, or says why it cannot: the

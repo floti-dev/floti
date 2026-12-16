@@ -6,8 +6,6 @@
 //! keeps reading every program's output while no host is connected, so no
 //! program waits on a full pty. It keeps how a program ended until a host
 //! has recorded it, and exits once it holds nothing and no host is there.
-//! Every program it starts gets what the user's login shell adds to its own
-//! environment, read once as it starts (`platform::login_env`).
 //!
 //! It opens no store, keeps no history or usage, runs no plugin and listens
 //! on no network port: its one way in is its endpoint, which only this user
@@ -29,7 +27,6 @@ use tokio::task::JoinHandle;
 use super::wire::{FromKeeper, Label, Spawned, ToKeeper, WireExit, read_frame, write_frame};
 use super::{keeper_endpoint, keeper_link_version, keeper_version};
 use crate::agent::LaunchSpec;
-use crate::platform::login_env::LoginEnv;
 use crate::platform::process_tree::{self, ProcessTree};
 use crate::platform::socket::{self, LocalListener, LocalSocket, LocalStream};
 use crate::session::{
@@ -206,25 +203,12 @@ pub fn run_keeper(data: &Path, runtime: &Path) -> std::result::Result<(), (u8, E
             next: AtomicI64::new(1),
             exits: Mutex::new(BTreeMap::new()),
         });
-        let inherited: Vec<_> = std::env::vars_os().collect();
-        let programs = SessionHost::new(
-            inherited.clone(),
-            Arc::clone(&ledger) as Arc<dyn SessionLedger>,
-            Arc::new(process_tree::Native),
-        );
-        // What the user's login shell adds, read from now on in the
-        // background; a start waits for it only while it is read.
-        programs.use_login_env(LoginEnv::read(
-            std::env::current_exe().ok().as_deref(),
-            &inherited,
-            |why| {
-                crate::log_line!(
-                    "floti keeper: the login shell's environment was not read, so sessions keep the keeper's own: {why}"
-                );
-            },
-        ));
         let keeper = Keeper {
-            programs,
+            programs: SessionHost::new(
+                std::env::vars_os().collect(),
+                Arc::clone(&ledger) as Arc<dyn SessionLedger>,
+                Arc::new(process_tree::Native),
+            ),
             ledger,
             labels: Mutex::new(HashMap::new()),
         };

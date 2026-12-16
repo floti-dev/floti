@@ -1,5 +1,6 @@
 //! A session gets the user's login shell's environment, with Floti's own
-//! variables on top: a real `floti host` and its keeper, whose `$SHELL` is a
+//! variables on top: a real `floti host`, which reads it as it starts, and
+//! its keeper, which starts the session; the host's `$SHELL` is a
 //! stand-in script that, run as a login shell, puts a folder on `PATH`,
 //! sets a variable, prints a greeting the way a startup file can, and sets
 //! `TERM`, which Floti's own value replaces. Run with no arguments it is
@@ -12,10 +13,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use floti_host::keeper::KEEPER_LOG;
 use floti_host::platform::login_env::{self, LoginShell};
 use floti_host::testkit::{HostProcess, TestClient, TestDirs, record_test_host};
-use floti_protocol::channels::sessions::{SessionStart, StartSessionRequest};
+use floti_protocol::channels::sessions::{SessionList, SessionStart, StartSessionRequest};
 
 const TERMINAL: &[&str] = &["terminal"];
 
@@ -47,7 +47,10 @@ fn stand_in_shell(dirs: &TestDirs, login: &str) -> PathBuf {
 fn host(dirs: &TestDirs, shell: &Path) -> HostProcess {
     record_test_host(&dirs.floti_endpoint(), &dirs.data);
     let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
-    command.arg("host").env("SHELL", shell);
+    command
+        .arg("host")
+        .env("SHELL", shell)
+        .env_remove(login_env::TEST_OFF_VAR);
     HostProcess::spawn(command)
 }
 
@@ -116,7 +119,7 @@ async fn a_session_gets_the_login_shells_path_and_variables_with_floti_s_own_on_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_login_shell_that_fails_leaves_sessions_the_keeper_s_environment_and_says_why() {
+async fn a_login_shell_that_fails_leaves_sessions_the_host_s_environment_and_says_why_once() {
     if !login_env::Native.reads_login_shell() {
         eprintln!("SKIPPED: this OS reads no login shell");
         return;
@@ -131,13 +134,44 @@ async fn a_login_shell_that_fails_leaves_sessions_the_keeper_s_environment_and_s
 
     let shown = session_line(&dirs, &mut client, SHOW, |text| text.contains("login= end")).await;
     assert!(shown.contains("term=xterm-256color"), "{shown}");
-    host.stop(client).await;
-    let log = std::fs::read_to_string(dirs.logs.join(KEEPER_LOG)).unwrap_or_default();
-    assert_eq!(
-        log.matches("the login shell's environment was not read")
-            .count(),
-        1,
-        "said once: {log}"
-    );
+    let (_, log) = host.stop(client).await;
+    assert_eq!(log.matches(NOT_READ).count(), 1, "said once: {log}");
     assert!(log.contains("printed no environment"), "{log}");
+}
+
+/// What the host log says when the login shell's environment was not read.
+const NOT_READ: &str = "the login shell's environment was not read";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_shell_that_hangs_holds_up_neither_the_socket_nor_a_launch_past_the_bound() {
+    if !login_env::Native.reads_login_shell() {
+        eprintln!("SKIPPED: this OS reads no login shell");
+        return;
+    }
+    let dirs = TestDirs::new();
+    let started = dirs.folder("login shell").join("started");
+    let shell = stand_in_shell(
+        &dirs,
+        &format!(
+            "FLOTI_TEST_LOGIN=never; export FLOTI_TEST_LOGIN\n: > '{}'\nexec sleep 600",
+            started.display()
+        ),
+    );
+    let host = host(&dirs, &shell);
+    let mut client = TestClient::connect(&dirs.floti_endpoint(), TERMINAL).await;
+    // The host answers while its login shell hangs: the read is not given up
+    // yet, which takes the whole bound.
+    client
+        .request::<SessionList>(&())
+        .await
+        .expect("the host answers");
+    assert!(!dirs.host_log().contains(NOT_READ), "{}", dirs.host_log());
+
+    // A launch waits for the bound, then starts with the host's own.
+    let shown = session_line(&dirs, &mut client, SHOW, |text| text.contains("login= end")).await;
+    assert!(shown.contains("term=xterm-256color"), "{shown}");
+    assert!(started.exists(), "the stand-in login shell ran");
+    let (_, log) = host.stop(client).await;
+    assert_eq!(log.matches(NOT_READ).count(), 1, "said once: {log}");
+    assert!(log.contains("did not finish within 10 s"), "{log}");
 }

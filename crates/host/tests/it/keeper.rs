@@ -18,6 +18,7 @@ use floti_host::bridge::BridgeExit;
 use floti_host::client::ClientKeys;
 use floti_host::fake_agent;
 use floti_host::keeper::{KEEPER_LOG, TEST_KEEPER_LINK_VERSION, TEST_KEEPER_VERSION};
+use floti_host::platform::login_env;
 use floti_host::platform::process_table::{self, ProcessTable};
 use floti_host::platform::process_tree::{Ending, Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::network_listeners;
@@ -123,22 +124,15 @@ fn in_process(dirs: &TestDirs, agent: &FakeAgent, args: &[&str]) -> RunningHost 
         endpoint: dirs.floti_endpoint(),
         backends: vec![Arc::new(agent.backend(args.iter().copied())) as Arc<dyn AgentBackend>],
         // A plain terminal running the fake agent logs its run too.
-        inherited_env: keeper_env(dirs)
-            .chain(std::iter::once(agent.log_env()))
+        inherited_env: std::env::vars_os()
+            .chain([agent.log_env(), no_login_env()])
             .collect(),
     })
 }
 
-/// This process's environment with the test's home and `/bin/sh` as the
-/// shell, so the login shell the keeper reads runs no startup file of the
-/// user running the tests.
-fn keeper_env(dirs: &TestDirs) -> impl Iterator<Item = (OsString, OsString)> {
-    std::env::vars_os()
-        .filter(|(name, _)| name != "SHELL" && name != "HOME")
-        .chain([
-            (OsString::from("SHELL"), OsString::from("/bin/sh")),
-            (OsString::from("HOME"), dirs.home.clone().into_os_string()),
-        ])
+/// What tells a host built for tests to read no login shell.
+fn no_login_env() -> (OsString, OsString) {
+    (login_env::TEST_OFF_VAR.into(), "1".into())
 }
 
 fn start_request(folder: &Path) -> StartSessionRequest {
@@ -1385,7 +1379,7 @@ fn s11_a_host_dropped_without_a_stop_leaves_its_sessions_running_in_the_keeper()
         folders: dirs.folders(),
         endpoint: dirs.floti_endpoint(),
         backends: vec![Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>],
-        inherited_env: keeper_env(&dirs).collect(),
+        inherited_env: std::env::vars_os().chain([no_login_env()]).collect(),
     };
     record_test_host(&dirs.floti_endpoint(), &dirs.data);
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
