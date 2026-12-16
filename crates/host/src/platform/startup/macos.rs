@@ -44,6 +44,12 @@ impl HostStartup for Native {
 /// does at sign-in. The path is one element of `ProgramArguments`, so spaces
 /// in it need no quoting. `LimitLoadToSessionType` `Aqua` keeps it to the
 /// graphical sign-in, so an SSH sign-in never loads it.
+///
+/// At a bootout launchd sends the host SIGTERM, on which it lets go of its
+/// session keeper, then kills what is left in the job's process group. The
+/// keeper is not there: it starts in a session and process group of its own
+/// (`ProcessTree::prepare_orphan_root`), so it and every session run on for
+/// the next host, with no `AbandonProcessGroup` needed.
 pub fn launch_agent(binary: &Path) -> Result<StartupDefinition> {
     let path = xml_escape(binary_text(binary, |path| path.starts_with('/'))?);
     let label = xml_escape(LABEL);

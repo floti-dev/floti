@@ -20,7 +20,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 
 use super::end_session_windows::EndSession;
 pub(super) use super::end_session_windows::Stopped;
-use super::{Account, StopRequest};
+use super::{Account, StopAsks, StopRequest};
 use crate::{Error, Result};
 
 /// The machine's Windows build number, from `RtlGetVersion`, which answers
@@ -232,7 +232,7 @@ impl Signals {
     pub(super) async fn recv(&mut self) -> StopRequest {
         let asked = |what| StopRequest {
             what,
-            session_ending: false,
+            asks: StopAsks::ForGood,
         };
         tokio::select! {
             _ = self.ctrl_c.recv() => asked("Ctrl+C"),
@@ -240,7 +240,7 @@ impl Signals {
             _ = self.close.recv() => asked("the console closing"),
             Some(what) = self.end_session.recv() => StopRequest {
                 what,
-                session_ending: true,
+                asks: StopAsks::SessionEnding,
             },
         }
     }
@@ -276,6 +276,10 @@ pub fn interrupt(pid: u32) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// What [`terminate`] asks of a host: a console event is a stop for good.
+#[cfg(any(test, feature = "testkit"))]
+pub const TERMINATE_ASKS: StopAsks = StopAsks::ForGood;
 
 /// Asks process `pid` to terminate. Windows has no SIGTERM for a console
 /// program; the request it gets is a console event, as [`interrupt`] sends.

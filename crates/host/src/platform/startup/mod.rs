@@ -51,7 +51,7 @@ use signin_unix as signin;
 use signin_windows as signin;
 
 #[cfg(any(test, feature = "testkit"))]
-pub use signin::{interrupt, stoppable, terminate};
+pub use signin::{TERMINATE_ASKS, interrupt, stoppable, terminate};
 #[cfg(any(test, feature = "testkit"))]
 pub use signin::{send_session_message, top_level_windows, without_console};
 
@@ -60,6 +60,8 @@ mod tests;
 
 use std::io;
 use std::path::Path;
+
+use floti_protocol::channels::host::HostStopReason;
 
 use crate::platform::folders::UserEnv;
 use crate::{Error, Result};
@@ -275,11 +277,41 @@ pub struct StopRequest {
     /// What it was, as the host's stop line says it after "Floti host is
     /// stopping: ".
     pub what: &'static str,
-    /// Whether it is the user's session ending (on Windows: signing out,
-    /// shutting down, or Restart Manager closing the host), in which the OS
-    /// ends the sessions' processes too, in no set order. Ctrl+C and the
-    /// other requests are not.
-    pub session_ending: bool,
+    /// What it asks of the host's sessions.
+    pub asks: StopAsks,
+}
+
+/// What a stop request from the OS asks of the host's sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopAsks {
+    /// A stop for good, from the person at the host's terminal: Ctrl+C,
+    /// SIGHUP, and on Windows Ctrl+Break and the console closing. Every
+    /// session ends, recorded as stopped by Floti, and the keeper with them.
+    ForGood,
+    /// The user's session is ending (on Windows: signing out, shutting down,
+    /// or Restart Manager closing the host), in which the OS ends the
+    /// sessions' processes too, in no set order: the records freeze and every
+    /// row is left for the next start to offer for restore.
+    SessionEnding,
+    /// The service manager that runs the host stopping it: SIGTERM, which
+    /// launchd sends when it boots the agent out and systemd when it stops the unit,
+    /// whoever asked them. The host lets go of its session keeper, which runs
+    /// in a session of its own outside the job's process group and, with the
+    /// unit's `KillMode=process`, is never signalled, so every session runs on
+    /// for the next host to take back. A stop for good is asked of the host
+    /// itself (`host:stop`), as Settings and `floti uninstall` ask it.
+    HandOver,
+}
+
+impl StopRequest {
+    /// The stop the host carries out for it.
+    pub fn reason(&self) -> HostStopReason {
+        match self.asks {
+            StopAsks::ForGood => HostStopReason::Stop,
+            StopAsks::SessionEnding => HostStopReason::Update,
+            StopAsks::HandOver => HostStopReason::Restart,
+        }
+    }
 }
 
 /// Dropped, or [`finish`]ed, once the host's stop is over

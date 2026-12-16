@@ -46,12 +46,13 @@ impl HostStartup for Native {
 /// reaches `default.target`.
 ///
 /// `KillMode=process` sends the stop signal to the host alone and kills
-/// nothing else in the unit, at a stop or when the host dies. At a stop the
-/// host ends each session's process tree and the session keeper itself, and
-/// records them. When the host dies without a stop, the session keeper,
-/// which shares the unit's control group, keeps the sessions running, and
-/// `Restart=on-failure` starts the host again, which takes them back from the
-/// keeper: on a server nobody signs in to start it. Every deliberate end of
+/// nothing else in the unit, at a stop or when the host dies, so the session
+/// keeper, which shares the unit's control group, keeps the sessions running
+/// either way. At a stop (SIGTERM) the host lets go of the keeper, and the
+/// next host takes the sessions back; a stop for good is asked of the host
+/// itself. When the host dies without a stop, `Restart=on-failure` starts it
+/// again, which takes them back from the keeper: on a server nobody signs in
+/// to start it. Every deliberate end of
 /// the host (a stop from a client or the OS's stop signal, a stop for an
 /// update) exits with status 0, so only a crash or a kill restarts it. A
 /// host that finds another already running on its folders, such as one the

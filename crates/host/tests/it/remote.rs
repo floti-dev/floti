@@ -36,7 +36,9 @@ use floti_host::platform::launcher::{Native as NativeLauncher, ProgramLauncher};
 use floti_host::platform::socket::{
     Endpoint, LocalListener, LocalSocket, LocalStream, Native as NativeSocket,
 };
-use floti_host::platform::startup::{self, HostStartup, LOGIN_TEST_VAR, OnConnect, SaidLogin};
+use floti_host::platform::startup::{
+    self, HostStartup, LOGIN_TEST_VAR, OnConnect, SaidLogin, StopAsks,
+};
 use floti_host::server::{
     HOST_KEY_FILE, HostConfig, LOCK_FILE, host_public_key, local_endpoint, relay_endpoint,
 };
@@ -2115,22 +2117,35 @@ async fn a_servers_host_as_its_unit_runs_it_serves_the_desktop_through_ssh_and_i
     assert_eq!(row_status(&dirs, theirs.id), "running");
     drop(other);
 
-    // S11: `systemctl --user stop floti.service` sends the host its stop
-    // signal: every session there ends with its row recorded, the host exits
-    // with status 0, which the unit does not restart, and the next start
-    // offers nothing back.
+    // S11: `systemctl --user stop floti.service` sends the host SIGTERM: it
+    // hands every session to its keeper, which the unit's `KillMode=process`
+    // leaves running, and exits with status 0, which the unit does not
+    // restart; the next start takes them back and offers nothing. On Windows
+    // what the test sends is a console event, a stop for good: every session
+    // ends with its row recorded, and the next start offers nothing back.
     startup::terminate(host.id()).expect("stop the host");
     let status = host.exited();
     assert!(status.success(), "{status}");
     assert!(!restarted_on_failure(status));
-    assert_eq!(row_status(&dirs, theirs.id), "exited");
+    let handed_over = startup::TERMINATE_ASKS == StopAsks::HandOver;
+    assert_eq!(
+        row_status(&dirs, theirs.id),
+        if handed_over { "running" } else { "exited" }
+    );
     let next = RunningHost::start(config(&dirs, &agent));
     let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
     assert_eq!(
         client.request::<SessionRestorable>(&()).await.unwrap(),
         None
     );
-    assert!(client.request::<SessionList>(&()).await.unwrap().is_empty());
+    let listed: Vec<u64> = client
+        .request::<SessionList>(&())
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.id)
+        .collect();
+    assert_eq!(listed, if handed_over { vec![theirs.id] } else { vec![] });
     drop(client);
     next.stop(HostStopReason::Stop).await;
 }

@@ -1081,6 +1081,13 @@ range, makes the data folder and the host key, and then:
 - **macOS and Linux**: registers the host to start at sign-in with the OS's
   per-user mechanism (on a Linux server with lingering on; in WSL without
   systemd it marks the host to start when a client connects) and starts it.
+  A LaunchAgent that is loaded and has changed is booted out and loaded
+  again, which ends the host it runs, so setup first sends the running host
+  the restart frame a desktop sends for an update and waits until it has
+  exited: the host hands its sessions to its keeper, and the host the new
+  agent starts takes them back. A host that does not hand over fails setup
+  with its line, and nothing is replaced. The user unit is only reloaded,
+  which leaves a running host running.
 - **Windows**: registers nothing and starts nothing. The host starts when a
   client needs it: the desktop app when no host answers it, or `floti
   connect` (see [Start on connect](#start-on-connect)). Each starts it with no console (`DETACHED_PROCESS`, through

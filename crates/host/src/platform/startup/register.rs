@@ -7,7 +7,11 @@
 //!   exists, launchd is given it (`launchctl bootstrap`, after `bootout` when
 //!   a different definition was loaded) and asked to start it
 //!   (`launchctl kickstart`, which leaves a running host running). With no
-//!   GUI domain launchd loads it at the next sign-in.
+//!   GUI domain launchd loads it at the next sign-in. Before a loaded agent
+//!   is booted out, which ends the host it runs, the running host is asked
+//!   to hand its sessions to its keeper and exit ([`HostHandOver`]), and the
+//!   bootout waits for that; the host the new agent starts takes the keeper
+//!   back, so replacing the agent ends no session.
 //! - The systemd user unit: the unit file goes in `~/.config/systemd/user`,
 //!   replacing the one there, and the user's own service manager reloads,
 //!   enables and starts it (`systemctl --user`). First, on a server, lingering
@@ -21,7 +25,8 @@
 //!   turned on with the user's own `loginctl enable-linger`, never through
 //!   sudo or as root, and only once `loginctl show-user` says it is off; it
 //!   is never turned off. When loginctl refuses, nothing is written,
-//!   registered or started.
+//!   registered or started. A changed unit is only reloaded: `start` leaves
+//!   a running host running, so there is nothing to hand over.
 //!
 //! Every step is one OS command run through a [`SignInSystem`], never a
 //! shell, and nothing asks for admin rights or touches a system folder or a
@@ -163,6 +168,26 @@ impl SignInSystem for NativeSystem {
         use crate::platform::wsl::{Native as NativeWsl, WslSide};
         NativeWsl.inside(&UserEnv::from_process())
     }
+}
+
+/// The host running on this user's folders, as registering meets it before
+/// it replaces the definition its service manager runs it by. Setup gives
+/// the host on this computer; a test gives a fake that records the ask.
+pub trait HostHandOver {
+    /// Asks a running host to let go of its session keeper and exit, as a
+    /// restart for an update does, and waits until it has exited. `Err` is
+    /// the one line to say when a host answered but could not be seen to
+    /// exit, or could not be asked.
+    fn hand_over(&self) -> Result<HandedOver, String>;
+}
+
+/// What [`HostHandOver::hand_over`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HandedOver {
+    /// No host answered: there was nothing to hand over.
+    NoHost,
+    /// A host handed its sessions to its keeper and has exited.
+    Exited,
 }
 
 /// Where registering left the host.
@@ -336,10 +361,14 @@ pub fn remove_leftover_task(
 /// registers it with the OS's per-user mechanism, and starts the host
 /// through that mechanism when the user is signed in. For the user unit,
 /// lingering is settled first, as `linger` says, so a refusal leaves the
-/// unit there as it was. `Err` is the one line to say: the last line the
-/// failing command wrote, unedited, or why the file could not be written.
+/// unit there as it was. A loaded LaunchAgent that changed is replaced only
+/// once `host` has handed its sessions over, and a hand-over that fails
+/// writes and replaces nothing. `Err` is the one line to say: the last line
+/// the failing command wrote, unedited, or why the file could not be written
+/// or the host not handed over.
 pub fn register_and_start(
     system: &dyn SignInSystem,
+    host: &dyn HostHandOver,
     definition: &StartupDefinition,
     home: &Path,
     linger: Linger,
@@ -349,32 +378,50 @@ pub fn register_and_start(
         StartupKind::LaunchAgent => false,
     };
     let file = definition_file(definition, home);
-    let previous = std::fs::read(&file).ok();
     let bytes = definition.file_bytes();
-    write_file(&file, &bytes)?;
-    let changed = previous.as_deref() != Some(bytes.as_slice());
+    let changed = std::fs::read(&file).ok().as_deref() != Some(bytes.as_slice());
     match definition.kind {
-        StartupKind::LaunchAgent => launch_agent(system, definition, &file, changed),
-        StartupKind::SystemdUserUnit => user_unit(system, definition, lingering),
+        StartupKind::LaunchAgent => launch_agent(system, host, definition, &file, &bytes, changed),
+        StartupKind::SystemdUserUnit => {
+            write_file(&file, &bytes)?;
+            user_unit(system, definition, lingering)
+        }
     }
 }
 
 fn launch_agent(
     system: &dyn SignInSystem,
+    host: &dyn HostHandOver,
     definition: &StartupDefinition,
     file: &Path,
+    bytes: &[u8],
     changed: bool,
 ) -> Result<Started, String> {
     // No GUI domain: nobody is signed in at the screen, and launchd loads the
     // agent from the folder at the next sign-in.
     let Some(domain) = gui_domain(system)? else {
+        write_file(file, bytes)?;
         return Ok(Started::AtNextSignIn);
     };
     let service = format!("{domain}/{}", definition.name);
     let loaded = ran(system, &OsCommand::new("launchctl", &["print", &service]))?.success;
-    if loaded && changed {
-        // launchd keeps the definition it loaded; a changed one is loaded
-        // afresh. Unchanged, the agent is left as it is, a running host too.
+    // launchd keeps the definition it loaded; a changed one is loaded afresh.
+    // Unchanged, the agent is left as it is, a running host too.
+    let reload = loaded && changed;
+    if reload {
+        // Booting the agent out sends its host SIGTERM and kills what is
+        // left in the job's process group. The host hands its sessions to
+        // its keeper, which runs in a session of its own, and has exited
+        // before the bootout, so the host the new agent starts takes them
+        // back.
+        host.hand_over().map_err(|why| {
+            format!(
+                "the running host did not hand its sessions over, so the LaunchAgent was not replaced: {why}"
+            )
+        })?;
+    }
+    write_file(file, bytes)?;
+    if reload {
         must(system, &OsCommand::new("launchctl", &["bootout", &service]))?;
     }
     if !loaded || changed {

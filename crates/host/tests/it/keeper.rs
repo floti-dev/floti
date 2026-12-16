@@ -8,7 +8,7 @@
 //! holds; a keeper a failed test leaves exits once this process has gone.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output};
+use std::process::{Child, Command, ExitStatus, Output};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ use floti_host::keeper::{KEEPER_LOG, TEST_KEEPER_LINK_VERSION, TEST_KEEPER_VERSI
 use floti_host::platform::process_table::{self, ProcessTable};
 use floti_host::platform::process_tree::{Ending, Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::network_listeners;
+use floti_host::platform::startup::{self, StopAsks};
 use floti_host::server::{HostConfig, HostRun, TEST_HOST_PROTOCOL, host_public_key};
 use floti_host::testkit::{
     FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs, floti_exe, record_test_host,
@@ -85,6 +86,10 @@ impl KillableHost {
         }
     }
 
+    fn pid(&self) -> u32 {
+        self.0.as_ref().expect("a running host").id()
+    }
+
     /// Whether the host is still running.
     fn is_running(&mut self) -> bool {
         self.0
@@ -92,15 +97,19 @@ impl KillableHost {
             .is_some_and(|child| child.try_wait().expect("poll the host").is_none())
     }
 
-    /// Waits for the host to end by itself.
-    async fn ended(&mut self) {
+    /// Waits for the host to end by itself, and answers how it exited.
+    async fn ended(&mut self) -> ExitStatus {
         let child = self.0.as_mut().expect("a running host");
         let deadline = Instant::now() + PATIENCE;
-        while child.try_wait().expect("poll the host").is_none() {
+        let status = loop {
+            if let Some(status) = child.try_wait().expect("poll the host") {
+                break status;
+            }
             assert!(Instant::now() < deadline, "the host did not end");
             tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        };
         self.0 = None;
+        status
     }
 }
 
@@ -800,6 +809,69 @@ async fn a_restart_leaves_every_session_and_terminal_running_in_the_keeper_and_t
     second.stop(HostStopReason::Stop).await;
     until("the keeper and its programs ended", || {
         !alive(keeper) && !alive(session_pid) && !alive(terminal_pid)
+    })
+    .await;
+}
+
+/// Who the host's store says stopped each session, in order.
+fn stopped_by(data: &Path) -> Vec<Option<String>> {
+    let db = rusqlite::Connection::open(data.join("floti.db")).expect("open floti.db");
+    let mut statement = db
+        .prepare("SELECT stopped_by FROM sessions ORDER BY id")
+        .unwrap();
+    statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sigterm_from_the_service_manager_leaves_every_session_in_the_keeper_and_the_next_host_takes_them_back()
+ {
+    // SIGTERM is what launchd's bootout and `systemctl stop` send. Windows
+    // has no such signal: what a test sends there is a console event, a stop
+    // for good.
+    if startup::TERMINATE_ASKS != StopAsks::HandOver {
+        return;
+    }
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let mut first = KillableHost::start(&dirs, &agent);
+    let endpoint = dirs.floti_endpoint();
+    let mut client = TestClient::connect(&endpoint, TERMINAL).await;
+    let in_session = dirs.folder("a project");
+    let (session, session_pid) =
+        fake_session(&mut client, &agent, &in_session, "--fake-tick=100", 1).await;
+    let keeper = keeper_above(session_pid);
+    drop(client);
+
+    startup::terminate(first.pid()).expect("send the host SIGTERM");
+    let status = first.ended().await;
+    // Status 0, which the unit's `Restart=on-failure` does not restart.
+    assert!(status.success(), "{status}");
+    assert!(
+        alive(session_pid) && alive(keeper),
+        "the service manager's stop ended nothing"
+    );
+    assert_eq!(rows(&dirs.data)[0].1, "running");
+    assert_eq!(stopped_by(&dirs.data), [None]);
+
+    let second = in_process(&dirs, &agent, &[]);
+    let mut client = TestClient::connect(&endpoint, TERMINAL).await;
+    let listed = client.request::<SessionList>(&()).await.unwrap();
+    assert_eq!(listed.iter().map(|s| s.id).collect::<Vec<_>>(), [session]);
+    assert_eq!(listed[0].status, SessionStatus::Running);
+    assert_eq!(
+        client.request::<SessionRestorable>(&()).await.unwrap(),
+        None,
+        "nothing is offered back: nothing ended"
+    );
+    assert_eq!(keeper_above(session_pid), keeper, "the same keeper");
+    drop(client);
+    second.stop(HostStopReason::Stop).await;
+    until("the keeper and its programs ended", || {
+        !alive(keeper) && !alive(session_pid)
     })
     .await;
 }

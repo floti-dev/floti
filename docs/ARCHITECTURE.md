@@ -196,10 +196,17 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   offer, which the window asks for again then; a lost shell, as a new shell in
   its folder.
 - The host stops on the OS's stop requests (`StopSignals`,
-  `crates/host/src/platform/startup`). Ctrl+C, and on macOS and Linux SIGTERM
-  and SIGHUP, are a plain stop, which records every session as stopped by
-  Floti; `floti host` run in a Windows terminal also stops so on Ctrl+Break
-  and its console closing. Windows tells a process that has loaded user32, as
+  `crates/host/src/platform/startup`). Ctrl+C, and on macOS and Linux
+  SIGHUP, are a plain stop, which records every session as stopped by Floti;
+  `floti host` run in a Windows terminal also stops so on Ctrl+Break and its
+  console closing. On macOS and Linux SIGTERM is the service manager stopping
+  the host (`launchctl bootout`, `systemctl --user stop`, whoever ran them),
+  and the host lets go of its keeper as for a restart: the keeper runs in a
+  session and process group of its own (`prepare_orphan_root`), so launchd's
+  kill of the job's process group misses it, and the unit's
+  `KillMode=process` signals the host alone, so every session runs on for
+  the next host to take back. A stop for good is asked of the host itself
+  (`host:stop`), as Settings' Stop host and `floti uninstall` ask it. Windows tells a process that has loaded user32, as
   floti has, that the user is signing out, the computer is shutting down or
   Restart Manager is closing it only through its top-level windows, never
   with the console's logoff and shutdown events, and it ends processes from
