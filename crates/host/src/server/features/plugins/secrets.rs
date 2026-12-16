@@ -24,7 +24,10 @@ pub(super) struct Secrets {
 
 impl Secrets {
     /// The store over the host's `floti.db`, sealing with this OS's store
-    /// for the user, with `secrets:changed` served from it.
+    /// for the user, with `secrets:changed` served from it. Reads no key:
+    /// the seal reads its key the first time a value is sealed or unsealed,
+    /// so a keychain that never answers holds up no part of the host's
+    /// start, and the list is sent again when that read ends.
     pub fn new(context: &FeatureContext) -> crate::Result<Self> {
         let events = Arc::clone(&context.events);
         let store = Arc::new(SecretStore::new(
@@ -36,6 +39,7 @@ impl Secrets {
                 let _ = events.set_state::<SecretsChanged, _>(state);
             }),
         ));
+        store.watch_seal();
         let state = store
             .snapshot()
             .map_err(|why| crate::Error::io("read the secrets", std::io::Error::other(why)))?;

@@ -132,6 +132,15 @@ impl ProcessServices {
         self.open.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The secret store's key arrived after a read it was waiting on: every
+    /// service that failed for want of it starts again.
+    pub fn key_arrived(&self) {
+        let open: Vec<Supervisor> = self.open_services().values().cloned().collect();
+        for supervisor in open {
+            supervisor.key_arrived();
+        }
+    }
+
     fn supervisor(&self, plugin: &str, revision: u64) -> Option<Supervisor> {
         self.open_services()
             .get(plugin)

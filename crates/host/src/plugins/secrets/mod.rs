@@ -81,6 +81,13 @@ pub trait SecretsAccess: Send + Sync {
         use_: SecretUse<'_>,
     ) -> Result<SecretValue, PluginCallError>;
 
+    /// Whether a use is refused now because this OS's store is waiting on
+    /// the user for the key, such as a keychain prompt: what failed for want
+    /// of the key can try again once it arrives.
+    fn waiting_on_store(&self) -> bool {
+        false
+    }
+
     /// Rows of the secrets table were deleted outside the store (a plugin
     /// was removed with the keys only it could use), so whatever the store
     /// shows has moved.

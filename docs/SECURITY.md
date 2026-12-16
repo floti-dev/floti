@@ -93,6 +93,15 @@ together. The agent tools listener's token and origin rules are in
   is sealed by this OS's store for the user (`platform/secret_seal`) and
   refused when it cannot be; a value is filled in by the host, for an origin
   and a plugin the user allowed, and never sent to any client. Floti never reads a Claude or GitHub credential to put there.
+- On macOS and Linux the seal's key lives in the Keychain or the Secret
+  Service, and reading it can wait on the user (a Keychain prompt, which
+  macOS shows again for each update of an ad-hoc signed `floti`, or a keyring
+  to unlock). So the host reads it only the first time a value is saved or
+  used, never as it starts, on a thread of its own that nothing waits for:
+  a save or a use waits for it at most a few seconds, then is refused saying
+  what to look for, and the read goes on. Settings > Secrets, a plugin's page
+  and `floti doctor` say the same while it waits or after it was refused; a
+  refusal is asked again at the next use.
 
 ## The release signing key
 

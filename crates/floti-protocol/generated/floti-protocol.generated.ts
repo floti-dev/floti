@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 13 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 14 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -3521,7 +3521,15 @@ export type SecretsState = {
 /**
  * Whether the host can encrypt. When it cannot, nothing can be stored.
  */
-available: boolean, secrets: Array<SecretInfo>, };
+available: boolean, secrets: Array<SecretInfo>, 
+/**
+ * Why secrets cannot be used right now although the host can encrypt:
+ * it is waiting on this computer's own store (such as a macOS keychain
+ * prompt) or that store refused it. A sentence to show, saying what to
+ * look for; absent when there is nothing to say. A host before protocol
+ * 4.14 sends none.
+ */
+notice?: string, };
 
 export type SessionActivation = { id: number, };
 

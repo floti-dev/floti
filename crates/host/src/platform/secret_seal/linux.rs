@@ -9,54 +9,45 @@
 //! sealing is unavailable, and asked again next time: a keyring that starts
 //! later is found then.
 //!
-//! The Secret Service is spoken to over D-Bus on a thread and runtime of its
-//! own, so a caller on any runtime, or none, can wait for it.
+//! The key is read through a [`KeyOpener`], the first time a value is sealed
+//! or unsealed and never as the host starts, since unlocking the keyring can
+//! wait on the user. The Secret Service is spoken to over D-Bus on the
+//! opener's thread, on a runtime of its own, so a caller on any runtime, or
+//! none, can wait for it.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use secret_service::{EncryptionType, SecretService};
 
-use super::{KeySeal, SealError, SecretSeal, StoreEntry};
+use super::{
+    KEY_PATIENCE, KeyOpener, KeySeal, SealError, SealStanding, SecretSeal, StandingMoved,
+    StoreEntry,
+};
 
 /// How long the Secret Service has to answer, an unlock prompt included:
 /// D-Bus's own limit for a call.
 const PATIENCE: Duration = Duration::from_secs(25);
 
+/// What a use says while the Secret Service waits on the user.
+const WAITING: &str = "Floti is waiting for your keyring. If your desktop asks for your \
+password to unlock it, enter it there.";
+
 #[derive(Debug)]
-pub struct Native {
-    /// The Secret Service entry the key is kept in.
-    entry: StoreEntry,
-    /// The key, once the Secret Service has answered.
-    key: Mutex<Option<Arc<KeySeal>>>,
-}
+pub struct Native(KeyOpener);
 
 impl Native {
     pub fn new(entry: StoreEntry) -> Self {
-        Self {
-            entry,
-            key: Mutex::new(None),
-        }
-    }
-
-    fn key(&self) -> Result<Arc<KeySeal>, SealError> {
-        let mut key = self.key.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(found) = key.as_ref() {
-            return Ok(Arc::clone(found));
-        }
-        let entry = self.entry.clone();
-        let stored = std::thread::Builder::new()
-            .name("floti secret service".into())
-            .spawn(move || read_or_make_key(&entry))
-            .map_err(|_| SealError::Unavailable)?
-            .join()
-            .map_err(|_| SealError::Unavailable)??;
-        let found = Arc::new(KeySeal::from_stored(&stored).ok_or_else(|| {
-            SealError::Failed("Floti's key in the Secret Service is not a key".into())
-        })?);
-        *key = Some(Arc::clone(&found));
-        Ok(found)
+        Self(KeyOpener::new(
+            move || {
+                let stored = read_or_make_key(&entry)?;
+                KeySeal::from_stored(&stored).ok_or_else(|| {
+                    SealError::Refused("Floti's key in the Secret Service is not a key".into())
+                })
+            },
+            WAITING,
+            KEY_PATIENCE,
+        ))
     }
 }
 
@@ -159,16 +150,20 @@ fn delete_items(entry: &StoreEntry) -> Result<bool, String> {
 }
 
 impl SecretSeal for Native {
-    fn available(&self) -> bool {
-        self.key().is_ok()
+    fn standing(&self) -> SealStanding {
+        self.0.standing()
+    }
+
+    fn when_standing_moves(&self, moved: StandingMoved) {
+        self.0.when_standing_moves(moved);
     }
 
     fn seal(&self, plain: &[u8]) -> Result<Vec<u8>, SealError> {
-        self.key()?.seal(plain)
+        self.0.seal(plain)
     }
 
     fn unseal(&self, sealed: &[u8]) -> Result<Vec<u8>, SealError> {
-        self.key()?.unseal(sealed)
+        self.0.unseal(sealed)
     }
 }
 
@@ -192,8 +187,9 @@ mod tests {
             return;
         }
         let native = Native::new(StoreEntry::installed());
-        assert!(!native.available());
+        assert_eq!(native.standing(), SealStanding::Unasked);
         assert_eq!(native.seal(b"value"), Err(SealError::Unavailable));
+        assert_eq!(native.standing(), SealStanding::Unavailable);
         assert_eq!(native.unseal(b"anything"), Err(SealError::Unavailable));
     }
 }

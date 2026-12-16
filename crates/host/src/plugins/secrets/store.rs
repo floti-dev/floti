@@ -6,15 +6,23 @@
 //! saving one is refused rather than falling back to plain text. The list a
 //! client sees has everything of a secret but its value, and every change
 //! sends it to every subscriber of `secrets:changed`.
+//!
+//! Where the seal's key is kept in this OS's store, reading it can wait on
+//! the user (a macOS keychain prompt). Nothing here reads it but a save or a
+//! reveal, each of which waits for it at most the seal's bound and then
+//! fails saying what the store is waiting on. The list says so too, and is
+//! sent again when the read ends ([`SecretStore::watch_seal`]). That wait
+//! never holds one of Tokio's workers: the rest of the host goes on beside
+//! it ([`off_the_runtime`]).
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use floti_protocol::channels::plugins::{PluginSecretState, SecretInfo, SecretInput, SecretsState};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{SecretUse, SecretValue, SecretsAccess, check_declared, refusal};
 use crate::agent_config::time::now_iso;
-use crate::platform::secret_seal::SecretSeal;
+use crate::platform::secret_seal::{SealError, SealStanding, SecretSeal};
 use crate::plugins::call::PluginCallError;
 use crate::plugins::manifest::OriginPattern;
 use crate::store::Store;
@@ -27,6 +35,10 @@ pub const VALUE_MAX: usize = 16 * 1024;
 pub const CANNOT_SEAL: &str =
     "Floti cannot encrypt on this computer, so it will not store a secret. Nothing was saved.";
 
+/// What a refused save says when this computer's store is waiting on the
+/// user or refused the key: why, then this.
+const NOTHING_SAVED: &str = "Nothing was saved.";
+
 /// How the store sends every subscriber the whole list.
 pub type PublishSecrets = Box<dyn Fn(&SecretsState) + Send + Sync>;
 
@@ -36,6 +48,24 @@ pub struct SecretStore {
     store: Arc<Mutex<Store>>,
     seal: Arc<dyn SecretSeal>,
     publish: PublishSecrets,
+    /// Told each time a key read ends with the key.
+    key_arrived: Mutex<Vec<KeyArrived>>,
+}
+
+/// Told when a key read the seal was waiting on ends with the key.
+pub type KeyArrived = Box<dyn Fn() + Send + Sync>;
+
+/// Runs `wait`, which may wait on this OS's store for up to the seal's
+/// patience, without holding a Tokio worker: on a multi-threaded runtime's
+/// worker, the worker's other tasks move to another thread meanwhile. Off a
+/// runtime, or on a single-threaded one, it simply runs.
+fn off_the_runtime<T>(wait: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            tokio::task::block_in_place(wait)
+        }
+        _ => wait(),
+    }
 }
 
 /// One stored secret, as the table holds it.
@@ -139,13 +169,57 @@ impl SecretStore {
             store,
             seal,
             publish,
+            key_arrived: Mutex::new(Vec::new()),
         }
     }
 
-    /// Whether this computer can seal: when it cannot, nothing can be
-    /// stored.
-    pub fn available(&self) -> bool {
-        self.seal.available()
+    /// Sends the list again each time the seal's standing moves on its own,
+    /// such as a keychain prompt answered, for as long as the store is there.
+    /// When the read ends with the key, whatever [`when_key_arrives`] named
+    /// is told too.
+    ///
+    /// [`when_key_arrives`]: SecretStore::when_key_arrives
+    pub fn watch_seal(self: &Arc<Self>) {
+        let store: Weak<Self> = Arc::downgrade(self);
+        self.seal.when_standing_moves(Arc::new(move || {
+            let Some(store) = store.upgrade() else {
+                return;
+            };
+            if let Ok(state) = store.snapshot() {
+                (store.publish)(&state);
+            }
+            if store.seal.standing() == SealStanding::Ready {
+                for arrived in store
+                    .key_arrived
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .iter()
+                {
+                    arrived();
+                }
+            }
+        }));
+    }
+
+    /// Has `arrived` told each time a key read the seal was waiting on ends
+    /// with the key, once [`watch_seal`](SecretStore::watch_seal) watches it:
+    /// what failed for want of it, such as a plugin's service, can start
+    /// again.
+    pub fn when_key_arrives(&self, arrived: KeyArrived) {
+        self.key_arrived
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(arrived);
+    }
+
+    /// Seals or unseals with `use_`, off the runtime when the key may still
+    /// have to be read.
+    fn with_seal<T>(&self, use_: impl FnOnce(&dyn SecretSeal) -> T) -> T {
+        if self.seal.standing() == SealStanding::Ready {
+            use_(&*self.seal)
+        } else {
+            off_the_runtime(|| use_(&*self.seal))
+        }
     }
 
     /// Every stored secret, without its value, by key.
@@ -154,10 +228,18 @@ impl SecretStore {
     }
 
     /// What `secrets:list` answers and `secrets:changed` carries.
+    /// Never waits on this OS's store: a key not read yet is not read for
+    /// it.
     pub fn snapshot(&self) -> Result<SecretsState, String> {
+        let (available, notice) = match self.seal.standing() {
+            SealStanding::Ready | SealStanding::Unasked => (true, None),
+            SealStanding::Waiting(why) | SealStanding::Refused(why) => (true, Some(why)),
+            SealStanding::Unavailable => (false, None),
+        };
         Ok(SecretsState {
-            available: self.available(),
+            available,
             secrets: self.list()?,
+            notice,
         })
     }
 
@@ -200,14 +282,14 @@ impl SecretStore {
                 if value.encode_utf16().count() > VALUE_MAX {
                     return Err("That value is longer than a secret can be.".into());
                 }
-                if !self.seal.available() {
-                    return Err(CANNOT_SEAL.into());
-                }
-                Some(
-                    self.seal
-                        .seal(value.as_bytes())
-                        .map_err(|_| CANNOT_SEAL.to_owned())?,
-                )
+                Some(self.with_seal(|seal| seal.seal(value.as_bytes())).map_err(
+                    |err| match err {
+                        SealError::Waiting(why) | SealError::Refused(why) => {
+                            format!("{why} {NOTHING_SAVED}")
+                        }
+                        SealError::Unavailable | SealError::Failed(_) => CANNOT_SEAL.to_owned(),
+                    },
+                )?)
             }
         };
         {
@@ -311,15 +393,122 @@ impl SecretsAccess for SecretStore {
                 "the secret \"{key}\" could not be decrypted on this computer"
             ))
         };
-        let plain = self.seal.unseal(&row.sealed).map_err(|_| cannot())?;
+        let plain = self
+            .with_seal(|seal| seal.unseal(&row.sealed))
+            .map_err(|err| match err {
+                SealError::Waiting(why) | SealError::Refused(why) => {
+                    refusal(format!("the secret \"{key}\" cannot be used now: {why}"))
+                }
+                SealError::Unavailable | SealError::Failed(_) => cannot(),
+            })?;
         String::from_utf8(plain)
             .map(SecretValue::new)
             .map_err(|_| cannot())
+    }
+
+    fn waiting_on_store(&self) -> bool {
+        matches!(self.seal.standing(), SealStanding::Waiting(_))
     }
 
     fn removed(&self, _keys: &[String]) {
         if let Ok(state) = self.snapshot() {
             (self.publish)(&state);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::platform::secret_seal::{KeyOpener, KeySeal};
+    use crate::testkit::{PATIENCE, TestDirs};
+
+    /// A store over `dirs`' `floti.db` whose key read waits until the test
+    /// sends on the gate it answers, saying on `started` when it begins.
+    fn gated(dirs: &TestDirs) -> (Arc<SecretStore>, mpsc::SyncSender<()>, mpsc::Receiver<()>) {
+        let (gate, gate_rx) = mpsc::sync_channel::<()>(0);
+        let gate_rx = Mutex::new(gate_rx);
+        let (started_tx, started) = mpsc::channel();
+        let key = KeySeal::random_key().unwrap();
+        let opener = KeyOpener::new(
+            move || {
+                let _ = started_tx.send(());
+                gate_rx
+                    .lock()
+                    .unwrap()
+                    .recv()
+                    .expect("the test opens the gate");
+                Ok(KeySeal::new(&key))
+            },
+            "waiting for keychain permission",
+            // Longer than a test waits on anything: a use blocked on the read
+            // stays blocked while the test looks.
+            PATIENCE * 2,
+        );
+        let store = Arc::new(SecretStore::new(
+            Arc::new(Mutex::new(Store::open(&dirs.data).unwrap())),
+            Arc::new(opener),
+            Box::new(|_| ()),
+        ));
+        (store, gate, started)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+    async fn a_use_waiting_on_the_key_holds_no_runtime_worker() {
+        let dirs = TestDirs::new();
+        let (store, gate, started) = gated(&dirs);
+        let input = SecretInput {
+            key: "token".into(),
+            value: Some("s3cret".into()),
+            hosts: Vec::new(),
+            plugins: vec!["sample".into()],
+        };
+        // On the runtime's only worker, waiting on the key read.
+        let saving = tokio::spawn({
+            let store = Arc::clone(&store);
+            async move { store.save(&input) }
+        });
+        tokio::task::spawn_blocking(move || started.recv_timeout(PATIENCE))
+            .await
+            .unwrap()
+            .expect("the key read started");
+        // Another task on the same runtime still runs meanwhile.
+        let other = tokio::time::timeout(PATIENCE, tokio::spawn(async { 42 }))
+            .await
+            .expect("another task ran while a use waited on the key")
+            .unwrap();
+        assert_eq!(other, 42);
+        gate.send(()).unwrap();
+        let saved = saving.await.unwrap().unwrap();
+        assert_eq!(saved.secrets.len(), 1);
+    }
+
+    #[test]
+    fn whatever_waited_on_the_key_is_told_when_it_arrives() {
+        let dirs = TestDirs::new();
+        let (store, gate, started) = gated(&dirs);
+        store.watch_seal();
+        let (arrived_tx, arrived) = mpsc::channel();
+        store.when_key_arrives(Box::new(move || {
+            let _ = arrived_tx.send(());
+        }));
+        let saving = std::thread::spawn({
+            let store = Arc::clone(&store);
+            move || {
+                store.save(&SecretInput {
+                    key: "token".into(),
+                    value: Some("s3cret".into()),
+                    hosts: Vec::new(),
+                    plugins: Vec::new(),
+                })
+            }
+        });
+        started.recv_timeout(PATIENCE).unwrap();
+        assert!(arrived.try_recv().is_err(), "not before the key");
+        gate.send(()).unwrap();
+        arrived.recv_timeout(PATIENCE).expect("told of the key");
+        assert!(saving.join().unwrap().is_ok());
     }
 }

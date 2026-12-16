@@ -110,6 +110,9 @@ struct State {
     waiters: Vec<Waiter>,
     /// The read has stopped: nothing starts again.
     closed: bool,
+    /// It failed because the secret store was waiting on this OS's store for
+    /// its key: it starts again when the key arrives.
+    waiting_on_key: bool,
 }
 
 /// What to tell once the lock is let go.
@@ -132,6 +135,7 @@ fn begin(state: &mut State) -> u64 {
     state.generation += 1;
     state.state = PluginServiceState::Starting;
     state.error = None;
+    state.waiting_on_key = false;
     state.generation
 }
 
@@ -186,6 +190,7 @@ impl Supervisor {
                 generation: 0,
                 waiters: Vec::new(),
                 closed: false,
+                waiting_on_key: false,
             }),
             myself: myself.clone(),
         });
@@ -242,6 +247,21 @@ impl Supervisor {
             (!state.closed && state.state == PluginServiceState::Stopped).then(|| begin(&mut state))
         };
         if let Some(mine) = launch {
+            self.inner.spawn_launch(mine);
+        }
+    }
+
+    /// Starts it again when it failed only because the secret store was
+    /// waiting on this OS's store for its key, which has now arrived.
+    pub fn key_arrived(&self) {
+        let launch = {
+            let mut state = lock(&self.inner.state);
+            (!state.closed && state.waiting_on_key && state.state == PluginServiceState::Failed)
+                .then(|| begin(&mut state))
+        };
+        if let Some(mine) = launch {
+            self.inner
+                .note("the secret store has its key; starting the service again");
             self.inner.spawn_launch(mine);
         }
     }
@@ -384,10 +404,20 @@ impl Inner {
         }) {
             Ok(declared) => declared,
             Err(err) => {
-                self.fail(
-                    mine,
-                    format!("the service was not started: {}", err.message),
-                );
+                let waiting_on_key = self.deps.secrets.waiting_on_store();
+                let after = {
+                    let mut state = lock(&self.state);
+                    if state.generation != mine || state.closed {
+                        return;
+                    }
+                    let after = self.failed(
+                        &mut state,
+                        format!("the service was not started: {}", err.message),
+                    );
+                    state.waiting_on_key = waiting_on_key;
+                    after
+                };
+                self.tell(after);
                 return;
             }
         };

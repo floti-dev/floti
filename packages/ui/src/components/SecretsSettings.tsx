@@ -348,6 +348,7 @@ export function SecretsPage({
   const [editing, setEditing] = useState<SecretInfo | 'new' | null>(null)
   const unknown = away !== null
   const available = state?.available ?? true
+  const notice = state?.notice ?? null
   const names = new Map(plugins.map((plugin) => [plugin.id, plugin.name]))
   const secrets = state?.secrets ?? []
 
@@ -378,13 +379,17 @@ export function SecretsPage({
           <p className="pb-1">
             <UnknownValue />
           </p>
-        ) : !available && (
+        ) : !available ? (
           <div className="pb-3">
             <Verdict
               tone="warn"
               text="This computer cannot encrypt, so Floti stores no secrets."
               data-secrets-unavailable
             />
+          </div>
+        ) : notice !== null && (
+          <div className="pb-3">
+            <Verdict tone="warn" text={notice} data-secrets-notice />
           </div>
         )}
         {unknown ? null : state !== null && secrets.length === 0 ? (

@@ -389,6 +389,16 @@ describe('PluginPage: its settings', () => {
     expect(document.querySelector('[data-settings-group="plugin-secrets"]')).toBeNull()
   })
 
+  it('says what the host waits on before its secrets can be used, only for a plugin that declares some', () => {
+    const notice = 'Floti is waiting for keychain permission. Look for the macOS prompt.'
+    const secrets = { available: true, secrets: [], notice }
+    renderPage({ plugin: plugin({ secrets: [{ key: 'api-key', state: 'ready' }] }), secrets })
+    expect(document.querySelector('[data-plugin-secrets-notice]')?.textContent).toBe(notice)
+    cleanup()
+    renderPage({ plugin: plugin({ secrets: [] }), secrets })
+    expect(document.querySelector('[data-plugin-secrets-notice]')).toBeNull()
+  })
+
   it('lists a declared secret no setting names under Secrets, as stored', () => {
     renderPage({ plugin: plugin({ secrets: [{ key: 'api-key', state: 'ready' }] }) })
     const row = group('plugin-secrets').querySelector('[data-plugin-secret="api-key"]')!

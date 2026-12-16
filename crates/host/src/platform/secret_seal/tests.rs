@@ -39,7 +39,7 @@ fn a_stored_key_is_read_back_only_when_it_is_one() {
 
 #[test]
 fn with_no_store_nothing_is_sealed() {
-    assert!(!Unavailable.available());
+    assert_eq!(Unavailable.standing(), SealStanding::Unavailable);
     assert_eq!(Unavailable.seal(b"v"), Err(SealError::Unavailable));
     assert_eq!(Unavailable.unseal(b"v"), Err(SealError::Unavailable));
 }

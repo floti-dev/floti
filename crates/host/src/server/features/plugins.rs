@@ -100,6 +100,14 @@ impl Plugins {
             secrets.store(),
             Arc::clone(&logs),
         )));
+        // A service that failed because the key was still being read starts
+        // again once it arrives.
+        let restarting = Arc::downgrade(&services);
+        secrets.store().when_key_arrives(Box::new(move || {
+            if let Some(services) = restarting.upgrade() {
+                services.key_arrived();
+            }
+        }));
         let registry = Registry::new(RegistryParts {
             store: context.hosted.ledger().shared_store(),
             background: Arc::new(runtime.clone()),

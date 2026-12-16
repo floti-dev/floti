@@ -208,6 +208,13 @@ impl TestDirs {
         self.mark_secret_seal(crate::plugins::secrets::seal::TEST_SEAL_UNAVAILABLE);
     }
 
+    /// Makes a host over this tree's data folder seal with a store whose
+    /// key read never ends, as a macOS keychain prompt that is never drawn,
+    /// and whose every use answers at once that it is waiting.
+    pub fn with_secret_store_that_never_answers(&self) {
+        self.mark_secret_seal(crate::plugins::secrets::seal::TEST_SEAL_NEVER_ANSWERS);
+    }
+
     fn mark_secret_seal(&self, how: &str) {
         std::fs::write(
             self.data

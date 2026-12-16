@@ -1050,6 +1050,14 @@ pub struct SecretsState {
     /// Whether the host can encrypt. When it cannot, nothing can be stored.
     pub available: bool,
     pub secrets: Vec<SecretInfo>,
+    /// Why secrets cannot be used right now although the host can encrypt:
+    /// it is waiting on this computer's own store (such as a macOS keychain
+    /// prompt) or that store refused it. A sentence to show, saying what to
+    /// look for; absent when there is nothing to say. A host before protocol
+    /// 4.14 sends none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notice: Option<String>,
 }
 
 // ---------------------------------------------------------------------------

@@ -23,7 +23,7 @@ use super::supervisor::{
 use super::*;
 use crate::plugins::manifest::ServiceSpec;
 use crate::plugins::net::service::ServiceEndpoint;
-use crate::plugins::secrets::NoSecrets;
+use crate::plugins::secrets::{NoSecrets, SecretUse, SecretValue, refusal};
 use crate::testkit::TestDirs;
 
 const PLUGIN: &str = "board";
@@ -153,6 +153,10 @@ impl World {
     }
 
     fn with_node(node: Option<PathBuf>) -> Self {
+        Self::with(node, Arc::new(NoSecrets))
+    }
+
+    fn with(node: Option<PathBuf>, secrets: Arc<dyn SecretsAccess>) -> Self {
         let dirs = TestDirs::new();
         let folder = dirs.plugin_folder("plugin board", "{}", &[(SCRIPT, "")]);
         let folder = std::fs::canonicalize(folder).unwrap();
@@ -165,7 +169,7 @@ impl World {
         let logs = Arc::new(Mutex::new(Vec::new()));
         let services = ProcessServices::new(ServicesConfig {
             node,
-            secrets: Arc::new(NoSecrets),
+            secrets,
             launcher: Arc::clone(&fake) as Arc<dyn ServiceLauncher>,
             inherited: Arc::new(|| {
                 [
@@ -676,6 +680,84 @@ async fn s7_a_declared_secret_that_cannot_be_filled_starts_nothing() {
         "{}",
         refused.message
     );
+    assert_eq!(world.fake.count(), 0);
+}
+
+/// A secret store whose key is still being read until the test says it
+/// arrived, then fills every key with its name.
+#[derive(Default)]
+struct KeyPending {
+    arrived: AtomicBool,
+}
+
+impl SecretsAccess for KeyPending {
+    fn state(
+        &self,
+        _plugin: &str,
+        _key: &str,
+    ) -> floti_protocol::channels::plugins::PluginSecretState {
+        floti_protocol::channels::plugins::PluginSecretState::Ready
+    }
+
+    fn reveal(
+        &self,
+        _plugin: &str,
+        _declared: &[String],
+        key: &str,
+        _use: SecretUse<'_>,
+    ) -> Result<SecretValue, PluginCallError> {
+        if self.arrived.load(Ordering::SeqCst) {
+            Ok(SecretValue::new(format!("value of {key}")))
+        } else {
+            Err(refusal(format!(
+                "the secret \"{key}\" cannot be used now: waiting for keychain permission"
+            )))
+        }
+    }
+
+    fn waiting_on_store(&self) -> bool {
+        !self.arrived.load(Ordering::SeqCst)
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn s7_a_service_that_failed_while_the_key_was_read_starts_when_it_arrives() {
+    let secrets = Arc::new(KeyPending::default());
+    let world = World::with(
+        Some(PathBuf::from("/shipped/node/bin/node")),
+        Arc::clone(&secrets) as Arc<dyn SecretsAccess>,
+    );
+    let mut spec = World::spec(PluginServiceKind::Node, SCRIPT, PluginServiceStart::Enable);
+    spec.env.insert("API_KEY".into(), "{{api-key}}".into());
+    world.open(spec);
+    world.until_state(PluginServiceState::Failed).await;
+    assert_eq!(world.fake.count(), 0);
+    assert!(
+        world
+            .status()
+            .error
+            .unwrap()
+            .contains("waiting for keychain permission")
+    );
+
+    secrets.arrived.store(true, Ordering::SeqCst);
+    world.services.key_arrived();
+    world.until_state(PluginServiceState::Running).await;
+    assert_eq!(world.fake.count(), 1);
+    world.fake.with(0, |launched| {
+        assert_eq!(launched.var("API_KEY"), "value of api-key");
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn s7_a_service_that_failed_for_another_reason_does_not_start_when_a_key_arrives() {
+    let world = World::new();
+    let mut spec = World::spec(PluginServiceKind::Node, SCRIPT, PluginServiceStart::Enable);
+    spec.env.insert("API_KEY".into(), "{{api-key}}".into());
+    world.open(spec);
+    world.until_state(PluginServiceState::Failed).await;
+    world.services.key_arrived();
+    assert_eq!(world.status().state, PluginServiceState::Failed);
     assert_eq!(world.fake.count(), 0);
 }
 
