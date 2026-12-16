@@ -140,8 +140,7 @@ fn no_shell_a_relative_shell_or_an_unquotable_floti_is_a_reason_not_a_command() 
     let floti = Path::new("/usr/local/bin/floti");
     let why = |inherited: &[(OsString, OsString)], floti: &Path| {
         posix::command(inherited, floti, "floti-login-env-00")
-            .err()
-            .expect("refused")
+            .expect_err("refused")
     };
     assert!(why(&[], floti).contains("$SHELL is not set"));
     assert!(why(&[(os("SHELL"), os(""))], floti).contains("$SHELL is not set"));
