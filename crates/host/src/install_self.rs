@@ -44,7 +44,10 @@
 //! failure is one line on standard error starting `floti install-self: `.
 //! A failure to place floti or its Node stops it with status 1 before
 //! setup; otherwise the status is setup's, or 1 when `PATH` could not be
-//! changed.
+//! changed. A host setup started but that did not answer in time
+//! ([`NOT_ANSWERING_EXIT`]) is not a failure of install-self: floti and its
+//! Node are in place, and the host is registered to start the new floti, so
+//! it ends with status 0 and says so ([`NOT_ANSWERING_LINE`]).
 
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
@@ -57,12 +60,16 @@ use crate::platform::launcher::{Native as NativeLauncher, ProgramLauncher};
 use crate::platform::node_runtime::SHIPPED_FOLDER;
 use crate::platform::standalone::{Native as NativeStandalone, Standalone};
 use crate::platform::user_path::{Added, Native as NativeUserPath, UserPath};
+use crate::setup::NOT_ANSWERING_EXIT;
 use crate::update::versions::Version;
 use crate::version::FLOTI_VERSION;
 
 /// What install-self runs setup with: never a question about, or an install
 /// of, the desktop app, which is there already.
 pub const SETUP_ARGS: [&str; 2] = ["setup", "--no-desktop"];
+
+/// What install-self says when setup's host did not answer in time.
+pub const NOT_ANSWERING_LINE: &str = "floti and its Node are in place; the Floti host has not answered yet and runs this floti once it is next started.";
 
 /// What installing asks of the computer beyond copying files.
 pub trait InstallSystem {
@@ -333,6 +340,10 @@ pub fn install_self(
         }
     };
     let code = match system.setup(&floti, out, err) {
+        Ok(NOT_ANSWERING_EXIT) => {
+            let _ = writeln!(out, "{NOT_ANSWERING_LINE}").and_then(|()| out.flush());
+            0
+        }
         Ok(code) => code,
         Err(why) => {
             let _ = writeln!(err, "floti install-self: {why}");

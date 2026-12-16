@@ -18,10 +18,11 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use floti_host::install_self::{
-    ARM64_BUILD, Install, InstallSystem, SETUP_ARGS, install_self, run_relayed,
+    ARM64_BUILD, Install, InstallSystem, NOT_ANSWERING_LINE, SETUP_ARGS, install_self, run_relayed,
 };
 use floti_host::platform::standalone::{Native, Standalone};
 use floti_host::platform::user_path::{Added, TakesEffect};
+use floti_host::setup::NOT_ANSWERING_EXIT;
 use floti_host::testkit::{PATIENCE, TestDirs};
 
 /// What the fake computer was asked, and how it answers.
@@ -417,6 +418,26 @@ fn setups_status_is_the_status_and_a_refused_path_is_a_failure_after_setup_ran()
         "{}",
         ran.err
     );
+}
+
+#[test]
+fn a_host_that_did_not_answer_setup_in_time_leaves_floti_and_node_placed_and_install_self_succeeding()
+ {
+    let dirs = TestDirs::new();
+    let source = carried(&dirs, b"floti 3.0.0");
+    let folder = dirs.folder("bin");
+    let slow = FakeSystem {
+        on_path: true,
+        setup_code: NOT_ANSWERING_EXIT,
+        ..FakeSystem::default()
+    };
+
+    let ran = run(&source.floti, &folder, &slow);
+
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    assert_eq!(files(&folder), installed_files());
+    assert!(ran.out.contains(NOT_ANSWERING_LINE), "{}", ran.out);
+    assert!(!ran.err.contains("floti install-self: "), "{}", ran.err);
 }
 
 #[test]

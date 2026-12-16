@@ -90,6 +90,11 @@
 //!   the host when a client connects. In a distro where the user manager
 //!   answers, the unit is registered as on any Linux computer, and the
 //!   record is removed.
+//! - [`NOT_ANSWERING_EXIT`]: registered and started, and the host did not
+//!   answer within [`ANSWER_DEADLINE`]. One line on standard error starting
+//!   `floti setup: `, naming the host's log. A host that answers by refusing
+//!   setup's hello, as an older host refuses a newer floti's, has answered:
+//!   it runs, and it picks up this floti when it is next started.
 //! - A failure: one line on standard error starting `floti setup: `, with
 //!   the last line the failing OS command wrote, unedited, and status 1. A
 //!   refused lingering also names the fix: an administrator there runs
@@ -112,7 +117,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use floti_protocol::Message;
-use floti_protocol::message::{ClientInfo, ClientKind, Restart};
+use floti_protocol::message::{ClientInfo, ClientKind, Restart, Welcome};
 use floti_protocol::noise::{KeyPair, PublicKey};
 
 use crate::add;
@@ -159,6 +164,10 @@ pub const WHEN_NEEDED_LINE: &str = "The Floti host starts when Floti or a connec
 /// The exit status when the host was registered but nobody is signed in.
 pub const AT_NEXT_SIGN_IN_EXIT: u8 = 10;
 
+/// The exit status when the host was registered and started but did not
+/// answer in time.
+pub const NOT_ANSWERING_EXIT: u8 = 11;
+
 /// How long setup waits for the host it started to answer.
 pub const ANSWER_DEADLINE: Duration = Duration::from_secs(60);
 
@@ -190,6 +199,9 @@ pub enum SetupOutcome {
     /// when it needs one. With what was said of the logon task an earlier
     /// floti registered: that it was deleted, or a warning that it was not.
     StartsWhenNeeded(Option<String>),
+    /// The host is registered and started, and did not answer in time: one
+    /// line naming its log.
+    NotAnswering(String),
     /// Why it failed, as one line.
     Failed(String),
 }
@@ -198,7 +210,7 @@ impl SetupOutcome {
     /// Whether setup goes on to the desktop app: the host is set up, running
     /// or not.
     pub fn offers_desktop(&self) -> bool {
-        !matches!(self, Self::Failed(_))
+        !matches!(self, Self::Failed(_) | Self::NotAnswering(_))
     }
 
     /// What setup says on standard output before [`Self::printed`]'s line:
@@ -224,6 +236,7 @@ impl SetupOutcome {
             | Self::StartsOnConnect
             | Self::StartsWhenNeeded(_) => 0,
             Self::AtNextSignIn => AT_NEXT_SIGN_IN_EXIT,
+            Self::NotAnswering(_) => NOT_ANSWERING_EXIT,
             Self::Failed(_) => 1,
         }
     }
@@ -237,7 +250,7 @@ impl SetupOutcome {
             Self::AtNextSignIn => Some(AT_NEXT_SIGN_IN_LINE),
             Self::StartsOnConnect => Some(START_ON_CONNECT_LINE),
             Self::StartsWhenNeeded(_) => Some(WHEN_NEEDED_LINE),
-            Self::Failed(_) => None,
+            Self::NotAnswering(_) | Self::Failed(_) => None,
         }
     }
 }
@@ -305,7 +318,7 @@ pub fn run_setup(options: SetupOptions) -> u8 {
         Err(err) => SetupOutcome::Failed(format!("could not start: {err}")),
     };
     match &outcome {
-        SetupOutcome::Failed(why) => {
+        SetupOutcome::Failed(why) | SetupOutcome::NotAnswering(why) => {
             let line = why.replace(['\r', '\n'], " ");
             let mut err = std::io::stderr().lock();
             let _ = writeln!(err, "floti setup: {line}").and_then(|()| err.flush());
@@ -499,7 +512,7 @@ pub async fn setup(
         Ok(Started::AtNextSignIn) => SetupOutcome::AtNextSignIn,
         Ok(started @ (Started::Running | Started::KeepsRunning)) => {
             if !answers(&folders, &key, answer_within).await {
-                SetupOutcome::Failed(format!(
+                SetupOutcome::NotAnswering(format!(
                     "the host was started but did not answer within {answer_within:?}; its log is {}",
                     folders.logs.join(LOG_FILE).display()
                 ))
@@ -608,15 +621,16 @@ fn data_folder_and_key(data: &Path) -> Result<KeyPair, String> {
 }
 
 /// Whether the host on `folders` answers within `within`: it takes a
-/// connection proving its own `key`, the one setup made, and welcomes it.
+/// connection proving its own `key`, the one setup made, and answers its
+/// hello ([`answered`]).
 async fn answers(folders: &Folders, key: &KeyPair, within: Duration) -> bool {
     let endpoint = local_endpoint(folders);
     let deadline = Instant::now() + within;
     loop {
         if let Ok(mut connection) = client::connect(&endpoint, key, &key.public()).await {
-            let welcomed = connection.say_hello(CLIENT_NAME, ClientKind::Other).await;
+            let said = connection.say_hello(CLIENT_NAME, ClientKind::Other).await;
             connection.close().await;
-            if welcomed.is_ok() {
+            if answered(&said) {
                 return true;
             }
         }
@@ -625,6 +639,14 @@ async fn answers(folders: &Folders, key: &KeyPair, within: Duration) -> bool {
         }
         tokio::time::sleep(LOOK_AGAIN).await;
     }
+}
+
+/// Whether a host that proved setup's key answered its hello: a welcome,
+/// or a refusal, which an older host still running gives a newer floti's
+/// setup (an update runs setup before that host is next started). Either
+/// way the host runs.
+pub(crate) fn answered(said: &Result<Welcome, client::ClientError>) -> bool {
+    matches!(said, Ok(_) | Err(client::ClientError::Refused(_)))
 }
 
 #[cfg(test)]
@@ -636,6 +658,24 @@ mod tests {
     use crate::platform::links::{FolderLinks, Native as NativeLinks};
     use crate::platform::user_path::{Added, TakesEffect};
     use crate::testkit::TestDirs;
+
+    #[test]
+    fn a_host_that_refuses_setup_s_hello_has_answered_and_one_that_did_not_prove_its_key_has_not() {
+        let refused = Err(client::ClientError::Refused(
+            "This client speaks Floti protocol 4.13 and the host speaks 4.3. Update the host."
+                .to_owned(),
+        ));
+        assert!(answered(&refused));
+        let closed = Err(client::ClientError::Io(
+            std::io::ErrorKind::UnexpectedEof.into(),
+        ));
+        assert!(!answered(&closed));
+        let unproven = Err(client::ClientError::HostNotProven {
+            at: "socket".to_owned(),
+            pinned: "key".to_owned(),
+        });
+        assert!(!answered(&unproven));
+    }
 
     /// A user `PATH` that holds floti's folder when `on`, and records what
     /// it was asked to add.

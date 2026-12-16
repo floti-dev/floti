@@ -50,8 +50,8 @@ use floti_host::setup::agent_sentences;
 use floti_host::setup::desktop::{DesktopOutcome, DesktopStep, question};
 use floti_host::setup::{
     AT_NEXT_SIGN_IN_EXIT, AT_NEXT_SIGN_IN_LINE, DesktopChoice, KEEPS_RUNNING_LINE, Linger,
-    RUNNING_LINE, START_ON_CONNECT_FILE, START_ON_CONNECT_LINE, SetupOptions, SetupOutcome,
-    WHEN_NEEDED_LINE, parse, setup,
+    NOT_ANSWERING_EXIT, RUNNING_LINE, START_ON_CONNECT_FILE, START_ON_CONNECT_LINE, SetupOptions,
+    SetupOutcome, WHEN_NEEDED_LINE, parse, setup,
 };
 use floti_host::testkit::{
     FakeAgent, FakeCodex, PATIENCE, RunningHost, TestClient, TestDirs, run_floti,
@@ -143,6 +143,9 @@ struct FakeOs {
     /// Runs inside a WSL distro; `Some(answers)` says whether systemd.s user
     /// manager answers there (`systemctl --user show-environment`).
     wsl: Option<bool>,
+    /// The mechanism starts no host, as one that hangs before its socket
+    /// opens.
+    silent: bool,
     config: HostConfigs,
     /// The data folder, whose lock says whether a host runs.
     data: PathBuf,
@@ -158,6 +161,7 @@ impl FakeOs {
             default_target: Some("graphical.target".to_owned()),
             linger_refused: false,
             wsl: None,
+            silent: false,
             config: host_configs(dirs, agent),
             data: dirs.data.clone(),
             state: Mutex::new(OsState::default()),
@@ -191,6 +195,11 @@ impl FakeOs {
         self
     }
 
+    fn starting_a_silent_host(mut self) -> Self {
+        self.silent = true;
+        self
+    }
+
     fn refusing_linger(mut self) -> Self {
         self.linger_refused = true;
         self
@@ -216,7 +225,7 @@ impl FakeOs {
     /// host already running is left as it is.
     fn start_host(&self, state: &mut OsState) {
         state.starts += 1;
-        if state.host.is_none() {
+        if !self.silent && state.host.is_none() {
             state.host = Some(RunningHost::start((self.config)()));
         }
     }
@@ -560,6 +569,33 @@ async fn on_windows_setup_deletes_the_logon_task_an_earlier_floti_registered_and
     );
     assert_eq!(os.runs(), [QUERY, DELETE, QUERY]);
     os.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn on_macos_a_host_started_that_does_not_answer_in_time_is_its_own_outcome_and_status() {
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let os = FakeOs::new(&dirs, &agent, true).starting_a_silent_host();
+    let definition = macos::launch_agent(Path::new(UNIX_FLOTI)).unwrap();
+    let start = HostStart::AtSignIn(definition);
+
+    // No time to wait: the one look finds no host.
+    let outcome = setup(
+        &user(&dirs),
+        &os,
+        &start,
+        Linger::ByComputer,
+        std::time::Duration::ZERO,
+    )
+    .await;
+
+    let SetupOutcome::NotAnswering(line) = &outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(line.contains("did not answer"), "{line}");
+    assert_eq!(outcome.code(), NOT_ANSWERING_EXIT);
+    assert!(!outcome.offers_desktop());
+    assert!(os.starts() > 0, "the host was started");
 }
 
 #[tokio::test(flavor = "multi_thread")]
