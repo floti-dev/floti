@@ -14,6 +14,58 @@ A version with no section here does not release: the workflow fails rather than
 publishing an empty body, because the step a person can skip is the step that
 gets skipped.
 
+## 3.3.0
+
+**Codex beside Claude Code**
+
+- Codex runs as a session next to Claude Code. Pick it in the launcher's
+  Backend picker or make it a profile's backend. Launchers offer every agent
+  CLI you have installed, and each host keeps a default for launches that
+  don't name one.
+- Model and Effort list what your Codex offers, read from Codex itself, and a
+  profile keeps a model and effort for each agent.
+- Codex conversations show in History, resume, and come back after a restart.
+  Codex sessions you started outside Floti are listed too.
+- Codex projects show as fully as Claude Code ones. The profile editor and
+  template import read Codex's own config, without showing or copying any
+  secret.
+- Your permission mode and rules work the same way for both agents, and
+  agents can start Codex children as well as Claude Code ones.
+
+**Agents working together**
+
+- Sessions can message each other, whoever started them and whichever agent
+  each runs. A message waits until the other session can take it, never
+  types over you or into a prompt, and says which session sent it. Restart a
+  session started before this version to give it the new tools.
+- Claude Code background sessions show as Background, with Open and Stop.
+- A tab you haven't named shows its agent's title for the session.
+
+**Terminal**
+
+- Dictation tools like Wispr Flow paste into terminals.
+- Terminals redraw themselves after sleep, unlocking the screen, or a lost
+  graphics context. If one ever looks garbled, Redraw terminal in the command
+  palette fixes it.
+- Typing and output no longer stall behind git or other slow work when you
+  switch back to Floti, and each terminal is the right size straight after a
+  reconnect.
+
+**Browser**
+
+- Sign-in popups, such as two-factor prompts and account pickers, open as
+  popups instead of new tabs, and the page that opened one gets the keyboard
+  back when it closes.
+
+**Window and updates**
+
+- Clicking a tab no longer opens the sidebar. Only the rail icons open it,
+  and it stays open until you close it.
+- Updating Floti brings this computer's host to the same version and carries
+  your sessions over.
+- Plainer wording across setup, the launcher, Settings, History and the
+  browser.
+
 ## 3.2.0-preview.2
 
 A preview, not a release: nothing offers it as an update.
