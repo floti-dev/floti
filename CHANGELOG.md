@@ -14,6 +14,33 @@ A version with no section here does not release: the workflow fails rather than
 publishing an empty body, because the step a person can skip is the step that
 gets skipped.
 
+## 3.3.1
+
+**Updating from 3.1**
+
+- Updating from 3.1 no longer leaves the app unable to reach its host. The
+  host waits to update itself until the app on the same computer can update
+  with it, and an app an earlier update left behind is updated for you: quit
+  Floti and it opens again on the new version.
+- Finishing an update keeps your sessions running. On macOS, re-registering
+  Floti's background service could stop every session.
+- An update no longer says it "could not put its floti and Node in place"
+  when the host was only slow to answer.
+
+**macOS and Linux**
+
+- Sessions get your login shell's PATH and environment, so tools from
+  Homebrew, `/usr/local/bin` and version managers are found again.
+- The host no longer hangs at start on a keychain prompt. It asks the
+  keychain only when a plugin needs a secret, and Settings, the plugin's page
+  and `floti doctor` say when it is waiting for you to answer the prompt.
+- When the host's background service is stopped, your sessions are handed to
+  the next host instead of ending.
+
+**If an update stopped your sessions**
+
+- Their conversations are still there: open History and resume them.
+
 ## 3.3.0
 
 **Codex beside Claude Code**
