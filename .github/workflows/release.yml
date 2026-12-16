@@ -502,7 +502,8 @@ jobs:
       && needs.floti.result == 'success' && (needs.check.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.check.result == 'skipped'))
     runs-on: ubuntu-latest
     container:
-      image: ubuntu:22.04
+      # From ECR Public, not Docker Hub, so a Docker Hub outage can't stop a release.
+      image: public.ecr.aws/docker/library/ubuntu:22.04
     defaults:
       run:
         shell: bash
@@ -1401,7 +1402,8 @@ jobs:
       !cancelled() && needs.assemble.result == 'success'
       && needs.version.outputs.release == 'true' && needs.version.outputs.dry_run == 'true' && needs.version.outputs.platforms == 'all'
     runs-on: ubuntu-latest
-    container: debian:stable-slim
+    # From ECR Public, not Docker Hub, so a Docker Hub outage can't stop a release.
+    container: public.ecr.aws/docker/library/debian:stable-slim
     env:
       VERSION: ${{ needs.version.outputs.version }}
 
