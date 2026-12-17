@@ -933,7 +933,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   launched the conversation in, from its session row. One agy ran outside
   Floti is listed under no folder (`UNKNOWN_FOLDER`, an empty `project`),
   which History shows as Unknown and never guesses, and the host refuses to
-  reopen it in one sentence.
+  reopen it in one sentence. A pass can meet a new conversation before the
+  hook's record has reached its row; once the row names it, the next pass
+  reads it again and places it, though its transcript has not changed.
 - Whether a conversation can be reopened is its backend's call, by its id
   (`HistorySource::holds`), not whether the path the index saved is still a
   file: an agent moves or compresses its records between passes, and its

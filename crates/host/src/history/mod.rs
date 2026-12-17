@@ -22,7 +22,7 @@ use std::sync::MutexGuard;
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::sessions::{ArchiveRole, ArchiveStats, HistorySummary};
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 
 use crate::agent::HistorySource;
 use crate::store::Store;
@@ -86,6 +86,51 @@ fn launched_folders(conn: &Connection, backend: &BackendId) -> Result<HashMap<St
     Ok(rows.into_iter().collect())
 }
 
+/// The folders Floti launched one backend's conversations in, read from the
+/// store the first time a pass needs one, and only then.
+struct Launched<'b> {
+    backend: &'b BackendId,
+    folders: Option<HashMap<String, String>>,
+}
+
+impl<'b> Launched<'b> {
+    fn new(backend: &'b BackendId) -> Self {
+        Self {
+            backend,
+            folders: None,
+        }
+    }
+
+    /// The folder Floti first launched conversation `id` in, if it did.
+    fn folder<'s>(
+        &mut self,
+        lock: &impl Fn() -> MutexGuard<'s, Store>,
+        id: &str,
+    ) -> Result<Option<String>> {
+        if self.folders.is_none() {
+            self.folders = Some(launched_folders(lock().connection(), self.backend)?);
+        }
+        Ok(self
+            .folders
+            .as_ref()
+            .and_then(|folders| folders.get(&id.to_lowercase()).cloned()))
+    }
+}
+
+/// `backend`'s conversations the index lists under no known folder
+/// ([`UNKNOWN_FOLDER`]), by id lower-cased.
+fn unplaced(conn: &Connection, backend: &BackendId) -> Result<BTreeSet<String>> {
+    let mut statement = conn
+        .prepare(
+            "SELECT lower(session_id) FROM history_sessions WHERE backend = ?1 AND project = ?2",
+        )
+        .map_err(sql("read the sessions with no folder"))?;
+    statement
+        .query_map(params![backend.as_str(), UNKNOWN_FOLDER], |row| row.get(0))
+        .and_then(Iterator::collect::<rusqlite::Result<BTreeSet<String>>>)
+        .map_err(sql("read the sessions with no folder"))
+}
+
 /// One pass over each backend's history in `sources`, each on its own: a
 /// pass that fails is logged, and the passes after it still run. Answers
 /// the first error a pass gave or a backend's history named, if any.
@@ -117,7 +162,10 @@ pub fn index_every<'s>(
 /// conversation with a transcript is a session and its prompts are what its
 /// transcript says the person submitted. Either way a transcript is read
 /// again, for its messages for the archive, only when it changed size since
-/// the last pass, and a conversation whose transcript has gone stays in
+/// the last pass, or when it is listed under no folder and Floti's own
+/// session row has named its folder since (a pass can read a new
+/// conversation before the hook's record has reached its row), and a
+/// conversation whose transcript has gone stays in
 /// both, marked as no longer on disk. When the transcripts cannot be listed
 /// at all, nothing indexed is touched and the summary says why.
 ///
@@ -162,8 +210,11 @@ pub fn index_history<'s>(
     let mut lines = Vec::new();
     let mut tails = Vec::new();
     let mut record = None;
-    // Read once, and only when a transcript records no folder.
-    let mut launched: Option<HashMap<String, String>> = None;
+    let mut launched = Launched::new(backend);
+    let unplaced = match recorded {
+        Some(_) => BTreeSet::new(),
+        None => unplaced(lock().connection(), backend)?,
+    };
     for conversation in conversations {
         if !keep_going() {
             return read_indexed(lock().connection(), backend);
@@ -187,18 +238,17 @@ pub fn index_history<'s>(
             },
         );
         if cursors.get(&file) == Some(&bytes) {
-            continue;
+            let placed_since = unplaced.contains(&conversation.id.to_lowercase())
+                && launched.folder(&lock, &conversation.id)?.is_some();
+            if !placed_since {
+                continue;
+            }
         }
         let Some(mut transcript) = source.transcript(&conversation.id)? else {
             continue;
         };
         if transcript.conversation.folder.is_none() {
-            if launched.is_none() {
-                launched = Some(launched_folders(lock().connection(), backend)?);
-            }
-            transcript.conversation.folder = launched
-                .as_ref()
-                .and_then(|folders| folders.get(&conversation.id.to_lowercase()).cloned());
+            transcript.conversation.folder = launched.folder(&lock, &conversation.id)?;
         }
         // With a prompt record the transcript is read for the archive only.
         if recorded.is_none() {

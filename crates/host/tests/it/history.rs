@@ -1336,3 +1336,62 @@ async fn an_antigravity_session_stopped_for_an_update_is_restored_with_its_conve
     assert_eq!(Path::new(again["cwd"].as_str().unwrap()), project);
     host.stop(HostStopReason::Stop).await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_conversation_listed_before_its_row_knew_it_takes_its_folder_on_the_next_refresh()
+ {
+    let world = Claude::new();
+    let agy = FakeAntigravity::install(&world.dirs);
+    let project = resolved(&world.project("alpha"));
+    const ID: &str = "0b1d2e3f-0000-4000-8000-0000000000d4";
+    let transcript = floti_host::agent::antigravity::history::transcript_file(agy.state_dir(), ID);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(
+        &transcript,
+        format!(
+            "{}\n",
+            json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                    "status": "DONE", "created_at": "2026-12-17T10:00:00Z",
+                    "content": "plan the release" })
+        ),
+    )
+    .unwrap();
+    let config = with_agy(&world, &agy);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let listed = |page: &HistoryPage| {
+        page.sessions
+            .iter()
+            .find(|session| session.session_id == ID)
+            .cloned()
+            .expect("listed")
+    };
+    client.request::<HistoryRefresh>(&()).await.unwrap();
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(listed(&page).project, "", "no row names it yet");
+
+    // Floti's row learns the conversation, as the hook's record names it
+    // after the pass; the transcript does not change.
+    rusqlite::Connection::open(world.dirs.data.join("floti.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO sessions (name, cwd, argv, backend, claude_session_id, status) \
+             VALUES ('agy', ?1, '[]', 'antigravity', ?2, 'exited')",
+            rusqlite::params![project.display().to_string(), ID],
+        )
+        .unwrap();
+    client.request::<HistoryRefresh>(&()).await.unwrap();
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    let placed = listed(&page);
+    assert_eq!(Path::new(&placed.project), project);
+    assert!(placed.project_exists);
+    assert_eq!(placed.prompt_count, 1);
+    host.stop(HostStopReason::Stop).await;
+}

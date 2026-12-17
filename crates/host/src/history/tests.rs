@@ -1288,3 +1288,73 @@ fn an_antigravity_conversation_takes_the_folder_floti_first_launched_it_in_and_o
         assert_eq!(texts.len(), 2, "{texts:?}");
     }
 }
+
+/// Antigravity's history, counting how often a transcript is read.
+struct CountingAgy<'a> {
+    inner: &'a dyn HistorySource,
+    reads: AtomicUsize,
+}
+
+impl HistorySource for CountingAgy<'_> {
+    fn conversations(&self) -> Result<Vec<Conversation>> {
+        self.inner.conversations()
+    }
+
+    fn transcript(&self, id: &str) -> Result<Option<Transcript>> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.inner.transcript(id)
+    }
+}
+
+#[test]
+fn a_conversation_read_before_its_row_knew_its_id_takes_its_folder_on_the_next_pass_unchanged() {
+    let world = Claude::new();
+    let agy = crate::testkit::FakeAntigravity::install(&world.dirs);
+    let backend = agy.backend();
+    let agy_id = BackendId::new("antigravity");
+    let counting = CountingAgy {
+        inner: backend.history().unwrap(),
+        reads: AtomicUsize::new(0),
+    };
+    agy_transcript(agy.state_dir(), AGY_ONE, "plan the release");
+    let file = crate::agent::antigravity::history::transcript_file(agy.state_dir(), AGY_ONE);
+    let before = std::fs::metadata(&file).unwrap();
+    let store = Mutex::new(world.open_store());
+
+    // The pass meets the conversation before the hook's record has reached
+    // Floti's row: no folder is known yet.
+    pass_as(&store, &counting, &agy_id);
+    assert_eq!(
+        session_of(&store, AGY_ONE).unwrap().project,
+        super::index::UNKNOWN_FOLDER
+    );
+    assert_eq!(counting.reads.load(Ordering::SeqCst), 1);
+
+    // A pass with nothing new reads nothing again.
+    pass_as(&store, &counting, &agy_id);
+    assert_eq!(counting.reads.load(Ordering::SeqCst), 1);
+
+    // The row learns the id; the transcript has not changed, and the next
+    // pass places the conversation in its folder all the same.
+    launched(&store, Some("antigravity"), "/work/alpha", AGY_ONE);
+    pass_as(&store, &counting, &agy_id);
+    let after = std::fs::metadata(&file).unwrap();
+    assert_eq!(
+        (after.len(), after.modified().ok()),
+        (before.len(), before.modified().ok())
+    );
+    let listed = session_of(&store, AGY_ONE).unwrap();
+    assert_eq!(listed.project, "/work/alpha");
+    assert_eq!(prompts_of(&store, AGY_ONE), ["plan the release"]);
+    assert_eq!(counting.reads.load(Ordering::SeqCst), 2);
+    let guard = store.lock().unwrap();
+    let archived = archive::read_conversation(guard.connection(), AGY_ONE)
+        .unwrap()
+        .unwrap();
+    assert_eq!(archived.messages.len(), 2, "archived once, not twice");
+    drop(guard);
+
+    // Placed, it is not read again until it changes.
+    pass_as(&store, &counting, &agy_id);
+    assert_eq!(counting.reads.load(Ordering::SeqCst), 2);
+}
