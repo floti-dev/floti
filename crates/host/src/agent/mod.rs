@@ -40,6 +40,7 @@
 //! program writes with the hook's record naming its conversation, or only
 //! those reports.
 
+pub mod antigravity;
 pub mod ask;
 pub mod availability;
 pub mod claude_code;
@@ -69,6 +70,7 @@ use crate::platform::command_shell::ShellFamily;
 use crate::platform::launcher::command_line::{CommandLineRules, Overrun};
 use crate::{Error, Result};
 
+pub use antigravity::AntigravityBackend;
 pub use claude_code::ClaudeCodeBackend;
 pub use codex::CodexBackend;
 pub use hook::{EventFormat, HookCommand};

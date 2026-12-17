@@ -1,0 +1,309 @@
+//! What one Antigravity launch is given, all of it in its launch folder,
+//! which agy is pointed at with `--add-dir`, and one `--settings` file there:
+//!
+//! - `.agents/hooks.json`: `floti hook antigravity` at each of
+//!   [`super::HOOK_EVENTS`], its command line spelled for the system's own
+//!   command processor, which agy runs hooks in (`cmd.exe /s /c` on Windows,
+//!   `sh -c` elsewhere).
+//! - `.agents/mcp_config.json`: Floti's tool families, each with its URL and
+//!   the session's token written into its `Authorization` header, since agy
+//!   reads no variable there. The file is owner-only and goes with the
+//!   launch folder.
+//! - `.agents/rules/floti*.md`: what agy does not walk to itself (another
+//!   project's instructions, an agent's body, Floti's own sections), as
+//!   always-on rules, cut on line boundaries into files under agy's
+//!   per-file cap.
+//! - `.agents/skills/<name>`: a link to each skill of a project agy does not
+//!   walk to.
+//! - `settings.json`, given with `--settings` and never saved by agy: the
+//!   session's folder trusted, Default as `agentMode ""` where Floti's mode
+//!   is not one of agy's `--mode` values, every deny rule of the launch in
+//!   agy's own spelling ahead of any hook answer, each Floti tool the launch
+//!   allows, and Agent View, the survey and tips kept off.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use floti_protocol::channels::common::PermissionMode;
+use serde_json::{Value, json};
+
+use crate::agent::AgentToolServer;
+use crate::agent::rules::{Effect, Kind, Rule, RuleSet};
+use crate::agent::workspace::PortableLayer;
+use crate::platform::links::{FolderLinks, Native as Links};
+use crate::platform::private_files::{Native as PrivateNative, PrivateFiles};
+use crate::{Error, Result};
+
+/// The folder agy reads a launch folder's own hooks, tools, rules and skills
+/// from.
+pub const AGENTS_DIR: &str = ".agents";
+
+/// The per-launch settings file, given with `--settings`.
+pub const SETTINGS_FILE: &str = "settings.json";
+
+/// The name Floti's hooks go under in `hooks.json`, and its rule files
+/// start with.
+const FLOTI: &str = "floti";
+
+/// What agy keeps of one rule file: 24,000 bytes, cut on a line boundary
+/// past it. Floti's are cut below that, so nothing is lost.
+const RULE_FILE_BYTES: usize = 23_000;
+
+/// How long agy gives each hook run, in seconds. floti hook answers well
+/// inside it ([`super::hook::FIND_AGENT_WITHIN`] is its one wait).
+pub const HOOK_TIMEOUT_SECS: u64 = 30;
+
+/// `hooks.json`, running `line` at each of `events`: `PreToolUse` for every
+/// tool, the rest as they come.
+pub fn hooks_json(line: &str, events: &[&str]) -> Value {
+    let handler = json!({ "type": "command", "command": line, "timeout": HOOK_TIMEOUT_SECS });
+    let mut hooks = serde_json::Map::new();
+    for event in events {
+        let entry = if *event == "PreToolUse" {
+            json!([{ "matcher": "*", "hooks": [handler.clone()] }])
+        } else {
+            json!([handler.clone()])
+        };
+        hooks.insert((*event).to_owned(), entry);
+    }
+    json!({ FLOTI: hooks })
+}
+
+/// `mcp_config.json`: each family by its name, its URL and the session's
+/// token in its header.
+pub fn mcp_config(servers: &[AgentToolServer]) -> Value {
+    let servers: serde_json::Map<String, Value> = servers
+        .iter()
+        .map(|server| {
+            (
+                server.name.clone(),
+                json!({
+                    "url": server.url,
+                    "headers": { "Authorization": format!("Bearer {}", server.token) },
+                }),
+            )
+        })
+        .collect();
+    json!({ "mcpServers": servers })
+}
+
+/// agy's `--mode` for `mode`, where it has one: Plan, Accept edits and Auto.
+/// Ask, Don't ask and Bypass run in agy's Default, which a launch sets as
+/// `agentMode ""` in its settings, and the hook's answers make the
+/// difference.
+pub fn mode_arg(mode: PermissionMode) -> Option<&'static str> {
+    match mode {
+        PermissionMode::Plan => Some("plan"),
+        PermissionMode::AcceptEdits => Some("accept-edits"),
+        PermissionMode::Auto => Some("auto"),
+        PermissionMode::Manual | PermissionMode::DontAsk | PermissionMode::BypassPermissions => {
+            None
+        }
+    }
+}
+
+/// The subject of `rule`, as Floti's grammar writes it inside `kind(...)`.
+fn subject_of(rule: &Rule) -> String {
+    let written = rule.to_string();
+    let inner = written
+        .split_once('(')
+        .and_then(|(_, rest)| rest.strip_suffix(')'))
+        .unwrap_or_default();
+    inner.to_owned()
+}
+
+/// `rule` in agy's permission rule spelling: `command(<words>)`,
+/// `read_file(<path>)`, `write_file(<path>)`, `read_url(<host>)` and
+/// `download_url(<host>)`, `mcp(<server>/<tool>)`. A command's trailing `*`
+/// is agy's own prefix match. Floti's `web(search)` and a rule naming one of
+/// agy's own tools have no spelling in agy's rules: the hook alone decides
+/// them, and they come out empty.
+pub fn agy_rules(rule: &Rule) -> Vec<String> {
+    let subject = subject_of(rule);
+    match rule.kind() {
+        Kind::Command => {
+            let words = subject.strip_suffix(" *").unwrap_or(&subject).trim();
+            vec![format!("command({words})")]
+        }
+        Kind::Read => vec![format!("read_file({subject})")],
+        Kind::Write => vec![format!("write_file({subject})")],
+        Kind::Web => {
+            let host = match subject.as_str() {
+                "search" => return Vec::new(),
+                "fetch" => "*",
+                host => host,
+            };
+            vec![format!("read_url({host})"), format!("download_url({host})")]
+        }
+        Kind::Tool if subject == "*" || subject.contains('/') => {
+            vec![format!("mcp({subject})")]
+        }
+        Kind::Tool => Vec::new(),
+    }
+}
+
+/// The settings file for a session in `cwd` in `mode`, under `rules`: every
+/// deny rule in agy's spelling, and each tool of a server the allow rules
+/// name.
+pub fn settings(cwd: &Path, mode: PermissionMode, rules: &RuleSet) -> Value {
+    let spelled = |effect: Effect, only_tools: bool| -> Vec<String> {
+        let mut spelled: Vec<String> = rules
+            .rules(effect)
+            .iter()
+            .filter(|rule| !only_tools || rule.kind() == Kind::Tool)
+            .flat_map(agy_rules)
+            .collect();
+        spelled.dedup();
+        spelled
+    };
+    let mut settings = json!({
+        "trustedWorkspaces": [cwd.to_string_lossy()],
+        "permissions": {
+            "deny": spelled(Effect::Deny, false),
+            "allow": spelled(Effect::Allow, true),
+        },
+        "agentViewOnStart": false,
+        "showFeedbackSurvey": false,
+        "showTips": false,
+    });
+    if mode_arg(mode).is_none() {
+        settings["agentMode"] = json!("");
+    }
+    settings
+}
+
+/// `instructions` as always-on rule files' contents, each under agy's
+/// per-file cap, cut where a line ends.
+pub fn rule_files(instructions: &str) -> Vec<String> {
+    const HEADER: &str = "---\ntrigger: always_on\n---\n\n";
+    let mut files = Vec::new();
+    let mut current = String::new();
+    for line in instructions.split_inclusive('\n') {
+        if !current.is_empty() && current.len() + line.len() > RULE_FILE_BYTES {
+            files.push(format!("{HEADER}{current}"));
+            current.clear();
+        }
+        current.push_str(line);
+    }
+    if !current.trim().is_empty() {
+        files.push(format!("{HEADER}{current}"));
+    }
+    files
+}
+
+/// The name of the `n`th rule file (from 0).
+fn rule_file_name(n: usize) -> String {
+    if n == 0 {
+        format!("{FLOTI}.md")
+    } else {
+        format!("{FLOTI}-{}.md", n + 1)
+    }
+}
+
+/// What [`write`] wrote that the launch names.
+pub struct Written {
+    /// The settings file, given with `--settings`.
+    pub settings: PathBuf,
+}
+
+/// What one launch writes into its launch folder.
+pub struct Contents<'a> {
+    pub cwd: &'a Path,
+    pub mode: PermissionMode,
+    pub rules: &'a RuleSet,
+    pub servers: &'a [AgentToolServer],
+    pub instructions: Option<&'a str>,
+    pub layer: &'a PortableLayer,
+}
+
+/// Writes `contents` into `folder`: tools, rules, skills and settings.
+/// `hooks.json` is the hook binding's, written before.
+///
+/// # Errors
+///
+/// Any file or link that cannot be made: a launch missing one would run
+/// without what it was given.
+pub fn write(folder: &Path, contents: &Contents<'_>) -> Result<Written> {
+    let agents = folder.join(AGENTS_DIR);
+    create_dir(&agents)?;
+    if !contents.servers.is_empty() {
+        let text = format!("{:#}", mcp_config(contents.servers));
+        PrivateNative.write(&agents.join("mcp_config.json"), text.as_bytes())?;
+    }
+    if let Some(instructions) = contents.instructions {
+        let rules = agents.join("rules");
+        create_dir(&rules)?;
+        for (n, text) in rule_files(instructions).iter().enumerate() {
+            let path = rules.join(rule_file_name(n));
+            std::fs::write(&path, text).map_err(|source| Error::path("write", &path, source))?;
+        }
+    }
+    link_skills(&agents.join("skills"), contents.layer)?;
+    let settings = folder.join(SETTINGS_FILE);
+    let text = format!(
+        "{:#}",
+        self::settings(contents.cwd, contents.mode, contents.rules)
+    );
+    std::fs::write(&settings, text).map_err(|source| Error::path("write", &settings, source))?;
+    Ok(Written { settings })
+}
+
+/// Links each skill of a project agy does not walk to into `skills`, by its
+/// folder's name; of two with one name, the first composed wins.
+fn link_skills(skills: &Path, layer: &PortableLayer) -> Result<()> {
+    let projects = layer
+        .overlays
+        .iter()
+        .map(|overlay| &overlay.project)
+        .chain(std::iter::once(&layer.project))
+        .filter(|project| !layer.walks_to(&project.path));
+    for project in projects {
+        for skill in project.shared_skill_entries() {
+            let Some(target) = skill.file.parent() else {
+                continue;
+            };
+            let Some(name) = target.file_name() else {
+                continue;
+            };
+            let link = skills.join(name);
+            if std::fs::symlink_metadata(&link).is_ok() {
+                continue;
+            }
+            create_dir(skills)?;
+            Links.link_folder(target, &link)?;
+        }
+    }
+    Ok(())
+}
+
+fn create_dir(path: &Path) -> Result<()> {
+    std::fs::create_dir_all(path).map_err(|source| Error::path("create", path, source))
+}
+
+/// agy's arguments for one launch: no Shared Server, the launch folder, its
+/// settings, the mode where agy has one, and the opening prompt as its
+/// first turn.
+pub fn argv(
+    folder: &Path,
+    settings: &Path,
+    mode: PermissionMode,
+    prompt: Option<&str>,
+) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec![
+        "--no-server".into(),
+        "--add-dir".into(),
+        folder.as_os_str().to_owned(),
+        "--settings".into(),
+        settings.as_os_str().to_owned(),
+    ];
+    if let Some(mode) = mode_arg(mode) {
+        args.extend(["--mode".into(), mode.into()]);
+    }
+    if let Some(prompt) = prompt {
+        args.extend(["-i".into(), prompt.into()]);
+    }
+    args
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,597 @@
+//! Antigravity (`agy`), the third agent backend: launch, rules and modes,
+//! agent tools, the workspace and status, from the proof recorded against
+//! agy 1.6.0.
+//!
+//! Everything Floti gives an Antigravity session goes into its launch
+//! folder, which agy is pointed at with `--add-dir`, and one per-launch
+//! `--settings` file there ([`launch`]). Floti writes nothing under
+//! `~/.gemini` or into the repository:
+//!
+//! - `floti hook antigravity` ([`hook`]) runs at `SessionStart`, `PreToolUse`,
+//!   `PreInvocation` and `Stop`, from `.agents/hooks.json`. agy runs hooks in
+//!   the system's own command processor (`cmd.exe` on Windows), so the
+//!   command line is spelled for it ([`CommandShell::system_line`]). agy's
+//!   modes are not Floti's: Plan, Accept edits and Auto map to its `--mode`,
+//!   the rest to its Default, and the hook answers every action by Floti's
+//!   mode table, but in Auto, where agy's own judge decides what no rule
+//!   names.
+//! - Every deny rule of the launch is also in the settings file, which agy
+//!   enforces ahead of any hook answer, so a hook that fails never loosens
+//!   one.
+//! - Floti's tool families are MCP servers in `.agents/mcp_config.json`, the
+//!   session's token written in their header, owner-only.
+//! - agy walks from its working folder up to the repository's root for
+//!   `AGENTS.md`, `GEMINI.md` and `.agents/`; what that walk does not reach
+//!   goes into the launch folder as always-on rules and linked skills.
+//! - Its status is the OSC 7501 reports it writes once
+//!   `AGY_CLI_OSC7501=on` tells it the terminal takes them
+//!   ([`StatusOrigin::OwnReports`]); the hook's record names its
+//!   conversation, which `SessionStart` reports at the first prompt, and its
+//!   process.
+//! - `--no-server` keeps a Shared Server from starting and outliving the
+//!   session.
+//!
+//! agy's state root is `<USERPROFILE or HOME>/.gemini/antigravity-cli`, which
+//! Floti only reads. Tests run the fake agy with the root moved by
+//! [`STATE_DIR_ENV`], a variable the real agy never reads; Floti never sets
+//! `USERPROFILE` for a launch.
+
+pub mod hook;
+pub mod launch;
+
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::sync::{PoisonError, RwLock};
+use std::time::Duration;
+
+use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::channels::workspace::ExecutableSource;
+use floti_protocol::{BackendId, WorkspacePart, WorkspaceSupport};
+
+use super::availability;
+use super::kept_version::KeptVersion;
+use super::rules::{LaunchRules, RULES_FILE, Rule};
+use super::workspace::{PortableLayer, launch_instructions};
+use super::{
+    AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
+    ExecutableFixes, ExecutableSetup, HookBinding, HookCommand, Launch, LaunchFolder,
+    LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration, StatusOrigin,
+    TestedVersions, ToolRule, Version, VersionCheck,
+};
+use crate::agent::ask;
+use crate::agent_cli::TOKEN_VAR;
+use crate::platform::command_shell::{CommandShell, Native as NativeShell, ShellFamily};
+use crate::platform::folders::UserEnv;
+use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
+use crate::platform::private_files::{Native as PrivateNative, PrivateFiles};
+use crate::{Error, Result};
+
+/// The backend's id.
+pub const ID: &str = "antigravity";
+
+/// The versions this backend was tested against: 1.6.0, the version the
+/// re-proof was recorded on, up to 1.7.0.
+pub const TESTED_VERSIONS: TestedVersions = TestedVersions {
+    min: Version(1, 6, 0),
+    below: Version(1, 7, 0),
+};
+
+/// The events `floti hook` is run at: the first prompt, which names the
+/// conversation; a turn's start; each tool; and a turn's end.
+pub const HOOK_EVENTS: [&str; 4] = ["SessionStart", "PreToolUse", "PreInvocation", "Stop"];
+
+/// The variable that moves agy's state root for the fake agy in tests and
+/// `--drive`. The real agy never reads it, and a real launch never sets it.
+pub const STATE_DIR_ENV: &str = "FLOTI_ANTIGRAVITY_STATE_DIR";
+
+/// The variables every launch sets: agy writes its OSC 7501 reports only
+/// for a terminal that answers its query, which the host does not, unless
+/// told the terminal takes them; and with `brief` no conversation text
+/// rides in one.
+pub const REPORT_ENV: [(&str, &str); 2] = [
+    ("AGY_CLI_OSC7501", "on"),
+    ("AGY_CLI_OSC7501_MESSAGES", "brief"),
+];
+
+/// How long to wait between the end of a paste and the submit key: a chosen
+/// default, as the other backends' is.
+pub const INPUT_PAUSE: Duration = Duration::from_millis(250);
+
+/// How long its reports may take to show the turn a submit key began: a
+/// chosen default.
+pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
+
+/// Where agy is and where it keeps its state.
+#[derive(Debug, Clone)]
+pub struct AntigravitySettings {
+    /// `agy`, by path or by name on `PATH`.
+    pub program: OsString,
+    /// Arguments before every launch's own, for a program that runs agy's
+    /// script (the fake, under Node).
+    pub leading_args: Vec<OsString>,
+    /// The user's home folder, which a launch's rules name.
+    pub home: PathBuf,
+    /// Its state root: `<home>/.gemini/antigravity-cli`.
+    pub state_dir: PathBuf,
+    /// Pass [`STATE_DIR_ENV`] to every run, for the fake.
+    pub pass_state_dir: bool,
+    /// Folders a bare `program` is looked for in after `PATH`.
+    pub search_after: Vec<PathBuf>,
+    /// The `PATH` the user's environment gives; `None` looks on none.
+    pub path: Option<OsString>,
+    /// How long one question put to agy may take: [`ask::ASK_WITHIN`].
+    pub ask_within: Duration,
+}
+
+impl AntigravitySettings {
+    /// `agy` on `PATH`, else where its installer puts it
+    /// (`%LOCALAPPDATA%\agy\bin`) or the user's program folders, with the
+    /// state root the user's home gives it, or [`STATE_DIR_ENV`] where a test
+    /// or a `--drive` window names one. `None` without a home folder.
+    pub fn from_env(env: &UserEnv) -> Option<Self> {
+        let home = env.home.as_ref()?;
+        let mut search_after: Vec<PathBuf> = env
+            .absolute_var("LOCALAPPDATA")
+            .map(|local| local.join("agy").join("bin"))
+            .into_iter()
+            .collect();
+        search_after.extend(launcher::Native.user_bin_folders(home));
+        let (state_dir, pass_state_dir) = match env.absolute_var(STATE_DIR_ENV) {
+            Some(dir) => (dir, true),
+            None => (home.join(".gemini").join("antigravity-cli"), false),
+        };
+        Some(Self {
+            program: "agy".into(),
+            leading_args: Vec::new(),
+            home: home.clone(),
+            state_dir,
+            pass_state_dir,
+            search_after,
+            path: env.var_any_case("PATH").cloned(),
+            ask_within: ask::ASK_WITHIN,
+        })
+    }
+}
+
+/// The Antigravity backend.
+pub struct AntigravityBackend {
+    id: BackendId,
+    settings: AntigravitySettings,
+    /// The executable the user chose in setup, run in place of the one
+    /// `settings` name, with no leading arguments.
+    chosen: RwLock<Option<PathBuf>>,
+    /// What the executable launched last says its version is, kept while
+    /// the file it runs is unchanged ([`KeptVersion`]), as agy updates
+    /// itself in place.
+    version: KeptVersion,
+}
+
+impl AntigravityBackend {
+    pub fn new(settings: AntigravitySettings) -> Self {
+        Self {
+            id: BackendId::new(ID),
+            settings,
+            chosen: RwLock::new(None),
+            version: KeptVersion::new(),
+        }
+    }
+
+    pub fn settings(&self) -> &AntigravitySettings {
+        &self.settings
+    }
+
+    /// The executable the user chose in setup, there or not.
+    fn chosen(&self) -> Option<PathBuf> {
+        self.chosen
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// The executable a launch runs and the arguments before its own: the
+    /// one the user chose, alone, while it is there; else the one setup
+    /// finds with the settings' leading arguments; else a chosen one that has
+    /// gone, for the OS to refuse rather than run another in its place; else
+    /// the bare name.
+    fn command(&self) -> (OsString, Vec<OsString>) {
+        let chosen = self.chosen();
+        let chosen_text = chosen.as_deref().map(Path::to_string_lossy);
+        match availability::executable_of(self, chosen_text.as_deref()).0 {
+            Some((path, ExecutableSource::Setting)) => (path.into_os_string(), Vec::new()),
+            Some((path, _)) => (path.into_os_string(), self.settings.leading_args.clone()),
+            None => match chosen {
+                Some(gone) => (gone.into_os_string(), Vec::new()),
+                None => (
+                    self.settings.program.clone(),
+                    self.settings.leading_args.clone(),
+                ),
+            },
+        }
+    }
+
+    /// What every run of agy gets beside a launch's own: the state root for
+    /// the fake.
+    fn run_env(&self) -> Vec<(OsString, OsString)> {
+        if self.settings.pass_state_dir {
+            vec![(
+                STATE_DIR_ENV.into(),
+                self.settings.state_dir.clone().into_os_string(),
+            )]
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// What `executable`, with `leading` before it, prints for `--version`,
+    /// asked within the settings' bound; `None` when it did not answer.
+    fn version_output(&self, executable: &OsStr, leading: &[OsString]) -> Option<String> {
+        let args: Vec<OsString> = leading
+            .iter()
+            .cloned()
+            .chain(["--version".into()])
+            .collect();
+        let answer = ask::ask(
+            &executable.to_owned(),
+            &args,
+            &self.run_env(),
+            self.settings.ask_within,
+        )
+        .answer()?;
+        let said = answer.stdout.trim();
+        (answer.succeeded && !said.is_empty()).then(|| said.to_owned())
+    }
+
+    /// The installed version against [`TESTED_VERSIONS`]: what the
+    /// executable a launch runs reported, kept while the file it runs is
+    /// unchanged. Unknown when it did not answer, which is asked again next
+    /// time.
+    pub fn version_check(&self) -> VersionCheck {
+        let (program, leading) = self.command();
+        let identity = FileIdentity::of(Path::new(&program));
+        self.version
+            .get_or_ask(&program, identity, || {
+                self.version_output(&program, &leading)
+            })
+            .map_or(VersionCheck::Unknown, |said| TESTED_VERSIONS.check(&said))
+    }
+
+    /// The launch's rules, as the hook reads them from the launch folder;
+    /// with none there (a launch given no hook), those its composition
+    /// makes.
+    fn rules_of(
+        &self,
+        cwd: &Path,
+        folder: &LaunchFolder,
+        composition: &Composition,
+    ) -> Result<LaunchRules> {
+        if let Some(rules) = std::fs::read_to_string(folder.path().join(RULES_FILE))
+            .ok()
+            .and_then(|text| LaunchRules::from_json(&text).ok())
+        {
+            return Ok(rules);
+        }
+        super::hook::launch_rules(cwd, folder.path(), composition, &self.settings.home)
+    }
+
+    /// Composes one launch of a new conversation in `cwd`.
+    fn compose(
+        &self,
+        cwd: &Path,
+        prompt: Option<&str>,
+        composition: &Composition,
+        folder: &LaunchFolder,
+    ) -> Result<Launch> {
+        let mut warnings = Vec::new();
+        if let VersionCheck::Untested { warning, .. } = self.version_check() {
+            warnings.push(warning);
+        }
+        let overlays = existing(&composition.overlays, |path| {
+            warnings.push(format!(
+                "Overlay skipped - {} is not there any more.",
+                path.display()
+            ));
+        });
+        self.check_rules(&composition.tool_lists())?;
+        let layer = PortableLayer::read(&overlays, cwd).walked_from(walk_root(cwd));
+        let instructions = launch_instructions(self, &layer, composition);
+        let rules = self.rules_of(cwd, folder, composition)?;
+        let written = launch::write(
+            folder.path(),
+            &launch::Contents {
+                cwd,
+                mode: rules.mode,
+                rules: &rules.rules,
+                servers: &composition.agent_tools,
+                instructions: instructions.as_deref(),
+                layer: &layer,
+            },
+        )?;
+        let (program, leading) = self.command();
+        let args: Vec<OsString> = leading
+            .into_iter()
+            .chain(launch::argv(
+                folder.path(),
+                &written.settings,
+                rules.mode,
+                prompt,
+            ))
+            .collect();
+        let program = launcher::Native.resolve(&program, &args);
+        let mut env = self.run_env();
+        env.extend(
+            REPORT_ENV
+                .iter()
+                .map(|(name, value)| (OsString::from(name), OsString::from(value))),
+        );
+        if let Some(server) = composition.agent_tools.first() {
+            env.push((TOKEN_VAR.into(), server.token.clone().into()));
+        }
+        env.extend(program.env);
+        Ok(Launch {
+            spec: LaunchSpec {
+                program: program.program,
+                args: program.args,
+                cwd: cwd.to_path_buf(),
+                env,
+                // agy picks the conversation's id; the hook's SessionStart
+                // reports it at the first prompt.
+                conversation_id: None,
+                launch_folder: Some(folder.path().to_path_buf()),
+            },
+            overlays: super::workspace::project_names(&overlays),
+            composed_instructions: instructions.is_some(),
+            warnings,
+            not_taken: layer.not_taken(&self.workspace()),
+        })
+    }
+}
+
+/// The paths that are still there, calling `gone` for each that is not.
+fn existing(paths: &[PathBuf], mut gone: impl FnMut(&Path)) -> Vec<PathBuf> {
+    paths
+        .iter()
+        .filter(|path| {
+            let there = path.exists();
+            if !there {
+                gone(path);
+            }
+            there
+        })
+        .cloned()
+        .collect()
+}
+
+/// Where agy's own walk for `AGENTS.md`, `GEMINI.md` and `.agents/` stops:
+/// the repository's root, the nearest folder at or above `cwd` holding
+/// `.git`, and with none `cwd` alone.
+pub fn walk_root(cwd: &Path) -> PathBuf {
+    cwd.ancestors()
+        .find(|folder| folder.join(".git").exists())
+        .unwrap_or(cwd)
+        .to_path_buf()
+}
+
+/// How agy takes a workspace: it reads `AGENTS.md` and `GEMINI.md` itself,
+/// and the portable skills.
+pub fn workspace_support() -> WorkspaceSupport {
+    WorkspaceSupport::taking(
+        ["AGENTS.md", "GEMINI.md"],
+        [WorkspacePart::Instructions, WorkspacePart::Skills],
+    )
+}
+
+impl AgentBackend for AntigravityBackend {
+    fn id(&self) -> &BackendId {
+        &self.id
+    }
+
+    fn name(&self) -> &str {
+        "Antigravity"
+    }
+
+    fn launch(&self, request: &LaunchRequest, folder: &LaunchFolder) -> Result<Launch> {
+        self.compose(
+            &request.folder,
+            request.prompt.as_deref(),
+            &request.composition,
+            folder,
+        )
+    }
+
+    /// Its own OSC 7501 reports, with the hook naming its conversation and
+    /// process.
+    fn status_origin(&self) -> StatusOrigin {
+        StatusOrigin::OwnReports
+    }
+
+    fn hook(&self) -> Option<&dyn HookBinding> {
+        Some(self)
+    }
+
+    fn agent_tools(&self) -> Option<&dyn AgentTools> {
+        Some(self)
+    }
+
+    fn permissions(&self) -> Option<&dyn Permissions> {
+        Some(self)
+    }
+
+    fn executable(&self) -> Option<&dyn ExecutableSetup> {
+        Some(self)
+    }
+
+    /// The token file agy writes in its state root. Its sign-in in the OS's
+    /// credential store is never read either.
+    fn credential_paths(&self) -> Vec<PathBuf> {
+        vec![self.settings.state_dir.join("antigravity-oauth-token")]
+    }
+
+    fn tested_range(&self) -> Option<TestedVersions> {
+        Some(TESTED_VERSIONS)
+    }
+
+    /// The composed instructions go as always-on rules in the launch
+    /// folder, and the skills of projects it does not walk to as folders
+    /// linked there.
+    fn portable(&self) -> Option<PortableDelivery> {
+        Some(PortableDelivery {
+            instructions: Delivery::Folder,
+            skills: Delivery::Folder,
+        })
+    }
+
+    /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], and
+    /// stopped by Escape, which ends a turn or cancels a prompt. Ctrl+C is
+    /// never sent: on an idle prompt it arms agy's exit.
+    fn input(&self) -> Option<AgentInput> {
+        Some(AgentInput::bracketed(
+            b"\r",
+            Some(b"\x1b"),
+            INPUT_PAUSE,
+            TURN_SHOWS_WITHIN,
+        ))
+    }
+
+    fn workspace(&self) -> WorkspaceSupport {
+        workspace_support()
+    }
+}
+
+/// `floti hook antigravity` in `.agents/hooks.json` in the launch folder,
+/// spelled for the system's command processor.
+impl HookBinding for AntigravityBackend {
+    fn format(&self) -> &'static dyn EventFormat {
+        &hook::AntigravityFormat
+    }
+
+    fn give(&self, hook: &HookCommand, folder: &LaunchFolder) -> Result<Registration> {
+        let agents = folder.path().join(launch::AGENTS_DIR);
+        std::fs::create_dir_all(&agents)
+            .map_err(|source| Error::path("create", &agents, source))?;
+        let hooks = agents.join("hooks.json");
+        let text = format!(
+            "{:#}",
+            launch::hooks_json(&hook_line(hook, &NativeShell), &HOOK_EVENTS)
+        );
+        std::fs::write(&hooks, text).map_err(|source| Error::path("write", &hooks, source))?;
+        Ok(Registration::default())
+    }
+}
+
+/// `hook`'s command line as `shell`'s system command processor reads it.
+pub fn hook_line(hook: &HookCommand, shell: &dyn CommandShell) -> String {
+    let mut words = vec![hook.program.to_string_lossy().into_owned()];
+    words.extend(
+        hook.args()
+            .iter()
+            .map(|arg| arg.to_string_lossy().into_owned()),
+    );
+    shell.system_line(&words)
+}
+
+impl AgentTools for AntigravityBackend {
+    /// Writes `mcp_config.json` alone, for a caller registering the tools
+    /// apart from a launch; a launch writes it with the rest.
+    fn register(&self, servers: &[AgentToolServer], folder: &LaunchFolder) -> Result<Registration> {
+        if servers.is_empty() {
+            return Ok(Registration::default());
+        }
+        let agents = folder.path().join(launch::AGENTS_DIR);
+        std::fs::create_dir_all(&agents)
+            .map_err(|source| Error::path("create", &agents, source))?;
+        let text = format!("{:#}", launch::mcp_config(servers));
+        PrivateNative.write(&agents.join("mcp_config.json"), text.as_bytes())?;
+        Ok(Registration::default())
+    }
+
+    /// Floti's own grammar, which the hook decides by.
+    fn tool_rule(&self, server: &str, tool: &str) -> String {
+        format!("tool({server}/{tool})")
+    }
+
+    fn command_rule(&self, command: &str) -> String {
+        format!("command({command} *)")
+    }
+}
+
+impl Permissions for AntigravityBackend {
+    fn arguments(&self, mode: PermissionMode) -> Vec<OsString> {
+        launch::mode_arg(mode)
+            .map(|mode| vec!["--mode".into(), mode.into()])
+            .unwrap_or_default()
+    }
+
+    /// Every mode maps to agy's, Auto to its own judge. A tool rule is
+    /// `floti hook`'s to decide, so it is one Floti's grammar reads.
+    fn can_enforce(&self, rule: &ToolRule) -> bool {
+        match rule {
+            ToolRule::PermissionMode(_) => true,
+            ToolRule::AllowedTool(tool) | ToolRule::DisallowedTool(tool) => {
+                Rule::parse(tool).is_ok()
+            }
+        }
+    }
+}
+
+/// `agy` as setup finds it: a bare name on `PATH` first, then where its
+/// installer puts it; a path where it names one.
+impl ExecutableSetup for AntigravityBackend {
+    fn discovered(&self) -> Option<PathBuf> {
+        let program = &self.settings.program;
+        let bare =
+            Path::new(program).components().count() == 1 && !Path::new(program).is_absolute();
+        if !bare {
+            return launcher::Native.find(program);
+        }
+        self.settings
+            .path
+            .iter()
+            .flat_map(std::env::split_paths)
+            .filter(|folder| folder.is_absolute())
+            .chain(self.settings.search_after.iter().cloned())
+            .find_map(|folder| launcher::Native.find(folder.join(program).as_os_str()))
+    }
+
+    fn version(&self, chosen: Option<&Path>) -> Option<String> {
+        let (program, leading) = match chosen {
+            Some(chosen) => (chosen.as_os_str().to_owned(), Vec::new()),
+            None => self.command(),
+        };
+        let said = self.version_output(&program, &leading)?;
+        // What setup and the status checks hear is what a launch checks.
+        self.version
+            .record(&program, FileIdentity::of(Path::new(&program)), &said);
+        Some(said)
+    }
+
+    fn version_command(&self) -> &str {
+        "agy --version"
+    }
+
+    fn use_executable(&self, chosen: Option<PathBuf>) {
+        *self.chosen.write().unwrap_or_else(PoisonError::into_inner) = chosen;
+    }
+
+    fn config_dir(&self) -> Option<PathBuf> {
+        Some(self.settings.state_dir.clone())
+    }
+
+    /// Its installer, in either kind of shell, and its own updater.
+    fn fixes(&self, shell: ShellFamily) -> ExecutableFixes {
+        let install = match shell {
+            ShellFamily::PowerShell => "irm https://antigravity.google/cli/install.ps1 | iex",
+            ShellFamily::Posix => "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+        };
+        ExecutableFixes {
+            program: "agy".to_owned(),
+            looked_in: self.settings.search_after.clone(),
+            install: install.to_owned(),
+            update: "agy update".to_owned(),
+            downgrade: install.to_owned(),
+            newer: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
