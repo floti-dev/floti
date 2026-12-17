@@ -18,8 +18,8 @@ use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{
-    FAKE_AGENT_LOG_VAR, FakeAgent, FakeCodex, OtherAgent, OtherAgentBackend, PATIENCE, RunningHost,
-    TestClient, TestDirs,
+    FAKE_AGENT_LOG_VAR, FakeAgent, FakeAntigravity, FakeCodex, OtherAgent, OtherAgentBackend,
+    PATIENCE, RunningHost, TestClient, TestDirs,
 };
 use floti_protocol::channel::EventChannel;
 use floti_protocol::channel::from_payload;
@@ -1969,6 +1969,138 @@ async fn a_codex_session_started_outside_floti_is_listed_by_its_thread_until_cod
             .all(|session| session.host_session_id.is_some())
     })
     .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// The Antigravity sessions an overview lists.
+fn agy_sessions(overview: &SessionsOverview) -> Vec<&LiveSession> {
+    overview
+        .sessions
+        .iter()
+        .filter(|session| session.backend == BackendId::new("antigravity"))
+        .collect()
+}
+
+/// The fake agy's run log that `found` picks, polled up to the patience.
+async fn agy_log(agy: &FakeAntigravity, found: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        if let Some(log) = agy.logs().into_iter().find(|log| found(log)) {
+            return log;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no run of the fake agy matched in time: {:#?}",
+            agy.logs()
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agy_started_outside_floti_is_listed_from_when_its_tui_opens_until_it_exits() {
+    let world = ClaudeWorld::new();
+    let agy = FakeAntigravity::install(&world.dirs);
+    let outside_folder = world.folder("outside agy");
+    let hosted_folder = world.folder("hosted agy");
+    let mut config = todays_backends(&world.dirs, &world.endpoint, &world.config);
+    config
+        .backends
+        .retain(|backend| backend.id() != &BackendId::new("antigravity"));
+    config
+        .backends
+        .push(Arc::new(agy.backend()) as Arc<dyn AgentBackend>);
+    let host = RunningHost::start(config);
+    let mut client = world.client().await;
+    let first: SessionsOverview = match client.subscribe_on(9, "sessions:overview").await {
+        Message::Snapshot(snapshot) => from_payload(&snapshot.state).unwrap(),
+        other => panic!("no snapshot: {other:?}"),
+    };
+    assert!(agy_sessions(&first).is_empty(), "{first:?}");
+
+    // Started in a terminal of its own, outside the host: its TUI is open
+    // and nobody has typed a prompt.
+    let outside = agy.start_outside(&outside_folder);
+    let log = agy_log(&agy, |log| log["listening"] == true).await;
+    let conversation = log["conversation"].as_str().unwrap().to_owned();
+    assert!(log["prompts"].as_array().is_none_or(Vec::is_empty));
+    let lock = agy.presence_lock(&conversation);
+    if floti_host::platform::file_holders::FileHolders::holders(
+        &floti_host::platform::file_holders::Native,
+        &lock,
+    ) == Knowable::Unknown
+    {
+        // This OS cannot say who holds a file yet: agy's sessions are
+        // Unknown, and none is listed rather than one guessed.
+        let overview: SessionsOverview = match client.subscribe_on(10, "sessions:overview").await {
+            Message::Snapshot(snapshot) => from_payload(&snapshot.state).unwrap(),
+            other => panic!("no snapshot: {other:?}"),
+        };
+        assert!(agy_sessions(&overview).is_empty(), "{overview:?}");
+        outside.quit();
+        host.stop(HostStopReason::Stop).await;
+        return;
+    }
+
+    // Listed with the folder it started in, from agy's conversation
+    // metadata, which agy writes as it creates the conversation.
+    let listed = next_on(&mut client, 9, |overview: &SessionsOverview| {
+        let agy = agy_sessions(overview);
+        agy.len() == 1 && agy[0].cwd.is_some()
+    })
+    .await;
+    let session = agy_sessions(&listed)[0];
+    assert_eq!(session.host_session_id, None);
+    assert_eq!(session.key.as_deref(), Some(conversation.as_str()));
+    assert_eq!(
+        session.conversation_id.as_deref(),
+        Some(conversation.as_str())
+    );
+    assert_eq!(session.shared_process, None, "its own process");
+    assert_eq!(session.details_pending, None);
+    assert_eq!(
+        std::fs::canonicalize(session.cwd.as_deref().unwrap()).unwrap(),
+        std::fs::canonicalize(&outside_folder).unwrap(),
+        "the folder it started in"
+    );
+
+    // An agy session the host runs is listed once, as the host's: its own
+    // presence lock is claimed, not listed again.
+    let hosted = client
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: Some(BackendId::new("antigravity")),
+            cwd: text(&hosted_folder),
+            opening_prompt: Some("plan the release".to_owned()),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    let listed = next_on(&mut client, 9, |overview: &SessionsOverview| {
+        let agy = agy_sessions(overview);
+        agy.len() == 2
+            && agy.iter().any(|session| {
+                session.host_session_id == Some(hosted.id) && session.conversation_id.is_some()
+            })
+    })
+    .await;
+    let others: Vec<_> = agy_sessions(&listed)
+        .into_iter()
+        .filter(|session| session.host_session_id.is_none())
+        .collect();
+    assert_eq!(others.len(), 1, "{listed:#?}");
+    assert_eq!(others[0].key.as_deref(), Some(conversation.as_str()));
+
+    // It exits, lets its lock go and leaves the list; its file stays.
+    outside.quit();
+    next_on(&mut client, 9, |overview: &SessionsOverview| {
+        agy_sessions(overview)
+            .iter()
+            .all(|session| session.host_session_id.is_some())
+    })
+    .await;
+    assert!(lock.exists(), "agy leaves its presence file behind");
     host.stop(HostStopReason::Stop).await;
 }
 

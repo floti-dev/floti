@@ -19,8 +19,8 @@ use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{
-    FakeAgent, FakeAgentBackend, FakeCodex, GitRepo, HostProcess, PATIENCE, RunningHost,
-    TestClient, TestDirs, record_test_host,
+    FakeAgent, FakeAgentBackend, FakeAntigravity, FakeCodex, GitRepo, HostProcess, PATIENCE,
+    RunningHost, TestClient, TestDirs, record_test_host,
 };
 use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::agent_browser::{
@@ -2175,5 +2175,108 @@ async fn a_hosted_codex_sessions_thread_held_after_it_ends_is_never_listed_as_st
 
     outside.quit();
     drop(server);
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A fake agy run's conversation, once the run is listening in `cwd`.
+async fn agy_conversation(agy: &FakeAntigravity, cwd: &Path) -> String {
+    eventually("the fake agy listens", async || {
+        agy.logs().into_iter().find_map(|log| {
+            (log["listening"] == true
+                && log["cwd"]
+                    .as_str()
+                    .is_some_and(|logged| same_folder(Path::new(logged), cwd)))
+            .then(|| log["conversation"].as_str().unwrap().to_owned())
+        })
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_list_shows_an_agy_started_elsewhere_once_and_a_hosted_one_as_the_hosts() {
+    let world = World::new();
+    let agy = FakeAntigravity::install(&world.dirs);
+    let mut config = world.config();
+    config
+        .backends
+        .retain(|backend| backend.id() != &BackendId::new("antigravity"));
+    config
+        .backends
+        .push(Arc::new(agy.backend()) as Arc<dyn AgentBackend>);
+    let host = RunningHost::start(config);
+    let mut client = world.client().await;
+    let caller = world
+        .claude_session(&mut client, &world.folder("caller"), "caller", None)
+        .await;
+    client.subscribe_on(40, "sessions:overview").await;
+
+    let elsewhere = world.folder("elsewhere");
+    let outside = agy.start_outside(&elsewhere);
+    let other = agy_conversation(&agy, &elsewhere).await;
+    if floti_host::platform::file_holders::FileHolders::holders(
+        &floti_host::platform::file_holders::Native,
+        &agy.presence_lock(&other),
+    ) == Knowable::Unknown
+    {
+        // This OS cannot say who holds a file yet: no agy session started
+        // elsewhere is listed at all.
+        outside.quit();
+        host.stop(HostStopReason::Stop).await;
+        return;
+    }
+
+    let hosted_folder = world.folder("hosted agy");
+    let hosted = start(
+        &mut client,
+        &hosted_folder,
+        "hosted agy",
+        Some(BackendId::new("antigravity")),
+        Some("Begin."),
+    )
+    .await;
+    overview_where(
+        &mut client,
+        40,
+        "the hosted agy is in its conversation and the outside one is listed",
+        |overview| {
+            let agy: Vec<_> = overview
+                .sessions
+                .iter()
+                .filter(|session| session.backend == BackendId::new("antigravity"))
+                .collect();
+            agy.len() == 2
+                && agy.iter().any(|session| {
+                    session.host_session_id == Some(hosted.id) && session.conversation_id.is_some()
+                })
+                && agy.iter().any(|session| {
+                    session.key.as_deref() == Some(other.as_str()) && session.cwd.is_some()
+                })
+        },
+    )
+    .await;
+
+    let (failed, listing) = caller.list().await;
+    assert!(!failed, "{listing}");
+    assert_eq!(
+        listing.matches("agent        antigravity").count(),
+        2,
+        "{listing}"
+    );
+    assert_eq!(
+        listing.matches("started somewhere else").count(),
+        1,
+        "{listing}"
+    );
+    // The one started elsewhere is in the folder agy says it started in.
+    assert!(
+        listing.contains(&format!("{}", elsewhere.display())),
+        "{listing}"
+    );
+    assert!(
+        !listing.contains("unknown - the record carries no working directory"),
+        "{listing}"
+    );
+
+    outside.quit();
     host.stop(HostStopReason::Stop).await;
 }

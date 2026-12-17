@@ -1249,3 +1249,67 @@ fn a_skills_folder_linked_from_elsewhere_is_not_walked_into() {
         .unwrap();
     assert!(world.path("elsewhere/skills/far/SKILL.md").exists());
 }
+
+/// Claude Code, Codex and Antigravity, in the host's order.
+fn with_antigravity() -> AgentProjects {
+    use crate::agent::{antigravity, codex};
+    AgentProjects::new([
+        (BackendId::claude_code(), claude_code::workspace_support()),
+        (BackendId::new("codex"), codex::workspace_support()),
+        (
+            BackendId::new("antigravity"),
+            antigravity::workspace_support(),
+        ),
+    ])
+}
+
+#[test]
+fn a_folder_with_only_an_antigravity_projects_files_and_no_git_is_a_project() {
+    let world = Fixtures::new();
+    world.dir("repos/beta");
+    for marker in [
+        "alpha/GEMINI.md",
+        "alpha/.agent/rules/style.md",
+        "alpha/_agents/skills/plan/SKILL.md",
+    ] {
+        let _ = std::fs::remove_dir_all(world.path("repos/alpha"));
+        world.file(&format!("repos/{marker}"), "");
+        let result = world.scan_with(&["repos"], &with_antigravity());
+        assert_eq!(names(&result), sorted(&["alpha", "beta"]), "{marker}");
+        // A host without Antigravity sees none of them.
+        assert_eq!(names(&world.scan_of(&["repos"])), ["repos"], "{marker}");
+    }
+}
+
+#[test]
+fn the_shared_files_are_counted_for_codex_and_antigravity_and_gemini_md_for_antigravity_alone() {
+    let world = Fixtures::new();
+    for (path, content) in [
+        ("AGENTS.md", "# rules"),
+        ("GEMINI.md", "# gemini"),
+        (".agents/skills/plan/SKILL.md", ""),
+        (".agents/rules/style.md", ""),
+    ] {
+        world.file(&format!("project/{path}"), content);
+    }
+    let inventory = read_inventory(&world.path("project"), &with_antigravity());
+    assert_eq!(
+        inventory.backends,
+        Some(vec![
+            BackendInventory {
+                backend: BackendId::new("codex"),
+                files: vec!["AGENTS.md".into(), ".agents/".into()],
+                skills: 1,
+                commands: None,
+                agents: None,
+            },
+            BackendInventory {
+                backend: BackendId::new("antigravity"),
+                files: vec!["AGENTS.md".into(), "GEMINI.md".into(), ".agents/".into()],
+                skills: 1,
+                commands: None,
+                agents: None,
+            },
+        ])
+    );
+}

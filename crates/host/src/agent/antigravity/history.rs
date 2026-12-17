@@ -107,8 +107,9 @@ pub fn metadata_file(state_dir: &Path) -> PathBuf {
 /// The folder each conversation ran in, by id lower-cased, as agy's metadata
 /// named it at its last good read. Read again only when the file changed; a
 /// read that fails (a file agy is rewriting, or one past [`MAX_METADATA`])
-/// keeps the last good one and is tried again on the next pass.
-fn folders(state_dir: &Path) -> HashMap<String, String> {
+/// keeps the last good one and is tried again on the next pass. History and
+/// the registry ([`super::registry`]) both read it here.
+pub(crate) fn folders(state_dir: &Path) -> HashMap<String, String> {
     let file = metadata_file(state_dir);
     let stamp = std::fs::metadata(&file)
         .ok()

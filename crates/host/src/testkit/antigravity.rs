@@ -68,6 +68,52 @@ impl FakeAntigravity {
     }
 }
 
+impl FakeAntigravity {
+    /// Starts it in `cwd` as a person does in a terminal of their own,
+    /// outside any host, its input held open until it is told to quit
+    /// ([`OutsideAntigravity::quit`]) or dropped, which ends it.
+    pub fn start_outside(&self, cwd: &Path) -> OutsideAntigravity {
+        let child = std::process::Command::new(node())
+            .arg(fake_script())
+            .current_dir(cwd)
+            .env(crate::agent::antigravity::STATE_DIR_ENV, &self.state)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("start the fake agy");
+        OutsideAntigravity { child }
+    }
+
+    /// The presence lock of `conversation`.
+    pub fn presence_lock(&self, conversation: &str) -> PathBuf {
+        self.state
+            .join(crate::agent::antigravity::registry::PRESENCE_DIR)
+            .join(format!("{conversation}.lock"))
+    }
+}
+
+/// The fake agy run outside any host, ended when dropped.
+#[derive(Debug)]
+pub struct OutsideAntigravity {
+    child: std::process::Child,
+}
+
+impl OutsideAntigravity {
+    /// Ends its input, which quits it, and waits for it.
+    pub fn quit(mut self) {
+        drop(self.child.stdin.take());
+        self.child.wait().expect("the fake agy ends");
+    }
+}
+
+impl Drop for OutsideAntigravity {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// The fake's script in the repository.
 pub fn fake_script() -> PathBuf {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))

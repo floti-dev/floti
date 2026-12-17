@@ -39,13 +39,15 @@
 //! [`STATE_DIR_ENV`], a variable the real agy never reads; Floti never sets
 //! `USERPROFILE` for a launch.
 
+pub mod config;
 pub mod history;
 pub mod hook;
 pub mod launch;
+pub mod registry;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::{PoisonError, RwLock};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
@@ -63,6 +65,7 @@ use super::{
     ResumeRequest, Resumer, StatusOrigin, TestedVersions, ToolRule, Transcript, Version,
     VersionCheck,
 };
+use super::{ConfigSource, LiveRecord};
 use crate::agent::ask;
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{CommandShell, Native as NativeShell, ShellFamily};
@@ -70,6 +73,8 @@ use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
 use crate::platform::private_files::{Native as PrivateNative, PrivateFiles};
 use crate::{Error, Result};
+use floti_protocol::Knowable;
+use floti_protocol::channels::workspace::{ConfigFile, EffectiveView};
 
 /// The backend's id.
 pub const ID: &str = "antigravity";
@@ -169,15 +174,22 @@ pub struct AntigravityBackend {
     /// the file it runs is unchanged ([`KeptVersion`]), as agy updates
     /// itself in place.
     version: KeptVersion,
+    /// Its presence locks, read on their own cadence ([`registry`]).
+    registry: crate::agent::lock_registry::Cached,
 }
 
 impl AntigravityBackend {
     pub fn new(settings: AntigravitySettings) -> Self {
+        let registry = registry::cached(
+            settings.state_dir.clone(),
+            Arc::new(crate::platform::file_holders::Native),
+        );
         Self {
             id: BackendId::new(ID),
             settings,
             chosen: RwLock::new(None),
             version: KeptVersion::new(),
+            registry,
         }
     }
 
@@ -385,11 +397,19 @@ pub fn walk_root(cwd: &Path) -> PathBuf {
 }
 
 /// How agy takes a workspace: it reads `AGENTS.md` and `GEMINI.md` itself,
-/// and the portable skills.
+/// and the portable skills. What it keeps in a project is those two files
+/// and its `.agents/` folder, under each name it reads that folder by
+/// ([`config::AGENTS_FOLDERS`]); `AGENTS.md` and `.agents/` are Codex's too.
 pub fn workspace_support() -> WorkspaceSupport {
     WorkspaceSupport::taking(
-        ["AGENTS.md", "GEMINI.md"],
+        config::INSTRUCTION_FILES,
         [WorkspacePart::Instructions, WorkspacePart::Skills],
+    )
+    .keeping(
+        config::INSTRUCTION_FILES
+            .into_iter()
+            .map(str::to_owned)
+            .chain(config::AGENTS_FOLDERS.map(|folder| format!("{folder}/"))),
     )
 }
 
@@ -476,6 +496,42 @@ impl AgentBackend for AntigravityBackend {
 
     fn workspace(&self) -> WorkspaceSupport {
         workspace_support()
+    }
+
+    /// Every live agy on the machine, from its held presence locks.
+    fn registry(&self) -> Option<Knowable<Vec<LiveRecord>>> {
+        Some(self.registry.get())
+    }
+
+    fn config(&self) -> Option<&dyn ConfigSource> {
+        Some(self)
+    }
+}
+
+/// agy's own config, read and never written ([`config`]).
+impl ConfigSource for AntigravityBackend {
+    fn config_files(&self, project: Option<&Path>) -> Result<Vec<ConfigFile>> {
+        config::config_files(&self.settings.state_dir, project, &self.credential_paths())
+    }
+
+    fn agent_config(&self) -> Option<crate::agent_config::AgentConfig> {
+        Some(AntigravityBackend::agent_config(self))
+    }
+
+    fn effective_view(&self, input: &crate::agent_config::EffectiveInput) -> Option<EffectiveView> {
+        Some(config::effective_view(self, input))
+    }
+
+    fn in_project(&self, rel_path: &str) -> Option<String> {
+        config::in_project(rel_path)
+    }
+
+    fn kept_out(&self, rel_path: &str) -> Option<&'static str> {
+        config::kept_out(rel_path)
+    }
+
+    fn kept_out_of_project(&self, rel_path: &str) -> Option<&'static str> {
+        config::kept_out_of_project(rel_path)
     }
 }
 

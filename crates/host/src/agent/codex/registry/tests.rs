@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use floti_protocol::Knowable;
 use rusqlite::Connection;
 
-use super::{Cached, LOCKS_DIR, plain_path, registry};
+use super::{Cached, LOCKS_DIR, plain_path, reader, registry};
 use crate::platform::file_holders::{FileHolders, Holder};
 use crate::testkit::TestDirs;
 
@@ -263,8 +263,10 @@ fn with_nothing_held_the_os_is_asked_once_and_no_database_is_opened() {
 fn cached(home: &Path, holders: &Arc<Holders>, clock: &Arc<Mutex<Instant>>) -> Cached {
     let clock = Arc::clone(clock);
     Cached::with(
-        home.to_path_buf(),
-        Arc::clone(holders) as Arc<dyn FileHolders>,
+        reader(
+            home.to_path_buf(),
+            Arc::clone(holders) as Arc<dyn FileHolders>,
+        ),
         Duration::from_secs(3),
         Box::new(move || *clock.lock().unwrap()),
         Box::new(|read| {
@@ -307,12 +309,11 @@ fn a_read_still_under_way_is_not_started_again_and_its_last_answer_stands() {
     let home = home(&dirs, &[OPEN]);
     let holders = Arc::new(Holders::default().held(OPEN));
     let clock = Arc::new(Mutex::new(Instant::now()));
-    let held: Arc<Mutex<Vec<super::Read>>> = Arc::default();
+    let held: Arc<Mutex<Vec<crate::agent::lock_registry::Read>>> = Arc::default();
     let parked = Arc::clone(&held);
     let at = Arc::clone(&clock);
     let registry = Cached::with(
-        home.clone(),
-        Arc::clone(&holders) as Arc<dyn FileHolders>,
+        reader(home.clone(), Arc::clone(&holders) as Arc<dyn FileHolders>),
         Duration::from_secs(3),
         Box::new(move || *at.lock().unwrap()),
         Box::new(move |read| {

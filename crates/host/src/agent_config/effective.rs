@@ -110,7 +110,14 @@ fn entries_from(
 ) -> Entries {
     let scope = match source {
         EffectiveSource::User => user_scope(base),
-        _ => project_scope(base, ConfigScopeKind::Project, None),
+        _ => {
+            let markers: Vec<String> = backend
+                .workspace()
+                .project_markers()
+                .map(str::to_owned)
+                .collect();
+            project_scope(base, ConfigScopeKind::Project, None, &markers)
+        }
     };
     let mut entries = Entries::default();
     for file in scope_files(backend, &scope).unwrap_or_default() {

@@ -10,7 +10,9 @@
 //! ([`ConfigSource::in_project`](crate::agent::ConfigSource::in_project)),
 //! except a file the agent keeps out of templates
 //! ([`ConfigSource::kept_out`](crate::agent::ConfigSource::kept_out)), which
-//! is reported instead; a project keeps every agent's files where they are.
+//! is reported instead; a project keeps every agent's files where they are,
+//! but one an agent keeps out of templates
+//! ([`ConfigSource::kept_out_of_project`](crate::agent::ConfigSource::kept_out_of_project)).
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -72,10 +74,14 @@ pub fn resolve_import(
                 ));
                 continue;
             }
-            if let Some(reason) = owner
-                .and_then(|agent| agent.backend.config())
-                .and_then(|source| source.kept_out(&member.rel_path))
-            {
+            let kept_out = match owner {
+                Some(agent) => agent
+                    .backend
+                    .config()
+                    .and_then(|source| source.kept_out(&member.rel_path)),
+                None => agents.kept_out_of_project(&member.rel_path),
+            };
+            if let Some(reason) = kept_out {
                 problems.push(reason.to_owned());
                 continue;
             }

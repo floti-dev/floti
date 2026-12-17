@@ -663,10 +663,35 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
 - Every live session an agent's own records list on the machine, whoever
   started it, is a `LiveRecord` (`AgentBackend::registry`), keyed by its
   backend and a key the backend gives it: Claude Code's pid, Codex's thread
-  id. The overview carries the key as `LiveSession.key` (protocol 4.13), and
+  id, Antigravity's conversation id. The overview carries the key as `LiveSession.key` (protocol 4.13), and
   the Sessions page, the tree (`live:<backend>:<key>`) and the session tools
   tell sessions apart by it, never by pid alone. A hosted session's own key
   is its record's, or its terminal's pid while it has none.
+- A registry built on lock files (`agent/lock_registry.rs`) asks the OS who
+  holds each file without opening or locking it (`platform/file_holders`:
+  the Restart Manager on Windows, `/proc/locks` on Linux; macOS is Unknown,
+  so no session of such a backend is listed there), one question over the
+  folder first and file by file only when one is held, and is read on a
+  cadence of its own (every 3 s, on a thread of its own), off the 750 ms
+  activity pass, which reads its last answer.
+- Antigravity's registry (`agent/antigravity/registry.rs`) is its presence
+  locks: `presence/<conversation id>.lock` in agy's state root, which agy
+  makes as its TUI opens, before any prompt, and holds with a byte-range lock
+  until it exits, leaving the file behind. A held one is a live agy keyed by
+  its conversation id, with or without a turn yet; its pid is agy's own, so a
+  hosted agy session claims its own record by its terminal's pid, then its
+  pin or its conversation, and is listed once. An agy reports its own status,
+  so its record says only that it is live: a hosted one reads as its reports
+  and hook say, and an outside one has no activity. Its folder is the one its
+  conversation started in, the first of its `WorkspaceURIs` in
+  `cache/conversation_metadata.json`, read by History's reader
+  (`agent/antigravity/history.rs`, `folders`) only while a lock is held; agy
+  writes the entry as it creates the conversation, and until then the
+  folder is unknown. Nothing else in the state root is opened: no
+  conversation database, transcript or credential. A record carries no
+  start time: a resume reopens the same presence file,
+  so its age is the conversation's, and a held lock is never a crashed
+  run's leftover.
 - Codex's registry (`agent/codex/registry.rs`) is the threads its server
   holds: `thread-writer-locks/<thread id>.lock` under `CODEX_HOME`, live
   while a process holds it. Who holds it is asked of the OS without opening
@@ -993,22 +1018,33 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
 - What each agent CLI keeps in a project is its backend's to say, as
   `WorkspaceSupport.project_files` (protocol 4.11): Claude Code's `.claude/`
   (and the settings and hooks in it), `CLAUDE.md` and `.mcp.json`; Codex's
-  `AGENTS.md`, `.agents/` and `.codex/`. Discovery takes a folder as a project
+  `AGENTS.md`, `.agents/` and `.codex/`; Antigravity's `AGENTS.md`,
+  `GEMINI.md` and `.agents/` (and `.agent/` and `_agents/`, which agy reads
+  as the same folder). Discovery takes a folder as a project
   for `.git` or any of those at its top level, from every backend the host
   runs (`discovery/inventory.rs`, `AgentProjects`), and never lists inside a
   marker. The inventory carries one `BackendInventory` for each backend with
   any of its files there, in the host's order: those files, and the skills,
   commands and subagents a session on it would be given, counted by the parts
   it takes (null where it takes none). The project page shows one
-  Configuration group per entry, and a host before 4.11 (no `backends`) the
+  Configuration group per entry, a file another backend's group lists too
+  marked as shared with it (`AGENTS.md` and `.agents/`, Codex's and
+  Antigravity's), and a host before 4.11 (no `backends`) the
   Claude-shaped flags it always had. Its Start names the backend
   `agents:list`'s `startsOn` gives: the host's own launch order with what is
-  ready now (`server/hosted/launch_backend.rs`).
+  ready now (`server/hosted/launch_backend.rs`). A config scope exists when
+  a folder holds any backend's project files at its top
+  (`agent_config/tree.rs`, `project_scope`, from
+  `ConfigAgents::project_markers`), never a list of its own.
 - Composition reads every backend whose config source says where it keeps
   its config (`ConfigAgents`, `agent_config/agents.rs`): Claude Code's
-  `~/.claude` and Codex's `$CODEX_HOME` (`agent/codex/config.rs`, which lists
+  `~/.claude`, Codex's `$CODEX_HOME` (`agent/codex/config.rs`, which lists
   its `AGENTS.md`, `config.toml`, skills, prompts, agents and rules and opens
-  no credential). `config:scopes` lists each one's own folder as a user scope
+  no credential) and Antigravity's state root (`agent/antigravity/config.rs`,
+  which lists its `settings.json` and `keybindings.json` and, in a project,
+  `AGENTS.md`, `GEMINI.md` and each `.agents` folder's skills, rules,
+  `mcp_config.json` and `hooks.json`; never `antigravity-oauth-token`, a
+  plugin's folder or any `auth.json`). `config:scopes` lists each one's own folder as a user scope
   naming its backend (`ConfigScope.backend`, protocol 4.12), then the
   profiles' folders once; a project's tree is every backend's listing of it,
   each file once. `config:effective` is the view a launch on the backend the
@@ -1017,12 +1053,26 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   Codex's view keeps, from the moment a `config.toml` is parsed, only the
   settings on an allow-list (`SHOWN_SETTINGS`) and each MCP server's name with
   its `command` or `url`, since secrets can sit anywhere in that file.
+  Antigravity's parses `settings.json` and each `mcp_config.json` into types
+  with a field only for what is shown: the settings on its allow-list
+  (`agentMode`, `agentViewOnStart`, `sharedServer`, `showFeedbackSurvey`,
+  `showTips`; never `sandboxProxy`, `trustedWorkspaces` or `permissions`),
+  and each server's name with its `command` or `url`, never its `headers`,
+  `env` or `args`. Its view is the skills and the `AGENTS.md` and
+  `GEMINI.md` of every folder agy walks from the working folder to the
+  repository's root, an overlay's that the walk does not reach, and the
+  walk's MCP servers, the nearest's first.
   A template import copies a file of an agent's own folder to where that
   agent keeps it in a project (`ConfigSource::in_project`: Codex's skills to
   `.agents/skills`, its agents and rules to `.codex/`), a project's file
   where it is, and never a credential. A file the agent's source keeps out
   (`ConfigSource::kept_out`), the user's own Codex `config.toml`, is left out
-  with a problem line saying why; a project's `.codex/config.toml` copies. The profile editor
+  with a problem line saying why; a project's `.codex/config.toml` copies.
+  Antigravity's `settings.json` is kept out too, and its key bindings have no
+  place in a project. A project's file an agent keeps out of templates
+  (`ConfigSource::kept_out_of_project`), Antigravity's `mcp_config.json` in
+  any `.agents` folder, whose servers' headers and environment can hold
+  tokens, is left out the same way. The profile editor
   shows Subagent and MCP only for a backend whose launch applies them, Claude
   Code alone, and asks the prediction of the chosen backend.
 - A workspace has two layers (`agent/workspace.rs`). The portable one,

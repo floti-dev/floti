@@ -15,10 +15,6 @@ fn is_dir(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|meta| meta.is_dir())
 }
 
-fn is_file(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|meta| meta.is_file())
-}
-
 /// The user scope: the agent's config folder itself, not a folder holding
 /// one.
 pub fn user_scope(config_dir: &Path) -> ConfigScope {
@@ -33,11 +29,17 @@ pub fn user_scope(config_dir: &Path) -> ConfigScope {
     }
 }
 
-/// A project's scope: its `.claude` folder and the `CLAUDE.md` and
-/// `.mcp.json` beside it, Codex's `.codex`, and the shared shape's
-/// `AGENTS.md` and `.agents`. It exists when the folder holds config in any
-/// of them.
-pub fn project_scope(path: &Path, kind: ConfigScopeKind, label: Option<&str>) -> ConfigScope {
+/// A project's scope. It exists when the folder holds any of `markers`, the
+/// project files the host's agents keep at a project's top (`.claude`,
+/// `CLAUDE.md`, `AGENTS.md`, `.agents`, `.codex`, `GEMINI.md`, ...), as
+/// [`ConfigAgents::project_markers`](super::ConfigAgents::project_markers)
+/// lists them. Existence only, so a marker that is a link is never walked.
+pub fn project_scope(
+    path: &Path,
+    kind: ConfigScopeKind,
+    label: Option<&str>,
+    markers: &[String],
+) -> ConfigScope {
     let base = normalize(path);
     let claude_dir = base.join(".claude");
     ConfigScope {
@@ -50,11 +52,9 @@ pub fn project_scope(path: &Path, kind: ConfigScopeKind, label: Option<&str>) ->
             },
             str::to_owned,
         ),
-        exists: is_dir(&claude_dir)
-            || is_file(&base.join("CLAUDE.md"))
-            || is_dir(&base.join(".agents"))
-            || is_file(&base.join("AGENTS.md"))
-            || is_dir(&base.join(".codex")),
+        exists: markers
+            .iter()
+            .any(|marker| std::fs::metadata(base.join(marker)).is_ok()),
         path: base.display().to_string(),
         claude_dir: claude_dir.display().to_string(),
         backend: None,
@@ -129,24 +129,74 @@ mod tests {
     use super::*;
     use crate::testkit::TestDirs;
 
+    /// The project markers of the backends `supports` describe, as the
+    /// host lists them.
+    fn markers(supports: &[floti_protocol::WorkspaceSupport]) -> Vec<String> {
+        let mut markers: Vec<String> = Vec::new();
+        for marker in supports
+            .iter()
+            .flat_map(|support| support.project_markers())
+        {
+            if !markers.iter().any(|seen| seen == marker) {
+                markers.push(marker.to_owned());
+            }
+        }
+        markers
+    }
+
+    /// Every backend's markers.
+    fn every_backends() -> Vec<String> {
+        use crate::agent::{antigravity, claude_code, codex};
+        markers(&[
+            claude_code::workspace_support(),
+            codex::workspace_support(),
+            antigravity::workspace_support(),
+        ])
+    }
+
     /// Whether a folder holding only `entry` (a folder when it ends in `/`)
-    /// is a scope that exists.
-    fn exists_with(dirs: &TestDirs, entry: &str) -> bool {
-        let folder = dirs.folder(&format!("holds {}", entry.trim_end_matches('/')));
+    /// is a scope that exists, read with `markers`.
+    fn exists_with(dirs: &TestDirs, entry: &str, markers: &[String]) -> bool {
+        let folder = dirs.folder(&format!(
+            "holds {} {}",
+            entry.trim_end_matches('/'),
+            markers.len()
+        ));
         if let Some(dir) = entry.strip_suffix('/') {
             std::fs::create_dir(folder.join(dir)).unwrap();
         } else if !entry.is_empty() {
             std::fs::write(folder.join(entry), "").unwrap();
         }
-        project_scope(&folder, ConfigScopeKind::Project, None).exists
+        project_scope(&folder, ConfigScopeKind::Project, None, markers).exists
     }
 
     #[test]
-    fn a_folder_with_config_in_either_shape_is_a_scope_that_exists() {
+    fn a_folder_with_any_backends_project_files_is_a_scope_that_exists() {
         let dirs = TestDirs::new();
-        assert!(!exists_with(&dirs, ""));
-        for entry in [".claude/", "CLAUDE.md", ".agents/", "AGENTS.md"] {
-            assert!(exists_with(&dirs, entry), "{entry}");
+        let every = every_backends();
+        assert!(!exists_with(&dirs, "", &every));
+        for entry in [
+            ".claude/",
+            "CLAUDE.md",
+            ".mcp.json",
+            ".agents/",
+            "AGENTS.md",
+            ".codex/",
+            "GEMINI.md",
+            ".agent/",
+            "_agents/",
+        ] {
+            assert!(exists_with(&dirs, entry, &every), "{entry}");
+        }
+    }
+
+    #[test]
+    fn a_scope_reads_the_markers_of_the_backends_the_host_has() {
+        let dirs = TestDirs::new();
+        let claude_only = markers(&[crate::agent::claude_code::workspace_support()]);
+        assert!(exists_with(&dirs, "CLAUDE.md", &claude_only));
+        for entry in ["GEMINI.md", "_agents/", ".codex/"] {
+            assert!(!exists_with(&dirs, entry, &claude_only), "{entry}");
         }
     }
 
@@ -163,7 +213,7 @@ mod tests {
         // Not configuration, so not listed.
         std::fs::write(folder.join(".agents").join("notes.md"), "").unwrap();
 
-        let scope = project_scope(&folder, ConfigScopeKind::Project, None);
+        let scope = project_scope(&folder, ConfigScopeKind::Project, None, &every_backends());
         let tree = read_tree(&backend, &scope);
         assert!(tree.errors.is_empty(), "{:?}", tree.errors);
         let listed: Vec<(ConfigFileKind, &str, &str)> = tree

@@ -100,7 +100,14 @@ impl ConfigAgents {
     /// config folder, else a project scope.
     pub fn scope(&self, path: &Path) -> ConfigScope {
         self.owning(path).map_or_else(
-            || project_scope(path, ConfigScopeKind::Project, None),
+            || {
+                project_scope(
+                    path,
+                    ConfigScopeKind::Project,
+                    None,
+                    &self.project_markers(),
+                )
+            },
             ConfigAgent::user_scope,
         )
     }
@@ -149,6 +156,17 @@ impl ConfigAgents {
         self.agents
             .iter()
             .any(|agent| is_credential(&agent.backend.credential_paths(), path))
+    }
+
+    /// Why any agent keeps a project's file at `rel_path` out of templates,
+    /// as the first that does says.
+    pub fn kept_out_of_project(&self, rel_path: &str) -> Option<&'static str> {
+        self.agents.iter().find_map(|agent| {
+            agent
+                .backend
+                .config()
+                .and_then(|source| source.kept_out_of_project(rel_path))
+        })
     }
 
     /// The top-level names a project file may sit under in a template: each
