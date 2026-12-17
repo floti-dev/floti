@@ -1,0 +1,927 @@
+// A stand-in for the Antigravity CLI (`agy`), shaped as 1.6.0 was measured in
+// the re-proof: everything a test can observe of it, deterministically and
+// with no network, so the host's tests never run the real one.
+//
+// - It refuses to start without FLOTI_ANTIGRAVITY_STATE_DIR, the state root a
+//   test gives it in place of `~/.gemini/antigravity-cli`, so no test can
+//   reach the real one. Its run log is `<state>/fake-agent/<pid>.json`, in the
+//   shared shape (`common.mjs`), written with its argv before anything else
+//   it does, a hook included.
+// - `--version` prints `1.6.0` (a `fake-version` file in the state root, else
+//   `FAKE_AGENT_VERSION`, changes it).
+// - Options: `--add-dir <dir>` (any number), `--settings <file>` (settings
+//   for this session only, never saved), `--no-server`, `--mode
+//   accept-edits|auto|plan` (anything else is refused, exit 1),
+//   `--model <id>`, `--effort <level>`, `-i/--prompt-interactive <prompt>`
+//   (the first turn), `--conversation <id>`. An unknown option is refused as
+//   a usage error (exit 2), and so is `-p` (print mode): the fake has only
+//   its TUI.
+// - Its mode: `--mode`, else the settings' `agentMode` (`""` is Default),
+//   else Auto, agy's own default.
+// - Folder trust: a working folder the settings' `trustedWorkspaces` do not
+//   name shows the trust question first, and nothing else happens until it
+//   is answered (`y` or Enter trusts it for this run). It is logged as
+//   `trustAsked`.
+// - What it loads: from its working folder up to the repository's root
+//   (`.git`), else the working folder alone, `AGENTS.md`, `GEMINI.md` and
+//   `.agents/{rules,skills}`, outermost first; from each `--add-dir` folder
+//   (and nothing above it) the same, and `.agents/hooks.json` and
+//   `.agents/mcp_config.json`. It logs its instructions with the `--add-dir`
+//   folders' first, then its walk's, each folder's instruction files then
+//   its always-on rules' bodies (agy's own order was not measured), then the
+//   skills it
+//   found as `- \`<name>\`: <description> (<path of its SKILL.md>)`; the
+//   skills are in `skills` too. MCP servers are `mcpServers` in
+//   `mcp_config.json`, each `{ url, headers }`; the bearer is read from the
+//   `Authorization` header as written, since agy expands no variable there.
+// - Hooks: `SessionStart` at the first prompt (never at startup, and none on
+//   a `--conversation` resume), `PreInvocation` as each turn begins,
+//   `PreToolUse` before each tool (its matcher `*`), `PostToolUse` after one
+//   that ran, `Stop` when a turn ends. A hook command runs through `cmd.exe
+//   /d /s /c "<command>"` on Windows and `sh -c` elsewhere, in the folder
+//   holding its `hooks.json`, with the event as camelCase JSON on its input
+//   and the environment passed on with `ANTIGRAVITY_CONVERSATION_ID` added.
+//   Its answer is read as agy reads it: `{"decision": ...}` with exit 0,
+//   where `auto_approve` lets the tool run, `force_ask` asks, `deny` (or
+//   `deny_unless_prior_grant`) refuses, and anything else (`allow`, `{}`,
+//   nothing, a non-zero exit, output that is not JSON, a timeout) is no
+//   answer, logged in `hookFailures` where it failed. Each run is logged in
+//   `hooks` as `{ event, answer }`.
+// - Its settings' `permissions.deny` refuses what it names whatever the hook
+//   answered; `permissions.allow` runs an MCP tool it names unasked.
+// - With no answer, its mode decides: Default runs a read and asks the rest;
+//   Accept edits runs reads and writes; Plan runs reads and writes (agy's
+//   Plan ran an unanswered write) and asks the rest; Auto runs reads,
+//   writes, commands and searches, and asks before an MCP tool. Asked, `y`
+//   allows and `n` or Escape declines.
+// - Its status is OSC 7501 reports of its own, ended by BEL, only with
+//   `AGY_CLI_OSC7501=on` (without it, it writes the query `ESC]7501;?BEL`
+//   and no report): `idle` at startup, `working` as a turn begins, `done`
+//   when it ends, `blocked`/`kind=permission` while it asks, `idle` when a
+//   turn is interrupted. With `AGY_CLI_OSC7501_MESSAGES=brief` a report's
+//   `msg` is fixed text.
+//
+// Its input: bracketed paste, submitted by CR, its stop key Escape (which
+// declines what it asks or interrupts a running turn). Ctrl+C once arms its
+// exit and twice exits.
+//
+// Commands typed at its prompt, as the other fakes have them:
+//   /exit, /crash [code], /busy <ms>|hold, /idle, /flood <n>, /shell <cmd>,
+//   /report <state> [text]
+//   /wait        a turn that asks at its own prompt
+//   /act <kind> <target>  one of its tools as its model would call it:
+//                `read <path>` (read_file), `write <path>` (write_file),
+//                `run <command line>` (run_command) or `fetch <query>`
+//                (search_web). Logged in `actions` as
+//                `{ kind, target, answer, outcome, asked }`.
+//   /mcp <server> <tool> [json]  call_mcp_tool on a server its
+//                `mcp_config.json` named; logged in `mcpCalls`.
+//   anything else  a prompt: a turn, recorded and answered
+
+import { randomUUID } from 'node:crypto'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import {
+  ENABLE_BRACKETED_PASTE,
+  fakeVersion,
+  holdWhile,
+  InputReader,
+  parseArgv,
+  RunLog,
+  runShell,
+  UsageError,
+  watchOwner
+} from './common.mjs'
+
+const BACKEND = 'antigravity'
+const STATE_ENV = 'FLOTI_ANTIGRAVITY_STATE_DIR'
+const MODES = ['accept-edits', 'auto', 'plan']
+const argv = process.argv.slice(2)
+const out = (text) => process.stdout.write(text)
+const onWindows = process.platform === 'win32'
+
+const OPTION_SPEC = (() => {
+  const options = {}
+  const add = (spellings, key, arity) => {
+    for (const spelling of spellings) options[spelling] = { key, arity }
+  }
+  add(['-v', '--version'], 'version', 'flag')
+  add(['--add-dir'], 'addDir', 'repeat')
+  add(['--settings'], 'settings', 'repeat')
+  add(['--no-server'], 'noServer', 'flag')
+  add(['--mode'], 'mode', 'value')
+  add(['--model'], 'model', 'value')
+  add(['--effort'], 'effort', 'value')
+  add(['-i', '--prompt-interactive'], 'prompt', 'value')
+  add(['-p', '--print'], 'print', 'value')
+  add(['--conversation'], 'conversation', 'value')
+  return { options, commands: [] }
+})()
+
+let parsed
+try {
+  parsed = parseArgv(argv, OPTION_SPEC)
+} catch (err) {
+  if (!(err instanceof UsageError)) throw err
+  process.stderr.write(`error: ${err.message}\n`)
+  process.exit(2)
+}
+const opts = parsed.options
+
+const state = (process.env[STATE_ENV] ?? '').trim()
+const stateFile = (name) => (state === '' ? null : join(state, name))
+
+/** Its `fake-version` file, else `FAKE_AGENT_VERSION`, else 1.6.0. */
+function reportedVersion() {
+  const file = stateFile('fake-version')
+  const written = file !== null && existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
+  return written === '' ? fakeVersion('1.6.0') : written
+}
+const VERSION = reportedVersion()
+
+if (opts.version) {
+  out(`${VERSION}\n`)
+  process.exit(0)
+}
+
+if (state === '') {
+  process.stderr.write(`error: the fake agy runs only with ${STATE_ENV} set, so it never reads ~/.gemini\n`)
+  process.exit(1)
+}
+if (opts.print !== undefined) {
+  process.stderr.write('error: the fake agy has no print mode; it runs only its TUI\n')
+  process.exit(2)
+}
+if (parsed.positionals.length > 0) {
+  process.stderr.write(`error: unexpected argument '${parsed.positionals[0]}'\n`)
+  process.exit(2)
+}
+if (opts.mode !== undefined && !MODES.includes(opts.mode)) {
+  process.stderr.write(`error: unrecognized --mode value "${opts.mode}" (accepted: ${MODES.join(', ')})\n`)
+  process.exit(1)
+}
+
+const cwd = process.cwd()
+const conversation = opts.conversation ?? randomUUID()
+const resumed = opts.conversation !== undefined
+const addDirs = (opts.addDir ?? []).map((dir) => resolve(dir))
+
+// The run log, written with its argv before anything else.
+const runLog = new RunLog(state, {
+  backend: BACKEND,
+  argv,
+  conversation,
+  resumed,
+  model: opts.model ?? null,
+  effort: opts.effort ?? null,
+  noServer: opts.noServer === true,
+  addDirs,
+  settingsFiles: opts.settings ?? [],
+  mode: null,
+  trusted: null,
+  trustAsked: false,
+  permissions: { deny: [], allow: [] },
+  quietScreens: null,
+  instructions: '',
+  skills: {},
+  hookCommands: {},
+  hookFailures: [],
+  launchDir: (process.env.FLOTI_LAUNCH_DIR ?? '').trim() || null,
+  reports: process.env.AGY_CLI_OSC7501 === 'on',
+  hooks: [],
+  actions: [],
+  mcpCalls: []
+})
+const log = runLog.data
+const saveLog = () => runLog.save()
+saveLog()
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+const settings = {}
+for (const file of opts.settings ?? []) {
+  let read
+  try {
+    read = JSON.parse(readFileSync(resolve(file), 'utf8'))
+  } catch (error) {
+    process.stderr.write(`error: --settings ${file}: ${String(error.message)}\n`)
+    process.exit(1)
+  }
+  Object.assign(settings, read)
+  log.settings.push({ source: 'settings', path: resolve(file), value: read })
+}
+const mode = opts.mode ?? (settings.agentMode === '' ? 'default' : (settings.agentMode ?? 'auto'))
+log.mode = mode
+const denyRules = settings.permissions?.deny ?? []
+const allowRules = settings.permissions?.allow ?? []
+log.permissions = { deny: denyRules, allow: allowRules }
+log.quietScreens = {
+  agentViewOnStart: settings.agentViewOnStart ?? null,
+  showFeedbackSurvey: settings.showFeedbackSurvey ?? null,
+  showTips: settings.showTips ?? null
+}
+const samePath = (a, b) => (onWindows ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b))
+log.trusted = (settings.trustedWorkspaces ?? []).some((folder) => samePath(folder, cwd))
+
+// ---------------------------------------------------------------------------
+// What it loads
+// ---------------------------------------------------------------------------
+
+function repoRoot() {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, '.git'))) return dir
+    if (dirname(dir) === dir) return cwd
+  }
+}
+
+/** The folders from `root` down to the working folder, outermost first. */
+function walk(root) {
+  const folders = []
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    folders.unshift(dir)
+    if (dir === root || dirname(dir) === dir) return folders
+  }
+}
+
+function frontMatter(text) {
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/.exec(text)
+  const fields = {}
+  for (const line of (match?.[1] ?? '').split(/\r?\n/)) {
+    const pair = /^([A-Za-z_-]+):\s*(.*)$/.exec(line)
+    if (pair !== null) fields[pair[1]] = pair[2].trim()
+  }
+  return { fields, body: match === null ? text : text.slice(match[0].length) }
+}
+
+const listDir = (folder) => {
+  try {
+    return readdirSync(folder, { withFileTypes: true })
+  } catch {
+    return []
+  }
+}
+const isDir = (path) => {
+  try {
+    return statSync(path).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+const loaded = []
+const ruleParts = []
+const skillLines = []
+const servers = {}
+
+function load(folder) {
+  for (const name of ['AGENTS.md', 'GEMINI.md']) {
+    const file = join(folder, name)
+    if (existsSync(file)) {
+      log.instructionFiles.push(file)
+      loaded.push(readFileSync(file, 'utf8'))
+    }
+  }
+  const rules = join(folder, '.agents', 'rules')
+  for (const entry of listDir(rules).filter((entry) => entry.name.endsWith('.md')).sort((a, b) => a.name.localeCompare(b.name))) {
+    const { fields, body } = frontMatter(readFileSync(join(rules, entry.name), 'utf8'))
+    if (fields.trigger === 'always_on') {
+      loaded.push(body)
+      ruleParts.push(body)
+    }
+  }
+  const skills = join(folder, '.agents', 'skills')
+  for (const entry of listDir(skills)) {
+    const skillFile = join(skills, entry.name, 'SKILL.md')
+    if (!isDir(join(skills, entry.name)) || !existsSync(skillFile)) continue
+    const { fields } = frontMatter(readFileSync(skillFile, 'utf8'))
+    const name = fields.name ?? entry.name
+    if (name in log.skills) continue
+    log.skills[name] = skillFile
+    skillLines.push(`- \`${name}\`: ${fields.description ?? ''} (${skillFile})`)
+  }
+}
+
+function loadLaunchFolder(folder) {
+  load(folder)
+  const hooksFile = join(folder, '.agents', 'hooks.json')
+  if (existsSync(hooksFile)) {
+    const hooks = JSON.parse(readFileSync(hooksFile, 'utf8'))
+    for (const events of Object.values(hooks)) {
+      for (const [event, entries] of Object.entries(events ?? {})) {
+        for (const entry of entries ?? []) {
+          const handlers = Array.isArray(entry?.hooks) ? entry.hooks : [entry]
+          for (const handler of handlers) {
+            if (handler?.type !== 'command' || typeof handler.command !== 'string') continue
+            ;(log.hookCommands[event] ??= []).push({
+              command: handler.command,
+              timeout: Number(handler.timeout) || 30,
+              folder: join(folder, '.agents')
+            })
+          }
+        }
+      }
+    }
+  }
+  const mcpFile = join(folder, '.agents', 'mcp_config.json')
+  if (existsSync(mcpFile)) {
+    const config = JSON.parse(readFileSync(mcpFile, 'utf8'))
+    for (const [name, server] of Object.entries(config.mcpServers ?? {})) {
+      const header = server?.headers?.Authorization ?? ''
+      const bearer = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : null
+      const url = server?.url ?? server?.serverUrl ?? null
+      servers[name] = { url, bearer }
+      log.mcpServers[name] = { url, bearer }
+    }
+  }
+}
+
+/**
+ * Everything it loads, the `--add-dir` folders first, then its walk. agy
+ * 1.6.0 was seen to load all of it; the order it gives them in was not
+ * measured, so this order is the fake's choice.
+ */
+function loadAll() {
+  for (const folder of addDirs) loadLaunchFolder(folder)
+  for (const folder of walk(repoRoot())) load(folder)
+  const parts = [...loaded]
+  if (skillLines.length > 0) parts.push(`<skills>\n${skillLines.join('\n')}\n</skills>`)
+  log.instructions = parts.join('\n\n')
+  log.composedInstructions = ruleParts.length > 0 ? ruleParts.join('\n\n') : null
+}
+
+// ---------------------------------------------------------------------------
+// Hooks
+// ---------------------------------------------------------------------------
+
+const transcriptPath = join(state, 'brain', conversation, '.system_generated', 'logs', 'transcript_full.jsonl')
+let lastUserInput = ''
+let stepIdx = 0
+let sessionStarted = resumed
+
+function hookDelayMs() {
+  try {
+    return Number(readFileSync(join(state, 'hook-delay-ms'), 'utf8').trim()) || 0
+  } catch {
+    return 0
+  }
+}
+
+/** Runs the hooks for `event` with `fields` added; answers `allow`, `ask`, `deny` or `none`. */
+function runHook(event, fields = {}) {
+  const commands = log.hookCommands[event] ?? []
+  if (commands.length === 0) return 'none'
+  const input = JSON.stringify({
+    artifactDirectoryPath: join(state, 'brain', conversation),
+    conversationId: conversation,
+    cwd,
+    hookEventName: event,
+    lastUserInput,
+    modelName: opts.model === undefined ? 'gemini-fake-low' : `${opts.model}-${opts.effort ?? 'low'}`,
+    rootConversationId: conversation,
+    transcriptPath,
+    workspacePaths: [cwd, ...addDirs],
+    ...fields
+  })
+  const env = { ...process.env, ANTIGRAVITY_CONVERSATION_ID: conversation }
+  let answer = 'none'
+  for (const { command, timeout, folder } of commands) {
+    const ran = onWindows
+      ? spawnSync(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${command}"`], {
+          input,
+          encoding: 'utf8',
+          env,
+          cwd: folder,
+          timeout: timeout * 1000,
+          windowsHide: true,
+          windowsVerbatimArguments: true
+        })
+      : spawnSync('sh', ['-c', command], { input, encoding: 'utf8', env, cwd: folder, timeout: timeout * 1000 })
+    const delay = hookDelayMs()
+    if (delay > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delay)
+    const said = readAnswer(event, ran)
+    if (said === 'deny') answer = 'deny'
+    else if (said === 'ask' && answer !== 'deny') answer = 'ask'
+    else if (said === 'allow' && answer === 'none') answer = 'allow'
+  }
+  log.hooks.push({ event, answer })
+  saveLog()
+  return answer
+}
+
+/** What one hook run said, as agy reads it; a failure is logged and is no answer. */
+function readAnswer(event, ran) {
+  const failed = (why) => {
+    log.hookFailures.push({ event, why, stdout: ran.stdout ?? '', stderr: ran.stderr ?? '' })
+    return 'none'
+  }
+  if (ran.error !== undefined) return failed(String(ran.error.message))
+  if (ran.status !== 0) return failed(`exit status ${String(ran.status)}`)
+  const printed = (ran.stdout ?? '').trim()
+  if (printed === '') return 'none'
+  let output
+  try {
+    output = JSON.parse(printed)
+  } catch {
+    return failed('failed to unmarshal the hook output')
+  }
+  switch (output?.decision) {
+    case 'auto_approve':
+      return 'allow'
+    case 'force_ask':
+      return 'ask'
+    case 'deny':
+    case 'deny_unless_prior_grant':
+      return 'deny'
+    default:
+      // `allow`, `ask` and `{}` leave the call to agy's own checks.
+      return 'none'
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Its rules
+// ---------------------------------------------------------------------------
+
+/** A glob in a rule: `**` crosses folders, `*` does not. */
+function globMatches(pattern, text) {
+  const norm = (value) => (onWindows ? value.replaceAll('\\', '/').toLowerCase() : value)
+  const source = norm(pattern)
+    .split(/(\*\*|\*)/)
+    .map((part) => (part === '**' ? '.*' : part === '*' ? '[^/]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')))
+    .join('')
+  return new RegExp(`^${source}$`).test(norm(text))
+}
+
+/** Whether a rule in agy's spelling names `call`. */
+function ruleMatches(rule, call) {
+  const match = /^([a-z_]+)\((.*)\)$/.exec(rule.trim())
+  if (match === null) return false
+  const [, kind, subject] = match
+  switch (kind) {
+    case 'command': {
+      if (call.name !== 'run_command') return false
+      if (subject === '*') return true
+      const line = String(call.args.CommandLine ?? '').trim()
+      return line === subject || line.startsWith(`${subject} `)
+    }
+    case 'read_file':
+      return call.name === 'read_file' && globMatches(subject, resolve(cwd, String(call.args.Path ?? '')))
+    case 'write_file':
+      return call.name === 'write_file' && globMatches(subject, resolve(cwd, String(call.args.Path ?? '')))
+    case 'mcp':
+      return call.name === 'call_mcp_tool' && globMatches(subject, `${String(call.args.ServerName)}/${String(call.args.ToolName)}`)
+    default:
+      return false
+  }
+}
+
+const deniedByRule = (call) => denyRules.some((rule) => ruleMatches(rule, call))
+const allowedByRule = (call) => allowRules.some((rule) => ruleMatches(rule, call))
+
+/** Whether agy's mode runs `call` with no hook answer and no rule; otherwise it asks. */
+function modeRuns(call) {
+  const kind = {
+    read_file: 'read',
+    write_file: 'write',
+    run_command: 'command',
+    search_web: 'web',
+    call_mcp_tool: 'mcp'
+  }[call.name]
+  switch (mode) {
+    case 'auto':
+      return kind !== 'mcp'
+    case 'accept-edits':
+    case 'plan':
+      return kind === 'read' || kind === 'write'
+    default:
+      return kind === 'read'
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The screen and its status
+// ---------------------------------------------------------------------------
+
+let exiting = false
+function exit(code) {
+  if (exiting) return
+  exiting = true
+  log.exitCode = code
+  saveLog()
+  process.exit(code)
+}
+
+const brief = process.env.AGY_CLI_OSC7501_MESSAGES === 'brief'
+const b64 = (text) => Buffer.from(text, 'utf8').toString('base64')
+
+/** Writes an OSC 7501 report of its own, ended by BEL, where it was told the terminal takes them. */
+function report(fields, message = null) {
+  if (!log.reports) return
+  const all = [fields[0], ...fields.slice(1), 'app=antigravity']
+  if (message !== null) all.push(`msg=${b64(message)}`)
+  out(`\x1b]7501;${all.join(':')}\x07`)
+}
+
+let buffer = ''
+let question = null
+const runningTurns = []
+const queuedLines = []
+let toolTurn = false
+let done = false
+let armedExit = false
+
+const drawPrompt = () => out(`\r\x1b[2K> ${buffer.replaceAll('\n', '\r\n  ')}`)
+
+function answer(text) {
+  out(`\r\n${text}\r\n\r\n`)
+  drawPrompt()
+}
+
+/** A turn begins: its first prompt starts the session, then PreInvocation. */
+function turnBegan(line) {
+  lastUserInput = line
+  done = false
+  report(['state=working'])
+  if (!sessionStarted) {
+    sessionStarted = true
+    runHook('SessionStart')
+  }
+  runHook('PreInvocation', { initialNumSteps: 1, invocationNum: 0 })
+}
+
+/** A turn is over: Stop and `done`, or `idle` alone when it was interrupted. */
+function turnEnded({ interrupted = false } = {}) {
+  if (interrupted) {
+    report(['state=idle'])
+  } else {
+    runHook('Stop', { continuationActive: false, error: '', executionNum: 0, fullyIdle: true, terminationReason: 'NO_TOOL_CALL' })
+    report(['state=done'], brief ? 'Task complete' : 'Done.')
+  }
+  done = !interrupted
+  holdWhile(join(state, 'hold-reading'))
+}
+
+const busy = () => runningTurns.length > 0 || toolTurn
+
+function endTurn(running, text, { interrupted = false } = {}) {
+  const at = runningTurns.indexOf(running)
+  if (at < 0) return
+  runningTurns.splice(at, 1)
+  if (running.timer !== null) clearTimeout(running.timer)
+  if (runningTurns.length === 0) turnEnded({ interrupted })
+  answer(text)
+  drainQueue()
+}
+
+function drainQueue() {
+  while (queuedLines.length > 0 && question === null && !busy()) run(queuedLines.shift())
+}
+
+function submit(line, key) {
+  log.received.push(line)
+  log.submitKeys.push(key)
+  if (busy() && line.trim() !== '/idle') {
+    queuedLines.push(line)
+    log.queued.push(line)
+    saveLog()
+    return
+  }
+  saveLog()
+  run(line)
+}
+
+/** Asks at its own prompt, reporting it waits on a person; `answered(yes)` gets the key. */
+function ask(prompt, answered) {
+  report(['state=blocked', 'kind=permission'], brief ? 'Approve Bash' : prompt)
+  out(`\r\n${prompt}\r\n  1. Yes (y)\r\n  2. No (esc)`)
+  question = (yes) => {
+    if (yes) report(['state=working'])
+    answered(yes)
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Its tools
+// ---------------------------------------------------------------------------
+
+/**
+ * One tool call as a turn: PreToolUse first, then its settings' deny, then
+ * the hook's answer, then its settings' allow and its mode.
+ * `settle(outcome, result)` is called once it is decided and, where it ran,
+ * carried out.
+ */
+function useTool({ line, call, entry, perform, settle }) {
+  toolTurn = true
+  turnBegan(line)
+  stepIdx += 1
+  const toolCall = { args: call.args, id: `call_${randomUUID()}`, name: call.name }
+  const pre = runHook('PreToolUse', { stepIdx, toolCall })
+  entry.answer = pre
+  saveLog()
+  const finish = (outcome) => {
+    const carried = outcome === 'ran' || outcome === 'allowed'
+    const close = (result) => {
+      if (carried) runHook('PostToolUse', { stepIdx, toolCall, error: '', result: String(result?.text ?? 'Done.') })
+      toolTurn = false
+      turnEnded()
+      settle(outcome, result)
+      drainQueue()
+    }
+    if (!carried) return close(null)
+    let result
+    try {
+      result = perform()
+    } catch (error) {
+      return close({ failed: String(error?.message ?? error) })
+    }
+    if (result instanceof Promise) result.then(close, (error) => close({ failed: String(error?.message ?? error) }))
+    else close(result)
+  }
+  if (deniedByRule(call) || pre === 'deny') return finish('refused')
+  if (pre === 'allow') return finish('ran')
+  if (pre === 'none' && (allowedByRule(call) || modeRuns(call))) return finish('ran')
+  entry.asked = true
+  saveLog()
+  ask(`Run ${call.name}?`, (yes) => finish(yes ? 'allowed' : 'declined'))
+}
+
+/** `/act <kind> <target>`: one of its own tools. */
+function act(line, rest) {
+  const space = rest.indexOf(' ')
+  const kind = space < 0 ? rest : rest.slice(0, space)
+  const target = space < 0 ? '' : rest.slice(space + 1).trim()
+  const calls = {
+    read: { name: 'read_file', args: { Path: target } },
+    write: { name: 'write_file', args: { Path: target, Content: 'written by antigravity\n', Overwrite: true } },
+    run: { name: 'run_command', args: { CommandLine: target, WaitMsBeforeAsync: 5000, toolSummary: 'Run a command' } },
+    fetch: { name: 'search_web', args: { query: target } }
+  }
+  const call = calls[kind]
+  if (call === undefined || target === '') return answer('usage: /act read|write|run|fetch <target>')
+  const entry = { kind, target, answer: null, outcome: null, asked: false }
+  log.actions.push(entry)
+  saveLog()
+  useTool({
+    line,
+    call,
+    entry,
+    perform: () => {
+      if (kind === 'write') writeFileSync(resolve(cwd, target), `written by ${BACKEND}\n`)
+      return null
+    },
+    settle: (outcome) => {
+      entry.outcome = outcome
+      saveLog()
+      answer(outcome === 'refused' || outcome === 'declined' ? 'Refused.' : 'Done.')
+    }
+  })
+}
+
+async function callTool(server, tool, args) {
+  const response = await fetch(server.url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${server.bearer}`
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } })
+  })
+  const body = await response.text()
+  const messages = []
+  const take = (data) => {
+    try {
+      messages.push(JSON.parse(data))
+    } catch {
+      // Not a message.
+    }
+  }
+  if ((response.headers.get('content-type') ?? '').includes('text/event-stream')) {
+    for (const block of body.split(/\r?\n\r?\n/)) {
+      const data = block
+        .split(/\r?\n/)
+        .filter((one) => one.startsWith('data:'))
+        .map((one) => one.slice('data:'.length).trim())
+        .join('')
+      if (data !== '') take(data)
+    }
+  } else {
+    take(body)
+  }
+  const answered = messages.find((message) => message.id === 1)
+  if (answered === undefined) return { text: `The server answered ${String(response.status)}.`, isError: true }
+  if (answered.error !== undefined) return { text: String(answered.error.message), isError: true }
+  const blocks = answered.result?.content ?? []
+  return { text: blocks.map((block) => block.text ?? '').join('\n'), isError: answered.result?.isError === true }
+}
+
+/** `/mcp <server> <tool> [json]`: call_mcp_tool on a server its config named. */
+function mcp(line, rest) {
+  const words = /^(\S+)\s+(\S+)\s*([\s\S]*)$/.exec(rest)
+  if (words === null) return answer('usage: /mcp <server> <tool> [json]')
+  const [, name, tool, argumentsText] = words
+  let args = {}
+  if (argumentsText.trim() !== '') {
+    try {
+      args = JSON.parse(argumentsText)
+    } catch {
+      return answer(`mcp: the arguments are not JSON: ${argumentsText}`)
+    }
+  }
+  const entry = { server: name, tool, arguments: args, answer: null, outcome: null, asked: false, isError: null, text: null }
+  log.mcpCalls.push(entry)
+  saveLog()
+  const server = servers[name]
+  useTool({
+    line,
+    call: { name: 'call_mcp_tool', args: { Arguments: args, ServerName: name, ToolName: tool } },
+    entry,
+    perform: () =>
+      server === undefined || server.url === null
+        ? { text: `No MCP server named ${name}.`, isError: true }
+        : callTool(server, tool, args),
+    settle: (outcome, result) => {
+      entry.outcome = outcome
+      const called = result ?? { text: 'Refused.', isError: true }
+      entry.isError = result?.failed !== undefined ? true : called.isError
+      entry.text = result?.failed ?? called.text
+      saveLog()
+      answer(entry.text)
+    }
+  })
+}
+
+function run(line) {
+  const trimmed = line.trim()
+  const [command, arg] = trimmed.split(/\s+/, 2)
+  const rest = trimmed.slice(command.length).trim()
+  if (command === '/exit') return exit(0)
+  if (command === '/crash') return exit(/^-?[0-9]+$/.test(arg ?? '') ? Number(arg) : 3)
+  if (command === '/busy') {
+    if (runningTurns.length === 0) turnBegan(line)
+    const running = { held: arg === 'hold', timer: null }
+    runningTurns.push(running)
+    if (!running.held) running.timer = setTimeout(() => endTurn(running, 'Done.'), Number(arg) || 1000)
+    return
+  }
+  if (command === '/idle') {
+    const running = runningTurns.find((candidate) => candidate.held)
+    if (running === undefined) return answer('no turn is held')
+    return endTurn(running, 'Done.')
+  }
+  if (command === '/wait') {
+    toolTurn = true
+    turnBegan(line)
+    return ask('Run this command?', (yes) => {
+      toolTurn = false
+      turnEnded()
+      answer(yes ? 'Allowed.' : 'Denied.')
+      drainQueue()
+    })
+  }
+  if (command === '/act') return act(line, rest)
+  if (command === '/mcp') return mcp(line, rest)
+  if (command === '/shell') {
+    runShell(rest, log, saveLog, (ran) => answer(`shell ${String(ran.code)}`))
+    return
+  }
+  if (command === '/report') {
+    const [, reported, ...words] = trimmed.split(/\s+/)
+    const text = words.join(' ')
+    const fields = [`state=${reported ?? ''}`]
+    if (reported === 'blocked' && text !== '') fields.push(`kind=${text}`)
+    report(fields, reported !== 'blocked' && text !== '' ? text : null)
+    return answer(`reported ${reported ?? ''}`)
+  }
+  if (command === '/flood') {
+    const lines = Number(arg) || 1000
+    const all = []
+    for (let n = 0; n < lines; n += 1) all.push(`flood ${String(n).padStart(6, '0')} ${'.'.repeat(50)}\r\n`)
+    out(all.join(''))
+    return answer('flood done')
+  }
+  if (trimmed === '') return drawPrompt()
+  log.prompts.push(line)
+  saveLog()
+  prompt(line)
+}
+
+/** A prompt, as a turn: working, answered, done. */
+function prompt(line) {
+  turnBegan(line)
+  answer(`Noted: ${line}`)
+  turnEnded()
+}
+
+/** Escape: declines what it asks, or interrupts the oldest turn in progress. */
+function onStop() {
+  if (question !== null) return onKey('n')
+  if (runningTurns.length === 0) return
+  log.interrupts += 1
+  saveLog()
+  endTurn(runningTurns[0], 'Interrupted · What should Antigravity CLI do instead?', { interrupted: true })
+}
+
+function onPaste(text, withSubmit) {
+  log.pastes.push({ text, withSubmit })
+  saveLog()
+  if (question !== null) return
+  if (done) {
+    done = false
+    report(['state=idle'])
+  }
+  buffer += withSubmit ? `${text}\n` : text
+  drawPrompt()
+}
+
+function onKey(key) {
+  if (question !== null) {
+    if (key !== 'y' && key !== 'n' && key !== '\r') return
+    const answered = question
+    question = null
+    log.answers.push(key)
+    saveLog()
+    answered(key !== 'n')
+    return drainQueue()
+  }
+  if (done) {
+    done = false
+    report(['state=idle'])
+  }
+  if (key === '\x03') {
+    if (armedExit) return exit(0)
+    armedExit = true
+    return answer('press ctrl+c again to exit')
+  }
+  armedExit = false
+  if (key === '\r') {
+    const line = buffer
+    buffer = ''
+    return submit(line, key)
+  }
+  if (key === '\n') {
+    buffer += '\n'
+    return drawPrompt()
+  }
+  if (key === '\x7f' || key === '\b') {
+    buffer = buffer.slice(0, -1)
+    return drawPrompt()
+  }
+  if (key >= ' ') {
+    buffer += key
+    out(key)
+  }
+}
+
+/** Starts its TUI: the opening prompt, if any, as the first turn. */
+function start() {
+  out(`Antigravity CLI ${VERSION} (fake)\r\n  ${cwd}\r\n\r\n`)
+  out(ENABLE_BRACKETED_PASTE)
+  if (log.reports) report(['state=idle'])
+  else out('\x1b]7501;?\x07')
+  log.openingPrompt = opts.prompt ?? null
+  saveLog()
+  if (log.openingPrompt !== null) {
+    out(`> ${log.openingPrompt}\r\n`)
+    if (log.openingPrompt.trim().startsWith('/')) run(log.openingPrompt)
+    else {
+      log.prompts.push(log.openingPrompt)
+      saveLog()
+      prompt(log.openingPrompt)
+    }
+  } else {
+    drawPrompt()
+  }
+}
+
+process.on('SIGINT', () => exit(130))
+process.on('SIGTERM', () => exit(143))
+watchOwner(state, () => exit(0))
+
+loadAll()
+saveLog()
+
+if (process.stdin.isTTY) process.stdin.setRawMode(true)
+process.stdin.setEncoding('utf8')
+const input = new InputReader({ submitKey: '\r', stopKey: '\x1b', onKey, onPaste, onStop })
+if (log.trusted) {
+  start()
+} else {
+  // Nothing else happens until the folder is trusted.
+  log.trustAsked = true
+  saveLog()
+  out(`Do you trust the contents of this project?\r\n  ${cwd}\r\n  1. Yes (y)  2. No, exit (n)`)
+  question = (yes) => {
+    if (!yes) return exit(1)
+    log.trusted = true
+    saveLog()
+    start()
+  }
+}
+process.stdin.on('data', (chunk) => input.feed(chunk))
+process.stdin.on('end', () => exit(0))
+log.listening = true
+saveLog()

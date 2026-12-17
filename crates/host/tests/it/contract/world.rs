@@ -345,13 +345,29 @@ impl<S: Subject> World<S> {
         mut record: SessionRecord,
         seen: &[u32],
     ) -> Session {
-        // An agent that picks its own conversation names it once it starts,
-        // through its hook; the row learns it then.
+        // An agent that picks its own conversation names it through its
+        // hook, and the row learns it then: once it starts, or, for one that
+        // names it only at its first prompt (Antigravity), then. Until that,
+        // its run is the one told of the launch folder this record's command
+        // line names.
         let conversation = match record.conversation_id.clone() {
             Some(conversation) => conversation,
             None => {
                 let named = eventually("the agent to name its conversation", || {
                     self.row_text(record.id, "last_claude_session_id")
+                        .or_else(|| {
+                            runs()
+                                .into_iter()
+                                .rev()
+                                .find(|run| {
+                                    !seen.contains(&run.pid)
+                                        && !run.conversation.is_empty()
+                                        && run.launch_dir.as_ref().is_some_and(|dir| {
+                                            record.argv.iter().any(|arg| Path::new(arg) == dir)
+                                        })
+                                })
+                                .map(|run| run.conversation)
+                        })
                 })
                 .await;
                 record.conversation_id = Some(named.clone());

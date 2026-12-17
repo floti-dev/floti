@@ -160,12 +160,6 @@ pub async fn rules_in_each_mode<S: Subject>() {
         )
         .expect("rules Floti reads");
         assert_eq!(rules.mode, mode);
-        let first = world
-            .until("the agent to run its hook", &session, |run| {
-                run.hook_events.first().cloned()
-            })
-            .await;
-        assert_eq!(first, "start");
 
         let tried = [
             ("read", text(&project.join("notes.txt"))),
@@ -182,6 +176,16 @@ pub async fn rules_in_each_mode<S: Subject>() {
             answers.push(answer);
             became.push(outcome);
         }
+        // Its hook ran first at its start: once it started, or at its first
+        // turn for an agent whose start is its first prompt.
+        assert_eq!(
+            world
+                .reread(&session)
+                .hook_events
+                .first()
+                .map(String::as_str),
+            Some("start")
+        );
         for (at, answer) in answers.iter().enumerate().take(4) {
             if own {
                 assert_eq!(

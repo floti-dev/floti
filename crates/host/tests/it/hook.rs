@@ -474,6 +474,139 @@ fn codexs_hook_command_line_runs_from_paths_holding_spaces_ampersands_and_quotes
     assert_eq!(status.state, HookState::Idle);
 }
 
+#[test]
+fn it_reads_and_answers_antigravitys_events_as_agy_sent_them() {
+    let dirs = TestDirs::new();
+    let folder = launch_folder(&dirs, PermissionMode::Manual);
+    let cwd = dirs.folder("my app");
+    let event = |name: &str, command: &str| {
+        json!({
+            "conversationId": "0e8a-sub",
+            "rootConversationId": "0e8a-root",
+            "cwd": cwd,
+            "hookEventName": name,
+            "lastUserInput": "go",
+            "modelName": "gemini-fake-low",
+            "stepIdx": 1,
+            "toolCall": { "id": "call_1", "name": "run_command",
+                          "args": { "CommandLine": command, "WaitMsBeforeAsync": 5000 } },
+            "workspacePaths": [cwd],
+        })
+        .to_string()
+    };
+    // Its first prompt starts it, naming the root conversation; nothing is
+    // printed but before a tool.
+    for name in ["SessionStart", "PreInvocation"] {
+        assert_eq!(
+            hook("antigravity", Some(&folder), event(name, "").as_bytes()),
+            (String::new(), 0),
+            "{name}"
+        );
+    }
+    let status = read_status(&folder).unwrap();
+    assert_eq!(status.state, HookState::Working);
+    assert_eq!(status.conversation_id.as_deref(), Some("0e8a-root"));
+
+    // Before a tool every answer is printed in agy's own words.
+    for (command, decision) in [
+        ("git status", "auto_approve"),
+        ("git push origin", "force_ask"),
+        ("make", "force_ask"),
+        ("rm -rf x", "deny"),
+    ] {
+        let (printed, code) = hook(
+            "antigravity",
+            Some(&folder),
+            event("PreToolUse", command).as_bytes(),
+        );
+        assert_eq!(code, 0, "{command}");
+        let output: Value = serde_json::from_str(&printed).unwrap();
+        assert_eq!(output["decision"], decision, "{command}");
+    }
+    assert_eq!(
+        hook("antigravity", Some(&folder), event("Stop", "").as_bytes()),
+        (String::new(), 0)
+    );
+    assert_eq!(read_status(&folder).unwrap().state, HookState::Idle);
+
+    // What it cannot decide it asks about, never allows, and always with
+    // exit 0, since agy reads no answer from any other exit.
+    let asked =
+        |printed: &str| serde_json::from_str::<Value>(printed).unwrap()["decision"] == "force_ask";
+    let (printed, code) = hook("antigravity", Some(&folder), b"not json");
+    assert!(
+        code == 0 && asked(&printed),
+        "an event it cannot read: {printed}"
+    );
+    let no_rules = dirs.folder("launches/no rules");
+    let (printed, code) = hook(
+        "antigravity",
+        Some(&no_rules),
+        event("PreToolUse", "git status").as_bytes(),
+    );
+    assert!(code == 0 && asked(&printed), "no rules: {printed}");
+    let (printed, code) = hook(
+        "antigravity",
+        None,
+        event("PreToolUse", "git status").as_bytes(),
+    );
+    assert!(code == 0 && asked(&printed), "no launch folder: {printed}");
+}
+
+/// The hook as an Antigravity launch writes it in `hooks.json`, run the way
+/// agy runs it, by the system's command processor (`cmd.exe /d /s /c` on
+/// Windows, `sh -c` elsewhere), from a floti whose folder and a launch
+/// folder whose path hold spaces, `&`, `%`, `^`, `!`, `'` and parentheses:
+/// it runs, and writes its status where the launch folder says.
+#[test]
+fn antigravitys_hook_command_line_runs_through_the_system_shell_from_odd_paths() {
+    use floti_host::agent::HookCommand;
+    use floti_host::agent::antigravity::{hook::AntigravityFormat, hook_line};
+    use floti_host::platform::command_shell::{CommandShell, Native as NativeShell};
+    use floti_host::platform::launcher::{Native as NativeLauncher, ProgramLauncher};
+
+    let dirs = TestDirs::new();
+    let odd = dirs.folder("floti & 100% ^ it's (here)!");
+    let floti = odd.join(Path::new(env!("CARGO_BIN_EXE_floti")).file_name().unwrap());
+    if std::fs::hard_link(env!("CARGO_BIN_EXE_floti"), &floti).is_err() {
+        std::fs::copy(env!("CARGO_BIN_EXE_floti"), &floti).unwrap();
+    }
+    let folder = dirs.folder("launches/a & b 'c' (d) 5%");
+    std::fs::write(
+        folder.join(RULES_FILE),
+        std::fs::read(launch_folder(&dirs, PermissionMode::Manual).join(RULES_FILE)).unwrap(),
+    )
+    .unwrap();
+
+    let line = hook_line(&HookCommand::new(&floti, &AntigravityFormat), &NativeShell);
+    let run = NativeShell.system_run(&dirs.user_env(), &line);
+    let mut command = Command::new(&run.program);
+    command.args(&run.args);
+    NativeLauncher.append_as_written(&mut command, &run.as_written);
+    command
+        .env("PATH", path_without_claude())
+        .env(LAUNCH_DIR_ENV, &folder)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = command.spawn().expect("run the system shell");
+    let start = json!({"conversationId": "c-odd", "hookEventName": "SessionStart"});
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(start.to_string().as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{line}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let status = read_status(&folder).expect("the hook wrote its status");
+    assert_eq!(status.conversation_id.as_deref(), Some("c-odd"));
+}
+
 // A host whose backend's status the hook reports. That the rules are in
 // the launch folder before the agent starts, and the status through a
 // blocked prompt, are the contract's (`contract`), for every backend.
