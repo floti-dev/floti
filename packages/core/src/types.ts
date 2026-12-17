@@ -910,9 +910,13 @@ export interface HistoryPrompt {
  */
 export interface HistorySession {
   sessionId: string
-  /** Working directory the session ran in, exactly as history recorded it. */
+  /**
+   * Working directory the session ran in, exactly as history recorded it.
+   * Empty when it is not known (an agent's conversation from outside Floti
+   * whose records do not say): shown as Unknown, never resumed.
+   */
   project: string
-  /** Last path segment of `project`, for a list that has no room for the rest. */
+  /** Last path segment of `project`, for a list that has no room for the rest; empty when `project` is. */
   projectName: string
   promptCount: number
   firstAt: number

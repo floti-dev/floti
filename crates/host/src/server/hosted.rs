@@ -1024,6 +1024,11 @@ impl Hosted {
             || history.backend.to_string(),
             |backend| backend.name().to_owned(),
         );
+        if history.project == crate::history::index::UNKNOWN_FOLDER {
+            return Err(format!(
+                "Floti does not know which folder this {agent} conversation ran in, so it cannot be reopened."
+            ));
+        }
         if !history.project_exists || !Path::new(&history.project).is_dir() {
             return Err(format!(
                 "{} is no longer on disk. {agent} resolves a conversation against the folder it ran in, so this one cannot be reopened from anywhere else.",

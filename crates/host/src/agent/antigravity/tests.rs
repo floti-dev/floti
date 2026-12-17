@@ -240,3 +240,81 @@ fn it_walks_to_the_repository_root_and_no_further() {
     let lone = dirs.folder("lone");
     assert_eq!(walk_root(&lone), lone);
 }
+
+#[test]
+fn a_resume_reopens_the_conversation_by_its_id_in_its_folder_with_the_mode_given_again() {
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("my app");
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    let backend = backend(&dirs);
+    const ID: &str = "0B1D2E3F-0000-4000-8000-0000000000C1";
+    let request = |id: &str| ResumeRequest {
+        conversation_id: id.to_owned(),
+        folder: cwd.clone(),
+        prompt: Some("carry on".into()),
+        composition: Composition {
+            permission_mode: Some(PermissionMode::Plan),
+            ..Composition::default()
+        },
+    };
+    let launch = backend
+        .resumer()
+        .expect("it resumes")
+        .resume(&request(&format!(" {ID} ")), &folder)
+        .unwrap();
+    let args = words(&launch.spec.args);
+    let id = ID.to_lowercase();
+    assert!(
+        args.windows(2).any(|pair| pair == ["--conversation", &id]),
+        "{args:?}"
+    );
+    assert!(
+        args.windows(2).any(|pair| pair == ["--mode", "plan"]),
+        "{args:?}"
+    );
+    assert!(
+        args.windows(2).any(|pair| pair == ["-i", "carry on"]),
+        "{args:?}"
+    );
+    assert_eq!(
+        args.iter().filter(|arg| *arg == "--conversation").count(),
+        1
+    );
+    assert_eq!(launch.spec.conversation_id.as_deref(), Some(id.as_str()));
+    assert_eq!(launch.spec.cwd, cwd);
+    assert!(folder.path().join(launch::SETTINGS_FILE).is_file());
+
+    let refused = backend
+        .resumer()
+        .unwrap()
+        .resume(&request("--mode auto"), &folder);
+    assert!(refused.is_err(), "not an id is never passed to agy");
+
+    // A new conversation names none: agy picks its id.
+    let fresh = backend
+        .launch(
+            &LaunchRequest {
+                folder: cwd.clone(),
+                name: "a session".into(),
+                prompt: None,
+                composition: Composition::default(),
+            },
+            &folder,
+        )
+        .unwrap();
+    assert!(!words(&fresh.spec.args).contains(&"--conversation".to_owned()));
+    assert_eq!(fresh.spec.conversation_id, None);
+}
+
+#[test]
+fn its_descriptor_lists_resume_and_history_with_agys_own_command() {
+    let dirs = TestDirs::new();
+    let backend = backend(&dirs);
+    assert_eq!(backend.resumer().unwrap().command(), "agy --conversation");
+    let history = backend.history().expect("it keeps history");
+    assert_eq!(history.conversations().unwrap(), []);
+    assert_eq!(
+        history.transcripts_dir(),
+        Some(dirs.folder("agy state").join("brain"))
+    );
+}

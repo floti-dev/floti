@@ -16,7 +16,9 @@ use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::history::archive;
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::server::HostConfig;
-use floti_host::testkit::{FakeCodex, PATIENCE, RunningHost, TestClient, TestDirs};
+use floti_host::testkit::{
+    FakeAntigravity, FakeCodex, PATIENCE, RunningHost, TestClient, TestDirs,
+};
 use floti_protocol::channel::from_payload;
 use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
 use floti_protocol::channels::sessions::{
@@ -1025,4 +1027,468 @@ async fn a_codex_session_stopped_for_an_update_is_restored_with_codex_resume_in_
         "the restore has this launch's tools"
     );
     host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// Antigravity, on the fake `agy`
+// ---------------------------------------------------------------------------
+
+/// The fake agy's run log that `found` picks, once it has written one,
+/// polled up to the shared patience.
+async fn agy_log(agy: &FakeAntigravity, found: impl Fn(&Value) -> bool) -> Value {
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        if let Some(log) = agy.logs().into_iter().find(|log| found(log)) {
+            return log;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no run of the fake agy matched in time; its runs: {}",
+            serde_json::to_string_pretty(&agy.logs()).unwrap_or_default()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+}
+
+/// Waits until the fake agy reads its terminal raw, as `codex_listens` does.
+async fn agy_listens(agy: &FakeAntigravity) {
+    agy_log(agy, |log| log["listening"] == true).await;
+}
+
+/// A host whose backends are Claude Code's fake and the fake agy.
+fn with_agy(world: &Claude, agy: &FakeAntigravity) -> HostConfig {
+    let mut config = world.hosting_config();
+    config
+        .backends
+        .push(Arc::new(agy.backend()) as Arc<dyn AgentBackend>);
+    config
+}
+
+/// Starts an Antigravity session in `project` and waits for its fake to
+/// read its terminal.
+async fn start_agy(client: &mut TestClient, agy: &FakeAntigravity, project: &Path) -> u64 {
+    let session = client
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: Some(BackendId::new("antigravity")),
+            cwd: project.display().to_string(),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    client.attach(2, session.id).await;
+    agy_listens(agy).await;
+    session.id
+}
+
+/// The words of a fake run's command line.
+fn words(log: &Value) -> Vec<&str> {
+    log["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect()
+}
+
+/// Waits until the host's row for some session names `conversation`.
+async fn recorded(client: &mut TestClient, conversation: &str) {
+    let deadline = std::time::Instant::now() + PATIENCE;
+    loop {
+        let listed = client.request::<SessionList>(&()).await.unwrap();
+        if listed
+            .iter()
+            .any(|record| record.conversation_id.as_deref() == Some(conversation))
+        {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the conversation was never recorded"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_conversation_is_listed_in_its_folder_archived_and_resumed_by_its_id() {
+    let world = Claude::new();
+    let agy = FakeAntigravity::install(&world.dirs);
+    let project = resolved(&world.project("alpha"));
+    let config = with_agy(&world, &agy);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let start: HistorySummary = snapshot(client.subscribe_on(1, HistoryChanged::NAME).await);
+    assert_eq!(start.sessions, 0);
+
+    start_agy(&mut client, &agy, &project).await;
+    client
+        .type_into(2, b"plan the release\r/act read notes.txt\r/exit\r")
+        .await;
+
+    // Its end is what indexes it, from the transcript the fake wrote, in the
+    // folder Floti launched it in.
+    let deadline = tokio::time::Instant::now() + PATIENCE;
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match client.next(left).await {
+            Some(Message::Event(event)) if event.subscription == 1 => {
+                let summary: HistorySummary = from_payload(&event.payload).unwrap();
+                if summary.sessions == 1 {
+                    break;
+                }
+            }
+            Some(_) => {}
+            None => panic!(
+                "the Antigravity conversation was never indexed; the fake's runs: {}",
+                serde_json::to_string_pretty(&agy.logs()).unwrap_or_default()
+            ),
+        }
+    }
+    let ran = agy_log(&agy, |log| log["exitCode"].is_number()).await;
+    let conversation = ran["conversation"].as_str().unwrap().to_owned();
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    let listed = &page.sessions[0];
+    assert_eq!(listed.session_id, conversation);
+    assert_eq!(listed.backend, BackendId::new("antigravity"));
+    assert_eq!(Path::new(&listed.project), project);
+    assert_eq!(listed.title, "plan the release");
+    assert!(listed.first_at > 0 && listed.first_at <= listed.last_at);
+
+    let archived = client
+        .request::<ArchiveConversation>(&HistorySessionRef {
+            session_id: conversation.clone(),
+        })
+        .await
+        .unwrap()
+        .expect("archived from its transcript");
+    let texts: Vec<&str> = archived
+        .messages
+        .iter()
+        .map(|message| message.text.as_str())
+        .collect();
+    for expected in [
+        "plan the release",
+        "Noted: plan the release",
+        "[tool: read_file]",
+    ] {
+        assert!(texts.contains(&expected), "{expected:?} not in {texts:?}");
+    }
+
+    // Resumed from History, it reopens with `--conversation` in the folder
+    // it ran in, with this launch's hook and tools; the row knows its id
+    // from the launch, as agy runs no SessionStart on a resume.
+    let resumed = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: conversation.clone(),
+            agent: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("resume from history");
+    assert_eq!(resumed.session.backend, BackendId::new("antigravity"));
+    assert_eq!(Path::new(&resumed.session.cwd), project);
+    assert_eq!(
+        resumed.session.conversation_id.as_deref(),
+        Some(conversation.as_str())
+    );
+    let again = agy_log(&agy, |log| {
+        log["resumed"] == true && log["listening"] == true
+    })
+    .await;
+    let argv = words(&again);
+    let at = argv
+        .iter()
+        .position(|word| *word == "--conversation")
+        .expect("a --conversation resume");
+    assert_eq!(argv[at + 1], conversation);
+    assert_eq!(again["conversation"], conversation.as_str());
+    assert_eq!(Path::new(again["cwd"].as_str().unwrap()), project);
+    assert!(
+        again["hookCommands"]
+            .as_object()
+            .is_some_and(|hooks| hooks.contains_key("PreToolUse")),
+        "the resume runs this launch's hook"
+    );
+    assert!(
+        again["mcpServers"]
+            .as_object()
+            .is_some_and(|servers| !servers.is_empty()),
+        "the resume has this launch's tools"
+    );
+
+    // A conversation agy ran outside Floti: its records name no folder, so
+    // History lists it under none and refuses to reopen it in one sentence.
+    const OUTSIDE: &str = "0b1d2e3f-0000-4000-8000-0000000000b7";
+    let transcript =
+        floti_host::agent::antigravity::history::transcript_file(agy.state_dir(), OUTSIDE);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(
+        &transcript,
+        format!(
+            "{}\n",
+            json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                    "status": "DONE", "created_at": "2026-12-17T10:00:00Z",
+                    "content": "run outside floti" })
+        ),
+    )
+    .unwrap();
+    client.request::<HistoryRefresh>(&()).await.unwrap();
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    let outside = page
+        .sessions
+        .iter()
+        .find(|session| session.session_id == OUTSIDE)
+        .expect("listed without a folder");
+    assert_eq!(outside.project, "");
+    assert!(!outside.project_exists);
+    let refused = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: OUTSIDE.to_owned(),
+            agent: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect_err("no folder to reopen it in");
+    assert!(
+        format!("{refused:?}").contains(
+            "Floti does not know which folder this Antigravity conversation ran in, so it cannot be reopened."
+        ),
+        "{refused:?}"
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_session_stopped_for_an_update_is_restored_with_its_conversation() {
+    let world = Claude::new();
+    let agy = FakeAntigravity::install(&world.dirs);
+    let project = resolved(&world.project("alpha"));
+    let config = with_agy(&world, &agy);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let id = start_agy(&mut client, &agy, &project).await;
+    client.type_into(2, b"plan the release\r").await;
+    // The first prompt ran SessionStart, whose record names the
+    // conversation, and the turn is in its transcript.
+    let first = agy_log(&agy, |log| {
+        log["hooks"]
+            .as_array()
+            .is_some_and(|hooks| hooks.iter().any(|hook| hook["event"] == "SessionStart"))
+            && log["prompts"]
+                .as_array()
+                .is_some_and(|prompts| !prompts.is_empty())
+    })
+    .await;
+    let conversation = first["conversation"].as_str().unwrap().to_owned();
+    recorded(&mut client, &conversation).await;
+    client
+        .request::<HostStop>(&HostStopRequest {
+            reason: HostStopReason::Update,
+        })
+        .await
+        .unwrap();
+    assert_eq!(host.stopped().await, HostStopReason::Update);
+
+    let host = RunningHost::start(HostConfig {
+        endpoint: endpoint.clone(),
+        ..with_agy(&world, &agy)
+    });
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let result = client
+        .request::<SessionRestore>(&RestoreSessionsRequest {
+            sessions: vec![SessionToRestore {
+                id,
+                cols: 80,
+                rows: 24,
+                without_agent: false,
+                without_profile: false,
+            }],
+        })
+        .await
+        .unwrap();
+    assert!(result.failed.is_empty(), "{:?}", result.failed);
+    let restored = &result.restored[0].launched.session;
+    assert_eq!(restored.backend, BackendId::new("antigravity"));
+    assert_eq!(Path::new(&restored.cwd), project);
+    assert_eq!(
+        restored.conversation_id.as_deref(),
+        Some(conversation.as_str())
+    );
+    let again = agy_log(&agy, |log| log["resumed"] == true).await;
+    let argv = words(&again);
+    assert!(
+        argv.windows(2)
+            .any(|pair| pair == ["--conversation", conversation.as_str()]),
+        "{argv:?}"
+    );
+    assert_eq!(Path::new(again["cwd"].as_str().unwrap()), project);
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_conversation_listed_before_its_row_knew_it_takes_its_folder_on_the_next_refresh()
+ {
+    let world = Claude::new();
+    let agy = FakeAntigravity::install(&world.dirs);
+    let project = resolved(&world.project("alpha"));
+    const ID: &str = "0b1d2e3f-0000-4000-8000-0000000000d4";
+    let transcript = floti_host::agent::antigravity::history::transcript_file(agy.state_dir(), ID);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(
+        &transcript,
+        format!(
+            "{}\n",
+            json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                    "status": "DONE", "created_at": "2026-12-17T10:00:00Z",
+                    "content": "plan the release" })
+        ),
+    )
+    .unwrap();
+    let config = with_agy(&world, &agy);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let listed = |page: &HistoryPage| {
+        page.sessions
+            .iter()
+            .find(|session| session.session_id == ID)
+            .cloned()
+            .expect("listed")
+    };
+    client.request::<HistoryRefresh>(&()).await.unwrap();
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    assert_eq!(listed(&page).project, "", "no row names it yet");
+
+    // Floti's row learns the conversation, as the hook's record names it
+    // after the pass; the transcript does not change.
+    rusqlite::Connection::open(world.dirs.data.join("floti.db"))
+        .unwrap()
+        .execute(
+            "INSERT INTO sessions (name, cwd, argv, backend, claude_session_id, status) \
+             VALUES ('agy', ?1, '[]', 'antigravity', ?2, 'exited')",
+            rusqlite::params![project.display().to_string(), ID],
+        )
+        .unwrap();
+    client.request::<HistoryRefresh>(&()).await.unwrap();
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    let placed = listed(&page);
+    assert_eq!(Path::new(&placed.project), project);
+    assert!(placed.project_exists);
+    assert_eq!(placed.prompt_count, 1);
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A conversation agy ran outside Floti in `folder`: its transcript, and its
+/// entry in agy's metadata naming the folder it started in, then a folder it
+/// was given with `--add-dir`, as agy 1.6.0 writes them.
+fn outside_conversation(agy: &FakeAntigravity, id: &str, folder: &Path, added: &Path) {
+    let transcript = floti_host::agent::antigravity::history::transcript_file(agy.state_dir(), id);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(
+        &transcript,
+        format!(
+            "{}\n{}\n",
+            json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                    "status": "DONE", "created_at": "2026-12-17T10:00:00Z",
+                    "content": "run outside floti" }),
+            json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "status": "DONE", "created_at": "2026-12-17T10:00:01Z",
+                    "content": "Noted: run outside floti", "tool_calls": [] })
+        ),
+    )
+    .unwrap();
+    let uri = |path: &Path| {
+        // agy's spelling: forward slashes, an upper-case drive, no trailing
+        // slash, which a URL of the path already is.
+        url::Url::from_file_path(path).unwrap().to_string()
+    };
+    let metadata = floti_host::agent::antigravity::history::metadata_file(agy.state_dir());
+    std::fs::create_dir_all(metadata.parent().unwrap()).unwrap();
+    std::fs::write(
+        metadata,
+        json!({ "conversations": { id: {
+            "summary": { "ID": id, "WorkspaceURIs": [uri(folder), uri(added)],
+                         "UpdatedAt": "2026-12-17T10:00:01Z", "NumSteps": 2 },
+            "is_internal": false, "last_modified_time": "2026-12-17T10:00:01Z" } } })
+        .to_string(),
+    )
+    .unwrap();
+}
+
+/// An Antigravity conversation from outside Floti, in a folder called
+/// `name`, is listed in that folder and reopens there by its id.
+async fn an_outside_conversation_is_listed_in_its_folder_and_resumed(name: &str) {
+    let world = Claude::new();
+    let agy = FakeAntigravity::install(&world.dirs);
+    let folder = resolved(&world.project(name));
+    // Sorts ahead of the folder it started in, and is never taken for it.
+    let added = resolved(&world.project("0 added"));
+    const ID: &str = "0b1d2e3f-0000-4000-8000-0000000000e5";
+    outside_conversation(&agy, ID, &folder, &added);
+    let config = with_agy(&world, &agy);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    client.request::<HistoryRefresh>(&()).await.unwrap();
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    let listed = page
+        .sessions
+        .iter()
+        .find(|session| session.session_id == ID)
+        .expect("listed");
+    assert_eq!(Path::new(&listed.project), folder);
+    assert!(listed.project_exists);
+    assert_eq!(listed.title, "run outside floti");
+
+    let resumed = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: ID.to_owned(),
+            agent: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("resume from history");
+    assert_eq!(Path::new(&resumed.session.cwd), folder);
+    assert_eq!(resumed.session.conversation_id.as_deref(), Some(ID));
+    let again = agy_log(&agy, |log| log["resumed"] == true).await;
+    let argv = words(&again);
+    assert!(
+        argv.windows(2).any(|pair| pair == ["--conversation", ID]),
+        "{argv:?}"
+    );
+    assert_eq!(Path::new(again["cwd"].as_str().unwrap()), folder);
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_conversation_from_outside_floti_is_listed_in_the_folder_agy_names_and_resumed()
+ {
+    an_outside_conversation_is_listed_in_its_folder_and_resumed("alpha").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_conversation_in_a_folder_with_spaces_is_listed_there_and_resumed() {
+    an_outside_conversation_is_listed_in_its_folder_and_resumed("my work folder").await;
 }

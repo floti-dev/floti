@@ -16,20 +16,20 @@
 pub mod archive;
 pub mod index;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::MutexGuard;
 
 use floti_protocol::BackendId;
 use floti_protocol::channels::sessions::{ArchiveRole, ArchiveStats, HistorySummary};
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 
 use crate::agent::HistorySource;
 use crate::store::Store;
 use crate::{Error, Result};
 
 use archive::ArchiveInput;
-use index::{HistoryIndex, IndexInput, PromptLine, TranscriptFile};
+use index::{HistoryIndex, IndexInput, PromptLine, TranscriptFile, UNKNOWN_FOLDER};
 
 /// A failed statement as an error naming what the host was doing.
 pub(crate) fn sql(action: &'static str) -> impl FnOnce(rusqlite::Error) -> Error {
@@ -57,6 +57,78 @@ pub fn read_indexed(conn: &Connection, backend: &BackendId) -> Result<Indexed> {
 /// Whether a recorded folder is still a folder.
 pub fn directory_exists(folder: &str) -> bool {
     Path::new(folder).is_dir()
+}
+
+/// The folder Floti launched each of `backend`'s conversations in, by the
+/// conversation's id lower-cased: its first session's `cwd`, as a resume runs
+/// in that same folder. For an agent whose transcript records no folder
+/// (Antigravity's), this is the folder history records for it; one Floti did
+/// not launch has none, and is listed under [`UNKNOWN_FOLDER`].
+fn launched_folders(conn: &Connection, backend: &BackendId) -> Result<HashMap<String, String>> {
+    let mut statement = conn
+        .prepare(
+            "SELECT lower(conversation), cwd FROM (
+               SELECT claude_session_id AS conversation, cwd, id, backend FROM sessions
+               UNION ALL
+               SELECT last_claude_session_id, cwd, id, backend FROM sessions)
+             WHERE conversation IS NOT NULL AND cwd <> ''
+               AND coalesce(backend, 'claude-code') = ?1
+             ORDER BY id DESC",
+        )
+        .map_err(sql("read the folders sessions ran in"))?;
+    let rows = statement
+        .query_map([backend.as_str()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(sql("read the folders sessions ran in"))?;
+    // Newest first, so the oldest row of a conversation is the one kept.
+    Ok(rows.into_iter().collect())
+}
+
+/// The folders Floti launched one backend's conversations in, read from the
+/// store the first time a pass needs one, and only then.
+struct Launched<'b> {
+    backend: &'b BackendId,
+    folders: Option<HashMap<String, String>>,
+}
+
+impl<'b> Launched<'b> {
+    fn new(backend: &'b BackendId) -> Self {
+        Self {
+            backend,
+            folders: None,
+        }
+    }
+
+    /// The folder Floti first launched conversation `id` in, if it did.
+    fn folder<'s>(
+        &mut self,
+        lock: &impl Fn() -> MutexGuard<'s, Store>,
+        id: &str,
+    ) -> Result<Option<String>> {
+        if self.folders.is_none() {
+            self.folders = Some(launched_folders(lock().connection(), self.backend)?);
+        }
+        Ok(self
+            .folders
+            .as_ref()
+            .and_then(|folders| folders.get(&id.to_lowercase()).cloned()))
+    }
+}
+
+/// `backend`'s conversations the index lists under no known folder
+/// ([`UNKNOWN_FOLDER`]), by id lower-cased.
+fn unplaced(conn: &Connection, backend: &BackendId) -> Result<BTreeSet<String>> {
+    let mut statement = conn
+        .prepare(
+            "SELECT lower(session_id) FROM history_sessions WHERE backend = ?1 AND project = ?2",
+        )
+        .map_err(sql("read the sessions with no folder"))?;
+    statement
+        .query_map(params![backend.as_str(), UNKNOWN_FOLDER], |row| row.get(0))
+        .and_then(Iterator::collect::<rusqlite::Result<BTreeSet<String>>>)
+        .map_err(sql("read the sessions with no folder"))
 }
 
 /// One pass over each backend's history in `sources`, each on its own: a
@@ -90,7 +162,10 @@ pub fn index_every<'s>(
 /// conversation with a transcript is a session and its prompts are what its
 /// transcript says the person submitted. Either way a transcript is read
 /// again, for its messages for the archive, only when it changed size since
-/// the last pass, and a conversation whose transcript has gone stays in
+/// the last pass, or when it is listed under no folder and the agent's
+/// records or Floti's own session row have named its folder since (a pass can read a new
+/// conversation before the hook's record has reached its row), and a
+/// conversation whose transcript has gone stays in
 /// both, marked as no longer on disk. When the transcripts cannot be listed
 /// at all, nothing indexed is touched and the summary says why.
 ///
@@ -135,6 +210,11 @@ pub fn index_history<'s>(
     let mut lines = Vec::new();
     let mut tails = Vec::new();
     let mut record = None;
+    let mut launched = Launched::new(backend);
+    let unplaced = match recorded {
+        Some(_) => BTreeSet::new(),
+        None => unplaced(lock().connection(), backend)?,
+    };
     for conversation in conversations {
         if !keep_going() {
             return read_indexed(lock().connection(), backend);
@@ -158,28 +238,43 @@ pub fn index_history<'s>(
             },
         );
         if cursors.get(&file) == Some(&bytes) {
-            continue;
+            // Listed under no folder, and one is known now: the agent's
+            // records or Floti's row named it after the pass that read it.
+            let placed_since = unplaced.contains(&conversation.id.to_lowercase())
+                && (conversation.folder.is_some()
+                    || launched.folder(&lock, &conversation.id)?.is_some());
+            if !placed_since {
+                continue;
+            }
         }
-        let Some(transcript) = source.transcript(&conversation.id)? else {
+        let Some(mut transcript) = source.transcript(&conversation.id)? else {
             continue;
         };
+        if transcript.conversation.folder.is_none() {
+            transcript.conversation.folder = launched.folder(&lock, &conversation.id)?;
+        }
         // With a prompt record the transcript is read for the archive only.
         if recorded.is_none() {
             replaced.insert(conversation.id.clone());
-            if let Some(project) = &transcript.conversation.folder {
-                lines.extend(
-                    transcript
-                        .messages
-                        .iter()
-                        .filter(|message| message.role == ArchiveRole::User)
-                        .map(|message| PromptLine {
-                            session_id: conversation.id.clone(),
-                            project: project.clone(),
-                            at: message.at,
-                            text: message.text.clone(),
-                        }),
-                );
-            }
+            // A conversation whose folder nobody recorded is still listed,
+            // under a folder not known.
+            let project = transcript
+                .conversation
+                .folder
+                .as_deref()
+                .unwrap_or(UNKNOWN_FOLDER);
+            lines.extend(
+                transcript
+                    .messages
+                    .iter()
+                    .filter(|message| message.role == ArchiveRole::User)
+                    .map(|message| PromptLine {
+                        session_id: conversation.id.clone(),
+                        project: project.to_owned(),
+                        at: message.at,
+                        text: message.text.clone(),
+                    }),
+            );
         }
         tails.push((conversation.id, file, bytes, transcript.messages));
     }

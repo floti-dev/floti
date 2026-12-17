@@ -65,7 +65,7 @@ pub mod catalogs;
 mod config;
 pub mod history;
 pub mod hook;
-mod lines;
+pub(crate) mod lines;
 pub mod models;
 pub mod registry;
 pub mod server_name;

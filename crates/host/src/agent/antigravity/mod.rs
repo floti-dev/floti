@@ -30,12 +30,16 @@
 //!   process.
 //! - `--no-server` keeps a Shared Server from starting and outliving the
 //!   session.
+//! - A conversation reopens with `agy --conversation <id>` in the folder it
+//!   ran in, with this launch's options, and History reads agy's
+//!   transcripts ([`history`]).
 //!
 //! agy's state root is `<USERPROFILE or HOME>/.gemini/antigravity-cli`, which
 //! Floti only reads. Tests run the fake agy with the root moved by
 //! [`STATE_DIR_ENV`], a variable the real agy never reads; Floti never sets
 //! `USERPROFILE` for a launch.
 
+pub mod history;
 pub mod hook;
 pub mod launch;
 
@@ -54,9 +58,10 @@ use super::rules::{LaunchRules, RULES_FILE, Rule};
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
-    ExecutableFixes, ExecutableSetup, HookBinding, HookCommand, Launch, LaunchFolder,
-    LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration, StatusOrigin,
-    TestedVersions, ToolRule, Version, VersionCheck,
+    ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
+    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration,
+    ResumeRequest, Resumer, StatusOrigin, TestedVersions, ToolRule, Transcript, Version,
+    VersionCheck,
 };
 use crate::agent::ask;
 use crate::agent_cli::TOKEN_VAR;
@@ -273,11 +278,13 @@ impl AntigravityBackend {
         super::hook::launch_rules(cwd, folder.path(), composition, &self.settings.home)
     }
 
-    /// Composes one launch of a new conversation in `cwd`.
+    /// Composes one launch in `cwd`: a new conversation, or `resume`, the
+    /// one agy knows by that id.
     fn compose(
         &self,
         cwd: &Path,
         prompt: Option<&str>,
+        resume: Option<&str>,
         composition: &Composition,
         folder: &LaunchFolder,
     ) -> Result<Launch> {
@@ -315,6 +322,11 @@ impl AntigravityBackend {
                 rules.mode,
                 prompt,
             ))
+            .chain(
+                resume
+                    .into_iter()
+                    .flat_map(|id| [OsString::from("--conversation"), id.into()]),
+            )
             .collect();
         let program = launcher::Native.resolve(&program, &args);
         let mut env = self.run_env();
@@ -333,9 +345,10 @@ impl AntigravityBackend {
                 args: program.args,
                 cwd: cwd.to_path_buf(),
                 env,
-                // agy picks the conversation's id; the hook's SessionStart
-                // reports it at the first prompt.
-                conversation_id: None,
+                // agy picks a new conversation's id, and its SessionStart
+                // reports it at the first prompt. It does not fire on a
+                // resume, which knows its id already.
+                conversation_id: resume.map(str::to_owned),
                 launch_folder: Some(folder.path().to_path_buf()),
             },
             overlays: super::workspace::project_names(&overlays),
@@ -393,9 +406,18 @@ impl AgentBackend for AntigravityBackend {
         self.compose(
             &request.folder,
             request.prompt.as_deref(),
+            None,
             &request.composition,
             folder,
         )
+    }
+
+    fn resumer(&self) -> Option<&dyn Resumer> {
+        Some(self)
+    }
+
+    fn history(&self) -> Option<&dyn HistorySource> {
+        Some(self)
     }
 
     /// Its own OSC 7501 reports, with the hook naming its conversation and
@@ -454,6 +476,53 @@ impl AgentBackend for AntigravityBackend {
 
     fn workspace(&self) -> WorkspaceSupport {
         workspace_support()
+    }
+}
+
+/// `agy --conversation <id>` in the folder history recorded, with this
+/// launch's hook, tools, rules, mode and workspace, the mode given again as
+/// agy does not keep it, and a prompt as the next turn. agy grows the
+/// conversation's own transcript.
+impl Resumer for AntigravityBackend {
+    fn resume(&self, request: &ResumeRequest, folder: &LaunchFolder) -> Result<Launch> {
+        let id = request.conversation_id.trim();
+        if !history::is_conversation_id(id) {
+            return Err(Error::backend(
+                &self.id,
+                format!("resume {id:?}, which is not an Antigravity conversation id"),
+            ));
+        }
+        self.compose(
+            &request.folder,
+            request.prompt.as_deref(),
+            Some(&id.to_lowercase()),
+            &request.composition,
+            folder,
+        )
+    }
+
+    fn command(&self) -> &'static str {
+        "agy --conversation"
+    }
+}
+
+/// Its transcripts under `brain/` in its state root, read and never
+/// written.
+impl HistorySource for AntigravityBackend {
+    fn conversations(&self) -> Result<Vec<super::Conversation>> {
+        history::conversations(&self.settings.state_dir)
+    }
+
+    fn transcript(&self, conversation_id: &str) -> Result<Option<Transcript>> {
+        history::transcript(&self.settings.state_dir, conversation_id)
+    }
+
+    fn holds(&self, conversation_id: &str) -> Result<bool> {
+        history::holds(&self.settings.state_dir, conversation_id)
+    }
+
+    fn transcripts_dir(&self) -> Option<PathBuf> {
+        Some(self.settings.state_dir.join("brain"))
     }
 }
 

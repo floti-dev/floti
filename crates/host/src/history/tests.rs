@@ -1205,3 +1205,156 @@ fn a_corrupt_compressed_rollout_is_skipped_and_the_pass_indexes_the_rest() {
 fn text_of(path: &Path) -> String {
     path.display().to_string()
 }
+
+// ---------------------------------------------------------------------------
+// Antigravity, whose transcripts record no folder
+// ---------------------------------------------------------------------------
+
+const AGY_ONE: &str = "0b1d2e3f-0000-4000-8000-0000000000a1";
+const AGY_TWO: &str = "0b1d2e3f-0000-4000-8000-0000000000a2";
+
+/// Writes agy's transcript of `id`: one prompt and its answer, as 1.6.0
+/// writes them.
+fn agy_transcript(state: &Path, id: &str, prompt: &str) {
+    let file = crate::agent::antigravity::history::transcript_file(state, id);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let steps = [
+        json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                "status": "DONE", "created_at": "2026-12-17T10:00:00Z", "content": prompt }),
+        json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                "status": "DONE", "created_at": "2026-12-17T10:00:01Z",
+                "content": format!("Noted: {prompt}"), "tool_calls": [] }),
+    ];
+    let text: String = steps.iter().map(|step| format!("{step}\n")).collect();
+    std::fs::write(file, text).unwrap();
+}
+
+/// A session row Floti wrote for a launch in `cwd` on `backend` (`None` is
+/// a row from before backends were recorded: Claude Code's).
+fn launched(store: &Mutex<Store>, backend: Option<&str>, cwd: &str, conversation: &str) {
+    store
+        .lock()
+        .unwrap()
+        .connection()
+        .execute(
+            "INSERT INTO sessions (name, cwd, argv, backend, claude_session_id, status) \
+             VALUES ('agent', ?1, '[]', ?2, ?3, 'exited')",
+            rusqlite::params![cwd, backend, conversation],
+        )
+        .unwrap();
+}
+
+#[test]
+fn an_antigravity_conversation_takes_the_folder_floti_first_launched_it_in_and_one_from_outside_none()
+ {
+    let world = Claude::new();
+    let agy = crate::testkit::FakeAntigravity::install(&world.dirs);
+    let backend = agy.backend();
+    let agy_id = BackendId::new("antigravity");
+    agy_transcript(agy.state_dir(), AGY_ONE, "plan the release");
+    agy_transcript(agy.state_dir(), AGY_TWO, "run outside floti");
+    let store = Mutex::new(world.open_store());
+    launched(
+        &store,
+        Some("antigravity"),
+        "/work/alpha",
+        &AGY_ONE.to_uppercase(),
+    );
+    // A later run of it elsewhere, and another backend's row with the
+    // outside conversation's id, are not where it ran.
+    launched(&store, Some("antigravity"), "/work/later", AGY_ONE);
+    launched(&store, None, "/work/claude", AGY_TWO);
+
+    pass_as(&store, backend.history().unwrap(), &agy_id);
+
+    let listed = session_of(&store, AGY_ONE).expect("listed with its folder");
+    assert_eq!(listed.backend, agy_id);
+    assert_eq!(listed.project, "/work/alpha");
+    assert_eq!(listed.title, "plan the release");
+    assert_eq!(prompts_of(&store, AGY_ONE), ["plan the release"]);
+    // agy ran the other outside Floti, and its records name no folder: it
+    // is listed under none, never a guess, and cannot be resumed.
+    let outside = session_of(&store, AGY_TWO).expect("listed without a folder");
+    assert_eq!(outside.project, super::index::UNKNOWN_FOLDER);
+    assert_eq!(outside.project_name, "");
+    assert!(!outside.project_exists);
+    assert_eq!(prompts_of(&store, AGY_TWO), ["run outside floti"]);
+    let guard = store.lock().unwrap();
+    for id in [AGY_ONE, AGY_TWO] {
+        let archived = archive::read_conversation(guard.connection(), id)
+            .unwrap()
+            .expect("archived");
+        let texts: Vec<&str> = archived.messages.iter().map(|m| m.text.as_str()).collect();
+        assert_eq!(texts.len(), 2, "{texts:?}");
+    }
+}
+
+/// Antigravity's history, counting how often a transcript is read.
+struct CountingAgy<'a> {
+    inner: &'a dyn HistorySource,
+    reads: AtomicUsize,
+}
+
+impl HistorySource for CountingAgy<'_> {
+    fn conversations(&self) -> Result<Vec<Conversation>> {
+        self.inner.conversations()
+    }
+
+    fn transcript(&self, id: &str) -> Result<Option<Transcript>> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.inner.transcript(id)
+    }
+}
+
+#[test]
+fn a_conversation_read_before_its_row_knew_its_id_takes_its_folder_on_the_next_pass_unchanged() {
+    let world = Claude::new();
+    let agy = crate::testkit::FakeAntigravity::install(&world.dirs);
+    let backend = agy.backend();
+    let agy_id = BackendId::new("antigravity");
+    let counting = CountingAgy {
+        inner: backend.history().unwrap(),
+        reads: AtomicUsize::new(0),
+    };
+    agy_transcript(agy.state_dir(), AGY_ONE, "plan the release");
+    let file = crate::agent::antigravity::history::transcript_file(agy.state_dir(), AGY_ONE);
+    let before = std::fs::metadata(&file).unwrap();
+    let store = Mutex::new(world.open_store());
+
+    // The pass meets the conversation before the hook's record has reached
+    // Floti's row: no folder is known yet.
+    pass_as(&store, &counting, &agy_id);
+    assert_eq!(
+        session_of(&store, AGY_ONE).unwrap().project,
+        super::index::UNKNOWN_FOLDER
+    );
+    assert_eq!(counting.reads.load(Ordering::SeqCst), 1);
+
+    // A pass with nothing new reads nothing again.
+    pass_as(&store, &counting, &agy_id);
+    assert_eq!(counting.reads.load(Ordering::SeqCst), 1);
+
+    // The row learns the id; the transcript has not changed, and the next
+    // pass places the conversation in its folder all the same.
+    launched(&store, Some("antigravity"), "/work/alpha", AGY_ONE);
+    pass_as(&store, &counting, &agy_id);
+    let after = std::fs::metadata(&file).unwrap();
+    assert_eq!(
+        (after.len(), after.modified().ok()),
+        (before.len(), before.modified().ok())
+    );
+    let listed = session_of(&store, AGY_ONE).unwrap();
+    assert_eq!(listed.project, "/work/alpha");
+    assert_eq!(prompts_of(&store, AGY_ONE), ["plan the release"]);
+    assert_eq!(counting.reads.load(Ordering::SeqCst), 2);
+    let guard = store.lock().unwrap();
+    let archived = archive::read_conversation(guard.connection(), AGY_ONE)
+        .unwrap()
+        .unwrap();
+    assert_eq!(archived.messages.len(), 2, "archived once, not twice");
+    drop(guard);
+
+    // Placed, it is not read again until it changes.
+    pass_as(&store, &counting, &agy_id);
+    assert_eq!(counting.reads.load(Ordering::SeqCst), 2);
+}

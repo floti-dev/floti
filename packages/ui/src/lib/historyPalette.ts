@@ -36,10 +36,16 @@ export function paletteName(session: Pick<HistorySession, 'label' | 'agentTitle'
   return { text: `“${cut}”`, quoted: true }
 }
 
+/** A recorded folder as History shows it: Unknown when nobody recorded one. */
+export function folderLabel(folder: string): string {
+  return folder === '' ? 'Unknown' : folder
+}
+
 /** Why a session cannot be resumed, as the one word its row says (H13), or null when it can. */
-export type Unresumable = 'folder gone' | 'archived' | 'dropped' | 'prompts only'
+export type Unresumable = 'folder unknown' | 'folder gone' | 'archived' | 'dropped' | 'prompts only'
 
 export function unresumable(session: HistorySession): Unresumable | null {
+  if (session.project === '') return 'folder unknown'
   if (!session.projectExists) return 'folder gone'
   if (session.transcriptFile !== null) return null
   if (session.archive === 'archived') return 'archived'
@@ -50,6 +56,8 @@ export function unresumable(session: HistorySession): Unresumable | null {
 /** The sentence a preview gives for why a session cannot be resumed; `agent` names the backend that ran it. */
 export function unresumableSentence(word: Unresumable, folder: string, agent: string): string {
   switch (word) {
+    case 'folder unknown':
+      return `Floti does not know which folder this ${agent} conversation ran in, so it can’t be resumed.`
     case 'folder gone':
       return `The folder ${folder} is missing. Restore it to resume this session.`
     case 'archived':
