@@ -9,6 +9,7 @@ use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::agent::codex::server_name;
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::testkit::{FakeAntigravity, FakeCodex, OtherAgent, OtherAgentRecord, TestDirs};
+use floti_protocol::channels::common::SessionRecord;
 use serde_json::Value;
 
 use super::subject::{Acted, Run, Subject, ToolCalled, fake_script, resolved};
@@ -417,6 +418,19 @@ pub struct Antigravity {
 
 impl Subject for Antigravity {
     const ID: &'static str = "antigravity";
+
+    /// agy runs SessionStart, which names its conversation, at its first
+    /// prompt (1.6.0).
+    const STARTS_AT_FIRST_PROMPT: bool = true;
+
+    /// agy was seen to load its walk's files and the launch folder's, in an
+    /// order nobody measured.
+    const ORDERS_ITS_OWN_INSTRUCTIONS: bool = true;
+
+    /// A line typed at its prompt, unless it was launched with one (`-i`).
+    fn first_prompt(record: &SessionRecord) -> Option<&'static str> {
+        (!record.argv.iter().any(|arg| arg == "-i")).then_some("Begin.")
+    }
 
     fn new(dirs: &TestDirs) -> Self {
         Self {

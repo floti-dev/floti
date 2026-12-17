@@ -40,36 +40,48 @@ fn each_family_carries_the_token_in_its_header() {
 }
 
 #[test]
-fn floti_rules_are_spelled_as_agys_own_where_agy_has_a_rule_for_them() {
-    let spelled = |text: &str| agy_rules(&Rule::parse(text).unwrap());
-    assert_eq!(spelled("command(rm *)"), ["command(rm)"]);
-    assert_eq!(spelled("Bash(git push:*)"), ["command(git push)"]);
-    assert_eq!(spelled("command(make)"), ["command(make)"]);
-    assert_eq!(spelled("read(.env*)"), ["read_file(.env*)"]);
-    assert_eq!(spelled("write(/a/b/**)"), ["write_file(/a/b/**)"]);
+fn only_the_spellings_agy_was_measured_to_hold_reach_its_settings() {
+    let spelled = |effect: Effect, text: &str| agy_rule(effect, &Rule::parse(text).unwrap());
+    // Measured: a deny of one whole command line, and an allow of one tool.
     assert_eq!(
-        spelled("web(*.example.com)"),
-        ["read_url(*.example.com)", "download_url(*.example.com)"]
-    );
-    assert_eq!(spelled("web(fetch)"), ["read_url(*)", "download_url(*)"]);
-    assert_eq!(
-        spelled("tool(floti-browser/browser_tabs)"),
-        ["mcp(floti-browser/browser_tabs)"]
+        spelled(Effect::Deny, "command(rm -rf build)").as_deref(),
+        Some("command(rm -rf build)")
     );
     assert_eq!(
-        spelled("mcp__floti-agents__agents_start"),
-        ["mcp(floti-agents/agents_start)"]
+        spelled(Effect::Deny, "Bash(make)").as_deref(),
+        Some("command(make)")
     );
-    // The hook alone decides these.
-    assert!(spelled("web(search)").is_empty());
-    assert!(spelled("tool(Read)").is_empty());
+    assert_eq!(
+        spelled(Effect::Allow, "tool(floti-browser/browser_tabs)").as_deref(),
+        Some("mcp(floti-browser/browser_tabs)")
+    );
+    assert_eq!(
+        spelled(Effect::Allow, "mcp__floti-agents__agents_start").as_deref(),
+        Some("mcp(floti-agents/agents_start)")
+    );
+    // Not measured: the hook alone decides these.
+    for (effect, rule) in [
+        (Effect::Deny, "command(rm *)"),
+        (Effect::Deny, "Bash(git push:*)"),
+        (Effect::Allow, "command(git status)"),
+        (Effect::Deny, "read(.env*)"),
+        (Effect::Deny, "write(/a/b/**)"),
+        (Effect::Deny, "web(*.example.com)"),
+        (Effect::Deny, "web(fetch)"),
+        (Effect::Deny, "web(search)"),
+        (Effect::Deny, "tool(floti-browser/browser_tabs)"),
+        (Effect::Allow, "tool(floti-browser/*)"),
+        (Effect::Allow, "tool(Read)"),
+    ] {
+        assert_eq!(spelled(effect, rule), None, "{effect:?} {rule}");
+    }
 }
 
 #[test]
-fn settings_trust_the_folder_hold_every_deny_and_each_allowed_tool_and_keep_screens_off() {
+fn settings_trust_the_folder_hold_the_measured_rules_and_keep_screens_off() {
     let rules = RuleSet::parse(
         "allow: command(git status *), tool(floti-sessions/sessions_list)\n\
-         deny: command(rm *), write(/launch/**), web(search)",
+         deny: command(rm -rf build), command(rm *), write(/launch/**), web(search)",
     )
     .unwrap();
     let cwd = Path::new("/work/my app");
@@ -78,7 +90,7 @@ fn settings_trust_the_folder_hold_every_deny_and_each_allowed_tool_and_keep_scre
     assert_eq!(manual["agentMode"], "");
     assert_eq!(
         manual["permissions"]["deny"],
-        json!(["command(rm)", "write_file(/launch/**)"])
+        json!(["command(rm -rf build)"])
     );
     assert_eq!(
         manual["permissions"]["allow"],
@@ -163,7 +175,7 @@ fn a_launch_writes_tools_owner_only_rules_linked_skills_and_settings() {
     .unwrap();
     let cwd = dirs.folder("my app");
     let layer = PortableLayer::read(std::slice::from_ref(&overlay), &cwd).walked_from(cwd.clone());
-    let rules = RuleSet::parse("deny: command(rm *)").unwrap();
+    let rules = RuleSet::parse("deny: command(rm -rf build)").unwrap();
     let written = write(
         &folder,
         &Contents {
@@ -179,7 +191,10 @@ fn a_launch_writes_tools_owner_only_rules_linked_skills_and_settings() {
     assert_eq!(written.settings, folder.join(SETTINGS_FILE));
     let settings: Value =
         serde_json::from_str(&std::fs::read_to_string(&written.settings).unwrap()).unwrap();
-    assert_eq!(settings["permissions"]["deny"], json!(["command(rm)"]));
+    assert_eq!(
+        settings["permissions"]["deny"],
+        json!(["command(rm -rf build)"])
+    );
 
     let mcp = folder.join(".agents").join("mcp_config.json");
     assert!(PrivateNative.owner_only(&mcp).unwrap());

@@ -865,12 +865,17 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   edits and Auto pass as `--mode`, Ask, Don't ask and Bypass run in agy's
   Default (`agentMode: ""`), and the hook answers every action by Floti's
   mode table but in Auto, where agy's own judge decides what no rule names.
-  Every deny rule of the launch, the launch folder's own included, is also in
-  the settings file's `permissions.deny`, which agy enforces ahead of any
-  hook answer, so a hook that fails or times out (30 s) loosens none; the
-  settings also trust the working folder, so agy shows no trust prompt. agy
+  A rule agy was measured to hold in a settings file is also written there
+  in its spelling (`launch::agy_rule`, the one place that grammar lives),
+  and agy holds it ahead of any hook answer, even when the hook fails or
+  times out (30 s): a deny of one whole command line,
+  `command(<line>)`, and an allow of one tool, `mcp(<family>/<tool>)`.
+  Every other rule, a command prefix, a path, a site, a search or one of
+  agy's own tools, is the hook's alone. The settings also trust the working
+  folder, so agy shows no trust prompt. agy
   reads `AGENTS.md`, `GEMINI.md` and `.agents/` itself from its folder up to
-  the repository's root (`.git`), else the folder alone; the rest of the
+  the repository's root (`.git`), else the folder alone, and puts them and
+  the launch folder's in an order of its own; the rest of the
   composed instructions go as always-on rules in `.agents/rules/` in the
   launch folder (cut under agy's 23,000-character cap per file), and the
   skills of projects its walk does not reach are linked into

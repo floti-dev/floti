@@ -328,13 +328,16 @@ impl<S: Subject> World<S> {
             .await
             .unwrap_or_else(|err| panic!("{} starts a session: {err:?}", P::ID));
         drop(client);
-        self.session_in(|| other.runs(), record, &[]).await
+        let first = P::first_prompt(&record);
+        self.session_in(|| other.runs(), record, &[], first).await
     }
 
     /// The session `record` is, once its fake has recorded a run other than
     /// the ones with a pid in `seen`.
     pub async fn session_of(&self, record: SessionRecord, seen: &[u32]) -> Session {
-        self.session_in(|| self.subject.runs(), record, seen).await
+        let first = S::first_prompt(&record);
+        self.session_in(|| self.subject.runs(), record, seen, first)
+            .await
     }
 
     /// The session `record` is, once the fake whose runs `runs` reads has
@@ -344,30 +347,19 @@ impl<S: Subject> World<S> {
         runs: impl Fn() -> Vec<Run>,
         mut record: SessionRecord,
         seen: &[u32],
+        first_prompt: Option<&str>,
     ) -> Session {
-        // An agent that picks its own conversation names it through its
-        // hook, and the row learns it then: once it starts, or, for one that
-        // names it only at its first prompt (Antigravity), then. Until that,
-        // its run is the one told of the launch folder this record's command
-        // line names.
+        // An agent that picks its own conversation names it once it starts,
+        // through its hook; the row learns it then. One that starts only at
+        // its first prompt is given that prompt first.
         let conversation = match record.conversation_id.clone() {
             Some(conversation) => conversation,
             None => {
+                if let Some(line) = first_prompt {
+                    self.press_into(record.id, &format!("{line}\r")).await;
+                }
                 let named = eventually("the agent to name its conversation", || {
                     self.row_text(record.id, "last_claude_session_id")
-                        .or_else(|| {
-                            runs()
-                                .into_iter()
-                                .rev()
-                                .find(|run| {
-                                    !seen.contains(&run.pid)
-                                        && !run.conversation.is_empty()
-                                        && run.launch_dir.as_ref().is_some_and(|dir| {
-                                            record.argv.iter().any(|arg| Path::new(arg) == dir)
-                                        })
-                                })
-                                .map(|run| run.conversation)
-                        })
                 })
                 .await;
                 record.conversation_id = Some(named.clone());
@@ -424,8 +416,13 @@ impl<S: Subject> World<S> {
 
     /// Types `keys` into `session` as they are.
     pub async fn press(&self, session: &Session, keys: &str) {
+        self.press_into(session.id(), keys).await;
+    }
+
+    /// Types `keys` into the session numbered `id` as they are.
+    async fn press_into(&self, id: u64, keys: &str) {
         let mut client = self.client().await;
-        client.attach(TYPING, session.id()).await;
+        client.attach(TYPING, id).await;
         client.type_into(TYPING, keys.as_bytes()).await;
         // Messages are handled in order: once this is answered, the keys
         // are in.

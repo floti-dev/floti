@@ -3,7 +3,7 @@
 //!
 //! - `.agents/hooks.json`: `floti hook antigravity` at each of
 //!   [`super::HOOK_EVENTS`], its command line spelled for the system's own
-//!   command processor, which agy runs hooks in (`cmd.exe /s /c` on Windows,
+//!   command processor, which agy runs hooks in (`cmd.exe /d /s /c` on Windows,
 //!   `sh -c` elsewhere).
 //! - `.agents/mcp_config.json`: Floti's tool families, each with its URL and
 //!   the session's token written into its `Authorization` header, since agy
@@ -17,9 +17,9 @@
 //!   walk to.
 //! - `settings.json`, given with `--settings` and never saved by agy: the
 //!   session's folder trusted, Default as `agentMode ""` where Floti's mode
-//!   is not one of agy's `--mode` values, every deny rule of the launch in
-//!   agy's own spelling ahead of any hook answer, each Floti tool the launch
-//!   allows, and Agent View, the survey and tips kept off.
+//!   is not one of agy's `--mode` values, each rule of the launch agy has a
+//!   measured spelling for ([`agy_rule`]), which agy holds ahead of any hook
+//!   answer, and Agent View, the survey and tips kept off.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -112,46 +112,35 @@ fn subject_of(rule: &Rule) -> String {
     inner.to_owned()
 }
 
-/// `rule` in agy's permission rule spelling: `command(<words>)`,
-/// `read_file(<path>)`, `write_file(<path>)`, `read_url(<host>)` and
-/// `download_url(<host>)`, `mcp(<server>/<tool>)`. A command's trailing `*`
-/// is agy's own prefix match. Floti's `web(search)` and a rule naming one of
-/// agy's own tools have no spelling in agy's rules: the hook alone decides
-/// them, and they come out empty.
-pub fn agy_rules(rule: &Rule) -> Vec<String> {
+/// `rule`, in the list `effect` names, in agy's own permission spelling,
+/// where agy 1.6.0 was measured to hold one; `None` where it was not, and
+/// the hook alone decides it. This is the one place the settings file's
+/// grammar is written.
+///
+/// Measured: a deny `command(<the whole command line>)`, which refused that
+/// exact line, and an allow `mcp(<server>/<tool>)`, which ran that tool
+/// unasked. Nothing else was: no prefix or wildcard in a command, no path,
+/// web or search rule, and no rule naming one of agy's own tools.
+pub fn agy_rule(effect: Effect, rule: &Rule) -> Option<String> {
     let subject = subject_of(rule);
-    match rule.kind() {
-        Kind::Command => {
-            let words = subject.strip_suffix(" *").unwrap_or(&subject).trim();
-            vec![format!("command({words})")]
+    let exact = !subject.is_empty() && !subject.contains('*');
+    match (effect, rule.kind()) {
+        (Effect::Deny, Kind::Command) if exact => Some(format!("command({subject})")),
+        (Effect::Allow, Kind::Tool) if exact && subject.contains('/') => {
+            Some(format!("mcp({subject})"))
         }
-        Kind::Read => vec![format!("read_file({subject})")],
-        Kind::Write => vec![format!("write_file({subject})")],
-        Kind::Web => {
-            let host = match subject.as_str() {
-                "search" => return Vec::new(),
-                "fetch" => "*",
-                host => host,
-            };
-            vec![format!("read_url({host})"), format!("download_url({host})")]
-        }
-        Kind::Tool if subject == "*" || subject.contains('/') => {
-            vec![format!("mcp({subject})")]
-        }
-        Kind::Tool => Vec::new(),
+        _ => None,
     }
 }
 
-/// The settings file for a session in `cwd` in `mode`, under `rules`: every
-/// deny rule in agy's spelling, and each tool of a server the allow rules
-/// name.
+/// The settings file for a session in `cwd` in `mode`, under `rules`: each
+/// rule agy has a measured spelling for ([`agy_rule`]).
 pub fn settings(cwd: &Path, mode: PermissionMode, rules: &RuleSet) -> Value {
-    let spelled = |effect: Effect, only_tools: bool| -> Vec<String> {
+    let spelled = |effect: Effect| -> Vec<String> {
         let mut spelled: Vec<String> = rules
             .rules(effect)
             .iter()
-            .filter(|rule| !only_tools || rule.kind() == Kind::Tool)
-            .flat_map(agy_rules)
+            .filter_map(|rule| agy_rule(effect, rule))
             .collect();
         spelled.dedup();
         spelled
@@ -159,8 +148,8 @@ pub fn settings(cwd: &Path, mode: PermissionMode, rules: &RuleSet) -> Value {
     let mut settings = json!({
         "trustedWorkspaces": [cwd.to_string_lossy()],
         "permissions": {
-            "deny": spelled(Effect::Deny, false),
-            "allow": spelled(Effect::Allow, true),
+            "deny": spelled(Effect::Deny),
+            "allow": spelled(Effect::Allow),
         },
         "agentViewOnStart": false,
         "showFeedbackSurvey": false,

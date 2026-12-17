@@ -160,6 +160,14 @@ pub async fn rules_in_each_mode<S: Subject>() {
         )
         .expect("rules Floti reads");
         assert_eq!(rules.mode, mode);
+        if !S::STARTS_AT_FIRST_PROMPT {
+            let first = world
+                .until("the agent to run its hook", &session, |run| {
+                    run.hook_events.first().cloned()
+                })
+                .await;
+            assert_eq!(first, "start");
+        }
 
         let tried = [
             ("read", text(&project.join("notes.txt"))),
@@ -171,21 +179,22 @@ pub async fn rules_in_each_mode<S: Subject>() {
         ];
         let mut became = Vec::new();
         let mut answers = Vec::new();
-        for (kind, target) in &tried {
+        for (at, (kind, target)) in tried.iter().enumerate() {
             let (answer, outcome) = act(&world, &session, kind, target).await;
             answers.push(answer);
             became.push(outcome);
+            if at == 0 && S::STARTS_AT_FIRST_PROMPT {
+                // Its start came first, at its first prompt.
+                assert_eq!(
+                    world
+                        .reread(&session)
+                        .hook_events
+                        .first()
+                        .map(String::as_str),
+                    Some("start")
+                );
+            }
         }
-        // Its hook ran first at its start: once it started, or at its first
-        // turn for an agent whose start is its first prompt.
-        assert_eq!(
-            world
-                .reread(&session)
-                .hook_events
-                .first()
-                .map(String::as_str),
-            Some("start")
-        );
         for (at, answer) in answers.iter().enumerate().take(4) {
             if own {
                 assert_eq!(
@@ -1334,11 +1343,14 @@ pub async fn workspace_instructions<S: Subject>() {
     let repo_rules = at("# repo claude rules").min(at("# repo agents rules"));
     let body = at(BODY);
     let guide = at(FLOTI_GUIDE);
-    assert!(
-        workspace_rules < repo_rules && tools < body && repo_rules < body && body < guide,
-        "{}'s instructions out of order: {text}",
-        S::ID
-    );
+    // An agent that orders its walk and the launch folder itself is held
+    // only to the order within Floti's composed text.
+    let in_order = if S::ORDERS_ITS_OWN_INSTRUCTIONS {
+        workspace_rules < tools && tools < body && body < guide
+    } else {
+        workspace_rules < repo_rules && tools < body && repo_rules < body && body < guide
+    };
+    assert!(in_order, "{}'s instructions out of order: {text}", S::ID);
     assert_eq!(
         before,
         [&workspace, &elsewhere].map(|folder| tree_state(folder))

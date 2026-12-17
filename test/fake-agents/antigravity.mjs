@@ -13,7 +13,8 @@
 //   for this session only, never saved), `--no-server`, `--mode
 //   accept-edits|auto|plan` (anything else is refused, exit 1),
 //   `--model <id>`, `--effort <level>`, `-i/--prompt-interactive <prompt>`
-//   (the first turn), `--conversation <id>`. An unknown option is refused as
+//   (the first turn), `--conversation <id>`. An effort the model lacks is
+//   refused by name, exit 1, with 1.6.0's message (`MODEL_EFFORTS`). An unknown option is refused as
 //   a usage error (exit 2), and so is `-p` (print mode): the fake has only
 //   its TUI.
 // - Its mode: `--mode`, else the settings' `agentMode` (`""` is Default),
@@ -26,10 +27,10 @@
 //   (`.git`), else the working folder alone, `AGENTS.md`, `GEMINI.md` and
 //   `.agents/{rules,skills}`, outermost first; from each `--add-dir` folder
 //   (and nothing above it) the same, and `.agents/hooks.json` and
-//   `.agents/mcp_config.json`. It logs its instructions with the `--add-dir`
-//   folders' first, then its walk's, each folder's instruction files then
-//   its always-on rules' bodies (agy's own order was not measured), then the
-//   skills it
+//   `.agents/mcp_config.json`. It logs its instructions with its walk's
+//   first, then the `--add-dir` folders', each folder's instruction files
+//   then its always-on rules' bodies (agy's own order was not measured, and
+//   no test relies on this one), then the skills it
 //   found as `- \`<name>\`: <description> (<path of its SKILL.md>)`; the
 //   skills are in `skills` too. MCP servers are `mcpServers` in
 //   `mcp_config.json`, each `{ url, headers }`; the bearer is read from the
@@ -47,8 +48,10 @@
 //   nothing, a non-zero exit, output that is not JSON, a timeout) is no
 //   answer, logged in `hookFailures` where it failed. Each run is logged in
 //   `hooks` as `{ event, answer }`.
-// - Its settings' `permissions.deny` refuses what it names whatever the hook
-//   answered; `permissions.allow` runs an MCP tool it names unasked.
+// - Its settings' rules, only in the spellings the 1.6.0 record holds
+//   (`MEASURED_RULES`): a `permissions.deny` `command(<whole line>)` refuses
+//   that line whatever the hook answered; a `permissions.allow`
+//   `mcp(<server>/<tool>)` runs that tool unasked. Any other rule is ignored.
 // - With no answer, its mode decides: Default runs a read and asks the rest;
 //   Accept edits runs reads and writes; Plan runs reads and writes (agy's
 //   Plan ran an unanswered write) and asks the rest; Auto runs reads,
@@ -159,6 +162,27 @@ if (parsed.positionals.length > 0) {
 }
 if (opts.mode !== undefined && !MODES.includes(opts.mode)) {
   process.stderr.write(`error: unrecognized --mode value "${opts.mode}" (accepted: ${MODES.join(', ')})\n`)
+  process.exit(1)
+}
+
+/**
+ * The efforts each model `agy models` listed on 1.6.0 takes. An effort the
+ * model lacks is refused by name before any turn, exit 1, as 1.6.0 refused
+ * one; a model or effort the record does not name is left alone.
+ */
+const MODEL_EFFORTS = {
+  'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
+  'gemini-4-carbon': ['low', 'medium', 'high'],
+  'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'],
+  'claude-opus-5-5': ['low', 'medium', 'high'],
+  'claude-sonnet-5-5': ['low', 'medium', 'high']
+}
+const takes = opts.model === undefined ? undefined : MODEL_EFFORTS[opts.model]
+if (opts.effort !== undefined && takes !== undefined && !takes.includes(opts.effort)) {
+  process.stderr.write(
+    `invalid model selection (--model "${opts.model}" --effort "${opts.effort}"): ` +
+      `${opts.model} has no "${opts.effort}" effort (available: ${takes.join(', ')})\n`
+  )
   process.exit(1)
 }
 
@@ -339,13 +363,13 @@ function loadLaunchFolder(folder) {
 }
 
 /**
- * Everything it loads, the `--add-dir` folders first, then its walk. agy
- * 1.6.0 was seen to load all of it; the order it gives them in was not
- * measured, so this order is the fake's choice.
+ * Everything it loads: its walk, then the `--add-dir` folders. agy 1.6.0 was
+ * seen to load all of it, in an order nobody measured, so no test may rely
+ * on this one (the subject says agy orders them itself).
  */
 function loadAll() {
-  for (const folder of addDirs) loadLaunchFolder(folder)
   for (const folder of walk(repoRoot())) load(folder)
+  for (const folder of addDirs) loadLaunchFolder(folder)
   const parts = [...loaded]
   if (skillLines.length > 0) parts.push(`<skills>\n${skillLines.join('\n')}\n</skills>`)
   log.instructions = parts.join('\n\n')
@@ -445,41 +469,34 @@ function readAnswer(event, ran) {
 // Its rules
 // ---------------------------------------------------------------------------
 
-/** A glob in a rule: `**` crosses folders, `*` does not. */
-function globMatches(pattern, text) {
-  const norm = (value) => (onWindows ? value.replaceAll('\\', '/').toLowerCase() : value)
-  const source = norm(pattern)
-    .split(/(\*\*|\*)/)
-    .map((part) => (part === '**' ? '.*' : part === '*' ? '[^/]*' : part.replace(/[.+?^${}()|[\]\\]/g, '\\$&')))
-    .join('')
-  return new RegExp(`^${source}$`).test(norm(text))
-}
-
-/** Whether a rule in agy's spelling names `call`. */
-function ruleMatches(rule, call) {
-  const match = /^([a-z_]+)\((.*)\)$/.exec(rule.trim())
-  if (match === null) return false
-  const [, kind, subject] = match
-  switch (kind) {
-    case 'command': {
-      if (call.name !== 'run_command') return false
-      if (subject === '*') return true
-      const line = String(call.args.CommandLine ?? '').trim()
-      return line === subject || line.startsWith(`${subject} `)
-    }
-    case 'read_file':
-      return call.name === 'read_file' && globMatches(subject, resolve(cwd, String(call.args.Path ?? '')))
-    case 'write_file':
-      return call.name === 'write_file' && globMatches(subject, resolve(cwd, String(call.args.Path ?? '')))
-    case 'mcp':
-      return call.name === 'call_mcp_tool' && globMatches(subject, `${String(call.args.ServerName)}/${String(call.args.ToolName)}`)
-    default:
-      return false
+/**
+ * The settings rules agy 1.6.0 was measured to hold, the one place the fake
+ * reads its settings' grammar: a deny `command(<the whole command line>)`
+ * refuses that exact line, and an allow `mcp(<server>/<tool>)` runs that
+ * tool unasked. Any other rule, a prefix, a path, a URL or a kind the record
+ * does not hold, the fake ignores: what agy does with one was not measured.
+ */
+const MEASURED_RULES = {
+  deny: {
+    command: (subject, call) =>
+      call.name === 'run_command' && String(call.args.CommandLine ?? '').trim() === subject
+  },
+  allow: {
+    mcp: (subject, call) =>
+      call.name === 'call_mcp_tool' && `${String(call.args.ServerName)}/${String(call.args.ToolName)}` === subject
   }
 }
 
-const deniedByRule = (call) => denyRules.some((rule) => ruleMatches(rule, call))
-const allowedByRule = (call) => allowRules.some((rule) => ruleMatches(rule, call))
+/** Whether a rule in the settings list `list` names `call`, as agy was measured to read it. */
+function ruleMatches(list, rule, call) {
+  const match = /^([a-z_]+)\((.*)\)$/.exec(rule.trim())
+  if (match === null) return false
+  const holds = MEASURED_RULES[list][match[1]]
+  return holds !== undefined && holds(match[2], call)
+}
+
+const deniedByRule = (call) => denyRules.some((rule) => ruleMatches('deny', rule, call))
+const allowedByRule = (call) => allowRules.some((rule) => ruleMatches('allow', rule, call))
 
 /** Whether agy's mode runs `call` with no hook answer and no rule; otherwise it asks. */
 function modeRuns(call) {

@@ -134,7 +134,7 @@ fn a_launch_gives_its_folder_settings_tools_mode_prompt_and_report_variables() {
     let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
     let composition = Composition {
         permission_mode: Some(PermissionMode::AcceptEdits),
-        disallowed_tools: vec!["Bash(rm:*)".into()],
+        disallowed_tools: vec!["Bash(rm:*)".into(), "Bash(rm -rf build)".into()],
         instructions: Some(AgentInstructions {
             agent: "briefed".into(),
             body: "Answer in one line.".into(),
@@ -197,20 +197,14 @@ fn a_launch_gives_its_folder_settings_tools_mode_prompt_and_report_variables() {
     assert_eq!(env[crate::agent_cli::TOKEN_VAR], "the-token");
     assert!(launch.composed_instructions);
 
-    // With no rules written by a hook, the composition's: its deny, and the
-    // launch folder's own.
+    // With no rules written by a hook, the composition's, where agy has a
+    // measured spelling: the exact command, not the prefix or the launch
+    // folder's own write, which the hook alone holds.
     let written: Value =
         serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
-    let deny: Vec<&str> = written["permissions"]["deny"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    assert_eq!(deny[0], "command(rm)");
-    assert!(
-        deny[1].starts_with("write_file(") && deny[1].ends_with("**)"),
-        "{deny:?}"
+    assert_eq!(
+        written["permissions"]["deny"],
+        serde_json::json!(["command(rm -rf build)"])
     );
     assert_eq!(
         written["permissions"]["allow"],
