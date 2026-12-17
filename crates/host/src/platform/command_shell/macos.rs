@@ -1,6 +1,6 @@
 //! macOS: the login shell, `$SHELL`, else `/bin/sh`.
 
-use super::{CommandShell, FindShell, ShellCommand, ShellFamily, posix};
+use super::{CommandShell, FindShell, ShellCommand, ShellFamily, SystemRun, posix};
 use crate::platform::folders::UserEnv;
 
 /// The macOS shell.
@@ -18,5 +18,13 @@ impl CommandShell for Native {
 
     fn command_line(&self, words: &[String]) -> String {
         posix::command_line(words)
+    }
+
+    fn system_line(&self, words: &[String]) -> String {
+        posix::command_line(words)
+    }
+
+    fn system_run(&self, _env: &UserEnv, line: &str) -> SystemRun {
+        posix::system_run(line)
     }
 }

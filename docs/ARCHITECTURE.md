@@ -846,6 +846,61 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     (`workspace/setup.rs`). Codex is an agent the user may add: where it is
     not installed they say so in a line that fails nothing. Only Claude
     Code, the default, missing is a problem.
+- Antigravity (`agy`) is hook-bound too (`agent/antigravity`), and
+  everything it is given is in the launch folder, which it is pointed at
+  with `--add-dir`, and one `--settings` file there for this session only;
+  nothing is written under `~/.gemini` or into the repository. A launch is
+  `agy --no-server --add-dir <launch> --settings <launch>/settings.json
+  [--mode plan|accept-edits|auto] [-i <prompt>]`; `--no-server` keeps a
+  Shared Server from starting and outliving the session. `floti hook
+  antigravity` runs from `.agents/hooks.json` at SessionStart (agy's first
+  prompt, never its start), PreInvocation (a turn), PreToolUse (every tool)
+  and Stop, through the system's command processor, so its line is spelled
+  for `cmd.exe /s /c` on Windows (`CommandShell::system_line`: the
+  program quoted with `%` and `!` outside the quotes, every argument's
+  special characters caret-escaped) and `sh -c` elsewhere. Every answer
+  before a tool is printed in agy's words, `auto_approve`, `force_ask` or
+  `deny`, with exit 0, since agy reads no other; what the hook cannot decide
+  it asks about, never allows. agy's modes are not Floti's: Plan, Accept
+  edits and Auto pass as `--mode`, Ask, Don't ask and Bypass run in agy's
+  Default (`agentMode: ""`), and the hook answers every action by Floti's
+  mode table but in Auto, where agy's own judge decides what no rule names.
+  A rule agy was measured to hold in a settings file is also written there
+  in its spelling (`launch::agy_rule`, the one place that grammar lives),
+  and agy holds it ahead of any hook answer, even when the hook fails or
+  times out (30 s). Denies: one whole command line, `command(<line>)`; an
+  absolute file or folder, `read_file(<path>)` and `write_file(<path>)`,
+  which agy compares without case or slash direction, a folder covering
+  everything under it (a Floti `<folder>/**` is written as the folder, so
+  the launch folder's own deny is `write_file(<launch folder>)`); and one
+  tool, `mcp(<family>/<tool>)`. An allow: one tool, `mcp(<family>/<tool>)`.
+  agy accepts a `*`, `**` or a command meant as a prefix and matches
+  nothing with it, and ignores a kind it does not know, so none of those is
+  written: such a rule, a site, a search and one of agy's own tools are the
+  hook's alone. The settings also trust the session's start folder exactly
+  (agy's trust is for that folder only, not inherited from a parent), so
+  agy shows no trust prompt. agy
+  reads `AGENTS.md`, `GEMINI.md` and `.agents/` itself from its folder up to
+  the repository's root (`.git`), else the folder alone, and puts them and
+  the launch folder's in an order of its own; the rest of the
+  composed instructions go as always-on rules in `.agents/rules/` in the
+  launch folder (cut under agy's 23,000-character cap per file), and the
+  skills of projects its walk does not reach are linked into
+  `.agents/skills/` there. Status is agy's own OSC 7501 reports, which it
+  writes only once `AGY_CLI_OSC7501=on` says the terminal takes them, with
+  `AGY_CLI_OSC7501_MESSAGES=brief` so no conversation text rides in one;
+  the hook's record names the conversation (the root one) and agy's process
+  (the hook's parent, or its parent's parent past `cmd.exe` or `sh`). Its
+  state root, `~/.gemini/antigravity-cli`, is read-only to Floti, and its
+  token file there is a credential path nothing opens. A turn is a
+  bracketed paste, a 250 ms pause and Enter; Escape interrupts it. agy is
+  found on `PATH`, then where its installer puts it
+  (`%LOCALAPPDATA%\agy\bin`) and the user's program folders; its version
+  is `agy --version` against `TESTED_VERSIONS` (1.6.0 up to 1.7.0), kept
+  while the file it runs is unchanged, since `agy update` replaces it in
+  place. Tests run the fake agy with its state root moved by
+  `FLOTI_ANTIGRAVITY_STATE_DIR`, which the real agy never reads, and no
+  launch ever sets `USERPROFILE`.
 - Every backend resumes in the directory history recorded, with the command
   its descriptor names (`resume_command`, protocol 4.6): `claude --resume`
   for Claude Code, `codex resume <id> -C <folder>` for Codex, each with this

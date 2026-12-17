@@ -424,7 +424,7 @@ type Adapter = fn(&UserEnv) -> Option<Arc<dyn AgentBackend>>;
 /// Every agent adapter this host has, in the order clients list them. The
 /// first is the default a launch that names no backend gets: Claude Code.
 #[cfg(not(feature = "testkit"))]
-const ADAPTERS: &[Adapter] = &[claude_code, codex];
+const ADAPTERS: &[Adapter] = &[claude_code, codex, antigravity];
 
 /// Every agent adapter this host has, in the order clients list them. The
 /// first is the default a launch that names no backend gets: Claude Code.
@@ -432,7 +432,7 @@ const ADAPTERS: &[Adapter] = &[claude_code, codex];
 /// `pnpm dev --drive` window asks for it ([`drive_other_agent`]); a release
 /// build, which has no `testkit` feature, cannot.
 #[cfg(feature = "testkit")]
-const ADAPTERS: &[Adapter] = &[claude_code, codex, drive_other_agent];
+const ADAPTERS: &[Adapter] = &[claude_code, codex, antigravity, drive_other_agent];
 
 /// The other fake agent, as a drive window's host offers it beside Claude
 /// Code so its backend pickers can be walked: only where the window's
@@ -454,6 +454,11 @@ fn claude_code(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
 fn codex(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
     let settings = crate::agent::codex::CodexSettings::from_env(env)?;
     Some(Arc::new(crate::agent::CodexBackend::new(settings)))
+}
+
+fn antigravity(env: &UserEnv) -> Option<Arc<dyn AgentBackend>> {
+    let settings = crate::agent::antigravity::AntigravitySettings::from_env(env)?;
+    Some(Arc::new(crate::agent::AntigravityBackend::new(settings)))
 }
 
 /// A backend for every agent adapter the host has, in [`ADAPTERS`] order,
@@ -1101,9 +1106,15 @@ mod registry_tests {
         let dirs = TestDirs::new();
         let env = dirs.user_env();
         let agents = agent_backends(&env);
-        assert_eq!(ids(&agents), [BackendId::CLAUDE_CODE, "codex"]);
+        assert_eq!(
+            ids(&agents),
+            [BackendId::CLAUDE_CODE, "codex", "antigravity"]
+        );
         let all = host_backends(&env);
-        assert_eq!(ids(&all), [BackendId::CLAUDE_CODE, "codex", "shell"]);
+        assert_eq!(
+            ids(&all),
+            [BackendId::CLAUDE_CODE, "codex", "antigravity", "shell"]
+        );
         // The first is what a launch naming no backend gets.
         assert_eq!(all[0].id(), &BackendId::claude_code());
     }

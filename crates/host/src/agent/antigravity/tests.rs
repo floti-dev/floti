@@ -1,0 +1,242 @@
+//! Antigravity's launch as Floti composes it: its arguments, environment and
+//! what it leaves in the launch folder. agy itself, run as the fake, is
+//! driven by the contract suite (`tests/it/contract`).
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::Path;
+
+use floti_protocol::channels::common::PermissionMode;
+use serde_json::Value;
+
+use super::*;
+use crate::agent::{AgentInstructions, AgentToolServer, Composition, LaunchRequest};
+use crate::platform::command_shell::{linux, windows};
+use crate::testkit::TestDirs;
+
+/// A backend whose state root is under `dirs`, and whose program is a bare
+/// name no folder holds.
+fn backend(dirs: &TestDirs) -> AntigravityBackend {
+    AntigravityBackend::new(AntigravitySettings {
+        program: "floti-no-such-agy".into(),
+        leading_args: Vec::new(),
+        home: dirs.home.clone(),
+        state_dir: dirs.folder("agy state"),
+        pass_state_dir: true,
+        search_after: Vec::new(),
+        path: None,
+        ask_within: crate::agent::ask::ASK_WITHIN,
+    })
+}
+
+fn words(args: &[OsString]) -> Vec<String> {
+    args.iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn env(vars: &[(&str, &str)], home: &Path) -> UserEnv {
+    UserEnv {
+        home: Some(home.to_path_buf()),
+        vars: vars
+            .iter()
+            .map(|(name, value)| (OsString::from(name), OsString::from(value)))
+            .collect::<BTreeMap<_, _>>(),
+    }
+}
+
+#[test]
+fn it_is_found_on_path_then_where_its_installer_puts_it_with_its_state_under_gemini() {
+    let dirs = TestDirs::new();
+    let local = dirs.folder("local app data");
+    let settings = AntigravitySettings::from_env(&env(
+        &[("LOCALAPPDATA", local.to_str().unwrap())],
+        &dirs.home,
+    ))
+    .unwrap();
+    assert_eq!(settings.program, OsString::from("agy"));
+    assert_eq!(settings.search_after[0], local.join("agy").join("bin"));
+    assert_eq!(
+        settings.state_dir,
+        dirs.home.join(".gemini").join("antigravity-cli")
+    );
+    assert!(!settings.pass_state_dir);
+
+    // The override moves the state root and is passed to every run.
+    let moved = dirs.folder("moved state");
+    let settings = AntigravitySettings::from_env(&env(
+        &[(STATE_DIR_ENV, moved.to_str().unwrap())],
+        &dirs.home,
+    ))
+    .unwrap();
+    assert_eq!(settings.state_dir, moved);
+    assert!(settings.pass_state_dir);
+    assert!(AntigravitySettings::from_env(&UserEnv::default()).is_none());
+}
+
+#[test]
+fn modes_map_to_agys_own_and_every_rule_floti_reads_is_enforced() {
+    let dirs = TestDirs::new();
+    let backend = backend(&dirs);
+    let mode = |mode| words(&backend.arguments(mode));
+    assert_eq!(mode(PermissionMode::Plan), ["--mode", "plan"]);
+    assert_eq!(
+        mode(PermissionMode::AcceptEdits),
+        ["--mode", "accept-edits"]
+    );
+    assert_eq!(mode(PermissionMode::Auto), ["--mode", "auto"]);
+    assert!(mode(PermissionMode::Manual).is_empty());
+    assert!(backend.has_auto());
+    assert!(backend.can_enforce(&ToolRule::AllowedTool("Bash(git status:*)".into())));
+    assert!(!backend.can_enforce(&ToolRule::DisallowedTool("NotARule(x".into())));
+    assert_eq!(
+        backend.tool_rule("floti-agents", "agents_list"),
+        "tool(floti-agents/agents_list)"
+    );
+    assert_eq!(
+        backend.command_rule("floti agent start"),
+        "command(floti agent start *)"
+    );
+}
+
+#[test]
+fn the_hook_line_is_spelled_for_cmd_or_sh_and_written_into_hooks_json() {
+    let program = std::path::PathBuf::from("C:\\Floti & co\\100% here\\floti.exe");
+    let hook = HookCommand::new(&program, &hook::AntigravityFormat);
+    assert_eq!(
+        hook_line(&hook, &windows::Native),
+        "\"C:\\Floti & co\\100\"^%\" here\\floti.exe\" hook antigravity"
+    );
+    assert_eq!(
+        hook_line(&hook, &linux::Native),
+        "'C:\\Floti & co\\100% here\\floti.exe' hook antigravity"
+    );
+
+    let dirs = TestDirs::new();
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    let given = backend(&dirs).give(&hook, &folder).unwrap();
+    assert_eq!(given, Registration::default());
+    let hooks: Value = serde_json::from_str(
+        &std::fs::read_to_string(folder.path().join(".agents/hooks.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        hooks["floti"]["Stop"][0]["command"],
+        hook_line(&hook, &NativeShell)
+    );
+}
+
+#[test]
+fn a_launch_gives_its_folder_settings_tools_mode_prompt_and_report_variables() {
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("my app");
+    std::fs::write(cwd.join("CLAUDE.md"), "# claude rules\n").unwrap();
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    let composition = Composition {
+        permission_mode: Some(PermissionMode::AcceptEdits),
+        disallowed_tools: vec!["Bash(rm:*)".into(), "Bash(rm -rf build)".into()],
+        instructions: Some(AgentInstructions {
+            agent: "briefed".into(),
+            body: "Answer in one line.".into(),
+        }),
+        agent_tools: vec![AgentToolServer {
+            name: "floti-sessions".into(),
+            url: "http://127.0.0.1:9/mcp/sessions".into(),
+            token: "the-token".into(),
+            allowed_tools: vec!["sessions_list".into()],
+            allowed_commands: Vec::new(),
+        }],
+        ..Composition::default()
+    };
+    let launch = backend(&dirs)
+        .launch(
+            &LaunchRequest {
+                folder: cwd.clone(),
+                name: "a session".into(),
+                prompt: Some("first task".into()),
+                composition,
+            },
+            &folder,
+        )
+        .unwrap();
+    let args = words(&launch.spec.args);
+    let settings = folder.path().join(launch::SETTINGS_FILE);
+    assert_eq!(
+        args,
+        [
+            "--no-server".to_owned(),
+            "--add-dir".to_owned(),
+            folder.path().to_string_lossy().into_owned(),
+            "--settings".to_owned(),
+            settings.to_string_lossy().into_owned(),
+            "--mode".to_owned(),
+            "accept-edits".to_owned(),
+            "-i".to_owned(),
+            "first task".to_owned(),
+        ]
+    );
+    assert_eq!(launch.spec.conversation_id, None);
+    assert_eq!(launch.spec.cwd, cwd);
+    let env: BTreeMap<String, String> = launch
+        .spec
+        .env
+        .iter()
+        .map(|(name, value)| {
+            (
+                name.to_string_lossy().into_owned(),
+                value.to_string_lossy().into_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(env["AGY_CLI_OSC7501"], "on");
+    assert_eq!(env["AGY_CLI_OSC7501_MESSAGES"], "brief");
+    assert_eq!(
+        env[STATE_DIR_ENV],
+        dirs.folder("agy state").to_string_lossy()
+    );
+    assert_eq!(env[crate::agent_cli::TOKEN_VAR], "the-token");
+    assert!(launch.composed_instructions);
+
+    // With no rules written by a hook, the composition's, where agy has a
+    // measured spelling: the exact command (not the prefix, which the hook
+    // alone holds), and the launch folder's own, as a folder.
+    let written: Value =
+        serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
+    assert_eq!(
+        written["permissions"]["deny"],
+        serde_json::json!([
+            "command(rm -rf build)",
+            format!("write_file({})", folder.path().to_string_lossy())
+        ])
+    );
+    assert_eq!(
+        written["permissions"]["allow"],
+        serde_json::json!(["mcp(floti-sessions/sessions_list)"])
+    );
+    assert_eq!(
+        written["trustedWorkspaces"],
+        serde_json::json!([cwd.to_string_lossy()])
+    );
+    let rule = std::fs::read_to_string(folder.path().join(".agents/rules/floti.md")).unwrap();
+    assert!(
+        rule.contains("# claude rules"),
+        "CLAUDE.md is not agy's own: {rule}"
+    );
+    assert!(rule.contains("Answer in one line."));
+    // Nothing under the state root.
+    assert_eq!(
+        std::fs::read_dir(dirs.folder("agy state")).unwrap().count(),
+        0
+    );
+}
+
+#[test]
+fn it_walks_to_the_repository_root_and_no_further() {
+    let dirs = TestDirs::new();
+    let repo = dirs.folder("repo");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let sub = dirs.folder("repo/sub");
+    assert_eq!(walk_root(&sub), repo);
+    let lone = dirs.folder("lone");
+    assert_eq!(walk_root(&lone), lone);
+}

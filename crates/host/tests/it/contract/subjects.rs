@@ -8,7 +8,8 @@ use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::agent::codex::server_name;
 use floti_host::platform::process_tree::Native as NativeTree;
-use floti_host::testkit::{FakeCodex, OtherAgent, OtherAgentRecord, TestDirs};
+use floti_host::testkit::{FakeAntigravity, FakeCodex, OtherAgent, OtherAgentRecord, TestDirs};
+use floti_protocol::channels::common::SessionRecord;
 use serde_json::Value;
 
 use super::subject::{Acted, Run, Subject, ToolCalled, fake_script, resolved};
@@ -403,6 +404,121 @@ fn codex_run(log: &Value) -> Run {
             })
             .unwrap_or_default(),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Antigravity, on the fake `agy`
+// ---------------------------------------------------------------------------
+
+/// Antigravity, running `test/fake-agents/antigravity.mjs` under Node with a
+/// state root of the test's own.
+pub struct Antigravity {
+    install: FakeAntigravity,
+}
+
+impl Subject for Antigravity {
+    const ID: &'static str = "antigravity";
+
+    /// agy runs SessionStart, which names its conversation, at its first
+    /// prompt (1.6.0).
+    const STARTS_AT_FIRST_PROMPT: bool = true;
+
+    /// agy was seen to load its walk's files and the launch folder's, in an
+    /// order nobody measured.
+    const ORDERS_ITS_OWN_INSTRUCTIONS: bool = true;
+
+    /// A line typed at its prompt, unless it was launched with one (`-i`).
+    fn first_prompt(record: &SessionRecord) -> Option<&'static str> {
+        (!record.argv.iter().any(|arg| arg == "-i")).then_some("Begin.")
+    }
+
+    fn new(dirs: &TestDirs) -> Self {
+        Self {
+            install: FakeAntigravity::install(dirs),
+        }
+    }
+
+    fn backend(&self) -> Arc<dyn AgentBackend> {
+        Arc::new(self.install.backend())
+    }
+
+    fn runs(&self) -> Vec<Run> {
+        let mut runs: Vec<Run> = self.install.logs().iter().map(antigravity_run).collect();
+        runs.sort_by_key(|run| run.pid);
+        runs
+    }
+
+    /// A resume is not this backend's yet, so nothing is kept for one.
+    fn kept(&self, _conversation: &str, _line: &str) -> bool {
+        false
+    }
+
+    fn reading_hold(&self) -> PathBuf {
+        self.install.state_dir().join("hold-reading")
+    }
+
+    /// Its status is its own reports.
+    fn turn_end_hook_hold(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn hook_delay(&self) -> Option<PathBuf> {
+        Some(self.install.state_dir().join("hook-delay-ms"))
+    }
+
+    fn report_version(&self, version: &str) {
+        self.install.report_version(version);
+    }
+}
+
+/// A run of the fake `agy`: the run log Codex's fake writes, with agy's own
+/// hook events.
+fn antigravity_run(log: &Value) -> Run {
+    let mut run = codex_run(log);
+    run.servers = log["mcpServers"]
+        .as_object()
+        .map(|servers| {
+            servers
+                .iter()
+                .filter_map(|(name, server)| {
+                    let url = server["url"].as_str()?.to_owned();
+                    let token = server["bearer"].as_str()?.to_owned();
+                    Some((name.clone(), (url, token)))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    for (call, logged) in run
+        .tool_calls
+        .iter_mut()
+        .zip(log["mcpCalls"].as_array().into_iter().flatten())
+    {
+        call.server = logged["server"].as_str().unwrap_or_default().to_owned();
+    }
+    run.hook_events = log["hooks"]
+        .as_array()
+        .map(|hooks| {
+            hooks
+                .iter()
+                .filter_map(|ran| antigravity_event(ran["event"].as_str()?))
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    run
+}
+
+/// An Antigravity hook event in Floti's terms, or `None` for one the
+/// contract does not speak of.
+fn antigravity_event(event: &str) -> Option<&'static str> {
+    Some(match event {
+        "SessionStart" => "start",
+        "PreInvocation" => "prompt",
+        "PreToolUse" => "tool",
+        "PostToolUse" => "after-tool",
+        "Stop" => "turn-end",
+        _ => return None,
+    })
 }
 
 // ---------------------------------------------------------------------------

@@ -25,7 +25,13 @@ together. The agent tools listener's token and origin rules are in
   it signed in with a masked part of the key (its first and last few
   characters). Floti keeps the way only when it is one it knows (ChatGPT, an
   API key) and otherwise says just that it is signed in, so nothing else
-  Codex printed is kept, logged or passed on. Never open those, `hosts.yml`, an agent's or GitHub's
+  Codex printed is kept, logged or passed on. For Antigravity the credential
+  is `antigravity-oauth-token` in its state root
+  (`~/.gemini/antigravity-cli`), and its sign-in in the OS's credential
+  store; neither is opened. The session's agent-tools token is written into
+  that launch's `.agents/mcp_config.json`, owner-only, because agy reads a
+  server's header as written; it is never logged and goes with the launch
+  folder. Never open those, `hosts.yml`, an agent's or GitHub's
   keyring entry or `GH_TOKEN`,
   and never run a command that prints a credential. The remedy for "not signed
   in" is a sentence naming the agent's login command (`claude` for Claude

@@ -49,8 +49,14 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (`agent/codex/server_name.rs`), and the session's token in
   `FLOTI_AGENT_TOKEN`, named by `bearer_token_env_var` and never on the
   command line; each tool the launch allows up front is marked
-  `approval_mode = "approve"`. A launch folder a crash left is swept at host
-  start, and only when every owner is provably gone.
+  `approval_mode = "approve"`. For Antigravity it is
+  `.agents/mcp_config.json` in the launch folder, which agy reads through
+  `--add-dir`: each family under its own name, with the session's token in
+  its `Authorization` header, since agy expands no variable there. The file
+  is owner-only (`platform/private_files`), and each tool the launch allows
+  up front is an `mcp(<family>/<tool>)` allow in the launch's settings file.
+  A launch folder a crash left is swept at host start, and only when every
+  owner is provably gone.
 - What a launch may run without asking reaches it as allow rules in Floti's
   grammar, one per tool (`tool(floti-agents/agents_start)`) and one per
   command (`command(floti agent start *)`), in the launch folder's

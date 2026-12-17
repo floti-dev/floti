@@ -66,8 +66,11 @@ pub const STRIPPED_ENV: &[&str] = &[
 
 /// Variables removed from every session's environment by their prefix: the
 /// agent tools' address and token are a session's own, put there by the host
-/// at launch, never a parent's passed on.
-pub const STRIPPED_PREFIXES: &[&str] = &["FLOTI_AGENT_"];
+/// at launch, never a parent's passed on; and what Antigravity sets for the
+/// programs it runs (`ANTIGRAVITY_CONVERSATION_ID` among them) names its
+/// conversation, so a session started from inside one, of any agent, would
+/// otherwise be taken for part of it.
+pub const STRIPPED_PREFIXES: &[&str] = &["FLOTI_AGENT_", "ANTIGRAVITY_"];
 
 /// Variables every session gets, replacing any the host had.
 pub const TERMINAL_ENV: &[(&str, &str)] = &[
@@ -209,6 +212,21 @@ mod tests {
         assert_eq!(value(&env, "FLOTI_AGENT_TOKEN"), ["its own"]);
         assert!(value(&env, "FLOTI_AGENT_URL").is_empty());
         assert_eq!(value(&env, "FLOTI_AGENTS").len(), 1);
+    }
+
+    #[test]
+    fn what_antigravity_set_for_its_programs_never_reaches_a_session() {
+        let env = session_env(
+            pairs(&[
+                ("ANTIGRAVITY_CONVERSATION_ID", "a parent's conversation"),
+                ("antigravity_anything", "x"),
+                ("ANTIGRAVITYX", "kept: not an ANTIGRAVITY_ name"),
+            ]),
+            Vec::new(),
+        );
+        assert!(value(&env, "ANTIGRAVITY_CONVERSATION_ID").is_empty());
+        assert!(value(&env, "ANTIGRAVITY_ANYTHING").is_empty());
+        assert_eq!(value(&env, "ANTIGRAVITYX").len(), 1);
     }
 
     #[test]

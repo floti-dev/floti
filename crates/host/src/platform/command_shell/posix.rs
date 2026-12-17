@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use super::ShellCommand;
+use super::{ShellCommand, SystemRun};
 use crate::platform::folders::UserEnv;
 
 /// `$SHELL` where it is a full path, otherwise `/bin/sh`, run as a login
@@ -40,4 +40,14 @@ pub(super) fn command_line(words: &[String]) -> String {
         .map(|word| quote(word))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// `/bin/sh -c line`, as a program that runs a command through the system's
+/// shell starts it.
+pub(super) fn system_run(line: &str) -> SystemRun {
+    SystemRun {
+        program: PathBuf::from("/bin/sh"),
+        args: vec!["-c".into()],
+        as_written: line.to_owned(),
+    }
 }

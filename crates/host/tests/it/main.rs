@@ -25,6 +25,7 @@ mod end_session;
 mod exe_icon;
 mod fake_agent;
 mod fake_agent_input;
+mod fake_antigravity;
 mod files;
 mod forwards;
 mod git_refresh;

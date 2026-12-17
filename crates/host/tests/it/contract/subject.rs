@@ -7,11 +7,29 @@ use std::sync::Arc;
 
 use floti_host::agent::AgentBackend;
 use floti_host::testkit::TestDirs;
+use floti_protocol::channels::common::SessionRecord;
 
 /// A backend under test and the fake CLI it runs.
 pub trait Subject: Send + Sync + Sized + 'static {
     /// The backend's id, as a launch names it.
     const ID: &'static str;
+
+    /// Whether its agent starts its session at the first prompt rather than
+    /// at launch: its start hook runs, and names the conversation, only once
+    /// it is given a turn.
+    const STARTS_AT_FIRST_PROMPT: bool = false;
+
+    /// Whether its agent puts what its own walk finds and what the launch
+    /// folder gives it in an order of its own, which Floti does not set:
+    /// only the order within Floti's composed text is then Floti's.
+    const ORDERS_ITS_OWN_INSTRUCTIONS: bool = false;
+
+    /// The prompt to give the session `record` is, as a person would, so its
+    /// agent starts: `None` for an agent that starts at launch, or one given
+    /// its first prompt already.
+    fn first_prompt(_record: &SessionRecord) -> Option<&'static str> {
+        None
+    }
 
     /// The backend and its fake, keeping the fake's state in `dirs`.
     fn new(dirs: &TestDirs) -> Self;

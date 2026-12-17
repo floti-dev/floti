@@ -1,0 +1,261 @@
+use super::*;
+use crate::testkit::TestDirs;
+
+fn server(name: &str) -> AgentToolServer {
+    AgentToolServer {
+        name: name.into(),
+        url: format!("http://127.0.0.1:9/mcp/{name}"),
+        token: "a-session-token".into(),
+        allowed_tools: Vec::new(),
+        allowed_commands: Vec::new(),
+    }
+}
+
+#[test]
+fn hooks_run_floti_at_each_event_with_pre_tool_use_matching_every_tool() {
+    let hooks = hooks_json("floti hook antigravity", &super::super::HOOK_EVENTS);
+    let floti = &hooks["floti"];
+    for event in ["SessionStart", "PreInvocation", "Stop"] {
+        assert_eq!(floti[event][0]["type"], "command", "{event}");
+        assert_eq!(floti[event][0]["command"], "floti hook antigravity");
+        assert_eq!(floti[event][0]["timeout"], HOOK_TIMEOUT_SECS);
+    }
+    assert_eq!(floti["PreToolUse"][0]["matcher"], "*");
+    assert_eq!(
+        floti["PreToolUse"][0]["hooks"][0]["command"],
+        "floti hook antigravity"
+    );
+}
+
+#[test]
+fn each_family_carries_the_token_in_its_header() {
+    let config = mcp_config(&[server("floti-browser"), server("floti-agents")]);
+    let browser = &config["mcpServers"]["floti-browser"];
+    assert_eq!(browser["url"], "http://127.0.0.1:9/mcp/floti-browser");
+    assert_eq!(
+        browser["headers"]["Authorization"],
+        "Bearer a-session-token"
+    );
+    assert!(config["mcpServers"]["floti-agents"].is_object());
+}
+
+/// An absolute folder on this OS, written as a rule writes it.
+fn folder(name: &str) -> String {
+    std::env::temp_dir()
+        .join(name)
+        .to_string_lossy()
+        .into_owned()
+}
+
+#[test]
+fn only_the_spellings_agy_was_measured_to_hold_reach_its_settings() {
+    let spelled = |effect: Effect, text: &str| agy_rule(effect, &Rule::parse(text).unwrap());
+    let secret = folder("secret");
+    let sep = std::path::MAIN_SEPARATOR;
+    // Measured: an exact command line, an absolute file or folder (a
+    // folder's `**` dropped, since the folder covers all under it), and one
+    // tool, denied; one tool allowed.
+    for (effect, rule, written) in [
+        (
+            Effect::Deny,
+            "command(rm -rf build)".to_owned(),
+            "command(rm -rf build)".to_owned(),
+        ),
+        (
+            Effect::Deny,
+            "Bash(make)".to_owned(),
+            "command(make)".to_owned(),
+        ),
+        (
+            Effect::Deny,
+            format!("read({secret})"),
+            format!("read_file({secret})"),
+        ),
+        (
+            Effect::Deny,
+            format!("read({secret}{sep}**)"),
+            format!("read_file({secret})"),
+        ),
+        (
+            Effect::Deny,
+            format!("write({secret}/**)"),
+            format!("write_file({secret})"),
+        ),
+        (
+            Effect::Deny,
+            "tool(floti-browser/browser_tabs)".to_owned(),
+            "mcp(floti-browser/browser_tabs)".to_owned(),
+        ),
+        (
+            Effect::Allow,
+            "tool(floti-browser/browser_tabs)".to_owned(),
+            "mcp(floti-browser/browser_tabs)".to_owned(),
+        ),
+        (
+            Effect::Allow,
+            "mcp__floti-agents__agents_start".to_owned(),
+            "mcp(floti-agents/agents_start)".to_owned(),
+        ),
+    ] {
+        assert_eq!(spelled(effect, &rule), Some(written), "{effect:?} {rule}");
+    }
+    // agy accepts these and they match nothing, or it has no spelling: the
+    // hook alone decides them.
+    for (effect, rule) in [
+        (Effect::Deny, "command(rm *)".to_owned()),
+        (Effect::Deny, "Bash(git push:*)".to_owned()),
+        (Effect::Allow, "command(git status)".to_owned()),
+        (Effect::Deny, "read(.env*)".to_owned()),
+        (Effect::Deny, "read(notes.txt)".to_owned()),
+        (Effect::Deny, format!("read({secret}{sep}*.txt)")),
+        (Effect::Deny, "write(**/x)".to_owned()),
+        (Effect::Allow, format!("write({secret})")),
+        (Effect::Deny, "web(*.example.com)".to_owned()),
+        (Effect::Deny, "web(fetch)".to_owned()),
+        (Effect::Deny, "web(search)".to_owned()),
+        (Effect::Allow, "tool(floti-browser/*)".to_owned()),
+        (Effect::Deny, "tool(Read)".to_owned()),
+    ] {
+        assert_eq!(spelled(effect, &rule), None, "{effect:?} {rule}");
+    }
+}
+
+#[test]
+fn settings_trust_the_folder_hold_the_measured_rules_and_keep_screens_off() {
+    let rules = RuleSet::parse(&format!(
+        "allow: command(git status *), tool(floti-sessions/sessions_list)\n\
+             deny: command(rm -rf build), command(rm *), write({}/**), web(search)",
+        folder("launch")
+    ))
+    .unwrap();
+    let cwd = Path::new("/work/my app");
+    let manual = settings(cwd, PermissionMode::Manual, &rules);
+    assert_eq!(manual["trustedWorkspaces"], json!(["/work/my app"]));
+    assert_eq!(manual["agentMode"], "");
+    assert_eq!(
+        manual["permissions"]["deny"],
+        json!([
+            "command(rm -rf build)",
+            format!("write_file({})", folder("launch"))
+        ])
+    );
+    assert_eq!(
+        manual["permissions"]["allow"],
+        json!(["mcp(floti-sessions/sessions_list)"])
+    );
+    for off in ["agentViewOnStart", "showFeedbackSurvey", "showTips"] {
+        assert_eq!(manual[off], false, "{off}");
+    }
+    // A mode agy names on its command line is not set again here.
+    for mode in [
+        PermissionMode::Plan,
+        PermissionMode::AcceptEdits,
+        PermissionMode::Auto,
+    ] {
+        assert!(settings(cwd, mode, &rules).get("agentMode").is_none());
+    }
+    for mode in [PermissionMode::DontAsk, PermissionMode::BypassPermissions] {
+        assert_eq!(settings(cwd, mode, &rules)["agentMode"], "");
+    }
+}
+
+#[test]
+fn the_command_line_names_no_server_the_folder_its_settings_the_mode_and_the_prompt() {
+    let text = |args: Vec<OsString>| -> Vec<String> {
+        args.into_iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect()
+    };
+    let folder = Path::new("/launch one");
+    let file = folder.join(SETTINGS_FILE);
+    assert_eq!(
+        text(argv(folder, &file, PermissionMode::Plan, Some("Do it."))),
+        [
+            "--no-server",
+            "--add-dir",
+            "/launch one",
+            "--settings",
+            &file.to_string_lossy(),
+            "--mode",
+            "plan",
+            "-i",
+            "Do it."
+        ]
+    );
+    assert_eq!(
+        text(argv(folder, &file, PermissionMode::Manual, None)).len(),
+        5
+    );
+}
+
+#[test]
+fn long_instructions_are_cut_into_rule_files_under_agys_cap_on_line_ends() {
+    let line = format!("{}\n", "x".repeat(99));
+    let instructions = line.repeat(500);
+    let files = rule_files(&instructions);
+    assert_eq!(files.len(), 3);
+    for file in &files {
+        assert!(file.starts_with("---\ntrigger: always_on\n---\n\n"));
+        assert!(file.len() < 24_000);
+    }
+    let body: String = files
+        .iter()
+        .map(|file| file.trim_start_matches("---\ntrigger: always_on\n---\n\n"))
+        .collect();
+    assert_eq!(body, instructions);
+    assert!(rule_files("").is_empty());
+    assert_eq!(rule_file_name(0), "floti.md");
+    assert_eq!(rule_file_name(1), "floti-2.md");
+}
+
+#[test]
+fn a_launch_writes_tools_owner_only_rules_linked_skills_and_settings() {
+    let dirs = TestDirs::new();
+    let folder = dirs.folder("launches/launch one");
+    let overlay = dirs.folder("shared tools");
+    let skill = overlay.join(".agents").join("skills").join("plan");
+    std::fs::create_dir_all(&skill).unwrap();
+    std::fs::write(
+        skill.join("SKILL.md"),
+        "---\nname: plan\ndescription: Plan first.\n---\n",
+    )
+    .unwrap();
+    let cwd = dirs.folder("my app");
+    let layer = PortableLayer::read(std::slice::from_ref(&overlay), &cwd).walked_from(cwd.clone());
+    let rules = RuleSet::parse("deny: command(rm -rf build)").unwrap();
+    let written = write(
+        &folder,
+        &Contents {
+            cwd: &cwd,
+            mode: PermissionMode::Manual,
+            rules: &rules,
+            servers: &[server("floti-sessions")],
+            instructions: Some("# Agent: briefed\n\nAnswer in one line.\n"),
+            layer: &layer,
+        },
+    )
+    .unwrap();
+    assert_eq!(written.settings, folder.join(SETTINGS_FILE));
+    let settings: Value =
+        serde_json::from_str(&std::fs::read_to_string(&written.settings).unwrap()).unwrap();
+    assert_eq!(
+        settings["permissions"]["deny"],
+        json!(["command(rm -rf build)"])
+    );
+
+    let mcp = folder.join(".agents").join("mcp_config.json");
+    assert!(PrivateNative.owner_only(&mcp).unwrap());
+    assert!(
+        std::fs::read_to_string(&mcp)
+            .unwrap()
+            .contains("Bearer a-session-token")
+    );
+
+    let rule = std::fs::read_to_string(folder.join(".agents/rules/floti.md")).unwrap();
+    assert!(rule.starts_with("---\ntrigger: always_on\n---"));
+    assert!(rule.contains("Answer in one line."));
+
+    let linked = folder.join(".agents").join("skills").join("plan");
+    assert!(crate::platform::links::is_link(&linked));
+    assert!(linked.join("SKILL.md").is_file());
+}
