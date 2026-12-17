@@ -930,8 +930,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   grows the same file. A line that is not a step is skipped and counted in
   the host's log. agy's `conversations/<id>.db` is never opened. agy's
   transcript records no folder, so the pass takes the folder Floti first
-  launched the conversation in, from its session row; one agy ran outside
-  Floti has none, and is archived but not listed.
+  launched the conversation in, from its session row. One agy ran outside
+  Floti is listed under no folder (`UNKNOWN_FOLDER`, an empty `project`),
+  which History shows as Unknown and never guesses, and the host refuses to
+  reopen it in one sentence.
 - Whether a conversation can be reopened is its backend's call, by its id
   (`HistorySource::holds`), not whether the path the index saved is still a
   file: an agent moves or compresses its records between passes, and its

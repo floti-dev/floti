@@ -1222,6 +1222,50 @@ async fn an_antigravity_conversation_is_listed_in_its_folder_archived_and_resume
             .is_some_and(|servers| !servers.is_empty()),
         "the resume has this launch's tools"
     );
+
+    // A conversation agy ran outside Floti: its records name no folder, so
+    // History lists it under none and refuses to reopen it in one sentence.
+    const OUTSIDE: &str = "0b1d2e3f-0000-4000-8000-0000000000b7";
+    let transcript =
+        floti_host::agent::antigravity::history::transcript_file(agy.state_dir(), OUTSIDE);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(
+        &transcript,
+        format!(
+            "{}\n",
+            json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                    "status": "DONE", "created_at": "2026-12-17T10:00:00Z",
+                    "content": "run outside floti" })
+        ),
+    )
+    .unwrap();
+    client.request::<HistoryRefresh>(&()).await.unwrap();
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    let outside = page
+        .sessions
+        .iter()
+        .find(|session| session.session_id == OUTSIDE)
+        .expect("listed without a folder");
+    assert_eq!(outside.project, "");
+    assert!(!outside.project_exists);
+    let refused = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: OUTSIDE.to_owned(),
+            agent: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect_err("no folder to reopen it in");
+    assert!(
+        format!("{refused:?}").contains(
+            "Floti does not know which folder this Antigravity conversation ran in, so it cannot be reopened."
+        ),
+        "{refused:?}"
+    );
     host.stop(HostStopReason::Stop).await;
 }
 

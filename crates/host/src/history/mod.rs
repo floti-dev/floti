@@ -29,7 +29,7 @@ use crate::store::Store;
 use crate::{Error, Result};
 
 use archive::ArchiveInput;
-use index::{HistoryIndex, IndexInput, PromptLine, TranscriptFile};
+use index::{HistoryIndex, IndexInput, PromptLine, TranscriptFile, UNKNOWN_FOLDER};
 
 /// A failed statement as an error naming what the host was doing.
 pub(crate) fn sql(action: &'static str) -> impl FnOnce(rusqlite::Error) -> Error {
@@ -62,7 +62,8 @@ pub fn directory_exists(folder: &str) -> bool {
 /// The folder Floti launched each of `backend`'s conversations in, by the
 /// conversation's id lower-cased: its first session's `cwd`, as a resume runs
 /// in that same folder. For an agent whose transcript records no folder
-/// (Antigravity's), this is the folder history records for it.
+/// (Antigravity's), this is the folder history records for it; one Floti did
+/// not launch has none, and is listed under [`UNKNOWN_FOLDER`].
 fn launched_folders(conn: &Connection, backend: &BackendId) -> Result<HashMap<String, String>> {
     let mut statement = conn
         .prepare(
@@ -202,20 +203,25 @@ pub fn index_history<'s>(
         // With a prompt record the transcript is read for the archive only.
         if recorded.is_none() {
             replaced.insert(conversation.id.clone());
-            if let Some(project) = &transcript.conversation.folder {
-                lines.extend(
-                    transcript
-                        .messages
-                        .iter()
-                        .filter(|message| message.role == ArchiveRole::User)
-                        .map(|message| PromptLine {
-                            session_id: conversation.id.clone(),
-                            project: project.clone(),
-                            at: message.at,
-                            text: message.text.clone(),
-                        }),
-                );
-            }
+            // A conversation whose folder nobody recorded is still listed,
+            // under a folder not known.
+            let project = transcript
+                .conversation
+                .folder
+                .as_deref()
+                .unwrap_or(UNKNOWN_FOLDER);
+            lines.extend(
+                transcript
+                    .messages
+                    .iter()
+                    .filter(|message| message.role == ArchiveRole::User)
+                    .map(|message| PromptLine {
+                        session_id: conversation.id.clone(),
+                        project: project.to_owned(),
+                        at: message.at,
+                        text: message.text.clone(),
+                    }),
+            );
         }
         tails.push((conversation.id, file, bytes, transcript.messages));
     }

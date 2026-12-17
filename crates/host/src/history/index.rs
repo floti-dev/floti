@@ -47,6 +47,12 @@ const LAST_REPLY_SESSIONS: usize = 50;
 /// The longest name a session can be given by hand, in characters.
 pub const HISTORY_NAME_MAX: usize = 120;
 
+/// The recorded folder of a conversation whose folder is not known: one the
+/// agent ran outside Floti whose records do not say where (Antigravity's).
+/// Never a guess. Such a session is listed, its folder shown as Unknown, and
+/// is never resumed.
+pub const UNKNOWN_FOLDER: &str = "";
+
 /// One prompt as the record holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptLine {

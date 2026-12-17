@@ -1245,7 +1245,8 @@ fn launched(store: &Mutex<Store>, backend: Option<&str>, cwd: &str, conversation
 }
 
 #[test]
-fn an_antigravity_conversation_takes_the_folder_floti_first_launched_it_in() {
+fn an_antigravity_conversation_takes_the_folder_floti_first_launched_it_in_and_one_from_outside_none()
+ {
     let world = Claude::new();
     let agy = crate::testkit::FakeAntigravity::install(&world.dirs);
     let backend = agy.backend();
@@ -1271,9 +1272,13 @@ fn an_antigravity_conversation_takes_the_folder_floti_first_launched_it_in() {
     assert_eq!(listed.project, "/work/alpha");
     assert_eq!(listed.title, "plan the release");
     assert_eq!(prompts_of(&store, AGY_ONE), ["plan the release"]);
-    // agy ran the other outside Floti: no folder is known for it, so it is
-    // kept in the archive and not listed.
-    assert_eq!(session_of(&store, AGY_TWO), None);
+    // agy ran the other outside Floti, and its records name no folder: it
+    // is listed under none, never a guess, and cannot be resumed.
+    let outside = session_of(&store, AGY_TWO).expect("listed without a folder");
+    assert_eq!(outside.project, super::index::UNKNOWN_FOLDER);
+    assert_eq!(outside.project_name, "");
+    assert!(!outside.project_exists);
+    assert_eq!(prompts_of(&store, AGY_TWO), ["run outside floti"]);
     let guard = store.lock().unwrap();
     for id in [AGY_ONE, AGY_TWO] {
         let archived = archive::read_conversation(guard.connection(), id)

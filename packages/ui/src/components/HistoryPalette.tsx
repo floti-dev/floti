@@ -7,6 +7,7 @@ import {
   agentGone,
   clock,
   endedWord,
+  folderLabel,
   historySpan,
   historyWhen,
   launchSentence,
@@ -920,7 +921,7 @@ function ItemRow({
       {kids > 0 && <span className="shrink-0 text-[11px] text-fg-subtle">{kids === 1 ? '1 child' : `${String(kids)} children`}</span>}
       <span className="ml-auto flex shrink-0 items-center gap-2.5 text-[11px] text-fg-subtle">
         {word !== null && <span className={WORD_TONE[word.tone]}>{word.text}</span>}
-        <span className="font-mono">{session.projectName}</span>
+        <span className="font-mono">{folderLabel(session.projectName)}</span>
         <span className="w-[58px] text-right tabular-nums">{historyWhen(session.lastAt)}</span>
       </span>
     </div>
@@ -1048,7 +1049,7 @@ function Preview({
   return box(
     <>
       <div className="flex min-w-0 flex-wrap gap-x-1.5 font-mono text-[10.5px]">
-        <span className="text-fg-muted">{session.project}</span>
+        <span className="text-fg-muted">{folderLabel(session.project)}</span>
         {facts.map((fact) => (
           <span key={fact} className="text-fg-subtle">
             {fact.startsWith('›') ? fact : `· ${fact}`}

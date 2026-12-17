@@ -5,6 +5,7 @@ import {
   agentGone,
   commandWord,
   endedWord,
+  folderLabel,
   historyMoment,
   historyWhen,
   launchSentence,
@@ -13,7 +14,8 @@ import {
   resumeOf,
   rowWord,
   snippet,
-  unresumable
+  unresumable,
+  unresumableSentence
 } from './historyPalette'
 
 const NOW = at(7, 10, 5)
@@ -47,6 +49,17 @@ describe('the one word a row needs', () => {
     expect(unresumable(historySession({ transcriptFile: null, archive: null }))).toBe('prompts only')
     expect(rowWord(historySession(), null, true)).toEqual({ text: 'agent gone', tone: 'warn' })
     expect(rowWord(historySession(), null, false)).toBeNull()
+  })
+
+  it('shows a folder nobody recorded as Unknown and never offers to resume it', () => {
+    const outside = historySession({ project: '', projectName: '', projectExists: false })
+    expect(unresumable(outside)).toBe('folder unknown')
+    expect(rowWord(outside, null, false)).toEqual({ text: 'folder unknown', tone: 'subtle' })
+    expect(folderLabel(outside.project)).toBe('Unknown')
+    expect(folderLabel('C:\\code\\atlas-api')).toBe('C:\\code\\atlas-api')
+    expect(unresumableSentence('folder unknown', '', 'Antigravity')).toBe(
+      'Floti does not know which folder this Antigravity conversation ran in, so it can’t be resumed.'
+    )
   })
 
   it('takes an agent for gone only when the host’s listing was read and does not have it', () => {
