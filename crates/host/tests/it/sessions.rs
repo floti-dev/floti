@@ -2042,8 +2042,11 @@ async fn an_agy_started_outside_floti_is_listed_from_when_its_tui_opens_until_it
         return;
     }
 
+    // Listed with the folder it started in, from agy's conversation
+    // metadata, which agy writes as it creates the conversation.
     let listed = next_on(&mut client, 9, |overview: &SessionsOverview| {
-        agy_sessions(overview).len() == 1
+        let agy = agy_sessions(overview);
+        agy.len() == 1 && agy[0].cwd.is_some()
     })
     .await;
     let session = agy_sessions(&listed)[0];
@@ -2055,7 +2058,11 @@ async fn an_agy_started_outside_floti_is_listed_from_when_its_tui_opens_until_it
     );
     assert_eq!(session.shared_process, None, "its own process");
     assert_eq!(session.details_pending, None);
-    assert_eq!(session.cwd, None, "agy records no folder Floti reads");
+    assert_eq!(
+        std::fs::canonicalize(session.cwd.as_deref().unwrap()).unwrap(),
+        std::fs::canonicalize(&outside_folder).unwrap(),
+        "the folder it started in"
+    );
 
     // An agy session the host runs is listed once, as the host's: its own
     // presence lock is claimed, not listed again.

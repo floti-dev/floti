@@ -2248,9 +2248,9 @@ async fn sessions_list_shows_an_agy_started_elsewhere_once_and_a_hosted_one_as_t
                 && agy.iter().any(|session| {
                     session.host_session_id == Some(hosted.id) && session.conversation_id.is_some()
                 })
-                && agy
-                    .iter()
-                    .any(|session| session.key.as_deref() == Some(other.as_str()))
+                && agy.iter().any(|session| {
+                    session.key.as_deref() == Some(other.as_str()) && session.cwd.is_some()
+                })
         },
     )
     .await;
@@ -2267,8 +2267,13 @@ async fn sessions_list_shows_an_agy_started_elsewhere_once_and_a_hosted_one_as_t
         1,
         "{listing}"
     );
+    // The one started elsewhere is in the folder agy says it started in.
     assert!(
-        listing.contains("unknown - the record carries no working directory"),
+        listing.contains(&format!("{}", elsewhere.display())),
+        "{listing}"
+    );
+    assert!(
+        !listing.contains("unknown - the record carries no working directory"),
         "{listing}"
     );
 

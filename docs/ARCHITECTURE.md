@@ -682,10 +682,16 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   hosted agy session claims its own record by its terminal's pid, then its
   pin or its conversation, and is listed once. An agy reports its own status,
   so its record says only that it is live: a hosted one reads as its reports
-  and hook say, and an outside one has no activity. agy records no folder
-  where Floti reads it, so an outside agy's folder is unknown. Nothing else in
-  the state root is opened: no conversation database, transcript or
-  credential.
+  and hook say, and an outside one has no activity. Its folder is the one its
+  conversation started in, the first of its `WorkspaceURIs` in
+  `cache/conversation_metadata.json`, read by History's reader
+  (`agent/antigravity/history.rs`, `folders`) only while a lock is held; agy
+  writes the entry as it creates the conversation, and until then the
+  folder is unknown. Nothing else in the state root is opened: no
+  conversation database, transcript or credential. A record carries no
+  start time: a resume reopens the same presence file,
+  so its age is the conversation's, and a held lock is never a crashed
+  run's leftover.
 - Codex's registry (`agent/codex/registry.rs`) is the threads its server
   holds: `thread-writer-locks/<thread id>.lock` under `CODEX_HOME`, live
   while a process holds it. Who holds it is asked of the OS without opening

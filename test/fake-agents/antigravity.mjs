@@ -108,17 +108,18 @@
 import { randomUUID } from 'node:crypto'
 import { spawn, spawnSync } from 'node:child_process'
 import {
+  appendFileSync,
   closeSync,
   existsSync,
   mkdirSync,
   openSync,
   readFileSync,
   readdirSync,
+  renameSync,
   statSync,
   writeFileSync
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { appendFileSync, mkdirSync, renameSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import {
   ENABLE_BRACKETED_PASTE,

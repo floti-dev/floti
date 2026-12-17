@@ -15,10 +15,13 @@
 //! session's own record look older than its launch. A held lock is never a
 //! crashed run's leftover, so there is nothing for a start time to guard.
 //!
-//! Nothing else is read: not the conversation's SQLite store, its
-//! transcript, `antigravity-oauth-token`, or any other file in the state
-//! root. agy records no folder for a session where Floti reads it, so an
-//! outside session's folder is unknown.
+//! A session's folder is the one its conversation started in, from agy's
+//! conversation metadata as History reads it ([`history::folders`]), read
+//! only while some lock is held. agy writes that entry as it creates the
+//! conversation; until then, or where the entry names no folder, the folder
+//! is unknown. Nothing else is read: not the conversation's SQLite store,
+//! its transcript, `antigravity-oauth-token`, or any other file in the
+//! state root.
 //!
 //! Asking the OS costs a Restart Manager session on Windows, so the registry
 //! is read on a cadence of its own ([`Cached`]), off the activity pass every
@@ -29,6 +32,7 @@ use std::sync::Arc;
 
 use floti_protocol::Knowable;
 
+use super::history;
 use crate::agent::LiveRecord;
 use crate::agent::lock_registry::{Cached, HeldLock, Reader, held_locks};
 use crate::platform::file_holders::FileHolders;
@@ -44,6 +48,11 @@ pub fn registry(state_dir: &Path, holders: &dyn FileHolders) -> Knowable<Vec<Liv
         Knowable::Known(held) => held,
         Knowable::Unknown => return Knowable::Unknown,
     };
+    let mut folders = if held.is_empty() {
+        Default::default()
+    } else {
+        history::folders(state_dir)
+    };
     Knowable::Known(
         held.into_iter()
             .map(
@@ -56,8 +65,8 @@ pub fn registry(state_dir: &Path, holders: &dyn FileHolders) -> Knowable<Vec<Liv
                     shared_process: false,
                     details_pending: false,
                     proc_start: holder.started,
+                    cwd: folders.remove(&id.to_lowercase()),
                     conversation_id: Some(id),
-                    cwd: None,
                     name: None,
                     version: None,
                     entrypoint: None,

@@ -127,7 +127,7 @@ fn each_held_presence_lock_is_a_live_agy_keyed_by_its_conversation_and_an_unheld
     assert!(!record.shared_process, "the holder is agy's own process");
     assert!(!record.details_pending);
     assert_eq!(record.proc_start.as_deref(), Some("134415426835582184"));
-    assert_eq!(record.cwd, None, "agy records no folder Floti reads");
+    assert_eq!(record.cwd, None, "no metadata names its folder");
     assert_eq!(
         record.started_at_ms, None,
         "a resume reopens the same file, so its age is not the process's"
@@ -199,4 +199,41 @@ fn the_registry_is_read_on_its_own_cadence_and_every_pass_between_reads_its_last
     *clock.lock().unwrap() += Duration::from_millis(750);
     assert_eq!(registry.get(), first);
     assert_eq!(holders.calls(), (2, 4));
+}
+
+#[test]
+fn a_live_agy_is_in_the_folder_its_conversation_started_in_and_one_not_yet_named_is_unknown() {
+    let dirs = TestDirs::new();
+    let state = state(&dirs, &[LIVE, NO_PROMPT]);
+    let started_in = dirs.folder("started in");
+    let added = dirs.folder("an added folder");
+    let uri = |path: &Path| url::Url::from_directory_path(path).unwrap().to_string();
+    std::fs::create_dir_all(state.join("cache")).unwrap();
+    // agy names the folder it started in first and every `--add-dir` after;
+    // the second conversation has no entry yet.
+    std::fs::write(
+        state.join("cache").join("conversation_metadata.json"),
+        serde_json::json!({
+            "conversations": {
+                LIVE.to_uppercase(): {
+                    "summary": {
+                        "ID": LIVE,
+                        "WorkspaceURIs": [uri(&started_in), uri(&added)],
+                    }
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let holders = Holders::default().held(LIVE, AGY).held(NO_PROMPT, AGY + 1);
+
+    let Knowable::Known(live) = registry(&state, &holders) else {
+        panic!("a readable folder is known");
+    };
+    let folders: Vec<(&str, Option<PathBuf>)> = live
+        .iter()
+        .map(|record| (record.key.as_str(), record.cwd.as_ref().map(PathBuf::from)))
+        .collect();
+    assert_eq!(folders, [(LIVE, Some(started_in)), (NO_PROMPT, None)]);
 }
