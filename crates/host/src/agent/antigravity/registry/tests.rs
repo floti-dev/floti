@@ -128,9 +128,9 @@ fn each_held_presence_lock_is_a_live_agy_keyed_by_its_conversation_and_an_unheld
     assert!(!record.details_pending);
     assert_eq!(record.proc_start.as_deref(), Some("134415426835582184"));
     assert_eq!(record.cwd, None, "agy records no folder Floti reads");
-    assert!(
-        record.started_at_ms.is_some(),
-        "from when the lock was made"
+    assert_eq!(
+        record.started_at_ms, None,
+        "a resume reopens the same file, so its age is not the process's"
     );
 }
 

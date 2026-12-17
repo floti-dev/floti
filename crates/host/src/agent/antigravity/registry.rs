@@ -9,6 +9,12 @@
 //! The holder is agy's own process, so the record is the session's own and
 //! joins a hosted session by its pid.
 //!
+//! A record carries no start time. agy opens the same presence file again
+//! when a conversation is resumed (`--conversation`), so the file's age is
+//! the conversation's, not the process's, and would make a resumed hosted
+//! session's own record look older than its launch. A held lock is never a
+//! crashed run's leftover, so there is nothing for a start time to guard.
+//!
 //! Nothing else is read: not the conversation's SQLite store, its
 //! transcript, `antigravity-oauth-token`, or any other file in the state
 //! root. agy records no folder for a session where Floti reads it, so an
@@ -24,7 +30,7 @@ use std::sync::Arc;
 use floti_protocol::Knowable;
 
 use crate::agent::LiveRecord;
-use crate::agent::lock_registry::{Cached, HeldLock, Reader, created_ms, held_locks};
+use crate::agent::lock_registry::{Cached, HeldLock, Reader, held_locks};
 use crate::platform::file_holders::FileHolders;
 
 /// The folder of presence locks, under agy's state root.
@@ -42,10 +48,7 @@ pub fn registry(state_dir: &Path, holders: &dyn FileHolders) -> Knowable<Vec<Liv
         held.into_iter()
             .map(
                 |HeldLock {
-                     file,
-                     id,
-                     path,
-                     holder,
+                     file, id, holder, ..
                  }| LiveRecord {
                     file,
                     key: id.clone(),
@@ -58,7 +61,7 @@ pub fn registry(state_dir: &Path, holders: &dyn FileHolders) -> Knowable<Vec<Liv
                     name: None,
                     version: None,
                     entrypoint: None,
-                    started_at_ms: created_ms(&path),
+                    started_at_ms: None,
                     activity: None,
                     waiting_for: None,
                     status_since_ms: None,

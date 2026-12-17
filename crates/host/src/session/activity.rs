@@ -917,6 +917,61 @@ mod tests {
     }
 
     #[test]
+    fn a_resumed_agy_whose_presence_file_predates_its_launch_is_listed_once() {
+        use crate::agent::antigravity::registry::{PRESENCE_DIR, registry};
+        use crate::platform::file_holders::{FileHolders, Holder};
+
+        /// agy at pid 4410 holds every presence lock.
+        struct Agy;
+        impl FileHolders for Agy {
+            fn holders(&self, _: &std::path::Path) -> Knowable<Vec<Holder>> {
+                Knowable::Known(vec![Holder {
+                    pid: 4410,
+                    started: Some("133700000000000000".into()),
+                }])
+            }
+        }
+
+        // The conversation's presence file was made by its first run, long
+        // before this launch resumed it in the same file.
+        let dirs = crate::testkit::TestDirs::new();
+        let state = dirs.folder("agy state");
+        std::fs::create_dir_all(state.join(PRESENCE_DIR)).unwrap();
+        std::fs::write(state.join(PRESENCE_DIR).join("c-resumed.lock"), "").unwrap();
+        let records = match registry(&state, &Agy) {
+            Knowable::Known(records) => records,
+            Knowable::Unknown => panic!("the fake holders answer"),
+        };
+        let agy = BackendId::new("antigravity");
+        // Launched an hour after the file, through a shim: its pty's pid is
+        // not agy's, so the conversation is what joins it.
+        let session = HostedView {
+            backend: agy.clone(),
+            reports_first: true,
+            started_at_ms: Some(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_millis() as u64
+                    + 3_600_000,
+            ),
+            hook: Some(HookStatus {
+                state: HookState::Idle,
+                conversation_id: Some("c-resumed".into()),
+                agent_pid: Some(4410),
+                at_ms: 5,
+            }),
+            ..hosted(4, 812, "c-resumed")
+        };
+        let pass =
+            ActivityTracker::default().pass(&[session], &[(agy, Knowable::Known(records))], 9);
+        let sessions = &pass.overview.sessions;
+        assert_eq!(sessions.len(), 1, "{sessions:#?}");
+        assert_eq!(sessions[0].host_session_id, Some(4));
+        assert_eq!(sessions[0].pid, 4410);
+    }
+
+    #[test]
     fn a_hooks_record_in_the_conversation_the_session_is_known_in_has_not_moved() {
         let mut session = hooked(3, HookState::Idle, None);
         session.conversation_id = Some("c-hook".into());
