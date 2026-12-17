@@ -16,7 +16,7 @@
 pub mod archive;
 pub mod index;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::MutexGuard;
 
@@ -57,6 +57,32 @@ pub fn read_indexed(conn: &Connection, backend: &BackendId) -> Result<Indexed> {
 /// Whether a recorded folder is still a folder.
 pub fn directory_exists(folder: &str) -> bool {
     Path::new(folder).is_dir()
+}
+
+/// The folder Floti launched each of `backend`'s conversations in, by the
+/// conversation's id lower-cased: its first session's `cwd`, as a resume runs
+/// in that same folder. For an agent whose transcript records no folder
+/// (Antigravity's), this is the folder history records for it.
+fn launched_folders(conn: &Connection, backend: &BackendId) -> Result<HashMap<String, String>> {
+    let mut statement = conn
+        .prepare(
+            "SELECT lower(conversation), cwd FROM (
+               SELECT claude_session_id AS conversation, cwd, id, backend FROM sessions
+               UNION ALL
+               SELECT last_claude_session_id, cwd, id, backend FROM sessions)
+             WHERE conversation IS NOT NULL AND cwd <> ''
+               AND coalesce(backend, 'claude-code') = ?1
+             ORDER BY id DESC",
+        )
+        .map_err(sql("read the folders sessions ran in"))?;
+    let rows = statement
+        .query_map([backend.as_str()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(sql("read the folders sessions ran in"))?;
+    // Newest first, so the oldest row of a conversation is the one kept.
+    Ok(rows.into_iter().collect())
 }
 
 /// One pass over each backend's history in `sources`, each on its own: a
@@ -135,6 +161,8 @@ pub fn index_history<'s>(
     let mut lines = Vec::new();
     let mut tails = Vec::new();
     let mut record = None;
+    // Read once, and only when a transcript records no folder.
+    let mut launched: Option<HashMap<String, String>> = None;
     for conversation in conversations {
         if !keep_going() {
             return read_indexed(lock().connection(), backend);
@@ -160,9 +188,17 @@ pub fn index_history<'s>(
         if cursors.get(&file) == Some(&bytes) {
             continue;
         }
-        let Some(transcript) = source.transcript(&conversation.id)? else {
+        let Some(mut transcript) = source.transcript(&conversation.id)? else {
             continue;
         };
+        if transcript.conversation.folder.is_none() {
+            if launched.is_none() {
+                launched = Some(launched_folders(lock().connection(), backend)?);
+            }
+            transcript.conversation.folder = launched
+                .as_ref()
+                .and_then(|folders| folders.get(&conversation.id.to_lowercase()).cloned());
+        }
         // With a prompt record the transcript is read for the archive only.
         if recorded.is_none() {
             replaced.insert(conversation.id.clone());

@@ -19,7 +19,7 @@ use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 /// The longest line kept. Codex writes a tool's whole output, and an image
 /// as base64, on one line; a line past this is no turn anybody wants to
 /// read again, and is passed over rather than held.
-pub(super) const MAX_LINE: usize = 32 * 1024 * 1024;
+pub(crate) const MAX_LINE: usize = 32 * 1024 * 1024;
 
 /// The largest window a compressed record may ask the decoder to hold. A
 /// frame names its own window, and the decoder allocates it before reading
@@ -30,7 +30,7 @@ pub(super) const MAX_WINDOW: u64 = 32 * 1024 * 1024;
 
 /// What Codex keeps a rollout's lines as, from its file name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Encoding {
+pub(crate) enum Encoding {
     /// `.jsonl`, appended to as the conversation goes.
     Plain,
     /// `.jsonl.zst`, Zstandard, written once Codex has done with it.
@@ -63,7 +63,7 @@ impl Encoding {
 /// or read, or a compressed record that is cut short or corrupt; the lines
 /// before it have been given to `each` by then, and the caller decides what
 /// they are worth.
-pub(super) fn for_each_line(
+pub(crate) fn for_each_line(
     file: &Path,
     encoding: Encoding,
     each: impl FnMut(usize, &[u8]),

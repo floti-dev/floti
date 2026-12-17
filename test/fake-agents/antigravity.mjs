@@ -61,6 +61,16 @@
 //   Plan ran an unanswered write) and asks the rest; Auto runs reads,
 //   writes, commands and searches, and asks before an MCP tool. Asked, `y`
 //   allows and `n` or Escape declines.
+// - Its transcript, as 1.6.0 writes one:
+//   `<state>/brain/<id>/.system_generated/logs/transcript_full.jsonl`, one
+//   step a line (`step_index`, `source`, `type`, `status`, `created_at`,
+//   `content`; a model's step adds `model`, its token counts and
+//   `tool_calls` with each call's args decoded). A prompt is a `USER_INPUT`
+//   step and its answer a `PLANNER_RESPONSE`; a tool call is a
+//   `PLANNER_RESPONSE` naming it, then a `GENERIC` step with its output where
+//   it ran; an interrupted turn ends on a `CANCELED` `PLANNER_RESPONSE` with
+//   what it had said. `--conversation <id>` appends to that conversation's
+//   transcript and redraws its earlier turns.
 // - Its status is OSC 7501 reports of its own, ended by BEL, only with
 //   `AGY_CLI_OSC7501=on` (without it, it writes the query `ESC]7501;?BEL`
 //   and no report): `idle` at startup, `working` as a turn begins, `done`
@@ -89,6 +99,7 @@ import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
+import { appendFileSync, mkdirSync } from 'node:fs'
 import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
@@ -385,6 +396,42 @@ function loadAll() {
 // ---------------------------------------------------------------------------
 
 const transcriptPath = join(state, 'brain', conversation, '.system_generated', 'logs', 'transcript_full.jsonl')
+
+// ---------------------------------------------------------------------------
+// Its transcript
+// ---------------------------------------------------------------------------
+
+/** The transcript's steps, read. */
+function transcriptSteps() {
+  if (!existsSync(transcriptPath)) return []
+  return readFileSync(transcriptPath, 'utf8')
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .map((line) => JSON.parse(line))
+}
+
+let transcriptStep = transcriptSteps().length
+
+/** Appends one step to the transcript, as agy writes it. */
+function recordStep(type, status, content, extra = {}) {
+  const source = type === 'USER_INPUT' ? 'USER_EXPLICIT' : type === 'PLANNER_RESPONSE' ? 'MODEL' : 'SYSTEM'
+  const model =
+    type === 'PLANNER_RESPONSE'
+      ? { model: opts.model ?? 'gemini-fake', input_tokens: 12, cache_read_tokens: 0, output_tokens: 3, tool_calls: [] }
+      : {}
+  const step = { step_index: transcriptStep, source, type, status, created_at: new Date().toISOString(), content, ...model, ...extra }
+  transcriptStep += 1
+  mkdirSync(dirname(transcriptPath), { recursive: true })
+  appendFileSync(transcriptPath, `${JSON.stringify(step)}\n`)
+}
+
+/** On a resume, the earlier turns as its TUI redraws them. */
+function redrawEarlierTurns() {
+  for (const step of transcriptSteps()) {
+    if (step.type === 'USER_INPUT') out(`> ${String(step.content)}\r\n`)
+    else if (step.type === 'PLANNER_RESPONSE' && step.content !== '') out(`${String(step.content)}\r\n\r\n`)
+  }
+}
 let lastUserInput = ''
 let stepIdx = 0
 let sessionStarted = resumed
@@ -616,6 +663,7 @@ function endTurn(running, text, { interrupted = false } = {}) {
   if (at < 0) return
   runningTurns.splice(at, 1)
   if (running.timer !== null) clearTimeout(running.timer)
+  recordStep('PLANNER_RESPONSE', interrupted ? 'CANCELED' : 'DONE', interrupted ? 'Working on' : text)
   if (runningTurns.length === 0) turnEnded({ interrupted })
   answer(text)
   drainQueue()
@@ -661,6 +709,8 @@ function ask(prompt, answered) {
 function useTool({ line, call, entry, perform, settle }) {
   toolTurn = true
   turnBegan(line)
+  recordStep('USER_INPUT', 'DONE', line)
+  recordStep('PLANNER_RESPONSE', 'DONE', '', { tool_calls: [{ name: call.name, args: call.args }] })
   stepIdx += 1
   const toolCall = { args: call.args, id: `call_${randomUUID()}`, name: call.name }
   const pre = runHook('PreToolUse', { stepIdx, toolCall })
@@ -669,7 +719,10 @@ function useTool({ line, call, entry, perform, settle }) {
   const finish = (outcome) => {
     const carried = outcome === 'ran' || outcome === 'allowed'
     const close = (result) => {
-      if (carried) runHook('PostToolUse', { stepIdx, toolCall, error: '', result: String(result?.text ?? 'Done.') })
+      if (carried) {
+        runHook('PostToolUse', { stepIdx, toolCall, error: '', result: String(result?.text ?? 'Done.') })
+        recordStep('GENERIC', 'DONE', String(result?.text ?? 'Done.'))
+      }
       toolTurn = false
       turnEnded()
       settle(outcome, result)
@@ -807,6 +860,7 @@ function run(line) {
   if (command === '/crash') return exit(/^-?[0-9]+$/.test(arg ?? '') ? Number(arg) : 3)
   if (command === '/busy') {
     if (runningTurns.length === 0) turnBegan(line)
+    recordStep('USER_INPUT', 'DONE', line)
     const running = { held: arg === 'hold', timer: null }
     runningTurns.push(running)
     if (!running.held) running.timer = setTimeout(() => endTurn(running, 'Done.'), Number(arg) || 1000)
@@ -857,6 +911,8 @@ function run(line) {
 /** A prompt, as a turn: working, answered, done. */
 function prompt(line) {
   turnBegan(line)
+  recordStep('USER_INPUT', 'DONE', line)
+  recordStep('PLANNER_RESPONSE', 'DONE', `Noted: ${line}`)
   answer(`Noted: ${line}`)
   turnEnded()
 }
@@ -925,6 +981,7 @@ function onKey(key) {
 function start() {
   out(`Antigravity CLI ${VERSION} (fake)\r\n  ${cwd}\r\n\r\n`)
   out(ENABLE_BRACKETED_PASTE)
+  if (resumed) redrawEarlierTurns()
   if (log.reports) report(['state=idle'])
   else out('\x1b]7501;?\x07')
   log.openingPrompt = opts.prompt ?? null

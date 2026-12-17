@@ -903,8 +903,11 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   launch ever sets `USERPROFILE`.
 - Every backend resumes in the directory history recorded, with the command
   its descriptor names (`resume_command`, protocol 4.6): `claude --resume`
-  for Claude Code, `codex resume <id> -C <folder>` for Codex, each with this
-  launch's hook, tools and rules. Claude Code's transcripts are found by
+  for Claude Code, `codex resume <id> -C <folder>` for Codex,
+  `agy --conversation <id>` (in the folder, with the mode given again, as
+  agy keeps none) for Antigravity, each with this launch's hook, tools and
+  rules. agy runs no SessionStart on a resume, so a resumed launch knows its
+  id from the resume itself. Claude Code's transcripts are found by
   scanning `projects/*` for `<uuid>.jsonl`, never by deriving a path; Codex's
   by walking `$CODEX_HOME/sessions/<year>/<month>/<day>` for
   `rollout-<time>-<id>.jsonl` and `rollout-<time>-<id>.jsonl.zst`
@@ -918,12 +921,23 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   two passes keeps its one row, its prompts and its archived messages. A
   rollout that cannot be read (a compressed one cut short or corrupt) is
   left out of the pass with the reason in the host's log, and the pass goes
-  on.
+  on. Antigravity's are `brain/<id>/.system_generated/logs/transcript_full.jsonl`
+  in its state root (`agent/antigravity/history.rs`, the hook's
+  `transcriptPath`), one step a line, streamed a line at a time through the
+  same reader: a `USER_INPUT` step is a prompt, a `PLANNER_RESPONSE` an
+  answer (a `CANCELED` one is what was said before an interrupt) with a
+  marker for each tool call, and a tool's output is nobody's turn. A resume
+  grows the same file. A line that is not a step is skipped and counted in
+  the host's log. agy's `conversations/<id>.db` is never opened. agy's
+  transcript records no folder, so the pass takes the folder Floti first
+  launched the conversation in, from its session row; one agy ran outside
+  Floti has none, and is archived but not listed.
 - Whether a conversation can be reopened is its backend's call, by its id
   (`HistorySource::holds`), not whether the path the index saved is still a
   file: an agent moves or compresses its records between passes, and its
   own resume finds them by id (`codex resume <id>` finds a compressed
-  rollout and reads the folder it recorded). The host refuses a resume in one sentence when the folder it
+  rollout and reads the folder it recorded; agy holds one while its
+  transcript or its own store is there). The host refuses a resume in one sentence when the folder it
   ran in is gone or the backend no longer holds a record of it, and History
   says why a row cannot be resumed (`unresumableSentence` in
   `ui/src/lib/historyPalette.ts`).
@@ -931,9 +945,9 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   same tables of `floti.db`, each row naming its backend (`backend`); a
   backend's pass writes and forgets only its own rows and archive cursors,
   and every read lists them all together. A backend with no prompt record
-  (Codex) has its prompts read from its transcripts. A conversation's id is
-  the one its first report names (Codex's from its hook's record), kept as
-  the one it started in.
+  (Codex, Antigravity) has its prompts read from its transcripts. A
+  conversation's id is the one its first report names (Codex's and
+  Antigravity's from its hook's record), kept as the one it started in.
 
 ## Agent config
 

@@ -448,9 +448,21 @@ impl Subject for Antigravity {
         runs
     }
 
-    /// A resume is not this backend's yet, so nothing is kept for one.
-    fn kept(&self, _conversation: &str, _line: &str) -> bool {
-        false
+    /// Its transcript holds the turn: the prompt and the fake's answer to
+    /// it, which it writes before its turn ends.
+    fn kept(&self, conversation: &str, line: &str) -> bool {
+        let file = floti_host::agent::antigravity::history::transcript_file(
+            self.install.state_dir(),
+            conversation,
+        );
+        std::fs::read_to_string(file).is_ok_and(|text| {
+            text.lines()
+                .filter_map(|step| serde_json::from_str::<Value>(step).ok())
+                .any(|step| {
+                    step["type"] == "PLANNER_RESPONSE"
+                        && step["content"] == format!("Noted: {line}")
+                })
+        })
     }
 
     fn reading_hold(&self) -> PathBuf {
