@@ -51,6 +51,7 @@ pub mod hook;
 pub mod input;
 pub mod kept_version;
 pub mod launch_folder;
+pub mod lock_registry;
 mod plain;
 pub mod rules;
 pub mod transcript;
@@ -767,6 +768,14 @@ pub trait ConfigSource: Send + Sync {
     /// folder, is never copied out of it, such as a settings file that can
     /// hold secrets; `None` for one that may be.
     fn kept_out(&self, rel_path: &str) -> Option<&'static str> {
+        let _ = rel_path;
+        None
+    }
+
+    /// Why a file of a project the agent reads, by its path from the
+    /// project's folder, is never copied into a template, such as a file
+    /// that can hold a server's token; `None` for one that may be.
+    fn kept_out_of_project(&self, rel_path: &str) -> Option<&'static str> {
         let _ = rel_path;
         None
     }

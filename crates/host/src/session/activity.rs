@@ -27,6 +27,11 @@
 //! elsewhere once its hosted session has ended. One is forgotten when its
 //! agent lets it go, or [`FORGET_UNSEEN_MS`] after its session ended where
 //! no record of it was ever read.
+//!
+//! A backend whose status is its own reports keeps no status in a record of
+//! its own process (Antigravity's presence lock): such a record says only
+//! that the session is live. A hosted session claims its own, so it is not
+//! listed again as started elsewhere, and reads as before.
 
 use std::collections::{HashMap, HashSet};
 
@@ -258,6 +263,24 @@ impl ActivityTracker {
                     started_at_ms: session.started_at_ms,
                 },
             );
+            // An agent that reports its own status keeps no status in its
+            // records (Antigravity's presence lock): its own record is
+            // claimed and pinned, and the session reads as its reports and
+            // hook say, its conversation the hook's.
+            let found = match found {
+                Some(record) if session.reports_first => {
+                    claimed.insert((&session.backend, record.file.as_str()));
+                    self.pins.insert(
+                        session.id,
+                        RecordPin {
+                            pid: record.pid,
+                            proc_start: record.proc_start.clone(),
+                        },
+                    );
+                    None
+                }
+                found => found,
+            };
             let Some(found) = found else {
                 let hook = session.hook.as_ref();
                 let status = Status::of(None, hook, session.report.as_ref(), session.reports_first);
@@ -830,6 +853,67 @@ mod tests {
         assert_eq!(outside[0].cwd, None);
         assert_eq!(outside[1].details_pending, None);
         assert_eq!(outside[1].cwd.as_deref(), Some("C:/elsewhere/thread"));
+    }
+
+    #[test]
+    fn a_hosted_session_that_reports_itself_claims_its_own_record_and_reads_as_its_reports() {
+        let other = BackendId::new("other-agent");
+        // Presence records of the agent's own processes: the hosted session's
+        // (at its pty's pid, before any prompt, in a conversation of its own
+        // id) and one started elsewhere.
+        let presence = |pid: u32, id: &str| LiveRecord {
+            file: format!("{id}.lock"),
+            key: id.into(),
+            cwd: None,
+            name: None,
+            version: None,
+            entrypoint: None,
+            status_since_ms: None,
+            started_at_ms: Some(2),
+            ..record("unused", pid, id, None)
+        };
+        let registry = vec![presence(700, "p-hosted"), presence(901, "p-outside")];
+        let blocked = reported(ReportState::Blocked, Some(BlockedKind::Permission), "");
+        let session = HostedView {
+            reports_first: true,
+            hook: None,
+            conversation_id: None,
+            ..hooked(3, HookState::Idle, Some(blocked))
+        };
+        let mut tracker = ActivityTracker::default();
+        let pass = tracker.pass(
+            std::slice::from_ref(&session),
+            &[(other.clone(), Knowable::Known(registry.clone()))],
+            9,
+        );
+        let sessions = &pass.overview.sessions;
+        assert_eq!(sessions.len(), 2, "{sessions:?}");
+        assert_eq!(sessions[0].host_session_id, Some(3));
+        assert_eq!(sessions[0].pid, 700);
+        assert_eq!(sessions[0].cwd.as_deref(), Some("C:/work/3"));
+        assert_eq!(sessions[1].host_session_id, None);
+        assert_eq!(sessions[1].key.as_deref(), Some("p-outside"));
+        // Its status is its report's, and its record names no conversation
+        // for it: the hook alone does.
+        assert_eq!(pass.states[0].activity, Some(SessionActivity::Waiting));
+        assert_eq!(pass.states[0].conversation_id, None);
+        assert!(pass.moved.is_empty());
+
+        // Once its hook names the conversation, that is the session's, and
+        // the record stays claimed by the pin.
+        let session = HostedView {
+            hook: Some(HookStatus {
+                state: HookState::Working,
+                conversation_id: Some("c-first".into()),
+                agent_pid: Some(700),
+                at_ms: 80,
+            }),
+            ..session
+        };
+        let pass = tracker.pass(&[session], &[(other, Knowable::Known(registry))], 10);
+        assert_eq!(pass.overview.sessions.len(), 2);
+        assert_eq!(pass.states[0].conversation_id.as_deref(), Some("c-first"));
+        assert_eq!(pass.moved, [(3, "c-first".to_owned())]);
     }
 
     #[test]

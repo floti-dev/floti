@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { EMPTY_INVENTORY, type BackendInventory, type ClaudeInventory, type Project } from '@floti/core/types'
 import { ProjectPane } from './ProjectPane'
+import { agentCliName } from './icons'
 
 const project = (hasClaudeDir: boolean, inventory: Partial<ClaudeInventory>): Project => ({
   path: 'C:\\work\\hub',
@@ -121,6 +122,35 @@ describe('ProjectPane - what each agent CLI keeps in the folder', () => {
     expect(contribution('codex')).toEqual(['skills 2'])
     // Named over its numbers too, once in each panel.
     expect(screen.getAllByText('Codex')).toHaveLength(2)
+  })
+
+  it('marks the files Codex and Antigravity both keep as shared, and GEMINI.md as Antigravity’s alone', () => {
+    const AGY: BackendInventory = {
+      backend: 'antigravity',
+      files: ['AGENTS.md', 'GEMINI.md', '.agents/'],
+      skills: 2,
+      commands: null,
+      agents: null
+    }
+    // Whatever Floti calls it: its name is the agent's own marks' to give.
+    const agy = agentCliName('antigravity')
+    renderPane(project(false, { agentsMd: true, agentsDir: true, backends: [CODEX, AGY] }))
+    expect(groups()).toEqual([
+      {
+        name: 'Codex',
+        lines: [`AGENTS.mdshared with ${agy}present`, `.agents/shared with ${agy}present`]
+      },
+      {
+        name: agy,
+        lines: ['AGENTS.mdshared with Codexpresent', 'GEMINI.mdpresent', '.agents/shared with Codexpresent']
+      }
+    ])
+    expect(contribution('antigravity')).toEqual(['skills 2'])
+  })
+
+  it('marks nothing as shared where one agent CLI keeps the folder', () => {
+    renderPane(project(false, { agentsMd: true, agentsDir: true, backends: [CODEX] }))
+    expect(screen.queryByText(/shared with/)).toBeNull()
   })
 
   it('says no agent CLI keeps anything in a folder with none of their files', () => {

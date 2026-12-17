@@ -22,6 +22,7 @@ use tokio::sync::broadcast;
 use super::super::blocking::answered;
 use super::super::{Caller, Features};
 use crate::agent::AgentBackend;
+use crate::agent::antigravity::{AntigravityBackend, AntigravitySettings};
 use crate::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use crate::agent::codex::{CodexBackend, CodexSettings};
 use crate::platform::process_tree;
@@ -34,7 +35,7 @@ use crate::testkit::{FakeAgent, TestDirs, link_folder};
 use crate::workspace::templates::seed::SHIPPED_TEMPLATES;
 
 /// A host's features over a store of their own, with the shell-like fake
-/// agent first, Claude Code second and Codex third.
+/// agent first, then Claude Code, Codex and Antigravity.
 struct World {
     features: Features,
     /// Last: fields drop in order, and the folder goes only once nothing in it is open.
@@ -78,10 +79,21 @@ impl World {
             path: None,
             ask_within: crate::agent::ask::ASK_WITHIN,
         }));
+        let agy = Arc::new(AntigravityBackend::new(AntigravitySettings {
+            program: "floti-no-such-agy".into(),
+            leading_args: Vec::new(),
+            home: dirs.home.clone(),
+            state_dir: agy_state(&dirs),
+            pass_state_dir: true,
+            search_after: Vec::new(),
+            path: None,
+            ask_within: crate::agent::ask::ASK_WITHIN,
+        }));
         let backends: Vec<Arc<dyn AgentBackend>> = vec![
             Arc::new(FakeAgent::new("fake agent", &dirs).backend(Vec::<String>::new())),
             claude,
             codex,
+            agy,
         ];
         let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
         let hosted =
@@ -152,6 +164,11 @@ impl World {
         })
         .unwrap()
     }
+}
+
+/// Antigravity's state root under the test's home.
+fn agy_state(dirs: &TestDirs) -> PathBuf {
+    dirs.home.join(".gemini").join("antigravity-cli")
 }
 
 /// Codex's config folder, `CODEX_HOME`, under the test's home.
@@ -682,6 +699,126 @@ async fn copies_a_projects_codex_folder_where_it_is_beside_claude_codes() {
             ".codex/config.toml"
         ]
     );
+}
+
+#[tokio::test]
+async fn a_projects_antigravity_files_are_copied_where_they_are_but_its_mcp_config_is_left_out() {
+    let world = World::new();
+    let project = world.dirs.folder("project");
+    put(&project.join("GEMINI.md"), "# gemini\n");
+    put(&project.join(".agents/rules/style.md"), "Be brief.\n");
+    put(
+        &project.join("_agents/skills/ship/SKILL.md"),
+        "---\nname: ship\n---\n",
+    );
+    put(
+        &project.join(".agents/mcp_config.json"),
+        r#"{ "mcpServers": { "docs": { "url": "http://127.0.0.1:9/mcp", "headers": { "Authorization": "Bearer made-up-token-3e9a" } } } }"#,
+    );
+    let _: TemplateWriteResult = world
+        .ask::<CreateTemplate>(&CreateTemplateRequest {
+            name: "kit".into(),
+            label: None,
+            description: None,
+        })
+        .unwrap();
+
+    let result: TemplateImportResult = world
+        .ask::<ImportIntoTemplate>(&ImportIntoTemplateRequest {
+            template: "kit".into(),
+            scope_path: text(&project),
+            paths: [
+                "GEMINI.md",
+                ".agents/rules/style.md",
+                "_agents/skills/ship/SKILL.md",
+                ".agents/mcp_config.json",
+            ]
+            .iter()
+            .map(|rel| text(&project.join(rel)))
+            .collect(),
+        })
+        .unwrap();
+
+    let mut created = result.created.clone();
+    created.sort();
+    assert_eq!(
+        created,
+        [
+            ".agents/rules/style.md",
+            "GEMINI.md",
+            "_agents/skills/ship/SKILL.md"
+        ]
+    );
+    assert_eq!(result.problems.len(), 1, "{:?}", result.problems);
+    assert!(result.problems[0].starts_with("mcp_config.json was left out"));
+    assert!(
+        !world
+            .templates()
+            .join("kit/.agents/mcp_config.json")
+            .exists()
+    );
+}
+
+#[tokio::test]
+async fn antigravitys_own_settings_never_reach_a_template_and_its_credential_is_never_listed() {
+    let world = World::after(|dirs| {
+        put(
+            &agy_state(dirs).join("settings.json"),
+            r#"{ "sandboxProxy": { "token": "made-up-token-3e9a" } }"#,
+        );
+        put(&agy_state(dirs).join("keybindings.json"), "[]");
+        put(
+            &agy_state(dirs).join("antigravity-oauth-token"),
+            "made-up-token-3e9a",
+        );
+    });
+    let state = agy_state(&world.dirs);
+    let _: TemplateWriteResult = world
+        .ask::<CreateTemplate>(&CreateTemplateRequest {
+            name: "kit".into(),
+            label: None,
+            description: None,
+        })
+        .unwrap();
+    let result: TemplateImportResult = world
+        .ask::<ImportIntoTemplate>(&ImportIntoTemplateRequest {
+            template: "kit".into(),
+            scope_path: text(&state),
+            paths: [
+                "settings.json",
+                "keybindings.json",
+                "antigravity-oauth-token",
+            ]
+            .iter()
+            .map(|rel| text(&state.join(rel)))
+            .collect(),
+        })
+        .unwrap();
+    assert!(result.created.is_empty(), "{:?}", result.created);
+    let problems = result.problems.join("\n");
+    assert!(
+        problems.contains("settings.json was left out"),
+        "{problems}"
+    );
+    assert!(
+        problems.contains("antigravity-oauth-token is not in"),
+        "never listed, so it cannot be named: {problems}"
+    );
+    let mut pending = vec![world.templates()];
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            if entry.file_type().unwrap().is_dir() {
+                pending.push(entry.path());
+            } else {
+                let bytes = std::fs::read(entry.path()).unwrap_or_default();
+                assert!(
+                    !String::from_utf8_lossy(&bytes).contains("made-up-token-3e9a"),
+                    "{}",
+                    entry.path().display()
+                );
+            }
+        }
+    }
 }
 
 #[tokio::test]

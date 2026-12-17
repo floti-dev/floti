@@ -296,7 +296,7 @@ export function ProjectPane({
             ) : (
               <div className="flex flex-col gap-3">
                 {inventory.backends.map((kept) => (
-                  <BackendFiles key={kept.backend} kept={kept} />
+                  <BackendFiles key={kept.backend} kept={kept} all={inventory.backends ?? []} />
                 ))}
               </div>
             )}
@@ -736,17 +736,34 @@ function BackendHeading({ backend }: { backend: string }): JSX.Element {
   )
 }
 
-/** One agent CLI's project files that the folder holds: only those there. */
-function BackendFiles({ kept }: { kept: BackendInventory }): JSX.Element {
+/**
+ * One agent CLI's project files that the folder holds: only those there. A
+ * file another CLI keeps too (`AGENTS.md` and `.agents/`, which Codex and
+ * Antigravity both read) says which.
+ */
+function BackendFiles({
+  kept,
+  all
+}: {
+  kept: BackendInventory
+  all: readonly BackendInventory[]
+}): JSX.Element {
+  const sharedWith = (file: string): string[] =>
+    all
+      .filter((other) => other.backend !== kept.backend && other.files.includes(file))
+      .map((other) => agentCliName(other.backend))
   return (
     <div data-project-backend={kept.backend} className="flex flex-col gap-1">
       <BackendHeading backend={kept.backend} />
       <ul className="flex flex-col gap-1 text-[12px]">
-        {kept.files.map((file) => (
-          <Flag key={file} on>
-            {file}
-          </Flag>
-        ))}
+        {kept.files.map((file) => {
+          const others = sharedWith(file)
+          return (
+            <Flag key={file} on note={others.length > 0 ? `shared with ${others.join(', ')}` : undefined}>
+              {file}
+            </Flag>
+          )
+        })}
       </ul>
     </div>
   )
@@ -815,7 +832,16 @@ function Contribution({ inventory }: { inventory: ClaudeInventory }): JSX.Elemen
   )
 }
 
-function Flag({ on, children }: { on: boolean; children: ReactNode }): JSX.Element {
+function Flag({
+  on,
+  note,
+  children
+}: {
+  on: boolean
+  /** What else to say of it, after its name. */
+  note?: string | undefined
+  children: ReactNode
+}): JSX.Element {
   return (
     <li className={cn('flex items-center gap-2', on ? 'text-fg' : 'text-fg-subtle')}>
       <span
@@ -826,6 +852,7 @@ function Flag({ on, children }: { on: boolean; children: ReactNode }): JSX.Eleme
         )}
       />
       <span className="font-mono text-[11px]">{children}</span>
+      {note !== undefined && <span className="text-[11px] text-fg-subtle">{note}</span>}
       <span className="sr-only">{on ? 'present' : 'absent'}</span>
     </li>
   )

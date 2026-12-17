@@ -191,7 +191,7 @@ pub struct CodexBackend {
 impl CodexBackend {
     pub fn new(settings: CodexSettings) -> Self {
         let catalogs = catalogs::Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER);
-        let registry = registry::Cached::new(
+        let registry = registry::cached(
             settings.config_dir.clone(),
             Arc::new(crate::platform::file_holders::Native),
         );

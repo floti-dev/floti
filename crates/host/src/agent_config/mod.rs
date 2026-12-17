@@ -163,9 +163,10 @@ impl ConfigReader {
     pub fn scopes(&self) -> Result<Vec<ConfigScope>, String> {
         let mut out: Vec<ConfigScope> = self.agents.iter().map(ConfigAgent::user_scope).collect();
         let mut seen: Vec<String> = out.iter().map(|scope| scope.path.to_lowercase()).collect();
+        let markers = self.agents.project_markers();
         for profile in self.profiles()? {
             for path in std::iter::once(&profile.root).chain(&profile.overlays) {
-                let scope = project_scope(path, ConfigScopeKind::Project, None);
+                let scope = project_scope(path, ConfigScopeKind::Project, None, &markers);
                 let key = scope.path.to_lowercase();
                 if !seen.contains(&key) {
                     seen.push(key);

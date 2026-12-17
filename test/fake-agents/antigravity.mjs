@@ -84,6 +84,9 @@
 //   when it ends, `blocked`/`kind=permission` while it asks, `idle` when a
 //   turn is interrupted. With `AGY_CLI_OSC7501_MESSAGES=brief` a report's
 //   `msg` is fixed text.
+// - Presence: `<state>/presence/<conversation>.lock`, held from the moment
+//   its TUI opens (before the trust question and any prompt) until it exits,
+//   and left behind after, as agy keeps it.
 //
 // Its input: bracketed paste, submitted by CR, its stop key Escape (which
 // declines what it asks or interrupts a running turn). Ctrl+C once arms its
@@ -103,8 +106,17 @@
 //   anything else  a prompt: a turn, recorded and answered
 
 import { randomUUID } from 'node:crypto'
-import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { appendFileSync, mkdirSync, renameSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -658,7 +670,44 @@ function exit(code) {
   exiting = true
   log.exitCode = code
   saveLog()
+  releasePresence()
   process.exit(code)
+}
+
+// ---------------------------------------------------------------------------
+// Its presence lock
+// ---------------------------------------------------------------------------
+
+const presenceLock = join(state, 'presence', `${conversation}.lock`)
+/** What holds it: the open file, or on Linux the `flock` holding it. */
+let presenceHolder = null
+
+/**
+ * Holds `presence/<conversation>.lock` from the moment its TUI opens, as
+ * agy does: open on Windows and macOS; on Linux, where Node takes no lock,
+ * a `flock -s` child holds it.
+ */
+function holdPresence() {
+  mkdirSync(dirname(presenceLock), { recursive: true })
+  const fd = openSync(presenceLock, 'a')
+  if (process.platform === 'linux') {
+    closeSync(fd)
+    // Held until its input ends, which this process's end ends.
+    presenceHolder = spawn('flock', ['-s', presenceLock, 'cat'], { stdio: ['pipe', 'ignore', 'ignore'] })
+  } else {
+    presenceHolder = fd
+  }
+}
+
+/** Lets it go; the file stays behind, as agy leaves it. */
+function releasePresence() {
+  if (presenceHolder === null) return
+  if (typeof presenceHolder === 'number') closeSync(presenceHolder)
+  else {
+    presenceHolder.stdin.end()
+    presenceHolder.kill()
+  }
+  presenceHolder = null
 }
 
 const brief = process.env.AGY_CLI_OSC7501_MESSAGES === 'brief'
@@ -1060,6 +1109,7 @@ watchOwner(state, () => exit(0))
 
 loadAll()
 saveLog()
+holdPresence()
 
 if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdin.setEncoding('utf8')
