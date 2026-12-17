@@ -39,50 +39,94 @@ fn each_family_carries_the_token_in_its_header() {
     assert!(config["mcpServers"]["floti-agents"].is_object());
 }
 
+/// An absolute folder on this OS, written as a rule writes it.
+fn folder(name: &str) -> String {
+    std::env::temp_dir()
+        .join(name)
+        .to_string_lossy()
+        .into_owned()
+}
+
 #[test]
 fn only_the_spellings_agy_was_measured_to_hold_reach_its_settings() {
     let spelled = |effect: Effect, text: &str| agy_rule(effect, &Rule::parse(text).unwrap());
-    // Measured: a deny of one whole command line, and an allow of one tool.
-    assert_eq!(
-        spelled(Effect::Deny, "command(rm -rf build)").as_deref(),
-        Some("command(rm -rf build)")
-    );
-    assert_eq!(
-        spelled(Effect::Deny, "Bash(make)").as_deref(),
-        Some("command(make)")
-    );
-    assert_eq!(
-        spelled(Effect::Allow, "tool(floti-browser/browser_tabs)").as_deref(),
-        Some("mcp(floti-browser/browser_tabs)")
-    );
-    assert_eq!(
-        spelled(Effect::Allow, "mcp__floti-agents__agents_start").as_deref(),
-        Some("mcp(floti-agents/agents_start)")
-    );
-    // Not measured: the hook alone decides these.
-    for (effect, rule) in [
-        (Effect::Deny, "command(rm *)"),
-        (Effect::Deny, "Bash(git push:*)"),
-        (Effect::Allow, "command(git status)"),
-        (Effect::Deny, "read(.env*)"),
-        (Effect::Deny, "write(/a/b/**)"),
-        (Effect::Deny, "web(*.example.com)"),
-        (Effect::Deny, "web(fetch)"),
-        (Effect::Deny, "web(search)"),
-        (Effect::Deny, "tool(floti-browser/browser_tabs)"),
-        (Effect::Allow, "tool(floti-browser/*)"),
-        (Effect::Allow, "tool(Read)"),
+    let secret = folder("secret");
+    let sep = std::path::MAIN_SEPARATOR;
+    // Measured: an exact command line, an absolute file or folder (a
+    // folder's `**` dropped, since the folder covers all under it), and one
+    // tool, denied; one tool allowed.
+    for (effect, rule, written) in [
+        (
+            Effect::Deny,
+            "command(rm -rf build)".to_owned(),
+            "command(rm -rf build)".to_owned(),
+        ),
+        (
+            Effect::Deny,
+            "Bash(make)".to_owned(),
+            "command(make)".to_owned(),
+        ),
+        (
+            Effect::Deny,
+            format!("read({secret})"),
+            format!("read_file({secret})"),
+        ),
+        (
+            Effect::Deny,
+            format!("read({secret}{sep}**)"),
+            format!("read_file({secret})"),
+        ),
+        (
+            Effect::Deny,
+            format!("write({secret}/**)"),
+            format!("write_file({secret})"),
+        ),
+        (
+            Effect::Deny,
+            "tool(floti-browser/browser_tabs)".to_owned(),
+            "mcp(floti-browser/browser_tabs)".to_owned(),
+        ),
+        (
+            Effect::Allow,
+            "tool(floti-browser/browser_tabs)".to_owned(),
+            "mcp(floti-browser/browser_tabs)".to_owned(),
+        ),
+        (
+            Effect::Allow,
+            "mcp__floti-agents__agents_start".to_owned(),
+            "mcp(floti-agents/agents_start)".to_owned(),
+        ),
     ] {
-        assert_eq!(spelled(effect, rule), None, "{effect:?} {rule}");
+        assert_eq!(spelled(effect, &rule), Some(written), "{effect:?} {rule}");
+    }
+    // agy accepts these and they match nothing, or it has no spelling: the
+    // hook alone decides them.
+    for (effect, rule) in [
+        (Effect::Deny, "command(rm *)".to_owned()),
+        (Effect::Deny, "Bash(git push:*)".to_owned()),
+        (Effect::Allow, "command(git status)".to_owned()),
+        (Effect::Deny, "read(.env*)".to_owned()),
+        (Effect::Deny, "read(notes.txt)".to_owned()),
+        (Effect::Deny, format!("read({secret}{sep}*.txt)")),
+        (Effect::Deny, "write(**/x)".to_owned()),
+        (Effect::Allow, format!("write({secret})")),
+        (Effect::Deny, "web(*.example.com)".to_owned()),
+        (Effect::Deny, "web(fetch)".to_owned()),
+        (Effect::Deny, "web(search)".to_owned()),
+        (Effect::Allow, "tool(floti-browser/*)".to_owned()),
+        (Effect::Deny, "tool(Read)".to_owned()),
+    ] {
+        assert_eq!(spelled(effect, &rule), None, "{effect:?} {rule}");
     }
 }
 
 #[test]
 fn settings_trust_the_folder_hold_the_measured_rules_and_keep_screens_off() {
-    let rules = RuleSet::parse(
+    let rules = RuleSet::parse(&format!(
         "allow: command(git status *), tool(floti-sessions/sessions_list)\n\
-         deny: command(rm -rf build), command(rm *), write(/launch/**), web(search)",
-    )
+             deny: command(rm -rf build), command(rm *), write({}/**), web(search)",
+        folder("launch")
+    ))
     .unwrap();
     let cwd = Path::new("/work/my app");
     let manual = settings(cwd, PermissionMode::Manual, &rules);
@@ -90,7 +134,10 @@ fn settings_trust_the_folder_hold_the_measured_rules_and_keep_screens_off() {
     assert_eq!(manual["agentMode"], "");
     assert_eq!(
         manual["permissions"]["deny"],
-        json!(["command(rm -rf build)"])
+        json!([
+            "command(rm -rf build)",
+            format!("write_file({})", folder("launch"))
+        ])
     );
     assert_eq!(
         manual["permissions"]["allow"],

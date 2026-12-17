@@ -6,9 +6,12 @@
 //! last command succeeded, else the native program's code, else 1.
 //!
 //! The system's own command processor is `cmd.exe`, which an agent that runs
-//! its hooks there starts as `cmd /d /s /c "<line>"`: `/s` takes off the
-//! quotes around the line and nothing else, so the line is spelled for cmd's
-//! own reading and then for the program's.
+//! its hooks there starts as `cmd /s /c "<line>"` (Antigravity 1.6.0, with no
+//! `/d`): `/s` takes off the quotes around the line and nothing else, so the
+//! line is spelled for cmd's own reading and then for the program's. `/d`
+//! only keeps a registry AutoRun command from running first; it changes
+//! nothing in how cmd reads the line, so the spelling holds with it or
+//! without it.
 
 use std::path::PathBuf;
 
@@ -82,7 +85,7 @@ impl CommandShell for Native {
                 .filter(|path| path.is_absolute())
                 // cmd.exe is part of Windows, so the system finds it.
                 .unwrap_or_else(|| PathBuf::from("cmd.exe")),
-            args: vec!["/d".into(), "/s".into(), "/c".into()],
+            args: vec!["/s".into(), "/c".into()],
             as_written: format!("\"{line}\""),
         }
     }

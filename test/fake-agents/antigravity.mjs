@@ -39,7 +39,9 @@
 //   a `--conversation` resume), `PreInvocation` as each turn begins,
 //   `PreToolUse` before each tool (its matcher `*`), `PostToolUse` after one
 //   that ran, `Stop` when a turn ends. A hook command runs through `cmd.exe
-//   /d /s /c "<command>"` on Windows and `sh -c` elsewhere, in the folder
+//   /d /s /c "<command>"` on Windows (agy has no `/d`; the fake adds it so a
+//   registry AutoRun on the test's machine runs before no hook, and it
+//   changes nothing in how cmd reads the line) and `sh -c` elsewhere, in the folder
 //   holding its `hooks.json`, with the event as camelCase JSON on its input
 //   and the environment passed on with `ANTIGRAVITY_CONVERSATION_ID` added.
 //   Its answer is read as agy reads it: `{"decision": ...}` with exit 0,
@@ -48,10 +50,12 @@
 //   nothing, a non-zero exit, output that is not JSON, a timeout) is no
 //   answer, logged in `hookFailures` where it failed. Each run is logged in
 //   `hooks` as `{ event, answer }`.
-// - Its settings' rules, only in the spellings the 1.6.0 record holds
-//   (`MEASURED_RULES`): a `permissions.deny` `command(<whole line>)` refuses
-//   that line whatever the hook answered; a `permissions.allow`
-//   `mcp(<server>/<tool>)` runs that tool unasked. Any other rule is ignored.
+// - Its settings' rules, as the 1.6.0 record holds them (`MEASURED_RULES`):
+//   a `permissions.deny` exact `command(<line>)`, `read_file(<path>)`,
+//   `write_file(<path>)` (a folder covers what is under it) or
+//   `mcp(<server>/<tool>)` refuses whatever the hook answered; a
+//   `permissions.allow` `mcp(<server>/<tool>)` runs that tool unasked. A `*`
+//   matches nothing, and an unknown kind is ignored.
 // - With no answer, its mode decides: Default runs a read and asks the rest;
 //   Accept edits runs reads and writes; Plan runs reads and writes (agy's
 //   Plan ran an unanswered write) and asks the rest; Auto runs reads,
@@ -469,21 +473,45 @@ function readAnswer(event, ran) {
 // Its rules
 // ---------------------------------------------------------------------------
 
+/** A path as agy compares one: absolute, without case or slash direction. */
+const pathKey = (path) => resolve(cwd, path).replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+
+/**
+ * Whether the path rule `subject` names `path`: the path itself, or a folder
+ * it is under. A `*` anywhere matches nothing, as on 1.6.0.
+ */
+function pathRuleMatches(subject, path) {
+  if (subject.includes('*') || path === undefined) return false
+  const rule = pathKey(subject)
+  const named = pathKey(String(path))
+  return named === rule || named.startsWith(`${rule}/`)
+}
+
+/** The MCP tool a call names, as `server/tool`. */
+const toolOf = (call) =>
+  call.name === 'call_mcp_tool' ? `${String(call.args.ServerName)}/${String(call.args.ToolName)}` : null
+
 /**
  * The settings rules agy 1.6.0 was measured to hold, the one place the fake
- * reads its settings' grammar: a deny `command(<the whole command line>)`
- * refuses that exact line, and an allow `mcp(<server>/<tool>)` runs that
- * tool unasked. Any other rule, a prefix, a path, a URL or a kind the record
- * does not hold, the fake ignores: what agy does with one was not measured.
+ * reads its settings' grammar. Denies: `command(<the whole command line>)`
+ * refuses that exact line (a prefix or `*` matches nothing);
+ * `read_file(<path>)` and `write_file(<path>)` refuse that file or a folder
+ * and everything under it (a glob matches nothing); `mcp(<server>/<tool>)`
+ * refuses that one tool. Allow: `mcp(<server>/<tool>)` runs that tool
+ * unasked. A kind it does not know (`foo(x)`, `search_web(*)`, `web(*)`) is
+ * ignored and the rest of the list still applies, as agy does; `read_url`
+ * and `execute_url` are known to agy but stop no search.
  */
 const MEASURED_RULES = {
   deny: {
     command: (subject, call) =>
-      call.name === 'run_command' && String(call.args.CommandLine ?? '').trim() === subject
+      call.name === 'run_command' && String(call.args.CommandLine ?? '').trim() === subject,
+    read_file: (subject, call) => call.name === 'read_file' && pathRuleMatches(subject, call.args.Path),
+    write_file: (subject, call) => call.name === 'write_file' && pathRuleMatches(subject, call.args.Path),
+    mcp: (subject, call) => toolOf(call) === subject
   },
   allow: {
-    mcp: (subject, call) =>
-      call.name === 'call_mcp_tool' && `${String(call.args.ServerName)}/${String(call.args.ToolName)}` === subject
+    mcp: (subject, call) => toolOf(call) === subject
   }
 }
 

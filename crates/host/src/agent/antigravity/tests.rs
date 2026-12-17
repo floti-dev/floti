@@ -198,13 +198,16 @@ fn a_launch_gives_its_folder_settings_tools_mode_prompt_and_report_variables() {
     assert!(launch.composed_instructions);
 
     // With no rules written by a hook, the composition's, where agy has a
-    // measured spelling: the exact command, not the prefix or the launch
-    // folder's own write, which the hook alone holds.
+    // measured spelling: the exact command (not the prefix, which the hook
+    // alone holds), and the launch folder's own, as a folder.
     let written: Value =
         serde_json::from_str(&std::fs::read_to_string(&settings).unwrap()).unwrap();
     assert_eq!(
         written["permissions"]["deny"],
-        serde_json::json!(["command(rm -rf build)"])
+        serde_json::json!([
+            "command(rm -rf build)",
+            format!("write_file({})", folder.path().to_string_lossy())
+        ])
     );
     assert_eq!(
         written["permissions"]["allow"],

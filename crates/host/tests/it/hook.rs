@@ -554,7 +554,7 @@ fn it_reads_and_answers_antigravitys_events_as_agy_sent_them() {
 }
 
 /// The hook as an Antigravity launch writes it in `hooks.json`, run the way
-/// agy runs it, by the system's command processor (`cmd.exe /d /s /c` on
+/// agy runs it, by the system's command processor (`cmd.exe /s /c` on
 /// Windows, `sh -c` elsewhere), from a floti whose folder and a launch
 /// folder whose path hold spaces, `&`, `%`, `^`, `!`, `'` and parentheses:
 /// it runs, and writes its status where the launch folder says.

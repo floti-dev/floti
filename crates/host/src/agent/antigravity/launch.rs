@@ -3,7 +3,7 @@
 //!
 //! - `.agents/hooks.json`: `floti hook antigravity` at each of
 //!   [`super::HOOK_EVENTS`], its command line spelled for the system's own
-//!   command processor, which agy runs hooks in (`cmd.exe /d /s /c` on Windows,
+//!   command processor, which agy runs hooks in (`cmd.exe /s /c` on Windows,
 //!   `sh -c` elsewhere).
 //! - `.agents/mcp_config.json`: Floti's tool families, each with its URL and
 //!   the session's token written into its `Authorization` header, since agy
@@ -117,20 +117,42 @@ fn subject_of(rule: &Rule) -> String {
 /// the hook alone decides it. This is the one place the settings file's
 /// grammar is written.
 ///
-/// Measured: a deny `command(<the whole command line>)`, which refused that
-/// exact line, and an allow `mcp(<server>/<tool>)`, which ran that tool
-/// unasked. Nothing else was: no prefix or wildcard in a command, no path,
-/// web or search rule, and no rule naming one of agy's own tools.
+/// Measured, as denies: `command(<the whole command line>)`, which refuses
+/// that exact line; `read_file(<absolute path>)` and
+/// `write_file(<absolute path>)`, which refuse that file, or a folder and
+/// everything under it, compared without case or slash direction; and
+/// `mcp(<server>/<tool>)`, which refuses that one tool. As an allow,
+/// `mcp(<server>/<tool>)`, which runs that tool unasked. agy accepts a `*`
+/// or `**` anywhere and a command meant as a prefix, but they match nothing,
+/// so none is written: such a rule, a site, a search and one of agy's own
+/// tools are the hook's alone.
 pub fn agy_rule(effect: Effect, rule: &Rule) -> Option<String> {
     let subject = subject_of(rule);
     let exact = !subject.is_empty() && !subject.contains('*');
     match (effect, rule.kind()) {
         (Effect::Deny, Kind::Command) if exact => Some(format!("command({subject})")),
-        (Effect::Allow, Kind::Tool) if exact && subject.contains('/') => {
-            Some(format!("mcp({subject})"))
+        (Effect::Deny, Kind::Read) => {
+            measured_path(&subject).map(|path| format!("read_file({path})"))
         }
+        (Effect::Deny, Kind::Write) => {
+            measured_path(&subject).map(|path| format!("write_file({path})"))
+        }
+        (_, Kind::Tool) if exact && subject.contains('/') => Some(format!("mcp({subject})")),
         _ => None,
     }
+}
+
+/// A path rule's subject as agy holds it: an absolute path with no glob, or
+/// an absolute folder followed by `/**` or `\**`, which agy holds as the
+/// folder alone (a folder covers everything under it). Anything else agy
+/// would accept and never match.
+fn measured_path(subject: &str) -> Option<&str> {
+    let path = subject
+        .strip_suffix("/**")
+        .or_else(|| subject.strip_suffix("\\**"))
+        .unwrap_or(subject);
+    let glob = path.contains(['*', '?', '[', ']', '{', '}']);
+    (!glob && !path.is_empty() && Path::new(path).is_absolute()).then_some(path)
 }
 
 /// The settings file for a session in `cwd` in `mode`, under `rules`: each

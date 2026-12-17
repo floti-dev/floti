@@ -856,7 +856,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   antigravity` runs from `.agents/hooks.json` at SessionStart (agy's first
   prompt, never its start), PreInvocation (a turn), PreToolUse (every tool)
   and Stop, through the system's command processor, so its line is spelled
-  for `cmd.exe /d /s /c` on Windows (`CommandShell::system_line`: the
+  for `cmd.exe /s /c` on Windows (`CommandShell::system_line`: the
   program quoted with `%` and `!` outside the quotes, every argument's
   special characters caret-escaped) and `sh -c` elsewhere. Every answer
   before a tool is printed in agy's words, `auto_approve`, `force_ask` or
@@ -868,11 +868,18 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   A rule agy was measured to hold in a settings file is also written there
   in its spelling (`launch::agy_rule`, the one place that grammar lives),
   and agy holds it ahead of any hook answer, even when the hook fails or
-  times out (30 s): a deny of one whole command line,
-  `command(<line>)`, and an allow of one tool, `mcp(<family>/<tool>)`.
-  Every other rule, a command prefix, a path, a site, a search or one of
-  agy's own tools, is the hook's alone. The settings also trust the working
-  folder, so agy shows no trust prompt. agy
+  times out (30 s). Denies: one whole command line, `command(<line>)`; an
+  absolute file or folder, `read_file(<path>)` and `write_file(<path>)`,
+  which agy compares without case or slash direction, a folder covering
+  everything under it (a Floti `<folder>/**` is written as the folder, so
+  the launch folder's own deny is `write_file(<launch folder>)`); and one
+  tool, `mcp(<family>/<tool>)`. An allow: one tool, `mcp(<family>/<tool>)`.
+  agy accepts a `*`, `**` or a command meant as a prefix and matches
+  nothing with it, and ignores a kind it does not know, so none of those is
+  written: such a rule, a site, a search and one of agy's own tools are the
+  hook's alone. The settings also trust the session's start folder exactly
+  (agy's trust is for that folder only, not inherited from a parent), so
+  agy shows no trust prompt. agy
   reads `AGENTS.md`, `GEMINI.md` and `.agents/` itself from its folder up to
   the repository's root (`.git`), else the folder alone, and puts them and
   the launch folder's in an order of its own; the rest of the

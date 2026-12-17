@@ -161,7 +161,7 @@ fn windows_runs_a_system_line_in_comspec_with_its_quotes_around_it() {
     let comspec = absolute("cmd.exe");
     let run = windows::Native.system_run(&env(&[("COMSPEC", comspec.to_str().unwrap())]), "x y");
     assert_eq!(run.program, comspec);
-    assert_eq!(text(&run.args), ["/d", "/s", "/c"]);
+    assert_eq!(text(&run.args), ["/s", "/c"]);
     assert_eq!(run.as_written, "\"x y\"");
     let run = windows::Native.system_run(&env(&[("ComSpec", "cmd")]), "x");
     assert_eq!(run.program, Path::new("cmd.exe"));
