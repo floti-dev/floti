@@ -19,8 +19,15 @@
 //! calls becomes a one-line marker naming the tool. A tool's output
 //! (`GENERIC`) and agy's own messages (`SYSTEM_MESSAGE`) are nobody's turn.
 //!
-//! agy's transcript records no folder, so a conversation read here has
-//! none: the History pass takes the folder Floti launched it in
+//! A conversation's folder is the one agy started in, the first of its
+//! `WorkspaceURIs` in `cache/conversation_metadata.json` (the rest are its
+//! `--add-dir` folders, Floti's launch folder among them, and are never
+//! read). agy writes that entry when it creates the conversation and
+//! rewrites the whole file as it goes, so the file is read whole under
+//! [`MAX_METADATA`], and one caught mid-rewrite leaves the last good read
+//! in place, read again on the next pass. Where it names no folder, the
+//! History pass takes the folder Floti launched the conversation in, and
+//! with neither the folder is not known
 //! ([`crate::history::index_history`]).
 //!
 //! Reads are bounded: lines are streamed and never held whole, a line past
@@ -31,6 +38,7 @@
 //! once it changes.
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -51,6 +59,26 @@ type Seen = HashMap<PathBuf, (u64, Option<SystemTime>, Option<Conversation>)>;
 /// The conversations last read under each state root.
 static SEEN: LazyLock<Mutex<HashMap<PathBuf, Seen>>> = LazyLock::new(Mutex::default);
 
+/// The largest `conversation_metadata.json` read. agy keeps a summary of
+/// each conversation there; one past this is passed over, with the reason
+/// in the host's log, and the last good read stands.
+pub const MAX_METADATA: u64 = 64 * 1024 * 1024;
+
+/// A size and modification time, which say whether a file changed.
+type Stamp = (u64, Option<SystemTime>);
+
+/// The folders the metadata named at its last good read, and the stamp of
+/// the last read that failed, so its reason is logged once.
+#[derive(Default)]
+struct Metadata {
+    good: Option<Stamp>,
+    folders: HashMap<String, String>,
+    failed: Option<Stamp>,
+}
+
+/// The metadata last read under each state root.
+static METADATA: LazyLock<Mutex<HashMap<PathBuf, Metadata>>> = LazyLock::new(Mutex::default);
+
 /// Whether `text` is a conversation id as agy writes one: a UUID.
 pub fn is_conversation_id(text: &str) -> bool {
     let groups: Vec<&str> = text.split('-').collect();
@@ -69,6 +97,93 @@ pub fn transcript_file(state_dir: &Path, id: &str) -> PathBuf {
         .join(".system_generated")
         .join("logs")
         .join("transcript_full.jsonl")
+}
+
+/// agy's summary of every conversation, which names the folder each ran in.
+pub fn metadata_file(state_dir: &Path) -> PathBuf {
+    state_dir.join("cache").join("conversation_metadata.json")
+}
+
+/// The folder each conversation ran in, by id lower-cased, as agy's metadata
+/// named it at its last good read. Read again only when the file changed; a
+/// read that fails (a file agy is rewriting, or one past [`MAX_METADATA`])
+/// keeps the last good one and is tried again on the next pass.
+fn folders(state_dir: &Path) -> HashMap<String, String> {
+    let file = metadata_file(state_dir);
+    let stamp = std::fs::metadata(&file)
+        .ok()
+        .filter(std::fs::Metadata::is_file)
+        .map(|meta| (meta.len(), meta.modified().ok()));
+    let mut all = METADATA.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = all.entry(state_dir.to_path_buf()).or_default();
+    let Some(stamp) = stamp else {
+        // Not there (yet): nothing named.
+        *known = Metadata::default();
+        return HashMap::new();
+    };
+    if known.good != Some(stamp) {
+        match read_folders(&file, stamp.0) {
+            Ok(folders) => {
+                *known = Metadata {
+                    good: Some(stamp),
+                    folders,
+                    failed: None,
+                };
+            }
+            Err(reason) => {
+                if known.failed != Some(stamp) {
+                    crate::log_line!(
+                        "floti host: Antigravity's {} was not read this pass, and is read again on the next: {reason}",
+                        file.display()
+                    );
+                    known.failed = Some(stamp);
+                }
+            }
+        }
+    }
+    known.folders.clone()
+}
+
+/// The folder each conversation in the metadata file ran in, or why the
+/// file could not be read.
+fn read_folders(file: &Path, len: u64) -> std::result::Result<HashMap<String, String>, String> {
+    if len > MAX_METADATA {
+        return Err(format!("it is {len} bytes, past {MAX_METADATA}"));
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(file)
+        .and_then(|opened| opened.take(MAX_METADATA + 1).read_to_end(&mut bytes))
+        .map_err(|err| err.to_string())?;
+    if bytes.len() as u64 > MAX_METADATA {
+        return Err(format!("it grew past {MAX_METADATA} bytes"));
+    }
+    let metadata: Value =
+        serde_json::from_slice(&bytes).map_err(|err| format!("it is not whole JSON: {err}"))?;
+    let conversations = metadata
+        .get("conversations")
+        .and_then(Value::as_object)
+        .ok_or("it has no conversations")?;
+    Ok(conversations
+        .iter()
+        .filter_map(|(id, entry)| {
+            let id = id.to_lowercase();
+            let started_in = entry
+                .get("summary")?
+                .get("WorkspaceURIs")?
+                .as_array()?
+                .first()?
+                .as_str()?;
+            Some((id, native_folder(started_in)?))
+        })
+        .filter(|(id, _)| is_conversation_id(id))
+        .collect())
+}
+
+/// A `file:` URI as this OS spells the folder it names, or `None` for one
+/// that names no local folder.
+pub fn native_folder(uri: &str) -> Option<String> {
+    let path = url::Url::parse(uri).ok()?.to_file_path().ok()?;
+    Some(path.display().to_string())
 }
 
 /// agy's own store of conversation `id`, which `--conversation` may reopen
@@ -104,6 +219,10 @@ pub(super) fn conversations(state_dir: &Path) -> Result<Vec<Conversation>> {
     SEEN.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .insert(state_dir.to_path_buf(), now);
+    let folders = folders(state_dir);
+    for conversation in &mut found {
+        conversation.folder = folders.get(&conversation.id).cloned();
+    }
     found.sort_by(|a, b| b.last_at_ms.cmp(&a.last_at_ms).then(a.id.cmp(&b.id)));
     Ok(found)
 }
@@ -119,9 +238,12 @@ pub(super) fn transcript(state_dir: &Path, id: &str) -> Result<Option<Transcript
     if !file.is_file() {
         return Ok(None);
     }
-    Ok(read(&id, &file).map(|(conversation, messages)| Transcript {
-        conversation,
-        messages,
+    Ok(read(&id, &file).map(|(mut conversation, messages)| {
+        conversation.folder = folders(state_dir).remove(&id);
+        Transcript {
+            conversation,
+            messages,
+        }
     }))
 }
 

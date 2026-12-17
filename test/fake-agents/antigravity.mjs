@@ -71,6 +71,13 @@
 //   it ran; an interrupted turn ends on a `CANCELED` `PLANNER_RESPONSE` with
 //   what it had said. `--conversation <id>` appends to that conversation's
 //   transcript and redraws its earlier turns.
+// - Its conversation metadata, as 1.6.0 writes it when it creates a
+//   conversation (before any prompt): `<state>/cache/conversation_metadata.json`,
+//   `{"conversations": {"<id>": {"summary": {"ID", "WorkspaceURIs",
+//   "UpdatedAt", "NumSteps"}, "is_internal", "last_modified_time"}}}`, the
+//   whole file rewritten each time. `WorkspaceURIs` is the folder it started
+//   in, then each `--add-dir` folder, as `file:` URIs with forward slashes,
+//   an upper-case drive and no trailing slash.
 // - Its status is OSC 7501 reports of its own, ended by BEL, only with
 //   `AGY_CLI_OSC7501=on` (without it, it writes the query `ESC]7501;?BEL`
 //   and no report): `idle` at startup, `working` as a turn begins, `done`
@@ -99,7 +106,8 @@ import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { appendFileSync, mkdirSync } from 'node:fs'
+import { appendFileSync, mkdirSync, renameSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import {
   ENABLE_BRACKETED_PASTE,
   fakeVersion,
@@ -411,6 +419,53 @@ function transcriptSteps() {
 }
 
 let transcriptStep = transcriptSteps().length
+
+/** A folder as a `file:` URI the way agy writes one: an upper-case drive, no trailing slash. */
+function workspaceUri(folder) {
+  return pathToFileURL(folder)
+    .href.replace(/^file:\/\/\/([a-z]):/, (_, drive) => `file:///${drive.toUpperCase()}:`)
+    .replace(/\/+$/, '')
+}
+
+/** Records the conversation in agy's metadata, as it does when it creates one. */
+function recordConversation() {
+  const file = join(state, 'cache', 'conversation_metadata.json')
+  let metadata = { conversations: {} }
+  try {
+    metadata = JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    // None yet: this is the first conversation.
+  }
+  if (metadata.conversations?.[conversation] !== undefined) return
+  const now = new Date().toISOString()
+  metadata.conversations = metadata.conversations ?? {}
+  metadata.conversations[conversation] = {
+    summary: {
+      ID: conversation,
+      WorkspaceURIs: [cwd, ...addDirs].map(workspaceUri),
+      UpdatedAt: now,
+      NumSteps: transcriptStep
+    },
+    is_internal: false,
+    last_modified_time: now
+  }
+  mkdirSync(dirname(file), { recursive: true })
+  const partial = `${file}.${process.pid}.tmp`
+  writeFileSync(partial, JSON.stringify(metadata))
+  // Another run's reader can hold the file a moment on Windows, where a
+  // rename over an open file is refused; a few tries ride that out.
+  for (let tries = 1; ; tries += 1) {
+    try {
+      renameSync(partial, file)
+      return
+    } catch (error) {
+      if (tries >= 20) throw error
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+    }
+  }
+}
+
+recordConversation()
 
 /** Appends one step to the transcript, as agy writes it. */
 function recordStep(type, status, content, extra = {}) {

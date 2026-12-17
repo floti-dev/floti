@@ -1395,3 +1395,100 @@ async fn an_antigravity_conversation_listed_before_its_row_knew_it_takes_its_fol
     assert_eq!(placed.prompt_count, 1);
     host.stop(HostStopReason::Stop).await;
 }
+
+/// A conversation agy ran outside Floti in `folder`: its transcript, and its
+/// entry in agy's metadata naming the folder it started in, then a folder it
+/// was given with `--add-dir`, as agy 1.6.0 writes them.
+fn outside_conversation(agy: &FakeAntigravity, id: &str, folder: &Path, added: &Path) {
+    let transcript = floti_host::agent::antigravity::history::transcript_file(agy.state_dir(), id);
+    std::fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    std::fs::write(
+        &transcript,
+        format!(
+            "{}\n{}\n",
+            json!({ "step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT",
+                    "status": "DONE", "created_at": "2026-12-17T10:00:00Z",
+                    "content": "run outside floti" }),
+            json!({ "step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE",
+                    "status": "DONE", "created_at": "2026-12-17T10:00:01Z",
+                    "content": "Noted: run outside floti", "tool_calls": [] })
+        ),
+    )
+    .unwrap();
+    let uri = |path: &Path| {
+        // agy's spelling: forward slashes, an upper-case drive, no trailing
+        // slash, which a URL of the path already is.
+        url::Url::from_file_path(path).unwrap().to_string()
+    };
+    let metadata = floti_host::agent::antigravity::history::metadata_file(agy.state_dir());
+    std::fs::create_dir_all(metadata.parent().unwrap()).unwrap();
+    std::fs::write(
+        metadata,
+        json!({ "conversations": { id: {
+            "summary": { "ID": id, "WorkspaceURIs": [uri(folder), uri(added)],
+                         "UpdatedAt": "2026-12-17T10:00:01Z", "NumSteps": 2 },
+            "is_internal": false, "last_modified_time": "2026-12-17T10:00:01Z" } } })
+        .to_string(),
+    )
+    .unwrap();
+}
+
+/// An Antigravity conversation from outside Floti, in a folder called
+/// `name`, is listed in that folder and reopens there by its id.
+async fn an_outside_conversation_is_listed_in_its_folder_and_resumed(name: &str) {
+    let world = Claude::new();
+    let agy = FakeAntigravity::install(&world.dirs);
+    let folder = resolved(&world.project(name));
+    // Sorts ahead of the folder it started in, and is never taken for it.
+    let added = resolved(&world.project("0 added"));
+    const ID: &str = "0b1d2e3f-0000-4000-8000-0000000000e5";
+    outside_conversation(&agy, ID, &folder, &added);
+    let config = with_agy(&world, &agy);
+    let endpoint = config.endpoint.clone();
+    let host = RunningHost::start(config);
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    client.request::<HistoryRefresh>(&()).await.unwrap();
+    let page = client
+        .request::<HistorySessions>(&HistoryQuery::default())
+        .await
+        .unwrap();
+    let listed = page
+        .sessions
+        .iter()
+        .find(|session| session.session_id == ID)
+        .expect("listed");
+    assert_eq!(Path::new(&listed.project), folder);
+    assert!(listed.project_exists);
+    assert_eq!(listed.title, "run outside floti");
+
+    let resumed = client
+        .request::<HistoryResume>(&ResumeSessionRequest {
+            session_id: ID.to_owned(),
+            agent: None,
+            cols: 80,
+            rows: 24,
+        })
+        .await
+        .expect("resume from history");
+    assert_eq!(Path::new(&resumed.session.cwd), folder);
+    assert_eq!(resumed.session.conversation_id.as_deref(), Some(ID));
+    let again = agy_log(&agy, |log| log["resumed"] == true).await;
+    let argv = words(&again);
+    assert!(
+        argv.windows(2).any(|pair| pair == ["--conversation", ID]),
+        "{argv:?}"
+    );
+    assert_eq!(Path::new(again["cwd"].as_str().unwrap()), folder);
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_conversation_from_outside_floti_is_listed_in_the_folder_agy_names_and_resumed()
+ {
+    an_outside_conversation_is_listed_in_its_folder_and_resumed("alpha").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_conversation_in_a_folder_with_spaces_is_listed_there_and_resumed() {
+    an_outside_conversation_is_listed_in_its_folder_and_resumed("my work folder").await;
+}

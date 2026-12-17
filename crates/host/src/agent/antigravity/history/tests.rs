@@ -357,3 +357,117 @@ fn an_id_is_a_uuid() {
         assert!(!is_conversation_id(not), "{not}");
     }
 }
+
+/// A folder as agy names it in its metadata: a `file:` URI.
+fn uri(folder: &Path) -> String {
+    url::Url::from_file_path(folder).unwrap().to_string()
+}
+
+/// agy's metadata naming each conversation with the folders it was given,
+/// the one it started in first.
+fn write_metadata(state: &Path, conversations: &[(&str, &[&Path])]) {
+    let all: serde_json::Map<String, Value> = conversations
+        .iter()
+        .map(|(id, folders)| {
+            let uris: Vec<String> = folders.iter().map(|folder| uri(folder)).collect();
+            (
+                (*id).to_owned(),
+                json!({ "summary": { "ID": id, "WorkspaceURIs": uris,
+                                     "UpdatedAt": "2026-12-17T10:00:00Z", "NumSteps": 2 },
+                        "is_internal": false, "last_modified_time": "2026-12-17T10:00:00Z" }),
+            )
+        })
+        .collect();
+    let file = metadata_file(state);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, json!({ "conversations": all }).to_string()).unwrap();
+}
+
+fn prompt_only(state: &Path, id: &str) {
+    write(
+        state,
+        id,
+        &lines(&[step(
+            0,
+            "USER_INPUT",
+            "DONE",
+            "2026-12-17T10:00:00Z",
+            "fix it",
+        )]),
+    );
+}
+
+#[test]
+fn the_folder_is_the_first_workspace_agy_names_and_never_an_add_dir_folder() {
+    let dirs = TestDirs::new();
+    let state = dirs.folder("state");
+    let started_in = dirs.folder("my project");
+    // Floti's launch folder sorts first, and still is not where it ran.
+    let launch = dirs.folder("a launch");
+    prompt_only(&state, ID);
+    prompt_only(&state, OTHER);
+    write_metadata(
+        &state,
+        &[(&ID.to_uppercase(), &[&started_in, &launch]), (OTHER, &[])],
+    );
+
+    let listed = conversations(&state).unwrap();
+    let folder_of = |id: &str| {
+        listed
+            .iter()
+            .find(|conversation| conversation.id == id)
+            .unwrap()
+            .folder
+            .clone()
+    };
+    assert_eq!(folder_of(ID), Some(started_in.display().to_string()));
+    assert_eq!(folder_of(OTHER), None, "no workspace named");
+    assert_eq!(
+        transcript(&state, ID).unwrap().unwrap().conversation.folder,
+        Some(started_in.display().to_string())
+    );
+}
+
+#[test]
+fn metadata_caught_mid_rewrite_keeps_the_last_good_read_and_is_read_again_once_whole() {
+    let dirs = TestDirs::new();
+    let state = dirs.folder("state");
+    let alpha = dirs.folder("alpha");
+    let beta = dirs.folder("beta");
+    prompt_only(&state, ID);
+    prompt_only(&state, OTHER);
+    let folder_of = |id: &str| transcript(&state, id).unwrap().unwrap().conversation.folder;
+
+    // None yet: no folder, and the pass goes on.
+    assert_eq!(folder_of(ID), None);
+    write_metadata(&state, &[(ID, &[&alpha])]);
+    assert_eq!(folder_of(ID), Some(alpha.display().to_string()));
+
+    // agy is rewriting it: half a document.
+    let whole = std::fs::read(metadata_file(&state)).unwrap();
+    std::fs::write(metadata_file(&state), &whole[..whole.len() / 2]).unwrap();
+    assert_eq!(conversations(&state).unwrap().len(), 2, "the pass goes on");
+    assert_eq!(folder_of(ID), Some(alpha.display().to_string()));
+    assert_eq!(folder_of(OTHER), None);
+
+    // Whole again, with the other conversation in it.
+    write_metadata(&state, &[(ID, &[&alpha]), (OTHER, &[&beta])]);
+    assert_eq!(folder_of(OTHER), Some(beta.display().to_string()));
+}
+
+#[test]
+fn metadata_past_its_cap_or_naming_no_local_folder_gives_no_folder() {
+    let dirs = TestDirs::new();
+    let state = dirs.folder("state");
+    write_metadata(&state, &[(ID, &[&dirs.folder("alpha")])]);
+    let file = metadata_file(&state);
+    assert!(read_folders(&file, MAX_METADATA + 1).is_err());
+    assert_eq!(read_folders(&file, 10).unwrap().len(), 1);
+    assert_eq!(native_folder("https://example.com/repo"), None);
+    assert_eq!(native_folder("not a uri"), None);
+    let spaced = dirs.folder("with spaces in it");
+    assert_eq!(
+        native_folder(&uri(&spaced)),
+        Some(spaced.display().to_string())
+    );
+}

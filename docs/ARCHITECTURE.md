@@ -928,14 +928,20 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   answer (a `CANCELED` one is what was said before an interrupt) with a
   marker for each tool call, and a tool's output is nobody's turn. A resume
   grows the same file. A line that is not a step is skipped and counted in
-  the host's log. agy's `conversations/<id>.db` is never opened. agy's
-  transcript records no folder, so the pass takes the folder Floti first
-  launched the conversation in, from its session row. One agy ran outside
-  Floti is listed under no folder (`UNKNOWN_FOLDER`, an empty `project`),
-  which History shows as Unknown and never guesses, and the host refuses to
-  reopen it in one sentence. A pass can meet a new conversation before the
-  hook's record has reached its row; once the row names it, the next pass
-  reads it again and places it, though its transcript has not changed.
+  the host's log. agy's `conversations/<id>.db` is never opened. A
+  conversation's folder is the first of its `WorkspaceURIs` in agy's
+  `cache/conversation_metadata.json`, the folder agy started in, as a native
+  path; the rest are its `--add-dir` folders, Floti's launch folder among
+  them, and are never read. agy writes that entry when it creates the
+  conversation and rewrites the whole file, so it is read whole under a cap,
+  and one caught mid-rewrite keeps the last good read until the next pass.
+  Where it names none, the pass takes the folder Floti first launched the
+  conversation in, from its session row; with neither, the conversation is
+  listed under no folder (`UNKNOWN_FOLDER`, an empty `project`), which
+  History shows as Unknown and never guesses, and the host refuses to
+  reopen it in one sentence. A conversation listed under no folder is read
+  again on a later pass once either source names one, though its transcript
+  has not changed.
 - Whether a conversation can be reopened is its backend's call, by its id
   (`HistorySource::holds`), not whether the path the index saved is still a
   file: an agent moves or compresses its records between passes, and its

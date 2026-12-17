@@ -162,8 +162,8 @@ pub fn index_every<'s>(
 /// conversation with a transcript is a session and its prompts are what its
 /// transcript says the person submitted. Either way a transcript is read
 /// again, for its messages for the archive, only when it changed size since
-/// the last pass, or when it is listed under no folder and Floti's own
-/// session row has named its folder since (a pass can read a new
+/// the last pass, or when it is listed under no folder and the agent's
+/// records or Floti's own session row have named its folder since (a pass can read a new
 /// conversation before the hook's record has reached its row), and a
 /// conversation whose transcript has gone stays in
 /// both, marked as no longer on disk. When the transcripts cannot be listed
@@ -238,8 +238,11 @@ pub fn index_history<'s>(
             },
         );
         if cursors.get(&file) == Some(&bytes) {
+            // Listed under no folder, and one is known now: the agent's
+            // records or Floti's row named it after the pass that read it.
             let placed_since = unplaced.contains(&conversation.id.to_lowercase())
-                && launched.folder(&lock, &conversation.id)?.is_some();
+                && (conversation.folder.is_some()
+                    || launched.folder(&lock, &conversation.id)?.is_some());
             if !placed_since {
                 continue;
             }
