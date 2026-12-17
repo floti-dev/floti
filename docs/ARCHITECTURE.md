@@ -876,7 +876,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   with `--add-dir`, and one `--settings` file there for this session only;
   nothing is written under `~/.gemini` or into the repository. A launch is
   `agy --no-server --add-dir <launch> --settings <launch>/settings.json
-  [--mode plan|accept-edits|auto] [-i <prompt>]`; `--no-server` keeps a
+  [--mode plan|accept-edits|auto] [--model <model>] [--effort <level>]
+  [-i <prompt>]`; `--no-server` keeps a
   Shared Server from starting and outliving the session. `floti hook
   antigravity` runs from `.agents/hooks.json` at SessionStart (agy's first
   prompt, never its start), PreInvocation (a turn), PreToolUse (every tool)
@@ -920,12 +921,55 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   token file there is a credential path nothing opens. A turn is a
   bracketed paste, a 250 ms pause and Enter; Escape interrupts it. agy is
   found on `PATH`, then where its installer puts it
-  (`%LOCALAPPDATA%\agy\bin`) and the user's program folders; its version
-  is `agy --version` against `TESTED_VERSIONS` (1.6.0 up to 1.7.0), kept
-  while the file it runs is unchanged, since `agy update` replaces it in
-  place. Tests run the fake agy with its state root moved by
-  `FLOTI_ANTIGRAVITY_STATE_DIR`, which the real agy never reads, and no
-  launch ever sets `USERPROFILE`.
+  (`%LOCALAPPDATA%\agy\bin`) and the user's program folders. Tests run the
+  fake agy with its state root moved by `FLOTI_ANTIGRAVITY_STATE_DIR`, which
+  the real agy never reads, and no launch ever sets `USERPROFILE`.
+- How Antigravity binds to the rest of the contract (`agent/antigravity`):
+  - Asking agy: `--version`, `models` and `login --status` each run bounded
+    as the root of a process tree of their own (`ask.rs`), as Codex's
+    questions do.
+  - Models and effort: its own catalog, `agy models` (`models.rs`), which
+    lists one `<model>-<effort>` id a line (`gemini-4-neon-low`), or a bare
+    model that takes no effort. The launchers offer each base model, in
+    agy's order, with the levels its ids name. The catalog is read and kept
+    the way Codex's is, by the same reader (`agent/catalogs.rs`): off the
+    host's start, per executable and the version it reports, and read again
+    once the file it runs changes and reports another version, so an
+    `agy update` shows its models without a host restart. agy fails
+    `models` after about ten seconds offline; with no catalog the launchers
+    offer no model and the five levels every client knows, and agy decides.
+    A launch passes `--model <base>` and `--effort <level>`, from the
+    launcher, a profile or a Floti agent alike, and an effort the model
+    lacks is refused before anything starts, naming both.
+  - Version: `agy --version` against `TESTED_VERSIONS` (1.6.0 up to 1.7.0),
+    kept with the catalog for the file it runs and asked again once that
+    changes, since `agy update` replaces it in place; outside the range the
+    launch warns and goes ahead.
+  - Sign-in: what `agy login --status` says (`sign_in.rs`): exit 0 is signed
+    in, exit 1 saying it could not verify its saved credentials (offline) is
+    Unknown, exit 1 saying it is not signed in is signed out, and anything
+    else, or no answer within the bound, is Unknown. The account it names
+    is never kept.
+  - Its own setup: until agy has been run once, its onboarding record
+    (`cache/onboarding.json` in its state root) is missing and its TUI
+    waits on a colour-scheme screen and sends no report. Floti reads only
+    that the record is there and finished (`AgentBackend::unfinished_setup`);
+    without it agy is not ready (`Availability::NotSetUp`, "run agy once
+    to finish its setup") and its sign-in is not asked.
+  - Children and turns: as every backend's ([AGENT-TOOLS.md](AGENT-TOOLS.md),
+    floti-agents). A child runs in Auto; its settings trust its folder and
+    turn off Agent View on start, the feedback survey and tips, so with its
+    onboarding done nothing shows before its first turn. A send is a
+    bracketed paste, a 250 ms pause and Enter; a stop is one Escape, which
+    ends the turn and leaves agy running; Ctrl+C is never sent. agy holds a
+    long MCP call in its turn rather than moving it to the background, so a
+    child's `agents_wait` answers at once (`guidance::ANSWERS_AT_ONCE`).
+  - Setup and `floti doctor` list it with its version and sign-in, and an
+    unfinished setup as a problem fixed by running `agy`. agy starts every
+    hook as `cmd /s /c` with no `/d`, so a cmd AutoRun the user set runs
+    before each hook; on Windows, with agy installed, doctor warns of one
+    (`CommandShell::system_auto_run`, reading `HKLM` and `HKCU`
+    `Software\Microsoft\Command Processor`; Unknown on other OSes).
 - Every backend resumes in the directory history recorded, with the command
   its descriptor names (`resume_command`, protocol 4.6): `claude --resume`
   for Claude Code, `codex resume <id> -C <folder>` for Codex,

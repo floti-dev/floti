@@ -6,7 +6,8 @@
 //! (the one the user chose where they chose one, else the one the backend
 //! finds), and the backend's own sign-in check, which decides from the
 //! agent's status command or from an artefact existing and never opens a
-//! credential. It is read when asked and never kept, so an agent installed or
+//! credential, asked only once its own first-run setup is known to be
+//! finished. It is read when asked and never kept, so an agent installed or
 //! signed in after the host started is seen on the next read.
 
 use std::collections::BTreeMap;
@@ -26,6 +27,10 @@ pub enum Availability {
     Ready,
     /// Its executable is there and its own check says nobody is signed in.
     SignedOut,
+    /// Its executable is there and its own first-run setup is not finished,
+    /// so it would stop on a screen of its own
+    /// ([`AgentBackend::unfinished_setup`]).
+    NotSetUp,
     /// Its executable is not there: the one the user chose has gone, or the
     /// backend finds none.
     Missing,
@@ -36,7 +41,7 @@ pub enum Availability {
 
 impl Availability {
     /// Whether a start that names no backend may take it: Ready, or Unknown
-    /// after every Ready one. Missing and SignedOut never are.
+    /// after every Ready one. Missing, SignedOut and NotSetUp never are.
     pub fn runnable(self) -> bool {
         matches!(self, Self::Ready | Self::Unknown)
     }
@@ -46,6 +51,7 @@ impl Availability {
         match self {
             Self::Ready => "ready",
             Self::SignedOut => "signed-out",
+            Self::NotSetUp => "not-set-up",
             Self::Missing => "missing",
             Self::Unknown => "unknown",
         }
@@ -66,6 +72,9 @@ pub struct BackendAvailability {
     pub sign_in: Option<SignIn>,
     /// The line that signs the agent in, such as `codex login`.
     pub sign_in_command: Option<String>,
+    /// The command that finishes the agent's own first-run setup, while it
+    /// is not finished.
+    pub setup_command: Option<String>,
 }
 
 impl BackendAvailability {
@@ -80,6 +89,10 @@ impl BackendAvailability {
                 ),
                 None => format!("{name} is not installed on this host"),
             }),
+            Availability::NotSetUp => Some(format!(
+                "{name} has not finished its own setup on this host (run {} once there to finish its setup)",
+                self.setup_command.as_deref().unwrap_or("it")
+            )),
             Availability::SignedOut => Some(match &self.sign_in_command {
                 Some(command) => {
                     format!("{name} is not signed in on this host (run {command} there to sign in)")
@@ -122,16 +135,26 @@ pub fn executable_of(
 /// picked for it, if any.
 ///
 /// A backend with no executable to find (the user's shell, a command line)
-/// is there. One that is there is Ready when its sign-in check says yes or it
-/// has no sign-in check, SignedOut when the check says no, and Unknown when
-/// the check could not tell.
+/// is there. One that is there is NotSetUp while its own first-run setup is
+/// not finished; else Ready when its sign-in check says yes or it has no
+/// sign-in check, SignedOut when the check says no, and Unknown when the
+/// check could not tell. A backend that is missing or not set up is not
+/// asked whether it is signed in: the check may be a process of its own.
 pub fn availability(backend: &dyn AgentBackend, chosen: Option<&str>) -> BackendAvailability {
     let (executable, chosen_gone) = executable_of(backend, chosen);
     let present = backend.executable().is_none() || executable.is_some();
     let check = backend.sign_in();
-    let sign_in = check.map(super::SignInCheck::signed_in);
+    let setup_command = present
+        .then(|| backend.unfinished_setup())
+        .flatten()
+        .map(str::to_owned);
+    let sign_in = (present && setup_command.is_none())
+        .then(|| check.map(super::SignInCheck::signed_in))
+        .flatten();
     let state = if !present {
         Availability::Missing
+    } else if setup_command.is_some() {
+        Availability::NotSetUp
     } else {
         match sign_in.as_ref().map(|answer| &answer.signed_in) {
             None | Some(Knowable::Known(true)) => Availability::Ready,
@@ -145,6 +168,7 @@ pub fn availability(backend: &dyn AgentBackend, chosen: Option<&str>) -> Backend
         chosen_gone,
         sign_in,
         sign_in_command: check.map(|check| check.sign_in_command().to_owned()),
+        setup_command,
     }
 }
 

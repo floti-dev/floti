@@ -25,17 +25,23 @@ together. The agent tools listener's token and origin rules are in
   it signed in with a masked part of the key (its first and last few
   characters). Floti keeps the way only when it is one it knows (ChatGPT, an
   API key) and otherwise says just that it is signed in, so nothing else
-  Codex printed is kept, logged or passed on. For Antigravity the credential
-  is `antigravity-oauth-token` in its state root
-  (`~/.gemini/antigravity-cli`), and its sign-in in the OS's credential
-  store; neither is opened. The session's agent-tools token is written into
+  Codex printed is kept, logged or passed on. For Antigravity it is
+  `agy login --status` (`agent/antigravity/sign_in.rs`), of which Floti
+  keeps whether it is signed in and never the account it names. Its
+  credential is `antigravity-oauth-token` in its state root
+  (`~/.gemini/antigravity-cli`, listed in `credential_paths`), and its
+  sign-in in the OS's credential store; neither is opened. A plugin of agy's
+  may keep an `auth.json` of its own under `~/.gemini`; Floti's reading of
+  agy's config skips every such file. The one file Floti reads in the state
+  root, `cache/onboarding.json`, says only whether agy's first-run setup is
+  done. The session's agent-tools token is written into
   that launch's `.agents/mcp_config.json`, owner-only, because agy reads a
   server's header as written; it is never logged and goes with the launch
   folder. Never open those, `hosts.yml`, an agent's or GitHub's
   keyring entry or `GH_TOKEN`,
   and never run a command that prints a credential. The remedy for "not signed
   in" is a sentence naming the agent's login command (`claude` for Claude
-  Code, `codex login` for Codex).
+  Code, `codex login` for Codex, `agy login` for Antigravity).
 - `~/.claude/sessions` keeps a `<pid>.<sha256>.key` credential beside every
   `<pid>.json`. The host's Claude Code status reader
   (`agent/claude_code/status.rs`) reads `.json` files only; never widen it.

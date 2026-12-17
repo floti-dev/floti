@@ -461,3 +461,77 @@ fn floti_is_on_path_when_its_own_folder_is_and_the_fix_names_that_folder() {
         }
     );
 }
+
+#[test]
+fn a_cmd_auto_run_is_a_problem_only_with_an_agent_that_runs_its_hooks_through_cmd() {
+    let set = || {
+        Some(Ok(vec![AutoRun {
+            place: r"HKEY_CURRENT_USER\Software\Microsoft\Command Processor".to_owned(),
+            removal: "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Command Processor' -Name AutoRun"
+                .to_owned(),
+        }]))
+    };
+    let agents = vec!["Antigravity".to_owned()];
+    let Some(Finding::Problem { problem, fix }) = auto_run_finding(&agents, set()) else {
+        panic!("a problem");
+    };
+    assert!(problem.contains("Antigravity"), "{problem}");
+    assert!(problem.contains("Command Processor"), "{problem}");
+    assert!(fix.starts_with("Remove-ItemProperty"), "{fix}");
+
+    // No agent that runs it, none set, or an OS with no cmd: nothing.
+    assert_eq!(auto_run_finding(&[], set()), None);
+    assert_eq!(auto_run_finding(&agents, Some(Ok(Vec::new()))), None);
+    assert_eq!(auto_run_finding(&agents, None), None);
+    // A registry that could not be read is could-not-tell, never a problem.
+    assert!(matches!(
+        auto_run_finding(&agents, Some(Err("denied".to_owned()))),
+        Some(Finding::CouldNotTell { .. })
+    ));
+}
+
+#[test]
+fn antigravity_is_listed_with_its_version_and_its_unfinished_setup_is_a_problem_naming_agy() {
+    let dirs = TestDirs::new();
+    let agy = crate::testkit::FakeAntigravity::install(&dirs);
+    let backend = agy.backend();
+    let findings = |backend: &crate::agent::antigravity::AntigravityBackend| {
+        agent_findings(
+            backend,
+            backend.executable().unwrap(),
+            availability(backend, None),
+            ShellFamily::PowerShell,
+        )
+    };
+    assert_eq!(
+        findings(&backend),
+        [Finding::Listed(
+            "Antigravity 1.6.0 is installed and signed in".to_owned()
+        )]
+    );
+
+    // Newer than the range: listed, a problem, and it still launches.
+    agy.report_version("1.7.2");
+    let backend = agy.backend();
+    let newer = findings(&backend);
+    assert_eq!(
+        newer[0],
+        Finding::Listed("Antigravity 1.7.2 is installed and signed in".to_owned())
+    );
+    assert!(
+        matches!(&newer[1], Finding::Problem { problem, .. } if problem.contains("it still launches")),
+        "{newer:?}"
+    );
+
+    agy.forget_onboarding();
+    let unfinished = findings(&agy.backend());
+    assert!(
+        unfinished.contains(&Finding::Problem {
+            problem:
+                "Antigravity has not finished its own setup, so it would wait on its first screen"
+                    .to_owned(),
+            fix: "agy".to_owned(),
+        }),
+        "{unfinished:?}"
+    );
+}

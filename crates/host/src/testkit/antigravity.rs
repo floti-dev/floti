@@ -1,6 +1,8 @@
 //! The fake Antigravity CLI (`test/fake-agents/antigravity.mjs`), run as
 //! Node on its script the way the fake Claude Code is, with a state root of
-//! the test's own in place of `~/.gemini/antigravity-cli`.
+//! the test's own in place of `~/.gemini/antigravity-cli`. It is installed
+//! with its onboarding finished and signed in, as an agy a person has run
+//! once is.
 
 use std::path::{Path, PathBuf};
 
@@ -17,12 +19,80 @@ pub struct FakeAntigravity {
 }
 
 impl FakeAntigravity {
-    /// Its state root under `dirs`, empty.
+    /// Its state root under `dirs`, holding only the record of its finished
+    /// onboarding.
     pub fn install(dirs: &TestDirs) -> Self {
-        Self {
+        let install = Self {
             home: dirs.home.clone(),
             state: dirs.folder("agy state"),
-        }
+        };
+        install.finish_onboarding();
+        install
+    }
+
+    /// Writes the record of its finished onboarding, as agy does once a
+    /// person has been through its first screen.
+    pub fn finish_onboarding(&self) {
+        let cache = self.state.join("cache");
+        std::fs::create_dir_all(&cache).expect("create the fake's cache");
+        std::fs::write(
+            cache.join("onboarding.json"),
+            r#"{"onboardingComplete":true,"consumerOnboardingComplete":true}"#,
+        )
+        .expect("write onboarding.json");
+    }
+
+    /// Takes the record of its finished onboarding away, as on a state root
+    /// agy has never run in: its TUI opens on its first screen.
+    pub fn forget_onboarding(&self) {
+        let _ = std::fs::remove_file(self.state.join("cache").join("onboarding.json"));
+    }
+
+    /// Makes `agy login --status` say nobody is signed in.
+    pub fn sign_out(&self) {
+        std::fs::write(self.state.join("fake-signed-out"), "").expect("write fake-signed-out");
+    }
+
+    /// Makes `agy login --status` and `agy models` answer as agy does
+    /// offline.
+    pub fn go_offline(&self) {
+        std::fs::write(self.state.join("fake-offline"), "").expect("write fake-offline");
+    }
+
+    /// Makes `agy models` list `ids`, one a line.
+    pub fn list_models(&self, ids: &[&str]) {
+        std::fs::write(self.state.join("fake-models.txt"), ids.join("\n"))
+            .expect("write fake-models.txt");
+    }
+
+    /// Makes `agy models` never answer, holding its output open with a
+    /// process of its own, until [`FakeAntigravity::answer_catalog`].
+    pub fn hang_on_catalog(&self) {
+        std::fs::write(self.state.join("fake-models-hang"), "").expect("write fake-models-hang");
+    }
+
+    /// Lets `agy models` answer again.
+    pub fn answer_catalog(&self) {
+        std::fs::remove_file(self.state.join("fake-models-hang")).expect("remove fake-models-hang");
+    }
+
+    /// The pids of the last `agy models` that hung and of the process it
+    /// started, once it has written both.
+    pub fn hung_pids(&self) -> Option<[u32; 2]> {
+        let written = std::fs::read_to_string(self.state.join("fake-models-hang.pids")).ok()?;
+        let pids: Vec<u32> = written
+            .lines()
+            .filter_map(|line| line.parse().ok())
+            .collect();
+        <[u32; 2]>::try_from(pids).ok()
+    }
+
+    /// Each question Floti put to it (`login --status`, `models`), in the
+    /// order asked.
+    pub fn asked(&self) -> Vec<String> {
+        std::fs::read_to_string(self.state.join("fake-asks.log"))
+            .map(|asked| asked.lines().map(str::to_owned).collect())
+            .unwrap_or_default()
     }
 
     /// The backend, running the fake with its state root.

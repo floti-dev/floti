@@ -1473,10 +1473,11 @@ impl Hosted {
         let mode = child_mode(agent.permission, caller_mode, None);
         // A command line takes no task, so no session can start it as a
         // child: it is a person's, from a launcher.
+        let read = |backend: &dyn AgentBackend| looking.of(backend);
         let candidates = if agent.command_line().is_some() {
             Vec::new()
         } else {
-            self.candidates(agent, mode, looking)
+            self.candidates(agent, mode, &read)
         };
         AgentEntry {
             name: agent.name.clone(),
@@ -1492,7 +1493,7 @@ impl Hosted {
                 .filter(|each| each.refusal.is_none())
                 .map(|each| BackendState {
                     backend: backend_id_text(each.backend.id()),
-                    state: each.availability.state,
+                    state: each.availability().state,
                     reason: each.unavailable(),
                 })
                 .collect(),
@@ -1501,20 +1502,19 @@ impl Hosted {
     }
 
     /// Every backend of this host that `agent` allows, in its order, with
-    /// why each cannot run it in `mode` and whether it can run here now.
+    /// why each cannot run it in `mode`, and whether it can run here now,
+    /// which `read` reads only once it is asked for.
     fn candidates<'a>(
         &'a self,
         agent: &AgentDefinition,
         mode: Option<PermissionMode>,
-        looking: &Looking<'_>,
+        read: choice::ReadAvailability<'a>,
     ) -> Vec<choice::Candidate<'a>> {
         agent
             .backends_on(&self.backends)
             .into_iter()
-            .map(|backend| choice::Candidate {
-                backend,
-                refusal: agent.refusal_on(backend.as_ref(), mode),
-                availability: looking.of(backend.as_ref()),
+            .map(|backend| {
+                choice::Candidate::new(backend, agent.refusal_on(backend.as_ref(), mode), read)
             })
             .collect()
     }
@@ -1528,7 +1528,9 @@ impl Hosted {
     /// Not named: the first the agent lists that can run it and is Ready
     /// here, then the first that can run it whose sign-in could not be told,
     /// which is the first `agents_available` lists
-    /// ([`choice::automatic`]). Availability is read fresh for each start.
+    /// ([`choice::automatic`]). Availability is read fresh for each start,
+    /// and only of the backends the start comes to: a named one alone, else
+    /// those it can take in order up to the first that is Ready.
     pub(super) fn backend_for(
         &self,
         agent: &AgentDefinition,
@@ -1572,7 +1574,8 @@ impl Hosted {
                 Ok(Arc::clone(backend))
             }
             None => {
-                let candidates = self.candidates(agent, mode, &looking);
+                let read = |backend: &dyn AgentBackend| looking.of(backend);
+                let candidates = self.candidates(agent, mode, &read);
                 choice::automatic(&candidates, starter).unwrap_or_else(|| {
                     let listed: Vec<String> =
                         agent.backends.iter().map(backend_id_text).collect();

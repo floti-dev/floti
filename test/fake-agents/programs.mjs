@@ -19,6 +19,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 export const FAKE_AGENTS = Object.freeze({
   'claude-code': Object.freeze({ program: 'claude', script: 'claude-code.mjs' }),
   codex: Object.freeze({ program: 'codex', script: 'codex.mjs', npmPackage: '@openai/codex' }),
+  antigravity: Object.freeze({ program: 'agy', script: 'antigravity.mjs' }),
   'other-agent': Object.freeze({ program: 'other-agent', script: 'other-agent.mjs' })
 })
 

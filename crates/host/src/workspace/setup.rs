@@ -94,6 +94,15 @@ pub fn backend_status(backend: &dyn AgentBackend, chosen: Option<&str>) -> Optio
         }
     };
 
+    if let Some(command) = &available.setup_command {
+        error.get_or_insert_with(|| {
+            format!(
+                "{} has not finished its own setup: run {command} once in a terminal there.",
+                backend.name()
+            )
+        });
+    }
+
     let range = backend.tested_range();
     let tested = match (&range, &version) {
         (Some(range), Some(version)) => matches!(range.check(version), VersionCheck::Tested(_)),

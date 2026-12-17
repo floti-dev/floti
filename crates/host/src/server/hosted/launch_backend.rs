@@ -23,10 +23,10 @@ use crate::agent_definitions::is_plain_command;
 /// 4. the host's first backend, when none is, whose launch then fails saying
 ///    what is missing, or opens the agent for the person to sign in.
 ///
-/// An agent that is missing or signed out is never chosen in 3. A backend
-/// the launch or its profile names that this host does not run is refused
-/// rather than replaced: a person chose it. The user's shell is no agent
-/// CLI, so only a launch that names it runs on it.
+/// An agent that is missing, signed out or whose own setup is unfinished is
+/// never chosen in 3. A backend the launch or its profile names that this
+/// host does not run is refused rather than replaced: a person chose it. The
+/// user's shell is no agent CLI, so only a launch that names it runs on it.
 pub(super) fn launch_backend(
     backends: &[Arc<dyn AgentBackend>],
     named: Option<&BackendId>,
@@ -57,7 +57,7 @@ pub(super) fn launch_backend(
             Availability::Unknown => {
                 unknown.get_or_insert(backend);
             }
-            Availability::SignedOut | Availability::Missing => {}
+            Availability::SignedOut | Availability::NotSetUp | Availability::Missing => {}
         }
     }
     unknown

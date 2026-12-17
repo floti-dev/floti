@@ -26,11 +26,19 @@
 //!   not answer, whether setup recorded that the host starts on connect.
 //!   Where nothing starts the host at sign-in (Windows: a client starts it
 //!   when it needs one) there is nothing to check ([`sign_in_finding`]).
+//!   An installed agent whose own first-run setup is unfinished
+//!   ([`AgentBackend::unfinished_setup`]) is a problem whose fix is the
+//!   command that finishes it, and its sign-in is not asked.
 //! - [`floti_on_path`]: whether this floti's folder is on the `PATH` the
 //!   user's next terminal gets ([`UserPath`]), not only this process's.
+//! - [`auto_run_finding`]: where an installed agent runs its hooks through
+//!   the system's command processor in a way that runs the user's own
+//!   commands first (Antigravity's `cmd /s /c`, with no `/d`), whether such
+//!   a command is set (`CommandShell::system_auto_run`): anything it prints
+//!   spoils every hook's answer.
 //!
 //! Setup checks only the agents, lists each installed one and says what to
-//! run when something is wrong; doctor checks all three ([`findings_here`]). Neither starts,
+//! run when something is wrong; doctor checks all four ([`findings_here`]). Neither starts,
 //! registers, writes or changes anything to look.
 
 use std::path::Path;
@@ -40,7 +48,7 @@ use floti_protocol::Knowable;
 use crate::agent::availability::{Availability, BackendAvailability, availability};
 use crate::agent::{AgentBackend, ExecutableSetup, SignIn, TestedVersions, Version, VersionCheck};
 use crate::connect::START_ON_CONNECT_FILE;
-use crate::platform::command_shell::ShellFamily;
+use crate::platform::command_shell::{AutoRun, ShellFamily};
 use crate::platform::folders::UserEnv;
 use crate::platform::startup::register::{SignInSystem, is_registered, user_manager_answers};
 use crate::platform::startup::{HostStart, StartupDefinition, StartupKind};
@@ -234,6 +242,14 @@ fn agent_findings(
     };
     let mut findings = vec![Finding::Listed(listed)];
     findings.extend((version != Finding::Fine).then_some(version));
+    if let Some(command) = available.setup_command {
+        findings.push(Finding::Problem {
+            problem: format!(
+                "{name} has not finished its own setup, so it would wait on its first screen"
+            ),
+            fix: command,
+        });
+    }
     if let Some((answer, command)) = sign_in {
         let finding = signed_in(name, &answer, &command);
         findings.extend((finding != Finding::Fine).then_some(finding));
@@ -360,17 +376,97 @@ pub fn floti_on_path(path: &dyn UserPath, env: &UserEnv, floti: &Path) -> Findin
     }
 }
 
+/// What doctor says of the commands of the user's own that the system's
+/// command processor runs first (`auto_run`, as
+/// `CommandShell::system_auto_run` read them) for the installed agents
+/// named `agents`, each of which runs its hooks there that way: a problem
+/// for every one set, whose fix takes it out, since anything it prints is
+/// read as every hook's answer; could not tell when they could not be read;
+/// and nothing with no such agent installed, none set, or on an OS where
+/// none is known of.
+pub fn auto_run_finding(
+    agents: &[String],
+    auto_run: Option<Result<Vec<AutoRun>, String>>,
+) -> Option<Finding> {
+    if agents.is_empty() {
+        return None;
+    }
+    let named = agents.join(" and ");
+    match auto_run? {
+        Err(why) => Some(Finding::could_not_tell(
+            &format!("whether cmd runs an AutoRun command before every {named} hook"),
+            why,
+        )),
+        Ok(set) if set.is_empty() => None,
+        Ok(set) => {
+            let places: Vec<&str> = set.iter().map(|each| each.place.as_str()).collect();
+            let removals: Vec<&str> = set.iter().map(|each| each.removal.as_str()).collect();
+            Some(Finding::Problem {
+                problem: format!(
+                    "cmd runs the AutoRun command set in {} before every {named} hook, since {named} starts its hooks without /d, so anything it prints spoils the hook's answer",
+                    places.join(" and ")
+                ),
+                fix: removals.join("; "),
+            })
+        }
+    }
+}
+
+/// The names of the installed agents, for the user `env` describes, that
+/// run their hooks through the system's command processor in a way that
+/// runs the user's own commands first. Found without asking them anything.
+fn agents_running_auto_run(env: &UserEnv) -> Vec<String> {
+    agent_backends(env)
+        .iter()
+        .filter(|backend| {
+            backend
+                .hook()
+                .is_some_and(crate::agent::HookBinding::runs_auto_run_first)
+        })
+        .filter(|backend| {
+            backend
+                .executable()
+                .and_then(ExecutableSetup::discovered)
+                .is_some()
+        })
+        .map(|backend| backend.name().to_owned())
+        .collect()
+}
+
 /// What doctor reports of this computer, for the user `env` describes with
 /// Floti's data folder `data`, in the order it prints them: the
 /// start-at-sign-in entry where the host has one, floti on `PATH`, then
-/// every agent ([`agents_here`]).
+/// every agent ([`agents_here`]), then the system command processor's own
+/// commands where an installed agent's hooks run them ([`auto_run_finding`]).
 pub fn findings_here(env: &UserEnv, data: &Path, shell: ShellFamily) -> Vec<Finding> {
     let (entry, path) = os_findings(env, data);
+    let agents = agents_running_auto_run(env);
+    let auto_run = if agents.is_empty() {
+        None
+    } else {
+        auto_run_here()
+    };
     entry
         .into_iter()
         .chain([path])
         .chain(agents_here(env, shell))
+        .chain(auto_run_finding(&agents, auto_run))
         .collect()
+}
+
+/// The commands this OS's command processor runs first, read from the OS.
+#[cfg(not(feature = "testkit"))]
+fn auto_run_here() -> Option<Result<Vec<AutoRun>, String>> {
+    use crate::platform::command_shell::CommandShell;
+    crate::platform::command_shell::Native.system_auto_run()
+}
+
+/// In a test build of floti they are not read, as on an OS with none: a
+/// test never reads this computer's registry. The finding itself is tested
+/// apart.
+#[cfg(feature = "testkit")]
+fn auto_run_here() -> Option<Result<Vec<AutoRun>, String>> {
+    None
 }
 
 /// This computer's start-at-sign-in entry, where the host has one, and

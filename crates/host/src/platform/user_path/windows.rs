@@ -156,7 +156,7 @@ fn expand(entry: &str, env: &UserEnv) -> String {
 }
 
 #[cfg(windows)]
-pub(super) mod registry {
+pub(crate) mod registry {
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_MORE_DATA, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, REG_EXPAND_SZ, RRF_NOEXPAND,
@@ -227,7 +227,7 @@ pub(super) mod registry {
                 ERROR_MORE_DATA => buffer = vec![0; (bytes as usize).div_ceil(2) + 1],
                 code => {
                     return Err(format!(
-                        "could not read Path in {}\\{subkey}: {}",
+                        "could not read {value} in {}\\{subkey}: {}",
                         hive.name(),
                         std::io::Error::from_raw_os_error(code as i32)
                     ));
@@ -310,7 +310,7 @@ pub(super) mod registry {
 }
 
 #[cfg(not(windows))]
-pub(super) mod registry {
+pub(crate) mod registry {
     /// The hive a key is read from.
     #[derive(Debug, Clone, Copy)]
     pub enum Hive {
