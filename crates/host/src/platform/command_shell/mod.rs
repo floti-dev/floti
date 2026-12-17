@@ -29,6 +29,17 @@ use super::folders::UserEnv;
 #[cfg(test)]
 mod tests;
 
+/// The system's own command processor about to run one line, as an agent
+/// that runs its hooks there starts it: `program` with `args`, then
+/// `as_written` appended as the program reads it
+/// (`ProgramLauncher::append_as_written`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemRun {
+    pub program: PathBuf,
+    pub args: Vec<OsString>,
+    pub as_written: String,
+}
+
 /// A shell and the arguments that make it run one line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShellCommand {
@@ -62,4 +73,14 @@ pub trait CommandShell {
     /// `words` (a program and its arguments) as the one line this OS's shell
     /// reads back as exactly those words.
     fn command_line(&self, words: &[String]) -> String;
+
+    /// `words` as the one line the system's own command processor reads
+    /// back as exactly those words, for an agent that runs a command it is
+    /// given there rather than in the user's shell (Antigravity's hooks):
+    /// `cmd.exe /s /c` on Windows, `/bin/sh -c` on macOS and Linux.
+    fn system_line(&self, words: &[String]) -> String;
+
+    /// The system's command processor for the user `env` describes, started
+    /// to run `line` the way such an agent starts it.
+    fn system_run(&self, env: &UserEnv, line: &str) -> SystemRun;
 }

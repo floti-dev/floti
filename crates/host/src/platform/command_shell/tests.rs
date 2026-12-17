@@ -135,3 +135,52 @@ fn macos_and_linux_single_quote_every_word_the_shell_would_read_as_more_than_its
         assert_eq!(line, "'/my dir/run.sh' 'it'\\''s' '$HOME' '' 'a;b'");
     }
 }
+
+#[test]
+fn windows_spells_a_line_for_cmd_quoting_the_program_and_escaping_what_cmd_reads() {
+    assert_eq!(
+        windows::Native.system_line(&words(&["floti", "hook", "antigravity"])),
+        "floti hook antigravity"
+    );
+    // The program in quotes, with `%` and `!` put outside them, escaped.
+    assert_eq!(
+        windows::Native.system_line(&words(&["C:\\a & b (c)\\100% ^x!\\floti.exe", "hook",])),
+        "\"C:\\a & b (c)\\100\"^%\" ^x\"^!\"\\floti.exe\" hook"
+    );
+    // An argument quoted for the program, then every character cmd reads
+    // escaped, its quotes too; one with nothing to quote goes as it is.
+    assert_eq!(
+        windows::Native.system_line(&words(&["x", "a b", "say \"hi\" & 5%", "C:\\dir\\", ""])),
+        "x ^\"a b^\" ^\"say \\^\"hi\\^\" ^& 5^%^\" C:\\dir\\ ^\"^\""
+    );
+    assert_eq!(windows::Native.system_line(&[]), "");
+}
+
+#[test]
+fn windows_runs_a_system_line_in_comspec_with_its_quotes_around_it() {
+    let comspec = absolute("cmd.exe");
+    let run = windows::Native.system_run(&env(&[("COMSPEC", comspec.to_str().unwrap())]), "x y");
+    assert_eq!(run.program, comspec);
+    assert_eq!(text(&run.args), ["/d", "/s", "/c"]);
+    assert_eq!(run.as_written, "\"x y\"");
+    let run = windows::Native.system_run(&env(&[("ComSpec", "cmd")]), "x");
+    assert_eq!(run.program, Path::new("cmd.exe"));
+}
+
+#[test]
+fn macos_and_linux_spell_a_system_line_for_sh_and_run_it_with_c() {
+    for native in [
+        macos::Native.system_line(&words(&["/my dir/floti", "hook", "it's"])),
+        linux::Native.system_line(&words(&["/my dir/floti", "hook", "it's"])),
+    ] {
+        assert_eq!(native, "'/my dir/floti' hook 'it'\\''s'");
+    }
+    for run in [
+        macos::Native.system_run(&env(&[]), "ls"),
+        linux::Native.system_run(&env(&[]), "ls"),
+    ] {
+        assert_eq!(run.program, Path::new("/bin/sh"));
+        assert_eq!(text(&run.args), ["-c"]);
+        assert_eq!(run.as_written, "ls");
+    }
+}
