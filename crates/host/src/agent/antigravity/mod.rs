@@ -54,8 +54,8 @@ pub mod config;
 pub mod history;
 pub mod hook;
 pub mod launch;
-pub mod registry;
 pub mod models;
+pub mod registry;
 pub mod sign_in;
 
 use std::ffi::{OsStr, OsString};
@@ -87,7 +87,6 @@ use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
 use crate::platform::private_files::{Native as PrivateNative, PrivateFiles};
 use crate::{Error, Result};
-use floti_protocol::Knowable;
 use floti_protocol::channels::workspace::{ConfigFile, EffectiveView};
 
 /// The backend's id.

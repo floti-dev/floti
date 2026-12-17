@@ -272,6 +272,7 @@ function modelEfforts(ids) {
 
 /** Notes a question Floti put to it, for a test that counts them. */
 function noteAsked(words) {
+  mkdirSync(state, { recursive: true })
   appendFileSync(stateFile('fake-asks.log'), `${words}\n`)
 }
 
