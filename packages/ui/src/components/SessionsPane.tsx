@@ -419,7 +419,7 @@ export function SessionsPane({
                 }
           }
         >
-          Start an agent in one of your workspaces.
+          Start a session in one of your workspaces.
         </EmptyState>
       ) : (
         <>
@@ -543,7 +543,7 @@ export function SessionsPane({
             : thisPcUnread === "reading"
               ? "Reading the sessions…"
               : sessions.length === 0
-            ? "No agent session is running on this machine"
+            ? "No session is running on this machine"
             : [
                 describeCount(hosted.length, "in Floti"),
                 ...(background.length === 0
@@ -556,7 +556,7 @@ export function SessionsPane({
         {readAtMs !== null && (
           <span
             className="hidden shrink-0 text-[10.5px] tabular-nums text-fg-subtle @[260px]/head:inline"
-            title={`The agents' session records were last read ${formatMoment(readAtMs)}`}
+            title={`The programs' session records were last read ${formatMoment(readAtMs)}`}
           >
             {formatAge(readAtMs) === "now"
               ? "read just now"
@@ -1349,7 +1349,7 @@ function Detail({
           // What it was started as, and the file its instructions came from,
           // as the record names it: none for the host's built-in default and
           // for a row that does not say.
-          <Fact label="Agent">
+          <Fact label="Role">
             <span data-session-agent className="flex min-w-0 items-center gap-2">
               <AgentTag name={agent} />
               {agentFileName(record) !== null && (
@@ -1584,7 +1584,7 @@ function LaunchedAsList({
       false,
     ],
     ["Tools", rules.length === 0 ? "none" : rules.join(" · "), true],
-    ["Worktree", launched.worktree ? "an agent worktree Floti made for it" : "none, the folder itself", false],
+    ["Worktree", launched.worktree ? "a worktree Floti made for it" : "none, the folder itself", false],
   ];
   return (
     <dl data-launched-as className="grid grid-cols-[130px_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px]">

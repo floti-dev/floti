@@ -669,7 +669,7 @@ function ImportPicker({
       data-template-import
       className="rounded-raised border border-border bg-surface-raised px-4 py-3.5"
     >
-      <h3 className={cn(LABEL, 'mb-2.5')}>Copy in from an agent&rsquo;s config</h3>
+      <h3 className={cn(LABEL, 'mb-2.5')}>Copy in from a program&rsquo;s config</h3>
 
       {/* The platform arrow is replaced by the system's own caret, matching the
           `Select` in `ProfileEditor` and `SettingsPane`. Still a native
@@ -704,7 +704,7 @@ function ImportPicker({
             <p className="mt-2 text-[11.5px] text-fg-subtle">Reading…</p>
           ) : importable.length === 0 ? (
             <p className="mt-2 text-[11.5px] text-fg-subtle">
-              No skills, commands, agents or settings to copy from this location.
+              No skills, commands, roles or settings to copy from this location.
             </p>
           ) : (
             <ul
@@ -789,7 +789,7 @@ const IMPORTABLE = new Set<ConfigFile['kind']>([
 const KIND_LABEL: Partial<Record<ConfigFile['kind'], string>> = {
   skill: 'skill',
   command: 'command',
-  agent: 'agent',
+  agent: 'role',
   workflow: 'workflow',
   hook: 'hook',
   rule: 'rule',

@@ -606,7 +606,7 @@ function hoverOf(tab: Tab): string | undefined {
 /** Who or what the tab's session was started by, ending its accessible name. */
 function startedBySuffix(tab: Tab): string {
   if (tab.startedBy !== undefined) return `, started by ${tab.startedBy}`
-  return tab.agent === undefined ? '' : `, started as the ${tab.agent} agent`
+  return tab.agent === undefined ? '' : `, started as the ${tab.agent} role`
 }
 
 function Mark({ tab, active }: { tab: Tab; active: boolean }): JSX.Element | null {

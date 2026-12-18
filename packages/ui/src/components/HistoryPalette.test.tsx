@@ -84,8 +84,8 @@ describe('History with nothing typed', () => {
     })
     expect(preview()).toContain('C:\\code\\atlas-api')
     expect(preview()).toContain('› main')
-    expect(preview()).toContain('researcher agent')
-    expect(preview()).toContain('claude --resume in C:\\code\\atlas-api with the Atlas profile as the researcher agent')
+    expect(preview()).toContain('researcher role')
+    expect(preview()).toContain('claude --resume in C:\\code\\atlas-api with the Atlas profile as the researcher role')
     press('Enter')
     expect(props.onResume).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'a1' }), { withoutAgent: false })
   })
@@ -170,8 +170,8 @@ describe('History with nothing typed', () => {
 
   it('names a gone agent and resumes without it', () => {
     const props = renderPalette({ recent: answer([historySession({ agent: 'writer' })]) })
-    expect(options()[0]?.textContent).toContain('agent gone')
-    expect(preview()).toContain('The writer agent is gone. Enter resumes it without the agent.')
+    expect(options()[0]?.textContent).toContain('role gone')
+    expect(preview()).toContain('The writer role is gone. Enter resumes it without the role.')
     press('Enter')
     expect(props.onResume).toHaveBeenCalledWith(expect.anything(), { withoutAgent: true })
   })
@@ -316,7 +316,7 @@ describe('the states', () => {
     })
     render(<HistoryPalette {...props} />)
     expect(document.querySelector('[data-empty-state="history-unknown"]')?.textContent).toContain('Unknown')
-    expect(document.body.textContent).toContain("Floti couldn't open the agents' session records.")
+    expect(document.body.textContent).toContain("Floti couldn't open the programs' session records.")
     expect(document.querySelector('[data-history-reason]')?.textContent).toContain('C:\\Users\\you\\.claude\\history.jsonl')
     expect(document.body.textContent).not.toContain('No history yet')
     press('Enter')
@@ -361,7 +361,7 @@ describe('after a crash', () => {
   })
   const group = {
     at: new Date(2026, 10, 7, 9, 41).getTime(),
-    sessions: [lost(1), lost(2), lost(3, { agent: 'writer', agentProblem: 'The writer agent is gone.' }), lost(4, { blocked: 'C:\\code\\p4 is no longer on disk.' })]
+    sessions: [lost(1), lost(2), lost(3, { agent: 'writer', agentProblem: 'The role writer no longer exists on this host.' }), lost(4, { blocked: 'C:\\code\\p4 is no longer on disk.' })]
   }
 
   it('starts with the Stopped group: a row resuming every one that can come back, each session, and Dismiss', async () => {
@@ -371,7 +371,7 @@ describe('after a crash', () => {
     expect(keys()).toContain('Resume 2')
     press('Enter')
     expect(props.onResumeStopped).toHaveBeenCalledWith([group.sessions[0], group.sessions[1]])
-    expect(options()[3]?.textContent).toContain('agent gone')
+    expect(options()[3]?.textContent).toContain('role gone')
     expect(options()[4]?.textContent).toContain('folder gone')
     await userEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(props.onDismissStopped).toHaveBeenCalled()

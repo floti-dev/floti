@@ -642,7 +642,7 @@ function BlockedBody({
         title="Unknown"
         action={{ label: 'Try again', icon: <RefreshIcon width={12} height={12} />, secondary: true, onClick: onRetry }}
       >
-        Floti couldn't open the agents' session records.
+        Floti couldn't open the programs' session records.
         <span data-history-reason className="mt-1 block break-words">
           {reason}
         </span>
@@ -809,7 +809,7 @@ function ItemRow({
   }
   if (item.kind === 'stopped') {
     const lost = item.lost
-    const word = lost.blocked !== null ? (/folder|disk/i.test(lost.blocked) ? 'folder gone' : 'cannot resume') : lost.agentProblem !== undefined ? 'agent gone' : 'stopped'
+    const word = lost.blocked !== null ? (/folder|disk/i.test(lost.blocked) ? 'folder gone' : 'cannot resume') : lost.agentProblem !== undefined ? 'role gone' : 'stopped'
     return (
       <div {...common} data-history-row="stopped" data-history-lost={lost.id} className={cn(ROW, 'h-[34px] pr-2.5 pl-[30px] text-[12.5px]', chosen ? CHOSEN : 'hover:bg-hover')}>
         {chosen && EDGE}
@@ -1022,10 +1022,10 @@ function Preview({
     return box(
       <>
         {item.kind === 'stopped' && item.lost.agentProblem !== undefined && (
-          <p className="text-warn">{item.lost.agentProblem} Enter resumes it without the agent.</p>
+          <p className="text-warn">{item.lost.agentProblem} Enter resumes it without the role.</p>
         )}
         <p className="text-[11px] text-fg-subtle">
-          Enter resumes {listed(names)}, each in its own folder{item.kind === 'stopped' && item.lost.agentProblem !== undefined ? '' : ' with its agent'}, in a new tab.
+          Enter resumes {listed(names)}, each in its own folder{item.kind === 'stopped' && item.lost.agentProblem !== undefined ? '' : ' with its role'}, in a new tab.
         </p>
       </>
     )
@@ -1036,7 +1036,7 @@ function Preview({
     session.branch === undefined ? null : `› ${session.branch}`,
     profile,
     session.backend === undefined ? null : backendName(session.backend),
-    session.agent === undefined ? null : `${session.agent} agent`,
+    session.agent === undefined ? null : `${session.agent} role`,
     `${String(session.promptCount)} ${session.promptCount === 1 ? 'prompt' : 'prompts'}`,
     historySpan(session.firstAt, session.lastAt)
   ].filter((fact) => fact !== null)
@@ -1075,7 +1075,7 @@ function Preview({
       )}
       {renaming ? (
         <p className="text-[11px] text-fg-subtle">
-          Your name replaces {name.quoted ? `${name.text}, the first line of its first prompt` : `“${name.text}”`}, here and in its tab when it is resumed. An agent’s title never overwrites it. Leave it empty to go back.
+          Your name replaces {name.quoted ? `${name.text}, the first line of its first prompt` : `“${name.text}”`}, here and in its tab when it is resumed. A program’s title never overwrites it. Leave it empty to go back.
         </p>
       ) : running !== null ? (
         <p className="text-[11px] text-fg-subtle">
@@ -1087,7 +1087,7 @@ function Preview({
         </p>
       ) : (
         <>
-          {gone && <p className="text-warn">The {session.agent} agent is gone. Enter resumes it without the agent.</p>}
+          {gone && <p className="text-warn">The {session.agent} role is gone. Enter resumes it without the role.</p>}
           <p className="text-[11px] text-fg-subtle">
             {item.kind === 'line' ? `${shortcutLabel('Enter')} opens this conversation read-only at ${clock(item.line.at)}. Enter resumes it: ` : 'Enter runs '}
             <LaunchSentence sentence={sentence} command={resume.command} folder={session.project} />, in a new tab

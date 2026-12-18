@@ -1107,10 +1107,10 @@ and `scripts/drive-dev.mjs` for looking at a running dev build. The `dev`
 skill (`.claude/skills/dev`) describes them. None of them has to pass before
 a change is done.
 
-### Checking a real agent CLI
+### Checking a real program
 
 `pnpm agent-check <agent>` (`scripts/agent-check.mjs`, each agent's groups in
-`scripts/agent-check/<agent>.mjs`) runs the agent CLI installed on this
+`scripts/agent-check/<agent>.mjs`) runs the program installed on this
 machine, started as the host starts it (on Windows, Node on an npm package's
 script; any other batch file through `cmd.exe`), and compares it with what
 its backend and its fake assume. Run it by hand after the CLI updates and

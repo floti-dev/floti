@@ -90,7 +90,7 @@ folder: run through npx, that folder is a cache.
 
 - A plugin whose `sessions` lists `start` may ask to start one (`sessions.start`): only from
   a click in its page (the relay checks the window's user activation), and
-  only once the user agrees in Floti's dialog, which shows the agent CLI it
+  only once the user agrees in Floti's dialog, which shows the program it
   runs on (the host's default where installed), folder, name, first message
   and command. The host composes the launch from what it
   checked and holds; the window answers

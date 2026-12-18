@@ -29,7 +29,7 @@ export function InventoryChips({
         </Chip>
       )}
       {agents > 0 && (
-        <Chip icon={<AgentIcon />} title={`${agents} agent${agents === 1 ? '' : 's'}`}>
+        <Chip icon={<AgentIcon />} title={`${agents} role${agents === 1 ? '' : 's'}`}>
           {agents}
         </Chip>
       )}

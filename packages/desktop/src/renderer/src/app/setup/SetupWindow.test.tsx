@@ -72,7 +72,7 @@ describe('the setup window', () => {
     openAt({ step: 3, workspace: null })
     expect(await screen.findByRole('heading', { name: 'The host on this computer' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(await screen.findByRole('heading', { name: 'Coding programs' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Programs' })).toBeTruthy()
     await waitFor(() => expect(lastStep()).toEqual({ step: 2, workspace: null }), PATIENCE)
     await userEvent.click(screen.getByRole('button', { name: 'Skip' }))
     await waitFor(() => expect(lastStep()).toEqual({ step: 3, workspace: null }), PATIENCE)

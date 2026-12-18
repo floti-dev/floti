@@ -214,7 +214,7 @@ fn a_text_the_parser_refuses_is_refused_naming_each_problem_on_its_field_and_lin
                 field: Some("disalowed_tools".into()),
                 line: Some(4),
                 message: format!(
-                    "disalowed_tools is not a field an agent file has (the fields are {})",
+                    "disalowed_tools is not a field a role file has (the fields are {})",
                     crate::agent_definitions::parse::FIELDS.join(", ")
                 ),
                 backend: None,
@@ -263,9 +263,8 @@ fn front_matter_that_does_not_parse_or_is_missing_names_the_line_it_concerns() {
         [AgentProblem {
             field: None,
             line: Some(1),
-            message:
-                "it has no front matter: an agent file starts with --- lines around its fields"
-                    .into(),
+            message: "it has no front matter: a role file starts with --- lines around its fields"
+                .into(),
             backend: None,
         }]
     );
@@ -644,7 +643,7 @@ fn a_bad_file_is_read_with_each_value_as_written_on_its_line_and_its_problems() 
             field: Some("effort".into()),
             line: Some(3),
             message:
-                "effort for claude-code must be one word, a level that backend takes, such as high"
+                "effort for claude-code must be one word, a level that program takes, such as high"
                     .into(),
             backend: Some("claude-code".into()),
         }]
@@ -670,7 +669,7 @@ fn a_good_file_is_read_with_its_fields_and_each_retired_line_on_its_line() {
         }]
     );
     let missing = world.editor().read("scout").unwrap_err();
-    assert!(missing.contains("no agent file scout.md"), "{missing}");
+    assert!(missing.contains("no role file scout.md"), "{missing}");
 }
 
 // ---------------------------------------------------------------------------

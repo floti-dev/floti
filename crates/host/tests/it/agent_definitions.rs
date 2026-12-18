@@ -3917,7 +3917,7 @@ async fn history_names_a_conversations_agent_and_resuming_composes_it_from_its_f
         .expect_err("the agent is gone");
     assert!(
         refused.contains("The role research-lead no longer exists on this host")
-            && refused.ends_with("Resume without the agent; nothing was started."),
+            && refused.ends_with("Resume without the role; nothing was started."),
         "{refused}"
     );
     assert_eq!(world.run_count(), runs);
@@ -4320,7 +4320,7 @@ async fn a_resume_as_an_agent_that_does_not_allow_the_backend_or_whose_profile_i
     assert!(
         refused.contains("elsewhere")
             && refused.contains("claude-code")
-            && refused.ends_with("Resume without the agent; nothing was started."),
+            && refused.ends_with("Resume without the role; nothing was started."),
         "{refused}"
     );
     let refused = world
@@ -4329,7 +4329,7 @@ async fn a_resume_as_an_agent_that_does_not_allow_the_backend_or_whose_profile_i
         .expect_err("its profile is gone");
     assert!(
         refused.contains("profiled.md names a profile that cannot be used")
-            && refused.ends_with("Resume without the agent; nothing was started."),
+            && refused.ends_with("Resume without the role; nothing was started."),
         "{refused}"
     );
     let refused = world
@@ -4337,7 +4337,7 @@ async fn a_resume_as_an_agent_that_does_not_allow_the_backend_or_whose_profile_i
         .await
         .expect_err("there is no such agent");
     assert!(
-        refused.ends_with("Resume without the agent; nothing was started."),
+        refused.ends_with("Resume without the role; nothing was started."),
         "{refused}"
     );
     assert_eq!(world.run_count(), runs, "nothing ran");

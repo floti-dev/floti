@@ -306,8 +306,8 @@ describe('Settings across hosts', () => {
     await userEvent.click(screen.getByRole('radio', { name: 'buildbox' }))
 
     expect(document.querySelector('[data-settings-host-line]')).toBeNull()
-    const claude = screen.getByRole('region', { name: 'Agents in this browser' })
-    expect((within(claude).getByRole('checkbox', { name: 'Limit agents to localhost' }) as HTMLInputElement).checked).toBe(true)
+    const claude = screen.getByRole('region', { name: 'Sessions in this browser' })
+    expect((within(claude).getByRole('checkbox', { name: 'Limit sessions to localhost' }) as HTMLInputElement).checked).toBe(true)
     expect(screen.queryByRole('checkbox', { name: 'Let sessions drive the browser' })).toBeNull()
 
     await userEvent.click(within(claude).getByRole('button', { name: 'Floti host › Tools' }))

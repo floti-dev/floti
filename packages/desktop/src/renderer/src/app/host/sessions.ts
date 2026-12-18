@@ -141,7 +141,7 @@ const isRunning = (record: SessionRecord): boolean => record.status === 'running
 function closeDetail(entry: SessionRecord, ending: number, parent: string | null): string {
   const stops = isCommandChild(entry)
     ? `Ending it stops the command running in ${entry.cwd}`
-    : `Ending it stops the ${entry.backend === undefined ? 'agent' : backendName(entry.backend)} session in ${entry.cwd}`
+    : `Ending it stops the ${entry.backend === undefined ? 'program' : backendName(entry.backend)} session in ${entry.cwd}`
   if (ending === 1) return `${stops}. It also ends the session it started:`
   if (ending > 1) return `${stops}. It also ends the ${String(ending)} sessions it started:`
   return `${stops}.${parent === null ? '' : ` ${parent}, which started it, will be notified.`}`

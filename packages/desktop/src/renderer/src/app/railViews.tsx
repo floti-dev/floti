@@ -37,7 +37,7 @@ export function viewRailItems({
     },
     {
       id: 'agents',
-      label: 'Agents',
+      label: 'Roles',
       icon: <AgentCardIcon {...RAIL_ICON} />,
       kind: 'view',
       current: shown === 'agents',

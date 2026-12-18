@@ -538,7 +538,7 @@ describe('SessionTree with hosts on other computers', () => {
     const { props, view } = renderTree({ discovery: none, sessionsByPath: new Map() })
     const empty = view.container.querySelector('[data-empty-state="sessions-empty"]') as HTMLElement
     expect(within(empty).getByText('No sessions yet')).toBeTruthy()
-    expect(within(empty).getByText('Start an agent in one of your workspaces.')).toBeTruthy()
+    expect(within(empty).getByText('Start a session in one of your workspaces.')).toBeTruthy()
     const button = within(empty).getByRole('button', { name: 'New session' })
     expect(button.textContent).toMatch(/(Ctrl\+|⌘)N$/)
     await userEvent.click(button)

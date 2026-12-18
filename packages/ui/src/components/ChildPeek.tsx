@@ -194,7 +194,7 @@ export function ChildPeek({
   const rows: Array<{ label: string; value: string; title?: string | undefined; strong?: boolean }> =
     command === undefined
       ? [
-          { label: 'Agent', value: agent ?? 'none' },
+          { label: 'Role', value: agent ?? 'none' },
           { label: 'Folder', value: folder, title: folderPath },
           { label: 'Branch', value: branch ?? 'none' },
           { label: 'Mode', value: mode ?? 'default' }

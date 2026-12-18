@@ -601,7 +601,7 @@ describe('BrowserPane - the address bar', () => {
     renderPane({ state: { ...STATE, url: '', title: '' } })
     const empty = document.querySelector<HTMLElement>('[data-empty-state="browser"]')!
     expect(within(empty).getByText('No pages open')).toBeTruthy()
-    expect(within(empty).getByText('Type an address, or let an agent open one.')).toBeTruthy()
+    expect(within(empty).getByText('Type an address, or let a session open one.')).toBeTruthy()
     await userEvent.click(within(empty).getByRole('button', { name: 'Open a page' }))
     expect(document.activeElement).toBe(address())
   })

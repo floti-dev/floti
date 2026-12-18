@@ -270,7 +270,7 @@ describe('launchSentence for a session started as an agent', () => {
         })
       )
     ).toBe(
-      "Runs `claude` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead agent with the studio-docs profile, composing `lumen-web`, and `--model opus --effort xhigh --permission-mode plan` and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
+      "Runs `claude` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead role with the studio-docs profile, composing `lumen-web`, and `--model opus --effort xhigh --permission-mode plan` and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
     )
   })
 
@@ -294,7 +294,7 @@ describe('launchSentence for a session started as an agent', () => {
         })
       )
     ).toBe(
-      "Runs `claude` in a new worktree, `~\\.harness\\dev\\repos\\orbit-api\\.floti\\worktrees\\orbit-api` on branch `agent/orbit-api` cut from `main`, as the worker agent, and `--permission-mode acceptEdits` and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It gets no floti-agents tools."
+      "Runs `claude` in a new worktree, `~\\.harness\\dev\\repos\\orbit-api\\.floti\\worktrees\\orbit-api` on branch `agent/orbit-api` cut from `main`, as the worker role, and `--permission-mode acceptEdits` and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It gets no floti-agents tools."
     )
   })
 
@@ -315,7 +315,7 @@ describe('launchSentence for a session started as an agent', () => {
         })
       )
     ).toBe(
-      'Runs `claude` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead agent with the studio-docs profile, and `--model opus --effort xhigh --permission-mode plan` and its tool rules. It can start agents of its own.'
+      'Runs `claude` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead role with the studio-docs profile, and `--model opus --effort xhigh --permission-mode plan` and its tool rules. It can start agents of its own.'
     )
   })
 
@@ -334,7 +334,7 @@ describe('launchSentence for a session started as an agent', () => {
         })
       )
     ).toBe(
-      "Reopens “plan the export” with `claude --resume` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead agent. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
+      "Reopens “plan the export” with `claude --resume` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead role. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
     )
   })
 })

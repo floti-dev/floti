@@ -261,7 +261,7 @@ pub fn lines(status: &HostStatus) -> Vec<String> {
         folders.host_log
     ));
     if status.agents.is_empty() {
-        lines.push("Agent CLIs: none to find.".to_owned());
+        lines.push("Programs: none to find.".to_owned());
     }
     lines.extend(status.agents.iter().map(agent_line));
     if status.plugins.is_empty() {
@@ -329,7 +329,7 @@ fn agent_line(agent: &AgentCliStatus) -> String {
         Knowable::Unknown => "sign-in unknown",
     };
     format!(
-        "Agent CLI {}: {found}; {signed_in} ({}).",
+        "Program {}: {found}; {signed_in} ({}).",
         agent.name,
         clause(&agent.sign_in_signal)
     )
@@ -489,7 +489,7 @@ mod tests {
             "Floti host 1.2.3, protocol 4.3.",
             "config C:\\config dir",
             "host log D:\\logs dir\\host.log",
-            "Agent CLI Claude Code: 2.1.225 at C:\\Program Files\\claude.exe, in the tested range (tested from 2.1.200 up to but not including 2.2.0); sign-in unknown (.credentials.json exists).",
+            "Program Claude Code: 2.1.225 at C:\\Program Files\\claude.exe, in the tested range (tested from 2.1.200 up to but not including 2.2.0); sign-in unknown (.credentials.json exists).",
             "Plugin Trackr (trackr): on, loaded, tools off, background crashed: boom.",
             "Plugin broken: off, did not load: There is no floti-plugin.json.",
             "Agent tool families on: floti-desktop, floti-agents; the listener holds no port now",
@@ -526,7 +526,7 @@ mod tests {
         ));
         assert_eq!(
             line,
-            "Agent CLI Claude Code: not installed: Claude Code was not found on PATH; not signed in (.credentials.json exists)."
+            "Program Claude Code: not installed: Claude Code was not found on PATH; not signed in (.credentials.json exists)."
         );
     }
 }

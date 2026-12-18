@@ -51,7 +51,7 @@ const CHOICES_WITHIN: Duration = Duration::from_secs(3);
 /// What a host whose agents come from no folder says: only a test's host is
 /// one.
 const NO_FOLDER: &str =
-    "This host reads its agents from no folder, so it has none to list or change.";
+    "This host reads its roles from no folder, so it has none to list or change.";
 
 /// Who listens on `agents:changed`, and the watch kept while anyone does.
 type Watching = Listening<ClientId, AgentsWatch>;

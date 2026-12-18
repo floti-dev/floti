@@ -166,7 +166,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}): SettingsPanePro
 
 const OVERVIEW = { count: 5, hostName: 'This PC', folder: '~/.config/floti/agents', onOpen: vi.fn() }
 
-const group = (): HTMLElement => screen.getByRole('region', { name: 'Agents' })
+const group = (): HTMLElement => screen.getByRole('region', { name: 'Roles' })
 const tools = (host = 'This PC'): HTMLElement => screen.getByRole('region', { name: `What sessions on ${host} get` })
 const limits = (): HTMLElement => screen.getByRole('region', { name: 'Limits' })
 const limit = (name: string): HTMLInputElement =>
@@ -334,12 +334,12 @@ describe('SettingsPane - Sessions: Default program', () => {
 })
 
 describe('SettingsPane - Agents', () => {
-  it('opens with a row naming how many agents the host has, with Open Agents', async () => {
+  it('opens with a row naming how many agents the host has, with Open Roles', async () => {
     const onOpen = vi.fn()
     renderPane({ agentsOverview: { ...OVERVIEW, onOpen } })
-    expect(within(group()).getByText('5 agents on This PC')).toBeTruthy()
+    expect(within(group()).getByText('5 roles on This PC')).toBeTruthy()
     expect(within(group()).getByText(/Kept as files in ~\/\.config\/floti\/agents\./)).toBeTruthy()
-    await userEvent.click(within(group()).getByRole('button', { name: 'Open Agents' }))
+    await userEvent.click(within(group()).getByRole('button', { name: 'Open Roles' }))
     expect(onOpen).toHaveBeenCalledOnce()
   })
 

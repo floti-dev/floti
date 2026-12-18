@@ -37,7 +37,7 @@ export function AgentList({ listing, error, hostName, remote, selected, onOpen, 
   if (listing === null) {
     return (
       <p data-agents-state className="px-3.5 py-2 text-[12px] leading-relaxed text-fg-subtle">
-        {error ?? 'Reading the agents…'}
+        {error ?? 'Reading the roles…'}
       </p>
     )
   }
@@ -50,9 +50,9 @@ export function AgentList({ listing, error, hostName, remote, selected, onOpen, 
             size="list"
             name="agents"
             icon={<AgentCardIcon width={18} height={18} />}
-            title="No agents yet"
+            title="No roles yet"
             // A folder Floti cannot write to takes no new agent; the foot says why.
-            action={onNew === undefined || listing.readOnly !== null ? undefined : { label: 'New agent', onClick: onNew }}
+            action={onNew === undefined || listing.readOnly !== null ? undefined : { label: 'New role', onClick: onNew }}
           >
             A role with its own instructions, ready to start.
           </EmptyState>
@@ -162,7 +162,7 @@ export interface NewAgentButtonProps {
 export function NewAgentButton({ agents, disabled, onBlank, onCopy }: NewAgentButtonProps): JSX.Element {
   const [at, setAt] = useState<DOMRect | null>(null)
   const entries: MenuEntry[] = [
-    { kind: 'item', id: 'blank', label: 'Blank agent' },
+    { kind: 'item', id: 'blank', label: 'Blank role' },
     ...(agents.length === 0
       ? []
       : [
@@ -173,7 +173,7 @@ export function NewAgentButton({ agents, disabled, onBlank, onCopy }: NewAgentBu
   return (
     <>
       <SidebarAction
-        label="New agent"
+        label="New role"
         data-new-agent
         disabled={disabled}
         onClick={() => setAt((open) => (open === null ? (document.activeElement?.getBoundingClientRect() ?? null) : null))}
@@ -182,7 +182,7 @@ export function NewAgentButton({ agents, disabled, onBlank, onCopy }: NewAgentBu
       </SidebarAction>
       {at !== null && (
         <Menu
-          label="New agent"
+          label="New role"
           entries={entries}
           at={{ below: at }}
           onDismiss={() => setAt(null)}

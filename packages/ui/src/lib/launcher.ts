@@ -227,7 +227,7 @@ export function launchSentence(options: {
       { text: options.command, mono: true },
       { text: ' in ' },
       { text: homePath(cwd, home), mono: true },
-      { text: agent === null ? ' as a plain tab.' : ` as a plain tab, as the ${agent.name} agent.` }
+      { text: agent === null ? ' as a plain tab.' : ` as a plain tab, as the ${agent.name} role.` }
     ]
   }
   const rules = options.rules ?? 'flags'
@@ -262,7 +262,7 @@ export function launchSentence(options: {
       { text: ',' }
     )
   }
-  if (agent !== null) parts.push({ text: ` as the ${agent.name} agent` })
+  if (agent !== null) parts.push({ text: ` as the ${agent.name} role` })
 
   if (profile !== null) {
     parts.push({ text: ` with the ${profile.name} profile` })

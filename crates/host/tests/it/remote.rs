@@ -1593,7 +1593,7 @@ fn stands(lines: &[&str], dirs: &TestDirs) {
             dirs.logs.join("host.log").display()
         )
     );
-    assert_eq!(lines[2], "This PC: Agent CLIs: none to find.");
+    assert_eq!(lines[2], "This PC: Programs: none to find.");
     assert_eq!(lines[3], "This PC: Plugins: none added.");
     assert!(
         lines[4].starts_with("This PC: Agents: sessions can start agents on; at most "),

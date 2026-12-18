@@ -388,7 +388,7 @@ function cannotRunHere(agent: LaunchAgent, installed: ReadonlySet<string>, hostN
     const only = listed(agent.listedBackends).replace(/ and /, ' or ')
     return `Runs only on ${only}, which ${hostName} does not have.`
   }
-  return agent.cannotRun ?? `None of ${hostName}'s agent backends can run it.`
+  return agent.cannotRun ?? `None of ${hostName}'s programs can run it.`
 }
 
 /** The agent of `listing` called `name`, when it can run here. */

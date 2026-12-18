@@ -43,7 +43,7 @@ pub use writer::SnapshotWriter;
 
 /// The answer to whatever reads an agent's config on a host none of whose
 /// agents has config files Floti can read.
-pub const NO_AGENT_CONFIG: &str = "No agent on this host has config files Floti can read.";
+pub const NO_AGENT_CONFIG: &str = "No program on this host has config files Floti can read.";
 
 /// Where an agent keeps its config: its config folder (the user scope) and
 /// its global config file (where its `local` and `user` MCP servers live),

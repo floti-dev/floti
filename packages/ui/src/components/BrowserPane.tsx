@@ -186,7 +186,7 @@ export function BrowserEmpty({ onOpen }: { onOpen: () => void }): JSX.Element {
       title="No pages open"
       action={{ label: 'Open a page', onClick: onOpen }}
     >
-      Type an address, or let an agent open one.
+      Type an address, or let a session open one.
     </EmptyState>
   )
 }
@@ -555,7 +555,7 @@ export function BrowserPane({
                   id: 'share-none',
                   label: 'No sessions available to share with',
                   disabled: true,
-                  title: 'An agent session Floti started while its browser tools were on can be given this page.'
+                  title: 'A session Floti started while its browser tools were on can be given this page.'
                 }
               ]
             : shareMenu.targets.map(

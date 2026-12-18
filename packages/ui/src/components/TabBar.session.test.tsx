@@ -68,7 +68,7 @@ describe('TabBar session tabs', () => {
       { id: 'session:1', title: 'orbit-api', indicator: 'busy', agent: 'lead' },
       { id: 'session:2', title: 'reviewer', indicator: 'busy', badge: 'orbit-api', startedBy: 'orbit-api' }
     ])
-    const tab = screen.getByRole('tab', { name: 'orbit-api, working, started as the lead agent' })
+    const tab = screen.getByRole('tab', { name: 'orbit-api, working, started as the lead role' })
     const tag = tab.querySelector<HTMLElement>('[data-agent-tag]')
     expect(tag?.textContent).toBe('lead')
     expect(tag?.className).toContain('bg-accent-soft')

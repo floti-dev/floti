@@ -53,7 +53,7 @@ export function unresumable(session: HistorySession): Unresumable | null {
   return 'prompts only'
 }
 
-/** The sentence a preview gives for why a session cannot be resumed; `agent` names the backend that ran it. */
+/** The sentence a preview gives for why a session cannot be resumed; `agent` names the program that ran it. */
 export function unresumableSentence(word: Unresumable, folder: string, agent: string): string {
   switch (word) {
     case 'folder unknown':
@@ -96,7 +96,7 @@ export function rowWord(
   if (running !== null) return running.working ? { text: 'working', tone: 'accent' } : { text: 'running', tone: 'ok' }
   const word = unresumable(session)
   if (word !== null) return { text: word, tone: word === 'folder gone' ? 'warn' : 'subtle' }
-  if (gone) return { text: 'agent gone', tone: 'warn' }
+  if (gone) return { text: 'role gone', tone: 'warn' }
   return null
 }
 
@@ -165,7 +165,7 @@ export function launchSentence(
   const agent = session.agent === undefined || session.agent === '' || options.withoutAgent ? null : session.agent
   const how = [
     options.profile === null ? null : `with the ${options.profile} profile`,
-    agent === null ? null : `as the ${agent} agent`
+    agent === null ? null : `as the ${agent} role`
   ]
     .filter((part) => part !== null)
     .join(' ')

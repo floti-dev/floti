@@ -112,13 +112,13 @@ describe('ProjectPane - what each agent CLI keeps in the folder', () => {
     expect(groups()).toEqual([
       { name: 'Claude Code', lines: ['.claude/present', 'CLAUDE.mdpresent', '.mcp.jsonpresent'] }
     ])
-    expect(contribution('claude-code')).toEqual(['skills 3', 'agents 1', 'commands 5'])
+    expect(contribution('claude-code')).toEqual(['skills 3', 'roles 1', 'commands 5'])
   })
 
   it('shows a folder holding both as one group for each, in the host’s order, each counted under its name', () => {
     renderPane(project(true, { claudeMd: true, agentsMd: true, backends: [CLAUDE, CODEX] }))
     expect(groups().map((group) => group.name)).toEqual(['Claude Code', 'Codex'])
-    expect(contribution('claude-code')).toEqual(['skills 3', 'agents 1', 'commands 5'])
+    expect(contribution('claude-code')).toEqual(['skills 3', 'roles 1', 'commands 5'])
     expect(contribution('codex')).toEqual(['skills 2'])
     // Named over its numbers too, once in each panel.
     expect(screen.getAllByText('Codex')).toHaveLength(2)
@@ -155,7 +155,7 @@ describe('ProjectPane - what each agent CLI keeps in the folder', () => {
 
   it('says no agent CLI keeps anything in a folder with none of their files', () => {
     renderPane(project(false, { backends: [] }))
-    expect(screen.getByText('No agent CLI keeps anything in this folder.')).toBeTruthy()
+    expect(screen.getByText('No program keeps anything in this folder.')).toBeTruthy()
     expect(screen.getByText(/nothing here to load/)).toBeTruthy()
     expect(screen.queryByText('skills')).toBeNull()
   })

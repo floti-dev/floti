@@ -405,8 +405,8 @@ export function AgentsStep({
   return (
     <StepFrame
       step={2}
-      title="Coding programs"
-      lead="Floti runs the agents you already have."
+      title="Programs"
+      lead="Floti runs the programs you already have."
       foot={<Foot onSkip={onSkip} onBack={onBack} primary="Continue" onPrimary={onContinue} extra={checkAgain} />}
     >
       {agents === null ? (
@@ -648,7 +648,7 @@ export function WorkspaceStep(props: WorkspaceStepProps): JSX.Element {
     <StepFrame
       step={4}
       title="A workspace"
-      lead="A folder for your repositories and the instructions agents follow there."
+      lead="A folder for your repositories and the instructions your programs follow there."
       foot={
         <Foot
           onSkip={props.onSkip}
@@ -743,11 +743,11 @@ export interface TourStepProps {
 }
 
 const TOUR: readonly { key: string; icon: ReactNode; name: string; what: string; keys?: string }[] = [
-  { key: 'sessions', icon: <TerminalIcon width={15} height={15} />, name: 'Sessions', what: 'Workspaces and running agents' },
+  { key: 'sessions', icon: <TerminalIcon width={15} height={15} />, name: 'Sessions', what: 'Workspaces and running sessions' },
   { key: 'profiles', icon: <LayersIcon width={15} height={15} />, name: 'Profiles', what: 'Saved launches' },
-  { key: 'agents', icon: <AgentIcon width={15} height={15} />, name: 'Agents', what: 'Roles with their own instructions' },
+  { key: 'agents', icon: <AgentIcon width={15} height={15} />, name: 'Roles', what: 'Saved instructions for a session' },
   { key: 'files', icon: <DocIcon width={15} height={15} />, name: 'Files', what: 'Read notes and documents' },
-  { key: 'browser', icon: <GlobeIcon width={15} height={15} />, name: 'Browser', what: 'Pages for you and your agents' },
+  { key: 'browser', icon: <GlobeIcon width={15} height={15} />, name: 'Browser', what: 'Pages for you and your sessions' },
   { key: 'plugins', icon: <PlugIcon width={15} height={15} />, name: 'Plugins', what: 'Panels and tools you add' },
   { key: 'settings', icon: <GearIcon width={15} height={15} />, name: 'Settings', what: 'Hosts, themes and this tour' },
   {

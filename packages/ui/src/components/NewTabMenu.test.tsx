@@ -130,7 +130,7 @@ describe('NewTabMenu: the kinds', () => {
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'SessionCtrl N',
       'Profile session',
-      'Agent session',
+      'Role session',
       'Terminal',
       'Browser tab'
     ])
@@ -402,9 +402,9 @@ const AGENTS: LaunchAgents = {
 describe('NewTabMenu: agent session', () => {
   it('lists the host’s agents with what each is, one that cannot run here disabled with why, and leaves a bad file out', async () => {
     renderMenu({ agents: AGENTS })
-    await userEvent.click(screen.getByText('Agent session'))
-    const menu = screen.getByRole('menu', { name: 'Start an agent session' })
-    expect(menu.textContent).toContain('Agent session in floti')
+    await userEvent.click(screen.getByText('Role session'))
+    const menu = screen.getByRole('menu', { name: 'Start a role session' })
+    expect(menu.textContent).toContain('Role session in floti')
     const items = within(menu).getAllByRole('menuitem')
     expect(items.map((item) => item.textContent)).toEqual([
       'leadDelegates work and keeps Trackr true.',
@@ -417,7 +417,7 @@ describe('NewTabMenu: agent session', () => {
 
   it('turns into the session popover with the agent picked, in the pane’s folder, and starts as the agent', async () => {
     const { props } = renderMenu({ agents: AGENTS })
-    await userEvent.click(screen.getByText('Agent session'))
+    await userEvent.click(screen.getByText('Role session'))
     await userEvent.click(screen.getByText('research-lead'))
     const popover = screen.getByRole('dialog', { name: 'New session' })
     const pickers = within(popover).getAllByRole('combobox')
@@ -426,7 +426,7 @@ describe('NewTabMenu: agent session', () => {
     expect(within(popover).getByRole('combobox', { name: 'Folder' })).toHaveProperty('value', floti.path)
     expect(within(popover).getByRole('combobox', { name: 'Role' })).toHaveProperty('value', 'research-lead')
     expect(popover.querySelector('[data-launch-sentence]')?.textContent).toBe(
-      'Runs claude in ~\\.harness\\dev\\repos\\floti as the research-lead agent, and --model opus --effort xhigh --permission-mode plan and its tool rules. It can start agents of its own.'
+      'Runs claude in ~\\.harness\\dev\\repos\\floti as the research-lead role, and --model opus --effort xhigh --permission-mode plan and its tool rules. It can start agents of its own.'
     )
     expect(popover.querySelector('[data-agent-note]')?.textContent).toBe(
       "Its model, effort and permissions are research-lead's; Ctrl+N changes them."
@@ -446,18 +446,18 @@ describe('NewTabMenu: agent session', () => {
 
   it('is disabled while the host’s agents are being read, saying so, which is not having none', () => {
     renderMenu({ agents: null })
-    const item = screen.getByText('Agent session').closest('[role="menuitem"]')!
+    const item = screen.getByText('Role session').closest('[role="menuitem"]')!
     expect(item.getAttribute('aria-disabled')).toBe('true')
-    expect(item.getAttribute('title')).toBe("Reading This PC's agents…")
+    expect(item.getAttribute('title')).toBe("Reading This PC's roles…")
   })
 
   it('is disabled, saying why, when the host has no agents', async () => {
     renderMenu({ agents: { agents: [], bad: [], backends: [], folder: '', readOnly: null, shipped: [] } })
-    const item = screen.getByText('Agent session').closest('[role="menuitem"]')!
+    const item = screen.getByText('Role session').closest('[role="menuitem"]')!
     expect(item.getAttribute('aria-disabled')).toBe('true')
-    expect(item.getAttribute('title')).toBe('This PC has no agents yet.')
+    expect(item.getAttribute('title')).toBe('This PC has no roles yet.')
     await userEvent.click(item)
-    expect(screen.queryByRole('menu', { name: 'Start an agent session' })).toBeNull()
+    expect(screen.queryByRole('menu', { name: 'Start a role session' })).toBeNull()
   })
 
   it('opens the session popover at No role, and a Recent row starts with No role', async () => {
@@ -498,7 +498,7 @@ describe('NewTabMenu: one session row per agent CLI', () => {
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Claude CodeCtrl N',
       'Profile session',
-      'Agent session',
+      'Role session',
       'Terminal',
       'Browser tab'
     ])
@@ -561,7 +561,7 @@ describe('NewTabMenu: one session row per agent CLI', () => {
 
   it('opens an agent’s popover on the agent’s backend, not the default', async () => {
     const { props } = renderMenu({ agents: withBackends(CLAUDE_CODE, CODEX), defaultBackend: 'codex' })
-    await userEvent.click(screen.getByText('Agent session'))
+    await userEvent.click(screen.getByText('Role session'))
     await userEvent.click(screen.getByText('lead'))
     const popover = screen.getByRole('dialog', { name: 'New session' })
     // lead runs on Claude Code alone: one backend, no picker.

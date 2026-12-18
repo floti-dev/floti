@@ -214,7 +214,7 @@ function paneProblem(pane: unknown): string | null {
   if (kind === 'agent') {
     const { name } = pane as Record<string, unknown>
     if (typeof name !== 'string' || !/^[a-z0-9-]+$/.test(name)) {
-      return `expected an agent's name, got ${describe(name)}`
+      return `expected a role's name, got ${describe(name)}`
     }
     return null
   }
@@ -438,10 +438,10 @@ export const SETTING_VALIDATORS: SettingValidators = {
   /** A backend's id to an absolute path; a backend left out is found by the host. */
   backendPaths: (value) => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-      return `expected each agent's program by its id, got ${describe(value)}`
+      return `expected each program's command by its id, got ${describe(value)}`
     }
     for (const [backend, path] of Object.entries(value as Record<string, unknown>)) {
-      if (backend.trim() === '') return 'expected each program under an agent id, got an empty one'
+      if (backend.trim() === '') return 'expected each command under a program id, got an empty one'
       if (typeof path !== 'string' || path.trim() === '') {
         return `expected an absolute path for ${backend}, got ${describe(path)}`
       }
@@ -662,9 +662,9 @@ export const SETTING_VALIDATORS: SettingValidators = {
    */
   defaultBackend: (value) => {
     if (typeof value !== 'string' || !BACKEND_ID_PATTERN.test(value)) {
-      return `expected an agent backend's id, got ${describe(value)}`
+      return `expected a program's id, got ${describe(value)}`
     }
-    if (value === PLAIN_BACKEND) return `expected an agent backend's id, got the plain backend's`
+    if (value === PLAIN_BACKEND) return `expected a program's id, got the plain tab's`
     return null
   },
 

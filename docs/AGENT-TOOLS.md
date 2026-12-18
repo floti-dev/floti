@@ -200,7 +200,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   desktop's version, the hosts it knows with how each is connected and its
   last error, and where main's log is. With no window attached, or one that
   leaves or fails, the answer is the host's part, naming the parts only a
-  window can tell. `floti doctor` reports the same versions, agent CLIs and
+  window can tell. `floti doctor` reports the same versions, programs and
   plugins of this computer's host through the same module, from the host's
   `app:info`, `setup:status`, `plugins:list` and `settings:read`.
 - `desktop_log` answers the latest lines (100 unless `lines` says, at most

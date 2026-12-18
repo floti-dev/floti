@@ -1094,7 +1094,7 @@ fn an_agent_is_refused_on_codex_naming_its_model_when_that_model_lacks_its_effor
         .expect("narrow takes no high");
     assert_eq!(
         refusal,
-        "The agent picky gives the effort high for the model narrow on codex, which has no such level"
+        "The role picky gives the effort high for the model narrow on codex, which has no such level"
     );
 }
 

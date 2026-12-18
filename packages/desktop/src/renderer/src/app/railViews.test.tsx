@@ -5,7 +5,7 @@ describe('the rail’s views', () => {
   it('puts Agents after Profiles, opens the Agents view from it and marks it while the sidebar shows it', () => {
     const onToggle = vi.fn()
     const items = viewRailItems({ shown: 'agents', waiting: false, onToggle })
-    expect(items.map((item) => item.label)).toEqual(['Sessions', 'Profiles', 'Agents'])
+    expect(items.map((item) => item.label)).toEqual(['Sessions', 'Profiles', 'Roles'])
     const agents = items[2]!
     expect([agents.kind, agents.current, agents.hooks]).toEqual(['view', true, { 'data-open-agents': true }])
     agents.onSelect()

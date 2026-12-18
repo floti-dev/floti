@@ -260,7 +260,7 @@ export function ProfileEditor({
   // Only once an answer is in is "not in the list" the same thing as "does not
   // resolve" - before that it is just a list nobody has filled in yet.
   const settled = prediction.state === 'ready'
-  const agentNote = predictionNote(prediction, 'subagents')
+  const agentNote = predictionNote(prediction, 'roles')
   const serverNote = predictionNote(prediction, 'servers')
 
   const has = (list: string[], path: string): boolean =>
@@ -426,7 +426,7 @@ export function ProfileEditor({
           <legend className={labelClass}>Projects</legend>
           <p className="mt-1.5 mb-2 text-[11px] leading-[1.55] text-fg-muted">
             <strong className="font-medium text-fg">Tools</strong> loads this project&rsquo;s
-            skills, commands and subagents under the project name.{' '}
+            skills, commands and roles under the project name.{' '}
             <strong className="font-medium text-fg">Files</strong> allows the session to read
             and edit this project&rsquo;s files.
           </p>
@@ -542,10 +542,10 @@ export function ProfileEditor({
           </Field>
           {claude && (
             <Field
-              label="Subagent"
+              label="Role"
               hint={
                 <>
-                  Start the session as the selected subagent.
+                  Start the session as the selected role.
                   {agentNote !== null && (
                     <span className={cn('mt-[3px] block', agentNote.tone)}>{agentNote.text}</span>
                   )}
@@ -559,13 +559,13 @@ export function ProfileEditor({
                       list has nothing for this name in it. */}
                   {settled && !agentUnlisted && predictedAgents.length === 0 && (
                     <span className="mt-[3px] block">
-                      No subagents are defined in this folder or the projects you included.
+                      No roles are defined in this folder or the projects you included.
                     </span>
                   )}
                 </>
               }
             >
-              <Select value={agent} onChange={setAgent} label="Subagent">
+              <Select value={agent} onChange={setAgent} label="Role">
                 <option value="">Default</option>
                 {/* A saved name the prediction does not carry still has to be
                     the select's value, or the control would silently move the
@@ -625,7 +625,7 @@ export function ProfileEditor({
           <span className="min-w-0">
             <span className="block text-[12px] text-fg">Remote Control</span>
             <span className="mt-[3px] block text-[10px] text-fg-subtle">
-              Sessions from this profile start with Remote Control, for agents that have it. The
+              Sessions from this profile start with Remote Control, for programs that have it. The
               agents they start get it too, named after the session that started them.
             </span>
           </span>

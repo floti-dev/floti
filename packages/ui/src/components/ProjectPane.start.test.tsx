@@ -44,7 +44,7 @@ describe('ProjectPane Start', () => {
 
   it('lists each installed CLI with its mark under the chevron, and starts the one picked by name', async () => {
     const { onLaunch, onLaunchOn } = renderPane([CODEX, CLAUDE_CODE])
-    await userEvent.click(screen.getByRole('button', { name: 'Start a session on another agent CLI' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Start a session on another program' }))
 
     const menu = screen.getByRole('menu', { name: 'Start a session on' })
     const items = within(menu).getAllByRole('menuitem')
@@ -63,12 +63,12 @@ describe('ProjectPane Start', () => {
   it('has no chevron and no list with one CLI installed', () => {
     renderPane([CLAUDE_CODE])
     expect(screen.getByRole('button', { name: 'Start Claude Code here' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Start a session on another agent CLI' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start a session on another program' })).toBeNull()
   })
 
   it('names no CLI and offers no choice while the host’s CLIs are not read', () => {
     renderPane()
     expect(screen.getByRole('button', { name: 'Start session here' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Start a session on another agent CLI' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start a session on another program' })).toBeNull()
   })
 })

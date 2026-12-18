@@ -258,20 +258,20 @@ describe('ProfileEditor', () => {
     await settle()
 
     expect(screen.getByText('Choose a starting folder to see available servers.')).toBeTruthy()
-    expect(screen.getByText('Choose a starting folder to see available subagents.')).toBeTruthy()
+    expect(screen.getByText('Choose a starting folder to see available roles.')).toBeTruthy()
     expect(screen.queryAllByRole('checkbox', { name: /^MCP server/ })).toEqual([])
-    expect(optionsOf('Subagent')).toEqual(['Default'])
+    expect(optionsOf('Role')).toEqual(['Default'])
     expect(props.predict).not.toHaveBeenCalled()
   })
 
   it('offers the root’s agents, and a composed overlay’s under its namespace', async () => {
     const props = renderEditor({ initial: { ...BLANK, root: HUB } })
     await settle()
-    expect(optionsOf('Subagent')).toEqual(['Default', 'planner'])
+    expect(optionsOf('Role')).toEqual(['Default', 'planner'])
 
     tick('Include tools from tools')
     await settle()
-    expect(optionsOf('Subagent')).toEqual(['Default', 'planner', 'tools:reviewer'])
+    expect(optionsOf('Role')).toEqual(['Default', 'planner', 'tools:reviewer'])
     // Asked of the backend the profile runs on: Claude Code, the default.
     expect(props.predict).toHaveBeenLastCalledWith(HUB, [TOOLS], 'claude-code')
   })
@@ -297,7 +297,7 @@ describe('ProfileEditor', () => {
     tick('Include tools from tools')
     await settle()
 
-    choose('Subagent', 'tools:reviewer')
+    choose('Role', 'tools:reviewer')
     tick('MCP server tracker')
     fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
 
@@ -320,8 +320,8 @@ describe('ProfileEditor', () => {
     const props = renderEditor({ initial: saved, onDelete: vi.fn() })
     await settle()
 
-    expect((screen.getByRole('combobox', { name: 'Subagent' }) as HTMLSelectElement).value).toBe('ghost:helper')
-    expect(optionsOf('Subagent')).toContain('ghost:helper - unresolved')
+    expect((screen.getByRole('combobox', { name: 'Role' }) as HTMLSelectElement).value).toBe('ghost:helper')
+    expect(optionsOf('Role')).toContain('ghost:helper - unresolved')
     expect(screen.getByText(/Nothing in this folder resolves/).textContent).toBe(
       'Nothing in this folder resolves ghost:helper. It is still saved.'
     )
@@ -387,15 +387,15 @@ describe('ProfileEditor', () => {
       expect(optionsOf('Permission mode')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass'])
     })
 
-    it('shows Subagent and MCP for Claude Code alone, and keeps their values while hidden', () => {
+    it('shows Role and MCP for Claude Code alone, and keeps their values while hidden', () => {
       const props = renderEditor({
         backends: [CLAUDE, OTHER],
         initial: { ...BLANK, name: 'Hub', root: HUB, agent: 'helper', mcp: ['github'] }
       })
-      expect(screen.getByRole('combobox', { name: 'Subagent' })).toBeTruthy()
+      expect(screen.getByRole('combobox', { name: 'Role' })).toBeTruthy()
       expect(screen.getByText('MCP servers')).toBeTruthy()
       choose('Program', 'other-agent')
-      expect(screen.queryByRole('combobox', { name: 'Subagent' })).toBeNull()
+      expect(screen.queryByRole('combobox', { name: 'Role' })).toBeNull()
       expect(screen.queryByText('MCP servers')).toBeNull()
       choose('Model', 'large')
       fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
@@ -404,7 +404,7 @@ describe('ProfileEditor', () => {
       )
     })
 
-    it('shows Codex neither Subagent nor MCP, which a Codex launch does not apply, and asks it nothing', async () => {
+    it('shows Codex neither Role nor MCP, which a Codex launch does not apply, and asks it nothing', async () => {
       const CODEX: InstalledBackend = {
         id: 'codex',
         name: 'Codex',
@@ -417,14 +417,14 @@ describe('ProfileEditor', () => {
         initial: { ...BLANK, name: 'Hub', root: HUB, backend: 'codex', agent: 'helper', mcp: ['github'] }
       })
       await settle()
-      expect(screen.queryByRole('combobox', { name: 'Subagent' })).toBeNull()
+      expect(screen.queryByRole('combobox', { name: 'Role' })).toBeNull()
       expect(screen.queryByText('MCP servers')).toBeNull()
       expect(props.predict).not.toHaveBeenCalled()
 
       // Back on Claude Code, the pickers are filled from Claude Code's config.
       choose('Program', 'claude-code')
       await settle()
-      expect(optionsOf('Subagent')).toContain('planner')
+      expect(optionsOf('Role')).toContain('planner')
       expect(props.predict).toHaveBeenLastCalledWith(HUB, [], 'claude-code')
     })
 
@@ -506,7 +506,7 @@ describe('ProfileEditor', () => {
       renderEditor({ backends: [CLAUDE, OTHER], defaultBackend: 'other-agent' })
       expect(optionsOf('Program')).toEqual(['Default (Other Agent)', 'Claude Code', 'Other Agent'])
       expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
-      expect(screen.queryByRole('combobox', { name: 'Subagent' })).toBeNull()
+      expect(screen.queryByRole('combobox', { name: 'Role' })).toBeNull()
       const picker = screen.getByRole('combobox', { name: 'Program' }).closest('label, div')
       expect(picker?.textContent ?? '').not.toContain('Default is Claude Code')
     })

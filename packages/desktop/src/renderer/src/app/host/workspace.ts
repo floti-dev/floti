@@ -317,7 +317,7 @@ export function createWorkspaceAdapter({
         const { path } = await own.invoke('path:chooseFile', { title: `Locate the ${name} program` })
         if (path === null) {
           const found = (await agents(connection)).find((agent) => agent.id === backend)
-          if (found === undefined) throw new Error(`This host has no agent ${name}.`)
+          if (found === undefined) throw new Error(`This host has no program ${name}.`)
           return found
         }
         const status = await connection.request('setup:locateBackend', { backend, path })

@@ -1038,7 +1038,7 @@ const SIGN_IN_CHIP: Record<AgentRow['signIn'], { tone: ChipTone; label: string }
 function Agents({ name, rows, error }: { name: string; rows: AgentRow[] | null; error: string | null }): JSX.Element {
   return (
     <div data-add-host-agents className="flex flex-col gap-1.5">
-      <span className={dialogLabel}>Agents on {name}</span>
+      <span className={dialogLabel}>Programs on {name}</span>
       {rows === null || rows.length === 0 ? (
         <p data-add-host-agents-unknown className="text-[11.5px] leading-[1.5] text-fg-muted">
           {rows === null
