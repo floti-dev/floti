@@ -35,8 +35,8 @@ describe('agentBanner', () => {
     expect(agentBanner(agent({ installed: false, version: null, semver: null, tested: false }))).toBe('unanswered')
   })
 
-  it('says outside-range when the version is not one its backend was tested against', () => {
-    expect(agentBanner(agent({ tested: false }))).toBe('outside-range')
+  it('says nothing for a version outside the range its backend was tested against', () => {
+    expect(agentBanner(agent({ tested: false }))).toBeNull()
   })
 
   it('says nothing for an agent whose backend declares no tested range', () => {

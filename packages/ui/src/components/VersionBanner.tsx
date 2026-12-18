@@ -8,10 +8,6 @@ export interface VersionBannerProps {
   kind: AgentBannerKind
   /** What the host calls the agent, such as "Claude Code". */
   name: string
-  /** The version that was found, raw. */
-  version: string | null
-  /** The range this build was tested against. */
-  range: { min: string; max: string }
   /** Set when the agent's program could not be found or run at all. */
   error?: string | null | undefined
   onDismiss: () => void
@@ -35,8 +31,6 @@ export interface VersionBannerProps {
 export function VersionBanner({
   kind,
   name,
-  version,
-  range,
   error,
   onDismiss,
   onLocate
@@ -54,11 +48,9 @@ export function VersionBanner({
     >
       <WarnIcon width={13} height={13} className="shrink-0" />
       <span className="min-w-0 flex-1 truncate">
-        {kind === 'outside-range'
-          ? `${name} ${version ?? ''} is outside the range Floti was tested against (${range.min} up to ${range.max}). Nothing is blocked; if a launch misbehaves, suspect this first.`
-          : kind === 'unanswered'
-            ? (error ?? `${name} is installed, but its version is unknown.`)
-            : (error ?? `Floti couldn’t find ${name}. Install it, or set its location in Settings, to start sessions with it.`)}
+        {kind === 'unanswered'
+          ? (error ?? `${name} is installed, but its version is unknown.`)
+          : (error ?? `Floti couldn’t find ${name}. Install it, or set its location in Settings, to start sessions with it.`)}
       </span>
       {kind === 'missing' && (
         <button

@@ -7085,8 +7085,6 @@ export function App(): JSX.Element {
             <VersionBanner
               kind={bannerKind}
               name={defaultAgent.name}
-              version={defaultAgent.version}
-              range={defaultAgent.testedRange}
               error={defaultAgent.error}
               onDismiss={setup.dismissBanner}
               onLocate={() => setup.locateAgent(defaultAgent.id)}

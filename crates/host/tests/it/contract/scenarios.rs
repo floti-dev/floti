@@ -1042,7 +1042,7 @@ pub async fn model_and_effort<S: Subject>() {
 }
 
 /// An agent that reports a version past its backend's tested range is
-/// launched with a warning naming the version, and runs.
+/// launched with no warning about the version, and runs.
 pub async fn untested_version<S: Subject>() {
     let world = World::<S>::new();
     let Some(range) = world.backend().tested_range() else {
@@ -1065,10 +1065,10 @@ pub async fn untested_version<S: Subject>() {
         .await
         .unwrap_or_else(|err| panic!("{} launches past its range: {err:?}", S::ID));
     assert!(
-        launched
+        !launched
             .warnings
             .iter()
-            .any(|warning| warning.contains(&past) && warning.contains("still launch")),
+            .any(|warning| warning.contains(&past) || warning.contains("tested")),
         "{:?}",
         launched.warnings
     );

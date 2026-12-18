@@ -1381,7 +1381,7 @@ version imports, minus anything this one cannot honour.
 
 What none of this promises is the Claude Code CLI, which is a separate product
 on its own release schedule. The tested range (`TESTED_VERSIONS`, in the
-host's Claude Code backend) is a measurement, not a dependency bound - outside it Floti warns and starts anyway (7).
+host's Claude Code backend) is a measurement, not a dependency bound - outside it Floti starts anyway, and Settings, `floti doctor` and `floti setup` say the version is untested (7).
 
 ---
 

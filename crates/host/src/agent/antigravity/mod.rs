@@ -364,9 +364,6 @@ impl AntigravityBackend {
         {
             return Err(Error::Refused(refused));
         }
-        if let VersionCheck::Untested { warning, .. } = self.version_check() {
-            warnings.push(warning);
-        }
         let overlays = existing(&composition.overlays, |path| {
             warnings.push(format!(
                 "Overlay skipped - {} is not there any more.",
