@@ -19,10 +19,12 @@ name: Release
 # flotis the app carries) unless `-f platforms=all` asks for every platform, and
 # `-f dry_run=true` does all of it but publish and tag, from any branch.
 #
-# Every push to main also runs `check` and `floti`: they are main's CI. A newer
-# push to main cancels them in an older run that publishes nothing; a run that
-# publishes - an untagged version on main, or a dispatched preview - is never
-# cancelled (the job-level `concurrency` of `check` and `floti`).
+# Every push to main also runs `check`: it is main's CI (and `host.yml` tests
+# the host on `crates/**` pushes). A newer push to main cancels `check` in an
+# older run that publishes nothing; a run that publishes - an untagged version
+# on main, or a dispatched preview - is never cancelled (job-level
+# `concurrency`). `floti` runs only when releasing (`release == 'true'`,
+# including dispatched previews and dry runs).
 #
 # The plugin SDK is published to npm on a push to main too, on its own version
 # in packages/plugin-sdk/package.json: see the `sdk` job.
@@ -106,8 +108,9 @@ on:
 
 # Never cancel a release that is already uploading. `main` moving on is not a
 # reason to abandon a tag halfway. So a push to main is in a group of its own
-# here, and whether a newer push cancels its `check` and `floti` is decided by
-# those jobs, once the gate has said whether the run publishes. Dispatched
+# here, and whether a newer push cancels its `check` is decided by that job
+# once the gate has said whether the run publishes (`floti` runs only when the
+# gate says to release). Dispatched
 # previews share one group that cancels nothing, so two never run at once and
 # never take the same N. GitHub keeps one run waiting per group: a preview
 # dispatched while another runs waits, and one dispatched while a third is
@@ -248,13 +251,15 @@ jobs:
   # floti for Windows x64 and arm64, macOS Apple Silicon and static Linux x64
   # and arm64, each checked on its own runner, and their SHA-256 list, as the
   # `floti-release` artifact; for a Windows preview, the two Windows builds
-  # alone. Like `check`, it runs on every push to main, is cancelled as `check`
-  # is, and a failure skips the release: a version is never published without
-  # every build it names. The desktop's jobs carry the file for their own
-  # platform rather than building floti again, so the floti in the app is the
-  # one the release lists.
+  # alone. Runs only when cutting a release, preview or dry run (`release ==
+  # 'true'`; `host.yml` tests the host on `crates/**` pushes to main), and a
+  # failure skips the release: a version is never published without every build
+  # it names. The desktop's jobs carry the file for their own platform rather
+  # than building floti again, so the floti in the app is the one the release
+  # lists.
   floti:
     needs: version
+    if: needs.version.outputs.release == 'true'
     concurrency:
       group: release-floti-${{ (github.event_name == 'workflow_dispatch' || needs.version.outputs.publishes == 'true') && github.run_id || github.ref }}
       cancel-in-progress: ${{ github.event_name == 'push' && needs.version.outputs.publishes != 'true' }}

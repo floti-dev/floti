@@ -20,7 +20,7 @@ export const OWNER_ASKED = 'OWNER_ASKED_FULL_SUITE'
  * Integration test targets that hold a crate's whole integration tier, so
  * naming one with no filter runs the tier.
  */
-const WHOLE_TIER_TARGETS = new Set(['it'])
+const WHOLE_TIER_TARGETS = new Set(['it', 'it_core', 'it_agents', 'it_plugins', 'it_remote'])
 
 /** Crates whose every test builds and runs in seconds. */
 const SMALL_CRATES = new Set(['floti-protocol'])
@@ -108,7 +108,7 @@ function judgeCargo(words) {
   if (targets.some((name) => WHOLE_TIER_TARGETS.has(name)) && !filtered) {
     return (
       'This runs the whole integration tier. Name the tests for what changed: ' +
-      "`cargo nextest run -p floti-host --test it -E 'test(<module>::)'`."
+      "`cargo nextest run -p floti-host --test <it_core|it_agents|it_plugins|it_remote> -E 'test(<module>::)'`."
     )
   }
   const namesBinary =
@@ -116,7 +116,7 @@ function judgeCargo(words) {
   if (namesBinary && !flags.has('--tests') && !flags.has('--all-targets')) return null
   return (
     'This builds and links every test binary of the crate before it runs anything. Name the ' +
-    "binary: `--lib -E 'test(<name>)'` for a module's tests, `--test it -E 'test(<module>::)'` " +
+    "binary: `--lib -E 'test(<name>)'` for a module's tests, `--test <it_core|it_agents|it_plugins|it_remote> -E 'test(<module>::)'` " +
     'for integration tests; `cargo check -p <crate> --all-targets` finds compile errors without linking.'
   )
 }

@@ -22,7 +22,7 @@
 //! standard error; it is never skipped by the backend's name.
 //!
 //! One backend's part runs alone by naming it:
-//! `--test it -E 'test(contract::other_agent::)'`.
+//! `--test it_agents -E 'test(contract::other_agent::)'`.
 
 mod http;
 mod scenarios;
