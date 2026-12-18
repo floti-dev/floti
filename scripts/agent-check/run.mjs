@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readProcessTable } from '../test-leftovers.mjs'
+import { readProcessTable, startSlackMs } from '../test-leftovers.mjs'
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -147,11 +147,11 @@ function end(pid) {
 export function runner(agent, { askWithinMs }) {
   const ended = []
   // The question's own start: a row started then or later is one of ours,
-  // with slack for start times read in whole seconds. Linux's `ps` adds a
-  // process's ticks to a boot time it keeps in whole seconds, so a start
-  // reads up to two seconds early there.
+  // with the slack the process table reads starts with. It is kept as small
+  // as the table allows: a pid given out again inside it would have
+  // `taskkill /T` end a stranger's tree.
   const run = (argv, { cwd = process.cwd(), env = process.env, within = askWithinMs } = {}) => {
-    const since = Date.now() - 3000
+    const since = Date.now() - startSlackMs()
     const started = Date.now()
     const result = spawnSync(agent.program, [...agent.leading, ...argv], {
       cwd,

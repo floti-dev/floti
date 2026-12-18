@@ -65,6 +65,8 @@ export function parseWindowsTable(text: string): ProcessRow[]
 export function parsePsTable(table: string, args: string): ProcessRow[]
 /** What `readProcessTable` runs each listing with: `execFileSync`'s shape, answering stdout. */
 export type ListingRunner = (file: string, args: readonly string[], options: { env?: NodeJS.ProcessEnv }) => string
+/** How early `readProcessTable` may read a process's start, in milliseconds. */
+export function startSlackMs(platform?: NodeJS.Platform): number
 export function readProcessTable(platform?: NodeJS.Platform, run?: ListingRunner): ProcessRow[] | null
 export function parseLsofCwd(text: string): string | null
 /** What `inspectProcess` reads with. */

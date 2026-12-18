@@ -339,8 +339,21 @@ function readWindowsTable(run) {
 }
 
 /**
- * The process table, read the one way each OS offers: with `inspectProcess`
- * below, the only place this script branches on the OS. Null for an OS it
+ * How early `readProcessTable` may read a process's start, in milliseconds:
+ * a row started that long before a moment may still have started after it.
+ * Windows' CreationDate is exact to the millisecond, so a clock read in the
+ * same second is slack enough. `ps` on macOS and Linux gives whole seconds,
+ * and Linux adds a process's ticks to a boot time it keeps in whole seconds,
+ * so a start reads up to two seconds early there.
+ */
+export function startSlackMs(platform = process.platform) {
+  return platform === 'win32' ? 1000 : 3000
+}
+
+/**
+ * The process table, read the one way each OS offers: with `startSlackMs`
+ * above and `inspectProcess` below, the only places this script branches on
+ * the OS. Null for an OS it
  * has no listing for, which leaves the folders still checked. `run` is
  * `execFileSync`'s shape, passed in so a test can see what each listing is
  * run with.
