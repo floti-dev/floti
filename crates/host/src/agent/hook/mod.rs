@@ -42,7 +42,7 @@ use std::path::{Path, PathBuf};
 use floti_protocol::channels::common::PermissionMode;
 
 use super::launch_folder::{HookState, HookStatus, write_status};
-use super::rules::{Action, Decision, LaunchRules, RULES_FILE, Rule};
+use super::rules::{Action, Cause, Decision, LaunchRules, RULES_FILE, Reason, Rule, Verdict};
 use super::{ToolRule, antigravity, claude_code, codex};
 use crate::session::{BlockedKind, LAUNCH_DIR_ENV};
 
@@ -115,11 +115,14 @@ impl NotUnderstood {
 }
 
 /// What the hook tells the agent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     Allow,
     Ask,
-    Deny,
+    /// A refusal, with the one sentence that says why ([`Reason`]'s, or the
+    /// hook's own when it could not decide). It goes only to the agent that
+    /// tried the action, and is never logged.
+    Deny(String),
     /// No answer: the agent goes on as it would without the hook.
     None,
 }
@@ -278,7 +281,10 @@ pub fn handle(
         Ok(event) => event,
         Err(problem) => {
             return Outcome {
-                reply: format.reply(fail_closed(format, rules().mode(), input), None),
+                reply: format.reply(
+                    fail_closed(format, rules().mode(), input, UNREAD_EVENT),
+                    None,
+                ),
                 status: None,
                 problem: Some(problem),
             };
@@ -296,20 +302,20 @@ pub fn handle(
             } else {
                 match rules() {
                     Rules::Read(rules) => {
-                        let decision = actions
+                        let verdict = actions
                             .iter()
                             .map(|action| {
                                 if format.modes_are_its_own() {
-                                    rules.decide_by_rules(action)
+                                    rules.judge_by_rules(action)
                                 } else {
-                                    rules.decide(action)
+                                    rules.judge(action)
                                 }
                             })
-                            .max()
+                            .reduce(Verdict::or_worse)
                             .expect("at least one action");
-                        answer_for(rules.mode, decision)
+                        answer_for(rules.mode, verdict)
                     }
-                    Rules::Unreadable { mode } => fail_closed(format, mode, input),
+                    Rules::Unreadable { mode } => fail_closed(format, mode, input, UNREAD_RULES),
                 }
             }
         }
@@ -322,7 +328,7 @@ pub fn handle(
         // Answered, the request is settled and the turn goes on; otherwise
         // the agent's own prompt shows.
         Point::PermissionRequest(_) => Some(match answer {
-            Answer::Allow | Answer::Deny => HookState::Working,
+            Answer::Allow | Answer::Deny(_) => HookState::Working,
             Answer::Ask | Answer::None => HookState::Blocked(BlockedKind::Permission),
         }),
         Point::Failed(message) => Some(HookState::Error(message.clone())),
@@ -340,16 +346,38 @@ pub fn handle(
     }
 }
 
-/// The matcher's decision as the hook answers it in `mode`.
-fn answer_for(mode: PermissionMode, decision: Decision) -> Answer {
-    match decision {
+/// The hook's refusal when an event cannot be read, a rules file cannot be
+/// read, or the hook itself failed: it decided nothing, so it names no rule.
+const UNREAD_EVENT: &str = "Floti refused it: Floti could not read the agent's event for it.";
+const UNREAD_RULES: &str = "Floti refused it: Floti could not read this session's rules.";
+const HOOK_FAILED: &str = "Floti refused it: Floti's hook failed while deciding it.";
+
+/// The matcher's verdict as the hook answers it in `mode`.
+fn answer_for(mode: PermissionMode, verdict: Verdict) -> Answer {
+    // The matcher gives every Deny and Ask a reason; the fallback is never
+    // expected to be read.
+    let refusal = |reason: Option<Reason>| {
+        Answer::Deny(reason.map_or_else(
+            || "Floti refused it: this session's rules or its mode do not allow it.".to_owned(),
+            |reason| reason.to_string(),
+        ))
+    };
+    match verdict.decision {
         Decision::Allow => Answer::Allow,
         Decision::Defer => Answer::None,
         // An agent's prompt shows even in its own don't-ask mode, so in
-        // Don't ask an ask is refused instead.
-        Decision::Ask if mode == PermissionMode::DontAsk => Answer::Deny,
+        // Don't ask an ask is refused instead, by the mode.
+        Decision::Ask if mode == PermissionMode::DontAsk => {
+            refusal(verdict.reason.map(|reason| Reason {
+                cause: Cause::Mode {
+                    mode,
+                    kind: reason.action.kind(),
+                },
+                action: reason.action,
+            }))
+        }
         Decision::Ask => Answer::Ask,
-        Decision::Deny => Answer::Deny,
+        Decision::Deny => refusal(verdict.reason),
     }
 }
 
@@ -375,7 +403,7 @@ pub fn handle_guarded(
         let mode = catch_unwind(AssertUnwindSafe(|| rules().mode()))
             .ok()
             .flatten();
-        format.reply(fail_closed(format, mode, input), None)
+        format.reply(fail_closed(format, mode, input, HOOK_FAILED), None)
     }))
     .unwrap_or_else(|_| Reply::failed());
     Outcome {
@@ -388,11 +416,17 @@ pub fn handle_guarded(
 /// The answer when the hook cannot decide: deny for a format whose agent
 /// goes ahead on anything else ([`EventFormat::refuses_when_undecided`]);
 /// otherwise ask, or deny in Don't ask, which either the launch's rules
-/// (`rules`) or the agent's event `input` may say it is in.
-fn fail_closed(format: &dyn EventFormat, rules: Option<PermissionMode>, input: &[u8]) -> Answer {
+/// (`rules`) or the agent's event `input` may say it is in. A refusal says
+/// `why`, one of the hook's own sentences.
+fn fail_closed(
+    format: &dyn EventFormat,
+    rules: Option<PermissionMode>,
+    input: &[u8],
+    why: &str,
+) -> Answer {
     let named = format.mode_named(input);
     if format.refuses_when_undecided() || [rules, named].contains(&Some(PermissionMode::DontAsk)) {
-        Answer::Deny
+        Answer::Deny(why.to_owned())
     } else {
         Answer::Ask
     }

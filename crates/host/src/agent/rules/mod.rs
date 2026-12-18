@@ -18,6 +18,11 @@
 //!
 //! Defer gives the agent no answer, so its own judge decides.
 //!
+//! [`judge`] answers the decision with its reason ([`Verdict`]): for a deny
+//! or an ask, the first part of the action that reached it and what made it
+//! (a rule, a path it cannot place under a rule, a line it cannot read, or
+//! the mode), so a refusal can say why. [`decide`] is its decision alone.
+//!
 //! An action the matcher cannot read with confidence (a command line it
 //! cannot split, a path it cannot place) is never allowed by a rule, and a
 //! deny or ask rule that might name it does. A command line that cannot be
@@ -44,6 +49,7 @@ mod command;
 mod grammar;
 mod json;
 mod path;
+mod verdict;
 
 use floti_protocol::channels::common::PermissionMode;
 
@@ -51,6 +57,7 @@ pub use command::Shell;
 pub use grammar::{Effect, Kind, Rule, RuleError, RuleSet, RuleSetError};
 pub use json::{LaunchRules, LaunchRulesError, RULES_FILE};
 pub use path::{FoldersError, PathStyle, SessionFolders};
+pub use verdict::{Acted, Cause, QUOTE_LIMIT, Reason, Verdict};
 
 use command::{CommandPattern, Redirect, SimpleCommand, Unsplittable, Word};
 use grammar::{Subject, WebSubject};
@@ -141,13 +148,35 @@ pub fn decide(
     folders: &SessionFolders,
     action: &Action,
 ) -> Decision {
+    judge(rules, mode, folders, action).decision
+}
+
+/// [`decide`]'s decision, with what a refusal or an ask is about and what
+/// made it: the first part of the action that reaches the decision, and the
+/// rule, unreadable line or mode behind it.
+pub fn judge(
+    rules: &RuleSet,
+    mode: PermissionMode,
+    folders: &SessionFolders,
+    action: &Action,
+) -> Verdict {
     match action {
-        Action::Read { path } => {
-            decide_path(rules, mode, Kind::Read, folders.resolve(path), folders)
-        }
-        Action::Write { path } => {
-            decide_path(rules, mode, Kind::Write, folders.resolve(path), folders)
-        }
+        Action::Read { path } => decide_path(
+            rules,
+            mode,
+            Kind::Read,
+            folders.resolve(path),
+            folders,
+            || Acted::Read(path.clone()),
+        ),
+        Action::Write { path } => decide_path(
+            rules,
+            mode,
+            Kind::Write,
+            folders.resolve(path),
+            folders,
+            || Acted::Write(path.clone()),
+        ),
         Action::Command { line, shell, cwd } => {
             let cwd = cwd.as_deref().and_then(|cwd| folders.resolve(cwd));
             Line {
@@ -160,29 +189,57 @@ pub fn decide(
         }
         Action::Web(web) => decide_web(rules, mode, web),
         Action::Tool { server, name } => {
-            let named = first_effect(rules, Kind::Tool, |subject, _| match subject {
+            let named = first_rule(rules, Kind::Tool, |subject, _| match subject {
                 Subject::Tool(tool) => tool.matches(server.as_deref(), name),
                 _ => false,
             });
-            named.map_or_else(|| mode_default(mode, Kind::Tool, None), Decision::from)
+            let acted = || {
+                Acted::Tool(match server {
+                    Some(server) => format!("{server}/{name}"),
+                    None => name.clone(),
+                })
+            };
+            named_or_mode(named, mode, Kind::Tool, None, acted)
         }
     }
 }
 
-/// The first effect, in precedence order, with a rule of `kind` naming the
-/// action. `names` is told whether to be lenient: deny and ask rules count
-/// an action they might name, allow rules only one they surely name.
-fn first_effect(
+/// The verdict for an action `named` by a rule (with what that rule is to
+/// the reason), or else what `mode` gives an action of `kind` no rule names.
+fn named_or_mode(
+    named: Option<(Effect, &Rule)>,
+    mode: PermissionMode,
+    kind: Kind,
+    inside: Option<bool>,
+    acted: impl FnOnce() -> Acted,
+) -> Verdict {
+    match named {
+        Some((effect, rule)) => Verdict::new(effect.into(), || Reason {
+            action: acted(),
+            cause: Cause::Rule(rule.to_string()),
+        }),
+        None => Verdict::new(mode_default(mode, kind, inside), || Reason {
+            action: acted(),
+            cause: Cause::Mode { mode, kind },
+        }),
+    }
+}
+
+/// The first rule of `kind`, in precedence order, naming the action, with
+/// its effect. `names` is told whether to be lenient: deny and ask rules
+/// count an action they might name, allow rules only one they surely name.
+fn first_rule(
     rules: &RuleSet,
     kind: Kind,
     names: impl Fn(&Subject, bool) -> bool,
-) -> Option<Effect> {
-    Effect::PRECEDENCE.into_iter().find(|&effect| {
+) -> Option<(Effect, &Rule)> {
+    Effect::PRECEDENCE.into_iter().find_map(|effect| {
         let lenient = effect != Effect::Allow;
         rules
             .rules(effect)
             .iter()
-            .any(|rule| rule.kind() == kind && names(rule.subject(), lenient))
+            .find(|rule| rule.kind() == kind && names(rule.subject(), lenient))
+            .map(|rule| (effect, rule))
     })
 }
 
@@ -208,8 +265,9 @@ fn decide_path(
     kind: Kind,
     path: Option<Absolute>,
     folders: &SessionFolders,
-) -> Decision {
-    let named = first_effect(rules, kind, |subject, lenient| {
+    acted: impl FnOnce() -> Acted,
+) -> Verdict {
+    let named = first_rule(rules, kind, |subject, lenient| {
         let Subject::Path(pattern) = subject else {
             return false;
         };
@@ -220,11 +278,21 @@ fn decide_path(
             None => pattern == "**" || lenient,
         }
     });
+    // A rule covering every path names an unplaced one surely; any other
+    // only might.
+    if let (None, Some((effect, rule))) = (&path, named)
+        && !matches!(rule.subject(), Subject::Path(pattern) if pattern == "**")
+    {
+        return Verdict::new(effect.into(), || Reason {
+            action: acted(),
+            cause: Cause::Unplaced(rule.to_string()),
+        });
+    }
     let inside = path.as_ref().map(|path| folders.holds(path));
-    named.map_or_else(|| mode_default(mode, kind, inside), Decision::from)
+    named_or_mode(named, mode, kind, inside, acted)
 }
 
-fn decide_web(rules: &RuleSet, mode: PermissionMode, web: &WebAction) -> Decision {
+fn decide_web(rules: &RuleSet, mode: PermissionMode, web: &WebAction) -> Verdict {
     // `host.` is the same host as `host`.
     let host = match web {
         WebAction::Fetch { url } => url::Url::parse(url).ok().and_then(|url| {
@@ -233,7 +301,7 @@ fn decide_web(rules: &RuleSet, mode: PermissionMode, web: &WebAction) -> Decisio
         }),
         WebAction::Search => None,
     };
-    let named = first_effect(rules, Kind::Web, |subject, lenient| {
+    let named = first_rule(rules, Kind::Web, |subject, lenient| {
         let Subject::Web(rule) = subject else {
             return false;
         };
@@ -248,7 +316,11 @@ fn decide_web(rules: &RuleSet, mode: PermissionMode, web: &WebAction) -> Decisio
             _ => false,
         }
     });
-    named.map_or_else(|| mode_default(mode, Kind::Web, None), Decision::from)
+    let acted = || match web {
+        WebAction::Fetch { url } => Acted::Fetch(url.clone()),
+        WebAction::Search => Acted::Search,
+    };
+    named_or_mode(named, mode, Kind::Web, None, acted)
 }
 
 /// How deep scripts handed to shells may nest before a line is unreadable.
@@ -265,15 +337,16 @@ struct Line<'a> {
 impl Line<'_> {
     /// Each part the line runs decided on its own, the files it redirects
     /// as reads and writes, the scripts it hands to shells for deny and ask
-    /// rules, and the line given the most restrictive of their decisions.
-    fn decide(&self, line: &str, shell: Shell) -> Decision {
+    /// rules, and the line given the most restrictive of their verdicts, the
+    /// first in that order on a tie.
+    fn decide(&self, line: &str, shell: Shell) -> Verdict {
         let parts = match command::split(line, shell) {
             Ok(parts) => parts,
-            Err(_) => return self.unsplittable(line),
+            Err(why) => return self.unsplittable(line, why),
         };
         let inner = match self.scripts(&parts, 0) {
             Ok(inner) => inner,
-            Err(_) => return self.unsplittable(line),
+            Err(why) => return self.unsplittable(line, why),
         };
         // After a `cd`, a relative path is relative to a folder the line chose.
         let from = if parts.iter().any(changes_folder) {
@@ -281,46 +354,60 @@ impl Line<'_> {
         } else {
             self.cwd
         };
-        let named_inside = inner
-            .iter()
-            .filter_map(|part| lenient_effect(self.rules, part))
-            .map(Decision::from)
-            .max();
+        let named_inside = inner.iter().filter_map(|part| {
+            lenient_rule(self.rules, part).map(|(effect, rule)| {
+                Verdict::new(effect.into(), || Reason {
+                    action: Acted::Command(part.text()),
+                    cause: Cause::Rule(rule.to_string()),
+                })
+            })
+        });
         parts
             .iter()
-            .map(|part| {
-                let command = self.decide_part(part);
-                part.redirects
-                    .iter()
-                    .filter_map(|redirect| match redirect {
-                        Redirect::Read(word) => Some((Kind::Read, word)),
-                        Redirect::Write(word) => (!is_sink(word)).then_some((Kind::Write, word)),
-                    })
-                    .map(|(kind, word)| {
-                        let path = word
-                            .exact
-                            .then(|| self.folders.resolve_from(&word.text, from))
-                            .flatten();
-                        decide_path(self.rules, self.mode, kind, path, self.folders)
-                    })
-                    .fold(command, Decision::max)
+            .flat_map(|part| {
+                let redirects = part.redirects.iter().filter_map(move |redirect| {
+                    let (kind, word) = match redirect {
+                        Redirect::Read(word) => (Kind::Read, word),
+                        Redirect::Write(word) if !is_sink(word) => (Kind::Write, word),
+                        Redirect::Write(_) => return None,
+                    };
+                    let path = word
+                        .exact
+                        .then(|| self.folders.resolve_from(&word.text, from))
+                        .flatten();
+                    let acted = || match kind {
+                        Kind::Read => Acted::Read(word.raw.clone()),
+                        _ => Acted::Write(word.raw.clone()),
+                    };
+                    Some(decide_path(
+                        self.rules,
+                        self.mode,
+                        kind,
+                        path,
+                        self.folders,
+                        acted,
+                    ))
+                });
+                std::iter::once(self.decide_part(part)).chain(redirects)
             })
             .chain(named_inside)
-            .max()
+            .reduce(Verdict::or_worse)
             .expect("a split line has a part")
     }
 
-    fn decide_part(&self, part: &SimpleCommand) -> Decision {
-        let named = lenient_effect(self.rules, part).or_else(|| {
-            let allowed = self.rules.rules(Effect::Allow).iter().any(|rule| {
-                matches!(rule.subject(), Subject::Command(pattern) if pattern.matches(&part.words, false))
-            });
-            allowed.then_some(Effect::Allow)
+    fn decide_part(&self, part: &SimpleCommand) -> Verdict {
+        let named = lenient_rule(self.rules, part).or_else(|| {
+            self.rules
+                .rules(Effect::Allow)
+                .iter()
+                .find(|rule| {
+                    matches!(rule.subject(), Subject::Command(pattern) if pattern.matches(&part.words, false))
+                })
+                .map(|rule| (Effect::Allow, rule))
         });
-        named.map_or_else(
-            || mode_default(self.mode, Kind::Command, None),
-            Decision::from,
-        )
+        named_or_mode(named, self.mode, Kind::Command, None, || {
+            Acted::Command(part.text())
+        })
     }
 
     /// The parts of every literal script the line's parts hand to a shell,
@@ -344,43 +431,63 @@ impl Line<'_> {
         Ok(out)
     }
 
-    /// A line that cannot be split. In Auto it is denied when a deny rule
-    /// might name something in it and left to the agent's judge otherwise;
-    /// elsewhere it is denied where every command is denied or the mode
-    /// refuses commands, and asked about otherwise.
-    fn unsplittable(&self, line: &str) -> Decision {
-        let deny_patterns = || {
+    /// A line that cannot be split, for `why`. In Auto it is denied when a
+    /// deny rule might name something in it and left to the agent's judge
+    /// otherwise; elsewhere it is denied where every command is denied or the
+    /// mode refuses commands, and asked about otherwise.
+    fn unsplittable(&self, line: &str, Unsplittable(why): Unsplittable) -> Verdict {
+        let deny_rule = |names: &dyn Fn(&CommandPattern) -> bool| {
             self.rules
                 .rules(Effect::Deny)
                 .iter()
-                .filter_map(|rule| match rule.subject() {
-                    Subject::Command(pattern) => Some(pattern),
-                    _ => None,
-                })
+                .find(|rule| matches!(rule.subject(), Subject::Command(pattern) if names(pattern)))
+        };
+        let refused = |rule: &Rule| Verdict {
+            decision: Decision::Deny,
+            reason: Some(Reason {
+                action: Acted::Command(line.to_owned()),
+                cause: Cause::Unreadable {
+                    why,
+                    rule: rule.to_string(),
+                },
+            }),
         };
         if self.mode == PermissionMode::Auto {
-            return if deny_patterns().any(|pattern| pattern.might_name(line)) {
-                Decision::Deny
-            } else {
-                Decision::Defer
-            };
+            return deny_rule(&|pattern| pattern.might_name(line)).map_or(
+                Verdict {
+                    decision: Decision::Defer,
+                    reason: None,
+                },
+                refused,
+            );
         }
-        if deny_patterns().any(CommandPattern::names_every_command) {
-            return Decision::Deny;
+        if let Some(rule) = deny_rule(&CommandPattern::names_every_command) {
+            return refused(rule);
         }
-        mode_default(self.mode, Kind::Command, None).max(Decision::Ask)
+        let decision = mode_default(self.mode, Kind::Command, None).max(Decision::Ask);
+        Verdict::new(decision, || Reason {
+            action: Acted::Command(line.to_owned()),
+            cause: Cause::Mode {
+                mode: self.mode,
+                kind: Kind::Command,
+            },
+        })
     }
 }
 
 /// The deny or ask rule naming a part, matched leniently: by the command,
 /// and by what any wrapper in front of it runs.
-fn lenient_effect(rules: &RuleSet, part: &SimpleCommand) -> Option<Effect> {
+fn lenient_rule<'r>(rules: &'r RuleSet, part: &SimpleCommand) -> Option<(Effect, &'r Rule)> {
     let views = part.lenient_views();
-    [Effect::Deny, Effect::Ask].into_iter().find(|&effect| {
-        rules.rules(effect).iter().any(|rule| match rule.subject() {
-            Subject::Command(pattern) => views.iter().any(|view| pattern.matches(view, true)),
-            _ => false,
-        })
+    [Effect::Deny, Effect::Ask].into_iter().find_map(|effect| {
+        rules
+            .rules(effect)
+            .iter()
+            .find(|rule| match rule.subject() {
+                Subject::Command(pattern) => views.iter().any(|view| pattern.matches(view, true)),
+                _ => false,
+            })
+            .map(|rule| (effect, rule))
     })
 }
 

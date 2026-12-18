@@ -42,6 +42,21 @@ fn printed(outcome: &Outcome) -> String {
     String::from_utf8(outcome.reply.stdout.clone()).unwrap()
 }
 
+/// The answer a Floti-format reply gives, `""` for none.
+fn answered(outcome: &Outcome) -> String {
+    if outcome.reply.stdout.is_empty() {
+        return String::new();
+    }
+    let output: Value = serde_json::from_slice(&outcome.reply.stdout).unwrap();
+    output["answer"].as_str().unwrap().to_owned()
+}
+
+/// Why a Floti-format reply refused, `None` when it did not.
+fn refusal(outcome: &Outcome) -> Option<String> {
+    let output: Value = serde_json::from_slice(&outcome.reply.stdout).ok()?;
+    output["reason"].as_str().map(str::to_owned)
+}
+
 fn command(line: &str) -> Value {
     json!({ "event": "tool", "conversation": "c-1", "pid": 42,
             "tool": { "kind": "command", "line": line, "shell": "posix", "cwd": "/work/my app" } })
@@ -52,9 +67,7 @@ const RULES: &str = "allow: command(git status *)\nask: command(git push *)\nden
 #[test]
 fn a_tool_is_answered_allow_ask_or_deny_by_the_rules_and_the_mode() {
     use PermissionMode::{AcceptEdits, Auto, BypassPermissions, DontAsk, Manual, Plan};
-    let allow = "{\"answer\":\"allow\"}\n";
-    let ask = "{\"answer\":\"ask\"}\n";
-    let deny = "{\"answer\":\"deny\"}\n";
+    let (allow, ask, deny) = ("allow", "ask", "deny");
     let cases = [
         (Manual, "git status", allow),
         (Manual, "git push origin", ask),
@@ -77,7 +90,12 @@ fn a_tool_is_answered_allow_ask_or_deny_by_the_rules_and_the_mode() {
     ];
     for (mode, line, answer) in cases {
         let outcome = floti(&command(line), rules(mode, RULES));
-        assert_eq!(printed(&outcome), answer, "{mode:?} {line}");
+        assert_eq!(answered(&outcome), answer, "{mode:?} {line}");
+        assert_eq!(
+            refusal(&outcome).is_some(),
+            answer == deny,
+            "{mode:?} {line}"
+        );
         assert_eq!(outcome.reply.code, 0);
         assert_eq!(
             outcome.status.as_ref().map(|status| &status.state),
@@ -118,11 +136,7 @@ fn every_kind_of_action_reaches_the_matcher() {
             &json!({ "event": "tool", "tool": tool }),
             rules(PermissionMode::Manual, text),
         );
-        assert_eq!(
-            printed(&outcome),
-            format!("{{\"answer\":\"{answer}\"}}\n"),
-            "{tool}"
-        );
+        assert_eq!(answered(&outcome), answer, "{tool}");
     }
 }
 
@@ -201,11 +215,7 @@ fn rules_it_cannot_read_are_answered_ask_or_deny_in_dont_ask_and_never_allow() {
         (Some(PermissionMode::DontAsk), "deny"),
     ] {
         let outcome = floti(&command("git status"), unreadable(mode));
-        assert_eq!(
-            printed(&outcome),
-            format!("{{\"answer\":\"{answer}\"}}\n"),
-            "{mode:?}"
-        );
+        assert_eq!(answered(&outcome), answer, "{mode:?}");
         assert_eq!(outcome.status.unwrap().state, HookState::Working);
     }
 }
@@ -228,8 +238,8 @@ fn an_event_it_does_not_understand_is_answered_ask_or_deny_in_dont_ask_and_write
         ] {
             let outcome = handle(&FlotiFormat, event, || rules(mode, RULES), &no_env, 1);
             assert_eq!(
-                printed(&outcome),
-                format!("{{\"answer\":\"{answer}\"}}\n"),
+                answered(&outcome),
+                answer,
                 "{}",
                 String::from_utf8_lossy(event)
             );
@@ -328,9 +338,9 @@ fn claude_codes_answers_are_its_permission_decisions_and_no_answer_is_no_output(
     for (answer, word) in [
         (Answer::Allow, "allow"),
         (Answer::Ask, "ask"),
-        (Answer::Deny, "deny"),
+        (Answer::Deny("Floti refused it: why.".into()), "deny"),
     ] {
-        let output = decision(answer);
+        let output = decision(answer.clone());
         assert_eq!(output["hookSpecificOutput"]["hookEventName"], "PreToolUse");
         assert_eq!(output["hookSpecificOutput"]["permissionDecision"], word);
         assert!(
@@ -342,6 +352,110 @@ fn claude_codes_answers_are_its_permission_decisions_and_no_answer_is_no_output(
         assert_eq!(ClaudeCodeFormat.reply(answer, None).code, 0);
     }
     assert_eq!(ClaudeCodeFormat.reply(Answer::None, None), Reply::silent());
+}
+
+#[test]
+fn a_claude_code_refusal_carries_the_action_and_the_rule_that_refused_it() {
+    let why = |outcome: &Outcome| -> String {
+        let output: Value = serde_json::from_slice(&outcome.reply.stdout).unwrap();
+        assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "deny");
+        output["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let bash = |line: &str| pre_tool("Bash", json!({ "command": line }));
+    let outcome = claude(
+        &bash("rm -rf x"),
+        rules(PermissionMode::Manual, RULES),
+        &no_env,
+    );
+    assert_eq!(
+        why(&outcome),
+        "Floti refused it: rm -rf x matches this session's rule command(rm *)."
+    );
+    // A path it cannot place, under the launch folder's deny.
+    let outcome = claude(
+        &bash(r#"pnpm dev --drive > "$TEMP/dev.out""#),
+        rules(PermissionMode::Manual, "deny: write(/work/launch/**)"),
+        &no_env,
+    );
+    assert_eq!(
+        why(&outcome),
+        "Floti refused it: it writes to \"$TEMP/dev.out\", a path Floti cannot resolve, and \
+         this session's rule write(/work/launch/**) refuses writes it might reach. Write to a \
+         literal path instead."
+    );
+    // An ask rule in Don't ask is refused by the mode.
+    let outcome = claude(
+        &bash("git push"),
+        rules(PermissionMode::DontAsk, RULES),
+        &no_env,
+    );
+    assert_eq!(
+        why(&outcome),
+        "Floti refused it: Don't ask mode allows only what a rule allows: git push."
+    );
+    // An event it cannot read, in Don't ask, is refused saying so.
+    let unread = json!({ "hook_event_name": "PreToolUse", "permission_mode": "dontAsk" });
+    assert_eq!(
+        why(&claude(&unread, Rules::Unreadable { mode: None }, &no_env)),
+        UNREAD_EVENT
+    );
+}
+
+#[test]
+fn a_floti_format_refusal_says_why_in_one_sentence_and_nothing_else_does() {
+    use PermissionMode::{DontAsk, Manual, Plan};
+    let cases = [
+        (
+            Manual,
+            "rm -rf x",
+            "Floti refused it: rm -rf x matches this session's rule command(rm *).",
+        ),
+        // The first refused part is the one named.
+        (
+            Manual,
+            "git status && rm -rf a && rm -rf b",
+            "Floti refused it: rm -rf a matches this session's rule command(rm *).",
+        ),
+        (
+            Plan,
+            "make",
+            "Floti refused it: Plan mode allows no command that no rule allows: make.",
+        ),
+        (
+            DontAsk,
+            "make",
+            "Floti refused it: Don't ask mode allows only what a rule allows: make.",
+        ),
+        (
+            DontAsk,
+            "git push origin",
+            "Floti refused it: Don't ask mode allows only what a rule allows: git push origin.",
+        ),
+    ];
+    for (mode, line, why) in cases {
+        let outcome = floti(&command(line), rules(mode, RULES));
+        assert_eq!(
+            printed(&outcome),
+            format!("{}\n", json!({ "answer": "deny", "reason": why })),
+            "{mode:?} {line}"
+        );
+    }
+    // Rules it cannot read, in Don't ask.
+    let outcome = floti(
+        &command("git status"),
+        Rules::Unreadable {
+            mode: Some(DontAsk),
+        },
+    );
+    assert_eq!(refusal(&outcome).as_deref(), Some(UNREAD_RULES));
+    // An allow and an ask carry no reason.
+    for line in ["git status", "git push"] {
+        let outcome = floti(&command(line), rules(Manual, RULES));
+        assert_eq!(refusal(&outcome), None, "{line}");
+    }
 }
 
 #[test]
@@ -740,11 +854,7 @@ fn a_panic_in_the_hook_is_answered_ask_or_deny_in_dont_ask_and_writes_nothing() 
     ] {
         // The format fails reading the event.
         let outcome = guarded(&Faulty { at: "read" }, &|| rules(mode, RULES));
-        assert_eq!(
-            printed(&outcome),
-            format!("{{\"answer\":\"{word}\"}}\n"),
-            "{mode:?}"
-        );
+        assert_eq!(answered(&outcome), word, "{mode:?}");
         assert_eq!(outcome.reply.code, 0);
         assert_eq!(outcome.status, None);
     }

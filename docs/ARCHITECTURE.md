@@ -731,7 +731,22 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   launch folder, which no other rule or mode overrides, so the agent cannot
   rewrite its rules or its status. Before a tool the hook answers allow,
   ask or deny in the agent's format, or nothing for Defer (Auto, no rule named) and for the
-  agent's own bookkeeping tools, which never reach the matcher. An agent
+  agent's own bookkeeping tools, which never reach the matcher. A deny says
+  why in one sentence, in the reason field each format has (Claude Code's
+  and Codex's `permissionDecisionReason`, Codex's permission-request
+  `message`, Antigravity's `reason`, the `floti` format's `reason`):
+  "Floti refused it: <action> <cause>." The matcher (`rules::judge`) gives
+  the first refused part of the action (one command of a line as written,
+  the path read or written, the tool, the web action) and what refused it:
+  a deny rule as the launch spells it, a path Floti cannot place (a
+  variable, a glob, a relative path after a `cd`) under a deny rule that
+  might cover it, with "Write to a literal path instead.", a line it cannot
+  read with the splitter's reason, or the mode by its UI name (Plan refuses
+  writes and commands no rule allows; Don't ask refuses what no rule
+  allows, an ask rule's actions included). A quoted action is cut to 160
+  characters. The hook's own refusals (an event or rules it cannot read, a
+  fault) say so instead. The reason goes only to the agent that tried the
+  action and is never logged. An agent
   whose own modes stand for Floti's (`EventFormat::modes_are_its_own`, Claude
   Code's) runs in the same mode of its own, so for it the hook answers only
   the rules, the launch folder's deny included, and gives no answer to what

@@ -131,11 +131,14 @@ fn answers_are_spelled_auto_approve_force_ask_deny_or_nothing_never_allow_or_emp
         assert_eq!(reply.code, 0);
         String::from_utf8(reply.stdout).unwrap()
     };
+    let why = "Floti refused it: the tool floti-agents/agents_send matches this session's rule \
+               tool(floti-agents/agents_send).";
     for (answer, decision) in [
         (Answer::Allow, "auto_approve"),
         (Answer::Ask, "force_ask"),
-        (Answer::Deny, "deny"),
+        (Answer::Deny(why.into()), "deny"),
     ] {
+        let refused = matches!(answer, Answer::Deny(_));
         let said: Value = serde_json::from_str(&printed(answer)).unwrap();
         assert_eq!(said["decision"], decision);
         assert!(
@@ -143,10 +146,14 @@ fn answers_are_spelled_auto_approve_force_ask_deny_or_nothing_never_allow_or_emp
                 .as_str()
                 .is_some_and(|r| r.starts_with("Floti"))
         );
+        // A refusal shows its own reason.
+        if refused {
+            assert_eq!(said["reason"], why);
+        }
     }
     assert_eq!(printed(Answer::None), "");
     // An event it could not read is still answered, with exit 0.
-    let unread = AntigravityFormat.reply(Answer::Deny, None);
+    let unread = AntigravityFormat.reply(Answer::Deny(why.into()), None);
     assert_eq!(unread.code, 0);
     assert!(
         String::from_utf8(unread.stdout)
@@ -155,7 +162,7 @@ fn answers_are_spelled_auto_approve_force_ask_deny_or_nothing_never_allow_or_emp
     );
     // A point that decides nothing prints nothing.
     assert_eq!(
-        AntigravityFormat.reply(Answer::Deny, Some(&Point::Start)),
+        AntigravityFormat.reply(Answer::Deny(why.into()), Some(&Point::Start)),
         Reply::silent()
     );
 }
