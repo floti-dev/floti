@@ -1601,7 +1601,7 @@ async function scanGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtures)
 }
 
 // ---------------------------------------------------------------------------
-// PKG-7  the version guard warns and does not block
+// PKG-7  an untested version is shown in Settings and does not block
 // ---------------------------------------------------------------------------
 
 async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtures): Promise<Check[]> {
@@ -1619,30 +1619,30 @@ async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtur
     stubVersion = null
   }
 
-  const bannerBefore = await exists(win, '[data-version-banner]')
-
   // Written through the real settings channel, which is also what the picker
-  // writes. The banner is a function of the status, and the status is a
-  // function of this.
+  // writes. The status is a function of this, and Settings' agent row is a
+  // function of the status.
   await js<unknown>(
     win,
     `window.desktop.invoke('settings:write', { backendPaths: { 'claude-code': ${JSON.stringify(fixtures.stubCli)} } })`
   )
-  const bannerUp = await pollJs(win, `document.querySelector('[data-version-banner]')`, 20_000)
-  const bannerText = (await text(win, '[data-version-banner]')).replace(/\s+/g, ' ').trim()
+  const reported = await pollJs(
+    win,
+    `window.desktop.invoke('setup:status').then((agents) => agents.some((agent) => agent.id === 'claude-code' && agent.tested === false))`,
+    20_000
+  )
   const status = await js<{
     version: string | null
     semver: string | null
     tested: boolean
     testedRange: { min: string; max: string }
   }>(win, `window.desktop.invoke('setup:status').then((agents) => agents.find((agent) => agent.id === 'claude-code'))`)
-  const shot = await screenshot(win, shotDir, 'packaging-version-banner.png')
 
-  // Not blocked: the launcher underneath still works. A sidebar row opens its
-  // pane and the launch button in it is enabled, with the banner on screen.
-  // A *project* row, not one of the header buttons above the tree - those also
-  // carry a title, and clicking one opens the history pane, which has no launch
-  // button to be enabled or disabled.
+  // Not blocked, and no banner: the launcher underneath works. A sidebar row
+  // opens its pane and the launch button in it is enabled. A *project* row,
+  // not one of the header buttons above the tree - those also carry a title,
+  // and clicking one opens the history pane, which has no launch button to be
+  // enabled or disabled.
   const rows = (await sidebarPaths(win)).filter((title) => title.includes(sep))
   const target = rows[0] ?? ''
   await js<boolean>(
@@ -1662,58 +1662,67 @@ async function versionGroup(ctx: CheckContext, shotDir: string, fixtures: Fixtur
          overlay: Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'))
        } })()`
   )
-  const stillBanner = await exists(win, '[data-version-banner]')
+  const bannerShown = await exists(win, '[data-version-banner]')
 
-  // Dismissed, and then the setting put back.
-  await click(win, '[data-version-banner] button[aria-label="Dismiss"]')
-  await sleep(400)
-  const dismissed = !(await exists(win, '[data-version-banner]'))
+  // Settings > Programs marks the version with the range it was tested with.
+  await js<boolean>(
+    win,
+    `(() => { const el = document.querySelector('button[aria-label="Settings"]'); if (!el) return false; el.click(); return true })()`
+  )
+  await js<boolean>(
+    win,
+    `(() => { const el = [...document.querySelectorAll('nav[aria-label="Settings sections"] button')]
+        .find((b) => b.textContent.trim() === 'Programs');
+      if (!el) return false; el.click(); return true })()`
+  )
+  const rowSelector = `[data-settings-agent="claude-code"] [data-settings-version-warning]`
+  const warned = await pollJs(win, `document.querySelector(${JSON.stringify(rowSelector)})`, 20_000)
+  const warningText = warned ? (await text(win, rowSelector)).replace(/\s+/g, ' ').trim() : ''
+  const shot = await screenshot(win, shotDir, 'packaging-version-settings.png')
 
   await js<unknown>(win, `window.desktop.invoke('settings:write', { backendPaths: { 'claude-code': null } })`)
   await sleep(800)
-  const bannerAfterRestore = await exists(win, '[data-version-banner]')
+  const warnedAfterRestore = await exists(win, rowSelector)
 
-  // The host's range, which the banner names.
+  // The host's range, which the warning names.
   const range = status.testedRange
   const handOutside = stubVersion !== null && range.min !== '' && outsideRange(stubVersion, range.min, range.max)
 
   return [
     {
       id: 'PKG-7',
-      criterion: 'Version mismatch shows a warning banner but does not block usage',
-      title: 'A 9.9.9 CLI raises the banner, the launcher underneath keeps working, and dismissing clears it',
+      criterion: 'Version mismatch shows a warning in Settings but does not block usage',
+      title: 'A 9.9.9 CLI is marked in Settings with its tested range, raises no banner, and the launcher keeps working',
       ok:
-        !bannerBefore &&
         stubVersion !== null &&
         handOutside &&
-        bannerUp &&
+        reported &&
         status.tested === false &&
-        bannerText.includes('9.9.9') &&
-        bannerText.includes(range.min) &&
-        bannerText.includes(range.max) &&
+        !bannerShown &&
         usable.tabs > 0 &&
         usable.launchEnabled &&
         !usable.overlay &&
-        stillBanner &&
-        dismissed &&
-        !bannerAfterRestore,
+        warned &&
+        warningText.includes('9.9.9') &&
+        warningText.includes(range.min) &&
+        warningText.includes(range.max) &&
+        !warnedAfterRestore,
       detail: {
         stub: fixtures.stubCli,
         stubSaysDirectly: stubVersion,
         desktopStatus: status,
         handComputedOutsideRange: handOutside,
         range,
-        bannerBefore,
-        bannerText,
+        bannerShown,
+        warningText,
         whileWarned: usable,
-        dismissed,
-        bannerAfterRestore,
+        warnedAfterRestore,
         screenshot: shot.file
       },
       notes: [
         'The mismatch is real rather than simulated: a stub program that answers `--version` with 9.9.9 is written to disk, and Floti is pointed at it through the same settings channel the picker writes.',
         'What the stub reports is read twice - once by Floti, once by running it here - and whether that is outside the range is decided twice, once by the guard and once by a hand-written comparison in this file.',
-        '"Does not block" is checked while the banner is on screen: a project pane opens, its launch button is enabled, and no modal is covering the window.'
+        '"Does not block" is checked with no banner on screen: a project pane opens, its launch button is enabled, and no modal is covering the window.'
       ]
     }
   ]

@@ -192,7 +192,7 @@ fn a_backend_without_commands_or_subagents_names_them_and_its_launch_lists_what_
 }
 
 #[test]
-fn a_version_inside_the_range_passes_quietly_and_one_outside_warns_naming_it() {
+fn a_version_inside_the_range_is_tested_and_one_outside_is_untested_naming_it() {
     let range = TestedVersions {
         min: Version(2, 1, 277),
         below: Version(2, 2, 0),
@@ -209,20 +209,10 @@ fn a_version_inside_the_range_passes_quietly_and_one_outside_warns_naming_it() {
         ("2.1.276 (Claude Code)", Version(2, 1, 276)),
         ("2.2.0 (Claude Code)", Version(2, 2, 0)),
     ] {
-        let VersionCheck::Untested {
-            version: seen,
-            warning,
-        } = range.check(output)
-        else {
-            panic!("{output} is outside the range");
-        };
-        assert_eq!(seen, version);
-        assert!(
-            warning.contains("from 2.1.277 up to but not including 2.2.0")
-                && warning.contains("still launch"),
-            "{warning}"
-        );
+        assert_eq!(range.check(output), VersionCheck::Untested { version });
     }
+    assert_eq!(range.min, Version(2, 1, 277));
+    assert_eq!(range.below, Version(2, 2, 0));
 }
 
 #[test]

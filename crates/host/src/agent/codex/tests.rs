@@ -885,8 +885,8 @@ fn seen(backend: &CodexBackend, cwd: &Path, folder: &LaunchFolder) -> Seen {
 }
 
 /// Codex updated past the tested range in place, then downgraded below it,
-/// keeping its path: each time the launch warns of the version it runs now,
-/// setup and doctor name it, and the launcher offers its catalog, with the
+/// keeping its path: each time the launch carries no version warning, while
+/// setup and doctor name the version it runs now, and the launcher offers its catalog, with the
 /// same backend and no host restart.
 #[test]
 fn an_update_or_downgrade_in_place_reaches_launches_setup_doctor_and_models_together() {
@@ -917,7 +917,7 @@ fn an_update_or_downgrade_in_place_reaches_launches_setup_doctor_and_models_toge
         codex.update_in_place(version);
         let now = seen(&backend, &cwd, &folder);
         assert!(
-            now.launch_warnings.iter().any(|w| w.contains(version)),
+            !now.launch_warnings.iter().any(|w| w.contains(version)),
             "{version}: {:?}",
             now.launch_warnings
         );

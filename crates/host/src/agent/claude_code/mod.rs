@@ -356,10 +356,9 @@ impl ClaudeCodeBackend {
                     .join(", ")
             )));
         }
+        // An untested version is not a launch warning: Settings, `floti
+        // doctor` and `floti setup` show it.
         let mut warnings = Vec::new();
-        if let VersionCheck::Untested { warning, .. } = self.version_check() {
-            warnings.push(warning);
-        }
 
         let overlays: Vec<PathBuf> = existing(&composition.overlays, |path| {
             warnings.push(format!(

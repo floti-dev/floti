@@ -75,7 +75,7 @@ macro_rules! contract_suite {
             }
 
             #[tokio::test(flavor = "multi_thread")]
-            async fn a_version_outside_its_tested_range_warns_and_still_launches() {
+            async fn a_version_outside_its_tested_range_launches_with_no_warning() {
                 scenarios::untested_version::<$subject>().await;
             }
 

@@ -2391,7 +2391,8 @@ fn the_installed_version_passes_quietly_inside_the_range_and_warns_outside_it() 
         ));
     }
 
-    // An untested version warns, naming the range, and still launches.
+    // An untested version still launches, and the launch says nothing of it:
+    // Settings, doctor and setup do.
     let untested = World::with(|settings| {
         settings.leading_args = vec![
             "-e".into(),
@@ -2405,11 +2406,10 @@ fn the_installed_version_passes_quietly_inside_the_range_and_warns_outside_it() 
         ..LaunchRequest::default()
     });
     assert!(
-        launch
+        !launch
             .warnings
             .iter()
-            .any(|warning| warning.contains("2.2.0")
-                && warning.contains("from 2.1.277 up to but not including 2.2.0")),
+            .any(|warning| warning.contains("2.2.0")),
         "{:?}",
         launch.warnings
     );
@@ -2431,11 +2431,12 @@ fn a_version_that_cannot_be_read_is_unknown_and_still_launches() {
 }
 
 /// Claude Code updated in place by its own updater: the program keeps its
-/// path and becomes another file. The next launch warns of the version it
-/// runs now, and setup and doctor name it, with the same backend and no host
-/// restart; while the file is unchanged nothing is asked again.
+/// path and becomes another file. The next version check, setup and doctor
+/// name the version it runs now, with the same backend and no host restart,
+/// and the launch carries no warning of it; while the file is unchanged
+/// nothing is asked again.
 #[test]
-fn a_same_path_update_reaches_the_launch_warning_setup_and_doctor_without_a_restart() {
+fn a_same_path_update_reaches_the_version_check_setup_and_doctor_without_a_restart() {
     use crate::platform::launcher::Native as NativeLauncher;
     let bin = TestDirs::new();
     let folder = bin.folder("claude bin");
@@ -2497,10 +2498,13 @@ fn a_same_path_update_reaches_the_launch_warning_setup_and_doctor_without_a_rest
     // The updater replaces the program at the same path.
     assert_eq!(install(&says("v2.3.1.mjs", "2.3.1")), program);
     assert!(
-        warnings().iter().any(|warning| warning.contains("2.3.1")),
-        "{:?}",
-        warnings()
+        matches!(
+            world.backend.version_check(),
+            VersionCheck::Untested { version, .. } if version == Version(2, 3, 1)
+        ),
+        "the update is seen"
     );
+    assert!(warnings().is_empty(), "{:?}", warnings());
     let status = crate::workspace::setup::backend_status(&world.backend, None).unwrap();
     assert_eq!(status.semver.as_deref(), Some("2.3.1"));
     assert!(!status.tested);

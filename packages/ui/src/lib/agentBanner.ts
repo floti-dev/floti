@@ -1,4 +1,4 @@
-import { agentHasTestedRange, type AgentSetup } from '@floti/core/types'
+import type { AgentSetup } from '@floti/core/types'
 
 /**
  * Why the banner for the host's default agent is up. `missing` is the only
@@ -7,10 +7,11 @@ import { agentHasTestedRange, type AgentSetup } from '@floti/core/types'
  *
  * - `missing`: the host answered and found no program for it.
  * - `unanswered`: its program was found but did not report a version.
- * - `outside-range`: it answered with a version its backend was not tested
- *   against. A backend that declares no tested range is never outside one.
+ *
+ * A version outside the tested range has no banner: it stops nothing, and
+ * Settings' agent list, `floti doctor` and `floti setup` show it.
  */
-export type AgentBannerKind = 'missing' | 'unanswered' | 'outside-range'
+export type AgentBannerKind = 'missing' | 'unanswered'
 
 /**
  * What the banner says for an agent, or null for nothing.
@@ -23,6 +24,5 @@ export function agentBanner(agent: AgentSetup | null): AgentBannerKind | null {
   if (agent === null) return null
   if (agent.path === null) return 'missing'
   if (agent.version === null) return 'unanswered'
-  if (agentHasTestedRange(agent) && !agent.tested) return 'outside-range'
   return null
 }

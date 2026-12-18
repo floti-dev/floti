@@ -850,8 +850,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     model takes.
   - Version: `codex --version` against `TESTED_VERSIONS` (0.174.0), kept for
     the executable and the file it runs (`agent/kept_version.rs`), asked
-    again once that file changes; outside it the launch says so in its
-    warnings and goes ahead.
+    again once that file changes; outside it the launch goes ahead with no
+    warning, and Settings, setup and doctor say so.
   - Sign-in: what `codex login status` says ("Logged in using …" is signed
     in, "Not logged in" is not, anything else Unknown). It names the way it
     signed in only for a way Floti knows (ChatGPT, an API key), and says just
@@ -944,7 +944,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   - Version: `agy --version` against `TESTED_VERSIONS` (1.6.0 up to 1.7.0),
     kept with the catalog for the file it runs and asked again once that
     changes, since `agy update` replaces it in place; outside the range the
-    launch warns and goes ahead.
+    launch goes ahead with no warning, and Settings, setup and doctor say so.
   - Sign-in: what `agy login --status` says (`sign_in.rs`): exit 0 is signed
     in, exit 1 saying it could not verify its saved credentials (offline) is
     Unknown, exit 1 saying it is not signed in is signed out, and anything

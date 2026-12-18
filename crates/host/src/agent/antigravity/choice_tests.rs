@@ -302,7 +302,7 @@ fn choice_args_name_the_model_and_effort_each_where_given() {
 }
 
 #[test]
-fn setup_lists_it_with_its_version_and_outside_the_range_a_launch_warns_and_still_starts() {
+fn setup_lists_it_with_its_version_and_outside_the_range_a_launch_starts_with_no_version_warning() {
     let dirs = TestDirs::new();
     let agy = FakeAntigravity::install(&dirs);
     let status = crate::workspace::setup::backend_status(&agy.backend(), None).expect("a status");
@@ -319,7 +319,7 @@ fn setup_lists_it_with_its_version_and_outside_the_range_a_launch_warns_and_stil
     assert!(!status.tested);
     let launch = launch_with(&backend, &dirs, None, None).expect("it still launches");
     assert!(
-        launch
+        !launch
             .warnings
             .iter()
             .any(|warning| warning.contains("1.7.2")),
