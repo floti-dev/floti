@@ -32,6 +32,7 @@ use crate::agent::rules::{Effect, Kind, Rule, RuleSet};
 use crate::agent::workspace::PortableLayer;
 use crate::platform::links::{FolderLinks, Native as Links};
 use crate::platform::private_files::{Native as PrivateNative, PrivateFiles};
+use crate::plugins::exec::program::plain;
 use crate::{Error, Result};
 
 /// The folder agy reads a launch folder's own hooks, tools, rules and skills
@@ -155,6 +156,23 @@ fn measured_path(subject: &str) -> Option<&str> {
     (!glob && !path.is_empty() && Path::new(path).is_absolute()).then_some(path)
 }
 
+/// The folders a session in `cwd` tells agy to trust: `cwd` as the host was
+/// given it and, where it differs, the folder it resolves to, links followed
+/// and Windows' short names spelled out, without the `\\?\` prefix a
+/// resolved Windows path starts with. agy compares a trusted folder with
+/// the one it runs in, and a program reads its own working folder resolved
+/// (macOS's `/var` is `/private/var`), so a project reached through a link
+/// is not stopped on agy's trust question. A folder that cannot be resolved
+/// is trusted as given.
+pub fn trusted_folders(cwd: &Path) -> Vec<String> {
+    let given = cwd.to_string_lossy().into_owned();
+    let resolved = std::fs::canonicalize(cwd)
+        .map(|resolved| plain(&resolved).to_string_lossy().into_owned())
+        .ok()
+        .filter(|resolved| *resolved != given);
+    std::iter::once(given).chain(resolved).collect()
+}
+
 /// The settings file for a session in `cwd` in `mode`, under `rules`: each
 /// rule agy has a measured spelling for ([`agy_rule`]).
 pub fn settings(cwd: &Path, mode: PermissionMode, rules: &RuleSet) -> Value {
@@ -168,7 +186,7 @@ pub fn settings(cwd: &Path, mode: PermissionMode, rules: &RuleSet) -> Value {
         spelled
     };
     let mut settings = json!({
-        "trustedWorkspaces": [cwd.to_string_lossy()],
+        "trustedWorkspaces": trusted_folders(cwd),
         "permissions": {
             "deny": spelled(Effect::Deny),
             "allow": spelled(Effect::Allow),

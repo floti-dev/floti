@@ -54,7 +54,7 @@ pub use other_agent::{
     Pasted, ShellRun, launch_rules_in,
 };
 pub use process::{
-    HostCrash, HostProcess, host_key_when_made, path_without_claude, raw_connection,
+    HostCrash, HostProcess, host_key_when_made, path_without_agents, raw_connection,
     read_until_closed, run_floti,
 };
 

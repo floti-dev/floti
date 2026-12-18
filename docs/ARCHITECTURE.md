@@ -904,8 +904,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   nothing with it, and ignores a kind it does not know, so none of those is
   written: such a rule, a site, a search and one of agy's own tools are the
   hook's alone. The settings also trust the session's start folder exactly
-  (agy's trust is for that folder only, not inherited from a parent), so
-  agy shows no trust prompt. agy
+  (agy's trust is for that folder only, not inherited from a parent), as
+  given and, where it differs, as it resolves (links followed, without
+  Windows' `\\?\` prefix), so agy shows no trust prompt for a project
+  reached through a link (`trusted_folders`). agy
   reads `AGENTS.md`, `GEMINI.md` and `.agents/` itself from its folder up to
   the repository's root (`.git`), else the folder alone, and puts them and
   the launch folder's in an order of its own; the rest of the

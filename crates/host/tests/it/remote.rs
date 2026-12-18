@@ -31,7 +31,7 @@ use floti_host::connect::NO_HOST_LINE;
 use floti_host::fake_agent;
 use floti_host::keys::load_or_create_key_pair;
 use floti_host::platform::command_shell::{CommandShell, Native as NativeShell};
-use floti_host::platform::folders::{CONFIG_DIR_VAR, DATA_DIR_VAR, LOG_DIR_VAR, RUNTIME_DIR_VAR};
+use floti_host::platform::folders::{DATA_DIR_VAR, RUNTIME_DIR_VAR};
 use floti_host::platform::launcher::{Native as NativeLauncher, ProgramLauncher};
 use floti_host::platform::socket::{
     Endpoint, LocalListener, LocalSocket, LocalStream, Native as NativeSocket,
@@ -182,24 +182,13 @@ fn argv_of(run: &Value) -> Vec<String> {
 /// `runtime` as its runtime folder, and maps `floti` in a fake transport's
 /// line to this binary.
 fn floti_command(dirs: &TestDirs, runtime: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
+    let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
     command
-        .env(DATA_DIR_VAR, &dirs.data)
-        .env(LOG_DIR_VAR, &dirs.logs)
-        .env(CONFIG_DIR_VAR, &dirs.config)
         .env(RUNTIME_DIR_VAR, runtime)
-        // Never a real agent for a host it starts.
-        .envs(dirs.floti_env())
-        .env("HOME", &dirs.home)
-        .env("USERPROFILE", &dirs.home)
-        // Where agy's installer puts it is under here, not the machine's.
-        .env("LOCALAPPDATA", dirs.home.join("AppData").join("Local"))
         .env("FAKE_SSH_FLOTI", env!("CARGO_BIN_EXE_floti"))
         .env("FAKE_SSH_LOG", transport_log(dirs))
         .env_remove("FAKE_SSH_FAIL")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdin(Stdio::piped());
     command
 }
 
@@ -1157,25 +1146,16 @@ async fn s7_through_ssh_and_a_custom_command_nothing_under_the_users_ssh_folder_
 /// Runs `line` on "the host's computer" through `transport`, as the desktop
 /// does, and waits for it to end.
 async fn run_line(dirs: &TestDirs, transport: &[String], line: &str) -> std::process::Output {
-    let mut command = Command::new(&transport[0]);
+    // The transport runs `floti` on "the host's computer", with what it is
+    // given.
+    let mut command = dirs.floti_command(&transport[0]);
     command
         .args(&transport[1..])
         .arg(line)
-        .env(DATA_DIR_VAR, &dirs.data)
-        .env(LOG_DIR_VAR, &dirs.logs)
-        .env(CONFIG_DIR_VAR, &dirs.config)
-        .env(RUNTIME_DIR_VAR, &dirs.runtime)
-        .env("HOME", &dirs.home)
-        .env("USERPROFILE", &dirs.home)
-        // Where agy's installer puts it is under here, not the machine's.
-        .env("LOCALAPPDATA", dirs.home.join("AppData").join("Local"))
         .env("FAKE_SSH_FLOTI", env!("CARGO_BIN_EXE_floti"))
         .env("FAKE_SSH_LOG", transport_log(dirs))
         .env_remove("FAKE_SSH_FAIL")
-        .env_remove("FAKE_SSH_MISSING_LINE")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .env_remove("FAKE_SSH_MISSING_LINE");
     run_floti(command).await
 }
 
@@ -1869,31 +1849,12 @@ impl UnitHost {
     fn start(dirs: &TestDirs, agent: &FakeAgent) -> Self {
         record_test_host(&local_endpoint(&dirs.folders()), &dirs.data);
         let (log_var, log_dir) = agent.log_env();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
+        let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
         command
             .arg("host")
-            .env(DATA_DIR_VAR, &dirs.data)
-            .env(LOG_DIR_VAR, &dirs.logs)
-            .env(CONFIG_DIR_VAR, &dirs.config)
-            .env(RUNTIME_DIR_VAR, &dirs.runtime)
-            .env("HOME", &dirs.home)
-            .env("USERPROFILE", &dirs.home)
-            // Where agy's installer puts it is under here, not the machine's.
-            .env("LOCALAPPDATA", dirs.home.join("AppData").join("Local"))
-            // Never a real agent: Claude Code is the default backend.
-            .envs(dirs.floti_env())
-            // The shell sessions run where `%COMSPEC%` is not set, rather
-            // than the user's own and whatever its start-up files print.
-            .env("SHELL", "/bin/sh")
             .env(log_var, log_dir)
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .env_remove("SSH_CONNECTION")
-            .env_remove("SSH_CLIENT")
-            .env_remove("SSH_TTY")
-            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        startup::stoppable(&mut command);
         Self(Some(command.spawn().expect("run floti host")))
     }
 

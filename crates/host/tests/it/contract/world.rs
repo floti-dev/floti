@@ -12,7 +12,7 @@ use floti_host::platform::socket::Endpoint;
 use floti_host::server::{HostConfig, HostRun};
 use floti_host::session::LAUNCH_DIR_ENV;
 use floti_host::testkit::{
-    PATIENCE, RunningHost, TestClient, TestDirs, eventually, path_without_claude,
+    PATIENCE, RunningHost, TestClient, TestDirs, eventually, path_without_agents,
 };
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::common::SessionRecord;
@@ -118,13 +118,20 @@ impl<S: Subject> World<S> {
             inherited_env: std::env::vars_os()
                 .filter(|(key, _)| {
                     let key = key.to_string_lossy();
-                    !["SHELL", "HOME", "USERPROFILE", "PATH", LAUNCH_DIR_ENV]
-                        .iter()
-                        .any(|name| key.eq_ignore_ascii_case(name))
+                    ![
+                        "SHELL",
+                        "HOME",
+                        "USERPROFILE",
+                        "LOCALAPPDATA",
+                        "PATH",
+                        LAUNCH_DIR_ENV,
+                    ]
+                    .iter()
+                    .any(|name| key.eq_ignore_ascii_case(name))
                 })
                 .chain([
                     (OsString::from("SHELL"), OsString::from("/bin/sh")),
-                    (OsString::from("PATH"), path_without_claude()),
+                    (OsString::from("PATH"), path_without_agents()),
                     (
                         OsString::from("HOME"),
                         self.dirs.home.clone().into_os_string(),
@@ -132,6 +139,10 @@ impl<S: Subject> World<S> {
                     (
                         OsString::from("USERPROFILE"),
                         self.dirs.home.clone().into_os_string(),
+                    ),
+                    (
+                        OsString::from("LOCALAPPDATA"),
+                        self.dirs.local_app_data().into_os_string(),
                     ),
                 ])
                 .collect(),

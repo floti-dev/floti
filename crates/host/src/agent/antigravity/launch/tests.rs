@@ -120,6 +120,39 @@ fn only_the_spellings_agy_was_measured_to_hold_reach_its_settings() {
     }
 }
 
+/// A project reached through a link (a junction on Windows) is trusted
+/// both as the host was given it and as the folder it resolves to, plainly
+/// spelled; one that is no link is trusted once.
+#[test]
+fn a_folder_reached_through_a_link_is_trusted_as_given_and_as_it_resolves() {
+    let dirs = TestDirs::new();
+    let real = dirs.folder("real projects/my app");
+    let linked = dirs.root().join("linked projects");
+    Links
+        .link_folder(&dirs.root().join("real projects"), &linked)
+        .unwrap();
+    let through = linked.join("my app");
+    let resolved = plain(&std::fs::canonicalize(&real).unwrap())
+        .to_string_lossy()
+        .into_owned();
+    assert!(!resolved.starts_with(r"\\?\"), "{resolved}");
+
+    let trusted = trusted_folders(&through);
+    assert_eq!(
+        trusted,
+        [through.to_string_lossy().into_owned(), resolved.clone()]
+    );
+    let written = settings(&through, PermissionMode::Manual, &RuleSet::default());
+    assert_eq!(written["trustedWorkspaces"], json!(trusted));
+
+    // A folder already spelled as it resolves is trusted once.
+    assert_eq!(
+        trusted_folders(Path::new(&resolved)),
+        std::slice::from_ref(&resolved)
+    );
+    Links.unlink_folder(&linked).unwrap();
+}
+
 #[test]
 fn settings_trust_the_folder_hold_the_measured_rules_and_keep_screens_off() {
     let rules = RuleSet::parse(&format!(

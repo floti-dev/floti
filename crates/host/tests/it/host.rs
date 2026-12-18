@@ -7,7 +7,7 @@
 //! data folders, and no real agent runs.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, Command, ExitStatus};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -220,32 +220,8 @@ fn runs_in(agent: &FakeAgent, cwd: &Path, except: &[u32]) -> Vec<FakeAgentRecord
 /// [`binary_endpoint`] holds it to the key in its data folder.
 fn floti_host_command(dirs: &TestDirs) -> Command {
     record_test_host(&binary_endpoint(dirs), &dirs.data);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
-    command
-        .arg("host")
-        .env(DATA_DIR_VAR, &dirs.data)
-        .env(LOG_DIR_VAR, &dirs.logs)
-        .env(CONFIG_DIR_VAR, &dirs.config)
-        .env(RUNTIME_DIR_VAR, &dirs.runtime)
-        // The home the host finds the agent's folder in: `HOME` on macOS and
-        // Linux, `USERPROFILE` on Windows. Never the real one, whose history
-        // is the user's.
-        .env("HOME", &dirs.home)
-        .env("USERPROFILE", &dirs.home)
-        // Never a real agent: Claude Code is the default backend.
-        .envs(dirs.floti_env())
-        .env_remove("CLAUDE_CONFIG_DIR")
-        .env_remove("SSH_CONNECTION")
-        .env_remove("SSH_CLIENT")
-        .env_remove("SSH_TTY")
-        // The shell sessions run: `%COMSPEC%` where it is set, which is
-        // Windows, and otherwise this, rather than the user's own shell and
-        // whatever its start-up files print.
-        .env("SHELL", "/bin/sh")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    startup::stoppable(&mut command);
+    let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
+    command.arg("host");
     command
 }
 

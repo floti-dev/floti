@@ -20,12 +20,10 @@ use floti_host::agent::AgentBackend;
 use floti_host::client::{ClientError, ClientKeys, DEVICE_KEY_FILE, PINNED_HOST_FILE};
 use floti_host::fake_agent;
 use floti_host::host_log::LOG_FILE;
-use floti_host::platform::folders::{CONFIG_DIR_VAR, DATA_DIR_VAR, LOG_DIR_VAR, RUNTIME_DIR_VAR};
 use floti_host::platform::private_files::{Native as NativeFiles, PrivateFiles};
 use floti_host::platform::socket::{
     Endpoint, LocalListener, LocalSocket, LocalStream, Native as NativeSocket,
 };
-use floti_host::platform::startup;
 use floti_host::server::{HOST_KEY_FILE, HostConfig, RETIRED_FILES, SOCKET_NAME, host_public_key};
 use floti_host::testkit::{
     FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs, record_test_host,
@@ -83,26 +81,8 @@ fn start_request(folder: &Path) -> StartSessionRequest {
 /// error is its log file.
 fn floti_host_command(dirs: &TestDirs) -> Command {
     record_test_host(&binary_endpoint(dirs), &dirs.data);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
-    command
-        .arg("host")
-        .env(DATA_DIR_VAR, &dirs.data)
-        .env(LOG_DIR_VAR, &dirs.logs)
-        .env(CONFIG_DIR_VAR, &dirs.config)
-        .env(RUNTIME_DIR_VAR, &dirs.runtime)
-        .env("HOME", &dirs.home)
-        .env("USERPROFILE", &dirs.home)
-        // Never a real agent: Claude Code is the default backend.
-        .envs(dirs.floti_env())
-        .env_remove("CLAUDE_CONFIG_DIR")
-        .env_remove("SSH_CONNECTION")
-        .env_remove("SSH_CLIENT")
-        .env_remove("SSH_TTY")
-        .env("SHELL", "/bin/sh")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    startup::stoppable(&mut command);
+    let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
+    command.arg("host");
     command
 }
 
