@@ -37,6 +37,9 @@ export default defineConfig({
     // the desktop stays usable while it runs; on CI it has the runner.
     ...(process.env.CI ? {} : { maxWorkers: '25%' }),
     testTimeout: TEST_TIMEOUT,
+    // A hook makes the same worlds a test does (a repository, a store), so it
+    // has the same bound in place of vitest's own 10 s.
+    hookTimeout: TEST_TIMEOUT,
     // One folder per run that every temp folder its tests make lands in,
     // removed when the run ends, crashed workers included (test/run-root.ts).
     // Every project extends this config, so every project runs it.

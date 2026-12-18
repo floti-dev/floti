@@ -17,6 +17,7 @@ export default defineConfig({
     pool: 'forks',
     maxWorkers: 1,
     testTimeout: TEST_TIMEOUT,
+    hookTimeout: TEST_TIMEOUT,
     globalSetup: ['test/run-root.ts']
   }
 })

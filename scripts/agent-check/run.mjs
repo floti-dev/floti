@@ -64,12 +64,14 @@ export function resolveProgram(name, given) {
 /**
  * The processes `root` started, read from `table` (the process table as
  * `readProcessTable` reads it): every process whose parent is `root` or one
- * of them, or, on macOS and Linux, whose process group (`groups`, as
- * `readGroups` reads them) is the one `root` led, started no earlier than
- * `since`, so a pid the OS has given out again is never taken for one. A
- * parent that has exited is still named by its children on Windows; on macOS
- * and Linux they are re-parented, and only their group still says whose they
- * are. The OS gives out no pid while a group still bears it.
+ * of them, started no earlier than `since`, so a pid the OS has given out
+ * again is never taken for one; and, on macOS and Linux, every process in the
+ * group `root` led (`groups`, as `readGroups` reads them), whenever the table
+ * says it started. A parent that has exited is still named by its children
+ * on Windows; on macOS and Linux they are re-parented, and only their group
+ * still says whose they are. No start time is needed there: the OS gives out
+ * no pid while a group bears it, so nothing in that group is older than
+ * `root`.
  */
 export function descendants(table, root, since, groups = new Map()) {
   const found = new Set([root])
@@ -77,7 +79,8 @@ export function descendants(table, root, since, groups = new Map()) {
   while (grew) {
     grew = false
     for (const row of table) {
-      if (!found.has(row.pid) && row.start >= since && (found.has(row.parentPid) || groups.get(row.pid) === root)) {
+      if (found.has(row.pid)) continue
+      if (groups.get(row.pid) === root || (found.has(row.parentPid) && row.start >= since)) {
         found.add(row.pid)
         grew = true
       }
@@ -143,10 +146,12 @@ function end(pid) {
  */
 export function runner(agent, { askWithinMs }) {
   const ended = []
-  // The script's own start: a row started this second or later is one of
-  // ours, with a second's slack for clocks that read whole seconds.
+  // The question's own start: a row started then or later is one of ours,
+  // with slack for start times read in whole seconds. Linux's `ps` adds a
+  // process's ticks to a boot time it keeps in whole seconds, so a start
+  // reads up to two seconds early there.
   const run = (argv, { cwd = process.cwd(), env = process.env, within = askWithinMs } = {}) => {
-    const since = Date.now() - 1000
+    const since = Date.now() - 3000
     const started = Date.now()
     const result = spawnSync(agent.program, [...agent.leading, ...argv], {
       cwd,

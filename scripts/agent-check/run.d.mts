@@ -3,8 +3,8 @@
 import type { ProcessRow } from '../test-leftovers.mjs'
 
 /**
- * The processes `root` started, read from `table`, by parent or by the process
- * group `root` led (`groups`, by pid), started no earlier than `since`.
+ * The processes `root` started, read from `table`: by parent, started no
+ * earlier than `since`, or in the process group `root` led (`groups`, by pid).
  */
 export function descendants(
   table: readonly ProcessRow[],
