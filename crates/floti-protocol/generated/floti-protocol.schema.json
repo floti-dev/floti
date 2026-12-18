@@ -885,6 +885,17 @@
           "description": "The agents folder, as the host spells it.",
           "type": "string"
         },
+        "found": {
+          "default": null,
+          "description": "The ids of the backends in `installed` that this host has now, in its\norder: one whose executable it finds (the one the user chose where\nthey chose one), or one with no executable to find. Read from the\ndisk alone, with no agent CLI run, so a launcher lists them at once;\na CLI's version and sign-in are `setup:status`'s to say. Null from a\nhost before protocol 4.15, whose client asks `setup:status` instead.",
+          "items": {
+            "$ref": "#/$defs/BackendId"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "installed": {
           "default": null,
           "description": "The host's agent backends as they are now, in its order, as the\nwelcome lists them: an agent CLI updated since the connection was\nmade brings its new models and levels here. Null from a host before\nprotocol 4.7, whose welcome's backends stand.",
@@ -13973,5 +13984,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.14"
+  "x-protocolVersion": "4.15"
 }

@@ -17,7 +17,6 @@
 //! outside editor's alike ([`AgentsWatch`]).
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
 
 use floti_protocol::channel::Router;
 use floti_protocol::channels::agents::{
@@ -45,9 +44,6 @@ use crate::session::ClientId;
 use crate::store::Store;
 use crate::workspace::render::render_markdown;
 
-/// How long a listing waits for an agent's choices still being read, as a
-/// welcome does.
-const CHOICES_WITHIN: Duration = Duration::from_secs(3);
 /// What a host whose agents come from no folder says: only a test's host is
 /// one.
 const NO_FOLDER: &str =
@@ -143,16 +139,14 @@ impl AgentsState {
     }
 
     /// The host's backends as they are now: an agent's choices read since
-    /// the connection was made (a CLI updated in place) are offered, a read
-    /// in flight waited for within [`CHOICES_WITHIN`] in all.
+    /// the connection was made (a CLI updated in place) are offered. A read
+    /// that is due is started and not waited for, because a launcher lists
+    /// these as it opens: its client asks again on its next opening, which
+    /// then carries what was read.
     fn installed(&self) -> Vec<BackendDescriptor> {
         let backends = self.hosted.backends();
         for backend in backends {
             backend.read_choices_ahead();
-        }
-        let deadline = Instant::now() + CHOICES_WITHIN;
-        for backend in backends {
-            backend.choices_read_within(deadline.saturating_duration_since(Instant::now()));
         }
         backends
             .iter()
@@ -170,6 +164,7 @@ impl AgentsState {
                 bad: Vec::new(),
                 shipped: Vec::new(),
                 installed: None,
+                found: None,
                 starts_on: None,
             };
             if folder.serves_shipped() {
@@ -333,13 +328,11 @@ impl Feature for Agents {
                 ([client], move || {
                     agents.list().map(|mut listing| {
                         listing.installed = Some(agents.installed());
+                        listing.found = Some(agents.hosted.found_backends());
                         // The host's order, as a start that names nothing
-                        // takes it; a host with no backend names none.
-                        listing.starts_on = agents
-                            .hosted
-                            .backend(None, None)
-                            .ok()
-                            .map(|backend| backend.id().clone());
+                        // takes it, read from the disk alone; a host with
+                        // no backend names none.
+                        listing.starts_on = agents.hosted.listed_start();
                         listing
                     })
                 })

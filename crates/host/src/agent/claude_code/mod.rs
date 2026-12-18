@@ -259,12 +259,23 @@ impl ClaudeCodeBackend {
     /// answer, which is asked again next time.
     pub fn version_check(&self) -> VersionCheck {
         let (program, leading) = self.command();
-        let identity = FileIdentity::of(Path::new(&program));
-        self.version
-            .get_or_ask(&program, identity, || {
-                self.version_output(&program, &leading)
-            })
+        self.said_version(&program, &leading)
             .map_or(VersionCheck::Unknown, |said| TESTED_VERSIONS.check(&said))
+    }
+
+    /// What `program`, with `leading` before it, says its version is: kept
+    /// while the file it runs is unchanged and asked again once it changes.
+    /// The file it runs is the first leading argument where there is one (a
+    /// script the program runs), so the same interpreter running another
+    /// script, or none, is asked for its own.
+    fn said_version(&self, program: &OsString, leading: &[OsString]) -> Option<String> {
+        let file = leading
+            .first()
+            .map_or_else(|| Path::new(program), Path::new);
+        self.version
+            .get_or_ask(program, FileIdentity::of(file), || {
+                self.version_output(program, leading)
+            })
     }
 
     /// What `program`, with `leading` before it, prints for `--version`, or
@@ -1050,18 +1061,16 @@ impl ExecutableSetup for ClaudeCodeBackend {
         launcher::Native.find(program)
     }
 
-    /// Asked afresh, and recorded as what that executable says while the
-    /// file it runs is unchanged, so a launch's warning follows what setup
-    /// and doctor heard.
+    /// What that executable says, kept while the file it runs is unchanged
+    /// and asked again once it changes, as a launch's check keeps it: setup,
+    /// doctor and a launch's warning hear the same answer, and asking twice
+    /// runs it once.
     fn version(&self, chosen: Option<&Path>) -> Option<String> {
         let (program, leading) = match chosen {
             Some(chosen) => (chosen.as_os_str().to_owned(), Vec::new()),
             None => (self.found_program(), self.settings.leading_args.clone()),
         };
-        let said = self.version_output(&program, &leading)?;
-        self.version
-            .record(&program, FileIdentity::of(Path::new(&program)), &said);
-        Some(said)
+        self.said_version(&program, &leading)
     }
 
     fn version_command(&self) -> &str {

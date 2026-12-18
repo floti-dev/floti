@@ -32,19 +32,24 @@ export function launchRequestToHost(req: LaunchSessionRequest): P.LaunchSessionR
  * order, each with the models, effort levels and Auto its descriptor offers,
  * and whether its sandbox runs what stays in the workspace unasked.
  *
- * The host lists every adapter it has, installed or not, so `setup` (the
- * host's `setup:status`) says which are: one it reports not installed is
- * left out, and one it reports nothing for has no executable to find and
- * always runs, as the host's own launch order counts it. With no `setup`
- * (the host could not say) every agent backend is kept.
+ * The host lists every adapter it has, installed or not, so `present` says
+ * which it has. From a host since protocol 4.15 it is the ids the listing
+ * says the host found (`AgentsListing.found`, read from the disk with no
+ * agent CLI run), and only those are kept. From an older host it is its
+ * `setup:status`: one it reports not installed is left out, and one it
+ * reports nothing for has no executable to find and always runs, as the
+ * host's own launch order counts it. With neither (the host could not say)
+ * every agent backend is kept.
  */
 export function installedBackends(
   backends: readonly P.BackendDescriptor[],
-  setup: P.SetupStatus | null = null
+  present: readonly string[] | P.SetupStatus | null = null
 ): InstalledBackend[] {
+  const has = (id: string): boolean =>
+    present === null ? true : isFound(present) ? present.includes(id) : (present.backends[id]?.installed ?? true)
   return backends
     .filter((backend) => backend.features.some((feature) => feature !== 'run'))
-    .filter((backend) => setup?.backends[backend.id]?.installed ?? true)
+    .filter((backend) => has(backend.id))
     .map((backend) => ({
       id: backend.id,
       name: backend.name,
@@ -55,6 +60,10 @@ export function installedBackends(
       sandboxRunsWorkspaceActions: backend.sandboxRunsWorkspaceActions,
       ...(backend.resumeCommand === null ? {} : { resumeCommand: backend.resumeCommand })
     }))
+}
+
+function isFound(present: readonly string[] | P.SetupStatus): present is readonly string[] {
+  return Array.isArray(present)
 }
 
 /** Each model's levels, as the descriptor lists them. */
@@ -72,6 +81,9 @@ const DEFAULT_AGENT = 'default'
  * its backends (no file) is what a start without an agent gets, so it is not
  * offered: No agent is that. A `default.md` the user wrote is an agent like
  * any other, and so is a shipped agent a host serves with no folder.
+ *
+ * Which backends the host has comes from the listing where it says
+ * (`found`, protocol 4.15), and from `setup` otherwise.
  */
 export function launchAgentsFromHost(
   listing: P.AgentsListing,
@@ -85,7 +97,7 @@ export function launchAgentsFromHost(
     bad: listing.bad.map(badAgentFromHost),
     // A host from 4.7 lists its backends as they are now (an agent CLI
     // updated since the connection was made); an older one's welcome stands.
-    backends: installedBackends(listing.installed ?? backends, setup),
+    backends: installedBackends(listing.installed ?? backends, listing.found ?? setup),
     ...(listing.startsOn === undefined || listing.startsOn === null ? {} : { startsOn: listing.startsOn }),
     folder: listing.folder,
     readOnly: listing.readOnly,

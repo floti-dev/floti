@@ -172,6 +172,23 @@ pub fn availability(backend: &dyn AgentBackend, chosen: Option<&str>) -> Backend
     }
 }
 
+/// Whether `backend` can run here as far as the disk tells, with `chosen`
+/// the executable the user picked for it: Missing when its executable is not
+/// there, NotSetUp while its own first-run setup is not finished, else Ready.
+/// No agent CLI is run, not even its sign-in check, so a listing that opens
+/// a launcher answers at once; a start reads [`availability`], sign-in
+/// included, when it runs.
+pub fn presence(backend: &dyn AgentBackend, chosen: Option<&str>) -> Availability {
+    let present = backend.executable().is_none() || executable_of(backend, chosen).0.is_some();
+    if !present {
+        Availability::Missing
+    } else if backend.unfinished_setup().is_some() {
+        Availability::NotSetUp
+    } else {
+        Availability::Ready
+    }
+}
+
 /// Availability read once per backend for the length of one question (one
 /// `agents_available`, one start), so a backend asked about by several
 /// agents runs its sign-in check once. Made fresh for each question, so

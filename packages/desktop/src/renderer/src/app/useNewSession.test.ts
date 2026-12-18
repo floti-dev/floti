@@ -55,7 +55,7 @@ describe('useNewSession', () => {
     await waitFor(() => expect(bridge.invoked('history:sessions')).toHaveLength(2))
   })
 
-  it('reads the host’s agents when it opens, afresh each time, and has none when they cannot be read', async () => {
+  it('reads the host’s agents when it opens, afresh each time showing the last answer meanwhile, and has none when they cannot be read', async () => {
     const agents: LaunchAgents = {
       agents: [],
       bad: [],
@@ -76,10 +76,39 @@ describe('useNewSession', () => {
     })
     act(() => result.current.hide())
     act(() => result.current.show(null))
-    expect(result.current.agents).toBeNull()
+    // The programs are listed as it opens: the last answer stands while the
+    // host is asked again.
+    expect(result.current.agents).toEqual(agents)
     await waitFor(() => expect(result.current.agents).toEqual({ agents: [], bad: [], backends: [], folder: '', readOnly: null, shipped: [] }))
     expect(bridge.invoked('agents:list')).toHaveLength(2)
     expect(result.current.error).toBeNull()
+  })
+
+  it('shows no other host’s agents, and reads them again when the host says they changed', async () => {
+    const listing = (id: string): LaunchAgents => ({
+      agents: [],
+      bad: [],
+      backends: [{ id, name: id, models: [], efforts: [], auto: false }],
+      folder: '',
+      readOnly: null,
+      shipped: []
+    })
+    let answer = listing('claude-code')
+    bridge.answer('agents:list', () => answer)
+    remoteBridge('far').answer('agents:list', () => listing('other-agent'))
+    const { result } = renderHook(() => useNewSession())
+    act(() => result.current.show(null))
+    await waitFor(() => expect(result.current.agents).toEqual(listing('claude-code')))
+
+    // A read behind the opening found Codex installed: the open launcher shows it.
+    answer = listing('codex')
+    act(() => bridge.emit('agents:changed', { names: [] }))
+    await waitFor(() => expect(result.current.agents).toEqual(listing('codex')))
+
+    remoteBridge('far').answer('history:projects', () => [])
+    act(() => result.current.setHost('far'))
+    expect(result.current.agents).toBeNull()
+    await waitFor(() => expect(result.current.agents).toEqual(listing('other-agent')))
   })
 
   it('launches at the pane’s grid, and says what could not be composed', async () => {

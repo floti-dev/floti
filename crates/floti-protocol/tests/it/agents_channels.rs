@@ -187,6 +187,7 @@ fn every_agents_payload_survives_a_frame() {
                 description: "Leads the work".into(),
             }],
             installed: None,
+            found: Some(vec![BackendId::new("codex")]),
             starts_on: Some(BackendId::new("codex")),
         },
     );

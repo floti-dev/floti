@@ -53,6 +53,11 @@ impl FakeAntigravity {
         std::fs::write(self.state.join("fake-signed-out"), "").expect("write fake-signed-out");
     }
 
+    /// Makes `agy login --status` never answer.
+    pub fn hang_on_sign_in(&self) {
+        std::fs::write(self.state.join("fake-login-hang"), "").expect("write fake-login-hang");
+    }
+
     /// Makes `agy login --status` and `agy models` answer as agy does
     /// offline.
     pub fn go_offline(&self) {
@@ -87,8 +92,8 @@ impl FakeAntigravity {
         <[u32; 2]>::try_from(pids).ok()
     }
 
-    /// Each question Floti put to it (`login --status`, `models`), in the
-    /// order asked.
+    /// Each question Floti put to it (`--version`, `login --status`,
+    /// `models`), in the order asked.
     pub fn asked(&self) -> Vec<String> {
         std::fs::read_to_string(self.state.join("fake-asks.log"))
             .map(|asked| asked.lines().map(str::to_owned).collect())

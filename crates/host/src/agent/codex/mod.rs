@@ -917,18 +917,13 @@ impl ExecutableSetup for CodexBackend {
         let executable = chosen
             .map(Path::to_path_buf)
             .or_else(|| self.executable_found())?;
-        let answer = self.ask(executable.as_os_str(), &["--version"]).answer()?;
-        let said = answer.stdout.trim();
-        if !(answer.succeeded && !said.is_empty()) {
-            return None;
-        }
-        // Setup and the status checks ask afresh; what they hear is the
-        // version a launch checks, and a catalog kept for another version is
-        // not served after this one has been seen.
+        // Kept while the file it runs is unchanged, as a launch's check keeps
+        // it: setup and the status checks hear what a launch checks, asking
+        // twice runs it once, and a catalog kept for another version is not
+        // served after this one has been seen.
         let identity = FileIdentity::of(&executable);
         self.catalogs
-            .reported(&executable.into_os_string(), identity, said);
-        Some(said.to_owned())
+            .version(&executable.into_os_string(), identity, &self.session_env())
     }
 
     fn version_command(&self) -> &str {

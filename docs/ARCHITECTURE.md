@@ -828,12 +828,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     writes a fixed modified time and often the same script; read without
     running anything). The version is kept the way every backend keeps its
     own (`agent/kept_version.rs`, Claude Code's too): for the executable and
-    that identity, recorded by whatever asked last, a launch, setup or
-    doctor, so all three follow an update together. While that file is unchanged nothing is run,
+    that identity, kept by whatever asked first, a launch, setup or doctor,
+    and asked again by the first of them to see the file changed, so all
+    three follow an update together. While that file is unchanged nothing is run,
     so opening a launcher (`agents:list`) starts no process. Once it changes
     the version is asked again before the catalog is used: the same version
-    keeps it, any other reads the catalog afresh, and a version setup or the
-    status checks see drops a catalog kept for another, so an update in place
+    keeps it, any other reads the catalog afresh, and a new version setup or
+    the status checks see drops a catalog kept for another, so an update in place
     (`npm i -g @openai/codex`) shows its models without a host restart and
     an older version's catalog is never served for a newer one. A launch,
     and a start judging an agent's effort with no model
@@ -1077,8 +1078,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   marked as shared with it (`AGENTS.md` and `.agents/`, Codex's and
   Antigravity's), and a host before 4.11 (no `backends`) the
   Claude-shaped flags it always had. Its Start names the backend
-  `agents:list`'s `startsOn` gives: the host's own launch order with what is
-  ready now (`server/hosted/launch_backend.rs`). A config scope exists when
+  `agents:list`'s `startsOn` gives: the host's own launch order with what
+  the disk shows is installed and set up, asking no program whether it is
+  signed in (`Hosted::listed_start`, `server/hosted/launch_backend.rs`); the
+  start reads the sign-in and takes the next ready program where it must. A config scope exists when
   a folder holds any backend's project files at its top
   (`agent_config/tree.rs`, `project_scope`, from
   `ConfigAgents::project_markers`), never a list of its own.
@@ -1178,19 +1181,32 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   credential. A backend with nothing to find or no sign-in to check is
   Ready. It is read when asked and never kept, so an install or a sign-in
   after the host started is seen at once: setup and doctor, setup's
-  `installed` (which the launchers' installed list reads, with the version
-  answered), the host's launch order, `agents_available` and a child's start
-  all read it. A launch that names no
+  `installed` (with the version answered), the host's launch order,
+  `agents_available` and a child's start all read it. A launch that names no
   backend - a project's Start, the tree's `+`, a project page, a profile on
   Default, a plugin's session, the desktop's plain start - sends none and
   takes that order; an agent's own list of backends still narrows what its
   start can run on. A plugin's session dialog names the program the order
   chose and its program, and a yes starts that one.
+- The launchers' installed list never waits on a program. `agents:list`
+  names the backends the host has (`found`, protocol 4.15): each whose
+  executable is there, the chosen one where the user chose one, read from
+  the disk alone (`Hosted::found_backends`), so a program that is slow to answer
+  `--version` or is not signed in is still listed; its version and sign-in
+  are Settings', doctor's and setup's to show. The listing starts a due
+  catalog read and does not wait for it. The window keeps each host's last
+  answer (`renderer/src/app/host/agents.ts`) and gives it to a launcher at
+  once, reading it again behind each ask, on each connection and on
+  `agents:changed`; a read that differs is told on `agents:changed` with no
+  names, so an open launcher shows it. For a host before 4.15 the window
+  narrows by `setup:status` as before. `setup:status` itself runs a program's
+  `--version` only when the file it runs changed (`KeptVersion`), and its
+  sign-in check each time.
 - A pane's `+` menu has one session row per backend installed on the host it
   opens on, by name, the default first with Ctrl+N's hint; each opens the
-  session popover on its backend. While the host's backends are being read
-  the menu has one Session row, and the launchers start on the default and
-  name it. The profile editor's Default names the program it means.
+  session popover on its backend. Until the host has answered once the menu
+  has one Session row, and the launchers start on the default and name it.
+  The profile editor's Default names the program it means.
 - A launcher's Backend picker (Ctrl+N's, and the session popover's between
   Agent and Profile) lists the agent backends of the host it starts on, in
   the host's order, and shows only with two or more; it chooses the

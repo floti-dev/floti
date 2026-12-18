@@ -252,3 +252,24 @@ fn one_question_asks_each_backend_once() {
         Availability::SignedOut
     );
 }
+
+/// Presence reads the disk alone: a CLI that is not there is Missing, one
+/// that is there is Ready whether or not it is signed in, and its sign-in
+/// check is never asked.
+#[test]
+fn presence_asks_no_sign_in_and_tells_only_whether_the_cli_is_there() {
+    let dirs = TestDirs::new();
+    let program = dirs.root().join("cli");
+    let cli = Cli::at(program.clone());
+    assert_eq!(presence(&cli, None), Availability::Missing);
+    install(&program);
+    cli.sign(Some(false));
+    assert_eq!(presence(&cli, None), Availability::Ready);
+    cli.sign(None);
+    assert_eq!(presence(&cli, None), Availability::Ready);
+    assert_eq!(
+        presence(&Shell(BackendId::new("shell")), None),
+        Availability::Ready
+    );
+    assert_eq!(cli.asked(), 0, "no sign-in check was run");
+}
