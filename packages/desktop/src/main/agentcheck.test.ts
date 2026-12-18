@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PATIENCE, TEST_TIMEOUT } from '../../../../test/patience'
 import { writeFakeAgent } from '../../../../test/fake-agents/programs.mjs'
-import { descendants, inRange } from '../../../../scripts/agent-check/run.mjs'
+import { descendants, inRange, parseGroups } from '../../../../scripts/agent-check/run.mjs'
 import type { ProcessRow } from '../../../../scripts/test-leftovers.mjs'
 import { REPO_ROOT } from '../../scripts/test-posix.mjs'
 
@@ -31,6 +31,18 @@ describe('what a run left', () => {
     // 11 and 12 descend from 10; 13 names 10 as its parent but is older: a pid given out again.
     expect(descendants(table, 10, 90).sort()).toEqual([11, 12])
     expect(descendants(table, 99, 0)).toEqual([])
+  })
+
+  it('takes in what the process group the run led still holds once its parent has gone, whatever start it reads', () => {
+    // 10 led group 10 and was killed; 11 was re-parented to init (1) and 12
+    // to a subreaper (7), and only their group still says whose they are. 13
+    // is in the group with a start read early, as Linux's whole-second boot
+    // time gives one; 14 is in another group; 15 is 12's child in a group of
+    // its own; 16 is 14's child, older than the run.
+    const table = [row(11, 1, 100), row(12, 7, 100), row(13, 1, 89), row(14, 1, 100), row(15, 12, 101), row(16, 14, 50)]
+    const groups = parseGroups(' 11    10\n12 10\n   13    10\n14 14\n15 15\n16 14\nnot a row\n')
+    expect(descendants(table, 10, 90, groups).sort()).toEqual([11, 12, 13, 15])
+    expect(descendants(table, 10, 90)).toEqual([])
   })
 
   it('reads a version against a tested range, its top excluded', () => {

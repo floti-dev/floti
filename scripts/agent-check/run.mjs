@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { readProcessTable } from '../test-leftovers.mjs'
+import { readProcessTable, startSlackMs } from '../test-leftovers.mjs'
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -65,17 +65,22 @@ export function resolveProgram(name, given) {
  * The processes `root` started, read from `table` (the process table as
  * `readProcessTable` reads it): every process whose parent is `root` or one
  * of them, started no earlier than `since`, so a pid the OS has given out
- * again is never taken for one. A parent that has exited is still named by
- * its children on Windows; on macOS and Linux they are re-parented, and the
- * process group the run led ends them instead.
+ * again is never taken for one; and, on macOS and Linux, every process in the
+ * group `root` led (`groups`, as `readGroups` reads them), whenever the table
+ * says it started. A parent that has exited is still named by its children
+ * on Windows; on macOS and Linux they are re-parented, and only their group
+ * still says whose they are. No start time is needed there: the OS gives out
+ * no pid while a group bears it, so nothing in that group is older than
+ * `root`.
  */
-export function descendants(table, root, since) {
+export function descendants(table, root, since, groups = new Map()) {
   const found = new Set([root])
   let grew = true
   while (grew) {
     grew = false
     for (const row of table) {
-      if (!found.has(row.pid) && found.has(row.parentPid) && row.start >= since) {
+      if (found.has(row.pid)) continue
+      if (groups.get(row.pid) === root || (found.has(row.parentPid) && row.start >= since)) {
         found.add(row.pid)
         grew = true
       }
@@ -83,6 +88,34 @@ export function descendants(table, root, since) {
   }
   found.delete(root)
   return [...found]
+}
+
+/** Each process's group from `ps -A -o pid=,pgid=` output, by pid. */
+export function parseGroups(text) {
+  const groups = new Map()
+  for (const line of text.split('\n')) {
+    const match = /^\s*(\d+)\s+(\d+)\s*$/.exec(line)
+    if (match) groups.set(Number(match[1]), Number(match[2]))
+  }
+  return groups
+}
+
+/** Each process's group on macOS and Linux, by pid; empty on Windows, which has none, or when `ps` cannot say. */
+export function readGroups(platform = process.platform, run = execFileSync) {
+  if (platform !== 'darwin' && platform !== 'linux') return new Map()
+  try {
+    return parseGroups(
+      run('ps', ['-A', '-o', 'pid=,pgid='], {
+        encoding: 'utf8',
+        windowsHide: true,
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, LC_ALL: 'C' }
+      })
+    )
+  } catch {
+    return new Map()
+  }
 }
 
 /** Ends `pid` and, on macOS and Linux, the group it leads. */
@@ -113,10 +146,12 @@ function end(pid) {
  */
 export function runner(agent, { askWithinMs }) {
   const ended = []
-  // The script's own start: a row started this second or later is one of
-  // ours, with a second's slack for clocks that read whole seconds.
+  // The question's own start: a row started then or later is one of ours,
+  // with the slack the process table reads starts with. It is kept as small
+  // as the table allows: a pid given out again inside it would have
+  // `taskkill /T` end a stranger's tree.
   const run = (argv, { cwd = process.cwd(), env = process.env, within = askWithinMs } = {}) => {
-    const since = Date.now() - 1000
+    const since = Date.now() - startSlackMs()
     const started = Date.now()
     const result = spawnSync(agent.program, [...agent.leading, ...argv], {
       cwd,
@@ -131,7 +166,7 @@ export function runner(agent, { askWithinMs }) {
     const tookMs = Date.now() - started
     if (result.pid !== undefined && result.pid > 0) {
       const table = readProcessTable() ?? []
-      for (const pid of descendants(table, result.pid, since)) {
+      for (const pid of descendants(table, result.pid, since, readGroups())) {
         const row = table.find((each) => each.pid === pid)
         ended.push(`${row?.name ?? pid} (${argv.join(' ')})`)
         end(pid)

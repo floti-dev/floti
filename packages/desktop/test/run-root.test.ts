@@ -77,9 +77,11 @@ describe("a vitest run's root", () => {
     expect(tmpdir()).toBe(outer)
   })
 
-  it("gives the crash fixture's run the suite's test timeout", () => {
+  it("gives the crash fixture's run the suite's test timeout, and every hook the same", () => {
     expect(config.test?.testTimeout).toBe(TEST_TIMEOUT)
+    expect(config.test?.hookTimeout).toBe(TEST_TIMEOUT)
     expect(crashRunConfig.test?.testTimeout).toBe(TEST_TIMEOUT)
+    expect(crashRunConfig.test?.hookTimeout).toBe(TEST_TIMEOUT)
   })
 
   // The crashed run's one test may take its whole timeout; the run starting

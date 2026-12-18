@@ -14,6 +14,7 @@ export default defineConfig({
     environment: 'node',
     pool: 'forks',
     testTimeout: TEST_TIMEOUT,
+    hookTimeout: TEST_TIMEOUT,
     globalSetup: [fileURLToPath(new URL('../../../../test/run-root.ts', import.meta.url))]
   }
 })

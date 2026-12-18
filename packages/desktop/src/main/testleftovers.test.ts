@@ -13,6 +13,7 @@ import {
   processName,
   readProcessTable,
   selectLeftovers,
+  startSlackMs,
   type InspectIo,
   type ProcessRow,
   type ProcessTraits,
@@ -351,6 +352,14 @@ describe('what the leftover check selects', () => {
 })
 
 describe('the per-OS process listing', () => {
+  it("reads a start as early as the OS's listing can: a second on Windows, three where ps rounds", () => {
+    // Windows' CreationDate is exact; a wider window only lets a pid given
+    // out again pass for one of a run's own.
+    expect(startSlackMs('win32')).toBe(1000)
+    expect(startSlackMs('linux')).toBe(3000)
+    expect(startSlackMs('darwin')).toBe(3000)
+  })
+
   it('names a process the same way on every OS', () => {
     expect(processName('node.exe')).toBe('node')
     expect(processName('Floti-Fake-Agent.EXE')).toBe('floti-fake-agent')
