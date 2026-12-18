@@ -9,7 +9,7 @@ export interface FakeAgent {
   npmPackage?: string
 }
 
-export type FakeBackend = 'claude-code' | 'codex' | 'other-agent'
+export type FakeBackend = 'claude-code' | 'codex' | 'antigravity' | 'other-agent'
 
 export const FAKE_AGENTS: Readonly<Record<FakeBackend, Readonly<FakeAgent>>>
 

@@ -747,7 +747,37 @@ in the shared run-log shape, with `conversation` (a UUID it picks), `config`
   `/shell`, `/report`, `/flood`, `/exit`, `/crash`), `/mcp` naming a server
   by its Floti name or its key.
 
-### Other agent (`other-agent.mjs`)
+### Antigravity (`antigravity.mjs`)
+
+Antigravity's `agy` 1.6.0 as the re-proof measured it, for the contract
+suite's `antigravity` part and `pnpm dev --drive`. The host's testkit runs it
+as Node on its script (`FakeAntigravity::install(&dirs)`), and TypeScript
+writes it as a batch file or shell script named `agy` (`writeFakeAgent(bin,
+'antigravity')`). It refuses to start without `FLOTI_ANTIGRAVITY_STATE_DIR`,
+the state root a test gives it in place of `~/.gemini/antigravity-cli`, so
+no test reaches the real one, and writes `<state>/fake-agent/<pid>.json` in
+the shared run-log shape. Its header in the script lists every behaviour; a
+test reaches these through `FakeAntigravity`:
+
+- `install` writes the record of a finished onboarding
+  (`cache/onboarding.json`), as an agy a person has run once has;
+  `forget_onboarding` takes it away, and the TUI then opens on the
+  colour-scheme screen with no report until Enter, logged as
+  `onboardingShown`.
+- `login --status` answers signed in (exit 0, an `example.com` account),
+  signed out (`sign_out`, exit 1) or offline (`go_offline`, exit 1, could not
+  verify saved credentials), in 1.6.0's words.
+- `models` lists 1.6.0's catalog, one `<model>-<effort>` id a line, or the
+  ids `list_models` gives; offline it fails as agy does, and after
+  `hang_on_catalog` it never answers and holds its output open with a process
+  of its own (`hung_pids`), for the tests that a catalog agy never gives
+  holds up nothing past its bound. `--model` and `--effort` are logged as
+  `model` and `effort`, and an effort the model lacks is refused, exit 1.
+- Each `login --status` and `models` it is asked is a line of
+  `fake-asks.log` (`asked`), so a test shows which questions a start put.
+- `--version` says `1.6.0`, or what `report_version` writes.
+
+
 
 A second agent shaped unlike Claude Code, for tests that must not assume one
 agent: a parent on one backend starting children on another, and an agent
@@ -1066,21 +1096,29 @@ something other than Floti:
 Compatibility with the real `claude` CLI changes with every CLI release, and
 depends on what is installed on the machine, so it cannot be deterministic.
 The diagnostic drivers cover it on demand: `pnpm claude-check` and
-`pnpm fidelity` for the terminal, `pnpm codex-check` for the real Codex CLI,
+`pnpm fidelity` for the terminal, `pnpm agent-check codex|antigravity` for
+the real Codex and Antigravity CLIs,
 and `scripts/drive-dev.mjs` for looking at a running dev build. The `dev`
 skill (`.claude/skills/dev`) describes them. None of them has to pass before
 a change is done.
 
-### Checking the real Codex CLI
+### Checking a real agent CLI
 
-`pnpm codex-check` (`scripts/codex-check.mjs`) runs the `codex` installed on
-this machine, started as the host starts it (on Windows, Node on the npm
-package's script), and compares it with what the Codex backend and the fake
-assume. Run it by hand after Codex updates and before widening
-`TESTED_VERSIONS` in `crates/host/src/agent/codex/mod.rs`; no test, suite or
-CI runs it. It makes no model call and starts no session, keeps its folders
-under one temp folder it removes, never reads Codex's config folder, and
-prints only the way `codex login status` says it is signed in.
+`pnpm agent-check <agent>` (`scripts/agent-check.mjs`, each agent's groups in
+`scripts/agent-check/<agent>.mjs`) runs the agent CLI installed on this
+machine, started as the host starts it (on Windows, Node on an npm package's
+script; any other batch file through `cmd.exe`), and compares it with what
+its backend and its fake assume. Run it by hand after the CLI updates and
+before widening the backend's `TESTED_VERSIONS`; no test, suite or CI runs
+it against a real CLI. It makes no model call and starts no session, keeps
+its folders under one temp folder it removes, and bounds every question.
+Whatever a question leaves running, the process tree it started included,
+is ended once it answers or runs out of time, so it leaves no CLI process
+behind; a last `processes` line says what it had to end.
+`pnpm codex-check` is `pnpm agent-check codex`.
+
+Codex (`pnpm agent-check codex`) never reads Codex's config folder and prints
+only the way `codex login status` says it is signed in.
 
 | group | answers |
 |---|---|
@@ -1091,9 +1129,23 @@ prints only the way `codex login status` says it is signed in.
 | `config` | `-c developer_instructions` (quotes, a Windows path, Unicode) and `project_root_markers` reach `codex debug prompt-input` |
 | `command-line` | the longest `developer_instructions` that arrives whole, by bisection, and the command line that took |
 
-`--only=<group>[,<group>]` runs some, `--codex=<path>` checks another
-install, `--out=<file>` writes the results as JSON. Each line is `ok`,
-`differs` (a fixture or the tested range to update) or `fails` (Floti's use
-of Codex would break); it exits 1 when a group fails. A `differs` is
-followed up by changing the fake (`test/fake-agents/codex.mjs`) to match what
-the real CLI does, and a `fails` by changing the backend.
+Antigravity (`pnpm agent-check antigravity`) prints of `agy login --status`
+only whether it is signed in, never the account, and opens no credential.
+
+| group | answers |
+|---|---|
+| `version` | `agy --version`, against the tested range and the fake's version |
+| `help` | every flag, mode and effort Floti passes is in `agy --help`, and `login` takes `--status` |
+| `login` | `agy login --status` gives an answer the sign-in check reads, and which |
+| `models` | `agy models` lists ids the catalog reader takes, read as base models and levels, and how long it took |
+| `config` | the state root is there, its onboarding record says setup is finished, and which keys a launch's settings set over the user's `settings.json` (names only) |
+
+`--only=<group>[,<group>]` runs some, `--program=<path>` checks another
+install (`--codex=<path>` too, for Codex), `--within=<ms>` bounds each
+question in place of the agent's own bound, and `--out=<file>` writes the
+results as JSON. Each line is `ok`, `differs` (a fixture or the tested range
+to update) or `fails` (Floti's use of the agent would break); it exits 1
+when a group fails. A `differs` is followed up by changing the fake
+(`test/fake-agents/<agent>.mjs`) to match what the real CLI does, and a
+`fails` by changing the backend. `src/main/agentcheck.test.ts` runs it only
+against the fake agy.

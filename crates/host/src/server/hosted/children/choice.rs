@@ -1,7 +1,14 @@
 //! Which backend an agent's start runs on, among the ones the agent allows
 //! on this host, from what each can do and whether it can run here now
 //! ([`availability`](crate::agent::availability)).
+//!
+//! Whether a backend can run here now is read only when the choice comes to
+//! it, since its sign-in check may be a process of its own (Antigravity's
+//! `agy login --status`): a start reads the backends it can take in the
+//! agent's order and stops at the first that is Ready, so a child start
+//! pays for no check of a backend it does not start.
 
+use std::cell::OnceCell;
 use std::sync::Arc;
 
 use crate::agent::AgentBackend;
@@ -22,27 +29,52 @@ pub(crate) enum Starter {
     Person,
 }
 
+/// How a candidate's availability is read, the first time it is asked for.
+pub(super) type ReadAvailability<'a> = &'a dyn Fn(&dyn AgentBackend) -> BackendAvailability;
+
 /// One backend the agent allows, with why it cannot run the agent
 /// (`refusal`, from its capabilities and the agent's policy) and whether it
-/// can run here now.
+/// can run here now, read the first time it is asked for.
 pub(super) struct Candidate<'a> {
     pub backend: &'a Arc<dyn AgentBackend>,
     pub refusal: Option<String>,
-    pub availability: BackendAvailability,
+    read: ReadAvailability<'a>,
+    availability: OnceCell<BackendAvailability>,
 }
 
-impl Candidate<'_> {
+impl<'a> Candidate<'a> {
+    /// `backend`, refused for `refusal` or not, whose availability `read`
+    /// reads when it is first asked for.
+    pub fn new(
+        backend: &'a Arc<dyn AgentBackend>,
+        refusal: Option<String>,
+        read: ReadAvailability<'a>,
+    ) -> Self {
+        Self {
+            backend,
+            refusal,
+            read,
+            availability: OnceCell::new(),
+        }
+    }
+
+    /// Whether it can run here now, read once, the first time it is asked.
+    pub fn availability(&self) -> &BackendAvailability {
+        self.availability
+            .get_or_init(|| (self.read)(self.backend.as_ref()))
+    }
+
     fn capable(&self) -> bool {
         self.refusal.is_none()
     }
 
     fn state(&self) -> Availability {
-        self.availability.state
+        self.availability().state
     }
 
     /// Why it cannot run here now, naming its CLI: `None` when it can.
     pub fn unavailable(&self) -> Option<String> {
-        self.availability.reason(self.backend.name())
+        self.availability().reason(self.backend.name())
     }
 }
 
@@ -71,10 +103,22 @@ pub(super) fn automatic(
     candidates: &[Candidate<'_>],
     starter: Starter,
 ) -> Option<Result<Arc<dyn AgentBackend>, String>> {
-    if let Some(first) = runnable(candidates).first() {
-        return Some(Ok(Arc::clone(first.backend)));
-    }
     let capable: Vec<&Candidate<'_>> = candidates.iter().filter(|each| each.capable()).collect();
+    // Read in order, and only until one is Ready: what [`runnable`] would
+    // put first, without reading a backend after it.
+    let mut unknown = None;
+    for each in &capable {
+        match each.state() {
+            Availability::Ready => return Some(Ok(Arc::clone(each.backend))),
+            Availability::Unknown => {
+                unknown.get_or_insert(each.backend);
+            }
+            Availability::SignedOut | Availability::NotSetUp | Availability::Missing => {}
+        }
+    }
+    if let Some(backend) = unknown {
+        return Some(Ok(Arc::clone(backend)));
+    }
     if starter == Starter::Person
         && let Some(first) = capable
             .iter()

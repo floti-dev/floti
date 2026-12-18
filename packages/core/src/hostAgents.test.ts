@@ -53,6 +53,21 @@ describe('the agents on a host being added', () => {
     expect(row?.fix).toContain('no sign-in check')
   })
 
+  it('Antigravity is named, with agy, its installer and its own login line', () => {
+    const agy = installed({ state: 'known', value: false }, { version: '1.6.0', semver: '1.6.0' })
+    expect(describeAgents({ antigravity: agy }, 'linux')[0]).toEqual({
+      id: 'antigravity',
+      name: 'Antigravity',
+      version: 'agy 1.6.0',
+      installed: true,
+      signIn: 'notSignedIn',
+      fix: 'Sign in by running agy login there once, in a terminal. Floti never handles its sign-in.'
+    })
+    expect(describeAgents({ antigravity: missing }, 'windows')[0]?.fix).toBe(
+      'Install it there with irm https://antigravity.google/cli/install.ps1 | iex'
+    )
+  })
+
   it('an agent Floti has no table entry for is listed by its id, with no command named', () => {
     expect(describeAgents({ other: { ...missing } }, 'linux')).toEqual([
       { id: 'other', name: 'other', version: null, installed: false, signIn: 'unknown', fix: 'other is not installed there.' }
@@ -66,6 +81,8 @@ describe('a backend as a row names it', () => {
     expect(backendName('shell')).toBe('Plain tab')
     expect(backendName('codex')).toBe('Codex')
     expect(isBackendId('Codex')).toBe(false)
+    expect(backendName('antigravity')).toBe('Antigravity')
+    expect(isBackendId('Antigravity')).toBe(false)
     expect(backendName('other-agent')).toBe('other-agent')
     // An id that names a property of every object is still just an id.
     expect(backendName('constructor')).toBe('constructor')

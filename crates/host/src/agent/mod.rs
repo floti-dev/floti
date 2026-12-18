@@ -43,6 +43,7 @@
 pub mod antigravity;
 pub mod ask;
 pub mod availability;
+pub mod catalogs;
 pub mod claude_code;
 pub mod codex;
 pub(crate) mod config_listing;
@@ -159,6 +160,15 @@ pub trait AgentBackend: Send + Sync {
 
     /// Whether the agent is signed in, decided without opening a credential.
     fn sign_in(&self) -> Option<&dyn SignInCheck> {
+        None
+    }
+
+    /// The command a person runs once to finish the agent's own first-run
+    /// setup, while it is not finished: until then the agent stops on a
+    /// screen of its own that nobody at a child's terminal answers. `None`,
+    /// the default, when it is finished or the agent has none. Read from the
+    /// agent's own state, without running it, before its sign-in is asked.
+    fn unfinished_setup(&self) -> Option<&'static str> {
         None
     }
 
@@ -475,6 +485,14 @@ pub trait HookBinding: Send + Sync {
     /// the agent's own config. The host has written the launch's rules into
     /// `folder` already, and adds `FLOTI_LAUNCH_DIR` itself.
     fn give(&self, hook: &HookCommand, folder: &LaunchFolder) -> Result<Registration>;
+
+    /// Whether the agent runs the hook through the system's own command
+    /// processor in a way that also runs the user's own commands first
+    /// ([`crate::platform::command_shell::CommandShell::system_auto_run`]),
+    /// whose output would spoil the hook's answer. No by default.
+    fn runs_auto_run_first(&self) -> bool {
+        false
+    }
 }
 
 /// Reopens a conversation.

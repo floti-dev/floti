@@ -1,5 +1,6 @@
 //! Running one of an agent's own commands (Codex's `--version` or
-//! `debug models`, Claude Code's `stop <job>`) with no window and reading
+//! `debug models`, Antigravity's `models` or `login --status`, Claude Code's
+//! `stop <job>`) with no window and reading
 //! what it printed, within a bound.
 //!
 //! An agent CLI may wait on the network, on a sandbox it sets up or on
@@ -34,6 +35,9 @@ const POLL: Duration = Duration::from_millis(10);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     pub succeeded: bool,
+    /// The exit code, where the program exited with one (not ended by a
+    /// signal).
+    pub code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
 }
@@ -110,6 +114,7 @@ pub fn ask(
     };
     Asked::Answered(Answer {
         succeeded: status.success(),
+        code: status.code(),
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
     })

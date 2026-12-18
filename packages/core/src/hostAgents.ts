@@ -101,7 +101,7 @@ export const PLAIN_BACKEND = 'shell'
 /**
  * The shape of a backend's id as a setting may name one (`defaultBackend`):
  * a letter or digit, then letters, digits, dots, underscores and dashes, 64
- * at most. The host's ids (`claude-code`, `codex`) all fit it.
+ * at most. The host's ids (`claude-code`, `codex`, `antigravity`) all fit it.
  */
 export const BACKEND_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 
@@ -145,6 +145,17 @@ export const AGENT_FIXES: Readonly<Record<string, AgentFix>> = {
       windows: 'irm https://claude.ai/install.ps1 | iex'
     },
     login: 'claude'
+  },
+  // The install lines are the Setup section of Antigravity's own Quickstart,
+  // https://antigravity.google/docs/getting-started?tab=cli.
+  antigravity: {
+    name: 'Antigravity',
+    command: 'agy',
+    install: {
+      posix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+      windows: 'irm https://antigravity.google/cli/install.ps1 | iex'
+    },
+    login: 'agy login'
   }
 }
 

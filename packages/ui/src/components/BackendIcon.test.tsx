@@ -29,6 +29,13 @@ describe('BackendIcon', () => {
     }
   })
 
+  it('draws the generic agent icon for Antigravity, named by its name, since it has no mark of its own', () => {
+    const { container } = render(<BackendIcon backend="antigravity" labelled />)
+    expect(svg(container).getAttribute('data-backend-mark')).toBe('generic')
+    expect(svg(container).getAttribute('aria-label')).toBe('Antigravity')
+    expect(agentCliName('antigravity')).toBe('Antigravity')
+  })
+
   it('draws no mark for an id that names a property of every object', () => {
     for (const backend of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
       const { container, unmount } = render(<BackendIcon backend={backend} labelled />)

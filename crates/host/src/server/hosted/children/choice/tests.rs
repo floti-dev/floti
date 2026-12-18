@@ -4,7 +4,7 @@ use super::*;
 use crate::Result;
 use crate::agent::{Launch, LaunchFolder, LaunchRequest};
 
-use Availability::{Missing, Ready, SignedOut, Unknown};
+use Availability::{Missing, NotSetUp, Ready, SignedOut, Unknown};
 
 /// A backend that is only its id and name: what it can do and whether it can
 /// run here are the test's.
@@ -39,7 +39,16 @@ fn state(state: Availability) -> BackendAvailability {
         chosen_gone: None,
         sign_in: None,
         sign_in_command: (state == SignedOut).then(|| "cli login".to_owned()),
+        setup_command: (state == NotSetUp).then(|| "cli".to_owned()),
     }
+}
+
+/// A read the test's candidates never make: their availability is given.
+fn unread(backend: &dyn AgentBackend) -> BackendAvailability {
+    unreachable!(
+        "{} was read though its availability was given",
+        backend.id()
+    )
 }
 
 /// The agent lists the backends in the order given, each with whether it
@@ -51,10 +60,13 @@ fn candidates<'a>(
     backends
         .iter()
         .zip(each)
-        .map(|(backend, (refusal, availability))| Candidate {
-            backend,
-            refusal: refusal.map(str::to_owned),
-            availability: state(*availability),
+        .map(|(backend, (refusal, availability))| {
+            let candidate = Candidate::new(backend, refusal.map(str::to_owned), &unread);
+            candidate
+                .availability
+                .set(state(*availability))
+                .expect("not read yet");
+            candidate
         })
         .collect()
 }
@@ -185,4 +197,55 @@ fn a_named_backend_that_cannot_run_here_is_refused_with_its_reason_and_never_rep
     );
     assert!(named(&codex, &state(Ready)).is_ok());
     assert!(named(&codex, &state(Unknown)).is_ok());
+}
+
+#[test]
+fn a_child_start_reads_backends_in_order_only_until_one_is_ready() {
+    let host = backends();
+    let read: std::cell::RefCell<Vec<String>> = std::cell::RefCell::default();
+    let states = [Unknown, Ready, Ready];
+    let reading = |backend: &dyn AgentBackend| {
+        read.borrow_mut().push(backend.id().to_string());
+        let at = host
+            .iter()
+            .position(|each| each.id() == backend.id())
+            .expect("one of the host's");
+        state(states[at])
+    };
+    let lazy: Vec<Candidate<'_>> = host
+        .iter()
+        .map(|backend| Candidate::new(backend, None, &reading))
+        .collect();
+    assert_eq!(chosen(&lazy, Starter::Child).unwrap(), "codex");
+    assert_eq!(*read.borrow(), ["claude-code", "codex"], "never the third");
+
+    // An incapable backend is not read at all.
+    read.borrow_mut().clear();
+    let refused: Vec<Candidate<'_>> = host
+        .iter()
+        .enumerate()
+        .map(|(at, backend)| {
+            Candidate::new(backend, (at == 0).then(|| "cannot".to_owned()), &reading)
+        })
+        .collect();
+    assert_eq!(chosen(&refused, Starter::Child).unwrap(), "codex");
+    assert_eq!(*read.borrow(), ["codex"]);
+}
+
+#[test]
+fn a_backend_whose_own_setup_is_unfinished_is_never_taken_and_says_what_to_run() {
+    let host = backends();
+    let found = candidates(&host, &[(None, NotSetUp), (None, Ready), (None, Ready)]);
+    assert_eq!(chosen(&found, Starter::Child).unwrap(), "codex");
+    let only = candidates(
+        &host,
+        &[(None, NotSetUp), (None, Missing), (Some("no"), Ready)],
+    );
+    assert_eq!(
+        chosen(&only, Starter::Child).unwrap_err(),
+        "No backend that can run it can run here now: Claude Code has not finished its own setup on this host \
+         (run cli once there to finish its setup); Codex is not installed on this host, so no agent was started."
+    );
+    let codex = Cli(BackendId::new("codex"), "Codex");
+    assert!(named(&codex, &state(NotSetUp)).is_err());
 }

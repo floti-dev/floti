@@ -57,6 +57,15 @@ struct RawLevel {
     effort: String,
 }
 
+/// `codex debug models`, read by [`Catalog::parse`].
+impl crate::agent::catalogs::Listing for Catalog {
+    const ARGS: &'static [&'static str] = &["debug", "models"];
+
+    fn parse(output: &str) -> Option<Self> {
+        Catalog::parse(output)
+    }
+}
+
 impl Catalog {
     /// The catalog `codex debug models` printed, or `None` for output that
     /// is not one. Models are ordered by their priority, lowest first, those
@@ -106,20 +115,12 @@ impl Catalog {
     /// model's levels in its order, a level one model has that an earlier
     /// one lacks placed after the level it follows there.
     pub fn efforts(&self) -> Vec<EffortLevel> {
-        let mut merged: Vec<EffortLevel> = Vec::new();
-        for model in self.models.iter().filter(|model| model.listed) {
-            let mut at = 0;
-            for level in &model.efforts {
-                match merged.iter().position(|kept| kept == level) {
-                    Some(found) => at = found + 1,
-                    None => {
-                        merged.insert(at, level.clone());
-                        at += 1;
-                    }
-                }
-            }
-        }
-        merged
+        crate::agent::catalogs::merged_levels(
+            self.models
+                .iter()
+                .filter(|model| model.listed)
+                .map(|model| model.efforts.as_slice()),
+        )
     }
 
     /// Each listed model's own levels, in the picker's order.
@@ -141,26 +142,7 @@ impl Catalog {
 /// cannot be given `effort`, when the model's levels `takes` lack it: a
 /// sentence naming both, and what the model does take.
 pub fn refusal(model: Option<&str>, effort: &EffortLevel, takes: &[EffortLevel]) -> Option<String> {
-    if takes.contains(effort) {
-        return None;
-    }
-    let levels = if takes.is_empty() {
-        "none".to_owned()
-    } else {
-        takes
-            .iter()
-            .map(EffortLevel::as_str)
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    Some(match model {
-        Some(model) => format!(
-            "Codex's model {model} has no effort level {effort}: it takes {levels}. Choose one of those, or another model."
-        ),
-        None => format!(
-            "Codex has no effort level {effort} on any model it lists: they take {levels}. Choose one of those."
-        ),
-    })
+    crate::agent::catalogs::refusal("Codex", model, effort, takes)
 }
 
 #[cfg(test)]

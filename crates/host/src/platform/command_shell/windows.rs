@@ -11,12 +11,19 @@
 //! line is spelled for cmd's own reading and then for the program's. `/d`
 //! only keeps a registry AutoRun command from running first; it changes
 //! nothing in how cmd reads the line, so the spelling holds with it or
-//! without it.
+//! without it. Without it, an `AutoRun` value under `Software\Microsoft\Command
+//! Processor`, the machine's then the user's, runs before every such line,
+//! and anything it prints is read as the line's own output
+//! ([`CommandShell::system_auto_run`]).
 
 use std::path::PathBuf;
 
-use super::{CommandShell, FindShell, ShellCommand, ShellFamily, SystemRun};
+use super::{AutoRun, CommandShell, FindShell, ShellCommand, ShellFamily, SystemRun};
 use crate::platform::folders::UserEnv;
+use crate::platform::user_path::windows::registry::{self, Hive};
+
+/// The key, in either hive, whose `AutoRun` value cmd runs first.
+pub const AUTO_RUN_KEY: &str = r"Software\Microsoft\Command Processor";
 
 /// The Windows shell.
 #[derive(Debug, Clone, Copy, Default)]
@@ -88,6 +95,28 @@ impl CommandShell for Native {
             args: vec!["/s".into(), "/c".into()],
             as_written: format!("\"{line}\""),
         }
+    }
+
+    /// cmd's `AutoRun` in the machine's hive, then the user's, in the order
+    /// cmd runs them; an empty value runs nothing.
+    fn system_auto_run(&self) -> Option<Result<Vec<AutoRun>, String>> {
+        let mut found = Vec::new();
+        for (hive, name, drive) in [
+            (Hive::LocalMachine, "HKEY_LOCAL_MACHINE", "HKLM"),
+            (Hive::CurrentUser, "HKEY_CURRENT_USER", "HKCU"),
+        ] {
+            match registry::string_value(hive, AUTO_RUN_KEY, "AutoRun") {
+                Ok(Some(command)) if !command.trim().is_empty() => found.push(AutoRun {
+                    place: format!("{name}\\{AUTO_RUN_KEY}"),
+                    removal: format!(
+                        "Remove-ItemProperty -Path '{drive}:\\{AUTO_RUN_KEY}' -Name AutoRun"
+                    ),
+                }),
+                Ok(_) => {}
+                Err(why) => return Some(Err(why)),
+            }
+        }
+        Some(Ok(found))
     }
 }
 

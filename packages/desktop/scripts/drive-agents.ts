@@ -22,6 +22,12 @@
 // `~/.codex`. The fake is written in npm's layout, as the real one is
 // installed.
 //
+// Antigravity's state root moves the same way (`FLOTI_ANTIGRAVITY_STATE_DIR`,
+// which the host passes to every run of agy), and its fake refuses to run
+// without it, so nothing it writes lands in the real `~/.gemini`. That root
+// starts with the record of agy's finished onboarding, as an agy a person has
+// run once leaves it, so its sessions open on its prompt.
+//
 // The other fake agent is a second backend, so the launcher's and the profile
 // editor's Backend pickers can be walked. Only a host built with the `testkit`
 // feature has it (`dev-host.mjs` builds the dev host so), and only where the
@@ -70,6 +76,12 @@ import { FAKE_AGENTS, writeFakeAgent, type FakeBackend } from '../../../test/fak
  */
 export const DRIVE_AGENT_ENV = 'FLOTI_DRIVE_OTHER_AGENT'
 
+/**
+ * The variable that moves Antigravity's state root (`STATE_DIR_ENV` in the
+ * host's `agent/antigravity`), which the host passes to every run of agy.
+ */
+export const ANTIGRAVITY_STATE_ENV = 'FLOTI_ANTIGRAVITY_STATE_DIR'
+
 export interface DriveAgent {
   backend: FakeBackend
   /** The fake's program, chosen in the dev database. */
@@ -84,6 +96,8 @@ export interface DriveAgents {
   otherAgentHome: string
   /** Codex's config folder for the dev window, beside the fakes. */
   codexHome: string
+  /** Antigravity's state root for the dev window, beside the fakes. */
+  antigravityState: string
   /** What the dev window's environment gets, so its host and sessions get it too. */
   env: Record<string, string>
 }
@@ -107,7 +121,9 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
   const claudeConfigDir = join(folder, 'claude')
   const otherAgentHome = join(folder, 'other-agent')
   const codexHome = join(folder, 'codex')
+  const antigravityState = join(folder, 'antigravity')
   mkdirSync(bin, { recursive: true })
+  mkdirSync(join(antigravityState, 'cache'), { recursive: true })
   mkdirSync(codexHome, { recursive: true })
   mkdirSync(claudeConfigDir, { recursive: true })
   mkdirSync(otherAgentHome, { recursive: true })
@@ -115,6 +131,10 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
   const onboarding = join(claudeConfigDir, '.claude.json')
   if (!existsSync(onboarding)) {
     writeFileSync(onboarding, JSON.stringify({ hasCompletedOnboarding: true, userID: 'floti-dev-drive' }))
+  }
+  const agyOnboarding = join(antigravityState, 'cache', 'onboarding.json')
+  if (!existsSync(agyOnboarding)) {
+    writeFileSync(agyOnboarding, JSON.stringify({ onboardingComplete: true, consumerOnboardingComplete: true }))
   }
 
   const write = {
@@ -146,7 +166,13 @@ export function prepareDriveAgents(root: string, dataDir: string, options: Drive
     claudeConfigDir,
     otherAgentHome,
     codexHome,
-    env: { CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, [DRIVE_AGENT_ENV]: otherAgentHome }
+    antigravityState,
+    env: {
+      CLAUDE_CONFIG_DIR: claudeConfigDir,
+      CODEX_HOME: codexHome,
+      [ANTIGRAVITY_STATE_ENV]: antigravityState,
+      [DRIVE_AGENT_ENV]: otherAgentHome
+    }
   }
 }
 

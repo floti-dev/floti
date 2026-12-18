@@ -31,12 +31,14 @@ pnpm dev --drive    # a remote debugging port for drive-dev.mjs, and only the fa
   which outlast the window, so a plain `pnpm dev` takes every program under
   `Floti Dev` back out of them before its window opens: through a dev host
   still running (its own settings write), or its database when none runs.
-- `--drive` offers two backends: Claude Code (the default) and the other fake
-  agent (`other-agent`, "Other agent"), whose conversations are kept in
-  `fake-agents/other-agent`. So the launcher's and the profile editor's
-  Backend pickers show, and a session can be started on either. The host
-  offers the second only because it was built with `testkit` and the window
-  sets `FLOTI_DRIVE_OTHER_AGENT`; plain `pnpm dev` lists Claude Code alone.
+- `--drive` offers a fake of every backend: Claude Code (the default), Codex
+  (`CODEX_HOME` is `fake-agents/codex`), Antigravity (`agy`, its state root
+  `fake-agents/antigravity` through `FLOTI_ANTIGRAVITY_STATE_DIR`, with its
+  onboarding already done) and the other fake agent (`other-agent`, "Other
+  agent"), whose conversations are kept in `fake-agents/other-agent`. So the
+  launcher's and the profile editor's Backend pickers show, and a session can
+  be started on any. The host offers the other agent only because it was
+  built with `testkit` and the window sets `FLOTI_DRIVE_OTHER_AGENT`.
 - Without `--drive`, `~/.claude` and `claude` are the real ones, because
   `CLAUDE_CONFIG_DIR` moves credentials and a dev app that cannot sign in
   cannot host a session. Those dev sessions land in the real
@@ -73,8 +75,10 @@ to pass them before a change is done. Each runs in its own data directory under
 | `pnpm claude-check` | does the real `claude` CLI behave inside Floti's terminal |
 | `pnpm packaging-check` | first run, the built artefacts and the personal-path audit; only when the owner asks |
 
-`pnpm codex-check` drives no window: it runs the real `codex` CLI as the host
-starts it and compares it with the backend and the fake (docs/TESTING.md,
-"Checking the real Codex CLI").
+`pnpm agent-check codex|antigravity` drives no window: it runs the real
+`codex` or `agy` CLI as the host starts it, compares it with the backend and
+the fake, and leaves no CLI process behind (docs/TESTING.md, "Checking a real
+agent CLI"). `pnpm codex-check` is `pnpm agent-check codex`. The owner runs
+it by hand; an agent never runs it against a real CLI.
 
 Most take `--only=<group>`; the `GROUPS` constant in each driver is the list.

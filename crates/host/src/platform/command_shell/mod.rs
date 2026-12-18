@@ -83,4 +83,24 @@ pub trait CommandShell {
     /// The system's command processor for the user `env` describes, started
     /// to run `line` the way such an agent starts it.
     fn system_run(&self, env: &UserEnv, line: &str) -> SystemRun;
+
+    /// The commands of the user's own that the system's command processor
+    /// runs before every line it is started with as [`Self::system_run`]
+    /// starts it: on Windows cmd's `AutoRun`, which `cmd /s /c` runs since
+    /// it is not given `/d`. Read only. `Some(Err)` when they could not be
+    /// read; `None`, Unknown, on an OS where none is known of, the default.
+    fn system_auto_run(&self) -> Option<Result<Vec<AutoRun>, String>> {
+        None
+    }
+}
+
+/// A command the system's command processor runs before every line
+/// ([`CommandShell::system_auto_run`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutoRun {
+    /// Where it is set, such as
+    /// `HKEY_CURRENT_USER\Software\Microsoft\Command Processor`.
+    pub place: String,
+    /// The one line, typed in this OS's shell, that takes it out.
+    pub removal: String,
 }

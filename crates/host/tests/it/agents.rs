@@ -28,8 +28,8 @@ use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
 use floti_host::server::HostConfig;
 use floti_host::testkit::{
-    FakeCodex, GitRepo, OtherAgent, OtherAgentRecord, PATIENCE, RunningHost, ShellRun, TestClient,
-    TestDirs, link_folder,
+    FakeAntigravity, FakeCodex, GitRepo, OtherAgent, OtherAgentRecord, PATIENCE, RunningHost,
+    ShellRun, TestClient, TestDirs, link_folder,
 };
 use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::agent_desktop::{
@@ -2607,6 +2607,52 @@ async fn s23_a_child_runs_only_on_a_backend_that_is_installed_and_signed_in_as_i
     assert_eq!(world.children_made(), 1, "only coder started");
     world.close(&parent).await;
     world.ended("coder to end with its parent", &[coder]).await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A child start asks whether a backend is signed in only of the backend it
+/// starts on: one named, or the first ready in the agent's order. Here the
+/// fake agy counts each `agy login --status` it is asked.
+#[tokio::test(flavor = "multi_thread")]
+async fn s23_a_child_start_checks_the_sign_in_only_of_the_backend_it_starts() {
+    let world = World::new();
+    let agy = FakeAntigravity::install(&world.dirs);
+    let host = world.host_with(vec![Arc::new(agy.backend())]).await;
+    let parent = world
+        .session(CLAUDE, &world.project("sign-in"), "parent")
+        .await;
+    let asked = || {
+        agy.asked()
+            .iter()
+            .filter(|asked| *asked == "login --status")
+            .count()
+    };
+    let before = asked();
+
+    // No backend named: Claude Code, first and ready, is the only one asked.
+    let started = parent
+        .start(json!({ "task": "work", "name": "first" }))
+        .await
+        .done();
+    assert_eq!(started["backend"], CLAUDE, "{started}");
+    // Named: only that one.
+    let started = parent
+        .start(json!({ "task": "work", "name": "second", "backend": OTHER }))
+        .await
+        .done();
+    assert_eq!(started["backend"], OTHER, "{started}");
+    assert_eq!(asked(), before, "agy was asked on a start that was not its");
+
+    // Named and signed out: agy is asked, once, and the start refused.
+    agy.sign_out();
+    assert_eq!(
+        parent
+            .start(json!({ "task": "work", "backend": "antigravity" }))
+            .await
+            .refused(),
+        "Antigravity is not signed in on this host (run agy login there to sign in), so no agent was started on antigravity."
+    );
+    assert_eq!(asked(), before + 1);
     host.stop(HostStopReason::Stop).await;
 }
 

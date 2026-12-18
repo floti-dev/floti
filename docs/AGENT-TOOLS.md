@@ -386,7 +386,14 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   whether its model takes it. A Codex session reaches Floti through its
   MCP tools: its `workspace-write` sandbox is not relied on to let a shell
   command reach the host's loopback listener, so `floti agent` from a Codex
-  session's shell is not its way to its children.
+  session's shell is not its way to its children. An Antigravity child is
+  launched in Auto, with `--no-server` and a settings file that trusts its
+  folder and turns off Agent View on start, the feedback survey and tips;
+  with agy's own onboarding done (a backend whose onboarding is not is never
+  started), nothing shows before its first turn. Its model is a base model
+  its catalog names (`gemini-4-neon`) and its effort one of the levels that
+  model's ids carry; an effort the model lacks refuses the start, naming
+  both.
 
 ### News
 
@@ -514,7 +521,9 @@ The queue below also carries the peer messages of `sessions_send`
   is unmeasured. Codex's keys are its own: a bracketed paste, Enter (CR)
   after a 250 ms pause, and Escape to stop a turn, which Codex ends as an
   interrupt with no Stop hook; the turn is confirmed from its own OSC 7501
-  reports.
+  reports. Antigravity's are the same: a bracketed paste, Enter after a
+  250 ms pause, and one Escape to stop, which ends the turn and leaves agy at
+  its prompt; Ctrl+C, which would quit it, is never sent.
 - A send to an ended child
   or a command child is refused, and a message whose child ends first is
   dropped. Claude Code's own session messaging socket is documented for a
@@ -530,7 +539,10 @@ The queue below also carries the peer messages of `sessions_send`
   backend can: `backgrounds_long_calls` for the tool, and
   `background_command_wakes` with the shell header for `floti agent wait`.
   Anywhere else it answers at once, saying nothing is new yet and to call
-  again after the next piece of work. News is marked seen only after the
+  again after the next piece of work. Antigravity is one of those: agy 1.6.0
+  held a 90-second MCP call in its turn to the end and moved nothing to the
+  background, so a held wait would hold up its turn, and its children's
+  guide says a wait answers at once. News is marked seen only after the
   answer was handed to the caller in full (`Delivery`), so a wait that is
   cancelled, dropped or cut off by a host restart leaves it unseen for the
   next. A wait running in the background (an MCP task, `agents_start` or
@@ -765,14 +777,19 @@ The queue below also carries the peer messages of `sessions_send`
   `children/choice.rs`) is chosen among the backends its agent lists that
   the host has, from what each can do (its rules, effort and instructions)
   and whether it can run here now (`agent/availability.rs`, read fresh for
-  each start and each `agents_available`). A start that names none takes the
-  first that can run it and is Ready, then the first whose sign-in could not
-  be told; a missing or signed-out one is never taken. A start that names one
-  that is missing or signed out is refused with that reason in one sentence
-  naming its CLI, and never moved to another. `agents_available` lists for
-  each agent the backends a start may take, in the order it takes them, and
-  marks every backend that can run the agent `ready`, `signed-out`,
-  `missing` or `unknown`, with the reason for one that cannot run here. A
+  each start and each `agents_available`). A start reads that only of the
+  backend it starts on: one it names, or, naming none, each that can run
+  the agent in its order until one is Ready, so a sign-in check of a backend
+  it passes by is never run. A start that names none takes the first that
+  can run it and is Ready, then the first whose sign-in could not be told; a
+  missing, signed-out or not-set-up one (an agent whose own first-run setup
+  is unfinished, such as agy before its onboarding) is never taken. A start
+  that names one that is missing, signed out or not set up is refused with
+  that reason in one sentence naming its CLI, and never moved to another.
+  `agents_available` lists for each agent the backends a start may take, in
+  the order it takes them, and marks every backend that can run the agent
+  `ready`, `signed-out`, `not-set-up`, `missing` or `unknown`, with the
+  reason for one that cannot run here. A
   person's launch or reopen as an agent takes the same order, then falls to
   the first capable backend that is installed, and runs a backend it names
   whatever its state: its terminal says what is missing or lets the person

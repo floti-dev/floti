@@ -33,6 +33,17 @@
 //! - A conversation reopens with `agy --conversation <id>` in the folder it
 //!   ran in, with this launch's options, and History reads agy's
 //!   transcripts ([`history`]).
+//! - Its models and their effort levels are its own catalog, `agy models`
+//!   ([`models`]), read off the host's start on a thread of its own and kept
+//!   for the executable and the version it reports
+//!   ([`crate::agent::catalogs`]), so an `agy update` reads it afresh. A
+//!   launch names a base model with `--model` and its level with
+//!   `--effort`; an effort the model lacks is refused before it starts,
+//!   naming both.
+//! - Whether it is signed in is what `agy login --status` says, and it is
+//!   ready only once its own onboarding is finished ([`sign_in`]). Every
+//!   question put to agy is bounded, and its process tree ended past the
+//!   bound ([`ask`]).
 //!
 //! agy's state root is `<USERPROFILE or HOME>/.gemini/antigravity-cli`, which
 //! Floti only reads. Tests run the fake agy with the root moved by
@@ -43,7 +54,9 @@ pub mod config;
 pub mod history;
 pub mod hook;
 pub mod launch;
+pub mod models;
 pub mod registry;
+pub mod sign_in;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -51,19 +64,20 @@ use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::channels::sessions::EffortLevel;
 use floti_protocol::channels::workspace::ExecutableSource;
-use floti_protocol::{BackendId, WorkspacePart, WorkspaceSupport};
+use floti_protocol::{BackendId, Knowable, WorkspacePart, WorkspaceSupport};
 
 use super::availability;
-use super::kept_version::KeptVersion;
+use super::catalogs::{self, Catalogs};
 use super::rules::{LaunchRules, RULES_FILE, Rule};
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
     ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
     LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration,
-    ResumeRequest, Resumer, StatusOrigin, TestedVersions, ToolRule, Transcript, Version,
-    VersionCheck,
+    ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions, ToolRule,
+    Transcript, Version, VersionCheck,
 };
 use super::{ConfigSource, LiveRecord};
 use crate::agent::ask;
@@ -73,7 +87,6 @@ use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
 use crate::platform::private_files::{Native as PrivateNative, PrivateFiles};
 use crate::{Error, Result};
-use floti_protocol::Knowable;
 use floti_protocol::channels::workspace::{ConfigFile, EffectiveView};
 
 /// The backend's id.
@@ -170,10 +183,9 @@ pub struct AntigravityBackend {
     /// The executable the user chose in setup, run in place of the one
     /// `settings` name, with no leading arguments.
     chosen: RwLock<Option<PathBuf>>,
-    /// What the executable launched last says its version is, kept while
-    /// the file it runs is unchanged ([`KeptVersion`]), as agy updates
-    /// itself in place.
-    version: KeptVersion,
+    /// The catalog and version of the executable launched last, kept while
+    /// the file it runs is unchanged, as agy updates itself in place.
+    catalogs: Arc<Catalogs<models::Catalog>>,
     /// Its presence locks, read on their own cadence ([`registry`]).
     registry: crate::agent::lock_registry::Cached,
 }
@@ -186,9 +198,9 @@ impl AntigravityBackend {
         );
         Self {
             id: BackendId::new(ID),
+            catalogs: Catalogs::new(settings.ask_within, catalogs::RETRY_AFTER),
             settings,
             chosen: RwLock::new(None),
-            version: KeptVersion::new(),
             registry,
         }
     }
@@ -226,6 +238,51 @@ impl AntigravityBackend {
         }
     }
 
+    /// The executable a launch runs and the arguments before its own, as
+    /// availability names it ([`availability::executable_of`]): `None` when
+    /// a chosen one has gone or there is none, and nothing is run to ask it
+    /// anything.
+    fn found(&self) -> Option<(OsString, Vec<OsString>)> {
+        let chosen = self.chosen();
+        let chosen = chosen.as_deref().map(Path::to_string_lossy);
+        match availability::executable_of(self, chosen.as_deref()).0? {
+            (path, ExecutableSource::Setting) => Some((path.into_os_string(), Vec::new())),
+            (path, _) => Some((path.into_os_string(), self.settings.leading_args.clone())),
+        }
+    }
+
+    /// Its catalog, as `agy models` printed it, waiting for it to be read;
+    /// `None` with none to ask, or one that printed no catalog (agy offline)
+    /// or did not answer.
+    pub fn catalog(&self) -> Option<models::Catalog> {
+        let (program, leading) = self.found()?;
+        let identity = FileIdentity::of(file_run(&program, &leading));
+        self.catalogs
+            .read_with(&program, &leading, identity, self.run_env())
+    }
+
+    /// Its catalog as far as it has been read, without waiting; a read is
+    /// started where none has been.
+    fn catalog_known(&self) -> Option<models::Catalog> {
+        let (program, leading) = self.found()?;
+        let identity = FileIdentity::of(file_run(&program, &leading));
+        self.catalogs
+            .read_ahead_with(&program, &leading, identity, self.run_env());
+        self.catalogs.known(&program)
+    }
+
+    /// Why a launch of `model` cannot be given `effort`, or `None` when it
+    /// can: the model's own levels, or with no model named those of every
+    /// model agy lists.
+    fn effort_refused(&self, model: Option<&str>, effort: &EffortLevel) -> Option<String> {
+        let model = model.map(str::trim).filter(|model| !model.is_empty());
+        let takes = match model {
+            Some(model) => self.efforts_of(model),
+            None => self.efforts_for_start(),
+        };
+        models::refusal(model, effort, &takes)
+    }
+
     /// What every run of agy gets beside a launch's own: the state root for
     /// the fake.
     fn run_env(&self) -> Vec<(OsString, OsString)> {
@@ -260,15 +317,16 @@ impl AntigravityBackend {
 
     /// The installed version against [`TESTED_VERSIONS`]: what the
     /// executable a launch runs reported, kept while the file it runs is
-    /// unchanged. Unknown when it did not answer, which is asked again next
-    /// time.
+    /// unchanged and asked again once it changes, beside its catalog
+    /// ([`Catalogs::version_with`]). Unknown with none to ask, or one that
+    /// did not answer, which is asked again next time.
     pub fn version_check(&self) -> VersionCheck {
-        let (program, leading) = self.command();
-        let identity = FileIdentity::of(Path::new(&program));
-        self.version
-            .get_or_ask(&program, identity, || {
-                self.version_output(&program, &leading)
-            })
+        let Some((program, leading)) = self.found() else {
+            return VersionCheck::Unknown;
+        };
+        let identity = FileIdentity::of(file_run(&program, &leading));
+        self.catalogs
+            .version_with(&program, &leading, identity, &self.run_env())
             .map_or(VersionCheck::Unknown, |said| TESTED_VERSIONS.check(&said))
     }
 
@@ -301,6 +359,11 @@ impl AntigravityBackend {
         folder: &LaunchFolder,
     ) -> Result<Launch> {
         let mut warnings = Vec::new();
+        if let Some(effort) = &composition.effort
+            && let Some(refused) = self.effort_refused(composition.model.as_deref(), effort)
+        {
+            return Err(Error::Refused(refused));
+        }
         if let VersionCheck::Untested { warning, .. } = self.version_check() {
             warnings.push(warning);
         }
@@ -339,6 +402,10 @@ impl AntigravityBackend {
                     .into_iter()
                     .flat_map(|id| [OsString::from("--conversation"), id.into()]),
             )
+            .chain(choice_args(
+                composition.model.as_deref(),
+                composition.effort.as_ref(),
+            ))
             .collect();
         let program = launcher::Native.resolve(&program, &args);
         let mut env = self.run_env();
@@ -371,6 +438,15 @@ impl AntigravityBackend {
     }
 }
 
+/// The file a run of `program`, with `leading` before its own arguments,
+/// runs: the script it is given first (the fake, under Node), else the
+/// program itself, which `agy update` rewrites in place.
+fn file_run<'a>(program: &'a OsStr, leading: &'a [OsString]) -> &'a Path {
+    leading
+        .first()
+        .map_or_else(|| Path::new(program), Path::new)
+}
+
 /// The paths that are still there, calling `gone` for each that is not.
 fn existing(paths: &[PathBuf], mut gone: impl FnMut(&Path)) -> Vec<PathBuf> {
     paths
@@ -384,6 +460,19 @@ fn existing(paths: &[PathBuf], mut gone: impl FnMut(&Path)) -> Vec<PathBuf> {
         })
         .cloned()
         .collect()
+}
+
+/// `--model <base>` and `--effort <level>` for what a launch names, each
+/// where it names one.
+pub fn choice_args(model: Option<&str>, effort: Option<&EffortLevel>) -> Vec<OsString> {
+    let mut args = Vec::new();
+    if let Some(model) = model.map(str::trim).filter(|model| !model.is_empty()) {
+        args.extend(["--model".into(), model.into()]);
+    }
+    if let Some(effort) = effort {
+        args.extend(["--effort".into(), effort.as_str().into()]);
+    }
+    args
 }
 
 /// Where agy's own walk for `AGENTS.md`, `GEMINI.md` and `.agents/` stops:
@@ -462,8 +551,70 @@ impl AgentBackend for AntigravityBackend {
         Some(self)
     }
 
+    fn sign_in(&self) -> Option<&dyn SignInCheck> {
+        Some(self)
+    }
+
+    /// `agy`, while the record of its finished onboarding is not in its
+    /// state root: until then its TUI waits on a colour-scheme screen.
+    fn unfinished_setup(&self) -> Option<&'static str> {
+        (!sign_in::onboarding_finished(&self.settings.state_dir)).then_some(sign_in::SETUP_COMMAND)
+    }
+
+    /// The base models agy lists, in its order, from its catalog as far as
+    /// it has been read: none until it has.
+    fn models(&self) -> Vec<String> {
+        self.catalog_known()
+            .map(|catalog| catalog.names())
+            .unwrap_or_default()
+    }
+
+    /// The levels some model takes, from its catalog as far as it has been
+    /// read; the five every client knows until it has, or when there is no
+    /// catalog to read, and agy decides.
+    fn efforts(&self) -> Vec<EffortLevel> {
+        self.catalog_known()
+            .map_or_else(models::without_catalog, |catalog| catalog.efforts())
+    }
+
+    /// Each model's own levels, from its catalog as far as it has been read.
+    fn model_efforts(&self) -> Vec<(String, Vec<EffortLevel>)> {
+        self.catalog_known()
+            .map(|catalog| catalog.model_efforts())
+            .unwrap_or_default()
+    }
+
+    /// The model's own levels, waiting for the catalog to be read; those of
+    /// every model for one the catalog does not know, and the five every
+    /// client knows with no catalog.
+    fn efforts_of(&self, model: &str) -> Vec<EffortLevel> {
+        let Some(catalog) = self.catalog() else {
+            return models::without_catalog();
+        };
+        catalog
+            .model(model)
+            .map_or_else(|| catalog.efforts(), |known| known.efforts.clone())
+    }
+
+    /// The levels some model takes, waiting for the catalog to be read.
+    fn efforts_for_start(&self) -> Vec<EffortLevel> {
+        self.catalog()
+            .map_or_else(models::without_catalog, |catalog| catalog.efforts())
+    }
+
+    fn read_choices_ahead(&self) {
+        let _ = self.catalog_known();
+    }
+
+    fn choices_read_within(&self, within: Duration) {
+        if let Some((program, _)) = self.found() {
+            self.catalogs.wait(&program, within);
+        }
+    }
+
     /// The token file agy writes in its state root. Its sign-in in the OS's
-    /// credential store is never read either.
+    /// credential store, and a plugin's own `auth.json`, are never read
+    /// either: Floti asks `agy login --status` ([`sign_in`]).
     fn credential_paths(&self) -> Vec<PathBuf> {
         vec![self.settings.state_dir.join("antigravity-oauth-token")]
     }
@@ -601,6 +752,34 @@ impl HookBinding for AntigravityBackend {
         std::fs::write(&hooks, text).map_err(|source| Error::path("write", &hooks, source))?;
         Ok(Registration::default())
     }
+
+    /// agy starts each hook as `cmd /s /c` on Windows, with no `/d`.
+    fn runs_auto_run_first(&self) -> bool {
+        true
+    }
+}
+
+/// `agy login --status`, run as a launch runs agy, within the settings'
+/// bound.
+impl SignInCheck for AntigravityBackend {
+    fn signed_in(&self) -> SignIn {
+        let Some((program, leading)) = self.found() else {
+            return SignIn {
+                signed_in: Knowable::Unknown,
+                signal: "agy was not found, so it could not be asked".to_owned(),
+            };
+        };
+        let args: Vec<OsString> = leading
+            .into_iter()
+            .chain(["login".into(), "--status".into()])
+            .collect();
+        let answer = ask::ask(&program, &args, &self.run_env(), self.settings.ask_within).answer();
+        sign_in::from_status(answer.as_ref())
+    }
+
+    fn sign_in_command(&self) -> &str {
+        sign_in::SIGN_IN_COMMAND
+    }
 }
 
 /// `hook`'s command line as `shell`'s system command processor reads it.
@@ -683,9 +862,14 @@ impl ExecutableSetup for AntigravityBackend {
             None => self.command(),
         };
         let said = self.version_output(&program, &leading)?;
-        // What setup and the status checks hear is what a launch checks.
-        self.version
-            .record(&program, FileIdentity::of(Path::new(&program)), &said);
+        // What setup and the status checks hear is what a launch checks, and
+        // a catalog kept for another version is not served after this one
+        // has been seen.
+        self.catalogs.reported(
+            &program,
+            FileIdentity::of(file_run(&program, &leading)),
+            &said,
+        );
         Some(said)
     }
 
@@ -720,3 +904,6 @@ impl ExecutableSetup for AntigravityBackend {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod choice_tests;

@@ -8,13 +8,32 @@
 //   shared shape (`common.mjs`), written with its argv before anything else
 //   it does, a hook included.
 // - `--version` prints `1.6.0` (a `fake-version` file in the state root, else
-//   `FAKE_AGENT_VERSION`, changes it).
+//   `FAKE_AGENT_VERSION`, changes it). `--help` and `login --help` list the
+//   flags, modes, efforts and `--status` Floti passes, for `pnpm agent-check`
+//   run against the fake.
+// - `login --status`, as 1.6.0 answers it: exit 0 and `Signed in as
+//   <account> (Google OAuth).`; with a `fake-signed-out` file in the state
+//   root exit 1 and `Error: not signed in; run 'agy login' to sign in`; with
+//   a `fake-offline` file exit 1 and `Error: could not verify saved
+//   credentials: …`.
+// - `models`, its catalog as 1.6.0 lists it, one `<model>-<effort>` id (or a
+//   bare model) a line (`CATALOG`), or what a `fake-models.txt` file holds.
+//   With `fake-offline` it prints `Fetching available models... Error: timed
+//   out waiting for available models` and exits 1 at once (the real one
+//   takes 10.3 s). While a `fake-models-hang` file is there it never
+//   answers, and starts a process that holds its output open; it writes its
+//   own pid and that process's to `fake-models-hang.pids`.
+//   Each `login` and `models` asked is a line of `fake-asks.log`.
+// - Onboarding is its own state, `cache/onboarding.json`: without it (or
+//   with both of its flags false) the TUI opens on the colour-scheme screen,
+//   writes no report, and waits there; Enter finishes onboarding, writes the
+//   record and goes on. It is logged as `onboardingShown`.
 // - Options: `--add-dir <dir>` (any number), `--settings <file>` (settings
 //   for this session only, never saved), `--no-server`, `--mode
 //   accept-edits|auto|plan` (anything else is refused, exit 1),
 //   `--model <id>`, `--effort <level>`, `-i/--prompt-interactive <prompt>`
 //   (the first turn), `--conversation <id>`. An effort the model lacks is
-//   refused by name, exit 1, with 1.6.0's message (`MODEL_EFFORTS`). An unknown option is refused as
+//   refused by name, exit 1, with 1.6.0's message (`MODEL_EFFORTS`, read off its catalog). An unknown option is refused as
 //   a usage error (exit 2), and so is `-p` (print mode): the fake has only
 //   its TUI.
 // - Its mode: `--mode`, else the settings' `agentMode` (`""` is Default),
@@ -146,6 +165,7 @@ const OPTION_SPEC = (() => {
     for (const spelling of spellings) options[spelling] = { key, arity }
   }
   add(['-v', '--version'], 'version', 'flag')
+  add(['-h', '--help'], 'help', 'flag')
   add(['--add-dir'], 'addDir', 'repeat')
   add(['--settings'], 'settings', 'repeat')
   add(['--no-server'], 'noServer', 'flag')
@@ -155,7 +175,7 @@ const OPTION_SPEC = (() => {
   add(['-i', '--prompt-interactive'], 'prompt', 'value')
   add(['-p', '--print'], 'print', 'value')
   add(['--conversation'], 'conversation', 'value')
-  return { options, commands: [] }
+  return { options, commands: ['login', 'models'] }
 })()
 
 let parsed
@@ -184,9 +204,124 @@ if (opts.version) {
   process.exit(0)
 }
 
+if (opts.help && !parsed.command) {
+  // The flags, modes and efforts Floti passes, as 1.6.0's help lists them.
+  out(
+    [
+      'Usage: agy [flags] [command]',
+      '',
+      'Commands: login, logout, models, server, agentview, conversations, update',
+      '',
+      'Flags:',
+      '  --add-dir <dir>                 another folder to load',
+      '  --settings <file>               a settings file over the user\'s',
+      '  --no-server                     start no Shared Server',
+      '  --mode <accept-edits|auto|plan> the agent mode',
+      '  --model <model>                 the model',
+      '  --effort <none|low|medium|high|xhigh|max>',
+      '  -i, --prompt-interactive <text> the first prompt',
+      '  --conversation <id>             resume a conversation',
+      ''
+    ].join('\n')
+  )
+  process.exit(0)
+}
+
 if (state === '') {
   process.stderr.write(`error: the fake agy runs only with ${STATE_ENV} set, so it never reads ~/.gemini\n`)
   process.exit(1)
+}
+
+/**
+ * The ids `agy models` listed on 1.6.0, in its order: `<model>-<effort>`, or
+ * a bare model that takes no effort.
+ */
+const CATALOG = [
+  ...['low', 'medium', 'high', 'xhigh'].map((effort) => `gemini-4-neon-${effort}`),
+  ...['low', 'medium', 'high'].map((effort) => `gemini-4-carbon-${effort}`),
+  ...['low', 'medium', 'high', 'xhigh'].map((effort) => `gemini-4-hydrogen-${effort}`),
+  'gemini-pro-orchestrator',
+  'gemini-pro-orchestrator-neon',
+  ...['low', 'medium', 'high'].map((effort) => `claude-opus-5-5-${effort}`),
+  ...['low', 'medium', 'high'].map((effort) => `claude-sonnet-5-5-${effort}`)
+]
+const EFFORT_WORDS = ['none', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/** The catalog it lists: `fake-models.txt` where a test wrote one, else 1.6.0's. */
+function catalogIds() {
+  const file = stateFile('fake-models.txt')
+  if (!existsSync(file)) return CATALOG
+  return readFileSync(file, 'utf8')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
+/** Each listed model's efforts, as agy splits an id: `<model>-<effort>`. */
+function modelEfforts(ids) {
+  const models = {}
+  for (const id of ids) {
+    const cut = id.lastIndexOf('-')
+    const effort = cut > 0 ? id.slice(cut + 1) : ''
+    const model = EFFORT_WORDS.includes(effort) ? id.slice(0, cut) : id
+    models[model] ??= []
+    if (EFFORT_WORDS.includes(effort)) models[model].push(effort)
+  }
+  return models
+}
+
+/** Notes a question Floti put to it, for a test that counts them. */
+function noteAsked(words) {
+  mkdirSync(state, { recursive: true })
+  appendFileSync(stateFile('fake-asks.log'), `${words}\n`)
+}
+
+if (parsed.command === 'login') {
+  if (parsed.rest.length === 1 && (parsed.rest[0] === '--help' || parsed.rest[0] === '-h')) {
+    out('Usage: agy login [--status] [--no-browser]\n')
+    process.exit(0)
+  }
+  if (parsed.rest.length !== 1 || parsed.rest[0] !== '--status') {
+    process.stderr.write(`error: the fake agy answers only 'login --status', not 'login ${parsed.rest.join(' ')}'\n`)
+    process.exit(2)
+  }
+  noteAsked('login --status')
+  if (existsSync(stateFile('fake-offline'))) {
+    process.stderr.write(
+      'Error: could not verify saved credentials: Post "https://oauth2.googleapis.com/token": proxyconnect tcp: dial tcp 127.0.0.1:9: connectex: refused\n'
+    )
+    process.exit(1)
+  }
+  if (existsSync(stateFile('fake-signed-out'))) {
+    process.stderr.write("Error: not signed in; run 'agy login' to sign in\n")
+    process.exit(1)
+  }
+  out('Signed in as someone@example.com (Google OAuth).\n')
+  process.exit(0)
+}
+
+if (parsed.command === 'models') {
+  if (parsed.rest.length !== 0) {
+    process.stderr.write(`error: unexpected argument '${parsed.rest[0]}'\n`)
+    process.exit(2)
+  }
+  noteAsked('models')
+  if (existsSync(stateFile('fake-models-hang'))) {
+    const held = spawn(process.execPath, ['-e', 'setInterval(() => {}, 60000)'], {
+      stdio: ['ignore', 'inherit', 'inherit'],
+      windowsHide: true
+    })
+    writeFileSync(stateFile('fake-models-hang.pids'), `${process.pid}\n${held.pid}\n`)
+    // Never answers: nothing after this runs.
+    await new Promise(() => setInterval(() => {}, 60000))
+  }
+  if (existsSync(stateFile('fake-offline'))) {
+    out('Fetching available models... ')
+    process.stderr.write('Error: timed out waiting for available models\n')
+    process.exit(1)
+  }
+  out(`${catalogIds().join('\n')}\n`)
+  process.exit(0)
 }
 if (opts.print !== undefined) {
   process.stderr.write('error: the fake agy has no print mode; it runs only its TUI\n')
@@ -202,17 +337,11 @@ if (opts.mode !== undefined && !MODES.includes(opts.mode)) {
 }
 
 /**
- * The efforts each model `agy models` listed on 1.6.0 takes. An effort the
- * model lacks is refused by name before any turn, exit 1, as 1.6.0 refused
- * one; a model or effort the record does not name is left alone.
+ * The efforts each model its catalog lists takes. An effort the model lacks
+ * is refused by name before any turn, exit 1, as 1.6.0 refused one; a model
+ * the catalog does not name is left alone.
  */
-const MODEL_EFFORTS = {
-  'gemini-4-neon': ['low', 'medium', 'high', 'xhigh'],
-  'gemini-4-carbon': ['low', 'medium', 'high'],
-  'gemini-4-hydrogen': ['low', 'medium', 'high', 'xhigh'],
-  'claude-opus-5-5': ['low', 'medium', 'high'],
-  'claude-sonnet-5-5': ['low', 'medium', 'high']
-}
+const MODEL_EFFORTS = modelEfforts(catalogIds())
 const takes = opts.model === undefined ? undefined : MODEL_EFFORTS[opts.model]
 if (opts.effort !== undefined && takes !== undefined && !takes.includes(opts.effort)) {
   process.stderr.write(
@@ -241,6 +370,7 @@ const runLog = new RunLog(state, {
   mode: null,
   trusted: null,
   trustAsked: false,
+  onboardingShown: false,
   permissions: { deny: [], allow: [] },
   quietScreens: null,
   instructions: '',
@@ -1115,9 +1245,23 @@ holdPresence()
 if (process.stdin.isTTY) process.stdin.setRawMode(true)
 process.stdin.setEncoding('utf8')
 const input = new InputReader({ submitKey: '\r', stopKey: '\x1b', onKey, onPaste, onStop })
-if (log.trusted) {
-  start()
-} else {
+
+/** Whether its onboarding record says onboarding is finished. */
+function onboarded() {
+  const record = join(state, 'cache', 'onboarding.json')
+  if (!existsSync(record)) return false
+  try {
+    const read = JSON.parse(readFileSync(record, 'utf8'))
+    return !(read.onboardingComplete === false && read.consumerOnboardingComplete !== true) &&
+      !(read.consumerOnboardingComplete === false && read.onboardingComplete !== true)
+  } catch {
+    return true
+  }
+}
+
+/** The trust question, where the folder is not trusted, then its TUI. */
+function trustThenStart() {
+  if (log.trusted) return start()
   // Nothing else happens until the folder is trusted.
   log.trustAsked = true
   saveLog()
@@ -1128,6 +1272,31 @@ if (log.trusted) {
     saveLog()
     start()
   }
+}
+
+/** The colour-scheme screen's answer: Enter (or `y`) finishes onboarding. */
+function onboardingAnswered(yes) {
+  if (!yes) {
+    question = onboardingAnswered
+    return
+  }
+  mkdirSync(join(state, 'cache'), { recursive: true })
+  writeFileSync(
+    join(state, 'cache', 'onboarding.json'),
+    JSON.stringify({ onboardingComplete: true, consumerOnboardingComplete: true })
+  )
+  out('\r\n')
+  trustThenStart()
+}
+
+if (onboarded()) {
+  trustThenStart()
+} else {
+  // A fresh state root: the colour-scheme screen, no report, until Enter.
+  log.onboardingShown = true
+  saveLog()
+  out('Welcome to Antigravity CLI! Choose your color scheme\r\n  > Dark\r\n    Light\r\n  [Next]')
+  question = onboardingAnswered
 }
 process.stdin.on('data', (chunk) => input.feed(chunk))
 process.stdin.on('end', () => exit(0))

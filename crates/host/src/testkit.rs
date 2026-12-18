@@ -45,7 +45,7 @@ mod other_agent;
 pub mod owner;
 mod process;
 
-pub use antigravity::{FakeAntigravity, OutsideAntigravity};
+pub use antigravity::{FakeAntigravity, OutsideAntigravity, fake_script as antigravity_script};
 pub use client::{PATIENCE, TestClient, eventually, names_unserved_channel};
 pub use codex::{FakeCodex, OutsideCodex};
 pub use node::node;
