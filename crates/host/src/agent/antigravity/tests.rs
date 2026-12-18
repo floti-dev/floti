@@ -213,10 +213,11 @@ fn a_launch_gives_its_folder_settings_tools_mode_prompt_and_report_variables() {
         written["permissions"]["allow"],
         serde_json::json!(["mcp(floti-sessions/sessions_list)"])
     );
-    assert_eq!(
-        written["trustedWorkspaces"],
-        serde_json::json!([cwd.to_string_lossy()])
-    );
+    // The start folder as given first, then as it resolves where that
+    // differs (a temporary folder under a link or a short name).
+    let trusted = launch::trusted_folders(&cwd);
+    assert_eq!(trusted[0], cwd.to_string_lossy());
+    assert_eq!(written["trustedWorkspaces"], serde_json::json!(trusted));
     let rule = std::fs::read_to_string(folder.path().join(".agents/rules/floti.md")).unwrap();
     assert!(
         rule.contains("# claude rules"),
