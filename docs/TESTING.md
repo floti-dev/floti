@@ -1119,7 +1119,9 @@ it against a real CLI. It makes no model call and starts no session, keeps
 its folders under one temp folder it removes, and bounds every question.
 Whatever a question leaves running, the process tree it started included,
 is ended once it answers or runs out of time, so it leaves no CLI process
-behind; a last `processes` line says what it had to end.
+behind; a last `processes` line says what it had to end. On macOS and Linux
+a leftover whose parent was ended is re-parented, so it is found by the
+process group the question ran in as well as by parent.
 `pnpm codex-check` is `pnpm agent-check codex`.
 
 Codex (`pnpm agent-check codex`) never reads Codex's config folder and prints
