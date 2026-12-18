@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 14 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 15 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -476,6 +476,15 @@ shipped: Array<ShippedAgent>,
  * protocol 4.7, whose welcome's backends stand.
  */
 installed?: Array<BackendDescriptor> | null, 
+/**
+ * The ids of the backends in `installed` that this host has now, in its
+ * order: one whose executable it finds (the one the user chose where
+ * they chose one), or one with no executable to find. Read from the
+ * disk alone, with no agent CLI run, so a launcher lists them at once;
+ * a CLI's version and sign-in are `setup:status`'s to say. Null from a
+ * host before protocol 4.15, whose client asks `setup:status` instead.
+ */
+found?: Array<BackendId> | null, 
 /**
  * The backend a start that names none, and no profile that names one,
  * runs on now, by the host's order: its default agent CLI where that is

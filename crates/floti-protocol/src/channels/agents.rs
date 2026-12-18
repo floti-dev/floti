@@ -114,6 +114,15 @@ pub struct AgentsListing {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub installed: Option<Vec<BackendDescriptor>>,
+    /// The ids of the backends in `installed` that this host has now, in its
+    /// order: one whose executable it finds (the one the user chose where
+    /// they chose one), or one with no executable to find. Read from the
+    /// disk alone, with no agent CLI run, so a launcher lists them at once;
+    /// a CLI's version and sign-in are `setup:status`'s to say. Null from a
+    /// host before protocol 4.15, whose client asks `setup:status` instead.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub found: Option<Vec<BackendId>>,
     /// The backend a start that names none, and no profile that names one,
     /// runs on now, by the host's order: its default agent CLI where that is
     /// ready, else the first that is. Null from a host before protocol 4.11.

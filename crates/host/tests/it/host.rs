@@ -3057,9 +3057,10 @@ async fn a_codex_that_never_answers_its_catalog_holds_up_neither_the_hosts_start
 }
 
 /// Codex updated in place while a client stays connected: its welcome keeps
-/// the models it was made with, and the next agents list carries the new
-/// version's, with no host restart, once the host has seen the new version
-/// (as setup and the status checks ask it).
+/// the models it was made with, and an agents list carries the new
+/// version's once the host has read them, with no host restart. A listing
+/// waits on no catalog: the one that finds the update starts the read, and
+/// the next carries what it read.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_agents_list_carries_the_models_of_a_codex_updated_in_place() {
     use floti_protocol::channels::agents::ListAgents;
@@ -3089,19 +3090,22 @@ async fn an_agents_list_carries_the_models_of_a_codex_updated_in_place() {
         ["gpt-6-luna", "gpt-5.6-luna"]
     );
 
-    codex.report_version("0.177.3");
     codex.use_catalog(&json!({ "models": [{
         "slug": "gpt-6.3-astra",
         "visibility": "list",
         "priority": 1,
         "supported_reasoning_levels": [{ "effort": "low" }, { "effort": "ultra" }]
     }] }));
+    codex.update_in_place("0.177.3");
     let said = backend
         .executable()
         .expect("Codex has an executable")
         .version(None);
     assert_eq!(said.as_deref(), Some("codex-cli 0.177.3"));
 
+    // This listing starts the new version's read and answers at once.
+    client.request::<ListAgents>(&()).await.unwrap();
+    backend.choices_read_within(PATIENCE);
     let listing = client.request::<ListAgents>(&()).await.unwrap();
     let installed = listing.installed.expect("a 4.7 host lists its backends");
     assert_eq!(codex_in(&installed), ["gpt-6.3-astra"]);
@@ -3122,6 +3126,112 @@ async fn an_agents_list_carries_the_models_of_a_codex_updated_in_place() {
         codex_in(&client.welcome.backends),
         ["gpt-6-luna", "gpt-5.6-luna"]
     );
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A Codex whose `--version` never answers (busy setting itself up after an
+/// update) is still found by an agents list, which runs no CLI to say what
+/// the host has: a launcher lists it as it opens.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_list_finds_a_codex_whose_version_check_never_answers() {
+    use floti_protocol::BackendId;
+    use floti_protocol::channels::agents::ListAgents;
+    let dirs = TestDirs::new();
+    let codex = floti_host::testkit::FakeCodex::install(&dirs);
+    let backend: Arc<dyn AgentBackend> = Arc::new(codex.backend());
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(HostConfig {
+        run: Default::default(),
+        folders: dirs.folders(),
+        endpoint: endpoint.clone(),
+        backends: vec![backend],
+        inherited_env: std::env::vars_os().collect(),
+    });
+    let mut client = TestClient::connect(&endpoint, TERMINAL).await;
+    codex.hang_on_version();
+    let listing = client.request::<ListAgents>(&()).await.unwrap();
+    assert_eq!(listing.found, Some(vec![BackendId::new("codex")]));
+    codex.answer_version();
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// `setup:status` asked twice runs an agent CLI's `--version` once while the
+/// file it runs is unchanged, and again once it changes, as `agy update`
+/// rewrites it in place: Settings' agent list costs no CLI run on every
+/// look, and still shows the version an update brought.
+#[tokio::test(flavor = "multi_thread")]
+async fn setup_status_asks_a_version_once_for_an_unchanged_executable_and_again_after_it_changes() {
+    use floti_host::agent::antigravity::{AntigravityBackend, AntigravitySettings};
+    use floti_host::testkit::{FakeAntigravity, antigravity_script};
+    use floti_protocol::BackendId;
+    use floti_protocol::channels::workspace::ReadSetupStatus;
+
+    let dirs = TestDirs::new();
+    let agy = FakeAntigravity::install(&dirs);
+    // agy as the file a launch runs: a script of the test's own that runs
+    // the fake, which an update rewrites in place.
+    let program = dirs.folder("agy bin").join("agy.mjs");
+    let fake = antigravity_script().to_string_lossy().replace('\\', "/");
+    let fake = if fake.starts_with('/') {
+        format!("file://{fake}")
+    } else {
+        format!("file:///{fake}")
+    };
+    let write = |version: &str| {
+        std::fs::write(&program, format!("await import({fake:?})\n// {version}\n")).unwrap();
+    };
+    write("1.6.0");
+    let backend: Arc<dyn AgentBackend> = Arc::new(AntigravityBackend::new(AntigravitySettings {
+        leading_args: vec![program.clone().into_os_string()],
+        ..agy.settings()
+    }));
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(HostConfig {
+        run: Default::default(),
+        folders: dirs.folders(),
+        endpoint: endpoint.clone(),
+        backends: vec![backend],
+        inherited_env: std::env::vars_os().collect(),
+    });
+    let mut client = TestClient::connect(&endpoint, TERMINAL).await;
+    let id = BackendId::new("antigravity");
+    let versions_asked = || {
+        agy.asked()
+            .iter()
+            .filter(|asked| *asked == "--version")
+            .count()
+    };
+    let before = versions_asked();
+
+    for _ in 0..2 {
+        let status = client.request::<ReadSetupStatus>(&()).await.unwrap();
+        assert_eq!(status.backends[&id].semver.as_deref(), Some("1.6.0"));
+    }
+    assert!(
+        versions_asked() <= before + 1,
+        "asked once at most for two looks: {:?}",
+        agy.asked()
+    );
+    let after_two = versions_asked();
+    let status = client.request::<ReadSetupStatus>(&()).await.unwrap();
+    assert_eq!(status.backends[&id].semver.as_deref(), Some("1.6.0"));
+    assert_eq!(versions_asked(), after_two, "not asked while unchanged");
+
+    agy.report_version("1.6.3");
+    write("1.6.3 updated in place");
+    let status = client.request::<ReadSetupStatus>(&()).await.unwrap();
+    assert_eq!(status.backends[&id].semver.as_deref(), Some("1.6.3"));
+    assert_eq!(
+        versions_asked(),
+        after_two + 1,
+        "asked again once it changed"
+    );
+    let status = client.request::<ReadSetupStatus>(&()).await.unwrap();
+    assert_eq!(status.backends[&id].semver.as_deref(), Some("1.6.3"));
+    assert_eq!(versions_asked(), after_two + 1);
+
     drop(client);
     host.stop(HostStopReason::Stop).await;
 }

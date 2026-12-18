@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { FakeConnection, reconnectingReach } from '../../../../../test/fake-connection'
 import type * as P from '../../../../shared/host/protocol'
 import type { RequestChannel, RequestPayload, RequestResult } from '../../../../shared/ipc'
@@ -20,6 +20,22 @@ const file = (name: string, text: string): P.AgentFile => ({
   ],
   unusedLines: []
 })
+
+const descriptor = (id: string, name: string): P.BackendDescriptor =>
+  ({
+    id,
+    name,
+    features: ['run', 'resume'],
+    models: [],
+    efforts: [],
+    modelEfforts: {},
+    auto: false,
+    sandboxRunsWorkspaceActions: false,
+    resumeCommand: null
+  }) as unknown as P.BackendDescriptor
+
+/** Every answer already given has been taken in: the fake connection answers at once. */
+const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 
 const change = (patch: Partial<P.AgentChange> = {}): P.AgentChange => ({
   changed: true,
@@ -77,18 +93,6 @@ describe('the agents adapter', () => {
   })
 
   it('offers the launchers only the agent CLIs setup finds installed, and every one where setup cannot say', async () => {
-    const descriptor = (id: string, name: string): P.BackendDescriptor =>
-      ({
-        id,
-        name,
-        features: ['run', 'resume'],
-        models: [],
-        efforts: [],
-        modelEfforts: {},
-        auto: false,
-        sandboxRunsWorkspaceActions: false,
-        resumeCommand: null
-      }) as unknown as P.BackendDescriptor
     const listing: P.AgentsListing = {
       folder: 'agents',
       readOnly: null,
@@ -113,6 +117,78 @@ describe('the agents adapter', () => {
     const all = await call(createAgentsAdapter(reconnectingReach(unsaid), (line) => lines.push(line)), 'agents:list', undefined)
     expect(all.backends.map((backend) => backend.id)).toEqual(['claude-code', 'codex'])
     expect(lines.join('\n')).toContain('setup:status failed')
+  })
+
+  it('lists every program a 4.15 host found while setup:status never answers, and never asks it', async () => {
+    const listing: P.AgentsListing = {
+      folder: 'agents',
+      readOnly: null,
+      agents: [],
+      bad: [],
+      shipped: [],
+      installed: [descriptor('claude-code', 'Claude Code'), descriptor('codex', 'Codex'), descriptor('antigravity', 'Antigravity')],
+      found: ['claude-code', 'codex', 'antigravity']
+    }
+    const connection = new FakeConnection()
+      .answer('agents:list', () => listing)
+      .answer('setup:status', () => new Promise<P.SetupStatus>(() => undefined) as unknown as P.SetupStatus)
+    const offered = await call(createAgentsAdapter(reconnectingReach(connection)), 'agents:list', undefined)
+    expect(offered.backends.map((backend) => backend.id)).toEqual(['claude-code', 'codex', 'antigravity'])
+    expect(connection.payloads('setup:status')).toEqual([])
+  })
+
+  it('gives the last listing at once and reads it again behind, telling a launcher when it changed', async () => {
+    const listing = (found: string[]): P.AgentsListing => ({
+      folder: 'agents',
+      readOnly: null,
+      agents: [],
+      bad: [],
+      shipped: [],
+      installed: [descriptor('claude-code', 'Claude Code'), descriptor('codex', 'Codex')],
+      found
+    })
+    let answer: () => P.AgentsListing | Promise<P.AgentsListing> = () => listing(['claude-code'])
+    const connection = new FakeConnection().answer(
+      'agents:list',
+      () => answer() as unknown as P.AgentsListing
+    )
+    const reach = reconnectingReach(connection)
+    const adapter = createAgentsAdapter(reach)
+    const ids = (agents: { backends: Array<{ id: string }> }): string[] => agents.backends.map((backend) => backend.id)
+    expect(ids(await call(adapter, 'agents:list', undefined))).toEqual(['claude-code'])
+
+    // The host now takes its time and has Codex too: the next ask is
+    // answered from what was kept, and the read behind it tells the window.
+    let release: () => void = () => undefined
+    answer = () =>
+      new Promise((resolve) => {
+        release = () => resolve(listing(['claude-code', 'codex']))
+      })
+    const heard: string[][] = []
+    adapter.events!['agents:changed']!((change) => heard.push(change.names))
+    expect(ids(await call(adapter, 'agents:list', undefined))).toEqual(['claude-code'])
+    expect(heard).toEqual([])
+    release()
+    await vi.waitFor(() => expect(heard).toEqual([[]]))
+
+    // An answer like the one kept tells nobody.
+    answer = () => listing(['claude-code', 'codex'])
+    const asked = connection.payloads('agents:list').length
+    expect(ids(await call(adapter, 'agents:list', undefined))).toEqual(['claude-code', 'codex'])
+    expect(connection.payloads('agents:list')).toHaveLength(asked + 1)
+    await settled()
+    expect(heard).toEqual([[]])
+
+    // A change to the agents folder reads it again at once, and a new
+    // connection does too.
+    answer = () => listing(['codex'])
+    connection.push('agents:changed', { names: ['lead'] })
+    await vi.waitFor(() => expect(heard).toEqual([[], ['lead'], []]))
+    expect(ids(await call(adapter, 'agents:list', undefined))).toEqual(['codex'])
+    const second = new FakeConnection().answer('agents:list', () => listing(['claude-code']))
+    await reach.reconnect(second)
+    await vi.waitFor(() => expect(heard).toEqual([[], ['lead'], [], []]))
+    expect(ids(await call(adapter, 'agents:list', undefined))).toEqual(['claude-code'])
   })
 
   it('subscribes to agents:changed only while the window listens, and again on a new connection', async () => {

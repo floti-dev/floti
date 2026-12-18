@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { LOCAL_HOST_KEY, type HistorySession, type LaunchAgents } from '@floti/core/types'
 import type { LaunchedSession, LaunchSessionRequest } from '../../../shared/ipc'
 import { bridgeFor } from './bridge'
@@ -45,7 +45,9 @@ export interface NewSessionState {
   resumable: ReadonlyMap<string, readonly HistorySession[]>
   /**
    * The host's agents and installed agent backends, read when it opens: null
-   * until they are, and when they could not be, which offers No agent alone.
+   * until the host it is on has answered once, and when they could not be,
+   * which offers No agent alone. Each opening reads them again and shows the
+   * last answer meanwhile, so the programs are listed as it opens.
    */
   agents: LaunchAgents | null
   /** Reads the conversations of any of these folders not read since it opened. */
@@ -79,7 +81,9 @@ export function useNewSession(): NewSessionState {
   const [resumable, setResumable] = useState<ReadonlyMap<string, readonly HistorySession[]>>(
     new Map()
   )
-  const [agents, setAgents] = useState<LaunchAgents | null>(null)
+  /** The last agents read, and the host they are of. */
+  const [agentsRead, setAgentsRead] = useState<{ host: string; listing: LaunchAgents } | null>(null)
+  const agents = agentsRead !== null && agentsRead.host === host ? agentsRead.listing : null
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [warning, setWarning] = useState<string | null>(null)
@@ -92,6 +96,38 @@ export function useNewSession(): NewSessionState {
   const asked = useRef(new Set<string>())
   const opening = useRef(0)
 
+  /**
+   * Reads `on`'s agents for opening `current`. A host whose agents cannot be
+   * read starts plain sessions as before: it is answered as having none, so
+   * the Agent picker offers No agent alone and nothing says the agents are
+   * still being read.
+   */
+  const readAgents = useCallback((on: string, current: number) => {
+    void bridgeFor(on)
+      .invoke('agents:list')
+      .then(
+        (listing) => {
+          if (current === opening.current) setAgentsRead({ host: on, listing })
+        },
+        () => {
+          if (current === opening.current) {
+            setAgentsRead({ host: on, listing: { agents: [], bad: [], backends: [], folder: '', readOnly: null, shipped: [] } })
+          }
+        }
+      )
+  }, [])
+
+  // Once a launcher has read them, the host's agents are read again whenever
+  // they change: an agent file, or a read behind an opening that found a
+  // program installed or removed, so an open launcher shows it.
+  const hasRead = agentsRead !== null
+  useEffect(() => {
+    if (!hasRead) return undefined
+    return bridgeFor(host).on('agents:changed', () => {
+      if (hostRef.current === host) readAgents(host, opening.current)
+    })
+  }, [host, hasRead, readAgents])
+
   const prepare = useCallback((on?: string) => {
     if (on !== undefined) {
       hostRef.current = on
@@ -102,19 +138,8 @@ export function useNewSession(): NewSessionState {
     asked.current = new Set()
     setResumable(new Map())
     setRecency(new Map())
-    setAgents(null)
     setError(null)
-    void bridgeFor(hostRef.current)
-      .invoke('agents:list')
-      .then((listing) => {
-        if (current === opening.current) setAgents(listing)
-      })
-      // A host whose agents cannot be read starts plain sessions as before:
-      // it is answered as having none, so the Agent picker offers No agent
-      // alone and nothing says the agents are still being read.
-      .catch(() => {
-        if (current === opening.current) setAgents({ agents: [], bad: [], backends: [], folder: '', readOnly: null, shipped: [] })
-      })
+    readAgents(hostRef.current, current)
     void bridgeFor(hostRef.current)
       .invoke('history:projects')
       .then((projects) => {
@@ -124,7 +149,7 @@ export function useNewSession(): NewSessionState {
       // Recency only orders the list. Without it the list is alphabetical,
       // which is a worse launcher and still a working one.
       .catch(() => undefined)
-  }, [])
+  }, [readAgents])
 
   const show = useCallback(
     (path: string | null, on: string = LOCAL_HOST_KEY, agent: string | null = null) => {

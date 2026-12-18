@@ -3052,6 +3052,57 @@ async fn s19_a_listing_names_the_backend_a_start_that_names_none_runs_on() {
     host.stop(HostStopReason::Stop).await;
 }
 
+/// A listing says which backends the host has, from the disk alone: one
+/// whose executable is not there is left out, and every other one is named,
+/// from among the backends it lists.
+#[tokio::test(flavor = "multi_thread")]
+async fn s19_a_listing_names_the_backends_found_without_running_any_cli() {
+    let world = World::new();
+    let host = world.host().await;
+    let mut client = world.client().await;
+    let listing = listed(&mut client).await;
+    let found = listing.found.expect("a 4.15 host says what it found");
+    let installed: Vec<BackendId> = listing
+        .installed
+        .expect("a 4.7 host lists its backends")
+        .into_iter()
+        .map(|backend| backend.id)
+        .collect();
+    assert!(found.contains(&BackendId::new(CLAUDE)), "{found:?}");
+    assert!(found.contains(&BackendId::new(OTHER)), "{found:?}");
+    assert!(
+        found.iter().all(|id| installed.contains(id)),
+        "{found:?} in {installed:?}"
+    );
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+
+    // Claude Code not installed.
+    let missing = World::new();
+    let mut config = missing.config();
+    config.backends[0] = Arc::new(ClaudeCodeBackend::new(
+        ClaudeCodeSettings {
+            search_first: Vec::new(),
+            program: "floti-test-claude-not-installed".into(),
+            leading_args: Vec::new(),
+            config_dir: missing.claude.clone(),
+            pass_config_dir: true,
+            sign_in_var: Some("ANTHROPIC_API_KEY"),
+        },
+        Arc::new(NativeTree),
+    ));
+    let host = missing.host_on(config).await;
+    let mut client = missing.client().await;
+    let found = listed(&mut client)
+        .await
+        .found
+        .expect("a 4.15 host says what it found");
+    assert!(!found.contains(&BackendId::new(CLAUDE)), "{found:?}");
+    assert!(found.contains(&BackendId::new(OTHER)), "{found:?}");
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn s19_an_agent_a_client_writes_is_what_the_next_agents_start_runs_with_no_restart() {
     let world = World::new();

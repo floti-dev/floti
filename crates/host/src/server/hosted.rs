@@ -539,6 +539,27 @@ impl Hosted {
         )
     }
 
+    /// The backends this host has now, in its order: each whose executable
+    /// is there (the one the user chose where they chose one, else the one
+    /// it finds), and each with none to find. Read from the disk alone: no
+    /// agent CLI is run, for its version, its sign-in or anything else.
+    pub(crate) fn found_backends(&self) -> Vec<BackendId> {
+        let settings = self.settings_now();
+        self.backends
+            .iter()
+            .filter(|backend| {
+                backend.executable().is_none()
+                    || crate::agent::availability::executable_of(
+                        backend.as_ref(),
+                        settings.backend_paths.get(backend.id()).map(String::as_str),
+                    )
+                    .0
+                    .is_some()
+            })
+            .map(|backend| backend.id().clone())
+            .collect()
+    }
+
     /// The host's settings as they are now, or the defaults where they
     /// cannot be read: what a launch reads the default agent CLI and the
     /// executables the user chose from.

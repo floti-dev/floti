@@ -23,7 +23,8 @@
 //   takes 10.3 s). While a `fake-models-hang` file is there it never
 //   answers, and starts a process that holds its output open; it writes its
 //   own pid and that process's to `fake-models-hang.pids`.
-//   Each `login` and `models` asked is a line of `fake-asks.log`.
+//   Each `--version`, `login` and `models` asked is a line of
+//   `fake-asks.log`.
 // - Onboarding is its own state, `cache/onboarding.json`: without it (or
 //   with both of its flags false) the TUI opens on the colour-scheme screen,
 //   writes no report, and waits there; Enter finishes onboarding, writes the
@@ -201,6 +202,7 @@ function reportedVersion() {
 const VERSION = reportedVersion()
 
 if (opts.version) {
+  if (state !== '') noteAsked('--version')
   out(`${VERSION}\n`)
   process.exit(0)
 }

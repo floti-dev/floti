@@ -778,8 +778,9 @@ test reaches these through `FakeAntigravity`:
   of its own (`hung_pids`), for the tests that a catalog agy never gives
   holds up nothing past its bound. `--model` and `--effort` are logged as
   `model` and `effort`, and an effort the model lacks is refused, exit 1.
-- Each `login --status` and `models` it is asked is a line of
-  `fake-asks.log` (`asked`), so a test shows which questions a start put.
+- Each `--version`, `login --status` and `models` it is asked is a line of
+  `fake-asks.log` (`asked`), so a test shows which questions a start or
+  setup put.
 - `--version` says `1.6.0`, or what `report_version` writes.
 
 

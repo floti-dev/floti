@@ -200,6 +200,13 @@ describe('launchAgentsFromHost', () => {
       'codex',
       'other-agent'
     ])
+
+    // A 4.15 host says what it found in the listing, and that alone decides:
+    // setup, had it been asked, is not read.
+    const found = { ...listing, found: ['codex', 'shell'] }
+    expect(launchAgentsFromHost(found, [], setup).backends.map((backend) => backend.id)).toEqual(['codex'])
+    expect(launchAgentsFromHost(found, [], null).backends.map((backend) => backend.id)).toEqual(['codex'])
+    expect(launchAgentsFromHost({ ...listing, found: [] }, [], null).backends).toEqual([])
   })
 
   it('counts as agent backends only those that do more than run a command line', () => {

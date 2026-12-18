@@ -812,9 +812,9 @@ fn the_choices_are_read_again_after_an_update_in_place_and_not_before() {
 }
 
 /// A version the host learns elsewhere (setup and the status checks ask
-/// `codex --version` afresh) drops a catalog kept for another at once: it is
-/// not served while the new one is read, and the next descriptor lists the
-/// new version's models without a host restart.
+/// `codex --version` once the file it runs has changed) drops a catalog kept
+/// for another at once: it is not served while the new one is read, and the
+/// next descriptor lists the new version's models without a host restart.
 #[test]
 fn a_catalog_read_for_an_older_version_is_never_served_once_a_newer_one_is_reported() {
     let dirs = TestDirs::new();
@@ -826,8 +826,8 @@ fn a_catalog_read_for_an_older_version_is_never_served_once_a_newer_one_is_repor
     backend.choices_read_within(crate::testkit::PATIENCE);
     assert_eq!(backend.capabilities().models, ["gpt-6.2"]);
 
-    codex.report_version("0.177.3");
     codex.use_catalog(&catalog_listing("gpt-6.3-astra"));
+    codex.update_in_place("0.177.3");
     assert_eq!(backend.version(None).as_deref(), Some("codex-cli 0.177.3"));
     let executable = backend
         .executable_found()

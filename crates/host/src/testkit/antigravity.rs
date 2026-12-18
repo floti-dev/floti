@@ -87,8 +87,8 @@ impl FakeAntigravity {
         <[u32; 2]>::try_from(pids).ok()
     }
 
-    /// Each question Floti put to it (`login --status`, `models`), in the
-    /// order asked.
+    /// Each question Floti put to it (`--version`, `login --status`,
+    /// `models`), in the order asked.
     pub fn asked(&self) -> Vec<String> {
         std::fs::read_to_string(self.state.join("fake-asks.log"))
             .map(|asked| asked.lines().map(str::to_owned).collect())

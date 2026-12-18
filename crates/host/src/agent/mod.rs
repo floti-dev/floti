@@ -815,7 +815,10 @@ pub trait ExecutableSetup: Send + Sync {
 
     /// What an executable says its version is, in its own words: `chosen`,
     /// a file the user picked, or the discovered one run as the backend runs
-    /// it when `None`. `None` when it would not run or did not answer.
+    /// it when `None`. `None` when it would not run or did not answer. An
+    /// answer is kept while the file it runs is unchanged
+    /// ([`kept_version`](crate::agent::kept_version)), so setup asked again
+    /// runs nothing until the agent is updated, moved or replaced.
     fn version(&self, chosen: Option<&Path>) -> Option<String>;
 
     /// The command its own version is asked with, for a sentence saying it

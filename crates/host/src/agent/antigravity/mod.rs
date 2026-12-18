@@ -296,25 +296,6 @@ impl AntigravityBackend {
         }
     }
 
-    /// What `executable`, with `leading` before it, prints for `--version`,
-    /// asked within the settings' bound; `None` when it did not answer.
-    fn version_output(&self, executable: &OsStr, leading: &[OsString]) -> Option<String> {
-        let args: Vec<OsString> = leading
-            .iter()
-            .cloned()
-            .chain(["--version".into()])
-            .collect();
-        let answer = ask::ask(
-            &executable.to_owned(),
-            &args,
-            &self.run_env(),
-            self.settings.ask_within,
-        )
-        .answer()?;
-        let said = answer.stdout.trim();
-        (answer.succeeded && !said.is_empty()).then(|| said.to_owned())
-    }
-
     /// The installed version against [`TESTED_VERSIONS`]: what the
     /// executable a launch runs reported, kept while the file it runs is
     /// unchanged and asked again once it changes, beside its catalog
@@ -858,16 +839,13 @@ impl ExecutableSetup for AntigravityBackend {
             Some(chosen) => (chosen.as_os_str().to_owned(), Vec::new()),
             None => self.command(),
         };
-        let said = self.version_output(&program, &leading)?;
-        // What setup and the status checks hear is what a launch checks, and
-        // a catalog kept for another version is not served after this one
-        // has been seen.
-        self.catalogs.reported(
-            &program,
-            FileIdentity::of(file_run(&program, &leading)),
-            &said,
-        );
-        Some(said)
+        // Kept while the file it runs is unchanged, as a launch's check keeps
+        // it: setup and the status checks hear what a launch checks, asking
+        // twice runs it once, and a catalog kept for another version is not
+        // served after this one has been seen.
+        let identity = FileIdentity::of(file_run(&program, &leading));
+        self.catalogs
+            .version_with(&program, &leading, identity, &self.run_env())
     }
 
     fn version_command(&self) -> &str {
