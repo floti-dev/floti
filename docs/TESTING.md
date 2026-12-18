@@ -583,7 +583,12 @@ over the window, or Electron's own guards on a page.
 Every agent backend has a fake CLI in `test/fake-agents/`, one file per backend
 named after its id, sharing `common.mjs`. A fake does what Floti can
 observe of the real CLI and nothing more, and it is strict where the real one
-is: tests never launch a real agent. The pattern every fake follows:
+is: tests never launch a real agent. Every `floti` a host test starts, and
+every program that starts one (a fake transport), is built by
+`TestDirs::floti_command`: its folders and home under the test's tree,
+`LOCALAPPDATA` there too, and a `PATH` without any folder that holds a real
+agent's program (`path_without_agents`, which lists `claude`, `codex` and
+`agy`; a new backend adds its program there). The pattern every fake follows:
 
 - **Its arguments are parsed as the real parser does.** A variadic option takes
   values until the next argument that starts with a dash or `--`; everything

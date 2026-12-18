@@ -31,28 +31,34 @@ use crate::server::{SOCKET_NAME, host_public_key};
 /// How often a wait on another process looks again.
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 
-/// This process's `PATH` without any folder that holds a `claude`: what a
-/// `floti` a test starts is given, so its Claude Code backend never finds
-/// the real agent, whatever a test launches. A test that runs Claude Code
-/// names the fake one.
-pub fn path_without_claude() -> OsString {
+/// The program every agent backend runs, as the user installs it. A backend
+/// added to the host adds its program here, so no test reaches it.
+pub const REAL_AGENT_PROGRAMS: &[&str] = &["claude", "codex", "agy"];
+
+/// The endings a shell runs a program by, beside its bare name.
+const PROGRAM_ENDINGS: &[&str] = &["", ".exe", ".cmd", ".bat", ".ps1"];
+
+/// This process's `PATH` without any folder that holds a real agent
+/// ([`REAL_AGENT_PROGRAMS`]): what a `floti` or a session a test starts is
+/// given, so no backend finds the user's own agent, whatever a test
+/// launches. A test that runs an agent names its fake. Node is not looked
+/// for on `PATH` (a host runs plugin services on `FLOTI_NODE` or the one
+/// it ships, and tests run Node by its path), so a folder Node shares with
+/// an agent is dropped too.
+pub fn path_without_agents() -> OsString {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let kept = std::env::split_paths(&path).filter(|folder| !holds_claude(folder));
+    let kept = std::env::split_paths(&path).filter(|folder| !holds_an_agent(folder));
     std::env::join_paths(kept).unwrap_or_default()
 }
 
-/// Whether `folder` holds a program named `claude`, by any of the names a
-/// shell would run it by.
-fn holds_claude(folder: &Path) -> bool {
-    [
-        "claude",
-        "claude.exe",
-        "claude.cmd",
-        "claude.bat",
-        "claude.ps1",
-    ]
-    .iter()
-    .any(|name| folder.join(name).is_file())
+/// Whether `folder` holds any of [`REAL_AGENT_PROGRAMS`], by any of the
+/// names a shell would run it by.
+fn holds_an_agent(folder: &Path) -> bool {
+    REAL_AGENT_PROGRAMS.iter().any(|program| {
+        PROGRAM_ENDINGS
+            .iter()
+            .any(|ending| folder.join(format!("{program}{ending}")).is_file())
+    })
 }
 
 impl TestDirs {
@@ -63,29 +69,36 @@ impl TestDirs {
             .get_or_init(|| super::FakeCodex::install_as(self, "floti's codex"))
     }
 
-    /// The `PATH` and `CODEX_HOME` a `floti` a test starts is given, so the
-    /// host it runs finds no real agent: a `PATH` with no `claude`, which
-    /// finds [`TestDirs::floti_codex`] before any other `codex`, and that
-    /// fake's own `CODEX_HOME`. A real `codex` shares its folder with Node
-    /// on some computers, so it is put behind the fake rather than taken
-    /// off.
-    pub fn floti_env(&self) -> [(&'static str, OsString); 2] {
+    /// Where agy's installer puts it on Windows (`%LOCALAPPDATA%`), under
+    /// this tree's home rather than the machine's.
+    pub fn local_app_data(&self) -> PathBuf {
+        self.home.join("AppData").join("Local")
+    }
+
+    /// The `PATH`, `CODEX_HOME` and `LOCALAPPDATA` a `floti` a test starts
+    /// is given, so the host it runs finds no real agent: a `PATH` with no
+    /// real agent's folder ([`path_without_agents`]) that finds
+    /// [`TestDirs::floti_codex`] first, that fake's own `CODEX_HOME`, and
+    /// [`TestDirs::local_app_data`].
+    pub fn floti_env(&self) -> [(&'static str, OsString); 3] {
         let codex = self.floti_codex();
         let path = std::env::join_paths(
             std::iter::once(codex.bin_folder().to_path_buf())
-                .chain(std::env::split_paths(&path_without_claude())),
+                .chain(std::env::split_paths(&path_without_agents())),
         )
         .expect("a PATH");
         [
             ("PATH", path),
             ("CODEX_HOME", codex.home().as_os_str().to_owned()),
+            ("LOCALAPPDATA", self.local_app_data().into_os_string()),
         ]
     }
 
     /// The `floti` executable at `exe` with every folder in this tree and
     /// its home here, nothing it would read from the user's environment that
     /// could reach a real session or agent ([`TestDirs::floti_env`]), and
-    /// its output piped.
+    /// its output piped. Every `floti` a test starts, or a program that
+    /// starts one (a fake transport), is built here.
     pub fn floti_command(&self, exe: impl AsRef<OsStr>) -> Command {
         let mut command = Command::new(exe);
         command

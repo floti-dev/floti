@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use floti_host::agent::AgentBackend;
 use floti_host::client::{ClientKeys, DEVICE_KEY_FILE, PINNED_HOST_FILE};
 use floti_host::fake_agent;
-use floti_host::platform::folders::{CONFIG_DIR_VAR, DATA_DIR_VAR, LOG_DIR_VAR, RUNTIME_DIR_VAR};
+use floti_host::platform::folders::RUNTIME_DIR_VAR;
 use floti_host::platform::private_files::{Native as NativeFiles, PrivateFiles};
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::{
@@ -71,21 +71,12 @@ fn start_request(folder: &Path) -> StartSessionRequest {
 /// A `floti bridge` for the client in `folder`, finding the host from
 /// `dirs`' folders, with `runtime` as its runtime folder.
 fn bridge_command(dirs: &TestDirs, runtime: &Path, folder: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
+    let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
     command
         .arg("bridge")
         .arg(folder)
-        .env(DATA_DIR_VAR, &dirs.data)
-        .env(LOG_DIR_VAR, &dirs.logs)
-        .env(CONFIG_DIR_VAR, &dirs.config)
         .env(RUNTIME_DIR_VAR, runtime)
-        // Never a real agent for a host it starts.
-        .envs(dirs.floti_env())
-        .env("HOME", &dirs.home)
-        .env("USERPROFILE", &dirs.home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdin(Stdio::piped());
     command
 }
 
@@ -722,11 +713,9 @@ fn s10_retired_commands_and_bridge_options_fail_as_a_usage_error_and_the_usage_n
         ],
     ];
     for args in retired {
-        let output = Command::new(env!("CARGO_BIN_EXE_floti"))
+        let output = dirs
+            .floti_command(env!("CARGO_BIN_EXE_floti"))
             .args(args)
-            .env(DATA_DIR_VAR, &dirs.data)
-            .env(RUNTIME_DIR_VAR, &dirs.runtime)
-            .stdin(Stdio::null())
             .output()
             .expect("run floti");
         assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");

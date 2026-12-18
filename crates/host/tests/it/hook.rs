@@ -16,7 +16,7 @@ use floti_host::platform::path_style::{Native as NativePaths, PathSpelling};
 use floti_host::server::HostConfig;
 use floti_host::session::{BlockedKind, LAUNCH_DIR_ENV};
 use floti_host::testkit::{
-    OtherAgent, PATIENCE, RunningHost, TestClient, TestDirs, eventually, path_without_claude,
+    OtherAgent, PATIENCE, RunningHost, TestClient, TestDirs, eventually, path_without_agents,
 };
 use floti_protocol::Message;
 use floti_protocol::channel::from_payload;
@@ -57,7 +57,7 @@ fn hook(format: &str, folder: Option<&Path>, event: &[u8]) -> (String, i32) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
     command
         .args(["hook", format])
-        .env("PATH", path_without_claude())
+        .env("PATH", path_without_agents())
         .env_remove(LAUNCH_DIR_ENV)
         .env_remove("CLAUDE_PID")
         .stdin(Stdio::piped())
@@ -450,7 +450,7 @@ fn codexs_hook_command_line_runs_from_paths_holding_spaces_ampersands_and_quotes
     let mut command = Command::new(&shell.program);
     command
         .args(&shell.args)
-        .env("PATH", path_without_claude())
+        .env("PATH", path_without_agents())
         .env(LAUNCH_DIR_ENV, &folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -584,7 +584,7 @@ fn antigravitys_hook_command_line_runs_through_the_system_shell_from_odd_paths()
     command.args(&run.args);
     NativeLauncher.append_as_written(&mut command, &run.as_written);
     command
-        .env("PATH", path_without_claude())
+        .env("PATH", path_without_agents())
         .env(LAUNCH_DIR_ENV, &folder)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

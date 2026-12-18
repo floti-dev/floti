@@ -12,7 +12,7 @@ use floti_host::platform::socket::Endpoint;
 use floti_host::server::{HostConfig, HostRun};
 use floti_host::session::LAUNCH_DIR_ENV;
 use floti_host::testkit::{
-    PATIENCE, RunningHost, TestClient, TestDirs, eventually, path_without_claude,
+    PATIENCE, RunningHost, TestClient, TestDirs, eventually, path_without_agents,
 };
 use floti_protocol::channels::common::PermissionMode;
 use floti_protocol::channels::common::SessionRecord;
@@ -118,13 +118,20 @@ impl<S: Subject> World<S> {
             inherited_env: std::env::vars_os()
                 .filter(|(key, _)| {
                     let key = key.to_string_lossy();
-                    !["SHELL", "HOME", "USERPROFILE", "PATH", LAUNCH_DIR_ENV]
-                        .iter()
-                        .any(|name| key.eq_ignore_ascii_case(name))
+                    ![
+                        "SHELL",
+                        "HOME",
+                        "USERPROFILE",
+                        "LOCALAPPDATA",
+                        "PATH",
+                        LAUNCH_DIR_ENV,
+                    ]
+                    .iter()
+                    .any(|name| key.eq_ignore_ascii_case(name))
                 })
                 .chain([
                     (OsString::from("SHELL"), OsString::from("/bin/sh")),
-                    (OsString::from("PATH"), path_without_claude()),
+                    (OsString::from("PATH"), path_without_agents()),
                     (
                         OsString::from("HOME"),
                         self.dirs.home.clone().into_os_string(),
@@ -132,6 +139,10 @@ impl<S: Subject> World<S> {
                     (
                         OsString::from("USERPROFILE"),
                         self.dirs.home.clone().into_os_string(),
+                    ),
+                    (
+                        OsString::from("LOCALAPPDATA"),
+                        self.dirs.local_app_data().into_os_string(),
                     ),
                 ])
                 .collect(),
@@ -356,6 +367,23 @@ impl<S: Subject> World<S> {
             Some(conversation) => conversation,
             None => {
                 if let Some(line) = first_prompt {
+                    // Typed once the agent reads its terminal, as a person
+                    // would: keys that reach a Unix terminal before the
+                    // agent makes it raw are cooked by its line discipline,
+                    // and Enter arrives as a newline that submits nothing.
+                    eventually("the agent to read its terminal", || {
+                        runs()
+                            .into_iter()
+                            .find(|run| {
+                                run.listening
+                                    && !seen.contains(&run.pid)
+                                    && run.launch_dir.as_deref().is_some_and(|folder| {
+                                        record.argv.iter().any(|arg| Path::new(arg) == folder)
+                                    })
+                            })
+                            .map(|_| ())
+                    })
+                    .await;
                     self.press_into(record.id, &format!("{line}\r")).await;
                 }
                 let named = eventually("the agent to name its conversation", || {

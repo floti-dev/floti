@@ -7,14 +7,13 @@
 //! a host is a [`RunningHost`] the test stops or sees stopped.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::Output;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use floti_host::agent::AgentBackend;
 use floti_host::client::ClientKeys;
 use floti_host::fake_agent;
-use floti_host::platform::folders::{CONFIG_DIR_VAR, DATA_DIR_VAR, LOG_DIR_VAR, RUNTIME_DIR_VAR};
 use floti_host::server::{HostConfig, host_public_key, local_endpoint};
 use floti_host::testkit::{FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs};
 use floti_protocol::channels::common::{SessionRecord, SessionStatus};
@@ -64,22 +63,8 @@ fn pin_host(dirs: &TestDirs, folder: &Path) {
 /// Runs `floti update-stop <folder> <step>` against the host on `dirs`'
 /// folders, and waits for it to end.
 async fn update_stop(dirs: &TestDirs, folder: &Path, step: &str) -> Output {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
-    command
-        .arg("update-stop")
-        .arg(folder)
-        .arg(step)
-        .env(DATA_DIR_VAR, &dirs.data)
-        .env(LOG_DIR_VAR, &dirs.logs)
-        .env(CONFIG_DIR_VAR, &dirs.config)
-        .env(RUNTIME_DIR_VAR, &dirs.runtime)
-        // Never a real agent for a host it starts.
-        .envs(dirs.floti_env())
-        .env("HOME", &dirs.home)
-        .env("USERPROFILE", &dirs.home)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
+    command.arg("update-stop").arg(folder).arg(step);
     let mut child = command.spawn().expect("run floti update-stop");
     let deadline = Instant::now() + PATIENCE;
     loop {

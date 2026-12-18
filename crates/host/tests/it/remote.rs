@@ -31,7 +31,7 @@ use floti_host::connect::NO_HOST_LINE;
 use floti_host::fake_agent;
 use floti_host::keys::load_or_create_key_pair;
 use floti_host::platform::command_shell::{CommandShell, Native as NativeShell};
-use floti_host::platform::folders::{CONFIG_DIR_VAR, DATA_DIR_VAR, LOG_DIR_VAR, RUNTIME_DIR_VAR};
+use floti_host::platform::folders::{DATA_DIR_VAR, RUNTIME_DIR_VAR};
 use floti_host::platform::launcher::{Native as NativeLauncher, ProgramLauncher};
 use floti_host::platform::socket::{
     Endpoint, LocalListener, LocalSocket, LocalStream, Native as NativeSocket,
@@ -182,22 +182,13 @@ fn argv_of(run: &Value) -> Vec<String> {
 /// `runtime` as its runtime folder, and maps `floti` in a fake transport's
 /// line to this binary.
 fn floti_command(dirs: &TestDirs, runtime: &Path) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
+    let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
     command
-        .env(DATA_DIR_VAR, &dirs.data)
-        .env(LOG_DIR_VAR, &dirs.logs)
-        .env(CONFIG_DIR_VAR, &dirs.config)
         .env(RUNTIME_DIR_VAR, runtime)
-        // Never a real agent for a host it starts.
-        .envs(dirs.floti_env())
-        .env("HOME", &dirs.home)
-        .env("USERPROFILE", &dirs.home)
         .env("FAKE_SSH_FLOTI", env!("CARGO_BIN_EXE_floti"))
         .env("FAKE_SSH_LOG", transport_log(dirs))
         .env_remove("FAKE_SSH_FAIL")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stdin(Stdio::piped());
     command
 }
 
@@ -1155,23 +1146,16 @@ async fn s7_through_ssh_and_a_custom_command_nothing_under_the_users_ssh_folder_
 /// Runs `line` on "the host's computer" through `transport`, as the desktop
 /// does, and waits for it to end.
 async fn run_line(dirs: &TestDirs, transport: &[String], line: &str) -> std::process::Output {
-    let mut command = Command::new(&transport[0]);
+    // The transport runs `floti` on "the host's computer", with what it is
+    // given.
+    let mut command = dirs.floti_command(&transport[0]);
     command
         .args(&transport[1..])
         .arg(line)
-        .env(DATA_DIR_VAR, &dirs.data)
-        .env(LOG_DIR_VAR, &dirs.logs)
-        .env(CONFIG_DIR_VAR, &dirs.config)
-        .env(RUNTIME_DIR_VAR, &dirs.runtime)
-        .env("HOME", &dirs.home)
-        .env("USERPROFILE", &dirs.home)
         .env("FAKE_SSH_FLOTI", env!("CARGO_BIN_EXE_floti"))
         .env("FAKE_SSH_LOG", transport_log(dirs))
         .env_remove("FAKE_SSH_FAIL")
-        .env_remove("FAKE_SSH_MISSING_LINE")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .env_remove("FAKE_SSH_MISSING_LINE");
     run_floti(command).await
 }
 
@@ -1556,6 +1540,26 @@ const CODEX_LISTED: &str = "This PC: Codex 0.174.0 is installed and signed in";
 /// The line doctor says of a Codex it finds nowhere, which fails nothing.
 const CODEX_MISSING: &str = "This PC: Codex is not installed";
 
+/// The agents these tests read doctor's lines of. Any other agent the host
+/// has is installed nowhere a test's doctor looks, so its line says only
+/// that, and is left out of what they read: an agent added beside these
+/// moves no line they check.
+const CHECKED_AGENTS: [&str; 2] = ["Claude Code", "Codex"];
+
+/// What doctor printed, line by line, without the line of any agent but
+/// [`CHECKED_AGENTS`].
+fn checked_lines(stdout: &str) -> Vec<&str> {
+    stdout
+        .lines()
+        .filter(|line| {
+            !line
+                .strip_prefix("This PC: ")
+                .and_then(|rest| rest.strip_suffix(" is not installed"))
+                .is_some_and(|agent| !CHECKED_AGENTS.contains(&agent))
+        })
+        .collect()
+}
+
 /// Asserts `lines` list the fake Claude Code, then the fake Codex, each
 /// installed and signed in.
 fn agents_listed(lines: &[&str]) {
@@ -1616,7 +1620,7 @@ async fn s6_floti_doctor_prints_one_line_per_host_and_fails_when_any_does_not_an
 
     let checked = doctor(dirs, &[], b"", Some("denied")).await;
     assert_eq!(checked.code, Some(1), "{checked:?}");
-    let lines: Vec<&str> = checked.stdout.lines().collect();
+    let lines: Vec<&str> = checked_lines(&checked.stdout);
     assert_eq!(lines.len(), 8 + STANDING, "{checked:?}");
     assert!(answers(lines[0], "This PC"), "{checked:?}");
     // Then how this computer's host stands, which is no problem.
@@ -1667,7 +1671,11 @@ async fn s6_floti_doctor_prints_one_line_per_host_and_fails_when_any_does_not_an
     );
     let checked = doctor(dirs, &[], b"", None).await;
     assert_eq!(checked.code, Some(0), "{checked:?}");
-    assert_eq!(checked.stdout.lines().count(), 6 + STANDING, "{checked:?}");
+    assert_eq!(
+        checked_lines(&checked.stdout).len(),
+        6 + STANDING,
+        "{checked:?}"
+    );
     world.stop().await;
 }
 
@@ -1685,7 +1693,7 @@ async fn floti_doctor_reports_claude_code_missing_or_out_of_range_on_one_line_wi
 
     let missing = doctor_with(dirs, &[], b"", None, Claude::Missing, Codex::Installed).await;
     assert_eq!(missing.code, Some(1), "{missing:?}");
-    let lines: Vec<&str> = missing.stdout.lines().collect();
+    let lines: Vec<&str> = checked_lines(&missing.stdout);
     assert_eq!(lines.len(), 5 + STANDING, "{missing:?}");
     assert!(answers(lines[0], "This PC"), "{missing:?}");
     stands(&lines[1..=STANDING], dirs);
@@ -1712,7 +1720,11 @@ async fn floti_doctor_reports_claude_code_missing_or_out_of_range_on_one_line_wi
     )
     .await;
     assert_eq!(older.code, Some(1), "{older:?}");
-    let lines: Vec<&str> = older.stdout.lines().rev().take(3).collect();
+    let lines: Vec<&str> = checked_lines(&older.stdout)
+        .into_iter()
+        .rev()
+        .take(3)
+        .collect();
     assert_eq!(
         lines,
         [
@@ -1733,7 +1745,11 @@ async fn floti_doctor_reports_claude_code_missing_or_out_of_range_on_one_line_wi
     )
     .await;
     assert_eq!(newer.code, Some(1), "{newer:?}");
-    let lines: Vec<&str> = newer.stdout.lines().rev().take(2).collect();
+    let lines: Vec<&str> = checked_lines(&newer.stdout)
+        .into_iter()
+        .rev()
+        .take(2)
+        .collect();
     assert!(
         matches!(lines.as_slice(), [codex, version] if *codex == CODEX_LISTED
             && version.starts_with("This PC: Claude Code 2.4.0 is newer than")
@@ -1762,7 +1778,11 @@ async fn floti_doctor_says_codex_is_not_installed_and_fails_only_for_a_missing_c
     )
     .await;
     assert_eq!(beside_claude.code, Some(0), "{beside_claude:?}");
-    let lines: Vec<&str> = beside_claude.stdout.lines().rev().take(2).collect();
+    let lines: Vec<&str> = checked_lines(&beside_claude.stdout)
+        .into_iter()
+        .rev()
+        .take(2)
+        .collect();
     assert!(
         matches!(lines.as_slice(), [codex, claude] if *codex == CODEX_MISSING
             && claude.starts_with("This PC: Claude Code ")
@@ -1772,7 +1792,11 @@ async fn floti_doctor_says_codex_is_not_installed_and_fails_only_for_a_missing_c
 
     let alone = doctor_with(dirs, &[], b"", None, Claude::Missing, Codex::Missing).await;
     assert_eq!(alone.code, Some(1), "{alone:?}");
-    let lines: Vec<&str> = alone.stdout.lines().rev().take(2).collect();
+    let lines: Vec<&str> = checked_lines(&alone.stdout)
+        .into_iter()
+        .rev()
+        .take(2)
+        .collect();
     assert!(
         matches!(lines.as_slice(), [codex, claude] if *codex == CODEX_MISSING
             && claude.starts_with("This PC: Claude Code is not installed: ")),
@@ -1787,7 +1811,7 @@ async fn s6_floti_doctor_starts_no_host_and_says_none_is_running_on_this_compute
     let checked = doctor(&dirs, &[], b"", None).await;
     assert_eq!(checked.code, Some(1), "{checked:?}");
     let [entry, path] = not_looked_at();
-    let lines: Vec<&str> = checked.stdout.lines().collect();
+    let lines: Vec<&str> = checked_lines(&checked.stdout);
     assert_eq!(
         lines[..3],
         [
@@ -1825,29 +1849,12 @@ impl UnitHost {
     fn start(dirs: &TestDirs, agent: &FakeAgent) -> Self {
         record_test_host(&local_endpoint(&dirs.folders()), &dirs.data);
         let (log_var, log_dir) = agent.log_env();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_floti"));
+        let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
         command
             .arg("host")
-            .env(DATA_DIR_VAR, &dirs.data)
-            .env(LOG_DIR_VAR, &dirs.logs)
-            .env(CONFIG_DIR_VAR, &dirs.config)
-            .env(RUNTIME_DIR_VAR, &dirs.runtime)
-            .env("HOME", &dirs.home)
-            .env("USERPROFILE", &dirs.home)
-            // Never a real agent: Claude Code is the default backend.
-            .envs(dirs.floti_env())
-            // The shell sessions run where `%COMSPEC%` is not set, rather
-            // than the user's own and whatever its start-up files print.
-            .env("SHELL", "/bin/sh")
             .env(log_var, log_dir)
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .env_remove("SSH_CONNECTION")
-            .env_remove("SSH_CLIENT")
-            .env_remove("SSH_TTY")
-            .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        startup::stoppable(&mut command);
         Self(Some(command.spawn().expect("run floti host")))
     }
 

@@ -134,11 +134,12 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   statSync,
   writeFileSync
 } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   ENABLE_BRACKETED_PASTE,
@@ -413,7 +414,26 @@ log.quietScreens = {
   showFeedbackSurvey: settings.showFeedbackSurvey ?? null,
   showTips: settings.showTips ?? null
 }
-const samePath = (a, b) => (onWindows ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b))
+/**
+ * `path` as the folder or file it names, however it is reached: under `cwd`
+ * when relative, with every link on the way followed (macOS's `/var` is
+ * `/private/var`, and a process's own working folder is read that way) and
+ * Windows' short names spelled out. What is not there yet is its nearest
+ * existing folder's, resolved, with the rest after it. agy compares the
+ * folders paths name, not their spellings: on Windows it was measured
+ * ignoring case and slash direction.
+ */
+function realPath(path) {
+  const absolute = resolve(cwd, path)
+  try {
+    return realpathSync.native(absolute)
+  } catch {
+    const parent = dirname(absolute)
+    return parent === absolute ? absolute : join(realPath(parent), basename(absolute))
+  }
+}
+const samePath = (a, b) =>
+  onWindows ? realPath(a).toLowerCase() === realPath(b).toLowerCase() : realPath(a) === realPath(b)
 log.trusted = (settings.trustedWorkspaces ?? []).some((folder) => samePath(folder, cwd))
 
 // ---------------------------------------------------------------------------
@@ -718,8 +738,8 @@ function readAnswer(event, ran) {
 // Its rules
 // ---------------------------------------------------------------------------
 
-/** A path as agy compares one: absolute, without case or slash direction. */
-const pathKey = (path) => resolve(cwd, path).replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+/** A path as agy compares one: the file it names ([`realPath`]), without case or slash direction. */
+const pathKey = (path) => realPath(path).replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
 
 /**
  * Whether the path rule `subject` names `path`: the path itself, or a folder
