@@ -1248,8 +1248,7 @@ pub struct TestedVersions {
 }
 
 impl TestedVersions {
-    /// Whether `version` is inside the range, and a warning naming the range
-    /// when it is not. An unreadable version is Unknown, and still launches.
+    /// Whether `version` is inside the range. An unreadable version is Unknown, and still launches.
     pub fn check(&self, version_output: &str) -> VersionCheck {
         let Some(version) = Version::find_in(version_output) else {
             return VersionCheck::Unknown;
@@ -1257,13 +1256,7 @@ impl TestedVersions {
         if version >= self.min && version < self.below {
             VersionCheck::Tested(version)
         } else {
-            VersionCheck::Untested {
-                version,
-                warning: format!(
-                    "Version {version} has not been tested with Floti, which was tested from {} up to but not including {}. It will still launch.",
-                    self.min, self.below
-                ),
-            }
+            VersionCheck::Untested { version }
         }
     }
 }
@@ -1272,7 +1265,7 @@ impl TestedVersions {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VersionCheck {
     Tested(Version),
-    Untested { version: Version, warning: String },
+    Untested { version: Version },
     Unknown,
 }
 
