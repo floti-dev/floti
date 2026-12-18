@@ -50,7 +50,7 @@ pub const RETIRED_FIELDS: &[&str] = &["class"];
 
 /// What an effort must be: each backend defines its own words, and a start
 /// on a backend whose model lacks the word is refused there.
-const EFFORT: &str = "one word, a level that backend takes, such as high";
+const EFFORT: &str = "one word, a level that program takes, such as high";
 
 /// The permission modes an agent may ask for.
 const PERMISSIONS: &str = "plan, dont-ask, manual, accept-edits, auto or bypass-permissions";
@@ -178,7 +178,7 @@ pub fn read_agent_file(name: &str, source: &str) -> AgentFileReading {
         } else {
             DefinitionProblem::at(
                 1,
-                "it has no front matter: an agent file starts with --- lines around its fields",
+                "it has no front matter: a role file starts with --- lines around its fields",
             )
         };
         return AgentFileReading {
@@ -386,7 +386,7 @@ fn apply(agent: &mut AgentDefinition, key: &str, value: &Value) -> Result<(), Fi
         }
         other => {
             return Err(FieldError::from(format!(
-                "{other} is not a field an agent file has (the fields are {})",
+                "{other} is not a field a role file has (the fields are {})",
                 FIELDS.join(", ")
             )));
         }
@@ -474,13 +474,13 @@ fn backends(value: &Value) -> Result<Vec<BackendId>, String> {
     let ids = list("backend", value)?;
     if matches!(value, Value::Sequence(_) | Value::String(_)) && ids.is_empty() {
         return Err(
-            "backend lists no backend; leave the line out for every installed agent".into(),
+            "backend lists no program; leave the line out for every installed program".into(),
         );
     }
     let mut out: Vec<BackendId> = Vec::new();
     for id in ids {
         if id.chars().any(char::is_whitespace) {
-            return Err(format!("backend {id} is not a backend id"));
+            return Err(format!("backend {id} is not a program id"));
         }
         let id = id.to_ascii_lowercase();
         if !out.iter().any(|seen| seen.as_str() == id) {
@@ -526,7 +526,7 @@ fn keyed(key: &str, value: &Value) -> Result<Vec<(String, Value)>, String> {
         Value::Null => Ok(Vec::new()),
         Value::Mapping(map) => entries(key, map),
         _ => Err(format!(
-            "{key} is a map from a backend id to a value, such as claude-code: opus"
+            "{key} is a map from a program id to a value, such as claude-code: opus"
         )),
     }
 }
@@ -537,7 +537,7 @@ fn entries(key: &str, map: &Mapping) -> Result<Vec<(String, Value)>, String> {
             Some(backend) if !backend.trim().is_empty() => {
                 Ok((backend.trim().to_ascii_lowercase(), value.clone()))
             }
-            _ => Err(format!("{key} must be keyed by backend ids")),
+            _ => Err(format!("{key} must be keyed by program ids")),
         })
         .collect()
 }

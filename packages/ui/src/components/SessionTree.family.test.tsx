@@ -118,7 +118,7 @@ describe('SessionTree: sessions that started sessions', () => {
     const [parent, docs] = tree.get(FLOTI.toLowerCase()) ?? []
     renderTree(new Map([[FLOTI.toLowerCase(), [{ ...parent!, label: 'orbit-api', agent: 'lead', note: '4m' }, docs!]]]))
 
-    const lead = screen.getByRole('button', { name: /^orbit-api, ready, started as the lead agent, / })
+    const lead = screen.getByRole('button', { name: /^orbit-api, ready, started as the lead role, / })
     const tag = lead.querySelector<HTMLElement>('[data-agent-tag]')
     expect(tag?.textContent).toBe('lead')
     expect(tag?.className).toContain('bg-accent-soft')

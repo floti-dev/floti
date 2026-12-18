@@ -118,7 +118,7 @@ describe('AgentPage', () => {
 
     await userEvent.clear(name)
     await userEvent.type(name, 'worker')
-    expect(screen.getByText(/There is already an agent called/)).toBeTruthy()
+    expect(screen.getByText(/There is already a role called/)).toBeTruthy()
 
     await userEvent.clear(name)
     await userEvent.type(name, 'issue-lead')
@@ -310,11 +310,11 @@ describe('AgentPage', () => {
     expect(start.onReload).toHaveBeenCalledOnce()
   })
 
-  it('draws a new page with Discard and Save agent, and names a remote host before the path', () => {
+  it('draws a new page with Discard and Save role, and names a remote host before the path', () => {
     const { unmount } = render(<AgentPage {...props({ savedName: null, copyOf: 'worker', name: 'worker-2' })} />)
     expect(screen.getByText('Copy of worker · not saved')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Discard' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Save agent/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Save role/ })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull()
     unmount()
     render(<AgentPage {...props({ hostName: 'buildbox', remote: true })} />)
@@ -379,21 +379,21 @@ describe('AgentList', () => {
     expect(onOpen).toHaveBeenCalledWith('deploy-check')
   })
 
-  it('with no agents, says No agents yet and offers New agent, still listing the shipped ones to add back', async () => {
+  it('with no agents, says No roles yet and offers New role, still listing the shipped ones to add back', async () => {
     const onNew = vi.fn()
     const none: LaunchAgents = { ...LISTING, agents: [], bad: [] }
     render(
       <AgentList listing={none} error={null} hostName="This PC" remote={false} selected={null} onOpen={vi.fn()} onAdd={vi.fn()} onNew={onNew} />
     )
     const empty = document.querySelector<HTMLElement>('[data-empty-state="agents"]')!
-    expect(within(empty).getByText('No agents yet')).toBeTruthy()
+    expect(within(empty).getByText('No roles yet')).toBeTruthy()
     expect(within(empty).getByText('A role with its own instructions, ready to start.')).toBeTruthy()
     expect(screen.getByText('reviewer')).toBeTruthy()
-    await userEvent.click(within(empty).getByRole('button', { name: 'New agent' }))
+    await userEvent.click(within(empty).getByRole('button', { name: 'New role' }))
     expect(onNew).toHaveBeenCalledOnce()
   })
 
-  it('offers no New agent where the folder takes no new agent', () => {
+  it('offers no New role where the folder takes no new role', () => {
     const none: LaunchAgents = { ...LISTING, agents: [], bad: [], readOnly: 'The agents folder is read-only.' }
     render(
       <AgentList listing={none} error={null} hostName="This PC" remote={false} selected={null} onOpen={vi.fn()} onAdd={vi.fn()} onNew={vi.fn()} />
@@ -402,7 +402,7 @@ describe('AgentList', () => {
     expect(within(empty).queryByRole('button')).toBeNull()
   })
 
-  it('says why when the agents could not be read, never No agents yet', () => {
+  it('says why when the agents could not be read, never No roles yet', () => {
     render(
       <AgentList listing={null} error="The host did not answer." hostName="This PC" remote={false} selected={null} onOpen={vi.fn()} onAdd={vi.fn()} onNew={vi.fn()} />
     )

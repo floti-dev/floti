@@ -338,11 +338,11 @@ fn the_default_agent_cli_is_claude_code_until_set_and_takes_any_agent_id_but_the
     for (bad, says) in [
         (
             "shell",
-            "expected an agent CLI, got \"shell\", the plain shell",
+            "expected a program, got \"shell\", the plain shell",
         ),
-        ("", "expected an agent backend's id, got \"\""),
-        ("-codex", "expected an agent backend's id, got \"-codex\""),
-        ("co dex", "expected an agent backend's id, got \"co dex\""),
+        ("", "expected a program's id, got \"\""),
+        ("-codex", "expected a program's id, got \"-codex\""),
+        ("co dex", "expected a program's id, got \"co dex\""),
     ] {
         let refusal = world.refusal(HostSettingsPatch {
             default_backend: Some(BackendId::new(bad)),

@@ -1061,7 +1061,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   launch takes it; the launch warns of it only when the two are different
   folders, not one folder linked into both. None of them writes into the
   folder.
-- What each agent CLI keeps in a project is its backend's to say, as
+- What each program keeps in a project is its backend's to say, as
   `WorkspaceSupport.project_files` (protocol 4.11): Claude Code's `.claude/`
   (and the settings and hooks in it), `CLAUDE.md` and `.mcp.json`; Codex's
   `AGENTS.md`, `.agents/` and `.codex/`; Antigravity's `AGENTS.md`,
@@ -1152,7 +1152,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   Auto. A host before protocol 4.4 names none of the three; the desktop reads
   that as no model offered, no effort and no Auto (`welcomeWithChoices`).
   `agents:list` (protocol 4.7) carries the same descriptors as they are when
-  it is asked (`installed`), so an agent CLI updated since the connection
+  it is asked (`installed`), so an program updated since the connection
   was made offers its new models; the desktop's launchers take them from
   there, and from the welcome for an older host.
 - An effort is a word its backend defines, spelled as the agent's own option
@@ -1161,7 +1161,7 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   backend's levels, lowest first, and `modelEfforts` narrows them per model;
   a model it does not name takes `efforts`. A launch naming a level its
   model lacks is refused in a sentence.
-- No launcher and no host prefers one agent CLI. The default agent CLI is
+- No launcher and no host prefers one program. The default program is
   the host's `defaultBackend` setting (Settings > Sessions, kept by each host
   since the CLIs installed differ by computer, Claude Code out of the box).
   The host resolves every launch in one order (`launch_backend` in
@@ -1184,17 +1184,17 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   backend - a project's Start, the tree's `+`, a project page, a profile on
   Default, a plugin's session, the desktop's plain start - sends none and
   takes that order; an agent's own list of backends still narrows what its
-  start can run on. A plugin's session dialog names the agent CLI the order
+  start can run on. A plugin's session dialog names the program the order
   chose and its program, and a yes starts that one.
 - A pane's `+` menu has one session row per backend installed on the host it
   opens on, by name, the default first with Ctrl+N's hint; each opens the
   session popover on its backend. While the host's backends are being read
   the menu has one Session row, and the launchers start on the default and
-  name it. The profile editor's Default names the agent CLI it means.
+  name it. The profile editor's Default names the program it means.
 - A launcher's Backend picker (Ctrl+N's, and the session popover's between
   Agent and Profile) lists the agent backends of the host it starts on, in
   the host's order, and shows only with two or more; it chooses the
-  person's pick, then the profile's backend, then the default agent CLI with
+  person's pick, then the profile's backend, then the default program with
   no agent, then the first offered, so a default the host lacks falls
   through (`resolveLaunch` in `ui/src/lib/launchAgent.ts`). A reopened
   conversation is sent with the backend that ran it, whatever is picked.

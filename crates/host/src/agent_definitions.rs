@@ -217,7 +217,7 @@ impl AgentDefinition {
         if let Some(effort) = self.effort_for(backend.id()) {
             if !backend.takes_effort() {
                 return Some(format!(
-                    "The agent {} gives an effort for {}, which has no effort setting",
+                    "The role {} gives an effort for {}, which has no effort setting",
                     self.name,
                     backend.id()
                 ));
@@ -232,13 +232,13 @@ impl AgentDefinition {
             if !takes.contains(&effort) {
                 return Some(match model {
                     Some(model) => format!(
-                        "The agent {} gives the effort {} for the model {model} on {}, which has no such level",
+                        "The role {} gives the effort {} for the model {model} on {}, which has no such level",
                         self.name,
                         effort,
                         backend.id()
                     ),
                     None => format!(
-                        "The agent {} gives the effort {} for {}, which has no such level",
+                        "The role {} gives the effort {} for {}, which has no such level",
                         self.name,
                         effort,
                         backend.id()
@@ -248,7 +248,7 @@ impl AgentDefinition {
         }
         if !self.instructions.is_empty() && !backend.takes_instructions() {
             return Some(format!(
-                "The agent {} has instructions, which {} cannot take",
+                "The role {} has instructions, which {} cannot take",
                 self.name,
                 backend.id()
             ));
@@ -288,7 +288,7 @@ impl BadDefinition {
     /// The sentence a refused start gives.
     pub fn refusal(&self) -> String {
         format!(
-            "The agent file {} cannot be used: {}. Fix it and start again; no agent was started.",
+            "The role file {} cannot be used: {}. Fix it and start again; no agent was started.",
             self.file, self.problem
         )
     }
@@ -296,7 +296,7 @@ impl BadDefinition {
     /// The sentence a refused reopen gives.
     pub fn reopen_refusal(&self) -> String {
         format!(
-            "The agent file {} cannot be used: {}. Fix it and reopen the session again; it was not reopened.",
+            "The role file {} cannot be used: {}. Fix it and reopen the session again; it was not reopened.",
             self.file, self.problem
         )
     }
@@ -389,8 +389,7 @@ pub fn default_definition(backends: &[Arc<dyn AgentBackend>]) -> AgentDefinition
             .map(|backend| backend.id().clone()),
     );
     agent.description =
-        "What a start without an agent gets: any installed backend, no rules of its own."
-            .to_owned();
+        "What a start without a role gets: any installed program, no rules of its own.".to_owned();
     agent
 }
 

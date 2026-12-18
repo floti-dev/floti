@@ -276,7 +276,7 @@ export function useAgentDraft(
   /** Holds a refusal: each problem on its field, or the host's sentence, and the edit kept. */
   const refused = (result: AgentChangeResult): void => {
     if (result.conflict !== null && current.current.base === null) {
-      update({ saving: false, refusal: `There is already an agent called ${current.current.name}.` })
+      update({ saving: false, refusal: `There is already a role called ${current.current.name}.` })
       return
     }
     if (result.conflict !== null) {

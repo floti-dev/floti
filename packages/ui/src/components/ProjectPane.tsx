@@ -239,7 +239,7 @@ export function ProjectPane({
             </button>
           )}
           <span className="text-[11px] text-fg-subtle">
-            {`Runs ${backends[0]?.name ?? 'the default agent CLI'} with this folder as the working directory.`}
+            {`Runs ${backends[0]?.name ?? 'the default program'} with this folder as the working directory.`}
           </span>
           {/* Pushed to the far end, and a ghost rather than an outline: it goes
               somewhere, the two on the left do something. One more bordered
@@ -292,7 +292,7 @@ export function ProjectPane({
             {inventory.backends === undefined || inventory.backends === null ? (
               <ClaudeShapeFlags hasClaudeDir={project.hasClaudeDir} inventory={inventory} />
             ) : inventory.backends.length === 0 ? (
-              <Muted>No agent CLI keeps anything in this folder.</Muted>
+              <Muted>No program keeps anything in this folder.</Muted>
             ) : (
               <div className="flex flex-col gap-3">
                 {inventory.backends.map((kept) => (
@@ -784,7 +784,7 @@ function Contribution({ inventory }: { inventory: ClaudeInventory }): JSX.Elemen
             backend: null,
             stats: [
               ['skills', inventory.skills],
-              ['agents', inventory.agents],
+              ['roles', inventory.agents],
               ['commands', inventory.commands]
             ]
           }
@@ -794,7 +794,7 @@ function Contribution({ inventory }: { inventory: ClaudeInventory }): JSX.Elemen
           stats: (
             [
               ['skills', each.skills],
-              ['agents', each.agents],
+              ['roles', each.agents],
               ['commands', each.commands]
             ] as const
           ).flatMap(([label, value]): [string, number][] => (value === null ? [] : [[label, value]]))
@@ -916,7 +916,7 @@ function StartButton({
           <button
             ref={chevronRef}
             type="button"
-            aria-label="Start a session on another agent CLI"
+            aria-label="Start a session on another program"
             aria-haspopup="menu"
             aria-expanded={menu !== null}
             disabled={launching}

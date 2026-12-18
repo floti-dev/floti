@@ -1475,7 +1475,7 @@ function ScanEmpty({
       title="No sessions yet"
       action={{ label: 'New session', keys: shortcutLabel('N'), onClick: onNewSession }}
     >
-      Start an agent in one of your workspaces.
+      Start a session in one of your workspaces.
     </EmptyWell>
   )
 }

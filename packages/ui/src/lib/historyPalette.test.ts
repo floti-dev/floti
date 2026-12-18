@@ -47,7 +47,7 @@ describe('the one word a row needs', () => {
     expect(unresumable(historySession({ transcriptFile: null }))).toBe('archived')
     expect(unresumable(historySession({ transcriptFile: null, archive: 'evicted' }))).toBe('dropped')
     expect(unresumable(historySession({ transcriptFile: null, archive: null }))).toBe('prompts only')
-    expect(rowWord(historySession(), null, true)).toEqual({ text: 'agent gone', tone: 'warn' })
+    expect(rowWord(historySession(), null, true)).toEqual({ text: 'role gone', tone: 'warn' })
     expect(rowWord(historySession(), null, false)).toBeNull()
   })
 
@@ -100,7 +100,7 @@ describe('the launch sentence', () => {
 
   it('names the resume command, the folder, the profile and the agent, and leaves out what it does not run', () => {
     expect(launchSentence(historySession({ agent: 'researcher' }), { profile: 'Atlas', withoutAgent: false, resume: claude })).toBe(
-      'claude --resume in C:\\code\\atlas-api with the Atlas profile as the researcher agent'
+      'claude --resume in C:\\code\\atlas-api with the Atlas profile as the researcher role'
     )
     expect(
       launchSentence(historySession({ agent: 'writer' }), { profile: null, withoutAgent: true, hostName: 'build-box', resume: claude })

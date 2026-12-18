@@ -79,7 +79,7 @@ export type SettingValues =
   | { kind: 'font' }
   /** Null to have Floti find it, or a program's absolute path. */
   | { kind: 'program' }
-  /** Each agent's program by its backend's id, an absolute path; an agent left out is found by Floti. */
+  /** Each program's command by its id, an absolute path; a program left out is found by Floti. */
   | { kind: 'programs' }
   /** An agent backend's id, such as `claude-code` or `codex`; never the plain backend's. */
   | { kind: 'backend' }
@@ -207,9 +207,9 @@ function build(): readonly SettingEntry[] {
   return [
     plain({
       key: 'backendPaths',
-      label: 'Agent programs',
+      label: 'Program locations',
       description:
-        'The program Floti runs for each agent, such as claude for Claude Code. Each is found on PATH unless you set one.',
+        'The command Floti runs for each program, such as claude for Claude Code. Each is found on PATH unless you set one.',
       section: 'programs',
       values: { kind: 'programs' },
       session: 'nothing',
@@ -347,7 +347,7 @@ function build(): readonly SettingEntry[] {
     plain({
       key: 'terminalShell',
       label: 'Shell for project panes',
-      description: 'Agent sessions are unaffected. A project page can override it.',
+      description: 'Sessions are unaffected. A project page can override it.',
       section: 'programs',
       values: { kind: 'program' },
       session: 'nothing',
@@ -366,9 +366,9 @@ function build(): readonly SettingEntry[] {
       key: 'sessionMcp',
       label: 'Let sessions see each other',
       description:
-        'Sessions Floti hosts can list every agent session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Not their conversations, and not the arguments they were launched with.',
+        'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Not their conversations, and not the arguments they were launched with.',
       hint: {
-        true: 'Sessions Floti hosts can list every agent session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing. Not their conversations, and not the arguments they were launched with.',
+        true: 'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing. Not their conversations, and not the arguments they were launched with.',
         false: 'Off. Floti serves the tools to nobody, sessions are started without them, give themselves no titles and send each other nothing.'
       },
       section: 'tools',
@@ -557,12 +557,12 @@ function build(): readonly SettingEntry[] {
     }),
     plain({
       key: 'browserMcpLocalOnly',
-      label: 'Limit agents to localhost',
+      label: 'Limit sessions to localhost',
       description:
-        'Limits the browser tools of agent sessions on any host to localhost, even when the browser pane can open more. Off, agents can open the same sites as the browser pane. Kept on this device.',
+        'Limits the browser tools of sessions on any host to localhost, even when the browser pane can open more. Off, sessions can open the same sites as the browser pane. Kept on this device.',
       hint: {
-        true: 'Agents on any host can open only pages on this computer, even when the browser pane can open more. You can still open any site yourself.',
-        false: 'Agents can open the same sites as the browser pane. If either setting is more limited, the more limited one applies.'
+        true: 'Sessions on any host can open only pages on this computer, even when the browser pane can open more. You can still open any site yourself.',
+        false: 'Sessions can open the same sites as the browser pane. If either setting is more limited, the more limited one applies.'
       },
       section: 'browser',
       values: { kind: 'boolean' },
@@ -650,9 +650,9 @@ export function describeSettingValues(values: SettingValues): string {
     case 'program':
       return 'null to have Floti find it, or the program’s absolute path'
     case 'programs':
-      return 'each agent’s program by its id, such as claude-code, as an absolute path; an agent left out is found by Floti'
+      return 'each program’s command by its id, such as claude-code, as an absolute path; a program left out is found by Floti'
     case 'backend':
-      return 'an agent backend’s id, such as claude-code or codex'
+      return 'a program’s id, such as claude-code or codex'
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
   }

@@ -787,7 +787,7 @@ describe("SessionsPane with nothing running", () => {
     ) as HTMLElement;
     expect(within(empty).getByText("No sessions yet")).toBeDefined();
     expect(
-      within(empty).getByText("Start an agent in one of your workspaces."),
+      within(empty).getByText("Start a session in one of your workspaces."),
     ).toBeDefined();
     expect(screen.queryByText("Nothing running")).toBeNull();
     expect(

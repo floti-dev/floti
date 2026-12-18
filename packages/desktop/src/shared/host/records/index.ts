@@ -379,7 +379,7 @@ export function backendPathsWith(
  * settings, the map it replaces would lose every other agent's program.
  */
 export const programsNeedHostSettings = (why: string): string =>
-  `The program was not changed: the host's settings could not be read, and changing it without them would drop the programs it keeps for its other agents (${why}).`
+  `The program was not changed: the host's settings could not be read, and changing it without them would drop the programs it keeps for its other programs (${why}).`
 
 /**
  * A window's write with its program changes laid over `held`, the host's

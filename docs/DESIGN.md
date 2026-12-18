@@ -338,10 +338,10 @@ overrides the gate; keep it.
   row in the Windows selection colour. Now it is `surface-raised` behind a
   `border-strong` edge, rows `hover` under the pointer and `accent-soft` for the
   chosen one, no tick. An option may be two lines, its name over a 10.5px
-  `fg-subtle` line saying what it is (the Agent picker's agents): the closed
+  `fg-subtle` line saying what it is (the Role picker's roles): the closed
   control shows the name alone, from the option's `label`. A disabled option
   says why on that second line, and an `<hr>` sets apart a group, such as the
-  agent files that cannot be loaded, whose second line is `danger`. The list is DOM in the top layer, so it no longer paints
+  role files that cannot be loaded, whose second line is `danger`. The list is DOM in the top layer, so it no longer paints
   over a browser tab's native view - which is fine for a select inside a pane,
   whose list opens in that pane, and is why the Files view's project picker,
   whose list crosses the sidebar's edge, is a `Menu` instead (below).
@@ -424,12 +424,12 @@ overrides the gate; keep it.
   one is the commonest thing anybody does in it, and making it a page and a
   button away - the project's page, then its Start - put the common
   action behind the rare one. The row's own click still opens the page.
-- **Agent marks**: a session names the agent CLI it runs on by that CLI's brand
+- **Program marks**: a session names the program it runs on by that program's brand
   mark (`BackendIcon`), never by a word: on its tab before the state dot, on
   its rows in the tree, the sessions pane and History, and on every launcher's
-  choice of CLI. The marks are one colour, filled with `currentColor` like
+  choice of program. The marks are one colour, filled with `currentColor` like
   every icon, so a theme's text token colours them and their shapes alone tell
-  them apart; no brand colour is drawn. A CLI with no mark gets the generic
+  them apart; no brand colour is drawn. A program with no mark gets the generic
   agent icon.
 - **Source pills**: a list that draws rows from more than one place carries the
   place on the row, as a hairline `border-strong` pill at the head of the second
@@ -681,13 +681,27 @@ overrides the gate; keep it.
   fills the surface, its shortcut after the label in mono ("New session
   Ctrl+N"), or a secondary Try again where it could not look. Each surface's
   wording is the onboarding design's: "No sessions yet", "No history yet",
-  "No profiles yet", "No agents yet", "No workspaces yet", "No pages open",
+  "No profiles yet", "No roles yet", "No workspaces yet", "No pages open",
   "No plugins yet". A surface that could not look says Unknown and why in the
   same pattern, never its empty state. In a detail region it centres; at the
   top of a list it sits where the eye already is. One sentence, not two
   paragraphs: an empty pane is read once and skipped every time after, so it
   says what would fill it and stops. A filter that matched nothing is not an
   empty state - "No match." on its own line is the whole of it.
+- **Terms**: one name for each thing, in every menu, page, dialog, toast,
+  tooltip, empty state, aria label and doc.
+  - **Role**: a saved set of instructions a session runs as, one file in the
+    agents folder. The UI says Role, Roles (the page and its rail entry), No
+    role, New role, Role session.
+  - **Program**: the agent CLI a session runs: Claude Code, Codex,
+    Antigravity. The UI says Program, Default program, a Program picker.
+  - **Profile**: saved launch settings (a folder, overlays, a program, a
+    model and the rest).
+  - **Agent**: only a session that another session started ("Let sessions
+    start other agents", "Concurrent agents per session"). Never a role or a
+    program. Tool, command, flag, channel, field, folder and identifier names
+    (`floti-agents`, `floti agent`, `agents:list`, `backend:`) keep their
+    names: they are interfaces, not words a person reads.
 - **Stat groups**: raised cards, 21px/500 tabular figure over a 10px subtle
   label.
 - **Status bar**: plain 11px subtle text directly on the canvas, 26px tall. No
@@ -740,26 +754,26 @@ overrides the gate; keep it.
     effort and permission mode follow the profile until each is. A folder
     starts with the profile most about it: among those naming it as their root
     or an overlay, the one composing the fewest folders.
-  - **The footer's first picker is Agent**, at No agent every time it opens.
-    Picking one fills the pickers nobody touched with the agent's model and
-    effort for the backend, its permission and its profile, and a 10.5px line
+  - **The footer's first picker is Role**, at No role every time it opens.
+    Picking one fills the pickers nobody touched with the role's model and
+    effort for the program, its permission and its profile, and a 10.5px line
     under them says whose they are; each stays the person's to change, and
-    picking another agent changes only the untouched ones. Model and Effort sit
-    beside Permissions for every start. A Backend picker is drawn only while
-    the host has two or more agent backends, narrowed to the agent's. The
-    sentence says "as the research-lead agent", every flag the agent adds,
+    picking another role changes only the untouched ones. Model and Effort sit
+    beside Permissions for every start. A Program picker is drawn only while
+    the host has two or more programs, narrowed to the role's. The
+    sentence says "as the research-lead role", every flag the role adds,
     that its instructions go in after the project's with nothing typed, and
-    whether it can start agents; an agent that works in a worktree names the
+    whether it can start agents; a role that works in a worktree names the
     new worktree, its branch and what it is cut from, and outside a git
     repository the refusal replaces the sentence, in `danger`, and Start is
-    off. The key strip's Tab says Agent.
+    off. The key strip's Tab says Role.
 
   Its key strip is buttons that look like hints - the key in mono, the word
   beside it - because the strip is the only place a pointer could start a
   session from.
 - **A pane's `+`** (after the last tab of every strip): a new tab in that pane,
   the way a browser's new-tab button works. It is a `Menu` first - Session,
-  Profile session, Agent session, Terminal, Browser tab - and each choice replaces it in the same place
+  Profile session, Role session, Terminal, Browser tab - and each choice replaces it in the same place
   under the `+` rather than opening beside it, so there is one popup at a time
   and Escape always means "none of this". Whatever it opens lands in the pane
   whose `+` was pressed, focused or not (`placeIn`), and takes its front.
@@ -773,10 +787,10 @@ overrides the gate; keep it.
     folder's conversations, as a menu) and **Start session**. After a faded
     rule comes **Recent**: the three folders worked in last, each with the
     profile it would start with. The permission mode is the profile's;
-    choosing one is what Ctrl+N is for. **Agent** sits between Folder and
-    Profile: a picked agent's model, effort and permissions are its own here,
+    choosing one is what Ctrl+N is for. **Role** sits between Folder and
+    Profile: a picked role's model, effort and permissions are its own here,
     with a line saying Ctrl+N changes them, and the sentence names its tool
-    rules without spelling them. Recent's rows start with No agent.
+    rules without spelling them. Recent's rows start with No role.
 
     Recent's rows and Resume's are the exception to "a click never starts", and
     they earn it by saying what they run before they run it. A Recent row names
@@ -785,11 +799,11 @@ overrides the gate; keep it.
     the sentence above it already describes.
   - **Profile session** is the profiles as a menu, pinned first, each with the
     folder it runs in. One click starts it there.
-  - **Agent session** is the host's agents as a menu headed "Agent session in
-    <folder>", each with its description on a second line; one no backend here
+  - **Role session** is the host's roles as a menu headed "Role session in
+    <folder>", each with its description on a second line; one no program here
     can run is under a separator, disabled, saying why. Picking one turns it
-    into the Session popover with that agent picked, in the pane's folder. It
-    is disabled, saying why, while the host has no agents.
+    into the Session popover with that role picked, in the pane's folder. It
+    is disabled, saying why, while the host has no roles.
   - **Browser tab** opens an empty page with the caret in its address bar.
 - **The restore offer** (after Floti stops without shutting down): a page in a
   tab, not a dialog, opened in front of the focused pane. It is the first thing
@@ -937,7 +951,7 @@ overrides the gate; keep it.
   computer's window and what it keeps: General, Appearance, Terminal,
   Sessions, Browser, Files, Hosts, Devices. **Floti host** is what each host
   keeps and enforces for every session on it, whichever window started it:
-  Programs, Tools, Agents, Workspace, Plugins, Secrets, Archive, Updates, a
+  Programs, Tools, Agents (the limits on sessions that start sessions), Workspace, Plugins, Secrets, Archive, Updates, a
   hairline above it. While more than one host is connected the Floti host
   label carries the host switch, which picks for every section in the group;
   with one, the host's name sits beside the label in 10.5px mono. Desktop
@@ -953,7 +967,7 @@ overrides the gate; keep it.
   caps heading of its own. Opening Settings from anywhere opens both.
 
   **The host switch** (`HostSwitch`) is the one control every surface that
-  shows one host at a time uses: History, Files, Agents and Settings' Floti
+  shows one host at a time uses: History, Files, Roles and Settings' Floti
   host group. It is a segmented control while it has at most three hosts and
   they fit where it stands - measured, not counted, so one window changes form
   as its sidebar narrows. Otherwise it is a button on the sunken well naming

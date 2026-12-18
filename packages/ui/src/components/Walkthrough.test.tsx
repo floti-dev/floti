@@ -48,7 +48,7 @@ describe('Step 1, Welcome', () => {
   })
 })
 
-describe('Step 2, Coding programs', () => {
+describe('Step 2, Programs', () => {
   function renderAgents(overrides: Partial<AgentsStepProps> = {}): AgentsStepProps {
     const props: AgentsStepProps = {
       agents: [READY],
@@ -70,8 +70,8 @@ describe('Step 2, Coding programs', () => {
 
   it('shows an agent that is installed and signed in with its version, and no Check again', () => {
     renderAgents()
-    expect(screen.getByRole('heading', { name: 'Coding programs' })).toBeTruthy()
-    expect(screen.getByText('Floti runs the agents you already have.')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Programs' })).toBeTruthy()
+    expect(screen.getByText('Floti runs the programs you already have.')).toBeTruthy()
     expect(within(row()).getByText('Claude Code')).toBeTruthy()
     expect(within(row()).getByText('claude 2.1.319')).toBeTruthy()
     expect(within(row()).getByText('Installed')).toBeTruthy()
@@ -291,7 +291,7 @@ describe('Step 4, A workspace', () => {
   it('offers the three ways in the design’s words, creating a new one from a name and a folder', async () => {
     const props = renderWorkspace()
     expect(screen.getByRole('heading', { name: 'A workspace' })).toBeTruthy()
-    expect(screen.getByText('A folder for your repositories and the instructions agents follow there.')).toBeTruthy()
+    expect(screen.getByText('A folder for your repositories and the instructions your programs follow there.')).toBeTruthy()
     const choices = within(screen.getByRole('radiogroup', { name: 'A workspace' })).getAllByRole('radio')
     expect(choices.map((choice) => choice.textContent)).toEqual([
       'Create a new oneA fresh folder, ready for your repositories.',
@@ -350,11 +350,11 @@ describe('Step 5, Around the window', () => {
     expect(
       [...document.querySelectorAll('[data-walkthrough-tour]')].map((place) => place.textContent)
     ).toEqual([
-      'SessionsWorkspaces and running agents',
+      'SessionsWorkspaces and running sessions',
       'ProfilesSaved launches',
-      'AgentsRoles with their own instructions',
+      'RolesSaved instructions for a session',
       'FilesRead notes and documents',
-      'BrowserPages for you and your agents',
+      'BrowserPages for you and your sessions',
       'PluginsPanels and tools you add',
       'SettingsHosts, themes and this tour',
       'HistoryCtrl+HFind and resume past sessions'

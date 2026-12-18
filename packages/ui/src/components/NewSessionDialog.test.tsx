@@ -436,7 +436,7 @@ describe('NewSessionDialog: the Agent picker', () => {
       "Model, effort, permissions and profile are research-lead's. Change any of them before starting."
     )
     expect(sentence()).toBe(
-      "Runs claude in ~\\.harness\\dev\\repos\\timepiece as the research-lead agent with the dev profile, composing dev, and --model opus --effort xhigh --permission-mode plan and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
+      "Runs claude in ~\\.harness\\dev\\repos\\timepiece as the research-lead role with the dev profile, composing dev, and --model opus --effort xhigh --permission-mode plan and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
     )
     await userEvent.keyboard('{Enter}')
     expect(props.onStart).toHaveBeenCalledWith({
@@ -652,7 +652,7 @@ describe('NewSessionDialog: the Agent picker', () => {
       expect(within(dialog()).queryByRole('combobox', { name })).toBeNull()
     }
     expect(sentence()).toBe(
-      'Runs npm run watch in ~\\.harness\\dev\\repos\\timepiece as a plain tab, as the watcher agent.'
+      'Runs npm run watch in ~\\.harness\\dev\\repos\\timepiece as a plain tab, as the watcher role.'
     )
     await userEvent.click(within(dialog()).getByRole('button', { name: /Start$/ }))
     expect(props.onStart).toHaveBeenLastCalledWith(
@@ -671,7 +671,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     const props = renderDialog({ agents: AGENTS, projects: [repoFolder, floti], initialPath: repoFolder.path })
     await userEvent.selectOptions(picker('Role'), 'worker')
     expect(sentence()).toBe(
-      "Runs claude in a new worktree, ~\\.harness\\dev\\repos\\timepiece\\.floti\\worktrees\\timepiece on branch agent/timepiece cut from main, as the worker agent with the Timepiece profile, composing dev and timepiece, and --model opus --permission-mode acceptEdits and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It gets no floti-agents tools."
+      "Runs claude in a new worktree, ~\\.harness\\dev\\repos\\timepiece\\.floti\\worktrees\\timepiece on branch agent/timepiece cut from main, as the worker role with the Timepiece profile, composing dev and timepiece, and --model opus --permission-mode acceptEdits and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It gets no floti-agents tools."
     )
 
     await userEvent.click(within(list()).getByRole('option', { name: 'floti' }))

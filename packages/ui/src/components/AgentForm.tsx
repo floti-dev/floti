@@ -125,9 +125,9 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
         />
       </Field>
       <Field
-        label="Backends"
+        label="Programs"
         problems={[...problemOf('backend'), ...problemOf('model'), ...problemOf('effort')]}
-        hint="Tried in this order. With none ticked, any installed agent backend."
+        hint="Tried in this order. With none ticked, any installed program."
       >
         <BackendTable
           rows={rows}

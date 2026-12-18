@@ -54,7 +54,7 @@ export function AgentTab(props: AgentTabProps): JSX.Element {
     )
   }
   if (!state.loaded) {
-    return <p className="m-0 px-6 py-4 text-[12.5px] text-fg-subtle">Reading the agent…</p>
+    return <p className="m-0 px-6 py-4 text-[12.5px] text-fg-subtle">Reading the role…</p>
   }
 
   return (

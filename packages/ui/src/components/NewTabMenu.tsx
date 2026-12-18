@@ -141,11 +141,11 @@ export function NewTabMenu({
     const place = folders[0]?.name
     return (
       <Menu
-        label="Start an agent session"
+        label="Start a role session"
         at={at}
         anchorRef={anchorRef}
         entries={[
-          { kind: 'heading', id: 'agents', label: place === undefined ? 'Agent session' : `Agent session in ${place}` },
+          { kind: 'heading', id: 'agents', label: place === undefined ? 'Role session' : `Role session in ${place}` },
           ...runnable.map(toEntry),
           ...(cannot.length > 0 && runnable.length > 0 ? [{ kind: 'separator' as const, id: 'cannot' }] : []),
           ...cannot.map(toEntry)
@@ -237,15 +237,15 @@ export function NewTabMenu({
     {
       kind: 'item',
       id: 'agent',
-      label: 'Agent session',
+      label: 'Role session',
       icon: <AgentCardIcon width={13} height={13} />,
       disabled: agentRows.length === 0,
       // Not read yet is not the same as having none.
       title:
         session.agents == null
-          ? `Reading ${hostName}'s agents…`
+          ? `Reading ${hostName}'s roles…`
           : agentRows.length === 0
-            ? `${hostName} has no agents yet.`
+            ? `${hostName} has no roles yet.`
             : undefined
     },
     {

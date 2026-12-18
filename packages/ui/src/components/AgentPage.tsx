@@ -111,7 +111,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
       </>
     ) : issue?.kind === 'taken' ? (
       <>
-        There is already an agent called <span className="font-mono">{name}</span> in this folder.
+        There is already a role called <span className="font-mono">{name}</span> in this folder.
       </>
     ) : renaming ? (
       <>
@@ -184,7 +184,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
           ))}
         </span>
         <span data-agent-path className="min-w-0 truncate font-mono text-[11px] text-fg-subtle">
-          {isNew ? (props.copyOf === null ? 'Blank agent · not saved' : `Copy of ${props.copyOf} · not saved`) : props.remote ? `${props.hostName} · ${path}` : path}
+          {isNew ? (props.copyOf === null ? 'Blank role · not saved' : `Copy of ${props.copyOf} · not saved`) : props.remote ? `${props.hostName} · ${path}` : path}
         </span>
         <span className="flex-1" />
         {!isNew && props.onStartSession !== null && (
@@ -285,7 +285,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
               ))}
             {view === 'form' && fields.sourceOnly.length > 0 && (
               <p data-agent-source-only className="m-0 text-[12px] text-fg-muted">
-                This agent has <span className="font-mono">{fields.sourceOnly.join(', ')}</span>, which have no fields here:
+                This role has <span className="font-mono">{fields.sourceOnly.join(', ')}</span>, which have no fields here:
                 edit them in Source.
               </p>
             )}
@@ -366,7 +366,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
           )}
         >
           <SaveIcon width={11} height={11} />
-          {isNew ? 'Save agent' : 'Save'}
+          {isNew ? 'Save role' : 'Save'}
           <kbd className="font-mono text-[10px] text-fg-subtle">Ctrl S</kbd>
         </button>
       </footer>

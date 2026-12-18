@@ -399,7 +399,7 @@ pub fn preview_template(
         let (entries, note): (&[&str], &str) = match mode {
             WorkspaceMode::New => (
                 &[WORKSPACE_MANIFEST, "AGENTS.md", "repos/"],
-                "Nothing else. AGENTS.md holds the basics of working here, with the workspace's name filled in; edit it to say what agents here should know.",
+                "Nothing else. AGENTS.md holds the basics of working here, with the workspace's name filled in; edit it to say what programs working here should know.",
             ),
             WorkspaceMode::Convert => (
                 &[WORKSPACE_MANIFEST],

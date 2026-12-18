@@ -43,7 +43,7 @@ use crate::platform::links::is_link;
 
 /// Why a host whose config folder is another host's to write refuses every
 /// change to its agents.
-pub const READ_ONLY: &str = "This host does not change its config folder, so it changes no agent: it is a development or check run, whose config folder can be another host's. Its agents are listed, read and watched here.";
+pub const READ_ONLY: &str = "This host does not change its config folder, so it changes no role: it is a development or check run, whose config folder can be another host's. Its roles are listed, read and watched here.";
 
 /// A file in the agents folder as it is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -268,7 +268,7 @@ impl<'a> AgentEditor<'a> {
     fn file_of(&self, name: &str) -> Result<String, String> {
         self.folder.file_of(name).ok_or_else(|| {
             format!(
-                "{name} is not an agent name: an agent's name is lowercase letters, digits and dashes."
+                "{name} is not a role name: a role's name is lowercase letters, digits and dashes."
             )
         })
     }
@@ -305,17 +305,17 @@ impl<'a> AgentEditor<'a> {
                 hash: sha256_hex(text.as_bytes()),
             };
             return agent_file(name, shipped_file, &state, false)
-                .ok_or_else(|| format!("The shipped agent {shipped_file} could not be read."));
+                .ok_or_else(|| format!("The shipped role {shipped_file} could not be read."));
         }
         self.current(name, &file)?.ok_or_else(|| {
             if is_default_name(name) {
                 format!(
-                    "The default agent has no file in {}: it is made from the installed backends. Writing {DEFAULT_AGENT_NAME}.md gives it one.",
+                    "The default role has no file in {}: it is made from the installed programs. Writing {DEFAULT_AGENT_NAME}.md gives it one.",
                     self.dir().display()
                 )
             } else {
                 format!(
-                    "There is no agent file {file} in {}.",
+                    "There is no role file {file} in {}.",
                     self.dir().display()
                 )
             }
@@ -448,7 +448,7 @@ impl<'a> AgentEditor<'a> {
         if *target != FileState::Absent {
             return Ok(refused(
                 format!(
-                    "{from_file} was not renamed: there is already an agent file {file}, and a rename never writes over one."
+                    "{from_file} was not renamed: there is already a role file {file}, and a rename never writes over one."
                 ),
                 agent_file(from_name, from_file, &source, true),
             ));
@@ -485,7 +485,7 @@ impl<'a> AgentEditor<'a> {
             return match err.kind() {
                 io::ErrorKind::AlreadyExists => Ok(refused(
                     format!(
-                        "{from_file} was not renamed: there is already an agent file {file}, and a rename never writes over one."
+                        "{from_file} was not renamed: there is already a role file {file}, and a rename never writes over one."
                     ),
                     agent_file(from_name, from_file, &source, true),
                 )),
@@ -537,7 +537,7 @@ impl<'a> AgentEditor<'a> {
                 return Ok(match request.expected_hash {
                     Some(_) => conflicted(&name, &file, &current),
                     None => refused(
-                        format!("There is no agent file {file} in {}.", self.dir().display()),
+                        format!("There is no role file {file} in {}.", self.dir().display()),
                         None,
                     ),
                 });
@@ -680,7 +680,7 @@ impl<'a> AgentEditor<'a> {
         let Some((file, text)) = shipped(name) else {
             return Ok(refused(
                 format!(
-                    "There is no shipped agent called {name}: the shipped agents are {}.",
+                    "There is no shipped role called {name}: the shipped roles are {}.",
                     shipped_names()
                 ),
                 None,
@@ -695,7 +695,7 @@ impl<'a> AgentEditor<'a> {
         }
         let already = || {
             format!(
-                "{file} is already in the agents folder, and adding the shipped agent never writes over it."
+                "{file} is already in the agents folder, and adding the shipped role never writes over it."
             )
         };
         if current != FileState::Absent {

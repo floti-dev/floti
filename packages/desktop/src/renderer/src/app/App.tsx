@@ -4669,7 +4669,7 @@ export function App(): JSX.Element {
       case "agent-draft": {
         const on = hostOf(ref);
         const isNew = ref.kind === "agent-draft";
-        const named = isNew ? "New agent" : ref.name;
+        const named = isNew ? "New role" : ref.name;
         const bad = badAgentTabs.has(paneId(ref));
         return [
           {
@@ -4680,11 +4680,11 @@ export function App(): JSX.Element {
               ? `Floti cannot load ${named}.md`
               : isNew
               ? ref.copyOf === null
-                ? "A new agent, not saved yet"
+                ? "A new role, not saved yet"
                 : `A copy of ${ref.copyOf}, not saved yet`
               : on === LOCAL_HOST_KEY
-                ? `The ${named} agent`
-                : `The ${named} agent on ${hostName(on)}`,
+                ? `The ${named} role`
+                : `The ${named} role on ${hostName(on)}`,
             icon: bad ? (
               <span data-agent-tab-bad className="text-danger">
                 <WarnIcon width={13} height={13} />
@@ -6667,7 +6667,7 @@ export function App(): JSX.Element {
               type="button"
               data-open-sessions
               onClick={openSessions}
-              title="Every agent session running on this machine"
+              title="Every session running on this machine"
               aria-current={inFront("sessions") ? "true" : undefined}
               className={cn(
                 "flex h-7 w-full items-center gap-2 rounded-raised px-2 text-left text-[11.5px] transition-colors",
@@ -6853,10 +6853,10 @@ export function App(): JSX.Element {
       )}
       {sidebarView === "agents" && (
         <Sidebar
-          title="Agents"
+          title="Roles"
           scope={
             hostChoiceFor("agents") === undefined ? undefined : (
-              <HostSwitch surface="Agents" {...hostChoiceFor("agents")} />
+              <HostSwitch surface="Roles" {...hostChoiceFor("agents")} />
             )
           }
           actions={

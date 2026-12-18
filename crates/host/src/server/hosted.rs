@@ -201,7 +201,7 @@ impl Hosted {
     ) -> Result<Self> {
         if backends.is_empty() {
             return Err(Error::Refused(
-                "The Floti host has no agent backend to run sessions with.".to_owned(),
+                "The Floti host has no program to run sessions with.".to_owned(),
             ));
         }
         let children = Children::new(&inherited_env);
@@ -550,7 +550,7 @@ impl Hosted {
     fn named_backend(&self, id: &BackendId) -> std::result::Result<Arc<dyn AgentBackend>, String> {
         self.find_backend(id)
             .cloned()
-            .ok_or_else(|| format!("This Floti host has no agent backend `{id}`."))
+            .ok_or_else(|| format!("This Floti host has no program `{id}`."))
     }
 
     /// Session `id`'s row.

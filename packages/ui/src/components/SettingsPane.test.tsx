@@ -193,13 +193,13 @@ describe('SettingsPane', () => {
       ['appearance', 'Appearance', ['Appearance'], []],
       ['terminal', 'Terminal', ['Terminal'], []],
       ['sessions', 'Sessions', ['Sessions'], []],
-      ['browser', 'Browser', ['Browser', 'Agents in this browser'], ['Agents in this browser']],
+      ['browser', 'Browser', ['Browser', 'Sessions in this browser'], ['Sessions in this browser']],
       ['files', 'Files', ['Files'], []],
       ['hosts', 'Hosts', ['Hosts'], []],
       ['devices', 'Devices', ['Devices'], []],
-      ['programs', 'Programs', ['Agent programs', 'Shell for project panes'], ['Agent programs', 'Shell for project panes']],
+      ['programs', 'Programs', ['Program locations', 'Shell for project panes'], ['Program locations', 'Shell for project panes']],
       ['tools', 'Tools', ['What sessions on This PC get'], ['What sessions on This PC get']],
-      ['agents', 'Agents', ['Agents', 'Limits'], ['Limits']],
+      ['agents', 'Agents', ['Roles', 'Limits'], ['Limits']],
       ['workspace', 'Workspace', ['Workspace', 'Workspace templates'], ['Workspace', 'Workspace templates']],
       ['archive', 'Archive', ['Transcript archive'], []],
       ['updates', 'Updates', ['Updates'], []]
@@ -212,7 +212,7 @@ describe('SettingsPane', () => {
     )
 
     const controls: Record<string, Array<[string, string]>> = {
-      'Agent programs': [
+      'Program locations': [
         ['button', 'Locate manually…'],
         ['button', 'Clear override'],
         ['button', 'Check again']
@@ -241,8 +241,8 @@ describe('SettingsPane', () => {
         ['combobox', 'Allowed sites'],
         ['combobox', 'Search from the address bar']
       ],
-      'Agents in this browser': [
-        ['checkbox', 'Limit agents to localhost'],
+      'Sessions in this browser': [
+        ['checkbox', 'Limit sessions to localhost'],
         ['button', 'Floti host › Tools']
       ],
       Sessions: [
@@ -262,7 +262,7 @@ describe('SettingsPane', () => {
         ['checkbox', 'Let sessions drive the browser'],
         ['checkbox', 'Let sessions start other agents']
       ],
-      Agents: [['button', 'Open Agents']],
+      Roles: [['button', 'Open Roles']],
       Limits: [
         ['textbox', 'Concurrent agents per session'],
         ['textbox', 'Concurrent agents on this host'],
@@ -331,8 +331,8 @@ describe('SettingsPane', () => {
     expect(props.onManageTemplates).toHaveBeenCalledTimes(1)
   })
 
-  describe('Agent programs', () => {
-    const agents = (): HTMLElement => group('Agent programs')
+  describe('Program locations', () => {
+    const agents = (): HTMLElement => group('Program locations')
     const block = (id: string): HTMLElement => agents().querySelector(`[data-settings-agent="${id}"]`) as HTMLElement
 
     it('shows the program discovery found and the version it reported, with nothing to clear', async () => {
@@ -404,7 +404,7 @@ describe('SettingsPane', () => {
 
     it('says a host with no agents has none, which is not Unknown', () => {
       renderPane({ agents: [] })
-      expect(within(agents()).getByText('This PC’s host has no agents.')).toBeTruthy()
+      expect(within(agents()).getByText('This PC’s host has no programs.')).toBeTruthy()
     })
   })
 
@@ -1062,21 +1062,21 @@ describe('updateOutcome', () => {
 describe('SettingsPane agent programs when they could not be read', () => {
   it('says Unknown with the reason, never Not found, while nothing has answered', () => {
     renderPane({ agents: null, statusError: 'host unreachable' })
-    const claude = group('Agent programs')
+    const claude = group('Program locations')
     expect(within(claude).getByText('Unknown: host unreachable')).toBeTruthy()
     expect(within(claude).queryByText('Not found.')).toBeNull()
   })
 
   it('keeps the last answer and adds the failure of a later check beside it', () => {
     renderPane({ agents: [DISCOVERED], statusError: 'host unreachable' })
-    const claude = group('Agent programs')
+    const claude = group('Program locations')
     expect(within(claude).getByText('Found on this machine')).toBeTruthy()
     expect(within(claude).getByText('Could not check again: host unreachable')).toBeTruthy()
   })
 
   it('says a claude that was found but did not report a version was found', () => {
     renderPane({ agents: [{ ...DISCOVERED, installed: false, version: null, semver: null, tested: false }] })
-    const claude = group('Agent programs')
+    const claude = group('Program locations')
     expect(within(claude).getByText('Found, but it did not report its version.')).toBeTruthy()
     expect(within(claude).queryByText('Not found.')).toBeNull()
   })

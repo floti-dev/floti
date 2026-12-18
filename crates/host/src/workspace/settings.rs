@@ -406,13 +406,10 @@ fn backend_id_problem(backend: &BackendId) -> Option<String> {
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
     if !well_formed {
-        Some(format!(
-            "expected an agent backend's id, got {}",
-            quoted(id)
-        ))
+        Some(format!("expected a program's id, got {}", quoted(id)))
     } else if id == PLAIN_BACKEND {
         Some(format!(
-            "expected an agent CLI, got {}, the plain shell",
+            "expected a program, got {}, the plain shell",
             quoted(id)
         ))
     } else {

@@ -756,7 +756,7 @@ function AgentProgramsGroup({
           text={unknown ? 'Unknown' : statusError === null ? 'Looking…' : `Unknown: ${statusError}`}
         />
       ) : shown.length === 0 ? (
-        <Verdict tone="todo" text={`${host.remote ? host.name : 'This PC'}’s host has no agents.`} />
+        <Verdict tone="todo" text={`${host.remote ? host.name : 'This PC'}’s host has no programs.`} />
       ) : (
         shown.map((agent, index) => (
           <div key={agent.id}>
@@ -987,7 +987,7 @@ function ToolsGroup({
       on: sessionMcp,
       set: onSessionMcpChange,
       hint: sessionMcp
-        ? `Sessions can list every agent session running on ${hostName}: its name, its directory, whether it is busy or waiting on you. Not their conversations.`
+        ? `Sessions can list every session running on ${hostName}: its name, its directory, whether it is busy or waiting on you. Not their conversations.`
         : `Off on ${hostName}. Sessions started there get no floti-sessions tools and give themselves no titles.`
     },
     {
@@ -1700,7 +1700,7 @@ function ArchiveGroup({
     <Group
       name="archive"
       title="Transcript archive"
-      hint="Agent CLIs delete transcripts on their own schedule. Floti keeps a compressed copy of each one first, and never writes to an agent's files."
+      hint="Programs delete transcripts on their own schedule. Floti keeps a compressed copy of each one first, and never writes to a program's files."
     >
       <div className="pb-1">
         <Verdict
@@ -1951,7 +1951,7 @@ function BrowserGroup({
         </Row>
       </Group>
 
-      <Group name="browser-claude" title="Agents in this browser">
+      <Group name="browser-claude" title="Sessions in this browser">
         {/* Not disabled when a host's browser tools are off, deliberately. The
             value is a standing preference: somebody who has confined the tools
             and then turns them off for an afternoon should find them still
@@ -2111,19 +2111,19 @@ function SessionsGroup({
 function AgentsGroup({ overview }: { overview: AgentsOverview | undefined }): JSX.Element | null {
   if (overview === undefined) return null
   return (
-    <Group name="agents" title="Agents" untitled>
+    <Group name="agents" title="Roles" untitled>
       <Row
         label={
           overview.count === null
-            ? `Agents on ${overview.hostName}`
-            : `${overview.count} ${overview.count === 1 ? 'agent' : 'agents'} on ${overview.hostName}`
+            ? `Roles on ${overview.hostName}`
+            : `${overview.count} ${overview.count === 1 ? 'role' : 'roles'} on ${overview.hostName}`
         }
         hint={`Roles set the instructions and permissions a session runs with, such as lead, worker or reviewer.${
           overview.folder === null ? '' : ` Kept as files in ${overview.folder}.`
         }`}
       >
         <span data-settings-agents-open>
-          <Action onClick={overview.onOpen}>Open Agents</Action>
+          <Action onClick={overview.onOpen}>Open Roles</Action>
         </span>
       </Row>
     </Group>

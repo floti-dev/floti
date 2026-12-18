@@ -528,7 +528,7 @@ pub fn effective_view(
         });
         if from.count() == 0 {
             warnings.push(format!(
-                "{shown} has no skills, commands, agents or workflows to compose - only {} would arrive.",
+                "{shown} has no skills, commands, roles or workflows to compose - only {} would arrive.",
                 only_instructions(path)
             ));
         }
