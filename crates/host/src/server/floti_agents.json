@@ -144,7 +144,7 @@
     },
     {
       "name": "agents_available",
-      "description": "The agents you can start, read fresh on every call: each one's name, what it is for, whether it works in a worktree of its own, whether it may start agents of its own, the backends it can run on for you that can run here now (a start that names none takes the first), each backend that can run it marked ready, signed-out, missing or unknown with the reason one cannot run here, and any line of its file that is no longer used. Then any agent file that cannot be used and what is wrong with it.",
+      "description": "The agents you can start, read fresh on every call: each one's name, what it is for, whether it works in a worktree of its own, whether it may start agents of its own, the backends it can run on for you that can run here now (a start that names none takes the first), each backend that can run it marked ready, signed-out, not-set-up (installed, but its own first-run setup is unfinished, so it would wait on a setup screen), missing or unknown with the reason one cannot run here, and any line of its file that is no longer used. Then any agent file that cannot be used and what is wrong with it.",
       "inputSchema": {
         "type": "object",
         "properties": {},

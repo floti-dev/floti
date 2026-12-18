@@ -146,6 +146,8 @@ export const AGENT_FIXES: Readonly<Record<string, AgentFix>> = {
     },
     login: 'claude'
   },
+  // The install lines are the Setup section of Antigravity's own Quickstart,
+  // https://antigravity.google/docs/getting-started?tab=cli.
   antigravity: {
     name: 'Antigravity',
     command: 'agy',
