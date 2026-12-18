@@ -3157,6 +3157,43 @@ async fn an_agents_list_finds_a_codex_whose_version_check_never_answers() {
     host.stop(HostStopReason::Stop).await;
 }
 
+/// An agents list names the backend a start that names none runs on without
+/// asking any agent CLI whether it is signed in: with agy the agent CLI that
+/// order reaches and its `login --status` never answering, the listing still
+/// answers, names agy, and agy was asked nothing. The start itself reads the
+/// sign-in.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agents_list_names_where_a_start_runs_while_agy_login_status_never_answers() {
+    use floti_host::agent::antigravity::AntigravityBackend;
+    use floti_host::testkit::FakeAntigravity;
+    use floti_protocol::BackendId;
+    use floti_protocol::channels::agents::ListAgents;
+    let dirs = TestDirs::new();
+    let agy = FakeAntigravity::install(&dirs);
+    agy.hang_on_sign_in();
+    let backend: Arc<dyn AgentBackend> = Arc::new(AntigravityBackend::new(agy.settings()));
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(HostConfig {
+        run: Default::default(),
+        folders: dirs.folders(),
+        endpoint: endpoint.clone(),
+        backends: vec![backend],
+        inherited_env: std::env::vars_os().collect(),
+    });
+    let mut client = TestClient::connect(&endpoint, TERMINAL).await;
+    let listing = client.request::<ListAgents>(&()).await.unwrap();
+    let agy_id = BackendId::new("antigravity");
+    assert_eq!(listing.starts_on, Some(agy_id.clone()));
+    assert_eq!(listing.found, Some(vec![agy_id]));
+    assert!(
+        !agy.asked().iter().any(|asked| asked == "login --status"),
+        "a listing asks no sign-in: {:?}",
+        agy.asked()
+    );
+    drop(client);
+    host.stop(HostStopReason::Stop).await;
+}
+
 /// `setup:status` asked twice runs an agent CLI's `--version` once while the
 /// file it runs is unchanged, and again once it changes, as `agy update`
 /// rewrites it in place: Settings' agent list costs no CLI run on every

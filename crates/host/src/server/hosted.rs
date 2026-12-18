@@ -548,16 +548,36 @@ impl Hosted {
         self.backends
             .iter()
             .filter(|backend| {
-                backend.executable().is_none()
-                    || crate::agent::availability::executable_of(
-                        backend.as_ref(),
-                        settings.backend_paths.get(backend.id()).map(String::as_str),
-                    )
-                    .0
-                    .is_some()
+                crate::agent::availability::presence(
+                    backend.as_ref(),
+                    settings.backend_paths.get(backend.id()).map(String::as_str),
+                ) != Availability::Missing
             })
             .map(|backend| backend.id().clone())
             .collect()
+    }
+
+    /// The backend a launch that names nothing would take, in the host's
+    /// order, as far as the disk tells ([`presence`](crate::agent::availability::presence)):
+    /// what a listing names as `startsOn`. No agent CLI is run, so a default
+    /// that is signed out is still named here; the start itself reads its
+    /// sign-in and takes the next one that is ready.
+    pub(crate) fn listed_start(&self) -> Option<BackendId> {
+        let settings = self.settings_now();
+        launch_backend::launch_backend(
+            &self.backends,
+            None,
+            None,
+            &settings.default_backend,
+            |backend| {
+                crate::agent::availability::presence(
+                    backend,
+                    settings.backend_paths.get(backend.id()).map(String::as_str),
+                )
+            },
+        )
+        .ok()
+        .map(|backend| backend.id().clone())
     }
 
     /// The host's settings as they are now, or the defaults where they

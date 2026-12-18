@@ -330,12 +330,9 @@ impl Feature for Agents {
                         listing.installed = Some(agents.installed());
                         listing.found = Some(agents.hosted.found_backends());
                         // The host's order, as a start that names nothing
-                        // takes it; a host with no backend names none.
-                        listing.starts_on = agents
-                            .hosted
-                            .backend(None, None)
-                            .ok()
-                            .map(|backend| backend.id().clone());
+                        // takes it, read from the disk alone; a host with
+                        // no backend names none.
+                        listing.starts_on = agents.hosted.listed_start();
                         listing
                     })
                 })

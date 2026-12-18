@@ -53,6 +53,11 @@ impl FakeAntigravity {
         std::fs::write(self.state.join("fake-signed-out"), "").expect("write fake-signed-out");
     }
 
+    /// Makes `agy login --status` never answer.
+    pub fn hang_on_sign_in(&self) {
+        std::fs::write(self.state.join("fake-login-hang"), "").expect("write fake-login-hang");
+    }
+
     /// Makes `agy login --status` and `agy models` answer as agy does
     /// offline.
     pub fn go_offline(&self) {

@@ -15,7 +15,7 @@
 //   <account> (Google OAuth).`; with a `fake-signed-out` file in the state
 //   root exit 1 and `Error: not signed in; run 'agy login' to sign in`; with
 //   a `fake-offline` file exit 1 and `Error: could not verify saved
-//   credentials: …`.
+//   credentials: …`; while a `fake-login-hang` file is there it never answers.
 // - `models`, its catalog as 1.6.0 lists it, one `<model>-<effort>` id (or a
 //   bare model) a line (`CATALOG`), or what a `fake-models.txt` file holds.
 //   With `fake-offline` it prints `Fetching available models... Error: timed
@@ -289,6 +289,8 @@ if (parsed.command === 'login') {
     process.exit(2)
   }
   noteAsked('login --status')
+  // Never answers: nothing after this runs.
+  if (existsSync(stateFile('fake-login-hang'))) await new Promise(() => setInterval(() => {}, 60000))
   if (existsSync(stateFile('fake-offline'))) {
     process.stderr.write(
       'Error: could not verify saved credentials: Post "https://oauth2.googleapis.com/token": proxyconnect tcp: dial tcp 127.0.0.1:9: connectex: refused\n'
