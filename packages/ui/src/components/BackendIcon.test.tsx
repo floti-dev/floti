@@ -29,9 +29,11 @@ describe('BackendIcon', () => {
     }
   })
 
-  it('draws the generic agent icon for Antigravity, named by its name, since it has no mark of its own', () => {
+  it('draws Antigravity’s own mark, on its own viewBox, named by its name', () => {
     const { container } = render(<BackendIcon backend="antigravity" labelled />)
-    expect(svg(container).getAttribute('data-backend-mark')).toBe('generic')
+    expect(svg(container).getAttribute('data-backend-mark')).toBe('antigravity')
+    expect(svg(container).getAttribute('fill')).toBe('currentColor')
+    expect(svg(container).querySelectorAll('path')).toHaveLength(1)
     expect(svg(container).getAttribute('aria-label')).toBe('Antigravity')
     expect(agentCliName('antigravity')).toBe('Antigravity')
   })
