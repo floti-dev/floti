@@ -979,3 +979,202 @@ fn an_empty_rule_set_leaves_everything_to_the_mode() {
         );
     }
 }
+
+// Why: what a refusal names.
+
+/// The sentence a refusal of `action` gives under `text`'s rules in `mode`,
+/// on POSIX folders.
+fn refusal(text: &str, mode: PermissionMode, action: &Action) -> String {
+    let verdict = judge(&rules(text), mode, &posix(), action);
+    assert_eq!(verdict.decision, Deny, "{action:?} in {mode:?}");
+    verdict.reason.expect("a refusal has a reason").to_string()
+}
+
+#[test]
+fn a_deny_rule_is_quoted_as_written_with_the_command_part_it_refused() {
+    let text = "deny: command(rm -rf *), read(/etc/**), write(**/.env), web(search), \
+                web(evil.example), tool(floti-agents/agents_send), tool(Mine)";
+    let cases = [
+        (
+            command("rm -rf build"),
+            "Floti refused it: rm -rf build matches this session's rule command(rm -rf *).",
+        ),
+        (
+            read("/etc/passwd"),
+            "Floti refused it: reading /etc/passwd matches this session's rule read(/etc/**).",
+        ),
+        (
+            write("app/.env"),
+            "Floti refused it: writing to app/.env matches this session's rule write(**/.env).",
+        ),
+        (
+            Action::Web(WebAction::Search),
+            "Floti refused it: a web search matches this session's rule web(search).",
+        ),
+        (
+            fetch("https://evil.example/a"),
+            "Floti refused it: fetching https://evil.example/a matches this session's rule \
+             web(evil.example).",
+        ),
+        (
+            served("floti-agents", "agents_send"),
+            "Floti refused it: the tool floti-agents/agents_send matches this session's rule \
+             tool(floti-agents/agents_send).",
+        ),
+        (
+            own_tool("Mine"),
+            "Floti refused it: the tool Mine matches this session's rule tool(Mine).",
+        ),
+    ];
+    for mode in MODES {
+        for (action, why) in &cases {
+            assert_eq!(refusal(text, mode, action), *why, "{mode:?}");
+        }
+    }
+}
+
+#[test]
+fn a_line_names_the_part_as_written_through_a_wrapper_a_script_or_a_redirection() {
+    let text = "deny: command(rm -rf *), write(**/.env)";
+    let cases = [
+        (
+            "sudo rm -rf build",
+            "Floti refused it: sudo rm -rf build matches this session's rule command(rm -rf *).",
+        ),
+        (
+            "bash -c 'rm -rf build'",
+            "Floti refused it: rm -rf build matches this session's rule command(rm -rf *).",
+        ),
+        (
+            "echo x > app/.env",
+            "Floti refused it: writing to app/.env matches this session's rule write(**/.env).",
+        ),
+    ];
+    for (line, why) in cases {
+        assert_eq!(refusal(text, Manual, &command(line)), why);
+    }
+}
+
+#[test]
+fn the_first_refused_part_of_a_line_is_the_one_named() {
+    let text = "deny: command(rm *), write(/tmp/**)";
+    assert_eq!(
+        refusal(text, Manual, &command("rm a > /tmp/x && rm b")),
+        "Floti refused it: rm a matches this session's rule command(rm *)."
+    );
+    assert_eq!(
+        refusal(text, Manual, &command("ls > /tmp/x && rm b")),
+        "Floti refused it: writing to /tmp/x matches this session's rule write(/tmp/**)."
+    );
+}
+
+#[test]
+fn a_path_floti_cannot_place_under_a_deny_rule_says_to_use_a_literal_path() {
+    let text = "deny: write(/home/some one/launch/**), read(/srv/secret/**)";
+    assert_eq!(
+        refusal(
+            text,
+            Manual,
+            &command(r#"pnpm dev --drive > "$TEMP/dev.out""#)
+        ),
+        "Floti refused it: it writes to \"$TEMP/dev.out\", a path Floti cannot resolve, and \
+         this session's rule write(/home/some one/launch/**) refuses writes it might reach. \
+         Write to a literal path instead."
+    );
+    // A relative path after a `cd`.
+    assert_eq!(
+        refusal(text, Manual, &command("cd /srv && cat < secret/key")),
+        "Floti refused it: it reads secret/key, a path Floti cannot resolve, and this \
+         session's rule read(/srv/secret/**) refuses reads it might reach. Read a literal path \
+         instead."
+    );
+    // A rule over every path names an unplaced one surely.
+    assert_eq!(
+        refusal("deny: write(**)", Manual, &command("echo x > $OUT")),
+        "Floti refused it: writing to $OUT matches this session's rule write(**)."
+    );
+}
+
+#[test]
+fn a_line_floti_cannot_read_names_the_splitters_reason_and_the_deny_rule() {
+    assert_eq!(
+        refusal("deny: command(diff *)", Auto, &command("diff <(ls a) b")),
+        "Floti refused it: Floti cannot read diff <(ls a) b (process substitution), and this \
+         session's rule command(diff *) might name a command in it. Run its commands as plain \
+         separate commands instead."
+    );
+    assert_eq!(
+        refusal("deny: command(*)", Manual, &command("cat <(pwd)")),
+        "Floti refused it: Floti cannot read cat <(pwd) (process substitution), and this \
+         session's rule command(*) might name a command in it. Run its commands as plain \
+         separate commands instead."
+    );
+}
+
+#[test]
+fn the_mode_that_refused_is_named_as_the_ui_names_it() {
+    assert_eq!(
+        refusal("", Plan, &command("cargo build")),
+        "Floti refused it: Plan mode allows no command that no rule allows: cargo build."
+    );
+    assert_eq!(
+        refusal("", Plan, &write("notes.md")),
+        "Floti refused it: Plan mode allows no write that no rule allows: writing to notes.md."
+    );
+    // An unreadable line no rule refuses is refused by the mode.
+    assert_eq!(
+        refusal("", Plan, &command("cat <(pwd)")),
+        "Floti refused it: Plan mode allows no command that no rule allows: cat <(pwd)."
+    );
+    assert_eq!(
+        refusal("", DontAsk, &read("/anywhere")),
+        "Floti refused it: Don't ask mode allows only what a rule allows: reading /anywhere."
+    );
+    assert_eq!(
+        refusal("", DontAsk, &served("x", "y")),
+        "Floti refused it: Don't ask mode allows only what a rule allows: the tool x/y."
+    );
+}
+
+#[test]
+fn a_quoted_action_is_cut_to_160_characters() {
+    let long = format!("rm {}", "é".repeat(400));
+    let why = refusal("deny: command(rm *)", Manual, &command(&long));
+    let quoted: String = long.chars().take(QUOTE_LIMIT).collect();
+    assert_eq!(
+        why,
+        format!("Floti refused it: {quoted}\u{2026} matches this session's rule command(rm *).")
+    );
+}
+
+#[test]
+fn a_reason_comes_with_exactly_every_deny_and_ask() {
+    let text = "allow: command(git status *), read(/srv/**)\n\
+                ask: command(git push *), web(example.com)\n\
+                deny: command(rm *), write(/home/some one/launch/**), tool(Mine)";
+    let actions = [
+        command("git status"),
+        command("git push origin"),
+        command("rm -rf x"),
+        command("make"),
+        command("cat <(pwd)"),
+        command("echo x > $TEMP/x"),
+        read("/srv/a"),
+        read("/elsewhere"),
+        write("notes.md"),
+        fetch("https://example.com/"),
+        Action::Web(WebAction::Search),
+        own_tool("Mine"),
+        own_tool("Other"),
+    ];
+    for mode in MODES {
+        for action in &actions {
+            let verdict = judge(&rules(text), mode, &posix(), action);
+            assert_eq!(
+                verdict.reason.is_some(),
+                matches!(verdict.decision, Deny | Ask),
+                "{mode:?} {action:?}"
+            );
+        }
+    }
+}

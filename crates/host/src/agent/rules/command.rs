@@ -93,6 +93,15 @@ impl SimpleCommand {
         &self.words[skip..]
     }
 
+    /// The command as written, its words without its redirections.
+    pub(super) fn text(&self) -> String {
+        self.words
+            .iter()
+            .map(|word| word.raw.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
     /// The runs of words deny and ask rules are matched against: all the
     /// words, the command after any assignments, and after a wrapper
     /// (`env`, `sudo`, `xargs`, ...) every run that could be the command it

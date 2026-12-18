@@ -79,6 +79,19 @@ fn answer(word: &str) -> String {
     format!("{{\"answer\":\"{word}\"}}\n")
 }
 
+/// A Floti-format reply with a refusal's reason taken out, so it compares
+/// with [`answer`]; the reason, when there was one, beside it.
+fn split_reason((printed, code): (String, i32)) -> ((String, i32), Option<String>) {
+    let Ok(mut output) = serde_json::from_str::<Value>(&printed) else {
+        return ((printed, code), None);
+    };
+    let reason = output
+        .as_object_mut()
+        .and_then(|output| output.remove("reason"))
+        .and_then(|reason| reason.as_str().map(str::to_owned));
+    ((format!("{output}\n"), code), reason)
+}
+
 fn command_event(line: &str) -> Vec<u8> {
     json!({ "event": "tool", "conversation": "c-1",
             "tool": { "kind": "command", "line": line, "shell": "posix" } })
@@ -110,9 +123,22 @@ fn it_answers_allow_ask_deny_or_nothing_from_the_rules_and_the_mode() {
     for (mode, line, expected) in cases {
         let dirs = TestDirs::new();
         let folder = launch_folder(&dirs, mode);
-        let (printed, code) = hook("floti", Some(&folder), &command_event(line));
+        let ((printed, code), reason) =
+            split_reason(hook("floti", Some(&folder), &command_event(line)));
         assert_eq!(printed, expected, "{mode:?} {line}");
         assert_eq!(code, 0);
+        // A refusal says why; nothing else carries a reason.
+        assert_eq!(
+            reason.is_some(),
+            expected == answer("deny"),
+            "{mode:?} {line}"
+        );
+        if (mode, line) == (Manual, "rm -rf build") {
+            assert_eq!(
+                reason.as_deref(),
+                Some("Floti refused it: rm -rf build matches this session's rule command(rm *).")
+            );
+        }
         assert_eq!(read_status(&folder).unwrap().state, HookState::Working);
     }
     let dirs = TestDirs::new();
@@ -205,7 +231,7 @@ fn it_fails_closed_ask_or_deny_in_dont_ask_and_never_allows() {
         )
         .unwrap();
         assert_eq!(
-            hook("floti", Some(&folder), &event),
+            split_reason(hook("floti", Some(&folder), &event)).0,
             (answer(word), 0),
             "{mode:?}"
         );
@@ -227,7 +253,7 @@ fn it_fails_closed_ask_or_deny_in_dont_ask_and_never_allows() {
             b"",
         ] {
             assert_eq!(
-                hook("floti", Some(&folder), event),
+                split_reason(hook("floti", Some(&folder), event)).0,
                 (answer(word), 0),
                 "{mode:?} {}",
                 String::from_utf8_lossy(event)

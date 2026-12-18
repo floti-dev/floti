@@ -56,10 +56,9 @@ pub struct AntigravityFormat;
 /// never turns its answer into no answer.
 pub const FIND_AGENT_WITHIN: Duration = Duration::from_secs(2);
 
-/// The reason agy shows with each answer.
+/// The reason agy shows with an allow or an ask; a refusal shows its why.
 const ALLOWED: &str = "Floti: this session's rules allow it.";
 const ASKED: &str = "Floti: this session's rules ask a person first.";
-const REFUSED: &str = "Floti refused it: this session's rules do not allow it.";
 
 /// agy's own tools that act on nothing outside the session: its plan and
 /// task list, a question to the person, and its subagents and messages,
@@ -159,11 +158,11 @@ impl EventFormat for AntigravityFormat {
 
     fn reply(&self, answer: Answer, point: Option<&Point>) -> Reply {
         let decided = matches!(point, None | Some(Point::BeforeTool(_)));
-        let (decision, reason) = match answer {
+        let (decision, reason) = match &answer {
             _ if !decided => return Reply::silent(),
             Answer::Allow => ("auto_approve", ALLOWED),
             Answer::Ask => ("force_ask", ASKED),
-            Answer::Deny => ("deny", REFUSED),
+            Answer::Deny(why) => ("deny", why.as_str()),
             Answer::None => return Reply::silent(),
         };
         let output = serde_json::json!({ "decision": decision, "reason": reason });

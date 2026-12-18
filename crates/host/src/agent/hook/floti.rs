@@ -19,7 +19,9 @@
 //! `{"kind": "bookkeeping"}`.
 //!
 //! The answer is one line, `{"answer":"allow"}`, `"ask"` or `"deny"`, and
-//! nothing for no answer; the exit code is 0 either way.
+//! nothing for no answer; a deny also says why, in one sentence, as
+//! `{"answer":"deny","reason":"Floti refused it: ..."}`. The exit code is 0
+//! either way.
 
 use serde::Deserialize;
 
@@ -170,14 +172,14 @@ impl EventFormat for FlotiFormat {
     }
 
     fn reply(&self, answer: Answer, _point: Option<&Point>) -> Reply {
-        let word = match answer {
-            Answer::Allow => "allow",
-            Answer::Ask => "ask",
-            Answer::Deny => "deny",
+        let output = match answer {
+            Answer::Allow => serde_json::json!({ "answer": "allow" }),
+            Answer::Ask => serde_json::json!({ "answer": "ask" }),
+            Answer::Deny(why) => serde_json::json!({ "answer": "deny", "reason": why }),
             Answer::None => return Reply::silent(),
         };
         Reply {
-            stdout: format!("{{\"answer\":\"{word}\"}}\n").into_bytes(),
+            stdout: format!("{output}\n").into_bytes(),
             code: 0,
         }
     }

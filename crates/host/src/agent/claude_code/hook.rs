@@ -65,15 +65,6 @@ const BOOKKEEPING: &[&str] = &[
     "ToolSearch",
 ];
 
-/// The answer's reason, which Claude Code shows the model with a refusal.
-fn reason(answer: Answer) -> &'static str {
-    match answer {
-        Answer::Allow => "Floti: this session's rules allow it.",
-        Answer::Ask => "Floti: this session's rules ask a person first.",
-        _ => "Floti refused it: this session's rules or its permission mode do not allow it.",
-    }
-}
-
 impl EventFormat for ClaudeCodeFormat {
     fn name(&self) -> &'static str {
         "claude-code"
@@ -135,17 +126,18 @@ impl EventFormat for ClaudeCodeFormat {
     /// Claude Code takes every answer before a tool, and is asked nothing
     /// at a permission request, which it reports as blocked.
     fn reply(&self, answer: Answer, _point: Option<&Point>) -> Reply {
-        let decision = match answer {
-            Answer::Allow => "allow",
-            Answer::Ask => "ask",
-            Answer::Deny => "deny",
+        // The reason Claude Code shows the model, with a refusal its why.
+        let (decision, reason) = match &answer {
+            Answer::Allow => ("allow", "Floti: this session's rules allow it."),
+            Answer::Ask => ("ask", "Floti: this session's rules ask a person first."),
+            Answer::Deny(why) => ("deny", why.as_str()),
             Answer::None => return Reply::silent(),
         };
         let output = serde_json::json!({
             "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": decision,
-                "permissionDecisionReason": reason(answer),
+                "permissionDecisionReason": reason,
             }
         });
         Reply {

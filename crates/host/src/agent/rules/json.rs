@@ -25,7 +25,7 @@
 use floti_protocol::channels::common::PermissionMode;
 use serde::{Deserialize, Serialize};
 
-use super::{Action, Decision, RuleSet, SessionFolders, decide};
+use super::{Action, Decision, RuleSet, SessionFolders, Verdict, judge};
 
 /// The name of the file in the launch folder.
 pub const RULES_FILE: &str = "rules.json";
@@ -85,9 +85,9 @@ impl LaunchRules {
         })
     }
 
-    /// What becomes of `action` under these rules: see [`decide`].
+    /// What becomes of `action` under these rules: see [`super::decide`].
     pub fn decide(&self, action: &Action) -> Decision {
-        decide(&self.rules, self.mode, &self.folders, action)
+        self.judge(action).decision
     }
 
     /// What becomes of `action` under these rules alone, whatever the mode:
@@ -95,7 +95,17 @@ impl LaunchRules {
     /// they do not is [`Decision::Defer`], left to an agent running in the
     /// same mode of its own, as Auto leaves it to the agent's judge.
     pub fn decide_by_rules(&self, action: &Action) -> Decision {
-        decide(&self.rules, PermissionMode::Auto, &self.folders, action)
+        self.judge_by_rules(action).decision
+    }
+
+    /// [`Self::decide`]'s decision with its reason: see [`judge`].
+    pub fn judge(&self, action: &Action) -> Verdict {
+        judge(&self.rules, self.mode, &self.folders, action)
+    }
+
+    /// [`Self::decide_by_rules`]'s decision with its reason: see [`judge`].
+    pub fn judge_by_rules(&self, action: &Action) -> Verdict {
+        judge(&self.rules, PermissionMode::Auto, &self.folders, action)
     }
 }
 

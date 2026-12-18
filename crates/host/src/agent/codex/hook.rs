@@ -50,9 +50,6 @@ use crate::platform::command_shell::{CommandShell, Native as NativeShell, ShellF
 #[derive(Debug, Clone, Copy)]
 pub struct CodexFormat;
 
-/// The reason Codex shows the model with a refusal.
-const REFUSED: &str = "Floti refused it: this session's rules do not allow it.";
-
 impl EventFormat for CodexFormat {
     fn name(&self) -> &'static str {
         "codex"
@@ -108,11 +105,12 @@ impl EventFormat for CodexFormat {
 
     fn reply(&self, answer: Answer, point: Option<&Point>) -> Reply {
         let output = match (point, answer) {
-            (Some(Point::BeforeTool(_)), Answer::Deny) => serde_json::json!({
+            // The reason Codex shows the model with a refusal: its why.
+            (Some(Point::BeforeTool(_)), Answer::Deny(why)) => serde_json::json!({
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
                     "permissionDecision": "deny",
-                    "permissionDecisionReason": REFUSED,
+                    "permissionDecisionReason": why,
                 }
             }),
             (Some(Point::PermissionRequest(_)), Answer::Allow) => serde_json::json!({
@@ -121,14 +119,14 @@ impl EventFormat for CodexFormat {
                     "decision": { "behavior": "allow" },
                 }
             }),
-            (Some(Point::PermissionRequest(_)), Answer::Deny) => serde_json::json!({
+            (Some(Point::PermissionRequest(_)), Answer::Deny(why)) => serde_json::json!({
                 "hookSpecificOutput": {
                     "hookEventName": "PermissionRequest",
-                    "decision": { "behavior": "deny", "message": REFUSED },
+                    "decision": { "behavior": "deny", "message": why },
                 }
             }),
             // An event that could not be read: exit 2 refuses at any point.
-            (None, Answer::Deny) => return Reply::failed(),
+            (None, Answer::Deny(_)) => return Reply::failed(),
             _ => return Reply::silent(),
         };
         Reply {
@@ -374,17 +372,19 @@ mod tests {
         assert!(bad("mcp__floti_sessions", json!({})));
     }
 
+    const WHY: &str = "Floti refused it: rm -rf build matches this session's rule command(rm *).";
+
     #[test]
-    fn before_a_tool_only_a_refusal_is_printed() {
+    fn before_a_tool_only_a_refusal_is_printed_with_its_reason() {
         let before = Point::BeforeTool(ToolCall::Bookkeeping);
-        let deny = CodexFormat.reply(Answer::Deny, Some(&before));
+        let deny = CodexFormat.reply(Answer::Deny(WHY.into()), Some(&before));
         assert_eq!(deny.code, 0);
         assert_eq!(
             printed(&deny),
             json!({ "hookSpecificOutput": {
                 "hookEventName": "PreToolUse",
                 "permissionDecision": "deny",
-                "permissionDecisionReason": REFUSED,
+                "permissionDecisionReason": WHY,
             }})
         );
         // Allow and ask there are hook failures to Codex: never printed.
@@ -404,10 +404,10 @@ mod tests {
             }})
         );
         assert_eq!(
-            printed(&CodexFormat.reply(Answer::Deny, Some(&request))),
+            printed(&CodexFormat.reply(Answer::Deny(WHY.into()), Some(&request))),
             json!({ "hookSpecificOutput": {
                 "hookEventName": "PermissionRequest",
-                "decision": { "behavior": "deny", "message": REFUSED },
+                "decision": { "behavior": "deny", "message": WHY },
             }})
         );
         for answer in [Answer::Ask, Answer::None] {
@@ -417,10 +417,13 @@ mod tests {
 
     #[test]
     fn an_unread_event_is_refused_with_exit_2_or_left_alone() {
-        assert_eq!(CodexFormat.reply(Answer::Deny, None), Reply::failed());
+        assert_eq!(
+            CodexFormat.reply(Answer::Deny(WHY.into()), None),
+            Reply::failed()
+        );
         assert_eq!(CodexFormat.reply(Answer::Ask, None), Reply::silent());
         assert_eq!(
-            CodexFormat.reply(Answer::Deny, Some(&Point::Start)),
+            CodexFormat.reply(Answer::Deny(WHY.into()), Some(&Point::Start)),
             Reply::silent()
         );
     }
