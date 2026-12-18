@@ -19,9 +19,9 @@ name: floti builds
 # explicit --target keeps the flag off build scripts and proc macros, which
 # must stay dynamic to load.
 on:
-  # No push trigger, for the reason ci.yml has none: Release calls this on
-  # every push to main and to the dry-run branches, and a branch is built by
-  # a pull request or by hand (`gh workflow run floti.yml --ref <branch>`).
+  # No push trigger: Release calls this when cutting a release, preview or dry
+  # run (`release == 'true'`), and a branch is built by a pull request or by
+  # hand (`gh workflow run floti.yml --ref <branch>`).
   pull_request:
     paths:
       - "crates/**"

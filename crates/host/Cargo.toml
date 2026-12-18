@@ -42,6 +42,24 @@ path = "testkit/fake_program.rs"
 test = false
 doc = false
 
+# Integration tests, split into four focused binaries so targeted runs relink
+# only the slice being changed instead of all 60+ modules at once.
+[[test]]
+name = "it_core"
+path = "tests/it_core.rs"
+
+[[test]]
+name = "it_agents"
+path = "tests/it_agents.rs"
+
+[[test]]
+name = "it_plugins"
+path = "tests/it_plugins.rs"
+
+[[test]]
+name = "it_remote"
+path = "tests/it_remote.rs"
+
 [features]
 # Test support (temporary folders, unique socket names, the fake agent's
 # backend and records) for the crate's integration tests. The crate turns it
