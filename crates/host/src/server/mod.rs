@@ -1101,6 +1101,15 @@ mod registry_tests {
             .collect()
     }
 
+    /// The backend `id` among `backends`, named rather than counted to, so
+    /// a backend added beside it moves nothing a test reads.
+    fn backend<'a>(backends: &'a [Arc<dyn AgentBackend>], id: &str) -> &'a Arc<dyn AgentBackend> {
+        backends
+            .iter()
+            .find(|backend| backend.id().as_str() == id)
+            .unwrap_or_else(|| panic!("the host has {id}: {:?}", ids(backends)))
+    }
+
     #[test]
     fn the_host_lists_its_agents_claude_code_first_and_the_default_then_the_shell() {
         let dirs = TestDirs::new();
@@ -1128,19 +1137,21 @@ mod registry_tests {
             dirs.folder("drive other agent").into_os_string(),
         );
         let all = host_backends(&env);
+        let listed = ids(&all);
+        // Claude Code stays first, the default, and the shell last; the
+        // other agent is listed between them, after Claude Code.
         assert_eq!(
-            ids(&all),
-            [
-                BackendId::CLAUDE_CODE,
-                "codex",
-                crate::testkit::OtherAgentBackend::ID,
-                "shell"
-            ]
+            listed.first().map(String::as_str),
+            Some(BackendId::CLAUDE_CODE)
         );
-        // Claude Code stays the default; the other agent offers its own
-        // models, no effort and no Auto.
-        assert_eq!(all[0].id(), &BackendId::claude_code());
-        let other = all[2].capabilities();
+        assert_eq!(listed.last().map(String::as_str), Some("shell"));
+        let other_at = listed
+            .iter()
+            .position(|id| id == crate::testkit::OtherAgentBackend::ID)
+            .unwrap_or_else(|| panic!("the other agent is listed: {listed:?}"));
+        assert!(0 < other_at && other_at < listed.len() - 1, "{listed:?}");
+        // It offers its own models, no effort and no Auto.
+        let other = backend(&all, crate::testkit::OtherAgentBackend::ID).capabilities();
         assert_eq!(other.models, ["small", "large"]);
         assert!(other.efforts.is_empty());
         assert!(!other.auto);
@@ -1160,13 +1171,13 @@ mod registry_tests {
     fn claude_codes_descriptor_lists_its_models_every_effort_and_auto_and_the_shells_none() {
         let dirs = TestDirs::new();
         let all = host_backends(&dirs.user_env());
-        let claude = all[0].capabilities();
+        let claude = backend(&all, BackendId::CLAUDE_CODE).capabilities();
         assert_eq!(claude.models, MODELS);
         assert_eq!(claude.efforts, claude_efforts());
         assert_eq!(claude.efforts.first(), Some(&EffortLevel::new("low")));
         assert!(claude.auto);
         assert!(!claude.sandbox_runs_workspace_actions);
-        let shell = all[2].capabilities();
+        let shell = backend(&all, "shell").capabilities();
         assert!(shell.models.is_empty() && shell.efforts.is_empty() && !shell.auto);
     }
 
@@ -1177,8 +1188,9 @@ mod registry_tests {
         // catalog: no model to offer, and the whole ladder for Codex to
         // decide.
         let all = host_backends(&dirs.user_env());
-        let codex = all[1].capabilities();
-        assert_eq!(all[1].name(), "Codex");
+        let codex = backend(&all, "codex");
+        assert_eq!(codex.name(), "Codex");
+        let codex = codex.capabilities();
         assert!(codex.auto, "0.174.0 has --approve-for-me");
         assert!(codex.sandbox_runs_workspace_actions);
         assert!(codex.models.is_empty());
@@ -1197,9 +1209,10 @@ mod registry_tests {
         let all = host_backends(&env);
         // The catalog is read off the caller's thread; a welcome made once
         // it has been read lists it.
-        all[1].read_choices_ahead();
-        all[1].choices_read_within(crate::testkit::PATIENCE);
-        let descriptor = all[1].capabilities();
+        let agent = backend(&all, "codex");
+        agent.read_choices_ahead();
+        agent.choices_read_within(crate::testkit::PATIENCE);
+        let descriptor = agent.capabilities();
         assert_eq!(descriptor.models, ["gpt-6-luna", "gpt-5.6-luna"]);
         assert_eq!(descriptor.efforts, claude_efforts());
         // Both listed models take the same levels, so none is named apart.

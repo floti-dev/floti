@@ -356,6 +356,23 @@ impl<S: Subject> World<S> {
             Some(conversation) => conversation,
             None => {
                 if let Some(line) = first_prompt {
+                    // Typed once the agent reads its terminal, as a person
+                    // would: keys that reach a Unix terminal before the
+                    // agent makes it raw are cooked by its line discipline,
+                    // and Enter arrives as a newline that submits nothing.
+                    eventually("the agent to read its terminal", || {
+                        runs()
+                            .into_iter()
+                            .find(|run| {
+                                run.listening
+                                    && !seen.contains(&run.pid)
+                                    && run.launch_dir.as_deref().is_some_and(|folder| {
+                                        record.argv.iter().any(|arg| Path::new(arg) == folder)
+                                    })
+                            })
+                            .map(|_| ())
+                    })
+                    .await;
                     self.press_into(record.id, &format!("{line}\r")).await;
                 }
                 let named = eventually("the agent to name its conversation", || {

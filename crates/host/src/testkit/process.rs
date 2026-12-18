@@ -95,6 +95,8 @@ impl TestDirs {
             .env(RUNTIME_DIR_VAR, &self.runtime)
             .env("HOME", &self.home)
             .env("USERPROFILE", &self.home)
+            // Where agy's installer puts it is under here, not the machine's.
+            .env("LOCALAPPDATA", self.home.join("AppData").join("Local"))
             .envs(self.floti_env())
             .env_remove("CLAUDE_CONFIG_DIR")
             .env_remove("SSH_CONNECTION")
