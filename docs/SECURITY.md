@@ -37,7 +37,10 @@ together. The agent tools listener's token and origin rules are in
   done. The session's agent-tools token is written into
   that launch's `.agents/mcp_config.json`, owner-only, because agy reads a
   server's header as written; it is never logged and goes with the launch
-  folder. Never open those, `hosts.yml`, an agent's or GitHub's
+  folder. The same file also holds copies of the MCP server definitions of
+  a composed workspace above the repository (its `.agents/mcp_config.json`,
+  which agy's own walk stops short of), headers and environment included,
+  as the user wrote them. Never open those, `hosts.yml`, an agent's or GitHub's
   keyring entry or `GH_TOKEN`,
   and never run a command that prints a credential. The remedy for "not signed
   in" is a sentence naming the agent's login command (`claude` for Claude

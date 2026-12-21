@@ -20,7 +20,11 @@
 //! - Floti's tool families are MCP servers, `mcp_servers.floti_<family>`,
 //!   each with its URL and the session's token in `FLOTI_AGENT_TOKEN`
 //!   (`bearer_token_env_var`), never on the command line; each tool the
-//!   launch allows up front is marked `approval_mode = "approve"`.
+//!   launch allows up front is marked `approval_mode = "approve"`. No other
+//!   server is forwarded: Codex loads a workspace's own `.codex/config.toml`
+//!   servers itself from a repository inside it, as from its root, through
+//!   the same `project_root_markers` walk, and only where the user trusted
+//!   the folder, as Codex does everywhere.
 //! - Codex reads `AGENTS.md` and `.agents/skills` itself, walking from its
 //!   project's root down to its working folder. Inside a workspace the root
 //!   is the workspace (`project_root_markers` names its manifest); elsewhere

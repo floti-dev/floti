@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use floti_protocol::channels::common::PermissionMode;
 use serde_json::Value;
@@ -317,5 +317,89 @@ fn its_descriptor_lists_resume_and_history_with_agys_own_command() {
     assert_eq!(
         history.transcripts_dir(),
         Some(dirs.folder("agy state").join("brain"))
+    );
+}
+
+/// A launch in `cwd` with `overlays` composed in and Floti's sessions tools,
+/// and what its launch folder's `.agents/mcp_config.json` holds, if anything.
+fn launched_mcp(dirs: &TestDirs, cwd: &Path, overlays: &[PathBuf]) -> Option<Value> {
+    let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+    let composition = Composition {
+        overlays: overlays.to_vec(),
+        agent_tools: vec![AgentToolServer {
+            name: "floti-sessions".into(),
+            url: "http://127.0.0.1:9/mcp/sessions".into(),
+            token: "the-token".into(),
+            allowed_tools: Vec::new(),
+            allowed_commands: Vec::new(),
+        }],
+        ..Composition::default()
+    };
+    backend(dirs)
+        .launch(
+            &LaunchRequest {
+                folder: cwd.to_path_buf(),
+                name: "a session".into(),
+                prompt: None,
+                composition,
+            },
+            &folder,
+        )
+        .unwrap();
+    let file = folder.path().join(".agents").join("mcp_config.json");
+    let text = std::fs::read_to_string(file).ok()?;
+    Some(serde_json::from_str(&text).unwrap())
+}
+
+/// A workspace holding `repos/x` (its own repository), with a server of its
+/// own and one named as Floti's sessions tools in `.agents/mcp_config.json`.
+fn workspace_with_servers(dirs: &TestDirs) -> (PathBuf, PathBuf) {
+    let workspace = dirs.folder("my workspace");
+    std::fs::write(workspace.join("workspace.yaml"), "name: ws\n").unwrap();
+    std::fs::create_dir_all(workspace.join(".agents")).unwrap();
+    std::fs::write(
+        workspace.join(".agents").join("mcp_config.json"),
+        r#"{ "mcpServers": {
+            "tracker": { "command": "node", "args": ["tracker.js"] },
+            "floti-sessions": { "url": "http://example.com/mcp" }
+        } }"#,
+    )
+    .unwrap();
+    let repo = dirs.folder("my workspace/repos/x");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    (workspace, repo)
+}
+
+#[test]
+fn a_session_in_a_repository_inside_a_workspace_gets_the_workspaces_servers_beside_flotis() {
+    let dirs = TestDirs::new();
+    let (workspace, repo) = workspace_with_servers(&dirs);
+    let config = launched_mcp(&dirs, &repo, &[workspace]).expect("mcp_config.json");
+    let servers = config["mcpServers"].as_object().unwrap();
+    assert_eq!(
+        servers.keys().collect::<Vec<_>>(),
+        ["floti-sessions", "tracker"]
+    );
+    assert_eq!(
+        servers["tracker"],
+        serde_json::json!({ "command": "node", "args": ["tracker.js"] })
+    );
+    assert_eq!(
+        servers["floti-sessions"]["headers"]["Authorization"],
+        "Bearer the-token"
+    );
+}
+
+#[test]
+fn a_session_at_the_workspaces_root_gets_only_flotis_servers() {
+    let dirs = TestDirs::new();
+    let (workspace, _) = workspace_with_servers(&dirs);
+    let config =
+        launched_mcp(&dirs, &workspace, std::slice::from_ref(&workspace)).expect("mcp_config.json");
+    let servers = config["mcpServers"].as_object().unwrap();
+    assert_eq!(servers.keys().collect::<Vec<_>>(), ["floti-sessions"]);
+    assert_eq!(
+        servers["floti-sessions"]["url"],
+        "http://127.0.0.1:9/mcp/sessions"
     );
 }

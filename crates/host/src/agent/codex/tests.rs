@@ -296,6 +296,59 @@ fn inside_a_workspace_codex_walks_from_the_workspace_by_its_manifest() {
     );
 }
 
+/// Codex loads a workspace's own `.codex/config.toml` servers itself, from
+/// a repository inside it as from its root, once `project_root_markers`
+/// names the workspace (measured on 0.178.0), so a launch forwards none of
+/// them: its only servers are Floti's families.
+#[test]
+fn a_workspaces_own_codex_servers_are_left_to_codex_from_a_repository_and_from_the_root() {
+    let dirs = TestDirs::new();
+    let workspace = dirs.folder("the workspace");
+    std::fs::write(workspace.join("workspace.yaml"), "name: w\n").unwrap();
+    std::fs::create_dir_all(workspace.join(".codex")).unwrap();
+    std::fs::write(
+        workspace.join(".codex").join("config.toml"),
+        "[mcp_servers.tracker]\ncommand = \"node\"\n",
+    )
+    .unwrap();
+    let repo = workspace.join("repos").join("one");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    for cwd in [&repo, &workspace] {
+        let composition = Composition {
+            overlays: vec![workspace.clone()],
+            agent_tools: vec![AgentToolServer {
+                name: "floti-sessions".into(),
+                url: "http://127.0.0.1:9/mcp/sessions".into(),
+                token: "the-token".into(),
+                allowed_tools: Vec::new(),
+                allowed_commands: Vec::new(),
+            }],
+            ..Composition::default()
+        };
+        let found = launch(&dirs, cwd, composition).unwrap();
+        let servers: Vec<String> = overrides(&found.spec.args)
+            .into_iter()
+            .filter_map(|(key, _)| {
+                Some(
+                    key.strip_prefix("mcp_servers.")?
+                        .split('.')
+                        .next()?
+                        .to_owned(),
+                )
+            })
+            .collect();
+        assert!(!servers.is_empty(), "{cwd:?}");
+        assert!(
+            servers.iter().all(|server| server == "floti_sessions"),
+            "{servers:?}"
+        );
+        assert!(
+            value_of(&found.spec.args, "project_root_markers").is_some(),
+            "{cwd:?}"
+        );
+    }
+}
+
 #[test]
 fn outside_a_repository_codex_walks_its_own_folder_alone() {
     let dirs = TestDirs::new();

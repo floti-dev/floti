@@ -349,6 +349,18 @@ impl PortableLayer {
                 .is_none_or(|root| is_same_or_ancestor(root, project))
     }
 
+    /// The projects of the layer the agent's own walk does not reach
+    /// ([`Self::walks_to`]), the overlays first: a workspace above the
+    /// repository the session runs in, or a project elsewhere. A session
+    /// started at a workspace's root walks to it, so it is not among them.
+    pub fn unwalked_projects(&self) -> impl Iterator<Item = &WorkspaceProject> {
+        self.overlays
+            .iter()
+            .map(|overlay| &overlay.project)
+            .chain(std::iter::once(&self.project))
+            .filter(|project| !self.walks_to(&project.path))
+    }
+
     /// Every instruction file of the layer the agent does not read itself,
     /// each once, composed into one text; `None` when there is none.
     ///
@@ -449,11 +461,7 @@ impl PortableLayer {
     pub fn unwalked_skill_index(&self) -> Option<String> {
         let mut seen = HashSet::new();
         let skills = self
-            .overlays
-            .iter()
-            .map(|overlay| &overlay.project)
-            .chain(std::iter::once(&self.project))
-            .filter(|project| !self.walks_to(&project.path))
+            .unwalked_projects()
             .flat_map(WorkspaceProject::shared_skill_entries)
             .filter(|skill| seen.insert(normal(&skill.file)))
             .collect();
