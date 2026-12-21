@@ -18,7 +18,7 @@
 //! limit that only one fits under, or choose the same worktree name.
 //!
 //! **A command child is a child that is no agent** ([`commands`]): a plain
-//! command the caller runs on the user's shell with `floti agent run`. It is
+//! command the caller runs on the user's shell with `agents_run`. It is
 //! named, waited on, stopped and ended with its parent as an agent child is,
 //! and counts toward none of the agent limits.
 //!
@@ -802,7 +802,7 @@ impl Hosted {
         let name = &child.name;
         if child.is_command() {
             return Err(format!(
-                "{name} is a command child, and a command is not resumed. Run it again with floti agent run. No agent was started."
+                "{name} is a command child, and a command is not resumed. Run it again with agents_run. No agent was started."
             ));
         }
         if running.iter().any(|runs| runs.id == child.id) {

@@ -162,6 +162,48 @@ fn each_tool_family_is_its_url_and_the_token_variable_never_the_token() {
 }
 
 #[test]
+fn a_launch_with_the_agents_family_approves_agents_run_beside_its_siblings_one_by_one() {
+    use crate::server::floti_agents::allowances::launch_server;
+
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("my project");
+    let found = launch(
+        &dirs,
+        &cwd,
+        Composition {
+            agent_tools: vec![launch_server()],
+            ..Composition::default()
+        },
+    )
+    .unwrap();
+    let approved: Vec<(String, toml::Value)> = overrides(&found.spec.args)
+        .into_iter()
+        .filter(|(key, _)| key.starts_with("mcp_servers.floti_agents."))
+        .filter(|(key, _)| key.ends_with("approval_mode"))
+        .collect();
+    let keys: Vec<&str> = approved.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(
+        keys,
+        [
+            "mcp_servers.floti_agents.tools.agents_available.approval_mode",
+            "mcp_servers.floti_agents.tools.agents_list.approval_mode",
+            "mcp_servers.floti_agents.tools.agents_read.approval_mode",
+            "mcp_servers.floti_agents.tools.agents_run.approval_mode",
+            "mcp_servers.floti_agents.tools.agents_send.approval_mode",
+            "mcp_servers.floti_agents.tools.agents_start.approval_mode",
+            "mcp_servers.floti_agents.tools.agents_stop.approval_mode",
+            "mcp_servers.floti_agents.tools.agents_wait.approval_mode",
+        ]
+    );
+    assert!(
+        approved
+            .iter()
+            .all(|(_, value)| value.as_str() == Some("approve")),
+        "{approved:?}"
+    );
+}
+
+#[test]
 fn a_launch_without_tools_has_no_server_and_no_token() {
     let dirs = TestDirs::new();
     let cwd = dirs.folder("my project");

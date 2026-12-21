@@ -15,11 +15,10 @@
 //! it gave the agents family. Nothing here names a session: the token is the
 //! whole of who is asking.
 //!
-//! `floti agent run [--name <name>] [--wait] -- <command...>` is the one
-//! subcommand with no tool in the family's list: it runs a command for the
-//! user to watch, in the session's folder, as a command child, and only a
-//! call from a shell reaches it. With `--wait` it returns once the command
-//! exits and ends with the command's own exit status.
+//! `floti agent run [--name <name>] [--wait] -- <command...>` is the
+//! `agents_run` tool: it runs a command for the user to watch, in the
+//! session's folder, as a command child. With `--wait` it returns once the
+//! command exits and ends with the command's own exit status.
 //!
 //! **A wait is a command that stays.** `floti agent wait` and
 //! `floti agent start --wait` and `floti agent run --wait` hold until there is news where the session's

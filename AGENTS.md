@@ -264,7 +264,7 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   transcript, argv or conversation id.
 - Each tool and `floti agent` subcommand a launch may run without asking is
   one allow rule in Floti's grammar, never a wildcard over its siblings,
-  never `run`, and a user's deny rule still wins.
+  and a user's deny rule still wins.
 - A host serves a plugin's tools only for a plugin it has itself, on,
   error-free and with its tools on (`HostPluginTools::installed`); a
   client's `agentPlugin:*` changes nothing.

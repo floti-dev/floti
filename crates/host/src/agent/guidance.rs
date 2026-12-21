@@ -1,7 +1,12 @@
 //! The instructions Floti writes itself into the sessions it hosts, beside a
 //! profile's and an agent's: what a child is told about the session that started
 //! it, the ask to title itself for every session given floti-sessions, and a
-//! short guide to `floti agent` for every session given the agents family.
+//! short guide to the agents family for every session given it.
+//!
+//! Both point at the tools before the `floti` shell commands that call them:
+//! an agent's MCP client reaches the host where a sandboxed shell cannot (a
+//! loopback connection from Codex's or Antigravity's command sandbox is
+//! refused), so the shell is named only for what a tool cannot do.
 //!
 //! The text is the host's, so every adapter composes the same words; what
 //! differs by agent is how a parent is woken when a wait ends, and whether it
@@ -47,7 +52,7 @@ pub const ANSWERS_AT_ONCE: &str = "`floti agent wait` answers at once with your 
 pub const PACING: &str = "Keep only as many children working at once as their work and the machine can carry, and when the machine is short of memory, run work that builds or tests one at a time.";
 
 /// What a session given floti-sessions is asked about its title.
-const TITLE_SECTION: &str = "# This session's title\n\nOnce you know what this session is for, give it a title: call session_title, or run `floti session title \"<title>\"` from your shell. Give it a new one whenever the work changes. The user sees it on the session's tab, and beside the session's name in the sessions list and in History, so say what is being done, such as \"Agents page: edit and delete agents\", and never the folder's name. One line, at most 60 characters.\n";
+const TITLE_SECTION: &str = "# This session's title\n\nOnce you know what this session is for, give it a title: call session_title, and run `floti session title \"<title>\"` from your shell only if you cannot call the tool. Give it a new one whenever the work changes. The user sees it on the session's tab, and beside the session's name in the sessions list and in History, so say what is being done, such as \"Agents page: edit and delete agents\", and never the folder's name. One line, at most 60 characters.\n";
 
 /// The most characters of a parent's name put into a child's instructions.
 const NAME_CHARS: usize = 80;
@@ -109,7 +114,7 @@ fn child_section(child: &ChildInstructions) -> String {
 fn guide_section(waiting: &str, messaging: Option<&str>) -> String {
     let messaging = messaging.map(|line| format!(" {line}")).unwrap_or_default();
     format!(
-        "# Starting and waiting on agents from your shell\n\nYou can also use `floti agent` from your shell: start, send, wait, read and stop, as the floti-agents tools do. {waiting} {PACING} Stop a child with `floti agent stop <name>` once you have what you need, and add --keep only when you expect to give it more work. Add --wait to `floti agent start` or `send` to get that child's next news from the same command. A text you send waits in the child's queue until the child can take it, and is typed in then.{messaging} For a long command the user should see, such as tests, a build or a dev server, use `floti agent run --name <name> -- <command>` rather than a background command of your own: it runs in your folder in a terminal the user watches, and `floti agent wait <name>` returns its exit code and last 40 lines when it exits. Floti cannot see your own background commands.\n"
+        "# Starting and waiting on agents\n\nUse the floti-agents tools first: agents_start, agents_send, agents_wait, agents_read, agents_stop and agents_run. For a long command the user should see, such as tests, a build or a dev server, call agents_run rather than running a background command of your own: it runs in your folder in a terminal the user watches, and agents_wait returns its exit code and last 40 lines when it exits. Floti cannot see your own background commands. {waiting} {PACING} Stop a child with agents_stop once you have what you need, and pass keep only when you expect to give it more work. Pass wait: true to agents_start, agents_send or agents_run to get that child's next news from the same call. A text you send waits in the child's queue until the child can take it, and is typed in then.{messaging} `floti agent` in your shell (start, send, wait, read, stop, and `run --name <name> -- <command>`) does what the tools do; use it only for what a tool cannot do, such as a wait as a background command, or where you cannot call the tools.\n"
     )
 }
 
@@ -204,7 +209,7 @@ mod tests {
             assert!(text.contains(word), "{word}");
         }
         assert!(text.contains(
-            "Stop a child with `floti agent stop <name>` once you have what you need, and add --keep only when you expect to give it more work."
+            "Stop a child with agents_stop once you have what you need, and pass keep only when you expect to give it more work."
         ));
     }
 
@@ -243,20 +248,51 @@ mod tests {
     }
 
     #[test]
-    fn the_guide_sends_a_long_command_the_user_should_see_through_run() {
+    fn the_guide_sends_a_long_command_the_user_should_see_through_agents_run() {
         let composition = Composition {
             agent_guide: true,
             ..Composition::default()
         };
         let text =
             floti_sections(&composition, WAKES_ON_BACKGROUND_COMMAND, None).expect("the guide");
-        assert!(text.contains(
-            "use `floti agent run --name <name> -- <command>` rather than a background command of your own"
-        ));
+        assert!(
+            text.contains("call agents_run rather than running a background command of your own")
+        );
         assert!(text.contains("in a terminal the user watches"));
-        assert!(text.contains("returns its exit code and last 40 lines when it exits"));
+        assert!(text.contains("agents_wait returns its exit code and last 40 lines when it exits"));
         assert!(text.contains("Floti cannot see your own background commands."));
-        assert!(text.contains("Add --wait to `floti agent start` or `send`"));
+        assert!(text.contains("Pass wait: true to agents_start, agents_send or agents_run"));
+    }
+
+    #[test]
+    fn the_guide_and_the_title_ask_name_the_tools_before_the_shell_commands() {
+        let composition = Composition {
+            title_guide: true,
+            agent_guide: true,
+            ..Composition::default()
+        };
+        let text = floti_sections(&composition, WAITS_IN_A_TASK, None).expect("the sections");
+        let guide = &text[text.find("# Starting and waiting on agents").unwrap()..];
+        let tools = guide.find("Use the floti-agents tools first").unwrap();
+        let run = guide.find("agents_run").unwrap();
+        let shell = guide.find("`floti agent` in your shell").unwrap();
+        assert!(tools < shell && run < shell, "{guide}");
+        assert!(
+            guide.contains("use it only for what a tool cannot do"),
+            "{guide}"
+        );
+        assert!(
+            guide.contains("`run --name <name> -- <command>`"),
+            "{guide}"
+        );
+        let title = &text[..text.find("# Starting and waiting on agents").unwrap()];
+        let tool = title.find("call session_title").unwrap();
+        let command = title.find("`floti session title").unwrap();
+        assert!(tool < command, "{title}");
+        assert!(
+            title.contains("only if you cannot call the tool"),
+            "{title}"
+        );
     }
 
     #[test]
@@ -306,7 +342,7 @@ mod tests {
         let text = floti_sections(&both, "wait", None).expect("the sections");
         let started = text.find("# Started by another session").unwrap();
         let title = text.find("# This session's title").unwrap();
-        let guide = text.find("# Starting and waiting").unwrap();
+        let guide = text.find("# Starting and waiting on agents").unwrap();
         assert!(started < title && title < guide, "{text}");
     }
 

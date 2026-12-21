@@ -2173,7 +2173,7 @@ fn the_shipped_lead_with_no_parent_is_composed_with_its_body_and_talks_to_its_us
         "a researcher",
         "Whatever your user types is new direction",
         "This applies only when you have a tracker's tools.",
-        "# Starting and waiting on agents from your shell",
+        "# Starting and waiting on agents",
     ] {
         assert!(composed.contains(part), "{part} in {composed}");
     }
@@ -3572,7 +3572,7 @@ fn claude_code_takes_text_as_a_paste_submitted_by_enter_and_stopped_by_escape_af
 }
 
 #[test]
-fn a_launch_with_the_agents_family_allows_start_send_wait_read_and_stop_each_on_its_own_and_never_run_or_a_wildcard()
+fn a_launch_with_the_agents_family_allows_start_send_wait_read_stop_and_run_each_on_its_own_and_never_a_wildcard()
  {
     use crate::server::floti_agents::allowances::{launch_server, too_broad, values_after};
 
@@ -3582,8 +3582,11 @@ fn a_launch_with_the_agents_family_allows_start_send_wait_read_and_stop_each_on_
         name: "child".into(),
         composition: Composition {
             agent_tools: vec![launch_server()],
-            // The user's own deny rule on one of them.
-            disallowed_tools: vec!["Bash(floti agent send:*)".into()],
+            // The user's own deny rules on two of them.
+            disallowed_tools: vec![
+                "Bash(floti agent send:*)".into(),
+                "mcp__floti-agents__agents_run".into(),
+            ],
             ..Composition::default()
         },
         prompt: Some("go".into()),
@@ -3595,7 +3598,7 @@ fn a_launch_with_the_agents_family_allows_start_send_wait_read_and_stop_each_on_
     let broad = too_broad(&args.iter().chain(&allowed).cloned().collect::<Vec<_>>());
     assert!(
         broad.is_empty(),
-        "this launch allows more of floti agent than the five commands named on their own: {broad:?}"
+        "this launch allows more of floti agent than the six commands named on their own: {broad:?}"
     );
     let commands: Vec<&String> = allowed
         .iter()
@@ -3609,9 +3612,11 @@ fn a_launch_with_the_agents_family_allows_start_send_wait_read_and_stop_each_on_
             "command(floti agent wait *)",
             "command(floti agent read *)",
             "command(floti agent stop *)",
+            "command(floti agent run *)",
         ]
     );
     assert!(allowed.contains(&"tool(floti-agents/agents_send)".to_owned()));
+    assert!(allowed.contains(&"tool(floti-agents/agents_run)".to_owned()));
     let decided = |line: &str| {
         rules.decide(&Action::Command {
             line: line.to_owned(),
@@ -3621,15 +3626,25 @@ fn a_launch_with_the_agents_family_allows_start_send_wait_read_and_stop_each_on_
     };
     assert_eq!(decided("floti agent start --name x"), Decision::Allow);
     assert_eq!(decided("floti agent stop x"), Decision::Allow);
-    // Run is named by no rule, so the mode asks about it.
-    assert_eq!(decided("floti agent run x -- make"), Decision::Ask);
-    // The deny rule wins over the allow rule, in the hook and in the flag
-    // that backs it up, which Claude Code lets win over any allow.
+    assert_eq!(decided("floti agent run --name x -- make"), Decision::Allow);
+    // The deny rules win over the allow rules, in the hook and in the flag
+    // that backs them up, which Claude Code lets win over any allow.
     assert_eq!(decided("floti agent send x hello"), Decision::Deny);
+    let tool = |name: &str| {
+        rules.decide(&Action::Tool {
+            server: Some("floti-agents".to_owned()),
+            name: name.to_owned(),
+        })
+    };
+    assert_eq!(tool("agents_start"), Decision::Allow);
+    assert_eq!(tool("agents_run"), Decision::Deny);
     assert_eq!(
         values_after(&args, "--disallowedTools"),
         [
-            vec!["Bash(floti agent send:*)".to_owned()],
+            vec![
+                "Bash(floti agent send:*)".to_owned(),
+                "mcp__floti-agents__agents_run".to_owned()
+            ],
             vec![own_folder_deny(&folder)]
         ]
         .concat()
