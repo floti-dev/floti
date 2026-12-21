@@ -14,6 +14,52 @@ A version with no section here does not release: the workflow fails rather than
 publishing an empty body, because the step a person can skip is the step that
 gets skipped.
 
+## 3.4.0
+
+**Antigravity**
+
+- Floti runs Antigravity (`agy`, tested with 1.6) beside Claude Code and
+  Codex. Start it from the + menu, a launcher, a profile or a role. It works in
+  every permission mode, with your rules, Floti's tools, and your workspace's
+  instructions and skills, as the other two do.
+- Antigravity conversations show in History and resume in the folder they
+  were started in. Antigravity sessions started outside Floti show in the
+  Sessions pane, and its projects and configuration show on the project page
+  and in profiles and templates.
+- Any session can start an Antigravity session as a helper, and an
+  Antigravity session can start helpers on any program. Settings,
+  `floti setup` and `floti doctor` list Antigravity with its version and
+  sign-in, and the launchers offer its models with each model's effort levels.
+- Antigravity shows its own mark on tabs, session rows and launchers.
+- An Antigravity session started in a repository inside a workspace gets the
+  workspace's own MCP servers.
+
+**Starting sessions**
+
+- The + menu and the launchers list every installed program as soon as they
+  open, instead of waiting on each program's version and sign-in checks.
+- A program newer than the versions Floti was tested with is noted only in
+  Settings, `floti setup` and `floti doctor`, never when a session starts.
+
+**Names**
+
+- Floti uses two names everywhere: a role is a saved set of instructions
+  ("Role session" in the + menu, Roles in the rail), and a program is the
+  agent that runs it, such as Claude Code, Codex or Antigravity.
+
+**Agents**
+
+- When your rules refuse something an agent tried, the agent is told why:
+  what it tried, and the rule or permission mode that refused it.
+- Agents can run a long command, such as tests, a build or a dev server, in a
+  terminal you can watch, through Floti's agent tools. This works inside
+  Codex's and Antigravity's sandboxes, where Floti's shell commands cannot
+  reach Floti, and it runs without asking unless one of your rules says
+  otherwise.
+- Agents are told to use Floti's tools before its shell commands.
+- Codex and Antigravity no longer get a stray `@AGENTS.md` line from a
+  `CLAUDE.md` that only points at `AGENTS.md`.
+
 ## 3.3.1
 
 **Updating from 3.1**
