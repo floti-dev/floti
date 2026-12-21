@@ -670,15 +670,15 @@ async fn a_plugin_like_the_sample_plugin_has_each_of_its_background_calls_answer
 
     // No secret yet: secrets.state is missing, and every client says so.
     for watcher in [&mut first, &mut second] {
-        let listed = push_where(watcher, "Sample: no token", |listed| {
-            status_text(by_id(listed, "sample")) == Some("Sample: no token")
+        // The script's status and the host's Running report are separate
+        // pushes, in either order, so the check waits for both.
+        let listed = push_where(watcher, "Sample: no token while Running", |listed| {
+            let sample = by_id(listed, "sample");
+            status_text(sample) == Some("Sample: no token")
+                && state(sample) == PluginBackgroundState::Running
         })
         .await;
         assert_eq!(by_id(&listed, "sample").badge, None);
-        assert_eq!(
-            state(by_id(&listed, "sample")),
-            PluginBackgroundState::Running
-        );
     }
     assert!(server.seen().is_empty(), "nothing is asked without a token");
 

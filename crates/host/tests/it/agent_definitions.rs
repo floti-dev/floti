@@ -1660,16 +1660,27 @@ async fn s10_allowed_tools_reach_each_backends_hook_in_floti_grammar_beside_the_
             "{rule} in {allowed:?}"
         );
     }
-    assert_eq!(
-        allowed
-            .iter()
-            .filter(|rule| rule.starts_with("command("))
-            .count(),
-        // The agent's `git status`, floti agent start, send, wait, read and
-        // stop, and floti session title and send.
-        8,
-        "{allowed:?}"
-    );
+    // The agent's `git status`, floti agent start, send, wait, read, stop and
+    // run, and floti session title and send.
+    let mut commands: Vec<&str> = allowed
+        .iter()
+        .map(String::as_str)
+        .filter(|rule| rule.starts_with("command("))
+        .collect();
+    commands.sort_unstable();
+    let mut expected = vec![
+        "command(floti agent read *)",
+        "command(floti agent run *)",
+        "command(floti agent send *)",
+        "command(floti agent start *)",
+        "command(floti agent stop *)",
+        "command(floti agent wait *)",
+        "command(floti session send *)",
+        "command(floti session title *)",
+        "command(git status *)",
+    ];
+    expected.sort_unstable();
+    assert_eq!(commands, expected, "{allowed:?}");
     host.stop(HostStopReason::Stop).await;
 }
 
