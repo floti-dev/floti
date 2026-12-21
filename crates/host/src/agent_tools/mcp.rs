@@ -180,16 +180,14 @@ impl ServerHandler for FamilyServer {
             .iter()
             .find(|(old, _)| *old == request.name)
             .map_or(&request.name, |(_, now)| now);
-        // The tools this caller is listed, and those only its shell may call:
-        // one it is not given is one the family does not have.
+        // The tools this caller is listed: one it is not given is one the
+        // family does not have.
         let listed = self
             .family
             .tools_for(caller)
             .iter()
             .any(|tool| tool.name == name);
-        let from_shell =
-            caller.shell && self.family.shell_tools().iter().any(|shell| shell == name);
-        if !listed && !from_shell {
+        if !listed {
             return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
                 "{} has no tool named {}.",
                 self.family.name(),

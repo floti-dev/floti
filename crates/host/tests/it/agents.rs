@@ -1130,7 +1130,7 @@ fn cli_stop(child: &str) -> StopCommand {
 // ---------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread")]
-async fn s1_a_session_on_either_backend_gets_a_floti_agents_entry_and_lists_its_seven_tools() {
+async fn s1_a_session_on_either_backend_gets_a_floti_agents_entry_and_lists_its_eight_tools() {
     let world = World::new();
     let host = world.host().await;
     let folder = world.project("alpha");
@@ -1149,6 +1149,7 @@ async fn s1_a_session_on_either_backend_gets_a_floti_agents_entry_and_lists_its_
                 "agents_available",
                 "agents_list",
                 "agents_read",
+                "agents_run",
                 "agents_send",
                 "agents_start",
                 "agents_stop",
@@ -2714,7 +2715,7 @@ async fn s24_a_rule_the_chosen_backend_cannot_enforce_refuses_the_start_naming_t
 // ---------------------------------------------------------------------------
 
 /// The rules a session is given for the agents family, in Floti's grammar on
-/// every backend: the seven tools every session has and the five commands, and, for a
+/// every backend: the eight tools every session has and the six commands, and, for a
 /// child, `agents_report` beside them.
 fn family_rules(child: bool) -> Vec<String> {
     let mut rules: Vec<String> = [
@@ -2725,11 +2726,13 @@ fn family_rules(child: bool) -> Vec<String> {
         "tool(floti-agents/agents_available)",
         "tool(floti-agents/agents_wait)",
         "tool(floti-agents/agents_read)",
+        "tool(floti-agents/agents_run)",
         "command(floti agent start *)",
         "command(floti agent send *)",
         "command(floti agent wait *)",
         "command(floti agent read *)",
         "command(floti agent stop *)",
+        "command(floti agent run *)",
     ]
     .map(str::to_owned)
     .to_vec();
@@ -2747,13 +2750,10 @@ fn assert_family_allowed(who: &str, backend: &str, agent: &Agent) {
         .filter(|rule| rule.contains("floti-agents") || rule.contains("floti agent"))
         .collect();
     about_the_family.sort();
-    // No launch allows `run`, or a wildcard over the subcommands or the tools.
+    // No launch allows a wildcard over the subcommands or the tools.
     for rule in &about_the_family {
         assert!(
-            !rule.contains("floti agent run")
-                && !rule.contains("floti agent:*")
-                && !rule.contains("floti:*")
-                && !rule.ends_with("*"),
+            !rule.contains("floti agent:*") && !rule.contains("floti:*") && !rule.ends_with("*"),
             "{who} ({backend}) is allowed {rule}: {:?}",
             agent.run.argv
         );
@@ -2768,7 +2768,7 @@ fn assert_family_allowed(who: &str, backend: &str, agent: &Agent) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn s26_the_seven_tools_and_the_five_commands_are_allowed_up_front_never_run_or_a_wildcard_and_a_deny_stands()
+async fn s26_the_eight_tools_and_the_six_commands_are_allowed_up_front_never_a_wildcard_and_a_deny_stands()
  {
     let world = World::new();
     let host = world.host().await;
@@ -5459,40 +5459,118 @@ async fn a_command_child_ends_with_its_parent_or_when_its_parent_stops_it_and_no
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn run_is_no_tool_in_the_family_and_a_plain_tool_call_cannot_reach_it() {
+async fn agents_run_from_the_agents_own_tool_call_runs_a_command_child_that_wait_read_and_stop_reach()
+ {
     let world = World::new();
     let host = world.host().await;
-    let folder = world.project("no tool");
+    let folder = world.project("run tool");
+    let script = command_script(&world);
+    let node = text(floti_host::testkit::node());
     for backend in [CLAUDE, OTHER] {
         let parent = world
             .session(backend, &folder, &format!("parent {backend}"))
             .await;
-        let tools = parent.tool_names().await;
-        assert!(!tools.iter().any(|tool| tool.contains("run")), "{tools:?}");
-
-        // Not from a client that is no shell: it is not a tool there.
-        let called = parent
+        let runs = world.run_count();
+        let record = record_file(&world, &format!("tool {backend}"));
+        let started = parent
             .call(
                 "agents_run",
-                json!({ "command": ["node", "-v"], "name": "sneaky" }),
+                json!({
+                    "command": [
+                        node,
+                        text(&script),
+                        "--count", "3", "--hold", "--record", text(&record),
+                    ],
+                    "name": "tests",
+                }),
+            )
+            .await
+            .done();
+        assert_eq!(started["name"], "tests", "{started}");
+        assert!(
+            same_folder(
+                Path::new(started["folder"].as_str().expect("a folder")),
+                &folder
+            ),
+            "{started}"
+        );
+
+        // A command child like one `floti agent run` starts, in the caller's
+        // folder, with no agent in it.
+        let child = command_child(&world, &parent, "tests").await;
+        assert_eq!(child.backend, BackendId::new("shell"), "{child:?}");
+        assert_eq!(child.parent_id, Some(parent.id()), "{child:?}");
+        assert_eq!(child.agent, None, "{child:?}");
+        let ran = recorded(&record).await;
+        assert!(
+            same_folder(Path::new(ran["cwd"].as_str().expect("a folder")), &folder),
+            "{ran}"
+        );
+        assert_eq!(world.run_count(), runs, "a command is not an agent");
+
+        // agents_read sees its lines, and agents_stop ends it.
+        eventually("the command's lines on its screen", async || {
+            parent
+                .read("tests", None)
+                .await
+                .text()
+                .contains("line 3")
+                .then_some(())
+        })
+        .await;
+        parent.stop("tests").await.done();
+        assert!(ended_row(&world, child.id).await.stopped);
+        gone_pids("the command's process to end", &[pid_of(&ran)]).await;
+
+        // agents_wait hears a run's exit, with its code and last lines.
+        parent
+            .call(
+                "agents_run",
+                json!({
+                    "command": [node, text(&script), "--count", "2", "--code", "3"],
+                    "name": "quick",
+                }),
+            )
+            .await
+            .done();
+        let news = eventually("the run's exit to reach its parent", async || {
+            let waited = parent
+                .call("agents_wait", json!({ "children": ["quick"] }))
+                .await
+                .done();
+            waited["news"].as_array()?.first().cloned()
+        })
+        .await;
+        assert_eq!(news["event"], "ended", "{news}");
+        assert_eq!(news["child"], "quick", "{news}");
+        assert_eq!(news["exitCode"], 3, "{news}");
+        assert_eq!(strings(&news["lastLines"]), ["line 1", "line 2"], "{news}");
+
+        // A call with no command is refused, and starts nothing.
+        let made = world.children_made();
+        let empty = parent
+            .call(
+                "agents_run",
+                json!({ "command": ["  "], "name": "nothing" }),
             )
             .await;
         assert!(
-            called.refused().contains("has no tool named agents_run"),
-            "{called:?}"
+            empty.refused().contains("Give the command to run"),
+            "{empty:?}"
         );
-        assert_eq!(world.children_made(), 0, "nothing started");
+        assert_eq!(world.children_made(), made, "nothing started");
     }
 
     // A shell is told what to give.
     let parent = world.session(CLAUDE, &folder, "shell parent").await;
+    let made = world.children_made();
     let empty = world.shell(&parent, "floti agent run --name nothing").await;
     assert_ne!(empty.code, Some(0), "{empty:?}");
     assert!(
         empty.stderr.contains("Give the command after --"),
         "{empty:?}"
     );
-    assert_eq!(world.children_made(), 0, "nothing started");
+    assert_eq!(world.children_made(), made, "nothing started");
     host.stop(HostStopReason::Stop).await;
 }
 

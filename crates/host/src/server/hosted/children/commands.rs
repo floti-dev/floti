@@ -1,5 +1,5 @@
-//! Command children: `floti agent run`, a plain command the caller starts so
-//! that the user sees it run.
+//! Command children: `agents_run` (`floti agent run` from the caller's
+//! shell), a plain command the caller starts so that the user sees it run.
 //!
 //! **A plain command on the user's shell.** It runs in the caller's folder
 //! through the user's own shell ([`CommandShell`]: PowerShell on Windows, the
@@ -45,7 +45,7 @@ use crate::session::{ParentLink, SessionId, SessionOrigin, TermSize, find_shell}
 /// The plain backend's id: what a plain terminal and a command child record.
 pub(in crate::server::hosted) const PLAIN_BACKEND: &str = "shell";
 
-/// What `floti agent run` asked.
+/// What `agents_run` asked.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RunCommand {
     /// The command: a program and its arguments, or one word that is the
@@ -243,7 +243,7 @@ fn command_line_of(words: &[String], shell: &impl CommandShell) -> Result<String
     };
     if line.trim().is_empty() {
         return Err(
-            "Give the command to run after --, such as floti agent run --name tests -- pnpm test."
+            "Give the command to run, such as pnpm test: agents_run takes it as command, and floti agent run after --."
                 .to_owned(),
         );
     }

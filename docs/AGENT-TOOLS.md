@@ -312,7 +312,7 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   sessions started with `agents_start` by the session whose token made the
   call. A parent may start its children, type into them (`agents_send`), read
   their screens (`agents_read`), wait on them and stop them, and may run a
-  command it watches as a command child (`floti agent run`); a grandchild is
+  command it watches as a command child (`agents_run`); a grandchild is
   reached only through its own parent. A child reaches its parent only with
   `agents_report`, which the parent receives as its child's report, never as
   its user's words. No floti-agents tool reaches a session the caller did not
@@ -582,11 +582,18 @@ The queue below also carries the peer messages of `sessions_send`
   its parent and the agent it was started as, beside the profile's and the
   agent's, with the `agents_report` sentence only where the child has the tool),
   the title section for a session given `floti-sessions`, and the guide
-  to `floti agent` with its backend's lines on waiting (`waiting_guidance`:
-  wait in a task or a background command where the backend can, and every
-  line that runs `floti agent wait` as a background command passes
-  `--background`) and on messaging a child its own way
-  (`messaging_guidance`).
+  to the family with its backend's lines on waiting (`waiting_guidance`:
+  wait in a task or a background command where the backend can, call
+  `agents_wait` again where it answers at once, with `floti agent wait` only
+  where the tool cannot be called, and every line that runs
+  `floti agent wait` as a background command passes `--background`) and on
+  messaging a child its own way
+  (`messaging_guidance`). The title section and the guide name the tools
+  first (`session_title`, the `floti-agents` tools, `agents_run` for a
+  command the user should see) and the `floti` shell commands only for what
+  a tool cannot do, since a sandboxed shell (Codex's `workspace-write`,
+  Antigravity's) cannot reach the host's loopback port and the agent's MCP
+  client can.
 
 ### Worktrees
 
@@ -629,7 +636,7 @@ The queue below also carries the peer messages of `sessions_send`
 
 ### From a session's shell
 
-- `floti agent start`, `send`, `wait`, `read` and `stop` run the same
+- `floti agent start`, `send`, `wait`, `read`, `stop` and `run` run the same
   tools from a session's own shell (`floti agent read <name> [--lines N]
   [--json]` prints the screen as text, `floti agent stop [--keep] <name>`
   stops one, `floti agent wait --background` says it runs as a background
@@ -642,11 +649,16 @@ The queue below also carries the peer messages of `sessions_send`
   non-zero on a refusal and never prints the token. Each tool and each
   subcommand a launch may run without asking is named on its own and passed
   through the backend's adapter the way read-only tools are (for Claude Code
-  `mcp__floti-agents__agents_start` and `Bash(floti agent start:*)`); never a
-  `floti agent:*` wildcard, never `run`, and a user's deny rule still wins.
-- `floti agent run [--name <name>] [--wait] -- <command...>` is no tool: the
-  family lists no `agents_run`, and only a call marked as from a shell reaches
-  it. It starts a command child of the caller on the plain backend, in the
+  `mcp__floti-agents__agents_start` and `Bash(floti agent start:*)`, for
+  Codex each tool's `approval_mode = "approve"`, for Antigravity
+  `mcp(floti-agents/agents_start)` in `permissions.allow`); every tool and
+  subcommand of the family is allowed, `agents_run` and `floti agent run`
+  among them, never through a `floti agent:*` wildcard, and a user's deny
+  rule still wins: Codex gets no `approval_mode = "approve"` for a tool a
+  deny rule names, and the hook refuses it at `PreToolUse`.
+- `agents_run` (`floti agent run [--name <name>] [--wait] -- <command...>`
+  from the shell, which calls it with the same fields: `command`, `name`,
+  `wait`) starts a command child of the caller on the plain backend, in the
   caller's folder, through the user's shell (PowerShell on Windows, `$SHELL`
   with `-l -c` on macOS and Linux; `platform/command_shell`). Several words are
   one program and its arguments, quoted for that shell; one word is the whole
@@ -658,10 +670,10 @@ The queue below also carries the peer messages of `sessions_send`
   last 40 lines of its screen with the exit (`Screen::last_lines`, kept before
   the screen is dropped), in `floti agent wait` and `run --wait`, which exits
   with the command's code. A send to it is refused: a command child takes no
-  turns. Run is never allowed at launch, as start, send, wait, read and stop
-  are: an allowed run would let any command skip the agent's own Bash
-  permission rules, so the user's own rules apply to it as to any command. A
-  parent runs up to `agentCommandsPerParent` at once.
+  turns. The command it runs is decided by the allow rule on `agents_run` or
+  `floti agent run`, not by the agent's own rules on shell commands: a user
+  who wants it asked about writes a deny or ask rule on the tool or the
+  subcommand. A parent runs up to `agentCommandsPerParent` at once.
 
 ## Plugin tools
 

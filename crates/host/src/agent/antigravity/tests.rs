@@ -127,6 +127,71 @@ fn the_hook_line_is_spelled_for_cmd_or_sh_and_written_into_hooks_json() {
 }
 
 #[test]
+fn a_launch_with_the_agents_family_allows_agents_run_and_a_users_deny_rule_still_holds_it() {
+    use crate::server::floti_agents::allowances::launch_server;
+
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("my app");
+    let settings_of = |disallowed: Vec<String>| -> Value {
+        let folder = LaunchFolder::create(&dirs.folder("floti data")).unwrap();
+        backend(&dirs)
+            .launch(
+                &LaunchRequest {
+                    folder: cwd.clone(),
+                    name: "a session".into(),
+                    prompt: None,
+                    composition: Composition {
+                        agent_tools: vec![launch_server()],
+                        disallowed_tools: disallowed,
+                        ..Composition::default()
+                    },
+                },
+                &folder,
+            )
+            .unwrap();
+        serde_json::from_str(
+            &std::fs::read_to_string(folder.path().join(launch::SETTINGS_FILE)).unwrap(),
+        )
+        .unwrap()
+    };
+    let allowed = |settings: &Value| -> Vec<String> {
+        settings["permissions"]["allow"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|rule| rule.as_str().unwrap().to_owned())
+            .collect()
+    };
+    let plain = settings_of(Vec::new());
+    let allow = allowed(&plain);
+    for tool in [
+        "agents_start",
+        "agents_send",
+        "agents_read",
+        "agents_stop",
+        "agents_wait",
+        "agents_run",
+    ] {
+        assert!(
+            allow.contains(&format!("mcp(floti-agents/{tool})")),
+            "{tool}: {allow:?}"
+        );
+    }
+    // Each tool on its own, never the whole family.
+    assert!(allow.iter().all(|rule| !rule.contains('*')), "{allow:?}");
+
+    // agy enforces a deny ahead of any allow or hook answer.
+    let denied = settings_of(vec!["tool(floti-agents/agents_run)".into()]);
+    assert!(
+        denied["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .contains(&Value::from("mcp(floti-agents/agents_run)")),
+        "{denied}"
+    );
+}
+
+#[test]
 fn a_launch_gives_its_folder_settings_tools_mode_prompt_and_report_variables() {
     let dirs = TestDirs::new();
     let cwd = dirs.folder("my app");

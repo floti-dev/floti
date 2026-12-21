@@ -104,6 +104,7 @@ const AGENTS_READ: &str = "agents_read";
 const AGENTS_LIST: &str = "agents_list";
 const AGENTS_STOP: &str = "agents_stop";
 const AGENTS_AVAILABLE: &str = "agents_available";
+const AGENTS_RUN: &str = "agents_run";
 
 /// What `agents_available` was called before agents were called agents. A
 /// session launched before the rename may still call it by this name.
@@ -111,28 +112,20 @@ const RETIRED_NAMES: &[(&str, &str)] = &[("agents_roles", AGENTS_AVAILABLE)];
 const AGENTS_WAIT: &str = "agents_wait";
 const AGENTS_REPORT: &str = "agents_report";
 
-/// What `floti agent run` calls. It is in no table and no `tools/list`, and
-/// only a command run in a session's shell reaches it ([`SHELL_TOOLS`]).
-pub(crate) const AGENTS_RUN: &str = "agents_run";
-
-/// The calls only a command in a session's shell may make: `floti agent run`
-/// is a command the agent runs with its Bash tool, so its own Bash rules
-/// decide whether it runs, and no tool of its MCP client does.
-const SHELL_TOOLS: &[&str] = &[AGENTS_RUN];
-
 /// The most characters of a report's text. A longer answer is written to a
 /// file, and the report gives its path.
 pub(crate) const MAX_REPORT_CHARS: usize = 4000;
 
-/// The shell commands a launch runs without asking beside the tools, each
-/// named on its own: never `floti agent` as a prefix, which would allow its
-/// siblings with it, and never `floti agent run`.
+/// The shell commands a launch runs without asking beside the tools, one for
+/// each tool `floti agent` calls, each named on its own: never `floti agent`
+/// as a prefix, which would allow its siblings with it.
 pub(crate) const COMMANDS: &[&str] = &[
     "floti agent start",
     "floti agent send",
     "floti agent wait",
     "floti agent read",
     "floti agent stop",
+    "floti agent run",
 ];
 
 /// The answer while the host is still assembling what the tools act on.
@@ -246,20 +239,17 @@ impl ToolFamily for FlotiAgents {
     /// A wait, or a start that waits, holds where the caller's agent can wait
     /// in the background (`Hosted::waits_hold`).
     fn holds(&self, caller: Caller, name: &str, arguments: &JsonObject) -> bool {
-        // A run that waits holds whatever the caller's agent can do: the
-        // command it runs in its shell is what holds, and it ends on its own.
-        if name == AGENTS_RUN {
-            return matches!(arguments.get("wait"), Some(Value::Bool(true)));
+        // A run that waits from the caller's shell holds whatever its agent
+        // can do: the command `floti agent run --wait` is what holds, and it
+        // ends on its own.
+        if name == AGENTS_RUN && caller.shell {
+            return is_wait(name, arguments);
         }
         is_wait(name, arguments)
             && caller
                 .session
                 .zip(self.hosted())
                 .is_some_and(|(session, hosted)| hosted.waits_hold(session, caller.shell))
-    }
-
-    fn shell_tools(&self) -> Vec<String> {
-        SHELL_TOOLS.iter().map(|name| (*name).to_owned()).collect()
     }
 
     fn retired_names(&self) -> &'static [(&'static str, &'static str)] {
@@ -317,7 +307,7 @@ impl ToolFamily for FlotiAgents {
                 AGENTS_START => start(&from, &arguments).await,
                 AGENTS_SEND => send(&from, &arguments).await,
                 AGENTS_READ => read(Arc::clone(&hosted), me, &arguments).await,
-                AGENTS_RUN if caller.shell => run(&from, &arguments).await,
+                AGENTS_RUN => run(&from, &arguments).await,
                 AGENTS_WAIT => wait(&from, &arguments).await,
                 AGENTS_REPORT => report(Arc::clone(&hosted), me, &arguments).await,
                 AGENTS_LIST => list(hosted, me).await,
@@ -330,11 +320,13 @@ impl ToolFamily for FlotiAgents {
 }
 
 /// Whether the call of tool `name` waits for news: `agents_wait`, or
-/// `agents_start` or `agents_send` with `wait` true.
+/// `agents_start`, `agents_send` or `agents_run` with `wait` true.
 fn is_wait(name: &str, arguments: &JsonObject) -> bool {
     match name {
         AGENTS_WAIT => true,
-        AGENTS_START | AGENTS_SEND => matches!(arguments.get("wait"), Some(Value::Bool(true))),
+        AGENTS_START | AGENTS_SEND | AGENTS_RUN => {
+            matches!(arguments.get("wait"), Some(Value::Bool(true)))
+        }
         _ => false,
     }
 }
@@ -604,9 +596,9 @@ fn read_json(read: &ChildRead) -> Value {
     })
 }
 
-/// `floti agent run`: a command the caller runs for its user to watch, as a
-/// command child; with `wait`, then its exit code and last lines once it
-/// exits.
+/// `agents_run`, and `floti agent run` from the caller's shell: a command the
+/// caller runs for its user to watch, as a command child; with `wait`, then
+/// its exit code and last lines once it exits.
 async fn run(from: &Waiter<'_>, arguments: &JsonObject) -> CallToolResult {
     let asked = run_request(arguments).and_then(|request| {
         let wait = flag(arguments, "wait")?.unwrap_or(false);
@@ -634,10 +626,16 @@ async fn run(from: &Waiter<'_>, arguments: &JsonObject) -> CallToolResult {
     });
     if wait {
         // Only that command's news: the rest stays in the inbox for a wait.
-        match from
-            .wait_as(from.held(), WaitFor::Any, vec![started.name.clone()])
-            .await
-        {
+        // `floti agent run --wait` always holds, since the shell command is
+        // what waits; the agent's own call holds only where it can, as a
+        // start that waits does.
+        let children = vec![started.name.clone()];
+        let waited = if from.shell {
+            from.wait_as(from.held(), WaitFor::Any, children).await
+        } else {
+            from.wait(WaitFor::Any, children).await
+        };
+        match waited {
             Ok(waited) => {
                 text.push_str("\n\n");
                 text.push_str(&waited_text(&waited));
@@ -799,7 +797,7 @@ fn read_request(arguments: &JsonObject) -> Result<ReadChild, String> {
     Ok(ReadChild { child, lines })
 }
 
-/// What `floti agent run` was asked: the command's words, and a name.
+/// What `agents_run` was asked: the command's words, and a name.
 fn run_request(arguments: &JsonObject) -> Result<RunCommand, String> {
     let words = match arguments.get("command") {
         Some(Value::Array(words)) => words
@@ -1146,11 +1144,10 @@ pub(crate) mod allowances {
     }
 
     /// The arguments of a launch that allow more of `floti agent` than the
-    /// subcommands named on their own: `run`, which is allowed to no launch,
-    /// or a wildcard over the subcommands or over the family's tools.
+    /// subcommands named on their own: a wildcard over the subcommands or
+    /// over the family's tools.
     pub(crate) fn too_broad(args: &[String]) -> Vec<String> {
         const BROAD: &[&str] = &[
-            "floti agent run",
             "floti agent:*",
             "floti agent *",
             "floti:*",
@@ -1189,13 +1186,11 @@ pub(crate) mod allowances {
     }
 
     #[test]
-    fn the_check_names_an_argument_that_allows_run_or_a_wildcard_and_passes_the_five_commands() {
+    fn the_check_names_an_argument_that_allows_a_wildcard_and_passes_the_six_commands() {
         let owned = |words: &[&str]| -> Vec<String> {
             words.iter().map(|word| (*word).to_owned()).collect()
         };
         for broad in [
-            "Bash(floti agent run:*)",
-            "floti agent run",
             "Bash(floti agent:*)",
             "Bash(floti:*)",
             "mcp__floti-agents__*",
@@ -1210,8 +1205,11 @@ pub(crate) mod allowances {
             "Bash(floti agent wait:*)",
             "Bash(floti agent read:*)",
             "Bash(floti agent stop:*)",
+            "Bash(floti agent run:*)",
             "mcp__floti-agents__agents_send",
+            "mcp__floti-agents__agents_run",
             "floti agent send",
+            "floti agent run",
             "floti-agents.agents_send",
         ]);
         assert_eq!(too_broad(&fine), Vec::<String>::new());
@@ -1237,7 +1235,7 @@ mod tests {
     }
 
     #[test]
-    fn the_table_names_the_eight_tools_and_the_route() {
+    fn the_table_names_the_nine_tools_and_the_route() {
         let family = FlotiAgents::new();
         assert_eq!(family.name(), "floti-agents");
         assert_eq!(family.route(), "/mcp/agents");
@@ -1256,11 +1254,12 @@ mod tests {
                 "agents_stop",
                 "agents_available",
                 "agents_wait",
+                "agents_run",
                 "agents_report"
             ]
         );
         assert_eq!(family.allowed_tools(), names);
-        // Each command on its own: never `floti agent` as a prefix, never run.
+        // Each command on its own: never `floti agent` as a prefix.
         assert_eq!(
             family.allowed_commands(),
             [
@@ -1268,7 +1267,8 @@ mod tests {
                 "floti agent send",
                 "floti agent wait",
                 "floti agent read",
-                "floti agent stop"
+                "floti agent stop",
+                "floti agent run"
             ]
         );
         assert!(!family.is_on());
@@ -1288,13 +1288,35 @@ mod tests {
             "agents_stop",
             "agents_available",
             "agents_wait",
-            "floti agent run --name <name> -- <command>",
+            "call agents_run",
             "call it again",
             "These tools reach only the sessions you started",
             "To message a session you did not start, call sessions_send with its session number from sessions_list",
         ] {
             assert!(instructions.contains(word), "{word} in {instructions}");
         }
+    }
+
+    #[test]
+    fn a_run_waits_for_news_only_when_asked_to_as_a_start_does() {
+        for name in ["agents_start", "agents_send", "agents_run"] {
+            assert!(is_wait(name, &arguments(json!({ "wait": true }))), "{name}");
+            assert!(
+                !is_wait(name, &arguments(json!({ "wait": false }))),
+                "{name}"
+            );
+            assert!(!is_wait(name, &arguments(json!({}))), "{name}");
+        }
+        // From the shell, `floti agent run --wait` holds whatever the agent
+        // can do: the command is what waits.
+        let family = FlotiAgents::new();
+        let shell = Caller {
+            grant: crate::agent_tools::GrantId::for_tests(1),
+            session: None,
+            shell: true,
+        };
+        assert!(family.holds(shell, "agents_run", &arguments(json!({ "wait": true }))));
+        assert!(!family.holds(shell, "agents_run", &arguments(json!({}))));
     }
 
     #[test]
@@ -1313,6 +1335,7 @@ mod tests {
             "agents_wait",
             "agents_list",
             "agents_stop",
+            "agents_run",
         ] {
             assert!(plain.iter().any(|tool| tool == name), "{name}");
             assert!(child.iter().any(|tool| tool == name), "{name}");
