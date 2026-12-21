@@ -3640,7 +3640,7 @@ async fn s21_each_session_with_the_family_is_given_the_guide_with_its_backends_l
         ),
         (
             OTHER,
-            "`floti agent wait` answers at once with your children's news, or says nothing is new yet; run it again after your next piece of work",
+            "Call agents_wait to hear from your children: it answers at once with their news, or says nothing is new yet; call it again after your next piece of work",
         ),
     ] {
         let parent = world.session(backend, &folder, "parent").await;

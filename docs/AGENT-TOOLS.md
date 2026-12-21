@@ -583,9 +583,11 @@ The queue below also carries the peer messages of `sessions_send`
   agent's, with the `agents_report` sentence only where the child has the tool),
   the title section for a session given `floti-sessions`, and the guide
   to the family with its backend's lines on waiting (`waiting_guidance`:
-  wait in a task or a background command where the backend can, and every
-  line that runs `floti agent wait` as a background command passes
-  `--background`) and on messaging a child its own way
+  wait in a task or a background command where the backend can, call
+  `agents_wait` again where it answers at once, with `floti agent wait` only
+  where the tool cannot be called, and every line that runs
+  `floti agent wait` as a background command passes `--background`) and on
+  messaging a child its own way
   (`messaging_guidance`). The title section and the guide name the tools
   first (`session_title`, the `floti-agents` tools, `agents_run` for a
   command the user should see) and the `floti` shell commands only for what
@@ -652,7 +654,8 @@ The queue below also carries the peer messages of `sessions_send`
   `mcp(floti-agents/agents_start)` in `permissions.allow`); every tool and
   subcommand of the family is allowed, `agents_run` and `floti agent run`
   among them, never through a `floti agent:*` wildcard, and a user's deny
-  rule still wins.
+  rule still wins: Codex gets no `approval_mode = "approve"` for a tool a
+  deny rule names, and the hook refuses it at `PreToolUse`.
 - `agents_run` (`floti agent run [--name <name>] [--wait] -- <command...>`
   from the shell, which calls it with the same fields: `command`, `name`,
   `wait`) starts a command child of the caller on the plain backend, in the

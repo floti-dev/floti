@@ -204,6 +204,60 @@ fn a_launch_with_the_agents_family_approves_agents_run_beside_its_siblings_one_b
 }
 
 #[test]
+fn a_family_tool_a_deny_rule_names_is_not_approved_and_the_hook_refuses_it_before_it_runs() {
+    use crate::agent::hook::{Rules, handle_guarded, launch_rules};
+    use crate::server::floti_agents::allowances::launch_server;
+
+    let dirs = TestDirs::new();
+    let cwd = dirs.folder("my project");
+    let composition = Composition {
+        agent_tools: vec![launch_server()],
+        disallowed_tools: vec!["mcp__floti-agents__agents_run".into()],
+        ..Composition::default()
+    };
+    let found = launch(&dirs, &cwd, composition.clone()).unwrap();
+    let approved: Vec<String> = overrides(&found.spec.args)
+        .into_iter()
+        .map(|(key, _)| key)
+        .filter(|key| key.starts_with("mcp_servers.floti_agents.tools."))
+        .collect();
+    assert!(
+        !approved.iter().any(|key| key.contains("agents_run")),
+        "{approved:?}"
+    );
+    // Its siblings are still approved one by one.
+    assert!(
+        approved.contains(&"mcp_servers.floti_agents.tools.agents_start.approval_mode".to_owned()),
+        "{approved:?}"
+    );
+
+    // Codex goes ahead on any PreToolUse answer short of a refusal, so the
+    // hook refuses the denied tool there, whatever the mode.
+    let rules = launch_rules(&cwd, &dirs.folder("launch"), &composition, dirs.root()).unwrap();
+    let event = serde_json::json!({
+        "session_id": "c-1",
+        "cwd": cwd.to_string_lossy(),
+        "hook_event_name": "PreToolUse",
+        "tool_name": "mcp__floti_agents__agents_run",
+        "tool_input": { "command": ["make"] },
+    })
+    .to_string();
+    let outcome = handle_guarded(
+        &super::hook::CodexFormat,
+        event.as_bytes(),
+        || Rules::Read(Box::new(rules.clone())),
+        &|_| None,
+        1,
+    );
+    assert_eq!(outcome.reply.code, 0);
+    let printed: serde_json::Value = serde_json::from_slice(&outcome.reply.stdout).expect("JSON");
+    assert_eq!(
+        printed["hookSpecificOutput"]["permissionDecision"], "deny",
+        "{printed}"
+    );
+}
+
+#[test]
 fn a_launch_without_tools_has_no_server_and_no_token() {
     let dirs = TestDirs::new();
     let cwd = dirs.folder("my project");

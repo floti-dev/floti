@@ -397,7 +397,9 @@ impl CodexBackend {
     /// variable holding the session's token: each family's URL and the name
     /// of that variable, then `approval_mode = "approve"` for each tool the
     /// launch allows up front, the family's read-only tools and those
-    /// `composition`'s allow rules name one by one.
+    /// `composition`'s allow rules name one by one, and none that one of its
+    /// deny rules names: Codex runs an approved tool unasked, so a deny
+    /// would otherwise rest on the hook alone.
     fn tool_arguments(
         &self,
         servers: &[AgentToolServer],
@@ -407,6 +409,13 @@ impl CodexBackend {
         let Some(token) = servers.first().map(|server| server.token.clone()) else {
             return Ok(Registration::default());
         };
+        // A rule Floti's grammar cannot read names nothing here; the launch's
+        // rules refuse it before the agent starts.
+        let denied: Vec<Rule> = composition
+            .disallowed_tools
+            .iter()
+            .filter_map(|rule| Rule::parse(rule).ok())
+            .collect();
         for server in servers {
             let key = server_name::codex(&server.name);
             if !argv::is_bare_key(&key) {
@@ -429,6 +438,11 @@ impl CodexBackend {
                         .filter_map(|rule| named_tool(rule, &server.name)),
                 )
                 .filter(|tool| argv::is_bare_key(tool))
+                .filter(|tool| {
+                    !denied
+                        .iter()
+                        .any(|rule| rule.names_served_tool(&server.name, tool))
+                })
                 .collect();
             approved.sort_unstable();
             approved.dedup();

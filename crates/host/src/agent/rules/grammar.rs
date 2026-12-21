@@ -216,6 +216,12 @@ impl Rule {
     pub(super) fn subject(&self) -> &Subject {
         &self.subject
     }
+
+    /// Whether this rule names tool `name` of server `server`, by name or by
+    /// a pattern: a rule of another kind names no tool.
+    pub fn names_served_tool(&self, server: &str, name: &str) -> bool {
+        matches!(&self.subject, Subject::Tool(tool) if tool.matches(Some(server), name))
+    }
 }
 
 impl fmt::Display for Rule {

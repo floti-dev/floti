@@ -43,8 +43,10 @@ pub const WAITS_IN_A_TASK: &str = "Wait in the background, so a person can talk 
 pub const WAKES_ON_BACKGROUND_COMMAND: &str = "To hear from your children while you keep working, run `floti agent wait --background` as a background command rather than calling agents_wait, which holds up your turn and ends as soon as a person types to you; you are woken with their news when it finishes, and a person talking to you meanwhile does not end it. If it ends with nothing new, or fails or is cut off, run it again.";
 
 /// The waiting sentence for an agent that is not woken by anything, and so is
-/// never left holding a call.
-pub const ANSWERS_AT_ONCE: &str = "`floti agent wait` answers at once with your children's news, or says nothing is new yet; run it again after your next piece of work, and again whenever it fails.";
+/// never left holding a call. It names agents_wait first: such an agent's
+/// shell may be sandboxed (Codex's, Antigravity's) so that `floti agent wait`
+/// cannot reach the host, while its MCP client can.
+pub const ANSWERS_AT_ONCE: &str = "Call agents_wait to hear from your children: it answers at once with their news, or says nothing is new yet; call it again after your next piece of work, and again whenever it fails. Only where you cannot call it, run `floti agent wait` from your shell, which answers the same way.";
 
 /// How many children a parent keeps working at once: its own judgment, from
 /// what each one does. The family's instructions (`floti_agents.json`) carry
@@ -271,6 +273,23 @@ mod tests {
             agent_guide: true,
             ..Composition::default()
         };
+        for waiting in [WAITS_IN_A_TASK, ANSWERS_AT_ONCE] {
+            let text = floti_sections(&composition, waiting, None).expect("the sections");
+            let guide = &text[text.find("# Starting and waiting on agents").unwrap()..];
+            let tools = guide.find("Use the floti-agents tools first").unwrap();
+            let wait = guide.find("agents_wait").unwrap();
+            let shell = guide.find("`floti agent").unwrap();
+            assert!(tools < shell && wait < shell, "{guide}");
+        }
+        // An agent that waits by calling again is told the tool, and the
+        // shell command only where it cannot call it.
+        let wait = ANSWERS_AT_ONCE.find("Call agents_wait").unwrap();
+        let shell = ANSWERS_AT_ONCE.find("`floti agent wait`").unwrap();
+        assert!(wait < shell, "{ANSWERS_AT_ONCE}");
+        assert!(
+            ANSWERS_AT_ONCE.contains("Only where you cannot call it"),
+            "{ANSWERS_AT_ONCE}"
+        );
         let text = floti_sections(&composition, WAITS_IN_A_TASK, None).expect("the sections");
         let guide = &text[text.find("# Starting and waiting on agents").unwrap()..];
         let tools = guide.find("Use the floti-agents tools first").unwrap();
