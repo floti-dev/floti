@@ -297,6 +297,59 @@ fn an_agent_is_not_given_a_file_its_own_walk_reads() {
     assert!(text.contains("# elsewhere agents"), "{text}");
 }
 
+/// Whether `text` holds a `CLAUDE.md` block for the project at `path`.
+fn has_claude_md_block(text: &str, path: &Path) -> bool {
+    text.contains(&format!("## Project instructions: {}\n", path.display()))
+}
+
+#[test]
+fn a_claude_md_import_of_agents_md_is_dropped_for_an_agent_that_does_not_read_claude_md() {
+    let dirs = TestDirs::new();
+    // An ancestor of the start folder, overlaid: CLAUDE.md is only the import.
+    let workspace = dirs.folder("my workspace");
+    fs::write(workspace.join("CLAUDE.md"), "@AGENTS.md\n").unwrap();
+    fs::write(workspace.join("AGENTS.md"), "# workspace agents\n").unwrap();
+    // The start folder: the import beside instructions of its own.
+    let repo = dirs.folder("my workspace/repos/acme");
+    fs::write(
+        repo.join("CLAUDE.md"),
+        "@AGENTS.md\n\n# repo claude\n@docs/more.md\n",
+    )
+    .unwrap();
+    fs::write(repo.join("AGENTS.md"), "# repo agents\n").unwrap();
+    // An overlay outside the walk, the import indented and trailed by spaces.
+    let elsewhere = dirs.folder("elsewhere");
+    fs::write(elsewhere.join("CLAUDE.md"), "  @AGENTS.md  \r\n\n").unwrap();
+    fs::write(elsewhere.join("AGENTS.md"), "# elsewhere agents\n").unwrap();
+    // A folder with no AGENTS.md: its import is composed as it is.
+    let lone = dirs.folder("lone");
+    fs::write(lone.join("CLAUDE.md"), "@AGENTS.md\n").unwrap();
+
+    let layer = PortableLayer::read(&[workspace.clone(), elsewhere.clone(), lone.clone()], &repo);
+    let [workspace, repo, elsewhere, lone] =
+        [&workspace, &repo, &elsewhere, &lone].map(|folder| WorkspaceProject::read(folder).path);
+
+    // Codex and Antigravity read AGENTS.md alone; an agent may read nothing.
+    for reads_itself in [vec!["AGENTS.md".to_owned()], vec![]] {
+        let text = layer.instructions(&reads_itself).unwrap();
+        assert!(!has_claude_md_block(&text, &workspace), "{text}");
+        assert!(!has_claude_md_block(&text, &elsewhere), "{text}");
+        assert!(text.contains("# elsewhere agents"), "{text}");
+        assert!(has_claude_md_block(&text, &repo), "{text}");
+        assert!(text.contains("# repo claude\n@docs/more.md"), "{text}");
+        assert!(has_claude_md_block(&text, &lone), "{text}");
+        assert_eq!(text.matches("@AGENTS.md").count(), 1, "{text}");
+    }
+
+    // Claude Code expands the import itself: what it is given is unchanged.
+    let text = layer
+        .instructions(&["CLAUDE.md".into(), "AGENTS.md".into()])
+        .unwrap();
+    assert!(has_claude_md_block(&text, &elsewhere), "{text}");
+    assert!(has_claude_md_block(&text, &lone), "{text}");
+    assert_eq!(text.matches("@AGENTS.md").count(), 2, "{text}");
+}
+
 // ---------------------------------------------------------------------------
 // Parts not taken
 // ---------------------------------------------------------------------------
