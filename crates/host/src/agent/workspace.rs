@@ -349,6 +349,18 @@ impl PortableLayer {
                 .is_none_or(|root| is_same_or_ancestor(root, project))
     }
 
+    /// The projects of the layer the agent's own walk does not reach
+    /// ([`Self::walks_to`]), the overlays first: a workspace above the
+    /// repository the session runs in, or a project elsewhere. A session
+    /// started at a workspace's root walks to it, so it is not among them.
+    pub fn unwalked_projects(&self) -> impl Iterator<Item = &WorkspaceProject> {
+        self.overlays
+            .iter()
+            .map(|overlay| &overlay.project)
+            .chain(std::iter::once(&self.project))
+            .filter(|project| !self.walks_to(&project.path))
+    }
+
     /// Every instruction file of the layer the agent does not read itself,
     /// each once, composed into one text; `None` when there is none.
     ///
@@ -357,7 +369,15 @@ impl PortableLayer {
     /// those through the agent's own walk, so composing them would give the
     /// session the same instructions twice. Every other file is composed:
     /// the overlays' first, then the session's own folder's.
+    ///
+    /// A `CLAUDE.md` line that is exactly `@AGENTS.md` is Claude Code's
+    /// import of the same folder's `AGENTS.md`, which only an agent that
+    /// reads `CLAUDE.md` itself expands. For any other agent, in a folder
+    /// that has an `AGENTS.md`, that line is dropped (the `AGENTS.md` reaches
+    /// the agent on its own, walked or composed), and a `CLAUDE.md` left
+    /// with nothing else is not composed.
     pub fn instructions(&self, reads_itself: &[String]) -> Option<String> {
+        let expands_claude_imports = reads_itself.iter().any(|read| read == CLAUDE_MD);
         let sources = self
             .overlays
             .iter()
@@ -375,11 +395,17 @@ impl PortableLayer {
                 if read_by_agent || !seen.insert(normal(file)) {
                     continue;
                 }
-                let Ok(content) = std::fs::read_to_string(file) else {
+                let Ok(mut content) = std::fs::read_to_string(file) else {
                     continue;
                 };
-                let path = project.path.display();
                 let is_agents_md = project.agents_md.as_ref() == Some(file);
+                if !is_agents_md && project.agents_md.is_some() && !expands_claude_imports {
+                    content = without_agents_md_import(&content);
+                    if content.trim().is_empty() {
+                        continue;
+                    }
+                }
+                let path = project.path.display();
                 any_agents_md |= is_agents_md;
                 let heading = if is_agents_md {
                     format!("## Project instructions: {path} (AGENTS.md)")
@@ -435,11 +461,7 @@ impl PortableLayer {
     pub fn unwalked_skill_index(&self) -> Option<String> {
         let mut seen = HashSet::new();
         let skills = self
-            .overlays
-            .iter()
-            .map(|overlay| &overlay.project)
-            .chain(std::iter::once(&self.project))
-            .filter(|project| !self.walks_to(&project.path))
+            .unwalked_projects()
             .flat_map(WorkspaceProject::shared_skill_entries)
             .filter(|skill| seen.insert(normal(&skill.file)))
             .collect();
@@ -456,6 +478,18 @@ impl PortableLayer {
             .collect();
         parts_not_taken_in(support, projects)
     }
+}
+
+const CLAUDE_MD: &str = "CLAUDE.md";
+
+/// `content` without the lines that are exactly `@AGENTS.md`, surrounding
+/// whitespace ignored: Claude Code's import of the folder's `AGENTS.md`.
+fn without_agents_md_import(content: &str) -> String {
+    content
+        .lines()
+        .filter(|line| line.trim() != "@AGENTS.md")
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The skill index of `skills`, or `None` with none.

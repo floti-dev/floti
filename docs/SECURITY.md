@@ -32,14 +32,17 @@ together. The agent tools listener's token and origin rules are in
   (`~/.gemini/antigravity-cli`, listed in `credential_paths`), and its
   sign-in in the OS's credential store; neither is opened. A plugin of agy's
   may keep an `auth.json` of its own under `~/.gemini`; Floti's reading of
-  agy's config skips every such file. The one file Floti reads in the state
+  agy's config skips every such file. Never open those, `hosts.yml`, an
+  agent's or GitHub's keyring entry or `GH_TOKEN`, and never run a command
+  that prints a credential. The one file Floti reads in the state
   root, `cache/onboarding.json`, says only whether agy's first-run setup is
   done. The session's agent-tools token is written into
   that launch's `.agents/mcp_config.json`, owner-only, because agy reads a
   server's header as written; it is never logged and goes with the launch
-  folder. Never open those, `hosts.yml`, an agent's or GitHub's
-  keyring entry or `GH_TOKEN`,
-  and never run a command that prints a credential. The remedy for "not signed
+  folder. The same file also holds copies of the MCP server definitions of
+  a composed workspace above the repository (its `.agents/mcp_config.json`,
+  which agy's own walk stops short of), headers and environment included,
+  as the user wrote them. The remedy for "not signed
   in" is a sentence naming the agent's login command (`claude` for Claude
   Code, `codex login` for Codex, `agy login` for Antigravity).
 - `~/.claude/sessions` keeps a `<pid>.<sha256>.key` credential beside every

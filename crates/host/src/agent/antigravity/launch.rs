@@ -7,8 +7,10 @@
 //!   `sh -c` elsewhere).
 //! - `.agents/mcp_config.json`: Floti's tool families, each with its URL and
 //!   the session's token written into its `Authorization` header, since agy
-//!   reads no variable there. The file is owner-only and goes with the
-//!   launch folder.
+//!   reads no variable there; then the servers of each composed project
+//!   agy's walk stops short of (a workspace above the repository), as the
+//!   user wrote them, but for one named as one of Floti's. The file is
+//!   owner-only and goes with the launch folder.
 //! - `.agents/rules/floti*.md`: what agy does not walk to itself (another
 //!   project's instructions, an agent's body, Floti's own sections), as
 //!   always-on rules, cut on line boundaries into files under agy's
@@ -27,6 +29,7 @@ use std::path::{Path, PathBuf};
 use floti_protocol::channels::common::PermissionMode;
 use serde_json::{Value, json};
 
+use super::config::{AGENTS_FOLDERS, MCP_FILE};
 use crate::agent::AgentToolServer;
 use crate::agent::rules::{Effect, Kind, Rule, RuleSet};
 use crate::agent::workspace::PortableLayer;
@@ -73,7 +76,17 @@ pub fn hooks_json(line: &str, events: &[&str]) -> Value {
 /// `mcp_config.json`: each family by its name, its URL and the session's
 /// token in its header.
 pub fn mcp_config(servers: &[AgentToolServer]) -> Value {
-    let servers: serde_json::Map<String, Value> = servers
+    with_workspace_servers(servers, serde_json::Map::new())
+}
+
+/// `mcp_config.json`: Floti's families as [`mcp_config`] writes them, then
+/// each of `workspace`'s servers as the user wrote it, but for one that has
+/// the name of one of Floti's, which is left out.
+fn with_workspace_servers(
+    servers: &[AgentToolServer],
+    workspace: serde_json::Map<String, Value>,
+) -> Value {
+    let mut all: serde_json::Map<String, Value> = servers
         .iter()
         .map(|server| {
             (
@@ -85,7 +98,35 @@ pub fn mcp_config(servers: &[AgentToolServer]) -> Value {
             )
         })
         .collect();
-    json!({ "mcpServers": servers })
+    for (name, server) in workspace {
+        all.entry(name).or_insert(server);
+    }
+    json!({ "mcpServers": all })
+}
+
+/// The MCP servers of every project in `layer` that agy's own walk does not
+/// reach: each one's `mcp_config.json` in its `.agents` folder, under each
+/// name agy reads that folder by, as the user wrote it. Of two with one
+/// name, the first composed wins. A file that cannot be read, or is not a
+/// JSON object whose `mcpServers` is an object, adds nothing.
+pub fn unwalked_servers(layer: &PortableLayer) -> serde_json::Map<String, Value> {
+    let mut servers = serde_json::Map::new();
+    for project in layer.unwalked_projects() {
+        for folder in AGENTS_FOLDERS {
+            let file = project.path.join(folder).join(MCP_FILE);
+            let Some(Value::Object(found)) = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .and_then(|mut config| config.get_mut("mcpServers").map(Value::take))
+            else {
+                continue;
+            };
+            for (name, server) in found {
+                servers.entry(name).or_insert(server);
+            }
+        }
+    }
+    servers
 }
 
 /// agy's `--mode` for `mode`, where it has one: Plan, Accept edits and Auto.
@@ -255,9 +296,10 @@ pub struct Contents<'a> {
 pub fn write(folder: &Path, contents: &Contents<'_>) -> Result<Written> {
     let agents = folder.join(AGENTS_DIR);
     create_dir(&agents)?;
-    if !contents.servers.is_empty() {
-        let text = format!("{:#}", mcp_config(contents.servers));
-        PrivateNative.write(&agents.join("mcp_config.json"), text.as_bytes())?;
+    let workspace = unwalked_servers(contents.layer);
+    if !contents.servers.is_empty() || !workspace.is_empty() {
+        let text = format!("{:#}", with_workspace_servers(contents.servers, workspace));
+        PrivateNative.write(&agents.join(MCP_FILE), text.as_bytes())?;
     }
     if let Some(instructions) = contents.instructions {
         let rules = agents.join("rules");
@@ -280,13 +322,7 @@ pub fn write(folder: &Path, contents: &Contents<'_>) -> Result<Written> {
 /// Links each skill of a project agy does not walk to into `skills`, by its
 /// folder's name; of two with one name, the first composed wins.
 fn link_skills(skills: &Path, layer: &PortableLayer) -> Result<()> {
-    let projects = layer
-        .overlays
-        .iter()
-        .map(|overlay| &overlay.project)
-        .chain(std::iter::once(&layer.project))
-        .filter(|project| !layer.walks_to(&project.path));
-    for project in projects {
+    for project in layer.unwalked_projects() {
         for skill in project.shared_skill_entries() {
             let Some(target) = skill.file.parent() else {
                 continue;

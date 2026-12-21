@@ -292,3 +292,61 @@ fn a_launch_writes_tools_owner_only_rules_linked_skills_and_settings() {
     assert!(crate::platform::links::is_link(&linked));
     assert!(linked.join("SKILL.md").is_file());
 }
+
+/// Writes `text` as `project`'s `.agents/mcp_config.json`.
+fn workspace_mcp(project: &Path, text: &str) {
+    let agents = project.join(".agents");
+    std::fs::create_dir_all(&agents).unwrap();
+    std::fs::write(agents.join("mcp_config.json"), text).unwrap();
+}
+
+#[test]
+fn a_workspaces_servers_go_beside_flotis_as_written_and_flotis_win_a_name() {
+    let workspace = json!({
+        "tracker": { "command": "node", "args": ["tracker.js"], "env": { "LEVEL": "1" } },
+        "floti-agents": { "url": "http://example.com/not-floti" },
+    });
+    let Value::Object(workspace) = workspace else {
+        unreachable!()
+    };
+    let config = with_workspace_servers(&[server("floti-agents")], workspace);
+    let servers = &config["mcpServers"];
+    assert_eq!(
+        servers["tracker"],
+        json!({ "command": "node", "args": ["tracker.js"], "env": { "LEVEL": "1" } })
+    );
+    assert_eq!(
+        servers["floti-agents"]["url"],
+        "http://127.0.0.1:9/mcp/floti-agents"
+    );
+    assert_eq!(servers.as_object().unwrap().len(), 2);
+}
+
+#[test]
+fn only_projects_agys_walk_stops_short_of_give_servers_and_a_bad_file_gives_none() {
+    let dirs = TestDirs::new();
+    let workspace = dirs.folder("my workspace");
+    workspace_mcp(
+        &workspace,
+        r#"{ "mcpServers": { "tracker": { "command": "node" } } }"#,
+    );
+    let repo = dirs.folder("my workspace/repos/x");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    workspace_mcp(
+        &repo,
+        r#"{ "mcpServers": { "repo-own": { "command": "node" } } }"#,
+    );
+    let broken = dirs.folder("broken");
+    workspace_mcp(&broken, "{ not json");
+    let listless = dirs.folder("listless");
+    workspace_mcp(&listless, r#"{ "mcpServers": ["tracker"] }"#);
+
+    let overlays = [workspace.clone(), broken, listless];
+    let layer = PortableLayer::read(&overlays, &repo).walked_from(repo.clone());
+    let servers = unwalked_servers(&layer);
+    // The repository's own file is agy's to read; the workspace's is not.
+    assert_eq!(servers.keys().collect::<Vec<_>>(), ["tracker"]);
+
+    let at_root = PortableLayer::read(&overlays[..1], &workspace).walked_from(workspace.clone());
+    assert!(unwalked_servers(&at_root).is_empty());
+}
