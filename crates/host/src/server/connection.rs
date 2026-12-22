@@ -72,7 +72,8 @@ use floti_protocol::noise::{
 };
 use floti_protocol::{
     CapabilitySet, ClientChannels, CreditReceiver, DEFAULT_INITIAL_CREDIT, FrameDecoder,
-    HostIdentity, Message, Outbox, ProtocolError, ProtocolVersion, UpdateSide, encode_frame,
+    HostIdentity, Message, Outbox, Payload, ProtocolError, ProtocolVersion, UpdateSide,
+    encode_frame,
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::{Semaphore, broadcast, mpsc, watch};
@@ -295,6 +296,7 @@ pub(crate) async fn serve(
         stopper: context.stopper,
         outbox: Outbox::new(),
         snapshot_seq: HashMap::new(),
+        starting: HashMap::new(),
         streams: HashMap::new(),
         tokens: 0,
         closing: BTreeSet::new(),
@@ -718,8 +720,11 @@ struct Connection {
     /// For each subscription that started with a snapshot, the number of the
     /// last event it included: publications up to it are already covered.
     snapshot_seq: HashMap<u64, u64>,
+    /// The subscriptions to a keyed channel whose start is still being worked
+    /// out.
+    starting: HashMap<u64, Starting>,
     streams: HashMap<u64, OpenStream>,
-    /// The last token given a stream's opening.
+    /// The last token given a stream's opening or a subscription's start.
     tokens: u64,
     /// Streams whose session or socket has ended, closed once their output
     /// is sent.
@@ -732,9 +737,9 @@ struct Connection {
     /// The blocking work this connection's requests have started and not
     /// finished.
     in_flight: Arc<InFlight>,
-    /// Answers routed to be worked out, not yet handed to the loop that
-    /// waits on them.
-    later: Vec<LaterAnswer>,
+    /// Answers and subscriptions' starts to be worked out, not yet handed to
+    /// the loop that waits on them.
+    later: Vec<LaterWork>,
     /// Sealed frames taken from the outbox and not yet written to the
     /// client, from `unsent_from` on. The loop writes them as the socket
     /// takes them and goes on meanwhile, so a client that stops reading never
@@ -744,8 +749,29 @@ struct Connection {
     unsent_from: usize,
 }
 
-/// An answer a feature is still working out: the message it comes to.
-type LaterAnswer = std::pin::Pin<Box<dyn std::future::Future<Output = Message> + Send>>;
+/// Work a feature is still at, and what it comes to.
+type LaterWork = std::pin::Pin<Box<dyn std::future::Future<Output = Worked> + Send>>;
+
+/// What a feature's work came to.
+enum Worked {
+    /// The answer to a request.
+    Answer(Message),
+    /// How a subscription to a keyed channel starts: the number of the last
+    /// event its state includes and that state, or why it is refused.
+    Started {
+        subscription: u64,
+        token: u64,
+        start: Result<(u64, Payload), String>,
+    },
+}
+
+/// A subscription whose start is being worked out.
+struct Starting {
+    /// Tells its work from that of an earlier subscription with its number.
+    token: u64,
+    /// What was published on its topic meanwhile, for after its snapshot.
+    held: Vec<Publication>,
+}
 
 /// Why the connection ends.
 enum End {
@@ -886,8 +912,8 @@ impl Connection {
         // drops their work with them.
         let mut later = JoinSet::new();
         loop {
-            for answer in self.later.drain(..) {
-                later.spawn(answer);
+            for work in self.later.drain(..) {
+                later.spawn(work);
             }
             if self.fill().is_err() {
                 return;
@@ -923,11 +949,15 @@ impl Connection {
                     self.fed(feed, &feed_tx);
                     Ok(())
                 }
-                Some(answered) = later.join_next(), if !later.is_empty() => {
+                Some(worked) = later.join_next(), if !later.is_empty() => {
                     // An answer whose work panicked is lost; the client's
                     // request is the one that waits.
-                    if let Ok(answer) = answered {
-                        self.outbox.push(answer);
+                    match worked {
+                        Ok(Worked::Answer(answer)) => self.outbox.push(answer),
+                        Ok(Worked::Started { subscription, token, start }) => {
+                            self.started(&mut channels, subscription, token, start);
+                        }
+                        Err(_) => {}
                     }
                     Ok(())
                 }
@@ -988,7 +1018,9 @@ impl Connection {
         match message {
             Message::Request(request) => match self.answer(channels, &request) {
                 Routed::Now(answer) => self.outbox.push(answer),
-                Routed::Later(answer) => self.later.push(answer),
+                Routed::Later(answer) => self
+                    .later
+                    .push(Box::pin(async { Worked::Answer(answer.await) })),
             },
             Message::Subscribe(subscribe) => {
                 self.subscribe(channels, &subscribe);
@@ -997,6 +1029,7 @@ impl Connection {
             Message::Unsubscribe(unsubscribe) => {
                 channels.unsubscribe(unsubscribe.subscription);
                 self.snapshot_seq.remove(&unsubscribe.subscription);
+                self.starting.remove(&unsubscribe.subscription);
                 self.features.subscriptions_changed(self.client, channels);
             }
             Message::StreamOpen(open) => self.open_stream(channels, &open, feed),
@@ -1038,10 +1071,12 @@ impl Connection {
     }
 
     /// Starts a subscription: with its channel's state when it carries one,
-    /// with nothing until the next event when it does not.
+    /// with nothing until the next event when it does not. A topic of a keyed
+    /// channel starts once its state has been worked out.
     fn subscribe(&mut self, channels: &mut ClientChannels<'static>, subscribe: &Subscribe) {
         let subscription = subscribe.subscription;
         self.snapshot_seq.remove(&subscription);
+        self.starting.remove(&subscription);
         let refuse = |message: String| {
             Message::SubscriptionError(SubscriptionError {
                 subscription,
@@ -1061,7 +1096,11 @@ impl Connection {
             Ok(decl) => decl,
             Err(refusal) => return self.outbox.push(Message::SubscriptionError(refusal)),
         };
-        match self.features.events().start(decl.name()) {
+        let start = self
+            .features
+            .events()
+            .start(decl.name(), channels.key_of(subscription));
+        match start {
             Some(Start::Snapshot { seq, state }) => {
                 self.snapshot_seq.insert(subscription, seq);
                 let snapshot = Message::Snapshot(Snapshot {
@@ -1072,12 +1111,82 @@ impl Connection {
                 self.outbox.push(snapshot);
             }
             Some(Start::Quiet) => {}
+            Some(Start::Later(start)) => {
+                let token = self.next_token();
+                self.starting.insert(
+                    subscription,
+                    Starting {
+                        token,
+                        held: Vec::new(),
+                    },
+                );
+                self.later.push(Box::pin(async move {
+                    Worked::Started {
+                        subscription,
+                        token,
+                        start: start.await,
+                    }
+                }));
+            }
             None => {
                 channels.unsubscribe(subscription);
                 self.outbox.push(refuse(format!(
                     "This host does not serve `{}`.",
                     decl.name()
                 )));
+            }
+        }
+    }
+
+    /// A subscription to a keyed channel starts with its snapshot, then what
+    /// was published on its topic since. One ended or begun again meanwhile is
+    /// not started by the work of the one before.
+    fn started(
+        &mut self,
+        channels: &mut ClientChannels<'static>,
+        subscription: u64,
+        token: u64,
+        start: Result<(u64, Payload), String>,
+    ) {
+        if self
+            .starting
+            .get(&subscription)
+            .is_none_or(|starting| starting.token != token)
+        {
+            return;
+        }
+        let Some(starting) = self.starting.remove(&subscription) else {
+            return;
+        };
+        match start {
+            Ok((seq, state)) => {
+                self.snapshot_seq.insert(subscription, seq);
+                self.outbox.push(Message::Snapshot(Snapshot {
+                    subscription,
+                    seq,
+                    state,
+                }));
+                for published in starting.held {
+                    if published.seq > seq {
+                        self.outbox.push(Message::Event(Event {
+                            subscription,
+                            seq: published.seq,
+                            payload: Payload::clone(&published.payload),
+                        }));
+                    }
+                }
+            }
+            Err(message) => {
+                let channel = channels.channel_of(subscription).unwrap_or_default();
+                channels.unsubscribe(subscription);
+                self.features.subscriptions_changed(self.client, channels);
+                self.outbox
+                    .push(Message::SubscriptionError(SubscriptionError {
+                        subscription,
+                        channel: channel.to_owned(),
+                        code: ErrorCode::Unavailable,
+                        message,
+                    }));
             }
         }
     }
@@ -1089,7 +1198,12 @@ impl Connection {
         if !published.is_for(self.client) {
             return;
         }
-        for subscription in channels.subscriptions_to(published.channel) {
+        let topic = channels.subscriptions_to_topic(published.channel, published.key.as_ref());
+        for subscription in topic {
+            if let Some(starting) = self.starting.get_mut(&subscription) {
+                starting.held.push(published.clone());
+                continue;
+            }
             if self
                 .snapshot_seq
                 .get(&subscription)
@@ -1100,7 +1214,7 @@ impl Connection {
             let event = Message::Event(Event {
                 subscription,
                 seq: published.seq,
-                payload: published.payload.clone(),
+                payload: Payload::clone(&published.payload),
             });
             self.outbox.push(event);
         }

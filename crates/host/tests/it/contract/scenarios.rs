@@ -23,8 +23,12 @@ use floti_protocol::channels::common::{PermissionMode, SessionRecord};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
 use floti_protocol::channels::sessions::{
-    EffortLevel, LaunchChoices, LaunchSessionRequest, LaunchedSession, RenameSessionRequest,
-    SessionActivity, SessionActivityState, SessionLaunch, SessionList, SessionRename,
+    BlockBody, CancelQueuedRequest, ClientMessage, ClientMessageState, CloseSessionRequest,
+    ConversationBefore, ConversationBeforeRequest, ConversationBlock, ConversationEvent,
+    ConversationSnapshot, ConversationState, EffortLevel, EnqueueMessageRequest, HostSessionKey,
+    LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait, RenameSessionRequest,
+    SessionActivity, SessionActivityState, SessionCancelQueued, SessionClose, SessionConversation,
+    SessionEnqueue, SessionLaunch, SessionList, SessionMessages, SessionRename, ToolState,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::{BackendFeature, BackendId, Payload};
@@ -463,6 +467,306 @@ pub async fn conversation_and_resume<S: Subject>() {
             .then_some(())
         })
         .await;
+    host.stop(HostStopReason::Stop).await;
+}
+
+// ---------------------------------------------------------------------------
+// A conversation followed, and messages queued, by a client with no terminal
+// ---------------------------------------------------------------------------
+
+const CONVERSATION: u64 = 50;
+const MESSAGES: u64 = 51;
+
+/// A session's conversation and messages, as a client that follows both
+/// knows them.
+struct Reader {
+    client: TestClient,
+    session: HostSessionKey,
+    conversation: ConversationSnapshot,
+    messages: Vec<ClientMessage>,
+    /// How many resets it was sent.
+    resets: usize,
+}
+
+impl Reader {
+    async fn follow<S: Subject>(world: &World<S>, session: &Session) -> Self {
+        let mut client = world.client().await;
+        let key = HostSessionKey {
+            host_session_id: session.id(),
+        };
+        let conversation = client
+            .subscribe_keyed::<SessionConversation>(CONVERSATION, &key)
+            .await;
+        let messages = client
+            .subscribe_keyed::<SessionMessages>(MESSAGES, &key)
+            .await;
+        Self {
+            client,
+            session: key,
+            conversation: snapshot(conversation),
+            messages: snapshot(messages),
+            resets: 0,
+        }
+    }
+
+    /// Takes what the host sends until `seen` finds what it looks for.
+    async fn until<T>(&mut self, what: &str, seen: impl Fn(&Self) -> Option<T>) -> T {
+        loop {
+            if let Some(found) = seen(self) {
+                return found;
+            }
+            match self.client.next(PATIENCE).await {
+                Some(Message::Event(event)) if event.subscription == CONVERSATION => {
+                    self.take(from_payload(&event.payload).expect("a conversation's event"));
+                }
+                Some(Message::Event(event)) if event.subscription == MESSAGES => {
+                    self.messages = from_payload(&event.payload).expect("the messages");
+                }
+                Some(_) => {}
+                None => panic!(
+                    "no {what} within {PATIENCE:?}: {:?} {:?}",
+                    self.conversation, self.messages
+                ),
+            }
+        }
+    }
+
+    fn take(&mut self, event: ConversationEvent) {
+        let blocks = &mut self.conversation.blocks;
+        match event {
+            ConversationEvent::Append { blocks: new } => blocks.extend(new),
+            ConversationEvent::Update { block } => {
+                let held = blocks.iter_mut().find(|held| held.id == block.id);
+                *held.expect("a block given before") = block;
+            }
+            ConversationEvent::Reset { snapshot } => {
+                self.conversation = snapshot;
+                self.resets += 1;
+            }
+        }
+    }
+
+    /// Queues `text`, and says the id it was given.
+    async fn enqueue(&mut self, text: &str) -> u64 {
+        self.client
+            .request::<SessionEnqueue>(&EnqueueMessageRequest {
+                host_session_id: self.session.host_session_id,
+                text: text.to_owned(),
+            })
+            .await
+            .expect("the message is queued")
+            .message_id
+    }
+
+    async fn cancel(&mut self, message_id: u64) -> bool {
+        self.client
+            .request::<SessionCancelQueued>(&CancelQueuedRequest {
+                host_session_id: self.session.host_session_id,
+                message_id,
+            })
+            .await
+            .expect("the cancel is answered")
+            .cancelled
+    }
+
+    /// Waits until message `id` stands at `state`: why it waits, if it does.
+    async fn stands(&mut self, id: u64, state: ClientMessageState) -> Option<MessageWait> {
+        self.until(&format!("message {id} {state:?}"), |reader| {
+            reader
+                .messages
+                .iter()
+                .find(|message| message.id == id && message.state == state)
+                .map(|message| message.waits_for)
+        })
+        .await
+    }
+
+    /// Waits until the user is recorded saying `text`.
+    async fn said(&mut self, text: &str) {
+        self.until(&format!("{text:?} said"), |reader| {
+            reader.conversation.blocks.iter().find(|block| {
+                matches!(&block.body, BlockBody::User { text: said } if said.trim() == text)
+            })?;
+            Some(())
+        })
+        .await;
+    }
+}
+
+fn snapshot<T: DeserializeOwned>(started: Message) -> T {
+    match started {
+        Message::Snapshot(snapshot) => from_payload(&snapshot.state).expect("a snapshot"),
+        other => panic!("a snapshot, not {other:?}"),
+    }
+}
+
+/// A client that never opens the session's terminal reads what is said in it
+/// as its agent records it, a tool call with what it came to and earlier
+/// blocks by the page, and gives it turns: a message is typed when the
+/// session can take it, waits its turn behind a turn in progress, is taken
+/// back while it waits, and is dropped when the session ends first. An agent
+/// whose records Floti does not read has an unknown conversation, not an
+/// empty one.
+pub async fn conversation_followed_and_messages_queued<S: Subject>() {
+    let world = World::<S>::new();
+    let read = world.backend().live_conversations().is_some();
+    let host = world.host().await;
+    let session = world
+        .launch(world.launch_request(
+            &world.project("followed"),
+            "followed",
+            RULED,
+            PermissionMode::BypassPermissions,
+        ))
+        .await;
+    let mut reader = Reader::follow(&world, &session).await;
+    if !read {
+        assert_eq!(reader.conversation.state, ConversationState::Unknown);
+        assert_eq!(reader.conversation.blocks, []);
+    }
+
+    let first = reader.enqueue("what is said").await;
+    assert_eq!(reader.stands(first, ClientMessageState::Sent).await, None);
+    if read {
+        reader.said("what is said").await;
+        assert_eq!(reader.conversation.state, ConversationState::Ready);
+        assert_eq!(
+            reader.conversation.conversation_id.as_deref(),
+            Some(session.run.conversation.as_str())
+        );
+        let act = reader.enqueue("/act run echo hello").await;
+        reader.stands(act, ClientMessageState::Sent).await;
+        let (call, output) = reader
+            .until("the tool call to be done", |reader| {
+                reader
+                    .conversation
+                    .blocks
+                    .iter()
+                    .find_map(|block| match &block.body {
+                        BlockBody::Tool {
+                            summary,
+                            state: ToolState::Done,
+                            output,
+                            ..
+                        } if summary == "echo hello" => Some((block.id.clone(), output.clone())),
+                        _ => None,
+                    })
+            })
+            .await;
+        assert_eq!(output.expect("its output").text.trim(), "Done.");
+        // The page before the call is what came before it, under the same ids.
+        let page = reader
+            .client
+            .request::<ConversationBefore>(&ConversationBeforeRequest {
+                host_session_id: session.id(),
+                before: call.clone(),
+                limit: 200,
+            })
+            .await
+            .expect("the earlier blocks");
+        let before: Vec<ConversationBlock> = reader
+            .conversation
+            .blocks
+            .iter()
+            .take_while(|block| block.id != call)
+            .cloned()
+            .collect();
+        assert_eq!(page.blocks, before);
+        assert!(!page.has_earlier);
+    }
+
+    let turn = reader.enqueue("/busy hold").await;
+    reader.stands(turn, ClientMessageState::Sent).await;
+    let kept = reader.enqueue("kept").await;
+    let taken = reader.enqueue("taken back").await;
+    for id in [kept, taken] {
+        assert_eq!(
+            reader.stands(id, ClientMessageState::Queued).await,
+            Some(MessageWait::Working)
+        );
+    }
+    assert!(reader.cancel(taken).await);
+    reader.stands(taken, ClientMessageState::Cancelled).await;
+    assert!(!reader.cancel(taken).await, "taken back already");
+    world.press(&session, "/idle\r").await;
+    reader.stands(kept, ClientMessageState::Sent).await;
+    assert!(!reader.cancel(kept).await, "it was typed");
+    world
+        .until("the kept message to be a turn", &session, |run| {
+            run.prompts
+                .iter()
+                .any(|prompt| is_line(prompt, "kept"))
+                .then_some(())
+        })
+        .await;
+
+    let turn = reader.enqueue("/busy hold").await;
+    reader.stands(turn, ClientMessageState::Sent).await;
+    let never = reader.enqueue("never typed").await;
+    reader.stands(never, ClientMessageState::Queued).await;
+    reader
+        .client
+        .request::<SessionClose>(&CloseSessionRequest {
+            id: session.id(),
+            force: true,
+        })
+        .await
+        .expect("the session is closed");
+    reader.stands(never, ClientMessageState::Dropped).await;
+    let refused = reader
+        .client
+        .request::<SessionEnqueue>(&EnqueueMessageRequest {
+            host_session_id: session.id(),
+            text: "too late".to_owned(),
+        })
+        .await
+        .expect_err("an ended session takes nothing");
+    assert!(refused.message.contains("has ended"), "{refused:?}");
+    let run = world.reread(&session);
+    for text in ["taken back", "never typed"] {
+        assert!(
+            !run.prompts.iter().any(|prompt| is_line(prompt, text)),
+            "{text:?} was typed: {:?}",
+            run.prompts
+        );
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A session whose agent begins another conversation under the same process
+/// sends its reader a reset, and the new conversation's blocks after it.
+pub async fn conversation_moved<S: Subject>() {
+    let Some(another) = S::BEGINS_ANOTHER else {
+        return skipped::<S>(
+            "a session that moves to a new conversation",
+            "its fake has no command that begins one",
+        );
+    };
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let session = world
+        .start(world.request(&world.project("moved"), "moved"))
+        .await;
+    let mut reader = Reader::follow(&world, &session).await;
+    assert_eq!(reader.conversation.state, ConversationState::None);
+    reader.enqueue("before the move").await;
+    reader.said("before the move").await;
+    let first = reader.conversation.conversation_id.clone();
+    let resets = reader.resets;
+
+    reader.enqueue(another).await;
+    reader.enqueue("after the move").await;
+    reader.said("after the move").await;
+    assert!(reader.resets > resets, "the move is a reset");
+    assert_ne!(reader.conversation.conversation_id, first);
+    assert!(
+        !reader.conversation.blocks.iter().any(|block| matches!(
+            &block.body,
+            BlockBody::User { text } if text.contains("before")
+        )),
+        "{:?}",
+        reader.conversation.blocks
+    );
     host.stop(HostStopReason::Stop).await;
 }
 

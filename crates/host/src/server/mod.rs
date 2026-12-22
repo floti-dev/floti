@@ -57,6 +57,7 @@ mod plugin_tools;
 pub(crate) mod records;
 mod session_tools;
 mod stopper;
+mod topics;
 pub mod unserved;
 
 pub use stopper::Stopper;

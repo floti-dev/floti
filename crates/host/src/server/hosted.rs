@@ -78,9 +78,9 @@ use as_agent::Starting;
 use children::Children;
 pub(crate) use children::{
     AgentEntry, AgentsAvailable, ChildEntry, ChildRead, ChildSent, ChildStopped, ChildrenListed,
-    Closing, Holding, PeerSent, PeerState, ReadChild, RunCommand, SendChild, SendPeer, StartChild,
-    Starter, WaitCut, WaitEnd, WaitFor, WaitRequest, Waited, after_each_launch,
-    deliver_at_each_moment, end_children_at_exit, off_runtime,
+    Closing, ConversationSource, Holding, PeerSent, PeerState, ReadChild, RunCommand, SendChild,
+    SendPeer, StartChild, Starter, WaitCut, WaitEnd, WaitFor, WaitRequest, Waited,
+    after_each_launch, deliver_at_each_moment, end_children_at_exit, off_runtime,
 };
 #[cfg(test)]
 pub(crate) use children::{BackendState, EventKind, Facts, Hold, News};

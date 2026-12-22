@@ -62,6 +62,7 @@ fn a_terminal_only_client_may_offer_hear_calls_and_answer() {
             .subscribe(&Subscribe {
                 subscription: number,
                 channel: channel.into(),
+                key: None,
             })
             .unwrap();
         let [Message::Event(event)] = &client.event(channel, 1, &Value::Null)[..] else {

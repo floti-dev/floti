@@ -1,0 +1,297 @@
+//! A tail over a transcript a test writes as Claude Code writes one: what it
+//! reads as the file grows, is cut, replaced, goes and comes back, and what a
+//! page of earlier blocks holds.
+
+use std::fs::OpenOptions;
+use std::io::Write as _;
+
+use serde_json::json;
+
+use super::*;
+use crate::agent::{ClaudeCodeBackend, claude_code::ClaudeCodeSettings};
+use crate::platform::process_tree::Native as NativeTree;
+use crate::testkit::TestDirs;
+
+const ID: &str = "0b9e2f6a-1c1d-4a57-9d2e-5c0f3a7b8d10";
+
+struct Fixture {
+    backend: Arc<dyn AgentBackend>,
+    file: PathBuf,
+    _dirs: TestDirs,
+}
+
+impl Fixture {
+    /// A Claude Code whose project folder is there, with nothing recorded.
+    fn new() -> Self {
+        let dirs = TestDirs::new();
+        let config_dir = dirs.home.join(".claude");
+        let folder = config_dir.join("projects").join("C--work-a b");
+        std::fs::create_dir_all(&folder).unwrap();
+        let settings = ClaudeCodeSettings {
+            search_first: Vec::new(),
+            program: "claude".into(),
+            leading_args: Vec::new(),
+            config_dir,
+            pass_config_dir: true,
+            sign_in_var: None,
+        };
+        Self {
+            _dirs: dirs,
+            backend: Arc::new(ClaudeCodeBackend::new(settings, Arc::new(NativeTree))),
+            file: folder.join(format!("{ID}.jsonl")),
+        }
+    }
+
+    fn tail(&self) -> Tail {
+        Tail::new(Arc::clone(&self.backend), ID.to_owned())
+    }
+
+    fn write(&self, text: &str) {
+        OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&self.file)
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+    }
+
+    fn page(&self, before: &str, limit: usize) -> Option<ConversationPage> {
+        page(&self.backend, ID, before, limit).unwrap()
+    }
+}
+
+fn row(kind: &str, uuid: &str, content: serde_json::Value) -> String {
+    let row = json!({
+        "type": kind, "uuid": uuid, "timestamp": "2026-10-09T08:53:20.000Z",
+        "message": { "content": content },
+    });
+    format!("{row}\n")
+}
+
+fn prompt(uuid: &str) -> String {
+    row("user", uuid, json!(format!("say {uuid}")))
+}
+
+fn call(uuid: &str) -> String {
+    row(
+        "assistant",
+        uuid,
+        json!([{ "type": "tool_use", "id": uuid, "name": "Read", "input": { "file_path": uuid } }]),
+    )
+}
+
+fn result(uuid: &str, of: &str, text: &str) -> String {
+    row(
+        "user",
+        uuid,
+        json!([{ "type": "tool_result", "tool_use_id": of, "content": text }]),
+    )
+}
+
+fn ids(blocks: &[ConversationBlock]) -> Vec<&str> {
+    blocks.iter().map(|block| block.id.as_str()).collect()
+}
+
+fn state(block: &ConversationBlock) -> ToolState {
+    match block.body {
+        BlockBody::Tool { state, .. } => state,
+        _ => panic!("{block:?} is no tool call"),
+    }
+}
+
+#[test]
+fn a_tail_reads_the_record_once_then_only_what_was_added() {
+    let fx = Fixture::new();
+    let mut tail = fx.tail();
+    fx.write(&(prompt("u1") + &call("a1")));
+    assert_eq!(tail.read().unwrap(), Found::Afresh);
+    let (blocks, has_earlier) = tail.latest();
+    assert_eq!(ids(&blocks), ["u1:0", "a1:0"]);
+    assert!(!has_earlier);
+    assert_eq!(tail.read().unwrap(), Found::Same);
+
+    // A result for a call read before, and a call answered in one read.
+    fx.write(&(result("r1", "a1", "one") + &call("a2") + &result("r2", "a2", "two")));
+    let Found::More { new, changed } = tail.read().unwrap() else {
+        panic!("the record grew");
+    };
+    assert_eq!((ids(&new), ids(&changed)), (vec!["a2:0"], vec!["a1:0"]));
+    assert_eq!(
+        (state(&new[0]), state(&changed[0])),
+        (ToolState::Done, ToolState::Done)
+    );
+    let (blocks, _) = tail.latest();
+    assert_eq!(blocks[1], changed[0]);
+}
+
+#[test]
+fn a_line_still_being_written_is_read_once_it_ends() {
+    let fx = Fixture::new();
+    let mut tail = fx.tail();
+    let half = row("user", "u2", json!("café"));
+    // Cut inside the two bytes of the é.
+    let cut = half.find('é').unwrap() + 1;
+    fx.write(&prompt("u1"));
+    let mut file = OpenOptions::new().append(true).open(&fx.file).unwrap();
+    file.write_all(&half.as_bytes()[..cut]).unwrap();
+    assert_eq!(tail.read().unwrap(), Found::Afresh);
+    assert_eq!(ids(&tail.latest().0), ["u1:0"]);
+    file.write_all(&half.as_bytes()[cut..half.len() - 1])
+        .unwrap();
+    assert_eq!(tail.read().unwrap(), Found::Same);
+    file.write_all(b"\n").unwrap();
+    let Found::More { new, .. } = tail.read().unwrap() else {
+        panic!("the line ended");
+    };
+    assert_eq!(
+        new[0].body,
+        BlockBody::User {
+            text: "café".into()
+        }
+    );
+}
+
+#[test]
+fn a_record_that_shrank_or_was_replaced_is_read_from_its_start() {
+    let fx = Fixture::new();
+    let mut tail = fx.tail();
+    fx.write(&(prompt("u1") + &prompt("u2")));
+    tail.read().unwrap();
+    std::fs::write(&fx.file, prompt("u3")).unwrap();
+    assert_eq!(tail.read().unwrap(), Found::Afresh);
+    assert_eq!(ids(&tail.latest().0), ["u3:0"]);
+    // Longer than it was, and not what it was.
+    std::fs::write(&fx.file, prompt("u4") + &prompt("u5") + &prompt("u6")).unwrap();
+    assert_eq!(tail.read().unwrap(), Found::Afresh);
+    assert_eq!(ids(&tail.latest().0), ["u4:0", "u5:0", "u6:0"]);
+}
+
+#[test]
+fn a_record_that_goes_is_none_and_one_that_cannot_be_read_is_an_error() {
+    let fx = Fixture::new();
+    let mut tail = fx.tail();
+    fx.write(&prompt("u1"));
+    tail.read().unwrap();
+    std::fs::remove_file(&fx.file).unwrap();
+    assert_eq!(tail.read().unwrap(), Found::NoRecord);
+    // The folder of the records is a file: it cannot be listed.
+    let projects = fx.file.ancestors().nth(2).unwrap();
+    std::fs::remove_dir_all(projects).unwrap();
+    std::fs::write(projects, "").unwrap();
+    tail.look_again();
+    let why = without_path(&tail.read().unwrap_err());
+    assert!(!why.contains("projects") && !why.contains(ID), "{why}");
+    std::fs::remove_file(projects).unwrap();
+    std::fs::create_dir_all(fx.file.parent().unwrap()).unwrap();
+    fx.write(&prompt("u2"));
+    assert_eq!(tail.read().unwrap(), Found::Afresh);
+}
+
+#[test]
+fn a_tail_moves_to_the_copy_its_agent_writes_to() {
+    let fx = Fixture::new();
+    fx.write(&prompt("u1"));
+    let other = fx.file.parent().unwrap().with_file_name("C--work-copy");
+    std::fs::create_dir_all(&other).unwrap();
+    let other = other.join(fx.file.file_name().unwrap());
+    std::fs::copy(&fx.file, &other).unwrap();
+    let mut tail = fx.tail();
+    assert_eq!(tail.read().unwrap(), Found::Afresh);
+    assert_eq!(tail.read().unwrap(), Found::Same, "two alike");
+    let Some(Watched::Record(reading)) = tail.watched() else {
+        panic!("it reads one of them");
+    };
+    let written = if reading == other { &fx.file } else { &other };
+    OpenOptions::new()
+        .append(true)
+        .open(written)
+        .unwrap()
+        .write_all(prompt("u2").as_bytes())
+        .unwrap();
+    assert_eq!(tail.read().unwrap(), Found::Afresh);
+    assert_eq!(ids(&tail.latest().0), ["u1:0", "u2:0"]);
+    assert_eq!(tail.watched(), Some(Watched::Record(written.clone())));
+    assert_eq!(tail.read().unwrap(), Found::Same);
+}
+
+#[test]
+fn a_missing_record_is_searched_for_when_asked_and_now_and_then() {
+    let fx = Fixture::new();
+    let start = Instant::now();
+    let mut asked = fx.tail();
+    let mut waited = fx.tail();
+    for tail in [&mut asked, &mut waited] {
+        assert_eq!(tail.read_at(start).unwrap(), Found::NoRecord);
+        assert!(matches!(tail.watched(), Some(Watched::Under { .. })));
+    }
+    fx.write(&prompt("u1"));
+    let early = start + SEARCH_EVERY / 2;
+    assert_eq!(waited.read_at(early).unwrap(), Found::NoRecord);
+    asked.look_again();
+    assert_eq!(asked.read_at(early).unwrap(), Found::Afresh);
+    assert_eq!(waited.read_at(start + SEARCH_EVERY).unwrap(), Found::Afresh);
+}
+
+#[test]
+fn a_long_conversation_keeps_its_latest_blocks_and_pages_hold_the_rest() {
+    let fx = Fixture::new();
+    let text: String = (0..450).map(|n| prompt(&format!("u{n}"))).collect();
+    fx.write(&text);
+    let mut tail = fx.tail();
+    tail.read().unwrap();
+    let (blocks, has_earlier) = tail.latest();
+    assert_eq!(blocks.len(), CONVERSATION_BLOCKS);
+    assert_eq!(blocks[0].id, "u250:0");
+    assert!(has_earlier);
+
+    let earlier = fx.page("u250:0", 1000).unwrap();
+    assert_eq!(earlier.blocks.len(), CONVERSATION_BLOCKS);
+    assert_eq!(earlier.blocks[0].id, "u50:0");
+    assert!(earlier.has_earlier);
+    let first = fx.page("u50:0", 50).unwrap();
+    assert_eq!(ids(&first.blocks)[..2], ["u0:0", "u1:0"]);
+    assert_eq!(first.blocks.len(), 50);
+    assert!(!first.has_earlier);
+    assert_eq!(fx.page("u0:0", 5).unwrap().blocks, []);
+    assert_eq!(fx.page("not here", 5), None);
+}
+
+#[test]
+fn a_pages_calls_carry_results_recorded_after_the_block_it_ends_at() {
+    let fx = Fixture::new();
+    fx.write(&(call("a1") + &prompt("u1") + &result("r1", "a1", "late")));
+    let page = fx.page("u1:0", 5).unwrap();
+    assert_eq!(ids(&page.blocks), ["a1:0"]);
+    assert_eq!(state(&page.blocks[0]), ToolState::Done);
+}
+
+#[test]
+fn blocks_that_would_not_fit_a_message_are_fewer_or_split() {
+    let big = |n: usize| ConversationBlock {
+        id: n.to_string(),
+        at: 0,
+        body: BlockBody::User {
+            text: "x".repeat(MESSAGE_BYTES / 4),
+        },
+    };
+    let mut window = Window::new(CONVERSATION_BLOCKS);
+    (0..5).for_each(|n| window.push(big(n)));
+    let kept: Vec<&str> = window
+        .blocks
+        .iter()
+        .map(|block| block.id.as_str())
+        .collect();
+    assert_eq!(kept, ["2", "3", "4"]);
+    assert!(window.has_earlier);
+
+    let runs = in_messages((0..5).map(big).collect());
+    let runs: Vec<Vec<&str>> = runs.iter().map(|run| ids(run)).collect();
+    assert_eq!(runs, [vec!["0", "1", "2"], vec!["3", "4"]]);
+    let snapshot = floti_protocol::Message::Event(floti_protocol::message::Event {
+        subscription: 1,
+        seq: 1,
+        payload: floti_protocol::channel::to_payload(&window.blocks).unwrap(),
+    });
+    assert!(floti_protocol::encode_frame(&snapshot).is_ok());
+}

@@ -397,6 +397,21 @@ means it is not showing.
   A conversation, live or archived, may be rendered read-only from the
   agent's own records, never from its screen.
   This holds for every agent: no RPC or JSON mode in place of its own TUI.
+- A client follows a live conversation on `session:conversation`, keyed by
+  session, so it can follow several at once: a snapshot of the latest blocks
+  (a prompt, an answer, thinking, a tool call), then each new block and each
+  tool call's result as the agent records it, and `conversation:before` for
+  earlier ones. A backend gives the files a conversation is kept in and a
+  reader of their lines (`agent/live.rs`); the host reads what is added to the
+  one last written (`conversation/`), once however many clients follow. A session that moves to
+  another conversation sends a reset. Nothing recorded yet, and records that
+  cannot be read or that Floti has no reader for, are told apart. No agent
+  tool reads any of it.
+- A client gives a session a turn without its terminal on `session:enqueue`:
+  the text waits in the same queue as what agents send, in the order sent and
+  under the same gates (at most 1 MB of clients' texts a session), and `session:messages` says where each stands. It is
+  not a person's typing, so it holds no other message and does not move the
+  terminal's size; `session:cancelQueued` takes it back while it waits.
 
 ## Browser pane
 

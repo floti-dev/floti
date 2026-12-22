@@ -302,5 +302,15 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
       "ALTER TABLE `profiles` DROP COLUMN `model`;",
       "ALTER TABLE `profiles` DROP COLUMN `effort`;"
     ]
+  },
+  {
+    "tag": "0039_client_messages",
+    "statements": [
+      "-- A message a client sends has no sender's row, and can be taken back before it is typed. SQLite drops a NOT NULL only by making the table again.\nCREATE TABLE `__new_agent_messages` (\n\t`id` integer PRIMARY KEY AUTOINCREMENT NOT NULL,\n\t`child_session_id` integer NOT NULL,\n\t`parent_session_id` integer,\n\t`peer` integer DEFAULT false NOT NULL,\n\t`text` text NOT NULL,\n\t`interrupt` integer DEFAULT false NOT NULL,\n\t`at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')) NOT NULL,\n\t`delivered_at` text,\n\t`dropped_at` text,\n\t`cancelled_at` text\n);",
+      "INSERT INTO `__new_agent_messages`(\"id\", \"child_session_id\", \"parent_session_id\", \"peer\", \"text\", \"interrupt\", \"at\", \"delivered_at\", \"dropped_at\") SELECT \"id\", \"child_session_id\", \"parent_session_id\", \"peer\", \"text\", \"interrupt\", \"at\", \"delivered_at\", \"dropped_at\" FROM `agent_messages`;",
+      "DROP TABLE `agent_messages`;",
+      "ALTER TABLE `__new_agent_messages` RENAME TO `agent_messages`;",
+      "CREATE INDEX `agent_messages_child_idx` ON `agent_messages` (`child_session_id`,`delivered_at`,`dropped_at`);"
+    ]
   }
 ]

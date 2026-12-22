@@ -52,6 +52,7 @@ pub mod hook;
 pub mod input;
 pub mod kept_version;
 pub mod launch_folder;
+pub mod live;
 pub mod lock_registry;
 mod plain;
 pub mod rules;
@@ -149,6 +150,13 @@ pub trait AgentBackend: Send + Sync {
 
     /// The agent's transcripts, read only.
     fn history(&self) -> Option<&dyn HistorySource> {
+        None
+    }
+
+    /// The agent's conversations, readable while it writes them. `None`, the
+    /// default, for one whose records Floti does not read: its sessions'
+    /// conversations are not known, which is never told as empty.
+    fn live_conversations(&self) -> Option<&dyn live::LiveConversations> {
         None
     }
 

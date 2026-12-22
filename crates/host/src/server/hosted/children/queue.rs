@@ -1,7 +1,8 @@
 //! The queue: what a session has been sent that it has not been given yet,
 //! kept in floti.db beside the inbox so it outlasts a host restart. A parent
 //! sends its child a turn; any session sends another a peer message
-//! ([`super::peer`]). Both wait in one queue, under the same gates.
+//! ([`super::peer`]); a client queues the user's own words for one
+//! ([`super::client`]). All wait in one queue, under the same gates.
 //!
 //! **Keyed by the recipient's row.** A host that takes its sessions back from
 //! the keeper keeps their rows, so what was queued before a restart is
@@ -16,7 +17,7 @@
 //! whether the turn a message gave it has ended. Nothing on its screen is read.
 
 use floti_protocol::channels::sessions::SessionActivity;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Row, params};
 
 use crate::session::SessionId;
 use crate::store::Store;
@@ -29,17 +30,18 @@ pub(super) struct Queued {
     pub text: String,
     /// The recipient's turn in progress is stopped first.
     pub interrupt: bool,
-    /// A peer sent it, not the recipient's parent: its delivery is news to
-    /// nobody's inbox.
-    pub peer: bool,
+    /// The recipient's parent sent it, and hears in its inbox that it was
+    /// delivered. One from a peer or a client is news to nobody's.
+    pub from_parent: bool,
 }
 
-/// Who sent a message: the recipient's parent, giving its child a turn, or a
-/// peer.
+/// Who sent a message: the recipient's parent, giving its child a turn, a
+/// peer, or the user from one of their clients.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Sender {
     Parent(SessionId),
     Peer(SessionId),
+    Client,
 }
 
 /// Puts `text` at the end of `child`'s queue, sent by `sender`, and the id it
@@ -52,15 +54,16 @@ pub(super) fn push(
     interrupt: bool,
 ) -> Result<i64> {
     let (from, peer) = match sender {
-        Sender::Parent(id) => (id, false),
-        Sender::Peer(id) => (id, true),
+        Sender::Parent(id) => (Some(id.0), false),
+        Sender::Peer(id) => (Some(id.0), true),
+        Sender::Client => (None, false),
     };
     store
         .connection()
         .query_row(
             "INSERT INTO agent_messages (child_session_id, parent_session_id, text, interrupt, peer) \
              VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
-            params![child.0, from.0, text, interrupt, peer],
+            params![child.0, from, text, interrupt, peer],
             |row| row.get(0),
         )
         .map_err(sql("queue a message for an agent"))
@@ -75,6 +78,29 @@ pub(super) enum Outcome {
     Delivered,
     /// Its recipient ended, or its terminal took no more, before it could be.
     Dropped,
+    /// Its client took it back before it was typed.
+    Cancelled,
+}
+
+/// The columns [`outcome_at`] reads an outcome from.
+const OUTCOME_COLUMNS: &str =
+    "delivered_at IS NOT NULL, dropped_at IS NOT NULL, cancelled_at IS NOT NULL";
+
+/// What says that a message still waits.
+const WAITS: &str = "delivered_at IS NULL AND dropped_at IS NULL AND cancelled_at IS NULL";
+
+/// The outcome in the [`OUTCOME_COLUMNS`] of `row`, the first of them column
+/// `first`.
+fn outcome_at(row: &Row<'_>, first: usize) -> rusqlite::Result<Outcome> {
+    Ok(if row.get(first)? {
+        Outcome::Delivered
+    } else if row.get(first + 1)? {
+        Outcome::Dropped
+    } else if row.get(first + 2)? {
+        Outcome::Cancelled
+    } else {
+        Outcome::Waiting
+    })
 }
 
 /// Where message `id` stands; `None` for an id the queue never gave.
@@ -82,20 +108,9 @@ pub(super) fn outcome(store: &Store, id: i64) -> Result<Option<Outcome>> {
     store
         .connection()
         .query_row(
-            "SELECT delivered_at IS NOT NULL, dropped_at IS NOT NULL FROM agent_messages \
-             WHERE id = ?1",
+            &format!("SELECT {OUTCOME_COLUMNS} FROM agent_messages WHERE id = ?1"),
             [id],
-            |row| {
-                let delivered: bool = row.get(0)?;
-                let dropped: bool = row.get(1)?;
-                Ok(if delivered {
-                    Outcome::Delivered
-                } else if dropped {
-                    Outcome::Dropped
-                } else {
-                    Outcome::Waiting
-                })
-            },
+            |row| outcome_at(row, 0),
         )
         .optional()
         .map_err(sql("read where a message stands"))
@@ -105,11 +120,10 @@ pub(super) fn outcome(store: &Store, id: i64) -> Result<Option<Outcome>> {
 pub(super) fn waiting(store: &Store, child: SessionId) -> Result<Vec<Queued>> {
     let mut select = store
         .connection()
-        .prepare(
-            "SELECT id, text, interrupt, peer FROM agent_messages \
-             WHERE child_session_id = ?1 AND delivered_at IS NULL AND dropped_at IS NULL \
-             ORDER BY id",
-        )
+        .prepare(&format!(
+            "SELECT id, text, interrupt, parent_session_id IS NOT NULL AND NOT peer \
+             FROM agent_messages WHERE child_session_id = ?1 AND {WAITS} ORDER BY id"
+        ))
         .map_err(sql("read an agent's queued messages"))?;
     select
         .query_map([child.0], |row| {
@@ -117,7 +131,7 @@ pub(super) fn waiting(store: &Store, child: SessionId) -> Result<Vec<Queued>> {
                 id: row.get(0)?,
                 text: row.get(1)?,
                 interrupt: row.get(2)?,
-                peer: row.get(3)?,
+                from_parent: row.get(3)?,
             })
         })
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
@@ -128,11 +142,10 @@ pub(super) fn waiting(store: &Store, child: SessionId) -> Result<Vec<Queued>> {
 pub(super) fn children_waiting(store: &Store) -> Result<Vec<SessionId>> {
     let mut select = store
         .connection()
-        .prepare(
-            "SELECT child_session_id FROM agent_messages \
-             WHERE delivered_at IS NULL AND dropped_at IS NULL \
-             GROUP BY child_session_id ORDER BY MIN(id)",
-        )
+        .prepare(&format!(
+            "SELECT child_session_id FROM agent_messages WHERE {WAITS} \
+             GROUP BY child_session_id ORDER BY MIN(id)"
+        ))
         .map_err(sql("read the agents with queued messages"))?;
     select
         .query_map([], |row| row.get(0).map(SessionId))
@@ -158,8 +171,10 @@ pub(super) fn dropped(store: &Store, id: i64) -> Result<()> {
     store
         .connection()
         .execute(
-            "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
-             WHERE id = ?1 AND delivered_at IS NULL AND dropped_at IS NULL",
+            &format!(
+                "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                 WHERE id = ?1 AND {WAITS}"
+            ),
             [id],
         )
         .map(drop)
@@ -172,11 +187,83 @@ pub(super) fn drop_waiting(store: &Store, child: SessionId) -> Result<usize> {
     store
         .connection()
         .execute(
-            "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
-             WHERE child_session_id = ?1 AND delivered_at IS NULL AND dropped_at IS NULL",
+            &format!(
+                "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                 WHERE child_session_id = ?1 AND {WAITS}"
+            ),
             [child.0],
         )
         .map_err(sql("drop an ended agent's messages"))
+}
+
+/// Takes back message `id`, a client's to `child`, if it still waits.
+/// Whether it did.
+pub(super) fn cancel_from_client(store: &Store, child: SessionId, id: i64) -> Result<bool> {
+    store
+        .connection()
+        .execute(
+            &format!(
+                "UPDATE agent_messages SET cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                 WHERE id = ?1 AND child_session_id = ?2 AND parent_session_id IS NULL AND {WAITS}"
+            ),
+            [id, child.0],
+        )
+        .map(|taken| taken > 0)
+        .map_err(sql("take back a queued message"))
+}
+
+/// A message a client sent, and where it stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FromClient {
+    pub id: i64,
+    pub text: String,
+    /// When it was queued.
+    pub at: String,
+    pub outcome: Outcome,
+}
+
+/// How many of the messages that wait no more [`from_clients`] lists.
+const SETTLED_LISTED: i64 = 10;
+
+/// The messages clients sent `child`, oldest first: every one that waits, and
+/// the latest [`SETTLED_LISTED`] of the others.
+pub(super) fn from_clients(store: &Store, child: SessionId) -> Result<Vec<FromClient>> {
+    let mut select = store
+        .connection()
+        .prepare(&format!(
+            "SELECT id, text, at, {OUTCOME_COLUMNS} FROM agent_messages \
+             WHERE child_session_id = ?1 AND parent_session_id IS NULL AND (({WAITS}) OR id IN \
+             (SELECT id FROM agent_messages WHERE child_session_id = ?1 \
+              AND parent_session_id IS NULL AND NOT ({WAITS}) ORDER BY id DESC LIMIT ?2)) \
+             ORDER BY id"
+        ))
+        .map_err(sql("read the messages clients queued"))?;
+    select
+        .query_map([child.0, SETTLED_LISTED], |row| {
+            Ok(FromClient {
+                id: row.get(0)?,
+                text: row.get(1)?,
+                at: row.get(2)?,
+                outcome: outcome_at(row, 3)?,
+            })
+        })
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(sql("read the messages clients queued"))
+}
+
+/// How many bytes of text clients have waiting for `child`.
+pub(super) fn waiting_from_clients(store: &Store, child: SessionId) -> Result<i64> {
+    store
+        .connection()
+        .query_row(
+            &format!(
+                "SELECT COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0) FROM agent_messages \
+                 WHERE child_session_id = ?1 AND parent_session_id IS NULL AND {WAITS}"
+            ),
+            [child.0],
+            |row| row.get(0),
+        )
+        .map_err(sql("read the messages clients queued"))
 }
 
 /// What the host knows of a child at the moment a message could be typed.
@@ -345,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn a_peers_message_waits_in_the_same_queue_in_the_order_sent_and_is_marked_a_peers() {
+    fn every_senders_message_waits_in_one_queue_in_the_order_sent_and_only_a_parents_is_its_news() {
         let (_dirs, store) = store();
         push(&store, CHILD, PARENT, "from the parent", false).unwrap();
         push(
@@ -356,18 +443,65 @@ mod tests {
             false,
         )
         .unwrap();
+        push(&store, CHILD, Sender::Client, "from a client", false).unwrap();
         let waiting: Vec<(String, bool)> = waiting(&store, CHILD)
             .unwrap()
             .into_iter()
-            .map(|queued| (queued.text, queued.peer))
+            .map(|queued| (queued.text, queued.from_parent))
             .collect();
         assert_eq!(
             waiting,
             [
-                ("from the parent".to_owned(), false),
-                ("from a peer".to_owned(), true)
+                ("from the parent".to_owned(), true),
+                ("from a peer".to_owned(), false),
+                ("from a client".to_owned(), false),
             ]
         );
+    }
+
+    #[test]
+    fn a_client_takes_back_only_its_own_message_to_that_session_and_only_while_it_waits() {
+        let (_dirs, store) = store();
+        let sent = push(&store, CHILD, Sender::Client, "sent", false).unwrap();
+        let parents = push(&store, CHILD, PARENT, "a parent's", false).unwrap();
+        let mine = push(&store, CHILD, Sender::Client, "mine", false).unwrap();
+        delivered(&store, sent).unwrap();
+        let cancel = |child, id| cancel_from_client(&store, child, id).unwrap();
+        assert!(!cancel(CHILD, sent), "it was typed");
+        assert!(!cancel(CHILD, parents), "no client sent it");
+        assert!(!cancel(SessionId(6), mine), "another session's");
+        assert!(!cancel(CHILD, mine + 100));
+        assert!(cancel(CHILD, mine));
+        assert!(!cancel(CHILD, mine), "taken back already");
+        assert_eq!(outcome(&store, mine).unwrap(), Some(Outcome::Cancelled));
+        // It waits no more, and stays taken back when the session ends.
+        assert_eq!(drop_waiting(&store, CHILD).unwrap(), 1);
+        dropped(&store, mine).unwrap();
+        assert_eq!(outcome(&store, mine).unwrap(), Some(Outcome::Cancelled));
+        assert!(children_waiting(&store).unwrap().is_empty());
+    }
+
+    #[test]
+    fn clients_messages_are_listed_all_that_wait_and_the_latest_others() {
+        let (_dirs, store) = store();
+        let oldest = push(&store, CHILD, Sender::Client, "waits", false).unwrap();
+        push(&store, CHILD, PARENT, "a parent's", false).unwrap();
+        push(&store, SessionId(6), Sender::Client, "another's", false).unwrap();
+        let settled: Vec<i64> = (0..=SETTLED_LISTED)
+            .map(|n| {
+                let id = push(&store, CHILD, Sender::Client, &n.to_string(), false).unwrap();
+                delivered(&store, id).unwrap();
+                id
+            })
+            .collect();
+        let listed = from_clients(&store, CHILD).unwrap();
+        let ids: Vec<i64> = listed.iter().map(|message| message.id).collect();
+        let expected: Vec<i64> = std::iter::once(oldest)
+            .chain(settled[1..].iter().copied())
+            .collect();
+        assert_eq!(ids, expected);
+        assert_eq!(listed[0].outcome, Outcome::Waiting);
+        assert_eq!(listed[1].outcome, Outcome::Delivered);
     }
 
     #[test]

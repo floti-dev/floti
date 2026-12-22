@@ -29,8 +29,16 @@ macro_rules! request_channel {
 
 /// Declares an event channel. `state` makes one that carries state, whose
 /// snapshot is the state (or the type after `snapshot`) and whose events are
-/// the state after each change; `event` makes one without.
+/// the state after each change; `event` makes one without. `keyed` before
+/// `state` makes a channel of one topic per key.
 macro_rules! event_channel {
+    ($(#[$meta:meta])* $ty:ident = $name:literal, keyed $key:ty, state $event:ty $(, snapshot $snapshot:ty)? $(, needs $cap:ident)?) => {
+        event_channel!($(#[$meta])* $ty = $name, state $event $(, snapshot $snapshot)? $(, needs $cap)?);
+
+        impl $crate::channel::KeyedChannel for $ty {
+            type Key = $key;
+        }
+    };
     ($(#[$meta:meta])* $ty:ident = $name:literal, state $event:ty, snapshot $snapshot:ty $(, needs $cap:ident)?) => {
         $(#[$meta])*
         pub struct $ty;
