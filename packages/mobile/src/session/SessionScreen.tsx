@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native'
 import { type ReactNode, useEffect, useState } from 'react'
 import { Keyboard, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn } from 'react-native-reanimated'
@@ -61,6 +62,8 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const { items, sends } = useStore(outbox.view)
   const { bottom } = useSafeAreaInsets()
   const awaySince = useAwaySince(state)
+  // A page over this one leaves it mounted.
+  const focused = useIsFocused()
   const [screen, setScreen] = useState<Held | null>(null)
   // A command has no agent, so nothing records what was said in it.
   const isCommand = session !== null && session.command !== null
@@ -138,6 +141,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
             {!ended && (
               <Composer
                 host={runtime}
+                sessionId={sessionId}
                 session={session}
                 outbox={outbox}
                 live={live && now !== null}
@@ -158,7 +162,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
                 host={runtime}
                 sessionId={sessionId}
                 live={live && now !== null}
-                showing={view === 'terminal'}
+                showing={view === 'terminal' && focused}
                 onHeld={setScreen}
               />
             </Animated.View>

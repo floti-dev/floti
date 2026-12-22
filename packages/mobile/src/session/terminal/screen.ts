@@ -15,6 +15,14 @@ export interface Held {
   readonly until: number | null
 }
 
+/** The size a connection was asked to lay the session out at. It ends with the connection. */
+interface Asked {
+  readonly grid: Grid
+  readonly on: object
+  /** `lost`: no answer came. */
+  standing: 'asking' | 'taken' | 'lost'
+}
+
 /**
  * One session's screen on its way to the terminal's page: its size, then its
  * bytes, at the pace the page draws them. It watches, so the session takes no
@@ -23,7 +31,7 @@ export interface Held {
  * someone types at another computer.
  */
 export class Screen {
-  readonly #host: Pick<HostRuntime, 'request' | 'openStream'>
+  readonly #host: Pick<HostRuntime, 'request' | 'openStream' | 'state'>
   readonly #session: number
   readonly #clock: Clock
   readonly #post: (message: ToPage) => void
@@ -38,10 +46,8 @@ export class Screen {
   readonly #canFit = new Cell(true)
   /** The largest screen that fits, or null until the page has said. */
   #room: Grid | null = null
-  /** The size the host was asked for here and has not been given back. */
-  #asked: Grid | null = null
-  /** Whether the host has said yes to it. */
-  #taken = false
+  /** The size the host was last asked for here, until it is given back. */
+  #asked: Asked | null = null
   #showing = false
   /** Whether its stream carries keys. */
   #typing = false
@@ -50,7 +56,7 @@ export class Screen {
   #opening = 0
 
   constructor(
-    host: Pick<HostRuntime, 'request' | 'openStream'>,
+    host: Pick<HostRuntime, 'request' | 'openStream' | 'state'>,
     session: number,
     clock: Clock,
     post: (message: ToPage) => void
@@ -115,48 +121,63 @@ export class Screen {
   /** Types `keys`. The session is laid out for the phone first, as whoever typed last has its size. */
   press(keys: Uint8Array): void {
     if (!this.#showing) return
-    const ready = this.#typing && (this.#fits.get() || !this.#canFit.get())
-    if (ready && this.#stream) {
+    if (this.#typing && this.#stream && this.#hasItsSize()) {
       this.#stream.write(keys)
       return
     }
     this.#keys.push(keys)
-    if (ready) return
     this.#typing = true
+    // It is being laid out, and they go once it is.
+    if (this.#fits.get() && !this.#stream) return
     if (this.#canFit.get()) this.#fits.set(true)
+    if (this.#asked?.standing === 'lost') this.#asked = null
     this.#begin()
   }
 
-  /** Opens its stream, once the session has the size it is to have. */
+  /** The connection there is, as what is asked on it ends with it. Null while there is none. */
+  #connection(): object | null {
+    const state = this.#host.state.get()
+    return state.state === 'online' ? state.welcome : null
+  }
+
+  /** Whether the session has the size to type at: the phone's, or its own on a host that cannot change it. */
+  #hasItsSize(): boolean {
+    if (!this.#fits.get()) return !this.#canFit.get() && this.#connection() !== null
+    return this.#asked?.standing === 'taken' && this.#asked.on === this.#connection()
+  }
+
+  /** Opens its stream, once this connection has given the session the size it is to have. */
   #begin(): void {
     this.#stop()
     const opening = ++this.#opening
     const fits = this.#fits.get()
     if (fits && !this.#room) return
-    const sized = fits ? this.#take() : this.#give()
-    if (!sized) this.#listen()
+    const sizing = fits ? this.#take() : this.#give()
+    if (!sizing) this.#listen()
     else {
-      void sized.then(() => {
-        if (opening === this.#opening) this.#listen()
+      void sizing.then(() => {
+        // Another connection may have come meanwhile, which is asked too.
+        if (opening === this.#opening) this.#begin()
       })
     }
   }
 
-  /** Null when the session has the phone's size already. */
+  /** Null when there is nothing to ask: a connection is asked for a size once. */
   #take(): Promise<void> | null {
-    const room = this.#room
-    if (!room || (this.#taken && same(room, this.#asked))) return null
-    this.#asked = room
-    this.#taken = false
-    return takeSize(this.#host, this.#session, room).then(
+    const [grid, on] = [this.#room, this.#connection()]
+    if (!grid || !on) return null
+    const before = this.#asked
+    if (before && before.on === on && before.standing !== 'asking' && same(grid, before.grid)) return null
+    const asked: Asked = { grid, on, standing: 'asking' }
+    this.#asked = asked
+    return takeSize(this.#host, this.#session, grid).then(
       () => {
-        if (this.#asked === room) this.#taken = true
+        asked.standing = 'taken'
       },
       (error: unknown) => {
-        if (this.#asked !== room) return
+        asked.standing = 'lost'
+        if (this.#asked !== asked || (error instanceof RequestFailed && error.kind === 'offline')) return
         this.#asked = null
-        // Without a connection it is asked for again on the next.
-        if (error instanceof RequestFailed && error.kind === 'offline') return
         this.#canFit.set(false)
         this.#fits.set(false)
       }
@@ -165,30 +186,25 @@ export class Screen {
 
   /** Null when there is nothing to give back. */
   #give(): Promise<void> | null {
-    if (!this.#asked) return null
-    this.#letSizeGo()
-    // A host that is away has it back already.
+    const asked = this.#asked
+    this.#asked = null
+    // The host took it back with the connection.
+    if (!asked || asked.on !== this.#connection()) return null
     return giveSize(this.#host, this.#session).then(
       () => {},
       () => {}
     )
   }
 
-  #letSizeGo(): void {
-    this.#asked = null
-    this.#taken = false
-  }
-
   #listen(): void {
-    const at = { once: true }
-    const listener = this.#listener(at)
+    const listener = this.#listener()
     this.#current = listener
     const params = this.#typing ? { id: this.#session } : { id: this.#session, watch: true }
     const stream = this.#host.openStream('session:data', params, listener)
-    at.once = false
     this.#stream = stream
-    // One that cannot go now is not kept for a prompt it was not meant for.
-    for (const keys of this.#keys.splice(0)) stream.write(keys)
+    // Those that cannot go now are not kept for a prompt they were not meant for.
+    const keys = this.#keys.splice(0)
+    if (this.#hasItsSize()) for (const each of keys) stream.write(each)
   }
 
   #stop(): void {
@@ -214,8 +230,7 @@ export class Screen {
     this.#drawing.delete(id)
   }
 
-  /** `at.once`: its stream opens on the connection the session's size was asked for on. */
-  #listener(at: { readonly once: boolean }): StreamListener {
+  #listener(): StreamListener {
     let sized: Promise<void> = Promise.resolve()
     let turn = 0
     let begun = false
@@ -223,20 +238,17 @@ export class Screen {
     const listener: StreamListener = {
       opened: () => {
         this.#letGo()
-        if (!at.once) {
-          // The host gave the size back as the last connection ended.
-          this.#letSizeGo()
-          if (this.#fits.get()) {
-            this.#begin()
-            return
-          }
+        // It waited for this connection, or was read on the one before.
+        if (this.#fits.get() && this.#asked?.on !== this.#connection()) {
+          this.#begin()
+          return
         }
         const mine = ++turn
         begun = false
         sized = this.#askGrid().then((grid) => {
           if (isOver(mine)) return
           if (this.#wasTakenBack(grid)) this.#begin()
-          else this.#grid = grid ?? this.#asked ?? this.#grid
+          else this.#grid = grid ?? this.#asked?.grid ?? this.#grid
         })
       },
       data: async (bytes) => {
@@ -295,8 +307,9 @@ export class Screen {
 
   /** Whether the session has another size than it was given here: someone typed elsewhere. */
   #wasTakenBack(grid: Grid | null): boolean {
-    if (!this.#taken || !grid || same(grid, this.#asked)) return false
-    this.#letSizeGo()
+    const asked = this.#asked
+    if (asked?.standing !== 'taken' || asked.on !== this.#connection() || !grid || same(grid, asked.grid)) return false
+    this.#asked = null
     this.#typing = false
     this.#fits.set(false)
     return true

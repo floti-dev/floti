@@ -1617,8 +1617,8 @@ hand and a small screen need:
   at once as the user's bubble with where it stands under it: Queued with Cancel,
   then Sent, until the conversation has it. One that may not have been sent says
   so, and only the user sends it again. While the agent asks, a raised banner over
-  the box says what and opens the terminal. While it works and the box is empty,
-  Send is Stop, in a plain ring.
+  the box says what and opens the terminal. While it works, Stop stands in a
+  plain ring at Send's left. Send never moves.
 - **The terminal** opens with its text at its real size, from the left and at the
   end of what is written, and is dragged for the rest. A double tap or a pinch
   shows the whole width, and a double tap goes back.

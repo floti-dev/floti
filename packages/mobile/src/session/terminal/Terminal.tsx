@@ -53,7 +53,7 @@ interface TerminalProps {
   sessionId: number
   /** Whether the session can be typed into now. */
   live: boolean
-  /** Whether the user is looking at it. The session is followed only then. */
+  /** Whether the user is looking at it, with no page over it. The session is followed, and has the phone's size, only then. */
   showing: boolean
   /** Told what screen there is to see, and with null when this goes away. */
   onHeld: (held: Held | null) => void

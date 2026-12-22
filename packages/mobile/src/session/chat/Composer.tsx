@@ -8,14 +8,17 @@ import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
 import { useStore } from '../../hosts'
-import { type HostRuntime, type HostSession, RequestFailed } from '../../runtime/types'
+import type { HostRuntime, HostSession } from '../../runtime/types'
 import { makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
+import { clock } from '../clock'
 import { interrupt } from '../turns'
 import { type Command, commandTyped, matching, readCommands } from './commands'
 import type { Outbox } from './outbox'
+import { offersStop, Stop } from './stop'
 
 interface ComposerProps {
   host: HostRuntime
+  sessionId: number
   session: HostSession | null
   outbox: Outbox
   /** Whether what the session is doing is known as it is now, and it can be written to. */
@@ -24,7 +27,7 @@ interface ComposerProps {
 }
 
 /** Where the user writes to the session, over the keyboard, with what the agent asks above it. */
-export function Composer({ host, session, outbox, live, onTerminal }: ComposerProps) {
+export function Composer({ host, sessionId, session, outbox, live, onTerminal }: ComposerProps) {
   const styles = useStyles()
   const { draft } = useStore(outbox.view)
   const input = useRef<TextInputInstance>(null)
@@ -32,8 +35,9 @@ export function Composer({ host, session, outbox, live, onTerminal }: ComposerPr
   const commands = useCommands(host, session, live && typed !== null)
   const found = typed === null ? [] : matching(commands, typed)
   const canSend = live && draft.trim() !== ''
-  const stop = useStop(host, session)
-  const stops = live && session?.state === 'working' && draft.trim() === '' && stop !== null
+  const stop = useStop(host, sessionId, session)
+  const standing = useStore(stop.standing)
+  const stops = offersStop(session, live, standing)
   const startTyping = () => {
     // One that kept the focus as the keyboard was put away would not bring it back.
     if (!Keyboard.isVisible()) input.current?.blur()
@@ -76,29 +80,31 @@ export function Composer({ host, session, outbox, live, onTerminal }: ComposerPr
             selectionHandleColor={styles.caret.color}
             style={styles.input}
           />
-          {stops ? (
+          {stops && (
+            // Beside Send, whose place never changes under a finger.
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Stop"
+              accessibilityState={{ disabled: standing === 'held' }}
+              disabled={standing === 'held'}
               hitSlop={ROUND_SLOP}
-              onPress={stop}
-              style={({ pressed }) => [styles.round, pressed && styles.pressed]}
+              onPress={() => stop.press()}
+              style={({ pressed }) => [styles.round, pressed && styles.pressed, standing === 'held' && styles.off]}
             >
               <Icon name="stop" size={18} />
             </Pressable>
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Send"
-              accessibilityState={{ disabled: !canSend }}
-              disabled={!canSend}
-              hitSlop={ROUND_SLOP}
-              onPress={() => outbox.send()}
-              style={({ pressed }) => [styles.round, canSend && styles.ready, pressed && styles.pressed]}
-            >
-              <Icon name="send" size={18} tone={canSend ? 'accentText' : 'fgSubtle'} />
-            </Pressable>
           )}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Send"
+            accessibilityState={{ disabled: !canSend }}
+            disabled={!canSend}
+            hitSlop={ROUND_SLOP}
+            onPress={() => outbox.send()}
+            style={({ pressed }) => [styles.round, canSend && styles.ready, pressed && styles.pressed]}
+          >
+            <Icon name="send" size={18} tone={canSend ? 'accentText' : 'fgSubtle'} />
+          </Pressable>
         </View>
       </View>
       <OverKeyboard />
@@ -106,23 +112,12 @@ export function Composer({ host, session, outbox, live, onTerminal }: ComposerPr
   )
 }
 
-/** Stops the turn the session is in, or null when its host will not, as for a program with no key for it. */
-function useStop(host: HostRuntime, session: HostSession | null): (() => void) | null {
-  const [refused, setRefused] = useState(false)
-  const asking = useRef(false)
-  if (refused || session === null) return null
-  return () => {
-    // A second key could mean something else to the program.
-    if (asking.current) return
-    asking.current = true
-    interrupt(host, session.id)
-      .catch((error: unknown) => {
-        if (error instanceof RequestFailed && error.kind === 'refused') setRefused(true)
-      })
-      .finally(() => {
-        asking.current = false
-      })
-  }
+/** The session's Stop, told of each change in what it does. */
+function useStop(host: HostRuntime, sessionId: number, session: HostSession | null): Stop {
+  const [stop] = useState(() => new Stop(() => interrupt(host, sessionId), clock))
+  const { state, since } = session ?? {}
+  useEffect(() => () => stop.turned(), [stop, state, since])
+  return stop
 }
 
 /** As high as the keyboard, or as what the phone keeps for itself at its foot. */

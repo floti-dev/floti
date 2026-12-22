@@ -18,12 +18,23 @@ class FakeHost {
   readonly streams: { watch: boolean; listener: StreamListener; closed: boolean }[] = []
   online = true
   serves = true
+  connection = {}
+  /** Set to hold the next answer to a request for a size, until it is called. */
+  held: (() => void) | null = null
+  hold = false
+  readonly state = { get: () => (this.online ? { state: 'online', welcome: this.connection } : { state: 'waiting' }) }
 
   async request(channel: string, payload: Grid): Promise<unknown> {
     if (!this.online) throw new RequestFailed('offline', null, 'away')
     if (channel === 'session:size') return this.size
     if (!this.serves) throw new RequestFailed('refused', 'unknownChannel', 'not served')
     if (channel === 'session:takeSize') {
+      if (this.hold) {
+        this.hold = false
+        const { connection } = this
+        await new Promise<void>((go) => (this.held = go))
+        if (connection !== this.connection) throw new RequestFailed('offline', null, 'the connection ended')
+      }
       this.size = { cols: payload.cols, rows: payload.rows }
       this.did.push(`take ${payload.cols}`)
     } else {
@@ -50,8 +61,10 @@ class FakeHost {
     }
   }
 
-  /** The connection ends, and another begins. */
+  /** The connection ends, and another begins, as fast as the runtime puts one in the other's place. */
   reconnect(): void {
+    this.online = true
+    this.connection = {}
     this.size = DESKTOP
     this.did.push('reconnected')
     for (const { closed, listener } of [...this.streams]) if (!closed) listener.opened()
@@ -158,6 +171,57 @@ describe('a session laid out for the phone', () => {
     expect(host.takeDid()).toEqual(['reconnected', 'take 53', 'watch'])
   })
 
+  it('is asked for on the connection that took the place of a dead one before it answered', async () => {
+    const { host, screen } = await open()
+    screen.close()
+    screen.fit(true)
+    await settle()
+    host.takeDid()
+    // The app comes back to the front on a connection that is dead.
+    host.hold = true
+    screen.open()
+    screen.press(ONE)
+    host.reconnect()
+    host.held?.()
+    await settle()
+    expect(host.takeDid()).toEqual(['reconnected', 'take 53', 'attach', 'type 1'])
+    expect(host.size).toEqual(PHONE)
+  })
+
+  it('is asked for once on a connection that gives no answer, and types nothing at another size', async () => {
+    const { host, screen } = await open()
+    const { request } = host
+    host.request = (channel, payload) =>
+      channel === 'session:takeSize'
+        ? Promise.reject(new RequestFailed('offline', null, 'ending'))
+        : request.call(host, channel, payload)
+    host.takeDid()
+    screen.press(ONE)
+    await settle()
+    expect(host.takeDid()).toEqual(['attach'])
+    host.request = request
+    screen.press(bytesOf('2', false))
+    await settle()
+    expect(host.takeDid()).toEqual(['take 53', 'attach', 'type 2'])
+  })
+
+  it('is given back while another page is over it, and is not asked for until it is come back to', async () => {
+    const { host, screen } = await open()
+    screen.fit(true)
+    await settle()
+    host.takeDid()
+    // What a page over it does, as a child's opened from the strip.
+    screen.close()
+    await settle()
+    host.reconnect()
+    await settle()
+    expect(host.takeDid()).toEqual(['give', 'reconnected'])
+    expect(host.streams.every(({ closed }) => closed)).toBe(true)
+    screen.open()
+    await settle()
+    expect(host.takeDid()).toEqual(['take 53', 'watch'])
+  })
+
   it('stays the desktop’s on a host that cannot, which is asked once', async () => {
     const { host, screen } = await open((host) => (host.serves = false))
     screen.fit(true)
@@ -210,7 +274,6 @@ describe('the keys under the terminal', () => {
     host.online = false
     screen.press(ONE)
     await settle()
-    host.online = true
     host.reconnect()
     await settle()
     expect(host.takeDid()).toEqual(['attach', 'reconnected', 'take 53', 'attach'])

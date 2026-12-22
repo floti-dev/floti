@@ -12,8 +12,10 @@ function open(size: () => Promise<unknown> = async () => ({ cols: 100, rows: 30 
   const clock = new FakeClock()
   const streams: { params: unknown; listener: StreamListener; closed: boolean }[] = []
   const posted: ToPage[] = []
+  const welcome = {}
   const host = {
     request: size,
+    state: { get: () => ({ state: 'online', welcome }) },
     openStream: (_channel: string, params: unknown, listener: StreamListener) => {
       const stream = { params, listener, closed: false }
       streams.push(stream)
@@ -21,7 +23,7 @@ function open(size: () => Promise<unknown> = async () => ({ cols: 100, rows: 30 
       if (refused) listener.ended('no such session')
       return { write: () => true, close: () => void (stream.closed = true) }
     }
-  } as unknown as Pick<HostRuntime, 'request' | 'openStream'>
+  } as unknown as Pick<HostRuntime, 'request' | 'openStream' | 'state'>
   const screen = new Screen(host, 7, clock, (message) => posted.push(message))
   screen.open()
   const stream = () => {
