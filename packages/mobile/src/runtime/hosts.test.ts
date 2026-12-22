@@ -84,6 +84,23 @@ test('a host that goes away keeps its sessions as they were, without what one wa
   expect(host.sessions.get().list).toHaveLength(1)
 })
 
+test('a time in a state is by the clock of the phone, whatever the age of what the host read', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1)])
+  const since = () => host.sessions.get().list[0]?.since
+  const overview = (readAtMs: number, sinceMs: number) => ({ sessions: [live(1, 'busy', sinceMs)], readAtMs })
+  await world.clock.step(300_000)
+  world.link.subscriber('sessions:overview').snapshot(overview(START, START - 5_000))
+  expect(since()).toBe(START - 5_000)
+  // The host's clock is an hour behind.
+  const behind = world.clock.now() - 3_600_000
+  world.link.subscriber('sessions:overview').event(overview(behind, behind - 5_000))
+  expect(since()).toBe(world.clock.now() - 5_000)
+})
+
 test('a request made while the host is away is refused, not kept', async () => {
   const world = new World()
   saved(world)

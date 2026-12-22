@@ -12,7 +12,10 @@ const ICONS: Record<keyof TabParams, IconName> = { Sessions: 'terminal', Setting
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
-  const waiting = useHostsNow().flatMap(({ sessions }) => sessions.list.filter(({ state }) => state === 'waiting')).length
+  // Of a host that is away, nobody knows.
+  const waiting = useHostsNow()
+    .filter(({ state }) => state.state === 'online')
+    .flatMap(({ sessions }) => sessions.list.filter(({ state }) => state === 'waiting')).length
   return (
     <View accessibilityRole="tablist" style={[styles.bar, { paddingBottom: Math.max(space.sm, bottom) }]}>
       {state.routes.map((route, index) => {
@@ -32,7 +35,8 @@ export function TabBar({ state, navigation }: BottomTabBarProps) {
             onPress={press}
             style={styles.tab}
           >
-            <View style={[styles.pill, chosen && styles.chosen]}>
+            {/* A view of its own each time: Android drops the corners of a ground that changes. */}
+            <View key={chosen ? 'chosen' : 'other'} style={[styles.pill, chosen && styles.chosen]}>
               <Icon name={ICONS[name]} tone={chosen ? 'accentText' : 'fgSubtle'} />
               {needsYou && <View style={styles.dot} />}
             </View>
@@ -55,7 +59,13 @@ const useStyles = makeStyles(({ colors }) => ({
     backgroundColor: colors.bg
   },
   tab: { flex: 1, minHeight: TOUCH, alignItems: 'center', gap: space.xs },
-  pill: { width: 56, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  pill: {
+    width: 56,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 15
+  },
   chosen: { backgroundColor: colors.accentSoft },
   dot: {
     position: 'absolute',

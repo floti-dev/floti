@@ -1572,6 +1572,41 @@ the page did not handle it: Ctrl, Alt or Meta with a key, except the editing
 keys (copy, paste, select all, undo) and AltGr. Ctrl+N and Ctrl+Shift+P work
 with focus anywhere.
 
+## 5d. The phone
+
+The phone app (`packages/mobile`) draws with the same tokens and the same
+rules: islands on a canvas, no accent fills, no text past 500, mono for machine
+data. It takes the built-in dark and light themes from `packages/core` and
+follows the phone between them. `src/theme` is the only place a colour or a size
+is written; a component gets both through `makeStyles`. What differs is what a
+hand and a small screen need:
+
+- **Type** is larger. hero 28 / 500 for the first run's name, large 26 / 500 for
+  a tab's title, title 22 / 500, heading 17 / 500 for a pushed page and a sheet,
+  body 15 / 400, secondary 14, small 13, meta 12, label 11 / 600 / uppercase.
+  Text follows the phone's own text size.
+- **Shape** is fixed: islands at radius 8, and controls and sheets at 9.
+  Nothing on the phone sets it.
+- **Touch.** Whatever size a control is drawn at, it is 48 to the touch. A
+  button is 50 high, a field 48; a small button is 40 with its touch area
+  reaching past it.
+- **Pages.** A tab has its large title at the top of what scrolls. Any other
+  page is pushed over the tab bar, under a bar with Back and its title. A
+  page's one action stands at its foot, over the keyboard. Content runs 16 from
+  the edges and no wider than 640.
+- **The tab bar** is a hairline over the canvas. The current tab's glyph stands
+  in an accent-soft pill; a warn dot on Sessions says that one needs the user.
+- **A sheet** asks before something that cannot be taken back. It is the
+  surface with radius 9 at its top, and Cancel is its last button.
+- **A choice of two or three** is a sunken well whose chosen part is raised.
+- **A session's row** has its program's mark with the state's dot on it, its
+  name and title, where it runs in mono, and at its right how long it has been
+  in its state. A row whose host is away is at half strength and says no
+  state: what is not live never looks live.
+- **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
+  (.2, .8, .2, 1), in transform and opacity only, and none for a user who
+  asked the phone for less.
+
 ## 6. Foreign-ground islands
 
 Two islands host content Floti does not own: the terminal and the embedded

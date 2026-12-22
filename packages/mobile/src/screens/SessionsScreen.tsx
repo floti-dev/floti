@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { RefreshControl, View } from 'react-native'
-import { Button } from '../components/Button'
+import { Button, TryAgain } from '../components/Button'
 import { Island, Section } from '../components/Island'
 import { HostRing } from '../components/Marks'
 import { TabPage } from '../components/Page'
@@ -8,8 +8,9 @@ import { Notice } from '../components/ProblemCard'
 import { SessionRow } from '../components/SessionRow'
 import { Text } from '../components/Text'
 import { useHosts, useHostsNow, useNow } from '../hosts'
-import { clockTime, homeOf, type HomeRow, type HomeSection } from '../hosts/home'
+import { awayOf, clockTime, homeOf, type HomeRow, type HomeSection } from '../hosts/home'
 import { explain } from '../hosts/problems'
+import { onlyTheUserCanFix } from '../runtime/retries'
 import type { HostState } from '../runtime/types'
 import { makeStyles, space, useTheme } from '../theme'
 import { useAppNavigation } from '../navigation/types'
@@ -65,7 +66,7 @@ export function SessionsScreen() {
         </Notice>
       )}
       {home.needsYou.length > 0 && (
-        <Section title="Needs you" mark={<View style={styles.needs} />}>
+        <Section title="Needs you" mark={<View style={[styles.needs, !home.needsYou.some(({ live }) => live) && styles.needed]} />}>
           <Island>{rows(home.needsYou, true)}</Island>
         </Section>
       )}
@@ -106,21 +107,22 @@ function Away({ section: { now: host }, now }: { section: HomeSection; now: numb
   const { state, sessions } = host
   if (state.state === 'online') return null
   const from = sessions.asOf === null ? '' : ` Its sessions are as they were at ${clockTime(sessions.asOf, now)}.`
-  if (state.state === 'connecting') {
+  const away = awayOf(state)
+  if (!away) {
     return (
       <Text size="small" tone="fgMuted" style={styles.away}>
-        {(state.after ? 'Reconnecting…' : 'Connecting…') + from}
+        {(sessions.asOf === null ? 'Connecting…' : 'Reconnecting…') + from}
       </Text>
     )
   }
-  const { title, todo } = explain(state.problem, host.host)
+  const { title, todo } = explain(away.problem, host.host)
   return (
     <View style={styles.offline}>
       <Text size="small" tone="fgMuted" style={styles.away}>
-        {`${title}.${from}${state.retries ? '' : ` ${todo}`}`}
+        {`${title}.${from}${onlyTheUserCanFix(away.problem) ? ` ${todo}` : ''}`}
       </Text>
       <View style={styles.actions}>
-        <Button small label="Try again" onPress={() => runtime?.retry()} />
+        <TryAgain trying={away.trying} onPress={() => runtime?.retry()} />
         <Button small label="Details" onPress={() => navigation.navigate('Host', { hostId: host.host.id })} />
       </View>
     </View>
@@ -135,6 +137,7 @@ function backendNames(states: readonly HostState[]): ReadonlyMap<string, string>
 
 const useStyles = makeStyles(({ colors }) => ({
   needs: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warn },
+  needed: { opacity: 0.5 },
   empty: { padding: space.lg },
   away: { paddingHorizontal: space.xs },
   offline: { gap: 10, paddingBottom: space.xs },

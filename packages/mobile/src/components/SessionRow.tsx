@@ -26,9 +26,6 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
   const isCommand = session.command !== null
   const dot = STATE_TONES[session.state]
   const place = [folderName(session.folder), session.branch].filter((part) => part !== null).join(' · ')
-  const where = [namesHost ? host.name : null, startedBy === null ? null : `for ${startedBy}`]
-    .filter((part) => part !== null)
-    .join(' · ')
   const doing = live ? doingOf(session, now) : 'as it was'
   return (
     <Pressable
@@ -69,14 +66,16 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
             </Text>
           )}
         </View>
-        {where !== '' && (
+        {!small && (
           <Text size="meta" tone="fgSubtle" numberOfLines={1}>
-            {where}
-          </Text>
-        )}
-        {!small && startedBy === null && (
-          <Text size="meta" tone="fgSubtle" mono numberOfLines={1}>
-            {place}
+            {namesHost && `${host.name} · `}
+            {startedBy === null ? (
+              <Text size="meta" tone="fgSubtle" mono>
+                {place}
+              </Text>
+            ) : (
+              `for ${startedBy}`
+            )}
           </Text>
         )}
         {session.detail !== null && (

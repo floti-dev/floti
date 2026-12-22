@@ -1,7 +1,8 @@
 import type {
   LiveSession,
   SessionActivityState,
-  SessionRecord
+  SessionRecord,
+  SessionsOverview
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Channels } from './channels'
 import { Connector, type Phone } from './connection'
@@ -147,14 +148,14 @@ export class OneHost implements HostRuntime {
       this.#publish()
     }
     this.subscribe('session:activity', null, { snapshot: active, event: active, refused: () => active([]) })
-    const overview: ChannelListener<'sessions:overview'>['event'] = (read) => {
-      this.#ahead = clockAhead(this.#ahead, read, this.#ports.clock.now())
+    const overview = (read: SessionsOverview, fresh: boolean) => {
+      this.#ahead = clockAhead(this.#ahead, read, this.#ports.clock.now(), fresh)
       this.#live = read.sessions
       this.#publish()
     }
     this.subscribe('sessions:overview', null, {
-      snapshot: overview,
-      event: overview,
+      snapshot: (read) => overview(read, false),
+      event: (read) => overview(read, true),
       refused: () => {
         this.#live = []
         this.#publish()

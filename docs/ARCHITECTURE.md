@@ -329,6 +329,40 @@ means it is not showing.
   files carry a Medium integrity label (`UserOnlyDescriptor`), so the same
   user's desktop client, at Medium, is served by it.
 
+## The phone app
+
+`packages/mobile` is a client like the desktop, for a phone. Its parts, from the
+host up:
+
+- `crates/mobile-core` is its SSH client and its half of the protocol. It makes
+  one connection, once, and never tries again by itself.
+- `src/runtime` is plain TypeScript with no React, React Native or core in it;
+  the core, the clock, the phone's network and its storage are passed in
+  (`ports.ts`), so its rules are tested by stepping a clock. One `HostRuntime`
+  for each host owns its connection and everything asked through it. The
+  screens read its stores and never call the core.
+- `src/native` is what is passed in: the core, the OS's secure storage, files,
+  and the phone's network and app state.
+
+A connection that ends is made again at once if it had lasted, then after 1 s
+doubling to 30 s. Another network, or the app coming to the front, tries at
+once, and nothing is tried while the app is behind. Coming to the front with a
+connection from before, the app asks it whether it still answers and, 250 ms
+later, begins a new one beside it: the first good one is kept. What only the
+user can put right (a refused key, a changed host key, no floti there, versions
+that do not match) waits for the user. A changed host key is never accepted in
+the app: the host is removed and added again.
+
+What is followed is subscribed again on each new connection, from a fresh
+snapshot, and an open stream is opened again. A request is sent once and never
+again. A host that is not online shows its sessions dimmed, as they last were,
+with the time.
+
+Hosts, their pinned keys and the phone's device key are in the OS's secure
+storage, and the SSH key is in its keystore. Each host's last session list is a
+file only the app can read, without what a session was waiting on. No
+conversation or terminal output is written to the phone.
+
 ## Tabs, panes and families
 
 - Every client sees every session in the host, and tabs, panes and splits are

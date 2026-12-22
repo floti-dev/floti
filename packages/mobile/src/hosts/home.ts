@@ -1,4 +1,4 @@
-import type { Host, HostSession, HostSessions, HostState } from '../runtime/types'
+import type { Host, HostProblem, HostSession, HostSessions, HostState } from '../runtime/types'
 
 /** One host, as it is now. */
 export interface HostNow {
@@ -70,6 +70,24 @@ function rowsOf({ host, state, sessions }: HostNow): HomeRow[] {
       startedBy: under(session) ? null : session.parentName
     }
   })
+}
+
+/** A host that cannot be reached, and whether it is being tried this moment. */
+export interface Away {
+  readonly problem: HostProblem
+  readonly trying: boolean
+}
+
+/**
+ * What keeps a host away, the same through one attempt after another. Null for
+ * one that is online, or on its way: at its first attempt, or at the first
+ * after its connection ended.
+ */
+export function awayOf(state: HostState): Away | null {
+  if (state.state === 'offline') return { problem: state.problem, trying: false }
+  if (state.state === 'online' || state.after === null) return null
+  const ended = state.after.kind === 'lost' || state.after.kind === 'hostClosed'
+  return ended ? null : { problem: state.after, trying: true }
 }
 
 /** How long since `since`, as short as it can be said. */

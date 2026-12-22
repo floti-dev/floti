@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { HostSession, HostState } from '../runtime/types'
 import { nameFrom, parseTarget, targetOf } from './address'
-import { ago, homeOf } from './home'
+import { ago, awayOf, homeOf } from './home'
 import { installWays } from './install'
 
 test.each([
@@ -84,6 +84,16 @@ test('a child stands under its parent, or names it when the parent is elsewhere'
     [3, false, 'lead'],
     [4, false, null]
   ])
+})
+
+test('a host that cannot be reached reads the same between attempts, and one that just dropped is on its way', () => {
+  const problem = { kind: 'unreachable', reason: 'timed out' } as const
+  const connecting = (after: typeof problem | { kind: 'hostClosed' } | null): HostState => {
+    return { state: 'connecting', step: 'reaching', after }
+  }
+  expect(awayOf({ state: 'offline', problem, retries: true })).toEqual({ problem, trying: false })
+  expect(awayOf(connecting(problem))).toEqual({ problem, trying: true })
+  expect([connecting(null), connecting({ kind: 'hostClosed' }), ONLINE].map(awayOf)).toEqual([null, null, null])
 })
 
 test('no network is said once, with the time the lists are from', () => {
