@@ -180,7 +180,7 @@ async fn a_watching_client_takes_a_sessions_size_until_it_gives_it_back_or_its_c
         inherited_env: std::env::vars_os().collect(),
     });
     let mut desk = TestClient::connect(&endpoint, TERMINAL).await;
-    let mut phone = TestClient::connect(&endpoint, TERMINAL).await;
+    let mut phone = TestClient::connect_as(&endpoint, "a phone", TERMINAL).await;
     let session = desk
         .request::<SessionStart>(&StartSessionRequest {
             cwd: dirs.folder("a project").to_string_lossy().into_owned(),
