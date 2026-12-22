@@ -11,7 +11,7 @@
 //! dialog, and kept across a host restart. A peer has no interrupt.
 //!
 //! **Never read as the user.** The text is typed under
-//! [`attributed`]'s line, naming the sender and its session number and
+//! [`peer_message`]'s line, naming the sender and its session number and
 //! saying it is another agent session, not the recipient's user.
 //!
 //! **Reach.** Any live session the host runs that was given the
@@ -36,6 +36,7 @@ use tokio::time::{Instant, sleep_until};
 
 use super::queue::{self, Hold, Outcome, Sender};
 use super::{off_runtime, rows};
+use crate::agent::live::peer_message;
 use crate::server::hosted::{Hosted, session_id};
 use crate::server::records;
 use crate::server::session_tools::SESSIONS_FAMILY;
@@ -84,14 +85,6 @@ pub(crate) enum WaitCut {
     PersonTyped,
     /// Its patience ran out.
     Patience(Duration),
-}
-
-/// The line a peer's message is typed under, then the sender's own words.
-pub(super) fn attributed(sender_name: &str, sender: SessionId, text: &str) -> String {
-    format!(
-        "Message from {sender_name} (session {}), another agent session, not your user:\n\n{text}",
-        sender.0
-    )
 }
 
 /// A recipient the send may reach: its row and its name.
@@ -184,7 +177,7 @@ impl Hosted {
             let hosted = Arc::clone(self);
             off_runtime(move || hosted.peer_of(sender, asked)).await?
         };
-        let text = attributed(&sender_name, sender, &request.text);
+        let text = peer_message(&sender_name, sender, &request.text);
         // Subscribed before anything is typed, so a wait misses no message
         // settled after its look.
         let mut settled = self.children.news.messages_settled();
@@ -410,7 +403,7 @@ mod tests {
     #[test]
     fn the_text_is_typed_under_a_line_naming_the_sender_as_another_session_not_the_user() {
         assert_eq!(
-            attributed("dev", SessionId(12), "Brief: the launcher work is merged."),
+            peer_message("dev", SessionId(12), "Brief: the launcher work is merged."),
             "Message from dev (session 12), another agent session, not your user:\n\nBrief: the launcher work is merged."
         );
     }

@@ -297,12 +297,21 @@ pub(super) fn turn_row(value: &Value) -> Option<TurnRow<'_>> {
     if value.get("isMeta").and_then(Value::as_bool) == Some(true) {
         return None;
     }
+    row_with(value, role, value.get("message")?.get("content")?)
+}
+
+/// A transcript row as `role` giving `content`, or `None` for one with no id
+/// or time of its own.
+pub(super) fn row_with<'a>(
+    value: &'a Value,
+    role: ArchiveRole,
+    content: &'a Value,
+) -> Option<TurnRow<'a>> {
     let uuid = value
         .get("uuid")?
         .as_str()
         .filter(|uuid| !uuid.is_empty())?;
     let at = parse_instant(value.get("timestamp")?.as_str()?)?;
-    let content = value.get("message")?.get("content")?;
     Some(TurnRow {
         uuid,
         role,

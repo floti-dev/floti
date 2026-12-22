@@ -499,3 +499,52 @@ fn metadata_past_its_cap_or_naming_no_local_folder_gives_no_folder() {
         Some(spaced.display().to_string())
     );
 }
+
+#[test]
+fn a_prompt_is_what_the_person_wrote_inside_agys_wrapper() {
+    let metadata = "<ADDITIONAL_METADATA>\nIt is noon.\n</ADDITIONAL_METADATA>";
+    let settings = "<USER_SETTINGS_CHANGE>\nModel changed.\n</USER_SETTINGS_CHANGE>";
+    let wrapped = |text: &str| format!("<USER_REQUEST>\n{text}\n</USER_REQUEST>");
+    let theirs = "Why does </USER_REQUEST> end it?\n<b>Say</b> so.";
+    let quoted = format!("Read this:\n{}\n{metadata}\nand answer.", wrapped("hi"));
+    for (content, said) in [
+        (format!("{}\n{metadata}", wrapped("fix it")), "fix it"),
+        (
+            format!("{}\n{metadata}\n{settings}", wrapped("fix\nit")),
+            "fix\nit",
+        ),
+        (format!("{}\n{settings}", wrapped(theirs)), theirs),
+        (format!("{}\n{metadata}", wrapped(&quoted)), &quoted),
+        (wrapped("fix it"), "fix it"),
+        ("<USER_REQUEST>\nfix it".to_owned(), "fix it"),
+        ("fix it".to_owned(), "fix it"),
+        (
+            format!("Read {}", wrapped("this")),
+            &format!("Read {}", wrapped("this")),
+        ),
+        (format!("{}\n{metadata}", wrapped("")), ""),
+    ] {
+        assert_eq!(asked(&content), said, "{content}");
+    }
+
+    let dirs = TestDirs::new();
+    let state = dirs.folder("state");
+    let content = format!("{}\n{metadata}\n{settings}", wrapped("plan the release"));
+    write(
+        &state,
+        ID,
+        &lines(&[step(
+            0,
+            "USER_INPUT",
+            "DONE",
+            "2026-12-17T10:00:00Z",
+            &content,
+        )]),
+    );
+    let found = transcript(&state, ID).unwrap().unwrap();
+    assert_eq!(
+        texts(&found.messages),
+        [("plan the release", ArchiveRole::User)]
+    );
+    assert_eq!(found.conversation.title, "plan the release");
+}
