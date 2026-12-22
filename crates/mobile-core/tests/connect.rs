@@ -393,7 +393,7 @@ async fn a_terminal_is_typed_in_and_read_past_its_first_credit() {
     let open = json!({ "id": session.id }).to_string();
     let (listener, mut terminal) = Tells::new();
     let stream = connection
-        .open_stream("session:data".to_owned(), open.clone(), listener)
+        .open_stream("session:data".to_owned(), open, listener)
         .unwrap();
     let mut screen = String::new();
     read_until(&mut terminal, &mut screen, "You said: ready").await;
@@ -402,6 +402,9 @@ async fn a_terminal_is_typed_in_and_read_past_its_first_credit() {
     assert!(stream.write(b"/flood 9000\r"));
     read_until(&mut terminal, &mut screen, "flood done").await;
 
+    // Another session's: the host carries one stream of a session to a client.
+    let other = world.start_conversation("other terminal", "ready").await;
+    let open = json!({ "id": other.id }).to_string();
     let (tell, mut ended) = Tells::new();
     let throws = Throws(Arc::into_inner(tell).unwrap());
     connection

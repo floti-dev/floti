@@ -1,11 +1,10 @@
 //! A host for the phone core to reach the way a phone does: an isolated host
-//! running the fake agents, and in front of it an SSH server on loopback that
+//! running the fake Claude Code, and in front of it an SSH server on loopback that
 //! runs the `floti` built here. The machine's own SSH server, `~/.ssh` and
 //! the installed Floti are never used.
 //!
-//! `floti` and the fake agent belong to `floti-host`, so a targeted run
-//! builds them first:
-//! `cargo build -p floti-host --bin floti --bin floti-fake-agent`.
+//! `floti` belongs to `floti-host`, so a targeted run builds it first:
+//! `cargo build -p floti-host --bin floti`.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -18,13 +17,12 @@ use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::server::{HostConfig, HostRun, local_endpoint};
-use floti_host::testkit::{
-    FakeAgent, RunningHost, TestClient, TestDirs, node, path_without_agents,
-};
-use floti_protocol::BackendId;
+use floti_host::testkit::{RunningHost, TestClient, TestDirs, node, path_without_agents};
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
-use floti_protocol::channels::sessions::{SessionStart, StartSessionRequest};
+use floti_protocol::channels::sessions::{
+    EnqueueMessageRequest, SessionEnqueue, SessionStart, StartSessionRequest,
+};
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId};
@@ -51,7 +49,6 @@ impl World {
     pub async fn start(port: u16) -> Self {
         let dirs = TestDirs::new();
         let floti = built("floti");
-        let agent = FakeAgent::new(built("floti-fake-agent"), &dirs);
         let host = RunningHost::start(HostConfig {
             run: HostRun {
                 node: Some(node().to_path_buf()),
@@ -59,10 +56,7 @@ impl World {
             },
             folders: dirs.folders(),
             endpoint: local_endpoint(&dirs.folders()),
-            backends: vec![
-                Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>,
-                Arc::new(claude_code(&dirs)),
-            ],
+            backends: vec![Arc::new(claude_code(&dirs)) as Arc<dyn AgentBackend>],
             inherited_env: isolated_env(&dirs),
         });
         let command = {
@@ -86,33 +80,37 @@ impl World {
         self.dirs.root().join(AUTHORIZED_KEYS)
     }
 
-    /// Starts a session of the fake agent in a folder named `folder`.
+    /// Starts a session of the fake Claude Code in a folder named `folder`.
     pub async fn start_session(&self, folder: &str) -> SessionRecord {
-        self.start(folder, StartSessionRequest::default()).await
-    }
-
-    /// Starts a session of the fake Claude Code, whose conversation Floti
-    /// reads, in a folder named `folder`, saying `prompt` to it first.
-    pub async fn start_conversation(&self, folder: &str, prompt: &str) -> SessionRecord {
-        let request = StartSessionRequest {
-            backend: Some(BackendId::new("claude-code")),
-            opening_prompt: Some(prompt.to_owned()),
-            ..StartSessionRequest::default()
-        };
-        self.start(folder, request).await
-    }
-
-    async fn start(&self, folder: &str, request: StartSessionRequest) -> SessionRecord {
-        let mut client = TestClient::connect(&local_endpoint(&self.dirs.folders()), &[]).await;
-        client
+        self.client()
+            .await
             .request::<SessionStart>(&StartSessionRequest {
                 cwd: self.dirs.folder(folder).to_string_lossy().into_owned(),
                 cols: 80,
                 rows: 24,
-                ..request
+                ..StartSessionRequest::default()
             })
             .await
             .expect("start a session")
+    }
+
+    /// [`World::start_session`], with `prompt` said to it.
+    pub async fn start_conversation(&self, folder: &str, prompt: &str) -> SessionRecord {
+        let session = self.start_session(folder).await;
+        // The fake answers what is typed, and not a prompt it starts with.
+        self.client()
+            .await
+            .request::<SessionEnqueue>(&EnqueueMessageRequest {
+                host_session_id: session.id,
+                text: prompt.to_owned(),
+            })
+            .await
+            .expect("queue the first message");
+        session
+    }
+
+    async fn client(&self) -> TestClient {
+        TestClient::connect(&local_endpoint(&self.dirs.folders()), &["terminal"]).await
     }
 
     /// Stops the host and leaves its SSH server serving.
@@ -181,7 +179,7 @@ fn built(name: &str) -> PathBuf {
     let program = folder.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
     assert!(
         program.is_file(),
-        "{name} is not built: run `cargo build -p floti-host --bin floti --bin floti-fake-agent`"
+        "{name} is not built: run `cargo build -p floti-host --bin floti`"
     );
     program
 }

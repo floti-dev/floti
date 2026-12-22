@@ -2,7 +2,7 @@
 //! loopback, for the phone app in an emulator to connect to.
 //!
 //! ```text
-//! cargo build -p floti-host --bin floti --bin floti-fake-agent
+//! cargo build -p floti-host --bin floti
 //! cargo run -p floti-mobile-core --example proof_host --features proof-host -- 2222
 //! ```
 //!
