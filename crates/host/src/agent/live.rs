@@ -22,13 +22,17 @@ pub const BLOCK_TEXT_BYTES: usize = 1024 * 1024;
 
 /// A backend's conversations, readable while the agent writes them.
 pub trait LiveConversations: Send + Sync {
-    /// The file conversation `conversation_id` is kept in now, or `None`
-    /// while the agent has recorded nothing of it.
+    /// The folder every record is somewhere under. It may not be there yet.
+    fn root(&self) -> PathBuf;
+
+    /// The files conversation `conversation_id` is kept in now: none while
+    /// the agent has recorded nothing of it, and more than one where a record
+    /// was copied or moved with its project.
     ///
     /// # Errors
     ///
-    /// When where the agent keeps its records cannot be read.
-    fn record(&self, conversation_id: &str) -> Result<Option<PathBuf>>;
+    /// When none is found and a folder it could be in cannot be read.
+    fn records(&self, conversation_id: &str) -> Result<Vec<PathBuf>>;
 
     /// A reader of conversation `conversation_id`'s record, from its first
     /// line.

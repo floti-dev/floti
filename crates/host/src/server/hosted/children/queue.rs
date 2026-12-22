@@ -223,7 +223,7 @@ pub(super) struct FromClient {
 }
 
 /// How many of the messages that wait no more [`from_clients`] lists.
-const SETTLED_LISTED: i64 = 50;
+const SETTLED_LISTED: i64 = 10;
 
 /// The messages clients sent `child`, oldest first: every one that waits, and
 /// the latest [`SETTLED_LISTED`] of the others.
@@ -248,6 +248,21 @@ pub(super) fn from_clients(store: &Store, child: SessionId) -> Result<Vec<FromCl
             })
         })
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map_err(sql("read the messages clients queued"))
+}
+
+/// How many bytes of text clients have waiting for `child`.
+pub(super) fn waiting_from_clients(store: &Store, child: SessionId) -> Result<i64> {
+    store
+        .connection()
+        .query_row(
+            &format!(
+                "SELECT COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0) FROM agent_messages \
+                 WHERE child_session_id = ?1 AND parent_session_id IS NULL AND {WAITS}"
+            ),
+            [child.0],
+            |row| row.get(0),
+        )
         .map_err(sql("read the messages clients queued"))
 }
 

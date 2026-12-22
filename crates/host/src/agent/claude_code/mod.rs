@@ -983,8 +983,12 @@ impl Permissions for ClaudeCodeBackend {
 }
 
 impl LiveConversations for ClaudeCodeBackend {
-    fn record(&self, conversation_id: &str) -> Result<Option<PathBuf>> {
-        history::find(&self.settings.config_dir, &conversation_id.to_lowercase())
+    fn root(&self) -> PathBuf {
+        history::projects_dir(&self.settings.config_dir)
+    }
+
+    fn records(&self, conversation_id: &str) -> Result<Vec<PathBuf>> {
+        history::records(&self.settings.config_dir, conversation_id)
     }
 
     fn reader(&self, _conversation_id: &str) -> Box<dyn RecordReader> {

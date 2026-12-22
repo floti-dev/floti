@@ -158,7 +158,7 @@ struct Records(Arc<Hosted>);
 struct Followee {
     session: u64,
     tail: Option<Tail>,
-    /// Watches the record the tail reads.
+    /// Watches the record the tail reads, or for one to appear.
     watch: Option<RecordWatch>,
     wake: Arc<Notify>,
     state: ConversationState,
@@ -223,10 +223,13 @@ impl Followee {
             Some(tail) if tail.conversation_id() == conversation => tail,
             tail => tail.insert(Tail::new(Arc::clone(backend), conversation)),
         };
+        if self.watch.as_ref().is_some_and(RecordWatch::appeared) {
+            tail.look_again();
+        }
         match tail.read() {
             Ok(Found::NoRecord) => (ConversationState::None, Found::NoRecord),
             Ok(found) => (ConversationState::Ready, found),
-            Err(err) => (self.unknown(&err.to_string()), Found::Same),
+            Err(err) => (self.unknown(&conversation::without_path(&err)), Found::Same),
         }
     }
 
@@ -251,13 +254,9 @@ impl Followee {
     }
 
     fn watch_record(&mut self) {
-        let file = self.tail.as_ref().and_then(Tail::file);
-        if self.watch.as_ref().map(RecordWatch::file) != file {
-            self.watch = file.map(|file| RecordWatch::start(file, Arc::clone(&self.wake)));
-            // What was written before the watch began.
-            if self.watch.is_some() {
-                self.wake.notify_one();
-            }
+        let on = self.tail.as_ref().and_then(Tail::watched);
+        if self.watch.as_ref().map(RecordWatch::on) != on.as_ref() {
+            self.watch = on.map(|on| RecordWatch::start(on, Arc::clone(&self.wake)));
         }
     }
 

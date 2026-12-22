@@ -12,6 +12,13 @@
 //! (it was replaced or rewritten), and one an agent keeps compressed, which
 //! cannot be added to.
 //!
+//! **A conversation may be in two files**, where its project was copied or
+//! moved. The one last written is its record, so the tail starts afresh from
+//! another copy once the agent writes to that one. The copies known are
+//! compared at every read; the agent's folders are searched for them only
+//! when one of those goes, when asked ([`Tail::look_again`]), and every
+//! [`SEARCH_EVERY`].
+//!
 //! What a line means is the backend's ([`crate::agent::live`]). [`page`]
 //! reads a conversation once for the blocks before one a client has.
 //! [`watch`] says when a record may have grown.
@@ -24,7 +31,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use floti_protocol::channels::sessions::{
     BlockBody, CONVERSATION_BLOCKS, ConversationBlock, ConversationPage, ToolState,
@@ -35,7 +42,7 @@ use crate::agent::codex::lines::{self, Encoding};
 use crate::agent::live::{BlockChange, LiveConversations, RecordReader};
 use crate::{Error, Result};
 
-pub use watch::RecordWatch;
+pub use watch::{RecordWatch, Watched};
 
 /// The most bytes of blocks in one message: half a frame, which leaves the
 /// rest for how they are encoded.
@@ -44,6 +51,11 @@ pub const MESSAGE_BYTES: usize = floti_protocol::MAX_FRAME_LEN as usize / 2;
 /// How many of the bytes before the place a read got to are looked at again
 /// before the next: enough to tell an agent's record from any other text.
 const MARK_BYTES: u64 = 256;
+
+/// How long the files found for a conversation, or that there are none, stand
+/// before the agent's folders are searched again unasked. A search lists
+/// every one of them.
+const SEARCH_EVERY: Duration = Duration::from_secs(30);
 
 /// What a block takes in a message besides its texts: its id, time and the
 /// names of its fields.
@@ -195,10 +207,23 @@ impl Place {
     }
 }
 
+/// The last search of an agent's folders for a conversation's files.
+struct Search {
+    at: Instant,
+    /// Whether the folder they are under was there. Where it was not, a
+    /// search costs one look at it.
+    rooted: bool,
+    /// Why it could not tell, where it could not.
+    failed: Option<String>,
+}
+
 /// One conversation, followed.
 pub struct Tail {
     backend: Arc<dyn AgentBackend>,
     conversation_id: String,
+    /// The files it was in at the last search.
+    copies: Vec<PathBuf>,
+    search: Option<Search>,
     place: Option<Place>,
 }
 
@@ -208,6 +233,8 @@ impl Tail {
         Self {
             backend,
             conversation_id,
+            copies: Vec::new(),
+            search: None,
             place: None,
         }
     }
@@ -216,9 +243,22 @@ impl Tail {
         &self.conversation_id
     }
 
-    /// The record it reads, once it has read one.
-    pub fn file(&self) -> Option<&Path> {
-        self.place.as_ref().map(|place| place.file.as_path())
+    /// What to watch for the next change: the record it reads, or while it
+    /// has none the folder one would appear under, once that is there.
+    pub fn watched(&self) -> Option<Watched> {
+        if let Some(place) = &self.place {
+            return Some(Watched::Record(place.file.clone()));
+        }
+        let root = source(&self.backend).ok()?.root();
+        root.is_dir().then(|| Watched::Under {
+            root,
+            id: self.conversation_id.to_lowercase(),
+        })
+    }
+
+    /// The next read searches the agent's folders for the record.
+    pub fn look_again(&mut self) {
+        self.search = None;
     }
 
     /// The latest blocks, and whether there are any before them.
@@ -241,32 +281,62 @@ impl Tail {
     /// When the record cannot be found out or read. The next read starts
     /// from the record's start.
     pub fn read(&mut self) -> Result<Found> {
-        let found = self.read_on();
+        self.read_at(Instant::now())
+    }
+
+    fn read_at(&mut self, now: Instant) -> Result<Found> {
+        let found = self.read_on(now);
         if found.is_err() {
             self.place = None;
         }
         found
     }
 
-    fn read_on(&mut self) -> Result<Found> {
+    /// Brings [`copies`](Self::copies) up to `now`, searching only where the
+    /// last search does not stand any more.
+    fn find_copies(&mut self, source: &dyn LiveConversations, now: Instant) -> Result<()> {
+        let known = self.copies.len();
+        self.copies.retain(|file| file.is_file());
+        let stands = self.search.as_ref().is_some_and(|search| {
+            search.rooted && now.saturating_duration_since(search.at) < SEARCH_EVERY
+        });
+        // One that went was moved or compressed, or is gone.
+        if !stands || self.copies.len() < known {
+            let rooted = source.root().is_dir();
+            let found = source.records(&self.conversation_id);
+            self.search = Some(Search {
+                at: now,
+                rooted,
+                failed: found.as_ref().err().map(without_path),
+            });
+            match found {
+                Ok(files) => self.copies = files,
+                // The files known are still there to read.
+                Err(_) if !self.copies.is_empty() => {}
+                Err(err) => return Err(err),
+            }
+        }
+        match &self.search {
+            Some(Search {
+                failed: Some(why), ..
+            }) if self.copies.is_empty() => Err(Error::Refused(why.clone())),
+            _ => Ok(()),
+        }
+    }
+
+    fn read_on(&mut self, now: Instant) -> Result<Found> {
         let backend = Arc::clone(&self.backend);
         let source = source(&backend)?;
-        if self
-            .place
-            .as_ref()
-            .is_some_and(|place| !place.file.is_file())
-        {
-            // Moved or compressed since, or gone.
+        self.find_copies(source, now)?;
+        let reading = self.place.as_ref().map(|place| place.file.as_path());
+        let Some(file) = last_written(&self.copies, reading).map(Path::to_path_buf) else {
             self.place = None;
-        }
-        let mut afresh = self.place.is_none();
-        let mut place = match self.place.take() {
-            Some(place) => place,
-            None => match source.record(&self.conversation_id)? {
-                Some(file) => Place::at_start_of(file, source.reader(&self.conversation_id)),
-                None => return Ok(Found::NoRecord),
-            },
+            return Ok(Found::NoRecord);
         };
+        let held = self.place.take().filter(|place| place.file == file);
+        let mut afresh = held.is_none();
+        let mut place =
+            held.unwrap_or_else(|| Place::at_start_of(file, source.reader(&self.conversation_id)));
         let failed = |file: &Path| {
             let file = file.to_path_buf();
             move |err: io::Error| Error::path("read", &file, err)
@@ -346,14 +416,15 @@ pub fn page(
     limit: usize,
 ) -> Result<Option<ConversationPage>> {
     let source = source(backend)?;
-    let Some(file) = source.record(conversation_id)? else {
+    let copies = source.records(conversation_id)?;
+    let Some(file) = last_written(&copies, None) else {
         return Ok(None);
     };
     let mut reader = source.reader(conversation_id);
     let mut window = Window::new(limit.clamp(1, CONVERSATION_BLOCKS));
     let mut reached = false;
     let mut changes = Vec::new();
-    lines::for_each_line_from(&file, encoding_of(&file), 0, 0, |at, line| {
+    lines::for_each_line_from(file, encoding_of(file), 0, 0, |at, line| {
         reader.line(at, line, &mut changes);
         for change in changes.drain(..) {
             match change {
@@ -374,7 +445,7 @@ pub fn page(
             ControlFlow::Continue(())
         }
     })
-    .map_err(|err| Error::path("read", &file, err))?;
+    .map_err(|err| Error::path("read", file, err))?;
     Ok(reached.then(|| ConversationPage {
         blocks: window.blocks.into(),
         has_earlier: window.has_earlier,
@@ -385,6 +456,35 @@ fn source(backend: &Arc<dyn AgentBackend>) -> Result<&dyn LiveConversations> {
     backend
         .live_conversations()
         .ok_or_else(|| Error::backend(backend.id(), "read a live conversation"))
+}
+
+/// Which of a conversation's `copies` is its record: the one last written,
+/// the longer of two written at once, and `reading` of two alike. A plain one
+/// comes before a compressed one, which may still be being written.
+fn last_written<'a>(copies: &'a [PathBuf], reading: Option<&Path>) -> Option<&'a Path> {
+    let rank = |file: &Path| {
+        let meta = std::fs::metadata(file).ok()?;
+        Some((
+            encoding_of(file) == Encoding::Plain,
+            meta.modified().ok(),
+            meta.len(),
+        ))
+    };
+    copies
+        .iter()
+        .map(PathBuf::as_path)
+        .max_by_key(|file| (rank(file), Some(*file) == reading))
+}
+
+/// `err` for the host's log, which agents can read: without the record's
+/// path, which names the conversation.
+pub fn without_path(err: &Error) -> String {
+    match err {
+        Error::Path { action, source, .. } => {
+            format!("could not {action} the agent's records: {source}")
+        }
+        other => other.to_string(),
+    }
 }
 
 fn encoding_of(file: &Path) -> Encoding {

@@ -28,9 +28,14 @@ use crate::agent::transcript::parse_instant;
 use crate::server::hosted::{Hosted, session_id};
 use crate::server::records;
 use crate::session::SessionId;
+use crate::store::Store;
 
-/// The longest text taken, in bytes: a session's list of them fits a frame.
+/// The longest text taken, in bytes.
 const TEXT_BYTES: usize = 256 * 1024;
+
+/// The most text clients may have waiting for one session, in bytes. With
+/// [`TEXT_BYTES`] it keeps a session's list of messages within a frame.
+const WAITING_BYTES: usize = 1024 * 1024;
 
 /// Where a session's conversation is read.
 pub(crate) struct ConversationSource {
@@ -64,8 +69,9 @@ impl Hosted {
     ///
     /// # Errors
     ///
-    /// A sentence when the text is empty or past [`TEXT_BYTES`], or the session is unknown, has
-    /// ended or takes no typed turns.
+    /// A sentence when the text is empty or past [`TEXT_BYTES`], would take
+    /// what waits past [`WAITING_BYTES`], or the session is unknown, has ended
+    /// or takes no typed turns.
     pub(crate) fn enqueue_from_client(
         self: &Arc<Self>,
         session: u64,
@@ -73,12 +79,6 @@ impl Hosted {
     ) -> Result<u64, String> {
         if text.trim().is_empty() {
             return Err("There is no text to send.".to_owned());
-        }
-        if text.len() > TEXT_BYTES {
-            return Err(format!(
-                "The message is too long: at most {} KB is sent at once.",
-                TEXT_BYTES / 1024
-            ));
         }
         let id = session_id(session).ok_or_else(|| unknown(session))?;
         let message = {
@@ -99,7 +99,7 @@ impl Hosted {
             {
                 return Err("The session takes no messages: it is not an agent.".to_owned());
             }
-            queue::push(&store, id, Sender::Client, text, false).map_err(|err| err.to_string())?
+            push(&store, id, text)?
         };
         self.children.news.message_settled();
         let hosted = Arc::clone(self);
@@ -170,6 +170,26 @@ impl Hosted {
     }
 }
 
+/// Queues a client's `text` for session `id`, where it is not too long and
+/// there is room for it.
+fn push(store: &Store, id: SessionId, text: &str) -> Result<i64, String> {
+    if text.len() > TEXT_BYTES {
+        return Err(format!(
+            "The message is too long: at most {} KB is sent at once.",
+            TEXT_BYTES / 1024
+        ));
+    }
+    let waiting = queue::waiting_from_clients(store, id).map_err(|err| err.to_string())?;
+    if usize::try_from(waiting).unwrap_or(usize::MAX) > WAITING_BYTES - text.len() {
+        return Err(format!(
+            "Too much is waiting for this session: at most {} KB of messages wait at once. \
+             Take one back, or send this when some have been sent.",
+            WAITING_BYTES / 1024
+        ));
+    }
+    queue::push(store, id, Sender::Client, text, false).map_err(|err| err.to_string())
+}
+
 fn unknown(session: u64) -> String {
     format!("No session {session} is known to Floti on this host.")
 }
@@ -201,6 +221,26 @@ fn told(message: FromClient, held: Option<Hold>) -> ClientMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testkit::TestDirs;
+
+    #[test]
+    fn a_text_too_long_or_past_what_may_wait_for_a_session_is_refused() {
+        let dirs = TestDirs::new();
+        let store = Store::open(&dirs.data).unwrap();
+        let id = SessionId(5);
+        // Two bytes a character: bytes are what a frame holds.
+        let longest = "é".repeat(TEXT_BYTES / 2);
+        let refused = push(&store, id, &format!("{longest}x")).unwrap_err();
+        assert!(refused.contains("too long"), "{refused}");
+        let queued: Vec<i64> = (0..WAITING_BYTES / TEXT_BYTES)
+            .map(|_| push(&store, id, &longest).unwrap())
+            .collect();
+        let refused = push(&store, id, "x").unwrap_err();
+        assert!(refused.contains("Too much is waiting"), "{refused}");
+        push(&store, SessionId(6), "x").expect("another session has its own room");
+        queue::delivered(&store, queued[0]).unwrap();
+        push(&store, id, "x").expect("one sent makes room");
+    }
 
     #[test]
     fn a_message_says_where_it_stands_and_why_it_waits_only_while_it_does() {

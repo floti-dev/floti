@@ -700,8 +700,13 @@ impl Resumer for AntigravityBackend {
 /// Its transcripts under `brain/` in its state root, read and never
 /// written.
 impl LiveConversations for AntigravityBackend {
-    fn record(&self, conversation_id: &str) -> Result<Option<PathBuf>> {
+    fn root(&self) -> PathBuf {
+        self.settings.state_dir.join("brain")
+    }
+
+    fn records(&self, conversation_id: &str) -> Result<Vec<PathBuf>> {
         history::record(&self.settings.state_dir, conversation_id)
+            .map(|file| file.into_iter().collect())
     }
 
     fn reader(&self, conversation_id: &str) -> Box<dyn RecordReader> {

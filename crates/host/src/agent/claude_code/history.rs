@@ -12,6 +12,8 @@
 //! own `uuid`, because a forked conversation copies its parent's rows.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs::{DirEntry, ReadDir};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -87,7 +89,7 @@ pub(super) fn holds(config_dir: &Path, id: &str) -> Result<bool> {
 /// The transcript holding conversation `id` (lower-cased) now. Where the
 /// last listing found it, which spares a scan of every project folder for
 /// each conversation a pass reads; a scan when it has moved.
-pub(super) fn find(config_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
+fn find(config_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
     let listed = SEEN
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -104,50 +106,120 @@ pub(super) fn find(config_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
     }
 }
 
-/// Each conversation id with its transcript. Where one id is in two project
-/// folders the larger file is kept, the fuller record of the two.
-pub(super) fn transcripts(config_dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
-    let projects = config_dir.join("projects");
-    let entries = match std::fs::read_dir(&projects) {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
-        Err(source) => return Err(Error::path("list", &projects, source)),
-    };
-    let mut found: BTreeMap<String, (PathBuf, u64)> = BTreeMap::new();
-    for project in entries.flatten() {
-        let Ok(kind) = project.file_type() else {
-            continue;
-        };
-        if !kind.is_dir() {
-            continue;
+/// The folder of project folders.
+pub(super) fn projects_dir(config_dir: &Path) -> PathBuf {
+    config_dir.join("projects")
+}
+
+/// Every transcript of conversation `id`: one in each project folder that
+/// holds it.
+///
+/// # Errors
+///
+/// When none is found and a project folder could not be listed: it may be
+/// the one that holds it.
+pub(super) fn records(config_dir: &Path, id: &str) -> Result<Vec<PathBuf>> {
+    records_listed_by(config_dir, id, list)
+}
+
+fn records_listed_by(
+    config_dir: &Path,
+    id: &str,
+    list: impl Fn(&Path) -> io::Result<ReadDir>,
+) -> Result<Vec<PathBuf>> {
+    let id = id.to_lowercase();
+    let mut found = Vec::new();
+    let skipped = walk(config_dir, list, |held, file| {
+        if held == id {
+            found.push(file.path());
         }
-        let Ok(files) = std::fs::read_dir(project.path()) else {
-            continue;
-        };
-        for file in files.flatten() {
-            let path = file.path();
-            let Some(id) = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .and_then(|name| name.strip_suffix(".jsonl"))
-                .filter(|stem| is_uuid(stem))
-                .map(str::to_lowercase)
-            else {
-                continue;
-            };
-            let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
-            match found.get(&id) {
-                Some((_, kept)) if *kept >= size => {}
-                _ => {
-                    found.insert(id, (path, size));
-                }
+    })?;
+    match skipped {
+        Some(err) if found.is_empty() => Err(err),
+        _ => Ok(found),
+    }
+}
+
+/// Each conversation id with its transcript. Where one id is in two project
+/// folders the larger file is kept, the fuller record of the two. A project
+/// folder that cannot be listed is skipped.
+pub(super) fn transcripts(config_dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
+    let mut found: BTreeMap<String, (PathBuf, u64)> = BTreeMap::new();
+    walk(config_dir, list, |id, file| {
+        let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+        match found.get(&id) {
+            Some((_, kept)) if *kept >= size => {}
+            _ => {
+                found.insert(id, (file.path(), size));
             }
         }
-    }
+    })?;
     Ok(found
         .into_iter()
         .map(|(id, (path, _))| (id, path))
         .collect())
+}
+
+fn list(folder: &Path) -> io::Result<ReadDir> {
+    std::fs::read_dir(folder)
+}
+
+/// Gives `each` every transcript with its conversation's id. The first
+/// failure to list a project folder, which is passed over; one that went
+/// meanwhile holds nothing and is no failure.
+fn walk(
+    config_dir: &Path,
+    list: impl Fn(&Path) -> io::Result<ReadDir>,
+    mut each: impl FnMut(String, &DirEntry),
+) -> Result<Option<Error>> {
+    let projects = projects_dir(config_dir);
+    let entries = match list(&projects) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => return Err(Error::path("list", &projects, source)),
+    };
+    let mut skipped = None;
+    let mut skip = |folder: &Path, source: io::Error| {
+        if source.kind() != io::ErrorKind::NotFound {
+            skipped.get_or_insert_with(|| Error::path("list", folder, source));
+        }
+    };
+    for project in entries {
+        let project = match project.and_then(|entry| Ok((entry.file_type()?, entry.path()))) {
+            Ok((kind, path)) if kind.is_dir() => path,
+            Ok(_) => continue,
+            Err(err) => {
+                skip(&projects, err);
+                continue;
+            }
+        };
+        let files = match list(&project) {
+            Ok(files) => files,
+            Err(err) => {
+                skip(&project, err);
+                continue;
+            }
+        };
+        for file in files {
+            let file = match file {
+                Ok(file) => file,
+                Err(err) => {
+                    skip(&project, err);
+                    continue;
+                }
+            };
+            let id = file
+                .file_name()
+                .to_str()
+                .and_then(|name| name.strip_suffix(".jsonl"))
+                .filter(|stem| is_uuid(stem))
+                .map(str::to_lowercase);
+            if let Some(id) = id {
+                each(id, &file);
+            }
+        }
+    }
+    Ok(skipped)
 }
 
 fn is_uuid(text: &str) -> bool {
@@ -319,6 +391,31 @@ mod tests {
             "timestamp": "2025-10-09T08:53:20.000Z",
             "message": { "content": content },
         })
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_listed_is_an_error_only_where_the_transcript_is_not_found() {
+        const ID: &str = "0b9e2f6a-1c1d-4a57-9d2e-5c0f3a7b8d10";
+        let dirs = crate::testkit::TestDirs::new();
+        let config_dir = dirs.home.join(".claude");
+        let folder = |name: &str| projects_dir(&config_dir).join(name);
+        for name in ["open", "shut"] {
+            std::fs::create_dir_all(folder(name)).unwrap();
+        }
+        let look = || {
+            records_listed_by(&config_dir, ID, |path| {
+                if path.ends_with("shut") {
+                    Err(io::ErrorKind::PermissionDenied.into())
+                } else {
+                    list(path)
+                }
+            })
+        };
+        assert!(look().is_err(), "it may be in the folder not listed");
+        assert_eq!(records(&config_dir, ID).unwrap(), Vec::<PathBuf>::new());
+        let file = folder("open").join(format!("{ID}.jsonl"));
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(look().unwrap(), [file]);
     }
 
     #[test]

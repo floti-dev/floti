@@ -104,7 +104,6 @@ fn state(block: &ConversationBlock) -> ToolState {
 fn a_tail_reads_the_record_once_then_only_what_was_added() {
     let fx = Fixture::new();
     let mut tail = fx.tail();
-    assert_eq!(tail.read().unwrap(), Found::NoRecord);
     fx.write(&(prompt("u1") + &call("a1")));
     assert_eq!(tail.read().unwrap(), Found::Afresh);
     let (blocks, has_earlier) = tail.latest();
@@ -180,11 +179,58 @@ fn a_record_that_goes_is_none_and_one_that_cannot_be_read_is_an_error() {
     let projects = fx.file.ancestors().nth(2).unwrap();
     std::fs::remove_dir_all(projects).unwrap();
     std::fs::write(projects, "").unwrap();
-    assert!(tail.read().is_err());
+    tail.look_again();
+    let why = without_path(&tail.read().unwrap_err());
+    assert!(!why.contains("projects") && !why.contains(ID), "{why}");
     std::fs::remove_file(projects).unwrap();
     std::fs::create_dir_all(fx.file.parent().unwrap()).unwrap();
     fx.write(&prompt("u2"));
     assert_eq!(tail.read().unwrap(), Found::Afresh);
+}
+
+#[test]
+fn a_tail_moves_to_the_copy_its_agent_writes_to() {
+    let fx = Fixture::new();
+    fx.write(&prompt("u1"));
+    let other = fx.file.parent().unwrap().with_file_name("C--work-copy");
+    std::fs::create_dir_all(&other).unwrap();
+    let other = other.join(fx.file.file_name().unwrap());
+    std::fs::copy(&fx.file, &other).unwrap();
+    let mut tail = fx.tail();
+    assert_eq!(tail.read().unwrap(), Found::Afresh);
+    assert_eq!(tail.read().unwrap(), Found::Same, "two alike");
+    let Some(Watched::Record(reading)) = tail.watched() else {
+        panic!("it reads one of them");
+    };
+    let written = if reading == other { &fx.file } else { &other };
+    OpenOptions::new()
+        .append(true)
+        .open(written)
+        .unwrap()
+        .write_all(prompt("u2").as_bytes())
+        .unwrap();
+    assert_eq!(tail.read().unwrap(), Found::Afresh);
+    assert_eq!(ids(&tail.latest().0), ["u1:0", "u2:0"]);
+    assert_eq!(tail.watched(), Some(Watched::Record(written.clone())));
+    assert_eq!(tail.read().unwrap(), Found::Same);
+}
+
+#[test]
+fn a_missing_record_is_searched_for_when_asked_and_now_and_then() {
+    let fx = Fixture::new();
+    let start = Instant::now();
+    let mut asked = fx.tail();
+    let mut waited = fx.tail();
+    for tail in [&mut asked, &mut waited] {
+        assert_eq!(tail.read_at(start).unwrap(), Found::NoRecord);
+        assert!(matches!(tail.watched(), Some(Watched::Under { .. })));
+    }
+    fx.write(&prompt("u1"));
+    let early = start + SEARCH_EVERY / 2;
+    assert_eq!(waited.read_at(early).unwrap(), Found::NoRecord);
+    asked.look_again();
+    assert_eq!(asked.read_at(early).unwrap(), Found::Afresh);
+    assert_eq!(waited.read_at(start + SEARCH_EVERY).unwrap(), Found::Afresh);
 }
 
 #[test]

@@ -796,8 +796,12 @@ impl Resumer for CodexBackend {
 
 /// Its rollouts under `$CODEX_HOME/sessions`, read and never written.
 impl LiveConversations for CodexBackend {
-    fn record(&self, conversation_id: &str) -> Result<Option<PathBuf>> {
-        history::find(&self.sessions_dir(), &conversation_id.to_lowercase())
+    fn root(&self) -> PathBuf {
+        self.sessions_dir()
+    }
+
+    fn records(&self, conversation_id: &str) -> Result<Vec<PathBuf>> {
+        history::records(&self.sessions_dir(), conversation_id)
     }
 
     fn reader(&self, conversation_id: &str) -> Box<dyn RecordReader> {
