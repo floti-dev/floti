@@ -1,11 +1,13 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
 import { DefaultTheme, NavigationContainer, type Theme as NavigationTheme } from '@react-navigation/native'
-import { createNativeStackNavigator } from '@react-navigation/native-stack'
+import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack'
 import { useMemo } from 'react'
 import { useStore, useHosts } from '../hosts'
 import { ConnectingScreen } from '../screens/ConnectingScreen'
 import { AddHostScreen, EditHostScreen } from '../screens/HostFormScreens'
 import { HostScreen, KeyScreen, RemoveHostSheet } from '../screens/HostScreens'
+import { NewSessionSheet } from '../screens/NewSessionSheet'
+import { SessionMenuSheet } from '../screens/SessionMenuSheet'
 import { SessionsScreen } from '../screens/SessionsScreen'
 import { SettingsScreen } from '../screens/SettingsScreen'
 import { WelcomeScreen } from '../screens/WelcomeScreen'
@@ -21,6 +23,13 @@ export function Navigation() {
   const theme = useTheme()
   const reducedMotion = useReducedMotion()
   const look = useMemo(() => navigationTheme(theme), [theme])
+  const sheet: NativeStackNavigationOptions = {
+    presentation: 'formSheet',
+    animation: reducedMotion ? 'none' : 'slide_from_bottom',
+    sheetAllowedDetents: 'fitToContents',
+    sheetCornerRadius: radius.well,
+    contentStyle: { backgroundColor: theme.colors.surface }
+  }
   return (
     <NavigationContainer theme={look}>
       <Stack.Navigator
@@ -39,17 +48,9 @@ export function Navigation() {
         <Stack.Screen name="Host" component={HostScreen} />
         <Stack.Screen name="EditHost" component={EditHostScreen} />
         <Stack.Screen name="Key" component={KeyScreen} />
-        <Stack.Screen
-          name="RemoveHost"
-          component={RemoveHostSheet}
-          options={{
-            presentation: 'formSheet',
-            animation: reducedMotion ? 'none' : 'slide_from_bottom',
-            sheetAllowedDetents: 'fitToContents',
-            sheetCornerRadius: radius.well,
-            contentStyle: { backgroundColor: theme.colors.surface }
-          }}
-        />
+        <Stack.Screen name="RemoveHost" component={RemoveHostSheet} options={sheet} />
+        <Stack.Screen name="NewSession" component={NewSessionSheet} options={sheet} />
+        <Stack.Screen name="SessionMenu" component={SessionMenuSheet} options={sheet} />
       </Stack.Navigator>
     </NavigationContainer>
   )

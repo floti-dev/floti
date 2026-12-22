@@ -39,7 +39,9 @@ export function sessionsOf(
 ): HostSession[] {
   const activities = new Map(activity.map((each) => [each.id, each]))
   const lives = new Map(live.map((each) => [each.hostSessionId, each]))
-  const sessions = records.map((record): HostSession => {
+  // The host lists the stopped children a parent keeps too, which are its to resume and nobody's to see.
+  const running = records.filter(({ kept }) => kept !== true)
+  const sessions = running.map((record): HostSession => {
     const now = activities.get(record.id)
     const status = lives.get(record.id)
     const doing = now?.activity ?? null
@@ -54,6 +56,7 @@ export function sessionsOf(
       branch: record.branch,
       parentId: record.parentId ?? null,
       parentName: record.parentName ?? null,
+      outlives: record.outlive === true,
       command: record.command ?? null,
       state: doing ? STATES[doing] : 'unknown',
       since: sinceMs === null ? null : sinceMs + ahead,

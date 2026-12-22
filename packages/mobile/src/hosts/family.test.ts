@@ -11,6 +11,7 @@ const session = (id: number, parentId: number | null = null): HostSession => ({
   branch: null,
   parentId,
   parentName: null,
+  outlives: false,
   command: null,
   state: 'working',
   since: null,

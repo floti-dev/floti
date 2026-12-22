@@ -1,5 +1,6 @@
 import { File, Directory, Paths } from 'expo-file-system'
 import * as SecureStore from 'expo-secure-store'
+import type { LastStart } from '../launch/draft'
 import type { HostBook, SavedHost, SessionsCache } from '../runtime/ports'
 import type { HostId, HostSessions } from '../runtime/types'
 import { THIS_PHONE_ONLY } from './keys'
@@ -37,22 +38,28 @@ export const hostBook: HostBook = {
   }
 }
 
-const FOLDER = new Directory(Paths.document, 'sessions')
-
-const fileOf = (id: HostId) => new File(FOLDER, `${id}.json`)
-
-/** Each host's last session list, in a file of its own that only the app can read. */
-export const sessionsCache: SessionsCache = {
-  async load(id) {
-    const file = fileOf(id)
-    return file.exists ? (JSON.parse(await file.text()) as HostSessions) : null
-  },
-  async save(id, sessions) {
-    FOLDER.create({ intermediates: true, idempotent: true })
-    await fileOf(id).write(JSON.stringify(sessions))
-  },
-  async remove(id) {
-    const file = fileOf(id)
-    if (file.exists) file.delete()
+/** One file for each host in a folder that only the app can read. */
+function filesIn<T>(name: string) {
+  const folder = new Directory(Paths.document, name)
+  const fileOf = (id: HostId) => new File(folder, `${id}.json`)
+  return {
+    async load(id: HostId): Promise<T | null> {
+      const file = fileOf(id)
+      return file.exists ? (JSON.parse(await file.text()) as T) : null
+    },
+    async save(id: HostId, value: T): Promise<void> {
+      folder.create({ intermediates: true, idempotent: true })
+      await fileOf(id).write(JSON.stringify(value))
+    },
+    async remove(id: HostId): Promise<void> {
+      const file = fileOf(id)
+      if (file.exists) file.delete()
+    }
   }
 }
+
+/** Each host's last session list. */
+export const sessionsCache: SessionsCache = filesIn<HostSessions>('sessions')
+
+/** What the user started last on each host. */
+export const lastStarts = filesIn<LastStart>('starts')
