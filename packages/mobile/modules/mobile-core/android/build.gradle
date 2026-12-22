@@ -1,0 +1,13 @@
+// Only packages the Rust library: nothing here is compiled. The library is
+// opened by @ubjs/react-native, the app's own dependency.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.floti.mobilecore'
+version = '0.1.0'
+
+android {
+  namespace 'dev.floti.mobilecore'
+}

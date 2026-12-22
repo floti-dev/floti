@@ -1,5 +1,7 @@
 packages:
   - packages/*
+  # The phone app is a workspace of its own, with Expo's React.
+  - '!packages/mobile'
   - examples/*
 
 ignoredBuiltDependencies:

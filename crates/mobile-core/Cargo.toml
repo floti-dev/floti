@@ -1,0 +1,39 @@
+[package]
+name = "floti-mobile-core"
+version = "0.1.0"
+description = "What Floti's phone app talks to a host through: floti-protocol over SSH, exposed to React Native"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# `cdylib` is what Android loads and iOS wraps in a framework, `staticlib` is
+# there for an iOS link, and `lib` is what the crate's own tests link.
+[lib]
+name = "floti_mobile_core"
+path = "src/lib.rs"
+crate-type = ["cdylib", "staticlib", "lib"]
+
+# An isolated host with fake sessions behind an SSH server on loopback, for a
+# phone emulator to connect to. Run by hand, so nothing builds it by default.
+[[example]]
+name = "proof_host"
+path = "examples/proof_host.rs"
+required-features = ["proof-host"]
+
+[features]
+proof-host = []
+
+[dependencies]
+async-trait.workspace = true
+bytes.workspace = true
+floti-protocol.workspace = true
+russh.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+uniffi.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+floti-host = { path = "../host", features = ["testkit"] }
+p256.workspace = true

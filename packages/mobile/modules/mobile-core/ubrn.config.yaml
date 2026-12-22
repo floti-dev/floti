@@ -1,0 +1,12 @@
+# How uniffi-bindgen-react-native builds crates/mobile-core
+# (scripts/build-core.mjs runs it).
+rust:
+  directory: ../../../..
+  manifestPath: crates/mobile-core/Cargo.toml
+android:
+  apiLevel: 24
+  # Keeps the lockfile as it is.
+  cargoExtras: ["--locked"]
+jsi2:
+  ts: src/generated
+  androidTargets: [arm64-v8a, x86_64]

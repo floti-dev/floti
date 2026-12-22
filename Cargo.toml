@@ -20,6 +20,9 @@ publish = false
 
 [workspace.dependencies]
 alacritty_terminal = "0.26"
+# Async methods on a trait the phone app implements in JavaScript, in the form
+# uniffi exports.
+async-trait = "0.1"
 # The Files view's sanitiser: rendered markdown keeps no script, event handler
 # or address it does not allow.
 ammonia = "4"
@@ -66,6 +69,9 @@ notify = "8"
 # Reads the PE resources of the built floti.exe, for the test that it
 # carries the app's icon. A dev-dependency only.
 object = { version = "0.41", default-features = false, features = ["read_core", "pe"] }
+# A keystore that signs in the phone core's tests. A dev-dependency only: the
+# phone's own key never leaves its OS keystore.
+p256 = { version = "0.14", features = ["ecdsa"] }
 portable-pty = "0.9"
 # floti.fetch's transport: rustls with ring (no C toolchain beyond the
 # compiler, and a static Linux binary), the system proxy, and no cookies,
@@ -74,6 +80,18 @@ reqwest = { version = "=0.13.5", default-features = false, features = [
     "http2",
     "rustls-no-provider",
     "system-proxy",
+] }
+# The phone's SSH client, which has no ssh of the user's to run. On ring, as
+# rustls below is, so no build needs aws-lc's C toolchain; without RSA, SHA-1,
+# CBC or finite-field Diffie-Hellman, which every OpenSSH a host runs on has
+# better than.
+russh = { version = "=0.66.2", default-features = false, features = [
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-ecdh",
+    "kex-mlkem",
+    "key-ecdsa",
+    "ring",
 ] }
 rustls = { version = "=0.23.46", default-features = false, features = [
     "ring",
@@ -147,6 +165,10 @@ tokio = { version = "1", features = [
     "time",
 ] }
 ts-rs = { version = "11", features = ["serde-compat", "no-serde-warnings"] }
+# The phone core's bindings for React Native. The version
+# uniffi-bindgen-react-native in packages/mobile is built on; they move
+# together.
+uniffi = { version = "=0.31.0", default-features = false }
 # WHATWG URLs, for a plugin isolate's URL and URLSearchParams.
 url = "=2.5.8"
 windows-sys = { version = "0.61", features = [

@@ -24,6 +24,10 @@ export default tseslint.config(
       '**/*.generated.ts',
       // The Cargo workspace's build output.
       'target/**',
+      // The phone app's generated native projects and bindings.
+      'packages/mobile/android/**',
+      'packages/mobile/ios/**',
+      'packages/mobile/modules/*/src/generated/**',
       // Agent worktrees: whole checkouts of this repository, linted in their own right.
       '.claude/worktrees/**'
     ]

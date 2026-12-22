@@ -1,0 +1,8 @@
+# The phone app is a workspace of its own, outside the repository's: Expo pins
+# its own React, and the desktop's packaging is proven against the root's
+# hoisted node_modules. Run pnpm in this folder for the app.
+packages:
+  - .
+
+# React Native's Gradle and CocoaPods scripts expect a flat node_modules.
+nodeLinker: hoisted

@@ -1,0 +1,12 @@
+# `pnpm prebuild` writes the native projects from app.json.
+/android/
+/ios/
+.expo/
+expo-env.d.ts
+
+# `pnpm core:android` builds these from crates/mobile-core.
+/modules/mobile-core/android/src/main/jniLibs/
+/modules/mobile-core/src/generated/
+
+# Gradle's output for the modules.
+/modules/*/android/build/

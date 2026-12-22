@@ -1,0 +1,418 @@
+//! The SSH half of a connection: reaching the server, holding it to its
+//! pinned key, authenticating with a signature the OS keystore makes, and
+//! running `floti connect` there.
+//!
+//! The server's key is learned at the first connection and held to from then
+//! on; nothing skips the check.
+
+use std::borrow::Cow;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use bytes::Bytes;
+use russh::client::{self, Handle};
+use russh::keys::agent::AgentIdentity;
+use russh::keys::ssh_key::Signature;
+use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PublicKey, PublicKeyOrCertificate};
+use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Preferred};
+use tokio::net::TcpStream;
+
+use crate::error::{ConnectError, SignError};
+use crate::signature::ssh_blob;
+
+/// How long the server's address may take to accept a connection.
+const REACH_DEADLINE: Duration = Duration::from_secs(10);
+
+/// How often a quiet connection asks the server whether it is still there. A
+/// connection three go unanswered on has ended.
+const KEEPALIVE: Duration = Duration::from_secs(20);
+
+/// The most of a program's standard error that is kept, from its start.
+const STDERR_LIMIT: usize = 4 * 1024;
+
+/// The most a program run for its answer may write.
+const ANSWER_LIMIT: usize = 4 * 1024;
+
+/// The phone's SSH key, held by the OS keystore: the app implements it.
+#[uniffi::export(with_foreign)]
+#[async_trait::async_trait]
+pub trait SshSigner: Send + Sync {
+    /// ECDSA on P-256 over the SHA-256 of `data`, as the keystore answers:
+    /// DER, X9.62's `SEQUENCE { r, s }`.
+    async fn sign(&self, data: Vec<u8>) -> Result<Vec<u8>, SignError>;
+}
+
+/// Where the SSH server is and who to be there.
+#[derive(Debug, Clone)]
+pub struct SshTarget {
+    pub host: String,
+    pub port: u16,
+    pub user: String,
+}
+
+impl SshTarget {
+    /// The host as errors name it.
+    pub fn at(&self) -> &str {
+        &self.host
+    }
+}
+
+/// An SSH login on the host's computer.
+pub struct SshSession {
+    handle: Handle<ServerCheck>,
+    server_key: PublicKey,
+    at: String,
+}
+
+impl SshSession {
+    /// Logs in to `target` as the holder of `key`, whose signatures `signer`
+    /// makes. A server that proves another key than `pinned` is refused
+    /// before anything is authenticated to it.
+    pub async fn open(
+        target: &SshTarget,
+        pinned: Option<PublicKey>,
+        key: PublicKey,
+        signer: Arc<dyn SshSigner>,
+    ) -> Result<Self, ConnectError> {
+        let at = target.at().to_owned();
+        let unreachable = |reason: String| ConnectError::Unreachable {
+            at: at.clone(),
+            reason,
+        };
+        let address = (target.host.as_str(), target.port);
+        let stream = tokio::time::timeout(REACH_DEADLINE, TcpStream::connect(address))
+            .await
+            .map_err(|_| unreachable("nothing answered in time".to_owned()))?
+            .map_err(|err| unreachable(err.to_string()))?;
+        // Keystrokes are small and must not wait for one another.
+        stream
+            .set_nodelay(true)
+            .map_err(|err| unreachable(err.to_string()))?;
+
+        let offered = Arc::new(Mutex::new(None));
+        let check = ServerCheck {
+            pinned: pinned.clone(),
+            offered: Arc::clone(&offered),
+        };
+        let connected =
+            client::connect_stream(Arc::new(config(pinned.as_ref())), stream, check).await;
+        let offered = offered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let mut handle = match (connected, &pinned, &offered) {
+            (Ok(handle), _, _) => handle,
+            (Err(_), Some(pinned), Some(offered)) if !same_key(pinned, offered) => {
+                return Err(ConnectError::SshHostKeyChanged {
+                    at,
+                    pinned: fingerprint(pinned),
+                    offered: fingerprint(offered),
+                });
+            }
+            (Err(err), _, _) => return Err(unreachable(err.to_string())),
+        };
+        let server_key = offered.ok_or_else(|| unreachable("it proved no key".to_owned()))?;
+
+        let signed = handle
+            .authenticate_publickey_with(&target.user, key, None, &mut KeystoreAuth(signer))
+            .await;
+        match signed {
+            Ok(result) if result.success() => Ok(Self {
+                handle,
+                server_key,
+                at,
+            }),
+            Ok(_) => Err(ConnectError::SshKeyRefused { at }),
+            Err(AuthError::Sign(reason)) => Err(ConnectError::SigningFailed { reason }),
+            Err(AuthError::Ssh) => Err(ConnectError::Failed {
+                at,
+                reason: "the SSH server ended the login".to_owned(),
+            }),
+        }
+    }
+
+    /// The key the server proved.
+    pub fn server_key(&self) -> &PublicKey {
+        &self.server_key
+    }
+
+    /// Runs `line` in the login's shell there.
+    pub async fn run(&self, line: &str) -> Result<RemoteProgram, ConnectError> {
+        let failed = |err: russh::Error| ConnectError::Failed {
+            at: self.at.clone(),
+            reason: err.to_string(),
+        };
+        let channel = self.handle.channel_open_session().await.map_err(failed)?;
+        channel.exec(true, line).await.map_err(failed)?;
+        let (read, write) = channel.split();
+        Ok(RemoteProgram {
+            output: RemoteOutput {
+                read,
+                stderr: Vec::new(),
+                status: None,
+            },
+            input: write,
+        })
+    }
+
+    /// Runs `line` to its end and answers what it wrote on standard output.
+    /// One that fails is the error [`RemoteOutput::failure`] makes of it.
+    pub async fn answer(&self, line: &str) -> Result<String, ConnectError> {
+        let RemoteProgram { mut output, input } = self.run(line).await?;
+        // Its standard input ends at once: it is asked nothing more. A
+        // program already gone has no input to end.
+        let _ = input.eof().await;
+        let mut answer = Vec::new();
+        while let Some(data) = output.next().await {
+            if answer.len() + data.len() > ANSWER_LIMIT {
+                return Err(ConnectError::Failed {
+                    at: self.at.clone(),
+                    reason: format!("`{line}` answered more than was asked"),
+                });
+            }
+            answer.extend_from_slice(&data);
+        }
+        match output.status {
+            Some(0) => Ok(String::from_utf8_lossy(&answer).into_owned()),
+            _ => Err(output.failure(&self.at)),
+        }
+    }
+
+    /// Says goodbye to the server.
+    pub async fn close(&self) {
+        // A connection already gone has nobody to say it to.
+        let _ = self
+            .handle
+            .disconnect(russh::Disconnect::ByApplication, "", "")
+            .await;
+    }
+}
+
+/// A program running on the host's computer.
+pub struct RemoteProgram {
+    pub output: RemoteOutput,
+    pub input: ChannelWriteHalf<client::Msg>,
+}
+
+/// What a remote program writes, and how it ended.
+pub struct RemoteOutput {
+    read: ChannelReadHalf,
+    stderr: Vec<u8>,
+    status: Option<u32>,
+}
+
+impl RemoteOutput {
+    /// The next bytes of its standard output, or `None` once it has ended.
+    /// Its standard error and exit status are kept on the way.
+    pub async fn next(&mut self) -> Option<Bytes> {
+        loop {
+            match self.read.wait().await? {
+                ChannelMsg::Data { data } => return Some(data),
+                ChannelMsg::ExtendedData { data, .. } => {
+                    let room = STDERR_LIMIT.saturating_sub(self.stderr.len());
+                    self.stderr.extend_from_slice(&data[..data.len().min(room)]);
+                }
+                ChannelMsg::ExitStatus { exit_status } => self.status = Some(exit_status),
+                // The server would not run it.
+                ChannelMsg::Failure | ChannelMsg::Close => return None,
+                // An exit status may follow the end of its output.
+                _ => {}
+            }
+        }
+    }
+
+    /// Its exit status, once the server has said it.
+    pub fn status(&self) -> Option<u32> {
+        self.status
+    }
+
+    /// Why a `floti connect` that ended early did, from its status and what
+    /// it said.
+    pub fn failure(&self, at: &str) -> ConnectError {
+        remote_failure(self.status, &String::from_utf8_lossy(&self.stderr), at)
+    }
+}
+
+/// `floti connect`'s status when no host is running (`ConnectExit::NoHost`).
+const NO_HOST: u32 = 3;
+
+/// A POSIX shell's status for a program it does not find, and `cmd`'s.
+const NOT_FOUND: [u32; 2] = [127, 9009];
+
+/// What `cmd` and PowerShell say of a program they do not find, which they
+/// can also end with a plain 1.
+const NOT_RECOGNIZED: &str = "is not recognized";
+
+fn remote_failure(status: Option<u32>, stderr: &str, at: &str) -> ConnectError {
+    let at = at.to_owned();
+    match status {
+        Some(NO_HOST) => ConnectError::NoHostRunning { at },
+        Some(status) if NOT_FOUND.contains(&status) || stderr.contains(NOT_RECOGNIZED) => {
+            ConnectError::FlotiNotFound { at }
+        }
+        _ => {
+            let said = stderr.lines().map(str::trim).rfind(|line| !line.is_empty());
+            let reason = match (said, status) {
+                (Some(said), _) => said.to_owned(),
+                (None, Some(status)) => format!("`floti connect` ended with status {status}"),
+                (None, None) => "the SSH connection ended".to_owned(),
+            };
+            ConnectError::Failed { at, reason }
+        }
+    }
+}
+
+/// The client's settings: russh's own safe algorithms, asking first for the
+/// kind of key the server is pinned by, so a server with several still
+/// proves the one that was learned.
+fn config(pinned: Option<&PublicKey>) -> client::Config {
+    let mut preferred = Preferred::DEFAULT;
+    if let Some(pinned) = pinned {
+        let kind = pinned.algorithm();
+        let mut kinds: Vec<Algorithm> = preferred.key.to_vec();
+        kinds.sort_by_key(|other| *other != kind);
+        preferred.key = Cow::Owned(kinds);
+    }
+    client::Config {
+        preferred,
+        keepalive_interval: Some(KEEPALIVE),
+        nodelay: true,
+        ..client::Config::default()
+    }
+}
+
+/// Holds the server to the pinned key, and says which one it proved.
+struct ServerCheck {
+    pinned: Option<PublicKey>,
+    offered: Arc<Mutex<Option<PublicKey>>>,
+}
+
+impl client::Handler for ServerCheck {
+    type Error = russh::Error;
+
+    async fn check_server_key(
+        &mut self,
+        server: &PublicKeyOrCertificate,
+    ) -> Result<bool, Self::Error> {
+        // No certificate kind is offered, so none is ever proven.
+        let PublicKeyOrCertificate::PublicKey { key, .. } = server else {
+            return Ok(false);
+        };
+        let accepted = self
+            .pinned
+            .as_ref()
+            .is_none_or(|pinned| same_key(pinned, key));
+        *self.offered.lock().unwrap_or_else(PoisonError::into_inner) = Some(key.clone());
+        Ok(accepted)
+    }
+}
+
+/// Whether two keys are the same key, whatever their comments say.
+fn same_key(one: &PublicKey, other: &PublicKey) -> bool {
+    one.key_data() == other.key_data()
+}
+
+fn fingerprint(key: &PublicKey) -> String {
+    key.fingerprint(HashAlg::Sha256).to_string()
+}
+
+/// The keystore as russh asks it to sign.
+struct KeystoreAuth(Arc<dyn SshSigner>);
+
+enum AuthError {
+    /// The connection ended while authenticating.
+    Ssh,
+    /// The keystore did not sign, or not with a signature.
+    Sign(String),
+}
+
+impl From<russh::SendError> for AuthError {
+    fn from(_: russh::SendError) -> Self {
+        Self::Ssh
+    }
+}
+
+impl russh::Signer for KeystoreAuth {
+    type Error = AuthError;
+
+    /// `to_sign` with the signature appended: russh sends all of it but the
+    /// session id it starts with.
+    async fn auth_sign(
+        &mut self,
+        _key: &AgentIdentity,
+        _hash: Option<HashAlg>,
+        mut to_sign: Vec<u8>,
+    ) -> Result<Vec<u8>, Self::Error> {
+        let der = self
+            .0
+            .sign(to_sign.clone())
+            .await
+            .map_err(|err| AuthError::Sign(err.to_string()))?;
+        let blob = ssh_blob(&der).map_err(|err| AuthError::Sign(err.to_string()))?;
+        let signature = Signature::new(
+            Algorithm::Ecdsa {
+                curve: EcdsaCurve::NistP256,
+            },
+            blob,
+        )
+        .and_then(Vec::try_from)
+        .map_err(|err| AuthError::Sign(err.to_string()))?;
+        let len = u32::try_from(signature.len())
+            .map_err(|_| AuthError::Sign("the signature is too long".to_owned()))?;
+        to_sign.extend_from_slice(&len.to_be_bytes());
+        to_sign.extend_from_slice(&signature);
+        Ok(to_sign)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const AT: &str = "studio";
+
+    #[test]
+    fn how_floti_connect_ended_is_a_typed_error() {
+        let at = || AT.to_owned();
+        let failed = |reason: &str| ConnectError::Failed {
+            at: at(),
+            reason: reason.to_owned(),
+        };
+        let cases = [
+            (
+                Some(3),
+                "floti connect: no Floti host is running there.",
+                ConnectError::NoHostRunning { at: at() },
+            ),
+            (
+                Some(127),
+                "sh: 1: floti: not found",
+                ConnectError::FlotiNotFound { at: at() },
+            ),
+            (
+                Some(1),
+                "'floti' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n",
+                ConnectError::FlotiNotFound { at: at() },
+            ),
+            (
+                Some(1),
+                "first\nthe disk is full\n\n",
+                failed("the disk is full"),
+            ),
+            (Some(1), "", failed("`floti connect` ended with status 1")),
+            (None, "", failed("the SSH connection ended")),
+        ];
+        for (status, stderr, expected) in cases {
+            assert_eq!(remote_failure(status, stderr, AT), expected);
+        }
+    }
+
+    #[test]
+    fn a_pinned_servers_kind_of_key_is_asked_for_first() {
+        let pinned: PublicKey = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU="
+            .parse()
+            .unwrap();
+        assert_eq!(config(Some(&pinned)).preferred.key[0], pinned.algorithm());
+        assert_eq!(config(None).preferred.key[0], Algorithm::Ed25519);
+    }
+}
