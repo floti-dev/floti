@@ -7,6 +7,7 @@ import { PageHeader } from '../components/PageHeader'
 import { Spinner } from '../components/Spinner'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
+import { isLive } from '../hosts/home'
 import type { PageProps } from '../navigation/types'
 import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
 import { makeStyles, space, useReducedMotion, useTheme } from '../theme'
@@ -60,14 +61,14 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const [looked, setLooked] = useState(false)
   if (view === 'terminal' && !looked) setLooked(true)
   const online = state.state === 'online'
+  // Until its list has come, the host may know more of the session than the phone.
+  const live = isLive({ state, sessions: useStore(runtime.sessions) })
   const asOf = view === 'chat' ? (phase === 'loading' ? null : awaySince) : screenSince(screen, awaySince)
   const backend = useBackendName(state, session?.backend ?? null)
   const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
   return (
     <>
-      <PageHeader title={session?.name ?? 'Session'} detail={place}>
-        {online && now && <StateMark session={now} />}
-      </PageHeader>
+      <PageHeader title={session?.name ?? 'Session'} detail={<Place session={live ? now : null}>{place}</Place>} />
       {!isCommand && <ViewSwitch view={view} onChange={setChosen} />}
       {!online && (
         <Away
@@ -90,7 +91,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
               <Chat
                 conversation={conversation}
                 foot={
-                  !online ? null : now ? (
+                  !live ? null : now ? (
                     <StatusLine session={now} />
                   ) : session ? (
                     <Text size="small" tone="fgSubtle" style={styles.ended}>
@@ -103,7 +104,8 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
               <NoConversation
                 phase={phase}
                 online={online}
-                ended={online && session !== null && now === null}
+                live={live}
+                ended={live && session !== null && now === null}
                 session={session}
                 backend={backend}
                 onTerminal={() => setChosen('terminal')}
@@ -131,6 +133,8 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
 interface NoConversationProps {
   phase: 'loading' | 'none' | 'unknown'
   online: boolean
+  /** Whether what the session is doing is known as it is now. */
+  live: boolean
   ended: boolean
   session: HostSession | null
   backend: string | null
@@ -138,12 +142,12 @@ interface NoConversationProps {
 }
 
 /** In place of a chat there is none of, saying which of the reasons it is. */
-function NoConversation({ phase, online, ended, session, backend, onTerminal }: NoConversationProps) {
+function NoConversation({ phase, online, live, ended, session, backend, onTerminal }: NoConversationProps) {
   if (ended) return <Empty title="This session has ended" />
   if (phase === 'loading') return online ? <Loading /> : null
   if (phase === 'none') {
     return (
-      <Empty title="Nothing said yet" detail={session?.folder} action={online && session && <StatusLine session={session} />}>
+      <Empty title="Nothing said yet" detail={session?.folder} action={live && session && <StatusLine session={session} />}>
         {`What you and ${backend ?? 'the agent'} say in this session shows here.`}
       </Empty>
     )
@@ -155,7 +159,7 @@ function NoConversation({ phase, online, ended, session, backend, onTerminal }: 
         online && (
           <>
             <Button small icon="terminal" label="Open the terminal" onPress={onTerminal} />
-            {session && <StatusLine session={session} />}
+            {live && session && <StatusLine session={session} />}
           </>
         )
       }
@@ -202,18 +206,22 @@ function Empty({ title, children, detail, action }: EmptyProps) {
   )
 }
 
-const STATE_WORDS = { working: 'Working', waiting: 'Needs you', idle: 'Idle', error: 'Error', unknown: '' } as const
+const STATE_WORDS = { working: 'Working', waiting: 'Needs you', idle: 'Idle', error: 'Error', unknown: 'Running' } as const
 
-function StateMark({ session: { state } }: { session: HostSession }) {
+/** Where a session is, after a dot for what it is doing: null for one that is not known as it is now. */
+function Place({ session, children }: { session: HostSession | null; children: string }) {
   const styles = useStyles()
   const { colors } = useTheme()
-  const tone = STATE_TONES[state]
-  if (tone === null) return null
+  const tone = session && (session.command === null ? STATE_TONES[session.state] : 'success')
   return (
-    <View style={styles.state}>
-      <View style={[styles.dot, { backgroundColor: colors[tone] }]} />
-      <Text size="meta" tone="fgMuted">
-        {STATE_WORDS[state]}
+    <View
+      accessible
+      accessibilityLabel={session ? `${STATE_WORDS[session.state]}, ${children}` : children}
+      style={styles.place}
+    >
+      {tone && <View style={[styles.dot, { backgroundColor: colors[tone] }]} />}
+      <Text size="meta" tone="fgSubtle" numberOfLines={1} style={styles.placeText}>
+        {children}
       </Text>
     </View>
   )
@@ -279,6 +287,7 @@ const useStyles = makeStyles(({ colors }) => ({
   empty: { flex: 1, alignItems: 'center', gap: space.md, paddingTop: 56, paddingHorizontal: space.xxl },
   action: { alignItems: 'center' },
   centered: { textAlign: 'center', maxWidth: 420 },
-  state: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: space.md },
+  place: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  placeText: { flexShrink: 1 },
   dot: { width: 6, height: 6, borderRadius: 3 }
 }))

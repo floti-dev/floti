@@ -9,6 +9,7 @@ import Animated, {
   withRepeat,
   withTiming
 } from 'react-native-reanimated'
+import { waitsOnLine } from '../../../../core/src/attention/waits'
 import { Text } from '../../components/Text'
 import { useNow } from '../../hosts'
 import type { HostSession } from '../../runtime/types'
@@ -24,7 +25,11 @@ export function StatusLine({ session }: { session: HostSession }) {
     <View style={styles.line} accessibilityLiveRegion="polite">
       <View style={[styles.dot, state === 'waiting' ? styles.waiting : styles.error]} />
       <Text size="small" tone={state === 'waiting' ? 'warn' : 'danger'} style={styles.text}>
-        {[state === 'waiting' ? 'Waiting for you' : 'Stopped on an error', detail].filter(Boolean).join(' · ')}
+        {state === 'waiting'
+          ? detail === null
+            ? 'Waiting for you'
+            : waitsOnLine(detail)
+          : ['Stopped on an error', detail].filter(Boolean).join(' · ')}
       </Text>
     </View>
   )
