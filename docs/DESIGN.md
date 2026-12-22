@@ -1596,8 +1596,12 @@ hand and a small screen need:
   the edges and no wider than 640.
 - **The tab bar** is a hairline over the canvas. The current tab's glyph stands
   in an accent-soft pill; a warn dot on Sessions says that one needs the user.
-- **A sheet** asks before something that cannot be taken back. It is the
-  surface with radius 9 at its top, and Cancel is its last button.
+- **A sheet** asks before something that cannot be taken back, starts a
+  session, or holds a page's menu. It is the surface with radius 9 at its top,
+  and Cancel is its last button. A choice from a list takes the sheet's place,
+  under Back.
+- **A tab's one action** stands at its foot's right, over what scrolls: raised,
+  with an accent edge.
 - **A choice of two or three** is a sunken well whose chosen part is raised.
 - **A session's row** has its program's mark with the state's dot on it, its
   name and title, where it runs in mono, and at its right how long it has been

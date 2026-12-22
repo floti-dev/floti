@@ -4,7 +4,7 @@ import type { Ports } from '../runtime/ports'
 import type { HostsRuntime } from '../runtime/types'
 import { dial } from './core'
 import { followPhone } from './phone'
-import { hostBook, sessionsCache } from './storage'
+import { hostBook, lastStarts, sessionsCache } from './storage'
 
 const ports: Ports = {
   clock: {
@@ -16,7 +16,13 @@ const ports: Ports = {
   },
   dial,
   book: hostBook,
-  cache: sessionsCache,
+  cache: {
+    ...sessionsCache,
+    async remove(id) {
+      await sessionsCache.remove(id)
+      await lastStarts.remove(id)
+    }
+  },
   log: (what, error) => console.warn(`Failed ${what}:`, error),
   newId: () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 }

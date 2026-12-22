@@ -44,6 +44,7 @@ const session = (id: number, more: Partial<HostSession> = {}): HostSession => ({
   branch: null,
   parentId: null,
   parentName: null,
+  outlives: false,
   command: null,
   state: 'working',
   since: null,

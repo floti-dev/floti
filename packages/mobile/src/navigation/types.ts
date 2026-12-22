@@ -12,6 +12,10 @@ export type RootParams = {
   Tabs: NavigatorScreenParams<TabParams> | undefined
   /** One session: `sessionId` is its host's id for it. */
   Session: { hostId: HostId; sessionId: number }
+  /** Starts a session, in a sheet. */
+  NewSession: undefined
+  /** What can be done with a session, in a sheet over its page. */
+  SessionMenu: { hostId: HostId; sessionId: number }
   AddHost: undefined
   /** A host being added, tried for the first time. */
   Connecting: { name: string; address: HostAddress }

@@ -17,6 +17,7 @@ import { Conversation } from './chat/conversation'
 import { StatusLine } from './chat/StatusLine'
 import { clock } from './clock'
 import { FamilyStrip } from './FamilyStrip'
+import { SessionMenuButton } from './SessionMenuButton'
 import type { Held } from './terminal/screen'
 import { Terminal } from './terminal/Terminal'
 import { type SessionView, ViewSwitch } from './ViewSwitch'
@@ -69,7 +70,9 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
   return (
     <>
-      <PageHeader title={session?.name ?? 'Session'} detail={<Place session={live ? now : null}>{place}</Place>} />
+      <PageHeader title={session?.name ?? 'Session'} detail={<Place session={live ? now : null}>{place}</Place>}>
+        <SessionMenuButton hostId={host.id} session={now} />
+      </PageHeader>
       <FamilyStrip runtime={runtime} sessionId={sessionId} live={live} />
       {!isCommand && <ViewSwitch view={view} onChange={setChosen} />}
       {!online && (

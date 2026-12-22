@@ -14,6 +14,7 @@ import { onlyTheUserCanFix } from '../runtime/retries'
 import type { HostState } from '../runtime/types'
 import { makeStyles, space, useTheme } from '../theme'
 import { useAppNavigation } from '../navigation/types'
+import { NewSessionButton } from './NewSessionButton'
 
 /** How often the times on the page move. */
 const TICK = 15_000
@@ -48,6 +49,7 @@ export function SessionsScreen() {
   return (
     <TabPage
       title="Sessions"
+      action={<NewSessionButton />}
       refreshControl={
         <RefreshControl
           refreshing={pulled && connecting}

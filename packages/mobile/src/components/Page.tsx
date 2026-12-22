@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { type RefreshControlProps, ScrollView, View } from 'react-native'
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { makeStyles, space } from '../theme'
+import { makeStyles, space, TOUCH } from '../theme'
 import { Text } from './Text'
 
 /** The widest a page's content goes, on a tablet or a phone on its side. */
@@ -12,22 +12,30 @@ interface TabPageProps {
   title: string
   children: ReactNode
   refreshControl?: React.ReactElement<RefreshControlProps>
+  /** The tab's one action, which stays at its foot over what scrolls. */
+  action?: ReactNode
 }
 
 /** A tab: its large title, and its groups under it. */
-export function TabPage({ title, children, refreshControl }: TabPageProps) {
+export function TabPage({ title, children, refreshControl, action }: TabPageProps) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   return (
-    <ScrollView
-      refreshControl={refreshControl}
-      contentContainerStyle={[styles.tab, { paddingTop: insets.top + space.md, paddingBottom: space.xxl }]}
-    >
-      <Text size="large" accessibilityRole="header" style={styles.large}>
-        {title}
-      </Text>
-      <View style={styles.groups}>{children}</View>
-    </ScrollView>
+    <View style={styles.fill}>
+      <ScrollView
+        refreshControl={refreshControl}
+        contentContainerStyle={[
+          styles.tab,
+          { paddingTop: insets.top + space.md, paddingBottom: action ? TOUCH + 2 * space.xxl : space.xxl }
+        ]}
+      >
+        <Text size="large" accessibilityRole="header" style={styles.large}>
+          {title}
+        </Text>
+        <View style={styles.groups}>{children}</View>
+      </ScrollView>
+      {action && <View style={styles.action}>{action}</View>}
+    </View>
   )
 }
 
@@ -63,6 +71,7 @@ const useStyles = makeStyles(({ colors }) => {
   return {
     fill: { flex: 1 },
     tab: column,
+    action: { position: 'absolute', right: space.lg, bottom: space.lg },
     large: { paddingHorizontal: space.xl, paddingBottom: 18 },
     groups: { paddingHorizontal: space.lg, gap: 22 },
     body: { ...column, paddingHorizontal: space.lg, paddingTop: space.md, gap: 22 },

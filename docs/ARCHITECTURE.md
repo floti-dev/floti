@@ -361,7 +361,8 @@ were, with the time.
 
 Hosts, their pinned keys and the phone's device key are in the OS's secure
 storage, and the SSH key is in its keystore. Each host's last session list is a
-file only the app can read, without what a session was waiting on. No
+file only the app can read, without what a session was waiting on, and what the
+user started last there is another, which fills in the next start. No
 conversation or terminal output is written to the phone.
 
 ## Tabs, panes and families

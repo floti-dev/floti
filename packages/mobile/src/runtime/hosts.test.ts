@@ -169,6 +169,18 @@ test('a channel refused on one connection is followed again on the next', async 
   expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 1, state: 'working' }] })
 })
 
+test('a stopped child its parent keeps is not among the running sessions', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1), record(2, { parentId: 1, outlive: true }), record(3, { parentId: 1, kept: true })])
+  expect(host.sessions.get().list).toMatchObject([
+    { id: 1, outlives: false },
+    { id: 2, outlives: true }
+  ])
+})
+
 test('a session renamed on its host has its new name here', async () => {
   const world = new World()
   saved(world)

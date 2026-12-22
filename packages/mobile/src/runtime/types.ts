@@ -96,6 +96,8 @@ export interface HostSession {
   /** The session that started it, or null. */
   readonly parentId: number | null
   readonly parentName: string | null
+  /** It keeps running when the session that started it ends. */
+  readonly outlives: boolean
   /** The command line it runs, for a command a session started; null for an agent. */
   readonly command: string | null
   readonly state: SessionState
