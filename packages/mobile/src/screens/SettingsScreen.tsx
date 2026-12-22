@@ -8,7 +8,6 @@ import { Text } from '../components/Text'
 import { useHostsNow } from '../hosts'
 import { targetOf } from '../hosts/address'
 import { awayOf } from '../hosts/home'
-import { usePhoneKey } from '../hosts/usePhoneKey'
 import type { HostState } from '../runtime/types'
 import { makeStyles, space } from '../theme'
 import { useAppNavigation } from '../navigation/types'
@@ -17,7 +16,6 @@ export function SettingsScreen() {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const hosts = useHostsNow()
-  const { key } = usePhoneKey()
   return (
     <TabPage title="Settings">
       <Section title="Hosts">
@@ -51,7 +49,6 @@ export function SettingsScreen() {
         <Island>
           <Row
             title="SSH key"
-            detail={key?.fingerprint ?? ' '}
             mark={<Icon name="key" tone="fgMuted" />}
             onPress={() => navigation.navigate('Key')}
           />

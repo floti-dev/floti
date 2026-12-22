@@ -2,12 +2,12 @@ import { memo, useMemo, useState } from 'react'
 import { Linking, Pressable, ScrollView, type TextStyle, useWindowDimensions, View } from 'react-native'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
+import { useCopy } from '../../components/useCopy'
 import { makeStyles, MONO, radius, space } from '../../theme'
 import { clip, type Limit } from './clip'
 import { CELL_EDGE, columnWidths } from './columns'
 import type { Block, Span } from './markdown'
 import { More } from './More'
-import { useCopy } from './useCopy'
 
 interface MarkdownProps {
   blocks: readonly Block[]

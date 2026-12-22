@@ -28,11 +28,11 @@ test('a host with no name given takes the first part of its own, or its whole ad
 
 test('every way to install the key writes the whole line, on a line of its own', () => {
   const line = 'ecdsa-sha2-nistp256 AAAA floti-phone'
-  const [unix, windows, admin] = installWays(line).map(({ command }) => command)
+  const [unix, windows] = installWays(line, 'studio').map(({ command }) => command)
   expect(unix).toContain(`printf '\\n%s\\n' '${line}' >> ~/.ssh/authorized_keys`)
   expect(windows).toContain(`"$HOME\\.ssh\\authorized_keys" "\`n${line}"`)
-  expect(admin).toContain(`\\ssh\\administrators_authorized_keys" "\`n${line}"`)
-  expect(admin).toContain('/inheritance:r')
+  expect(windows).toContain(`\\ssh\\administrators_authorized_keys" "\`n${line}"`)
+  expect(windows).toContain('/inheritance:r')
 })
 
 const session = (id: number, more: Partial<HostSession> = {}): HostSession => ({
@@ -110,12 +110,12 @@ test('a host that cannot be reached reads the same between attempts, and one tha
 })
 
 test('a changed Floti host key shows the pinned one, and the one there is now where the host said it', () => {
-  const details = (offered?: string) => explain({ kind: 'hostKeyChanged', pinned: 'ab', offered }, host('studio')).details
-  expect(details('cd')).toEqual([
-    { label: 'Pinned', value: 'ab' },
+  const keys = (offered?: string) => explain({ kind: 'hostKeyChanged', pinned: 'ab', offered }, host('studio')).keys
+  expect(keys('cd')).toEqual([
+    { label: 'Before', value: 'ab' },
     { label: 'Now', value: 'cd' }
   ])
-  expect(details()).toEqual([{ label: 'Pinned', value: 'ab' }])
+  expect(keys()).toEqual([{ label: 'Before', value: 'ab' }])
 })
 
 test('no network is said once, with the time the lists are from', () => {

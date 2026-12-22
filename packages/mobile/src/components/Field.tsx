@@ -5,18 +5,16 @@ import { Text } from './Text'
 
 interface FieldProps extends TextInputProps {
   label: string
-  help?: string
-  /** What is wrong with what is typed, in place of the help. */
+  /** What is wrong with what is typed. */
   error?: string | null
   mono?: boolean
   ref?: Ref<ComponentRef<typeof TextInput>>
 }
 
 /** A line of text to type, under its name. */
-export function Field({ label, help, error, mono = false, ...input }: FieldProps) {
+export function Field({ label, error, mono = false, ...input }: FieldProps) {
   const styles = useStyles()
   const [focused, setFocused] = useState(false)
-  const note = error ?? help
   return (
     <View style={styles.field}>
       <Text size="small" tone="fgMuted">
@@ -24,16 +22,16 @@ export function Field({ label, help, error, mono = false, ...input }: FieldProps
       </Text>
       <TextInput
         accessibilityLabel={label}
-        accessibilityHint={note}
+        accessibilityHint={error ?? undefined}
         placeholderTextColor={styles.placeholder.color}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         {...input}
         style={[styles.input, mono && styles.mono, focused && styles.focused, error != null && styles.wrong]}
       />
-      {note !== undefined && (
-        <Text size="small" tone={error ? 'danger' : 'fgSubtle'} accessibilityLiveRegion={error ? 'polite' : 'none'}>
-          {note}
+      {error != null && (
+        <Text size="small" tone="danger" accessibilityLiveRegion="polite">
+          {error}
         </Text>
       )}
     </View>

@@ -15,7 +15,6 @@ export type RootParams = {
   AddHost: undefined
   /** A host being added, tried for the first time. */
   Connecting: { name: string; address: HostAddress }
-  Connected: { hostId: HostId }
   Host: { hostId: HostId }
   EditHost: { hostId: HostId }
   /** Asks before a host is removed, in a sheet. */

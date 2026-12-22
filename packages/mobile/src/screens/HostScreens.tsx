@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button, TryAgain } from '../components/Button'
-import { HostKeys } from '../components/HostKeys'
+import { CopyButton } from '../components/CopyBlock'
+import { Details } from '../components/Details'
+import { HostFacts, Key } from '../components/HostFacts'
 import { Island } from '../components/Island'
 import { KeyInstall } from '../components/KeyInstall'
 import { HostRing } from '../components/Marks'
@@ -13,6 +15,7 @@ import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHosts, useStore } from '../hosts'
 import { targetOf } from '../hosts/address'
 import { awayOf, isLive } from '../hosts/home'
+import type { InstallWay } from '../hosts/install'
 import type { PageProps } from '../navigation/types'
 import type { HostRuntime } from '../runtime/types'
 import { makeStyles, space } from '../theme'
@@ -28,7 +31,7 @@ export function HostScreen({ navigation, route }: PageProps<'Host'>) {
       <PageHeader title={details.name} detail={targetOf(details.address)} />
       <PageBody>
         <Standing host={host} />
-        <HostKeys host={host} />
+        <HostFacts host={host} />
         <View style={{ gap: 10 }}>
           <Button icon="pencil" label="Edit host" onPress={() => navigation.navigate('EditHost', { hostId })} />
           <Button kind="danger" label="Remove host" onPress={() => navigation.navigate('RemoveHost', { hostId })} />
@@ -62,7 +65,7 @@ function Standing({ host }: { host: HostRuntime }) {
           {state.state === 'online' && (
             <Text size="small" tone="fgSubtle">
               {!isLive({ state, sessions })
-                ? 'Reading its sessions…'
+                ? 'Loading sessions…'
                 : running === 1
                   ? '1 session running'
                   : `${running} sessions running`}
@@ -95,9 +98,14 @@ export function RemoveHostSheet({ navigation, route }: PageProps<'RemoveHost'>) 
         {`Remove ${name} from this phone?`}
       </Text>
       <Text size="secondary" tone="fgMuted">
-        {`Its sessions keep running on ${name}. To reach them from this phone again, add the host again.`}
+        Its sessions keep running.
       </Text>
-      {failure !== null && <Text tone="danger">{`It was not removed: ${failure}`}</Text>}
+      {failure !== null && (
+        <>
+          <Text tone="danger">Couldn’t remove the host</Text>
+          <Details>{failure}</Details>
+        </>
+      )}
       <View style={styles.actions}>
         <Button kind="danger" label="Remove host" onPress={remove} />
         <Button label="Cancel" onPress={() => navigation.goBack()} />
@@ -107,11 +115,19 @@ export function RemoveHostSheet({ navigation, route }: PageProps<'RemoveHost'>) 
 }
 
 export function KeyScreen() {
+  const [way, setWay] = useState<InstallWay['id']>('unix')
   return (
     <>
-      <PageHeader title="This phone's key" />
+      <PageHeader title="SSH key" />
       <PageBody>
-        <KeyInstall />
+        <KeyInstall on="the computer" chosen={way} onChoose={setWay}>
+          {({ line, fingerprint }) => (
+            <>
+              <CopyButton text={line} label="Copy key only" />
+              <Key label="Fingerprint" value={fingerprint} />
+            </>
+          )}
+        </KeyInstall>
       </PageBody>
     </>
   )

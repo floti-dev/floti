@@ -244,7 +244,7 @@ function ToolOutput({ tool: { summary, state, output } }: { tool: ToolBlock }) {
       )}
       {output === null ? (
         <Text size="meta" tone="fgSubtle">
-          {state === 'running' ? 'It has not answered yet.' : 'It answered with nothing to read.'}
+          {state === 'running' ? 'Still running' : 'No output'}
         </Text>
       ) : (
         <Text mono tone="fgMuted" selectable style={styles.outputText}>
@@ -254,7 +254,7 @@ function ToolOutput({ tool: { summary, state, output } }: { tool: ToolBlock }) {
       {more !== null && <More label={more} onPress={() => setWhole(true)} />}
       {more === null && output?.truncated && (
         <Text size="meta" tone="fgSubtle">
-          It answered more. This is the first of it.
+          Output shortened
         </Text>
       )}
     </View>

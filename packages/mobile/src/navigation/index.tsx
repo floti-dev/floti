@@ -3,7 +3,7 @@ import { DefaultTheme, NavigationContainer, type Theme as NavigationTheme } from
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { useMemo } from 'react'
 import { useStore, useHosts } from '../hosts'
-import { ConnectedScreen, ConnectingScreen } from '../screens/ConnectScreens'
+import { ConnectingScreen } from '../screens/ConnectingScreen'
 import { AddHostScreen, EditHostScreen } from '../screens/HostFormScreens'
 import { HostScreen, KeyScreen, RemoveHostSheet } from '../screens/HostScreens'
 import { SessionsScreen } from '../screens/SessionsScreen'
@@ -36,7 +36,6 @@ export function Navigation() {
         <Stack.Screen name="Session" component={SessionScreen} />
         <Stack.Screen name="AddHost" component={AddHostScreen} />
         <Stack.Screen name="Connecting" component={ConnectingScreen} />
-        <Stack.Screen name="Connected" component={ConnectedScreen} />
         <Stack.Screen name="Host" component={HostScreen} />
         <Stack.Screen name="EditHost" component={EditHostScreen} />
         <Stack.Screen name="Key" component={KeyScreen} />

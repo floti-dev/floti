@@ -17,8 +17,43 @@ export function readDraft(
   const read = parseTarget(target)
   if ('error' in read) return read
   const known = others.find(({ address }) => sameAddress(address, read.address))
-  if (known) return { error: `${known.name} has this SSH target already.` }
+  if (known) return { error: `${known.name} already has this SSH target.` }
   return { name: name.trim() || nameFrom(read.address), address: read.address }
+}
+
+interface TargetFieldProps {
+  draft: HostDraft
+  others: readonly Host[]
+  onChange: (draft: HostDraft) => void
+  /** The keyboard's own key: `next` goes on to another field, and `done` is the last. */
+  returnKey: 'next' | 'done'
+  onReturn: () => void
+}
+
+/** Where a host is. */
+export function TargetField({ draft, others, onChange, returnKey, onReturn }: TargetFieldProps) {
+  // A target half typed is not wrong yet.
+  const [left, setLeft] = useState(false)
+  const read = readDraft(draft, others)
+  const error = 'error' in read && draft.target !== '' && (left || /\s/.test(draft.target.trim())) ? read.error : null
+  return (
+    <Field
+      label="SSH target"
+      error={error}
+      mono
+      value={draft.target}
+      onChangeText={(target) => onChange({ ...draft, target })}
+      onEndEditing={() => setLeft(true)}
+      onSubmitEditing={onReturn}
+      placeholder="you@computer"
+      autoCapitalize="none"
+      autoCorrect={false}
+      autoComplete="off"
+      keyboardType="email-address"
+      returnKeyType={returnKey}
+      submitBehavior={returnKey === 'next' ? 'submit' : 'blurAndSubmit'}
+    />
+  )
 }
 
 interface HostFormProps {
@@ -32,28 +67,15 @@ interface HostFormProps {
 /** Where a host is and what it is called. */
 export function HostForm({ draft, others, onChange, onDone }: HostFormProps) {
   const name = useRef<ComponentRef<typeof TextInput>>(null)
-  // A target half typed is not wrong yet.
-  const [left, setLeft] = useState(false)
   const read = readDraft(draft, others)
-  const error = 'error' in read && draft.target !== '' && (left || /\s/.test(draft.target.trim())) ? read.error : null
   return (
     <>
-      <Field
-        label="SSH target"
-        help="Your user name there, an @ and the computer’s name or address. A port goes after a colon."
-        error={error}
-        mono
-        value={draft.target}
-        onChangeText={(target) => onChange({ ...draft, target })}
-        onEndEditing={() => setLeft(true)}
-        onSubmitEditing={() => name.current?.focus()}
-        placeholder="name@computer"
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="off"
-        keyboardType="email-address"
-        returnKeyType="next"
-        submitBehavior="submit"
+      <TargetField
+        draft={draft}
+        others={others}
+        onChange={onChange}
+        returnKey="next"
+        onReturn={() => name.current?.focus()}
       />
       <Field
         ref={name}
@@ -63,7 +85,7 @@ export function HostForm({ draft, others, onChange, onDone }: HostFormProps) {
         onSubmitEditing={() => {
           if (!('error' in read)) onDone()
         }}
-        placeholder={'error' in read ? 'What to call it here' : nameFrom(read.address)}
+        placeholder={'error' in read ? undefined : nameFrom(read.address)}
         autoCorrect={false}
         returnKeyType="done"
       />

@@ -1,78 +1,72 @@
-import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
-import { installWays } from '../hosts/install'
+import { type InstallWay, installWays } from '../hosts/install'
 import { usePhoneKey } from '../hosts/usePhoneKey'
+import type { PhoneKey } from '../native/keys'
 import { makeStyles, radius, space, TOUCH } from '../theme'
 import { CopyBlock } from './CopyBlock'
-import { Section } from './Island'
+import { Details } from './Details'
 import { Text } from './Text'
 
-/** The phone's public key, and how to have a computer let it in. */
-export function KeyInstall() {
+interface KeyInstallProps {
+  /** What the computer is called in the text. */
+  on: string
+  chosen: InstallWay['id']
+  onChoose: (way: InstallWay['id']) => void
+  /** What stands under the command, given the phone's key. */
+  children?: (key: PhoneKey) => ReactNode
+}
+
+/** The command that has a computer let this phone in, for each kind of computer. */
+export function KeyInstall({ on, chosen, onChoose, children }: KeyInstallProps) {
   const styles = useStyles()
   const { key, failure } = usePhoneKey()
-  const [chosen, setChosen] = useState(0)
   if (failure !== null) {
     return (
-      <Section title="This phone's key">
-        <Text size="secondary" tone="danger">
-          The phone did not give its key. Unlock it and open this page again.
+      <View style={styles.group}>
+        <Text tone="danger">This phone couldn’t read its key</Text>
+        <Text size="secondary" tone="fgMuted">
+          Unlock it, then open this page again.
         </Text>
-        <Text size="meta" tone="fgMuted" mono>
-          {failure}
-        </Text>
-      </Section>
+        <Details>{failure}</Details>
+      </View>
     )
   }
   if (!key) return null
-  const ways = installWays(key.line)
-  const way = ways[chosen]
+  const ways = installWays(key.line, on)
+  const way = ways.find(({ id }) => id === chosen)
   return (
-    <>
-      <Section title="This phone's key">
-        <Text size="secondary" tone="fgMuted">
-          The computer lets this phone in once it has this line. The private key never leaves this phone.
-        </Text>
-        <CopyBlock text={key.line} what="Public key" share />
-        <View>
-          <Text size="small" tone="fgSubtle">
-            Fingerprint
-          </Text>
-          <Text size="meta" tone="fgMuted" mono selectable>
-            {key.fingerprint}
-          </Text>
-        </View>
-      </Section>
-      <Section title="Add it to the computer">
-        <View style={styles.choices} accessibilityRole="tablist">
-          {ways.map(({ id, label }, index) => (
-            <Pressable
-              key={id}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: index === chosen }}
-              onPress={() => setChosen(index)}
-              style={[styles.choice, index === chosen && styles.chosen]}
-            >
-              <Text size="small" tone={index === chosen ? 'fg' : 'fgSubtle'} style={styles.label}>
-                {label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        {way && (
-          <>
-            <Text size="secondary" tone="fgMuted">
-              {way.where}
+    <View style={styles.group}>
+      <View style={styles.choices} accessibilityRole="tablist">
+        {ways.map(({ id, label }) => (
+          <Pressable
+            key={id}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: id === chosen }}
+            onPress={() => onChoose(id)}
+            style={[styles.choice, id === chosen && styles.chosen]}
+          >
+            <Text size="small" tone={id === chosen ? 'fg' : 'fgSubtle'} style={styles.label}>
+              {label}
             </Text>
-            <CopyBlock text={way.command} what="Command" share />
-          </>
-        )}
-      </Section>
-    </>
+          </Pressable>
+        ))}
+      </View>
+      {way && (
+        <>
+          <Text size="secondary" tone="fgMuted">
+            {way.where}
+          </Text>
+          <CopyBlock text={way.command} what="Command" share oneLine />
+        </>
+      )}
+      {children?.(key)}
+    </View>
   )
 }
 
 const useStyles = makeStyles(({ colors }) => ({
+  group: { gap: space.lg },
   choices: {
     flexDirection: 'row',
     padding: 3,
