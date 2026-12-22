@@ -49,6 +49,7 @@ use serde_json::Value;
 use crate::agent::codex::lines::{self, Encoding};
 use crate::agent::transcript::{parse_instant, session_title_from};
 use crate::agent::{Conversation, Transcript};
+use crate::conversation::without_path;
 use crate::{Error, Result};
 
 /// A transcript's conversation as last read, with the size and modification
@@ -299,6 +300,16 @@ fn transcripts(state_dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
 /// A transcript's conversation and messages, or `None` when it cannot be
 /// read, with the reason in the host's log.
 fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
+    read_telling(id, file, &mut |line| crate::log_line!("{line}"))
+}
+
+/// [`read`], giving `tell` each line for the host's log. Agents can read the
+/// log, so a line names neither the conversation nor its file.
+fn read_telling(
+    id: &str,
+    file: &Path,
+    tell: &mut dyn FnMut(String),
+) -> Option<(Conversation, Vec<ArchiveMessage>)> {
     let mut messages = Vec::new();
     let mut skipped = 0usize;
     let streamed = lines::for_each_line(file, Encoding::Plain, |at, bytes| {
@@ -311,18 +322,17 @@ fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
             _ => skipped += 1,
         }
     });
-    if let Err(err) = streamed {
-        crate::log_line!(
-            "floti host: Antigravity conversation {id} was skipped: its transcript {} could not be read: {err}",
-            file.display()
-        );
+    if let Err(source) = streamed {
+        let why = without_path(&Error::path("read", file, source));
+        tell(format!(
+            "floti host: an Antigravity conversation was skipped: {why}"
+        ));
         return None;
     }
     if skipped > 0 {
-        crate::log_line!(
-            "floti host: Antigravity conversation {id}: {skipped} line(s) of its transcript {} were skipped: not a step agy writes",
-            file.display()
-        );
+        tell(format!(
+            "floti host: {skipped} line(s) of an Antigravity conversation were skipped: not a step agy writes"
+        ));
     }
     let prompts: Vec<String> = messages
         .iter()

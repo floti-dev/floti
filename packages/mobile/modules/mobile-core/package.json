@@ -1,0 +1,9 @@
+{
+  "name": "@floti/mobile-core",
+  "version": "0.1.0",
+  "description": "crates/mobile-core for React Native",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "src/index.ts",
+  "repository": { "url": "https://github.com/floti-dev/floti.git" }
+}

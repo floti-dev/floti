@@ -55,6 +55,8 @@ export default defineConfig({
         // Test helpers that live beside the code they fake.
         '**/*.testkit.{ts,tsx}',
         'packages/ui/src/test-setup.ts',
+        // The phone app: no project here runs React Native.
+        'packages/mobile/**',
         'packages/core/src/store/migrations.generated.ts',
         // The diagnostic drivers and the spike page they drive are tools, not
         // app code (docs/TESTING.md).

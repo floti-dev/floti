@@ -1,0 +1,8 @@
+{
+  "name": "@floti/ssh-key",
+  "version": "0.1.0",
+  "description": "The phone's SSH key, held by the OS keystore",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "src/index.ts"
+}

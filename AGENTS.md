@@ -37,9 +37,11 @@ packages/
 ├── core/     # what clients share: the host's answer shapes (types.ts), desktop.db and its copy into the host (store), layout, themes
 ├── ui/       # React components
 ├── desktop/  # Electron main, preload and renderer
+├── mobile/   # the phone app: React Native on Expo, a pnpm workspace of its own
 └── plugin-sdk/ # manifest validator, bridge types, floti-plugin CLI, authoring guide
 examples/sample-plugin/  # every plugin surface; the plugin the E2E tests drive
 crates/
+├── mobile-core/     # the phone app's SSH and protocol client, exposed to React Native through uniffi
 ├── floti-protocol/  # the host-client protocol; generates JSON Schema and TypeScript into generated/
 └── host/            # floti-host: the `floti` binary (`floti host`); per-OS code only in src/platform/*/{windows,macos,linux}.rs
     ├── src/agent/   # the AgentBackend trait; one module per agent (claude_code/), plain.rs for any command line

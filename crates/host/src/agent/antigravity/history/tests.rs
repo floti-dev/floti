@@ -247,6 +247,34 @@ fn a_corrupt_record_is_skipped_and_the_rest_of_the_conversation_and_the_others_a
 }
 
 #[test]
+fn what_the_log_is_told_of_an_unreadable_record_names_no_conversation() {
+    let dirs = TestDirs::new();
+    let state = dirs.folder("state");
+    let file = write(&state, ID, "[1, 2]\n");
+    let mut told = Vec::new();
+    assert!(read_telling(ID, &file, &mut |line| told.push(line)).is_some());
+    std::fs::remove_file(&file).unwrap();
+    assert_eq!(read_telling(ID, &file, &mut |line| told.push(line)), None);
+    let [partly, unread] = &told[..] else {
+        panic!("a line for each: {told:?}");
+    };
+    assert_eq!(
+        partly,
+        "floti host: 1 line(s) of an Antigravity conversation were skipped: not a step agy writes"
+    );
+    assert!(
+        unread.starts_with(
+            "floti host: an Antigravity conversation was skipped: could not read the agent's records: "
+        ),
+        "{unread}"
+    );
+    assert!(
+        !unread.contains(ID) && !unread.contains("brain"),
+        "{unread}"
+    );
+}
+
+#[test]
 fn only_conversations_with_a_transcript_under_an_id_named_folder_are_listed() {
     let dirs = TestDirs::new();
     let state = dirs.folder("state");
