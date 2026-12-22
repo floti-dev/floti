@@ -2,18 +2,20 @@
 //! The desktop app starts it when no host answers, and `floti connect` when a
 //! connection finds none; each starts it detached, with no console
 //! (`ProcessTree::start_detached`), so no window opens and none can be
-//! closed to stop it. Nothing is registered with Task Scheduler.
+//! closed to stop it. Nothing registered with Task Scheduler stays there.
 //!
 //! `floti connect` runs over the user's own `ssh <target> floti connect`, so
 //! a start from an SSH login is no refusal here, as it is where the host
 //! starts at sign-in. The host it starts gets no `SSH_*` variables, so
 //! neither it nor the sessions it starts look like an SSH login. OpenSSH runs
 //! the login in session 0, with no desktop, and an administrator's with the
-//! full, elevated token. An elevated login starts no host while the user has
-//! a desktop session ([`ELEVATED_AT_DESKTOP`]): Floti opened at that desktop
-//! starts one as the user is signed in there. With nobody signed in it
-//! starts the host, whose pipe and files admit the same user's non-elevated
-//! client by their label (`socket/windows.rs`).
+//! full, elevated token. While the user has a desktop session, the host is
+//! started there instead, not elevated, by a task that is deleted once the
+//! host answers ([`at_desktop`](super::at_desktop)). Where that fails, an
+//! elevated login starts none and says to open Floti on that PC, and any
+//! other starts it itself. With nobody signed in the login starts the host,
+//! whose pipe and files admit the same user's non-elevated client by their
+//! label (`socket/windows.rs`).
 //!
 //! An earlier floti did register the logon task "Floti host", which ran the
 //! console program `floti.exe host` and so opened a console window at every
@@ -34,10 +36,6 @@ pub const LEFTOVER_TASK: LeftoverTask = LeftoverTask {
     name: "Floti host",
     file_name: "Floti host.xml",
 };
-
-/// Why `floti connect` in an elevated login starts no host while the user
-/// has a desktop session on the PC.
-pub const ELEVATED_AT_DESKTOP: &str = "no Floti host is running there, and an administrator's SSH login does not start one while you are signed in at that PC, so open Floti on that PC.";
 
 /// The Windows implementation.
 #[derive(Debug, Clone, Copy, Default)]
@@ -61,12 +59,17 @@ impl HostStartup for Native {
         }
     }
 
-    /// Always starts one, without the SSH variables, except from an elevated
-    /// login while the user has a desktop session. Elevation or a desktop
-    /// session Windows would not tell of counts as none, so the host starts.
+    /// Always starts one: in the user's desktop session while they have one,
+    /// and otherwise from the login, without the SSH variables. An elevated
+    /// login never starts one itself while the user has a desktop session.
+    /// Elevation or a desktop session Windows would not tell of counts as
+    /// none.
     fn on_connect(&self, _data: &Path, login: &dyn Login) -> OnConnect {
-        if login.elevated() == Some(true) && login.desktop_session().unwrap_or(false) {
-            OnConnect::Refuse(ELEVATED_AT_DESKTOP)
+        if login.desktop_session().unwrap_or(false) {
+            let elevated = login.elevated() == Some(true);
+            OnConnect::StartAtDesktop {
+                or_from_login: (!elevated).then_some(&SSH_VARS),
+            }
         } else {
             OnConnect::Start {
                 env_remove: &SSH_VARS,

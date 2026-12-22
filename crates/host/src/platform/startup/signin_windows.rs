@@ -14,7 +14,8 @@ use tokio::signal::windows::{CtrlBreak, CtrlC, CtrlClose};
 use windows_sys::Win32::Foundation::{HANDLE, LocalFree};
 use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
 use windows_sys::Win32::Security::{
-    GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser,
+    GetTokenInformation, LookupAccountSidW, PSID, TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER,
+    TokenElevation, TokenUser,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
@@ -45,7 +46,7 @@ const SERVICE_ACCOUNTS: [(&str, &str); 3] = [
 ];
 
 pub(super) fn account() -> Account {
-    match token_user_sid() {
+    match user_sid() {
         Ok(sid) => SERVICE_ACCOUNTS
             .iter()
             .find(|(known, _)| *known == sid)
@@ -88,8 +89,8 @@ fn process_token() -> io::Result<OwnedHandle> {
     Ok(unsafe { OwnedHandle::from_raw_handle(raw as RawHandle) })
 }
 
-/// The SID of the user this process's token belongs to, as text.
-fn token_user_sid() -> io::Result<String> {
+/// Answers `read` for the SID of the user this process's token belongs to.
+fn with_user_sid<T>(read: impl FnOnce(PSID) -> io::Result<T>) -> io::Result<T> {
     let token = process_token()?;
     let token = token.as_raw_handle() as HANDLE;
 
@@ -114,24 +115,62 @@ fn token_user_sid() -> io::Result<String> {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: GetTokenInformation(TokenUser) wrote a TOKEN_USER at the start
-    // of the buffer, whose SID points into the same buffer.
-    let sid = unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid };
-    let mut text: *mut u16 = ptr::null_mut();
-    // SAFETY: `sid` is valid while `buffer` lives; on success `text` is a
-    // NUL-terminated string from LocalAlloc, freed below.
-    if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    // SAFETY: `text` is NUL-terminated.
-    let len = (0..).take_while(|&i| unsafe { *text.add(i) } != 0).count();
-    // SAFETY: `len` units precede the NUL.
-    let sid = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) });
-    // SAFETY: allocated by ConvertSidToStringSidW.
-    unsafe { LocalFree(text.cast::<c_void>()) };
-    Ok(sid)
+    // of the buffer, whose SID points into the same buffer, alive until
+    // `read` returns.
+    read(unsafe { (*buffer.as_ptr().cast::<TOKEN_USER>()).User.Sid })
 }
 
-/// Whether this user (`USERDOMAIN\USERNAME`) has a desktop session on this
+/// The SID of the user this process's token belongs to, as text.
+pub(super) fn user_sid() -> io::Result<String> {
+    with_user_sid(|sid| {
+        let mut text: *mut u16 = ptr::null_mut();
+        // SAFETY: `sid` is valid for this call; on success `text` is a
+        // NUL-terminated string from LocalAlloc, freed below.
+        if unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: `text` is NUL-terminated.
+        let len = (0..).take_while(|&i| unsafe { *text.add(i) } != 0).count();
+        // SAFETY: `len` units precede the NUL.
+        let sid = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, len) });
+        // SAFETY: allocated by ConvertSidToStringSidW.
+        unsafe { LocalFree(text.cast::<c_void>()) };
+        Ok(sid)
+    })
+}
+
+/// The name and domain Windows knows this process's user by, as it lists
+/// their sessions. Never `USERNAME` and `USERDOMAIN`: a login may be given
+/// others, as OpenSSH's is.
+fn user_name() -> io::Result<(String, String)> {
+    with_user_sid(|sid| {
+        // UNLEN and more, with the NUL; a domain's name is shorter still.
+        let (mut name, mut domain) = ([0u16; 512], [0u16; 512]);
+        let (mut name_len, mut domain_len) = (512u32, 512u32);
+        let mut kind = 0;
+        // SAFETY: `sid` is valid for this call, a null server is this
+        // computer, and each buffer holds the units its length says.
+        let ok = unsafe {
+            LookupAccountSidW(
+                ptr::null(),
+                sid,
+                name.as_mut_ptr(),
+                &mut name_len,
+                domain.as_mut_ptr(),
+                &mut domain_len,
+                &mut kind,
+            )
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // On success each length is without the NUL.
+        let text = |units: &[u16], len: u32| String::from_utf16_lossy(&units[..len as usize]);
+        Ok((text(&name, name_len), text(&domain, domain_len)))
+    })
+}
+
+/// Whether this process's user ([`user_name`]) has a desktop session on this
 /// computer: a session other than session 0, where services run, whose
 /// user it is, at the console or over remote desktop, connected or not. An
 /// ssh login runs outside any such session, so it never counts.
@@ -141,17 +180,7 @@ pub(super) fn desktop_session() -> io::Result<bool> {
         WTSEnumerateSessionsW, WTSFreeMemory, WTSUserName,
     };
 
-    let var = |name: &str| {
-        std::env::var(name)
-            .ok()
-            .map(|value| value.trim().to_owned())
-    };
-    let Some(user) = var("USERNAME").filter(|user| !user.is_empty()) else {
-        return Err(io::Error::other(
-            "USERNAME is not set, so the user's sessions cannot be told apart",
-        ));
-    };
-    let domain = var("USERDOMAIN").unwrap_or_default();
+    let (user, domain) = user_name()?;
 
     let query = |session: u32, class| -> Option<String> {
         let mut text: windows_sys::core::PWSTR = ptr::null_mut();
@@ -366,4 +395,23 @@ pub fn send_session_message(
         return Err(io::Error::last_os_error());
     }
     Ok(answer as isize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{desktop_session, user_name};
+
+    /// OpenSSH's login says it is in another domain than the one Windows
+    /// lists the user's desktop session under. nextest runs each test in a
+    /// process of its own, whose environment this one changes.
+    #[test]
+    fn the_users_desktop_session_is_found_whatever_the_environment_calls_them() {
+        let (user, there) = (user_name().unwrap(), desktop_session().unwrap());
+        for name in ["USERNAME", "USERDOMAIN"] {
+            // SAFETY: no other thread of this test's reads the environment.
+            unsafe { std::env::set_var(name, "SOMEWHERE-ELSE") };
+        }
+        assert_eq!(user_name().unwrap(), user);
+        assert_eq!(desktop_session().unwrap(), there);
+    }
 }

@@ -19,7 +19,8 @@
 //! 3. The start-at-sign-in entry ([`register::unregister`]): the LaunchAgent
 //!    `dev.floti.host` or the user unit `floti.service`; on Windows, which
 //!    registers none, the logon task "Floti host" an earlier floti
-//!    registered, when it finds one ([`register::remove_leftover_task`]);
+//!    registered, when it finds one ([`register::remove_leftover_task`]),
+//!    and a task a cut `floti connect` left ([`at_desktop::remove_left`]);
 //!    and in a WSL distro without systemd the record that makes `floti
 //!    connect` start the host. Lingering on Linux is a per-user setting
 //!    other services may rely on, so it is left on, and said so.
@@ -97,7 +98,7 @@ use crate::platform::process_tree::{self, OneProcess, Outliving, ProcessTree};
 use crate::platform::secret_seal::{self, StoreEntry};
 use crate::platform::standalone::{self, Standalone};
 use crate::platform::startup::register::{self, SignInSystem};
-use crate::platform::startup::{self, HostStart, HostStartup, StartupKind};
+use crate::platform::startup::{self, HostStart, HostStartup, StartupKind, at_desktop};
 use crate::platform::user_path::{self, UserPath};
 use crate::server::HOST_KEY_FILE;
 use crate::store::DB_FILE;
@@ -408,6 +409,10 @@ pub fn entry_name(start: &HostStart) -> String {
     }
 }
 
+/// What a `floti connect` cut while it started the host at the desktop
+/// left, as uninstalling names it.
+pub const START_TASK: &str = "task that starts the host at the desktop";
+
 /// Ends one process of the desktop app's.
 pub trait ProcessEnder {
     /// Ends process `pid` alone, at once, never its tree. A refusal because
@@ -464,6 +469,7 @@ fn sign_in_entry(
     say: &mut Say<'_>,
 ) -> Result<(), String> {
     let name = entry_name(what.start);
+    let mut start_task = false;
     let registered = match what.start {
         HostStart::AtSignIn(definition) => {
             let home = what
@@ -473,6 +479,16 @@ fn sign_in_entry(
             register::unregister(system.sign_in(), definition, home)
         }
         HostStart::WhenNeeded { leftover } => {
+            // The host is stopped, so no connection still starting one
+            // keeps its task.
+            let left = at_desktop::remove_left(system.sign_in(), &what.folders.data, &|_| false)
+                .map_err(|why| {
+                    format!("sign-in entry: could not remove the {START_TASK}: {why}")
+                })?;
+            if left > 0 {
+                say(format!("sign-in entry: removed ({START_TASK})"));
+            }
+            start_task = left > 0;
             register::remove_leftover_task(system.sign_in(), leftover, &what.folders.data)
                 .map(register::LeftoverRemoved::any)
         }
@@ -489,7 +505,7 @@ fn sign_in_entry(
             on_connect.display()
         ));
     }
-    if !registered && !marked {
+    if !registered && !marked && !start_task {
         say("sign-in entry: not found".to_owned());
     }
     if let HostStart::AtSignIn(definition) = what.start

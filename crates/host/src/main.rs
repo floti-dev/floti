@@ -61,9 +61,13 @@
 //! exits once none runs or the host stops, which lets the distro go.
 //! `floti keeper <data folder> <runtime folder>` is the
 //! session keeper a host starts for itself, which holds its sessions so they
-//! outlive it; it is not run by hand. `floti agent start --task <text>` and
-//! `floti agent stop <name>` are run from a session's own shell: they start
-//! and end an agent of that session's, through the address and token the host
+//! outlive it; it is not run by hand. Nor is `floti start-host-at-desktop`,
+//! which starts the host in the user's desktop session on Windows for a
+//! `floti connect` that runs outside it
+//! ([`floti_host::platform::startup::at_desktop`]).
+//! `floti agent start --task <text>` and `floti agent stop <name>` are run
+//! from a session's own shell: they start and end an agent of that session's,
+//! through the address and token the host
 //! put in the session's environment, and print the agent's name or the
 //! host's refusal (to standard error, with a non-zero status). `floti session
 //! title <text>` is run from a session's own shell too: it titles that session.
@@ -105,6 +109,7 @@ use floti_host::connect::{ConnectStep, run_connect};
 use floti_host::doctor::{DoctorStep, run_doctor};
 use floti_host::keep_awake::run_keep_awake;
 use floti_host::platform::login_env;
+use floti_host::platform::startup::at_desktop;
 use floti_host::version;
 use floti_host::{ALREADY_RUNNING_EXIT, DesktopCommand, Error, HostOptions, log_line};
 
@@ -167,6 +172,7 @@ fn main() -> ExitCode {
         }
         ["connect"] => ExitCode::from(run_connect(ConnectStep::Relay).code()),
         ["connect", "--host-key"] => ExitCode::from(run_connect(ConnectStep::HostKey).code()),
+        [at_desktop::STEP, ..] => ExitCode::from(at_desktop::run_step(&args[1..])),
         ["keep-awake"] => ExitCode::from(run_keep_awake()),
         ["doctor"] => ExitCode::from(run_doctor(DoctorStep::Check).code()),
         ["doctor", "--record"] => ExitCode::from(run_doctor(DoctorStep::Record).code()),

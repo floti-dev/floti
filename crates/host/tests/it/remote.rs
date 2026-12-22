@@ -37,7 +37,8 @@ use floti_host::platform::socket::{
     Endpoint, LocalListener, LocalSocket, LocalStream, Native as NativeSocket,
 };
 use floti_host::platform::startup::{
-    self, HostStartup, LOGIN_TEST_VAR, OnConnect, SaidLogin, StopAsks,
+    self, HostStartup, LOGIN_TEST_VAR, OnConnect, SaidLogin, StopAsks, at_desktop,
+    register::TASK_FILE_FOLDER,
 };
 use floti_host::server::{
     HOST_KEY_FILE, HostConfig, LOCK_FILE, host_public_key, local_endpoint, relay_endpoint,
@@ -728,12 +729,18 @@ const AT_THE_DESKTOP: SaidLogin = SaidLogin {
 
 /// What `floti connect` with no host running says in [`AT_THE_DESKTOP`],
 /// with the data folder `data`, by this OS's rule: that no host is running,
-/// on macOS and Linux; on Windows, to open Floti on that PC.
+/// on macOS and Linux; on Windows, where a test build reaches no Task
+/// Scheduler to start one at the desktop, to open Floti on that PC.
 fn no_host_at_the_desktop(data: &Path) -> String {
     match startup::Native.on_connect(data, &AT_THE_DESKTOP) {
         OnConnect::NoHost => NO_HOST_LINE.to_owned(),
-        OnConnect::Refuse(why) => format!("floti connect: {why}"),
-        OnConnect::Start { .. } => panic!("an elevated login at the desktop would start a host"),
+        OnConnect::StartAtDesktop {
+            or_from_login: None,
+        } => format!(
+            "floti connect: {}",
+            at_desktop::refusal("could not run schtasks: a test build runs no OS command")
+        ),
+        start => panic!("an elevated login at the desktop would start a host: {start:?}"),
     }
 }
 
@@ -759,6 +766,9 @@ async fn s2_with_no_host_running_floti_connect_writes_nothing_and_exits_3_saying
             [says],
             "{args:?}"
         );
+        let tasks = dirs.data.join(TASK_FILE_FOLDER);
+        let left = std::fs::read_dir(tasks).map_or(0, |entries| entries.count());
+        assert_eq!(left, 0, "{args:?}: the record of a task stays");
     }
 }
 

@@ -1,6 +1,7 @@
 //! A host Floti starts on Windows has no console, so no window opens for it
 //! at sign-in or at a start, and none can be closed to stop it: a relaunched
-//! host and one `floti connect` started. The host the desktop app starts is
+//! host and one `floti connect` started, itself or through the task it runs
+//! at the desktop. The host the desktop app starts is
 //! checked beside the app's launcher (`launcher-console.floti.test.ts`).
 //!
 //! Whether a process has a console is asked from outside it, by
@@ -21,9 +22,12 @@
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use floti_host::platform::folders::{
+    CONFIG_DIR_VAR, DATA_DIR_VAR, LOG_DIR_VAR, RUNTIME_DIR_VAR, UserEnv,
+};
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
-use floti_host::platform::startup::LOGIN_TEST_VAR;
+use floti_host::platform::startup::{LOGIN_TEST_VAR, at_desktop};
 use floti_host::server::LOCK_FILE;
 use floti_host::testkit::{PATIENCE, TestClient, TestDirs, record_test_host};
 use floti_protocol::channels::host::{HostStop, HostStopReason, HostStopRequest};
@@ -229,28 +233,72 @@ async fn a_host_floti_connect_started_has_no_console() {
     if !consoles_here() {
         return;
     }
-    let dirs = TestDirs::new();
-    // Where nothing runs, `floti connect` on Windows starts the host, in a
-    // login that is not an elevated one at the desktop.
-    let host = HostOnTestFolders::new(&dirs);
-    let mut connect = floti(&dirs, &["connect"])
-        .env(LOGIN_TEST_VAR, "plain")
-        .stdin(Stdio::piped())
-        .spawn()
-        .expect("run floti connect");
+    // Where nothing runs, `floti connect` on Windows starts the host, from
+    // the login itself with nobody at the desktop, and with the user there
+    // when none comes up at the desktop: a test build reaches no Task
+    // Scheduler to start one there.
+    for login in ["plain", "at-desktop"] {
+        let dirs = TestDirs::new();
+        let host = HostOnTestFolders::new(&dirs);
+        let mut connect = floti(&dirs, &["connect"])
+            .env(LOGIN_TEST_VAR, login)
+            .stdin(Stdio::piped())
+            .spawn()
+            .expect("run floti connect");
 
-    until("the host floti connect started to start", || {
-        !started_hosts(&dirs).is_empty()
-    })
-    .await;
+        until("the host floti connect started to start", || {
+            !started_hosts(&dirs).is_empty()
+        })
+        .await;
+        drop(TestClient::connect(&host.endpoint, &[]).await);
+        let started = started_hosts(&dirs)[0];
+        assert_ne!(started, connect.id());
+        assert_eq!(console_of(started), Console::None, "{}", dirs.host_log());
+
+        // Its connection ends when its input does; the host runs on.
+        drop(connect.stdin.take());
+        exited(&mut connect, "floti connect").await;
+        host.stop().await;
+    }
+}
+
+/// What the task `floti connect` registers runs in the desktop session,
+/// where the login's folders are not in the environment.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_step_a_task_runs_at_the_desktop_starts_a_host_on_the_logins_folders_with_no_console_and_ends()
+ {
+    if !consoles_here() {
+        return;
+    }
+    let dirs = TestDirs::new();
+    let host = HostOnTestFolders::new(&dirs);
+    let folders = [
+        (DATA_DIR_VAR, &dirs.data),
+        (LOG_DIR_VAR, &dirs.logs),
+        (CONFIG_DIR_VAR, &dirs.config),
+        (RUNTIME_DIR_VAR, &dirs.runtime),
+    ];
+    let login = UserEnv {
+        home: None,
+        vars: folders
+            .iter()
+            .map(|(name, folder)| ((*name).into(), folder.as_os_str().to_owned()))
+            .collect(),
+    };
+    let word = at_desktop::carried(&login).unwrap();
+    let mut step = floti(&dirs, &[at_desktop::STEP, &word]);
+    for (name, _) in folders {
+        step.env_remove(name);
+    }
+    // Where a host given no folders would keep its data.
+    step.env("LOCALAPPDATA", dirs.root().join("not carried"));
+    let mut step = step.spawn().expect("run the step");
+    assert_eq!(exited(&mut step, "the step").await, Some(0));
+
     drop(TestClient::connect(&host.endpoint, &[]).await);
     let started = started_hosts(&dirs)[0];
-    assert_ne!(started, connect.id());
+    assert_ne!(started, step.id());
     assert_eq!(console_of(started), Console::None, "{}", dirs.host_log());
-
-    // Its connection ends when its input does; the host runs on.
-    drop(connect.stdin.take());
-    exited(&mut connect, "floti connect").await;
     host.stop().await;
 }
 

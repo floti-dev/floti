@@ -187,13 +187,18 @@ preview.
   Linux, an access list naming only the user on Windows, with a Medium
   integrity label, as the host's pipes have (`platform/socket/windows.rs`).
   A host that `floti connect` starts from an administrator's SSH login on
-  Windows runs elevated, and so do the sessions it starts: OpenSSH gives such
-  a login the full administrator token. The Medium label is what lets the
+  Windows with nobody signed in at the PC runs elevated, and so do the
+  sessions it starts: OpenSSH gives such a login the full administrator
+  token. The Medium label is what lets the
   same user's ordinary, non-elevated processes, the desktop app included,
   open that host's pipe and so drive those elevated sessions. No other
   account can, since the access list names this user alone. That is the
-  price of starting a host with nobody signed in: with the user signed in at
-  the desktop, an elevated login starts none and says to open Floti there.
+  price of starting a host with nobody signed in. With the user signed in at
+  the desktop, an elevated login never starts one itself: it has Task
+  Scheduler start the host in the desktop session with that session's own,
+  not elevated, token (`LeastPrivilege`; an account with no such token, such
+  as one with UAC off, is elevated at its desktop too), and where that fails
+  it says to open Floti there.
   The device key
   names the device in the attached list (`devices:attached`, Settings >
   Devices) and records which sessions it started, so quitting a client ends

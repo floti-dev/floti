@@ -29,6 +29,11 @@ pub(super) fn desktop_session() -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// The SID of the user this process runs as, which only Windows gives one.
+pub(super) fn user_sid() -> std::io::Result<String> {
+    Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
+}
+
 /// Whether this process's token is elevated, which only Windows has: root is
 /// an account here ([`account`]), not an elevation.
 pub(super) fn elevated() -> Option<bool> {

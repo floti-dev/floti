@@ -18,7 +18,9 @@
 //! to start as root or a Windows service account, and on macOS and Linux
 //! from an SSH session, where no sign-in started it
 //! ([`HostStartup::launch_refusal`]). `floti connect` asks it whether to
-//! start a host when none answers ([`HostStartup::on_connect`]). And it stops
+//! start a host when none answers ([`HostStartup::on_connect`]), and on
+//! Windows, with the user signed in at the PC, starts it in their desktop
+//! session ([`at_desktop`]). And it stops
 //! on the OS's stop requests ([`StopSignals`]: Ctrl+C, SIGTERM or the console
 //! events, and signing out or shutting down). What those read of the OS (the
 //! account, elevation, the user's desktop session: [`Login`]) has one file per
@@ -26,6 +28,7 @@
 //! process that the session is ending through a window, which
 //! `end_session_windows.rs` keeps.
 
+pub mod at_desktop;
 pub mod linux;
 pub mod macos;
 pub mod register;
@@ -134,11 +137,15 @@ pub enum OnConnect {
     /// Start `floti host`, with these variables taken out of its
     /// environment.
     Start { env_remove: &'static [&'static str] },
+    /// Start `floti host` in the user's desktop session, not elevated
+    /// ([`at_desktop`]). When none comes up there, start it from this login
+    /// as [`OnConnect::Start`] with these variables taken out, or with
+    /// `None` start nothing and say so ([`at_desktop::refusal`]).
+    StartAtDesktop {
+        or_from_login: Option<&'static [&'static str]>,
+    },
     /// Start nothing: no host runs here, and none starts on connect.
     NoHost,
-    /// Start nothing, for this reason: one sentence, which says what to do
-    /// instead.
-    Refuse(&'static str),
 }
 
 /// What `floti connect` does when no host answers it, in the login `env`
@@ -207,7 +214,8 @@ impl Login for SaidLogin {
 
 /// Says what the login of a `floti` run is, in a build with the testkit
 /// only, whatever computer runs the test: `plain` (not elevated, no desktop
-/// session), `elevated` (elevated, and nobody signed in at the desktop) or
+/// session), `at-desktop` (not elevated, and the user signed in at the
+/// desktop), `elevated` (elevated, and nobody signed in at the desktop) or
 /// `elevated-at-desktop` (elevated, and the user signed in at the desktop).
 /// A CI runner's tests run elevated, with a desktop session, so a test that
 /// has `floti connect` start a host says which login it runs in. A release
@@ -222,6 +230,7 @@ fn this_login(env: &UserEnv) -> Box<dyn Login> {
     if let Some(said) = env.var(LOGIN_TEST_VAR) {
         let (elevated, desktop_session) = match said.to_string_lossy().as_ref() {
             "plain" => (false, false),
+            "at-desktop" => (false, true),
             "elevated" => (true, false),
             "elevated-at-desktop" => (true, true),
             other => panic!("{LOGIN_TEST_VAR}={other} names no login"),
