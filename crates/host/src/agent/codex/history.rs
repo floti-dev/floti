@@ -38,6 +38,7 @@ use serde_json::Value;
 use super::lines::{self, Encoding};
 use crate::agent::transcript::{parse_instant, session_title_from};
 use crate::agent::{Conversation, Transcript};
+use crate::conversation::without_path;
 use crate::{Error, Result};
 
 /// A rollout's conversation as last read, with the size and modification
@@ -266,6 +267,16 @@ fn walk(
 /// file, which compression does not change, so a rollout read again once
 /// compressed names the same messages.
 fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
+    read_telling(id, file, &mut |line| crate::log_line!("{line}"))
+}
+
+/// [`read`], giving `tell` each line for the host's log. Agents can read the
+/// log, so a line names neither the conversation nor its file.
+fn read_telling(
+    id: &str,
+    file: &Path,
+    tell: &mut dyn FnMut(String),
+) -> Option<(Conversation, Vec<ArchiveMessage>)> {
     let encoding = file
         .file_name()
         .and_then(|name| name.to_str())
@@ -301,15 +312,15 @@ fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
             taken.push((given, true));
         }
     });
-    if let Err(err) = streamed {
-        let what = match encoding {
-            Encoding::Plain => "its rollout",
-            Encoding::Zstd => "its compressed rollout",
+    if let Err(source) = streamed {
+        let action = match encoding {
+            Encoding::Plain => "read",
+            Encoding::Zstd => "read the compressed form of",
         };
-        crate::log_line!(
-            "floti host: Codex conversation {id} was skipped: {what} {} could not be read: {err}",
-            file.display()
-        );
+        let why = without_path(&Error::path(action, file, source));
+        tell(format!(
+            "floti host: a Codex conversation was skipped: {why}"
+        ));
         return None;
     }
     let messages: Vec<ArchiveMessage> = taken
@@ -620,6 +631,17 @@ mod tests {
         assert_eq!(ids, [OTHER, EMPTY], "the cut-short record is left out");
         assert_eq!(listed[0].title, "ship it");
         assert_eq!(transcript(&sessions, ID).unwrap(), None);
+        let mut told = Vec::new();
+        let cut = records(&sessions, ID).unwrap().remove(0);
+        assert_eq!(read_telling(ID, &cut, &mut |line| told.push(line)), None);
+        let [line] = &told[..] else {
+            panic!("one line says why: {told:?}");
+        };
+        assert!(
+            line.starts_with("floti host: a Codex conversation was skipped: could not read"),
+            "{line}"
+        );
+        assert!(!line.contains(ID) && !line.contains("rollout-"), "{line}");
         // It is still a record Codex holds, so whether it reopens is Codex's
         // to say.
         assert!(holds(&sessions, ID).unwrap());

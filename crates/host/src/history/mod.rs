@@ -25,6 +25,7 @@ use floti_protocol::channels::sessions::{ArchiveRole, ArchiveStats, HistorySumma
 use rusqlite::{Connection, params};
 
 use crate::agent::HistorySource;
+use crate::conversation::without_path;
 use crate::store::Store;
 use crate::{Error, Result};
 
@@ -144,7 +145,8 @@ pub fn index_every<'s>(
         let error = match index_history(&lock, source, backend, keep_going) {
             Ok(indexed) => indexed.summary.error,
             Err(err) => {
-                crate::log_line!("floti host: {backend}'s history was not indexed: {err}");
+                let why = without_path(&err);
+                crate::log_line!("floti host: {backend}'s history was not indexed: {why}");
                 Some(err.to_string())
             }
         };

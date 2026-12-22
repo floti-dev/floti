@@ -477,7 +477,8 @@ fn last_written<'a>(copies: &'a [PathBuf], reading: Option<&Path>) -> Option<&'a
 }
 
 /// `err` for the host's log, which agents can read: without the record's
-/// path, which names the conversation.
+/// path, which names the conversation. Every line about a conversation that
+/// could not be read says why through this.
 pub fn without_path(err: &Error) -> String {
     match err {
         Error::Path { action, source, .. } => {
