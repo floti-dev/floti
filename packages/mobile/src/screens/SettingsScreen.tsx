@@ -7,6 +7,7 @@ import { TabPage } from '../components/Page'
 import { Text } from '../components/Text'
 import { useHostsNow } from '../hosts'
 import { targetOf } from '../hosts/address'
+import { awayOf } from '../hosts/home'
 import { usePhoneKey } from '../hosts/usePhoneKey'
 import type { HostState } from '../runtime/types'
 import { makeStyles, space } from '../theme'
@@ -65,8 +66,8 @@ export function SettingsScreen() {
 
 function wordOf(state: HostState): string {
   if (state.state === 'online') return 'connected'
-  if (state.state === 'offline') return 'offline'
-  return state.after ? 'reconnecting' : 'connecting'
+  if (awayOf(state)) return 'offline'
+  return state.state === 'connecting' && state.after ? 'reconnecting' : 'connecting'
 }
 
 const useStyles = makeStyles(({ colors }) => ({

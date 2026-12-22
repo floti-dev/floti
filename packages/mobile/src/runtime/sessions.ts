@@ -20,12 +20,14 @@ const CLOCK_SLACK = 2_000
 
 /**
  * How far the phone's clock is ahead of the host's, by an overview that
- * arrived at `now`. `held` is kept while it is near enough, so a time shown
- * does not move with each overview's journey.
+ * arrived at `now`: a `fresh` one was read as it was sent, and any other may
+ * have been read long before. `held` is kept while it is near enough, so a
+ * time shown does not move with each overview's journey.
  */
-export function clockAhead(held: number, overview: SessionsOverview, now: number): number {
+export function clockAhead(held: number, overview: SessionsOverview, now: number, fresh: boolean): number {
   const ahead = now - overview.readAtMs
-  return Math.abs(ahead - held) < CLOCK_SLACK ? held : ahead
+  const known = fresh ? Math.abs(ahead - held) >= CLOCK_SLACK : ahead < held
+  return known ? ahead : held
 }
 
 /** What the host said of its sessions, as the app shows them. */

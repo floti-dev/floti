@@ -106,6 +106,18 @@ test('a host being added is tried once', async () => {
   expect(state()).toEqual({ state: 'offline', problem: UNREACHABLE, retries: false })
 })
 
+test('a host being added that failed as the network went says so, and still waits for the user', async () => {
+  const { world, connector, clock, state } = begin({ trial: true })
+  await world.link.fail(UNREACHABLE)
+  connector.phoneChanged({ inFront: true, network: NONE })
+  expect(state()).toEqual({ state: 'offline', problem: { kind: 'noNetwork' }, retries: false })
+  connector.phoneChanged({ inFront: true, network: WIFI })
+  await clock.step(600_000)
+  expect(world.links).toHaveLength(1)
+  connector.retry()
+  expect(world.links).toHaveLength(2)
+})
+
 test('without a network it is offline at once, and it connects when there is one', async () => {
   const { world, connector, clock, state, first } = await online()
   connector.phoneChanged({ inFront: true, network: NONE })

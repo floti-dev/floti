@@ -51,6 +51,8 @@ export class Connector {
   #races = 0
   #failures = 0
   #last: HostProblem | null = null
+  /** When the app went behind, until the connection has answered since. */
+  #unproven: number | null = null
   #timers = new Set<() => void>()
   #phone: Phone
   #stopped = false
@@ -78,6 +80,11 @@ export class Connector {
     return this.#live?.link ?? null
   }
 
+  /** When the connection there is, or was last, was known to be good. */
+  get goodAt(): number {
+    return this.#unproven ?? this.options.clock.now()
+  }
+
   /** Connects, unless the phone is without a network or the app is behind. */
   start(): void {
     this.#try()
@@ -102,6 +109,7 @@ export class Connector {
     const before = this.#phone
     this.#phone = phone
     if (this.#stopped) return
+    if (before.inFront && !phone.inFront) this.#unproven ??= this.options.clock.now()
     if (!phone.network.connected) {
       if (before.network.connected) this.#lostNetwork()
       return
@@ -136,7 +144,7 @@ export class Connector {
     if (this.#stopped) return
     const { network, inFront } = this.#phone
     if (!network.connected) {
-      this.state.set({ state: 'offline', problem: { kind: 'noNetwork' }, retries: true })
+      this.#noNetwork()
       return
     }
     if (!inFront) return
@@ -185,6 +193,7 @@ export class Connector {
     this.#last = null
     this.state.set({ state: 'online', welcome: live.welcome })
     this.options.carry(live.link)
+    this.#unproven = null
   }
 
   /** The connection ended. */
@@ -247,6 +256,7 @@ export class Connector {
       if (answers) {
         this.#callOff()
         this.#giveUpAttempt()
+        this.#unproven = null
         this.state.set({ state: 'online', welcome: live.welcome })
         return
       }
@@ -258,10 +268,15 @@ export class Connector {
   }
 
   #lostNetwork(): void {
+    const state = this.state.get()
     // The network coming back would not put that right.
-    if (this.#waitsForTheUser()) return
+    if (state.state === 'offline' && onlyTheUserCanFix(state.problem)) return
     this.#drop()
-    this.state.set({ state: 'offline', problem: { kind: 'noNetwork' }, retries: true })
+    this.#noNetwork()
+  }
+
+  #noNetwork(): void {
+    this.state.set({ state: 'offline', problem: { kind: 'noNetwork' }, retries: !this.options.trial() })
   }
 
   #pause(): void {

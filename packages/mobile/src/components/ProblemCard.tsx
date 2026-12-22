@@ -9,11 +9,19 @@ import { Icon } from './Icon'
 import { Text } from './Text'
 import { useAppNavigation } from '../navigation/types'
 
+interface ProblemCardProps {
+  problem: HostProblem
+  host: Host
+  /** False where Floti does not try again by itself. */
+  retries?: boolean
+  children?: ReactNode
+}
+
 /** What is wrong with a host's connection and what to do about it. `children` are the actions. */
-export function ProblemCard({ problem, host, children }: { problem: HostProblem; host: Host; children?: ReactNode }) {
+export function ProblemCard({ problem, host, retries, children }: ProblemCardProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
-  const { title, todo, command, details, needsKey } = explain(problem, host)
+  const { title, todo, command, details, needsKey } = explain(problem, host, retries)
   return (
     <View style={styles.card} accessibilityLiveRegion="polite">
       <View style={styles.head}>

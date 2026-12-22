@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { HostSession, HostState } from '../runtime/types'
 import { nameFrom, parseTarget, targetOf } from './address'
-import { ago, homeOf } from './home'
+import { ago, awayOf, homeOf } from './home'
 import { installWays } from './install'
 
 test.each([
@@ -55,7 +55,7 @@ const NO_NETWORK: HostState = { state: 'offline', problem: { kind: 'noNetwork' }
 
 test('what waits for the user comes first, from every host, and not again under its host', () => {
   const home = homeOf([
-    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, list: [session(1, { state: 'waiting', since: 10 }), session(2)] } },
+    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(1, { state: 'waiting', since: 10 }), session(2)] } },
     { host: host('attic'), state: NO_NETWORK, sessions: { asOf: 1, list: [session(1, { state: 'waiting', since: 20 })] } }
   ])
   expect(home.needsYou.map(({ host, live }) => [host.id, live])).toEqual([
@@ -64,6 +64,18 @@ test('what waits for the user comes first, from every host, and not again under 
   ])
   expect(home.hosts.map(({ rows }) => rows.map(({ session }) => session.id))).toEqual([[2], []])
   expect(home.noNetwork).toBe(false)
+})
+
+test('sessions are live only once the connection there is has given them', () => {
+  const list = [session(1, { state: 'waiting' }), session(2)]
+  const live = (state: HostState, current?: boolean) => {
+    const { needsYou, hosts } = homeOf([{ host: host('studio'), state, sessions: { asOf: 1, list, current } }])
+    return [...needsYou, ...(hosts[0]?.rows ?? [])].map(({ live }) => live)
+  }
+  expect(live(ONLINE)).toEqual([false, false])
+  expect(live(ONLINE, false)).toEqual([false, false])
+  expect(live(NO_NETWORK, true)).toEqual([false, false])
+  expect(live(ONLINE, true)).toEqual([true, true])
 })
 
 test('a child stands under its parent, or names it when the parent is elsewhere', () => {
@@ -84,6 +96,16 @@ test('a child stands under its parent, or names it when the parent is elsewhere'
     [3, false, 'lead'],
     [4, false, null]
   ])
+})
+
+test('a host that cannot be reached reads the same between attempts, and one that just dropped is on its way', () => {
+  const problem = { kind: 'unreachable', reason: 'timed out' } as const
+  const connecting = (after: typeof problem | { kind: 'hostClosed' } | null): HostState => {
+    return { state: 'connecting', step: 'reaching', after }
+  }
+  expect(awayOf({ state: 'offline', problem, retries: true })).toEqual({ problem, trying: false })
+  expect(awayOf(connecting(problem))).toEqual({ problem, trying: true })
+  expect([connecting(null), connecting({ kind: 'hostClosed' }), ONLINE].map(awayOf)).toEqual([null, null, null])
 })
 
 test('no network is said once, with the time the lists are from', () => {

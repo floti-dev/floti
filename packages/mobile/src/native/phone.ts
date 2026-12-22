@@ -3,26 +3,29 @@ import { AppState } from 'react-native'
 import type { Phone } from '../runtime/connection'
 import type { Network } from '../runtime/ports'
 
-/** The phone as it is now. */
-export async function readPhone(): Promise<Phone> {
-  return { inFront: inFront(), network: await networkOf(await getNetworkStateAsync()) }
-}
-
-/** Tells of each change to the network the phone is on, and of the app coming to the front or going behind. */
-export function followPhone(from: Phone, changed: (phone: Phone) => void): void {
-  let phone = from
+/**
+ * Tells of each change to the network the phone is on, and of the app coming to
+ * the front or going behind. Answers the phone as it is once both are followed.
+ */
+export async function followPhone(changed: (phone: Phone) => void): Promise<Phone> {
+  let network: Network | null = null
   let reading = 0
-  const now = (next: Partial<Phone>) => {
-    phone = { ...phone, ...next }
-    changed(phone)
+  const tell = () => {
+    if (network) changed({ inFront: inFront(), network })
   }
-  AppState.addEventListener('change', () => now({ inFront: inFront() }))
+  AppState.addEventListener('change', tell)
   addNetworkStateListener((state) => {
     const read = ++reading
-    void networkOf(state).then((network) => {
-      if (read === reading) now({ network })
+    void networkOf(state).then((now) => {
+      if (read !== reading) return
+      network = now
+      tell()
     })
   })
+  const first = await networkOf(await getNetworkStateAsync())
+  // A change told meanwhile is the newer.
+  network ??= first
+  return { inFront: inFront(), network }
 }
 
 /** `inactive` is the app under a system sheet, still in front. */

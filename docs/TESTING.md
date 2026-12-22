@@ -63,6 +63,10 @@ cargo nextest run --workspace                         # all crates (CI adds --pr
 cargo test --doc --workspace                          # doctests (nextest skips doctests)
 cargo run -p floti-protocol --bin generate            # regenerate protocol schema & TS
 
+# The phone app, in packages/mobile (a pnpm workspace of its own)
+pnpm vitest run src/runtime/<file>                    # its runtime, on a stepped clock; no phone
+pnpm typecheck                                        # reads the core's bindings: `pnpm core:android` first
+
 # Speed budgets & leftover check
 pnpm test:speed                                       # TS then Rust speed budgets (local, on request only)
 node scripts/test-leftovers.mjs <test command>        # fails if run left temp dirs or processes behind

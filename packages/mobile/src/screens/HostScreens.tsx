@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Button } from '../components/Button'
+import { Button, TryAgain } from '../components/Button'
 import { HostKeys } from '../components/HostKeys'
 import { Island } from '../components/Island'
 import { KeyInstall } from '../components/KeyInstall'
@@ -12,6 +12,7 @@ import { ProblemCard } from '../components/ProblemCard'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHosts, useStore } from '../hosts'
 import { targetOf } from '../hosts/address'
+import { awayOf, isLive } from '../hosts/home'
 import type { PageProps } from '../navigation/types'
 import type { HostRuntime } from '../runtime/types'
 import { makeStyles, space } from '../theme'
@@ -41,17 +42,17 @@ function Standing({ host }: { host: HostRuntime }) {
   const styles = useStyles()
   const state = useStore(host.state)
   const details = useStore(host.host)
-  const { list } = useStore(host.sessions)
-  const retry = <Button small label="Try again" onPress={() => host.retry()} />
-  if (state.state === 'offline') {
+  const sessions = useStore(host.sessions)
+  const away = awayOf(state)
+  if (away) {
     return (
-      <ProblemCard problem={state.problem} host={details}>
-        {retry}
+      <ProblemCard problem={away.problem} host={details}>
+        <TryAgain trying={away.trying} onPress={() => host.retry()} />
       </ProblemCard>
     )
   }
-  const running = list.filter(({ command }) => command === null).length
-  const title = state.state === 'online' ? 'Connected' : state.after ? 'Reconnecting…' : 'Connecting…'
+  const running = sessions.list.filter(({ command }) => command === null).length
+  const title = state.state === 'online' ? 'Connected' : host.facts.get() ? 'Reconnecting…' : 'Connecting…'
   return (
     <Island>
       <View style={styles.standing} accessibilityLiveRegion="polite">
@@ -60,7 +61,11 @@ function Standing({ host }: { host: HostRuntime }) {
           <Text>{title}</Text>
           {state.state === 'online' && (
             <Text size="small" tone="fgSubtle">
-              {running === 1 ? '1 session running' : `${running} sessions running`}
+              {!isLive({ state, sessions })
+                ? 'Reading its sessions…'
+                : running === 1
+                  ? '1 session running'
+                  : `${running} sessions running`}
             </Text>
           )}
         </View>

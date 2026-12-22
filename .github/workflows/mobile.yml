@@ -1,13 +1,13 @@
 name: Mobile
 
-# The phone client's Rust core, built for iOS: the one thing about it no
-# Windows or Linux machine can check. Its tests run with the workspace's in
-# host.yml.
+# The phone app: its tests, and an Android APK to install directly. Its Rust
+# core's own tests run with the workspace's in host.yml.
 #
 # It runs on a push to main and on a pull request, each when the change
-# touches the core, the protocol, the app or what the workspace builds them
-# with, and by hand on any branch
-# (`gh workflow run mobile.yml --ref <branch>`).
+# touches the core, the protocol, the app, what the app takes from the
+# desktop's packages or what the workspace builds them with, and by hand on any
+# branch (`gh workflow run mobile.yml --ref <branch>`). The core for iOS is
+# built only by hand.
 on:
   # The two path lists are the same; keep them so.
   push:
@@ -16,17 +16,27 @@ on:
       - "crates/mobile-core/**"
       - "crates/floti-protocol/**"
       - "packages/mobile/**"
+      - "packages/core/src/attention/**"
+      - "packages/core/src/theme/**"
+      - "packages/ui/src/components/backendMarks.ts"
+      - "packages/ui/src/components/flotiMark.ts"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - ".github/workflows/mobile.yml"
   pull_request:
     paths:
       - "crates/mobile-core/**"
       - "crates/floti-protocol/**"
       - "packages/mobile/**"
+      - "packages/core/src/attention/**"
+      - "packages/core/src/theme/**"
+      - "packages/ui/src/components/backendMarks.ts"
+      - "packages/ui/src/components/flotiMark.ts"
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - ".github/workflows/mobile.yml"
   workflow_dispatch:
 
 # A newer run on the same ref replaces an older one: this workflow publishes
@@ -42,8 +52,113 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  tests:
+    name: runtime tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/mobile
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          # The app is a pnpm workspace of its own, with its own `packageManager`.
+          package_json_file: packages/mobile/package.json
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: packages/mobile/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Test
+        run: pnpm test
+
+  android:
+    name: APK (Android)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # What React Native 0.88 builds with, for the core as for the app.
+      NDK: "27.1.12297006"
+      CMAKE: "3.31.6"
+      EXPO_NO_TELEMETRY: "1"
+    defaults:
+      run:
+        working-directory: packages/mobile
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: packages/mobile/package.json
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: packages/mobile/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+          cache-dependency-path: packages/mobile/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # The Rust version lives in rust-toolchain.toml, and nowhere else.
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@v2.87.33
+        with:
+          tool: cargo-ndk@4.1.2
+
+      - name: Android NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK" "cmake;$CMAKE" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK" >> "$GITHUB_ENV"
+
+      - name: Build the core and its bindings
+        run: pnpm core:android
+
+      # It reads the bindings the step before made.
+      - name: Typecheck
+        run: pnpm typecheck
+
+      # A release build: its JavaScript is in it, and it has no dev client. It
+      # is signed with the debug key of Expo's template, which is no secret and
+      # only lets a phone install it.
+      - name: Build the APK
+        run: |
+          pnpm prebuild --platform android
+          cd android
+          ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: floti-android
+          path: packages/mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
   ios:
     name: core (iOS)
+    # The iPhone app comes after the Android one: nothing here waits on it.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     env:
       # What the app's React Native supports, for the C in the core's

@@ -70,6 +70,7 @@ export * from './agents/agentFile'
  * other. Reading theme files off disk is `theme/load.ts`, which only the
  * package root reaches.
  */
+export * from './attention/waits'
 export * from './theme/color'
 export * from './theme/themes'
 

@@ -84,6 +84,120 @@ test('a host that goes away keeps its sessions as they were, without what one wa
   expect(host.sessions.get().list).toHaveLength(1)
 })
 
+test('after a restart, the last sessions are not current until this connection has listed them', async () => {
+  const world = new World()
+  saved(world)
+  const last: HostSessions = { list: [], asOf: START - 60_000 }
+  world.cache.set(HOST.id, last)
+  const { host } = await open(world)
+  await world.link.succeed()
+  expect(host.state.get().state).toBe('online')
+  expect(host.sessions.get()).toBe(last)
+  await say(world.link, [record(1)])
+  expect(host.sessions.get()).toMatchObject({ current: true, asOf: START, list: [{ id: 1 }] })
+  expect(world.cache.get(HOST.id)).not.toHaveProperty('current')
+})
+
+test('after a reconnect, sessions are as last known until the new connection has listed them', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1)])
+  await world.clock.step(60_000)
+  await world.link.lose()
+  await world.link.succeed()
+  expect(host.state.get().state).toBe('online')
+  expect(host.sessions.get()).toMatchObject({ current: false, asOf: START + 60_000, list: [{ id: 1 }] })
+  await say(world.link, [record(2)])
+  expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 2 }] })
+})
+
+test('a list that is refused leaves the sessions as last known, and is asked for again', async () => {
+  const world = new World()
+  saved(world)
+  const last: HostSessions = { list: [], asOf: START - 60_000 }
+  world.cache.set(HOST.id, last)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const { link } = world
+  link.subscriber('session:activity').snapshot([{ id: 1, activity: 'busy', waitingFor: null, message: null }])
+  link.subscriber('sessions:overview').snapshot({ sessions: [], readAtMs: START })
+  // It was wanted again meanwhile, which waits with the rest.
+  await link.refuseList()
+  expect(host.sessions.get()).toBe(last)
+  await world.clock.step(999)
+  expect(link.asked).toHaveLength(0)
+  await world.clock.step(1)
+  await link.refuseList()
+  await world.clock.step(2_000)
+  await link.list([record(1)])
+  expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 1 }] })
+  // One that fails later: what is shown may have ended since.
+  link.subscriber('session:exit').event(record(1))
+  await link.refuseList()
+  expect(host.sessions.get()).toMatchObject({ current: false, list: [{ id: 1 }] })
+  await world.clock.step(1_000)
+  await link.list([])
+  expect(host.sessions.get()).toMatchObject({ current: true, list: [] })
+})
+
+test('a connection found dead on resume leaves the sessions as they were when the app went behind', async () => {
+  const world = new World()
+  saved(world)
+  const { hosts, host } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1)])
+  hosts.phoneChanged({ ...world.phone, inFront: false })
+  await world.clock.step(3_600_000)
+  hosts.phoneChanged(world.phone)
+  await world.link.lose()
+  expect(host.sessions.get()).toMatchObject({ current: false, asOf: START })
+})
+
+test('a channel refused on one connection is followed again on the next', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  world.link.subscriber('session:activity').ended('it threw')
+  world.link.subscriber('sessions:overview').ended('it threw')
+  await world.clock.step(60_000)
+  await world.link.lose()
+  await world.link.succeed()
+  await say(world.link, [record(1)])
+  expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 1, state: 'working' }] })
+})
+
+test('a session renamed on its host has its new name here', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1)])
+  await world.link.list([record(1)])
+  world.link.subscriber('sessions:overview').event({ sessions: [live(1, 'busy', START)], readAtMs: START })
+  await world.link.list([record(1, { label: 'checkout' })])
+  expect(host.sessions.get().list[0]?.name).toBe('checkout')
+})
+
+test('a time in a state is by the clock of the phone, whatever the age of what the host read', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1)])
+  const since = () => host.sessions.get().list[0]?.since
+  const overview = (readAtMs: number, sinceMs: number) => ({ sessions: [live(1, 'busy', sinceMs)], readAtMs })
+  await world.clock.step(300_000)
+  world.link.subscriber('sessions:overview').snapshot(overview(START, START - 5_000))
+  expect(since()).toBe(START - 5_000)
+  // The host's clock is an hour behind.
+  const behind = world.clock.now() - 3_600_000
+  world.link.subscriber('sessions:overview').event(overview(behind, behind - 5_000))
+  expect(since()).toBe(world.clock.now() - 5_000)
+})
+
 test('a request made while the host is away is refused, not kept', async () => {
   const world = new World()
   saved(world)
@@ -134,6 +248,22 @@ test('a new name keeps the connection and a new address makes another, held to t
   expect(world.link.known).toEqual(KNOWN)
   expect(host.host.get().name).toBe('attic')
   expect(world.book.get(HOST.id)?.host).toEqual(host.host.get())
+})
+
+test('a host that could not be removed from storage stays', async () => {
+  const world = new World()
+  saved(world)
+  const { ports } = world
+  const remove = ports.book.remove
+  let fails = true
+  const book = { ...ports.book, remove: (id: string) => (fails ? Promise.reject(new Error('locked')) : remove(id)) }
+  const hosts = await Hosts.open({ ...ports, book }, world.phone)
+  await expect(hosts.remove(HOST.id)).rejects.toThrow('locked')
+  expect(hosts.hosts.get()).toHaveLength(1)
+  expect(world.link.closed).toBe(false)
+  fails = false
+  await hosts.remove(HOST.id)
+  expect([hosts.hosts.get().length, world.book.size]).toEqual([0, 0])
 })
 
 test('a removed host is closed and forgotten', async () => {

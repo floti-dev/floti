@@ -19,7 +19,7 @@ import {
   type SavedHost,
   type SessionsCache
 } from './ports'
-import type { Host, HostProblem, HostSessions } from './types'
+import { type Host, type HostProblem, type HostSessions, RequestFailed } from './types'
 
 export const START = 1_000_000
 
@@ -154,6 +154,14 @@ export class FakeLink implements Link {
     const found = this.followed.find((each) => each.channel === channel)
     if (!found) throw new Error(`nothing follows ${channel}`)
     return found.subscriber
+  }
+
+  /** Refuses the oldest list asked for. */
+  async refuseList(): Promise<void> {
+    const asked = this.asked.shift()
+    if (asked?.channel !== 'session:list') throw new Error('no list was asked for')
+    asked.fail(new RequestFailed('refused', 'internal', 'the store is busy'))
+    await settle()
   }
 
   /** Answers the oldest list asked for. */

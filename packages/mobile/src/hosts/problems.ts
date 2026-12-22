@@ -17,11 +17,12 @@ export interface Explained {
 
 const REASON = 'Reason'
 
-export function explain(problem: HostProblem, host: Host): Explained {
+/** `retries` is false for a host that is tried only when the user asks, as one being added is. */
+export function explain(problem: HostProblem, host: Host, retries = true): Explained {
   const { name, address } = host
   switch (problem.kind) {
     case 'noNetwork':
-      return { title: 'This phone has no network', todo: 'Floti connects when the network is back.' }
+      return { title: 'This phone has no network', todo: retries ? 'Floti connects when the network is back.' : 'Connect it to a network, then try again.' }
     case 'unreachable':
       return {
         title: `${name} did not answer`,

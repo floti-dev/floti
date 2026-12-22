@@ -1,4 +1,4 @@
-import type { Host, HostSession, HostSessions, HostState } from '../runtime/types'
+import type { Host, HostProblem, HostSession, HostSessions, HostState } from '../runtime/types'
 
 /** One host, as it is now. */
 export interface HostNow {
@@ -10,7 +10,7 @@ export interface HostNow {
 export interface HomeRow {
   readonly host: Host
   readonly session: HostSession
-  /** False while its host is away: the row is as it was. */
+  /** False until its host has given its list: the row is as it was. */
   readonly live: boolean
   /** Under the session that started it, and whether the line down to it ends there. */
   readonly child: false | 'more' | 'last'
@@ -33,13 +33,18 @@ export interface Home {
   readonly asOf: number | null
 }
 
+/** Whether a host's sessions are as they are now: only once the connection there is has given them. */
+export function isLive({ state, sessions }: Pick<HostNow, 'state' | 'sessions'>): boolean {
+  return state.state === 'online' && sessions.current === true
+}
+
 /** The home: what needs the user first, then each host's other sessions, each under the one that started it. */
 export function homeOf(hosts: readonly HostNow[]): Home {
-  const needsYou = hosts.flatMap(({ host, state, sessions }) =>
-    sessions.list
+  const needsYou = hosts.flatMap((now) =>
+    now.sessions.list
       .filter(({ state }) => state === 'waiting')
       .map((session): HomeRow => {
-        return { host, session, live: state.state === 'online', child: false, startedBy: session.parentName }
+        return { host: now.host, session, live: isLive(now), child: false, startedBy: session.parentName }
       })
   )
   const noNetwork =
@@ -54,7 +59,9 @@ export function homeOf(hosts: readonly HostNow[]): Home {
   }
 }
 
-function rowsOf({ host, state, sessions }: HostNow): HomeRow[] {
+function rowsOf(now: HostNow): HomeRow[] {
+  const { host, sessions } = now
+  const live = isLive(now)
   const shown = sessions.list.filter((session) => session.state !== 'waiting')
   const ids = new Set(shown.map(({ id }) => id))
   // The list has parents before their children, so a session is under the
@@ -65,11 +72,29 @@ function rowsOf({ host, state, sessions }: HostNow): HomeRow[] {
     return {
       host,
       session,
-      live: state.state === 'online',
+      live,
       child: under(session) && (next && under(next) ? 'more' : 'last'),
       startedBy: under(session) ? null : session.parentName
     }
   })
+}
+
+/** A host that cannot be reached, and whether it is being tried this moment. */
+export interface Away {
+  readonly problem: HostProblem
+  readonly trying: boolean
+}
+
+/**
+ * What keeps a host away, the same through one attempt after another. Null for
+ * one that is online, or on its way: at its first attempt, or at the first
+ * after its connection ended.
+ */
+export function awayOf(state: HostState): Away | null {
+  if (state.state === 'offline') return { problem: state.problem, trying: false }
+  if (state.state === 'online' || state.after === null) return null
+  const ended = state.after.kind === 'lost' || state.after.kind === 'hostClosed'
+  return ended ? null : { problem: state.after, trying: true }
 }
 
 /** How long since `since`, as short as it can be said. */

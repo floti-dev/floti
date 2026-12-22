@@ -73,16 +73,19 @@ export class Hosts implements HostsRuntime {
     const host = this.#find(id)
     if (!host) return
     host.change({ id, name, address })
-    await this.#write(() => this.ports.book.save(host.saved))
+    await this.#write(() => this.#keep(host.saved))
   }
 
   async remove(id: HostId): Promise<void> {
     const host = this.#find(id)
     if (!host) return
-    this.hosts.set(this.hosts.get().filter((each) => each !== host))
-    host.stop()
-    await this.#write(() => this.ports.book.remove(id))
-    await this.ports.cache.remove(id)
+    await this.#write(async () => {
+      // It stays one of the hosts until its keys are gone.
+      await this.ports.book.remove(id)
+      this.hosts.set(this.hosts.get().filter((each) => each !== host))
+      host.stop()
+    })
+    await this.ports.cache.remove(id).catch((error: unknown) => this.ports.log('removing a session list', error))
   }
 
   #find(id: HostId): OneHost | undefined {
@@ -90,7 +93,12 @@ export class Hosts implements HostsRuntime {
   }
 
   #save(saved: SavedHost): void {
-    this.#write(() => this.ports.book.save(saved)).catch((error: unknown) => this.ports.log('saving a host', error))
+    this.#write(() => this.#keep(saved)).catch((error: unknown) => this.ports.log('saving a host', error))
+  }
+
+  /** Saves a host, unless it was removed before its turn came. */
+  async #keep(saved: SavedHost): Promise<void> {
+    if (this.#find(saved.host.id)) await this.ports.book.save(saved)
   }
 
   #write(change: () => Promise<void>): Promise<void> {

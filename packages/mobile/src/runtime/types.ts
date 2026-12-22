@@ -46,7 +46,7 @@ export type HostProblem =
   | { readonly kind: 'lost'; readonly reason: string }
   | { readonly kind: 'failed'; readonly reason: string }
 
-/** Where a host stands. Only `online` is live; what is shown in any other state is from before. */
+/** Where a host stands. Its sessions are live only when it is `online` and its list is `current`. */
 export type HostState =
   /**
    * An attempt is under way: `reaching` the computer over SSH, then, logged in,
@@ -110,6 +110,11 @@ export interface HostSessions {
   readonly list: readonly HostSession[]
   /** When the host last said so, epoch ms, or null when it never has. */
   readonly asOf: number | null
+  /**
+   * The connection there is has given this list. Otherwise it is as last
+   * known: from an earlier connection, or since a list that could not be read.
+   */
+  readonly current?: boolean
 }
 
 export type RequestChannel = keyof RequestChannels
