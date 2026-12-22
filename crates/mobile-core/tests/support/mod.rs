@@ -11,7 +11,7 @@ use std::ffi::OsString;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
@@ -200,12 +200,63 @@ fn copy_of(command: &std::process::Command, args: &[&str]) -> tokio::process::Co
 
 type FlotiCommand = Arc<dyn Fn(&[&str]) -> tokio::process::Command + Send + Sync>;
 
+/// What the SSH server does that is out of the ordinary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Behaviour {
+    /// Nothing.
+    Ordinary,
+    /// It drops the connection when it is asked to log somebody in.
+    EndsLogin,
+    /// Its host closes each connection before it answers, as one that is
+    /// restarting does.
+    HostCloses,
+    /// Its logins' PATH has no floti, which is where the install script put
+    /// it: at this path, on Linux.
+    OffPath(&'static str),
+}
+
+/// What it does with a line it is asked to run.
+enum Does {
+    Runs(Vec<String>),
+    Says {
+        out: String,
+        err: &'static str,
+        status: u32,
+    },
+    Refuses,
+}
+
+impl Behaviour {
+    fn with(self, line: &str) -> Does {
+        let words = |rest: &str| Does::Runs(rest.split_whitespace().map(str::to_owned).collect());
+        let says = |out: String, err, status| Does::Says { out, err, status };
+        let on_path = line.strip_prefix("floti ");
+        match self {
+            Self::OffPath(path) => {
+                if let Some(rest) = line.strip_prefix(&format!("\"{path}\" ")) {
+                    words(rest)
+                } else if line.starts_with("uname ") {
+                    says("Linux x86_64\n".to_owned(), "", 0)
+                } else if line.starts_with("echo ") {
+                    let version = "floti 3.0.0 protocol 3.0 linux x64";
+                    says(format!("{path}\n{version}\n"), "", 0)
+                } else {
+                    says(String::new(), "sh: 1: not found\n", 127)
+                }
+            }
+            Self::HostCloses if on_path == Some("connect") => says(String::new(), "", 0),
+            _ => on_path.map_or(Does::Refuses, words),
+        }
+    }
+}
+
 /// An SSH server on loopback that lets in the holders of the keys in a file
 /// and runs `floti` lines for them, and nothing else. Every connection and
 /// every program it runs ends with it.
 pub struct SshServer {
     address: SocketAddr,
     key: PublicKey,
+    behaviour: Arc<Mutex<Behaviour>>,
     stop: tokio::sync::oneshot::Sender<()>,
     serving: tokio::task::JoinHandle<()>,
 }
@@ -225,10 +276,22 @@ impl SshServer {
             .expect("listen on loopback");
         let address = listener.local_addr().expect("the server's address");
         let (stop, stopped) = tokio::sync::oneshot::channel();
-        let serving = tokio::spawn(serve(listener, config, authorized_keys, floti, stopped));
+        let behaviour = Arc::new(Mutex::new(Behaviour::Ordinary));
+        let login = {
+            let behaviour = Arc::clone(&behaviour);
+            move || Login {
+                authorized_keys: authorized_keys.clone(),
+                floti: Arc::clone(&floti),
+                behaviour: Arc::clone(&behaviour),
+                inputs: HashMap::new(),
+                programs: JoinSet::new(),
+            }
+        };
+        let serving = tokio::spawn(serve(listener, config, login, stopped));
         Self {
             address,
             key: public,
+            behaviour,
             stop,
             serving,
         }
@@ -242,6 +305,11 @@ impl SshServer {
         &self.key
     }
 
+    /// What it does from now on.
+    pub fn behave(&self, behaviour: Behaviour) {
+        *self.behaviour.lock().unwrap() = behaviour;
+    }
+
     async fn stop(self) {
         let _ = self.stop.send(());
         self.serving.await.expect("the SSH server's task");
@@ -251,8 +319,7 @@ impl SshServer {
 async fn serve(
     listener: TcpListener,
     config: Arc<server::Config>,
-    authorized_keys: PathBuf,
-    floti: FlotiCommand,
+    login: impl Fn() -> Login + Send,
     mut stopped: tokio::sync::oneshot::Receiver<()>,
 ) {
     // Dropped at the end, it ends every connection and its programs.
@@ -262,12 +329,7 @@ async fn serve(
             _ = &mut stopped => break,
             accepted = listener.accept() => accepted.expect("accept a connection").0,
         };
-        let handler = Login {
-            authorized_keys: authorized_keys.clone(),
-            floti: Arc::clone(&floti),
-            inputs: HashMap::new(),
-            programs: JoinSet::new(),
-        };
+        let handler = login();
         let config = Arc::clone(&config);
         connections.spawn(async move {
             if let Ok((_handle, session)) = server::start_stream(config, stream, handler).await {
@@ -283,6 +345,7 @@ async fn serve(
 struct Login {
     authorized_keys: PathBuf,
     floti: FlotiCommand,
+    behaviour: Arc<Mutex<Behaviour>>,
     inputs: HashMap<ChannelId, ChildStdin>,
     programs: JoinSet<()>,
 }
@@ -295,6 +358,9 @@ impl server::Handler for Login {
         _user: &str,
         key: VerifiedPublicKey<'_>,
     ) -> Result<Auth, Self::Error> {
+        if *self.behaviour.lock().unwrap() == Behaviour::EndsLogin {
+            return Err(russh::Error::Disconnect);
+        }
         if accepted(&self.authorized_keys, key.public_key) {
             Ok(Auth::Accept)
         } else {
@@ -319,12 +385,27 @@ impl server::Handler for Login {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         let line = String::from_utf8_lossy(line).into_owned();
-        let mut words = line.split_whitespace();
-        if words.next() != Some("floti") {
-            session.channel_failure(channel)?;
-            return Ok(());
-        }
-        let mut child = (self.floti)(&words.collect::<Vec<_>>())
+        let behaviour = *self.behaviour.lock().unwrap();
+        let args = match behaviour.with(&line) {
+            Does::Runs(args) => args,
+            Does::Says { out, err, status } => {
+                session.channel_success(channel)?;
+                let handle = session.handle();
+                self.programs.spawn(async move {
+                    tokio::join!(
+                        carry(out.as_bytes(), &handle, channel, None),
+                        carry(err.as_bytes(), &handle, channel, Some(1)),
+                    );
+                    end(&handle, channel, Some(status)).await;
+                });
+                return Ok(());
+            }
+            Does::Refuses => {
+                session.channel_failure(channel)?;
+                return Ok(());
+            }
+        };
+        let mut child = (self.floti)(&args.iter().map(String::as_str).collect::<Vec<_>>())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -342,14 +423,7 @@ impl server::Handler for Login {
                 carry(stderr, &handle, channel, Some(1)),
             );
             let status = child.wait().await.ok().and_then(|status| status.code());
-            // Each fails once the client has gone, which nothing is left to tell.
-            let _ = handle.eof(channel).await;
-            if let Some(status) = status {
-                let _ = handle
-                    .exit_status_request(channel, status.cast_unsigned())
-                    .await;
-            }
-            let _ = handle.close(channel).await;
+            end(&handle, channel, status.map(i32::cast_unsigned)).await;
         });
         Ok(())
     }
@@ -397,6 +471,16 @@ async fn carry(
             return;
         }
     }
+}
+
+/// Says that the program on `channel` ended, with `status` when it had one.
+async fn end(to: &server::Handle, channel: ChannelId, status: Option<u32>) {
+    // Each fails once the client has gone, which nothing is left to tell.
+    let _ = to.eof(channel).await;
+    if let Some(status) = status {
+        let _ = to.exit_status_request(channel, status).await;
+    }
+    let _ = to.close(channel).await;
 }
 
 fn accepted(authorized_keys: &Path, key: &PublicKey) -> bool {

@@ -10,6 +10,7 @@
 //! is an `authorized_keys` line to let in, which is how the phone's key gets
 //! there; it stops, leaving nothing behind, when standard input closes.
 
+#[allow(dead_code, reason = "the tests use more of it")]
 #[path = "../tests/support/mod.rs"]
 mod support;
 

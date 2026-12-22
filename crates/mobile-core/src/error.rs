@@ -16,7 +16,8 @@ pub enum ConnectError {
     #[error("the SSH server at {at} is too old to connect to: {reason}")]
     NoCommonAlgorithm { at: String, reason: String },
 
-    /// The SSH server does not accept the phone's key for that user.
+    /// The SSH server answered the login, and does not accept the phone's key
+    /// for that user.
     #[error("{at} does not accept this phone's SSH key")]
     SshKeyRefused { at: String },
 
@@ -29,7 +30,8 @@ pub enum ConnectError {
         offered: String,
     },
 
-    /// The login on that computer finds no `floti`.
+    /// That computer has no `floti` on the login's PATH, nor where the install
+    /// scripts put it.
     #[error("floti was not found on {at}")]
     FlotiNotFound { at: String },
 
@@ -37,7 +39,9 @@ pub enum ConnectError {
     #[error("no Floti host is running on {at}")]
     NoHostRunning { at: String },
 
-    /// The Floti host did not prove the pinned key.
+    /// The Floti host holds another key than the pinned one, or did not prove
+    /// it. A host that only ended the connection, as one restarting does, is
+    /// [`Failed`](Self::Failed).
     #[error("the Floti host on {at} did not prove the pinned key ({pinned})")]
     HostKeyChanged { at: String, pinned: String },
 

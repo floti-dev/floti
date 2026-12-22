@@ -15,9 +15,9 @@ use floti_mobile_core::{
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{DerSignature, SigningKey};
 use serde_json::{Value, json};
-use support::World;
+use support::{Behaviour, World};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 /// What a listener was told, in order.
@@ -163,9 +163,9 @@ impl Phone {
         std::fs::write(world.authorized_keys(), line).unwrap();
     }
 
-    /// A connection to make to the SSH server at `port` on loopback.
-    fn connection(&self, port: u16, pins: Pins) -> (Arc<Connection>, Told<ConnectionState>) {
-        let options = ConnectOptions {
+    /// What connects to the SSH server at `port` on loopback.
+    fn options(&self, port: u16, pins: Pins) -> ConnectOptions {
+        ConnectOptions {
             host: "127.0.0.1".to_owned(),
             port,
             user: "me".to_owned(),
@@ -174,7 +174,16 @@ impl Phone {
             device_name: Some("test phone".to_owned()),
             capabilities: vec!["terminal".to_owned()],
             pins,
-        };
+            floti_path: None,
+        }
+    }
+
+    /// A connection to make to the SSH server at `port` on loopback.
+    fn connection(&self, port: u16, pins: Pins) -> (Arc<Connection>, Told<ConnectionState>) {
+        self.connection_with(self.options(port, pins))
+    }
+
+    fn connection_with(&self, options: ConnectOptions) -> (Arc<Connection>, Told<ConnectionState>) {
         let (listener, states) = Tells::new();
         let signer = Arc::clone(&self.keystore) as Arc<dyn SshSigner>;
         (Connection::new(options, signer, listener), states)
@@ -206,8 +215,13 @@ async fn a_phone_lists_the_hosts_sessions_and_connects_again_by_its_pins() {
     let phone = Phone::new(1);
     phone.install_on(&world);
 
-    let (first, Connected { pins, welcome_json }) =
-        phone.connect(&world, Pins::default()).await.unwrap();
+    let (first, connected) = phone.connect(&world, Pins::default()).await.unwrap();
+    let Connected {
+        pins,
+        floti_path,
+        welcome_json,
+    } = connected;
+    assert_eq!(floti_path, None);
     let welcome: Value = welcome_json.parse().unwrap();
     assert!(welcome["backends"].is_array(), "{welcome}");
     let listed = request(&first, "session:list", Value::Null).await;
@@ -280,6 +294,68 @@ async fn a_server_or_a_host_with_another_key_than_the_pinned_one_is_refused() {
             pinned: "ab".repeat(8),
         })
     );
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_that_ends_the_login_has_not_refused_the_key() {
+    let world = World::start(0).await;
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    world.ssh().behave(Behaviour::EndsLogin);
+    let ended = phone.connect(&world, Pins::default()).await;
+    assert_eq!(
+        ended.err(),
+        Some(ConnectError::Failed {
+            at: "127.0.0.1".to_owned(),
+            reason: "the SSH server ended the login".to_owned(),
+        })
+    );
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_that_closes_before_it_answers_has_not_changed_its_key() {
+    let world = World::start(0).await;
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    let (connection, Connected { pins, .. }) =
+        phone.connect(&world, Pins::default()).await.unwrap();
+    connection.close().await;
+
+    world.ssh().behave(Behaviour::HostCloses);
+    let closed = phone.connect(&world, pins).await;
+    assert_eq!(
+        closed.err(),
+        Some(ConnectError::Failed {
+            at: "127.0.0.1".to_owned(),
+            reason: "the host closed the connection before it answered".to_owned(),
+        })
+    );
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_floti_off_the_logins_path_is_found_kept_and_found_again_once_moved() {
+    const INSTALLED: &str = "/home/some one/.local/bin/floti";
+    let world = World::start(0).await;
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    world.ssh().behave(Behaviour::OffPath(INSTALLED));
+
+    let (connection, found) = phone.connect(&world, Pins::default()).await.unwrap();
+    assert_eq!(found.floti_path.as_deref(), Some(INSTALLED));
+    connection.close().await;
+
+    for kept in [INSTALLED, "/opt/gone/floti"] {
+        let (connection, _) = phone.connection_with(ConnectOptions {
+            floti_path: Some(kept.to_owned()),
+            ..phone.options(world.ssh().port(), found.pins.clone())
+        });
+        let connected = connection.connect().await.unwrap();
+        assert_eq!(connected.floti_path.as_deref(), Some(INSTALLED), "{kept}");
+        connection.close().await;
+    }
     world.stop().await;
 }
 
@@ -462,6 +538,72 @@ async fn a_connection_closed_while_it_is_made_says_so() {
             reason: CloseReason::ByApp
         }
     );
+}
+
+/// Says it is an SSH server to the client on `stream`, and reads until the
+/// client has begun the key exchange.
+async fn begin_key_exchange(stream: &mut TcpStream) {
+    stream.write_all(b"SSH-2.0-Quiet_1.0\r\n").await.unwrap();
+    let mut read = Vec::new();
+    // Its version line, then something more.
+    while !matches!(read.iter().position(|byte| *byte == b'\n'), Some(end) if end + 1 < read.len())
+    {
+        let taken = tokio::time::timeout(PATIENCE, stream.read_buf(&mut read))
+            .await
+            .expect("the client begins the key exchange")
+            .unwrap();
+        assert_ne!(taken, 0, "the client left");
+    }
+}
+
+#[tokio::test]
+async fn closing_ends_the_socket_of_a_server_that_went_silent() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let (connection, _states) = Phone::new(1).connection(port, Pins::default());
+    let connecting = tokio::spawn({
+        let connection = Arc::clone(&connection);
+        async move { connection.connect().await }
+    });
+    let (mut stream, _) = server.accept().await.unwrap();
+    begin_key_exchange(&mut stream).await;
+    connection.close().await;
+    // A reset is an end too.
+    let _ = tokio::time::timeout(PATIENCE, stream.read_to_end(&mut Vec::new()))
+        .await
+        .expect("the client's socket ends");
+    assert_eq!(
+        connecting.await.unwrap(),
+        Err(ConnectError::Closed {
+            at: "127.0.0.1".to_owned()
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_server_that_breaks_off_was_reached_only_once_it_spoke_ssh() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let serving = tokio::spawn(async move {
+        let (mut stream, _) = server.accept().await.unwrap();
+        begin_key_exchange(&mut stream).await;
+        drop(stream);
+        drop(server.accept().await.unwrap());
+    });
+    let phone = Phone::new(1);
+    let (connection, _states) = phone.connection(port, Pins::default());
+    let broken = connection.connect().await;
+    assert!(
+        matches!(broken, Err(ConnectError::Failed { .. })),
+        "{broken:?}"
+    );
+    let (connection, _states) = phone.connection(port, Pins::default());
+    let silent = connection.connect().await;
+    assert!(
+        matches!(silent, Err(ConnectError::Unreachable { .. })),
+        "{silent:?}"
+    );
+    serving.await.unwrap();
 }
 
 #[tokio::test]

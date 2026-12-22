@@ -8,6 +8,8 @@
 //! - [`signature`]: a keystore's ECDSA signature as SSH writes it.
 //! - [`ssh`]: the SSH half: the server's key held to its pin, the user
 //!   authenticated through the keystore, and `floti connect` run.
+//! - `stream`: the TCP connection under it, which ends with whoever holds it.
+//! - [`floti`]: which floti is run there, on the login's PATH or not.
 //! - [`session`]: the Noise handshake over it, then `hello`.
 //! - [`connection`]: the [`Connection`](connection::Connection) the app holds.
 //! - `router`: which request, subscription or stream each message is
@@ -21,6 +23,7 @@
 
 pub mod connection;
 pub mod error;
+pub mod floti;
 mod keys;
 pub mod listeners;
 mod mailbox;
@@ -28,6 +31,7 @@ mod router;
 pub mod session;
 pub mod signature;
 pub mod ssh;
+mod stream;
 
 pub use connection::{ConnectOptions, Connected, Connection, Pins, Stream, Subscription};
 pub use error::{ConnectError, KeyError, ListenerError, OutOfDate, RequestError, SignError};

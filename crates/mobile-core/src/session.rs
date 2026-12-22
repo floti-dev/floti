@@ -36,7 +36,7 @@ impl HostKey {
     }
 
     /// The host did not prove this key.
-    fn not_proven(&self, at: &str) -> ConnectError {
+    pub fn not_proven(&self, at: &str) -> ConnectError {
         let at = at.to_owned();
         match self {
             Self::Pinned(key) => ConnectError::HostKeyChanged {
@@ -67,13 +67,28 @@ pub struct Outgoing {
     sealer: Sealer,
 }
 
+/// Why a handshake was not finished.
+pub enum Unfinished {
+    /// The host closed the connection before it answered. One holding another
+    /// key does, since it cannot read the first message, and so does one that
+    /// is stopping or restarting: only its key tells them apart.
+    ClosedByHost,
+    Failed(ConnectError),
+}
+
+impl From<ConnectError> for Unfinished {
+    fn from(error: ConnectError) -> Self {
+        Self::Failed(error)
+    }
+}
+
 /// Runs the handshake over `program`, a `floti connect`, as `device`.
 pub async fn handshake(
     program: RemoteProgram,
     device: &KeyPair,
     host: &HostKey,
     at: &str,
-) -> Result<(Incoming, Outgoing), ConnectError> {
+) -> Result<(Incoming, Outgoing), Unfinished> {
     let RemoteProgram { mut output, input } = program;
     let failed = |reason: String| ConnectError::Failed {
         at: at.to_owned(),
@@ -85,11 +100,10 @@ pub async fn handshake(
     let _ = input.data_bytes(first).await;
     loop {
         let Some(data) = output.next().await else {
-            // A host holding another key cannot read the first message, and
-            // closes the connection: `floti connect` then ends well.
+            // `floti connect` ends well when the host closes.
             return Err(match output.status() {
-                Some(0) => host.not_proven(at),
-                _ => output.failure(at),
+                Some(0) => Unfinished::ClosedByHost,
+                _ => output.failure(at).into(),
             });
         };
         match initiator.push(&data) {
@@ -110,8 +124,8 @@ pub async fn handshake(
                     Outgoing { input, sealer },
                 ));
             }
-            Err(NoiseError::HostNotProven) => return Err(host.not_proven(at)),
-            Err(err) => return Err(failed(err.to_string())),
+            Err(NoiseError::HostNotProven) => return Err(host.not_proven(at).into()),
+            Err(err) => return Err(failed(err.to_string()).into()),
         }
     }
 }

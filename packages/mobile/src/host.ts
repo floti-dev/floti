@@ -29,6 +29,19 @@ export interface HostAddress {
 
 const DEVICE_KEY = 'device-key'
 
+/** On iOS an item stays on this phone: it is never synced or restored to another one. */
+const THIS_PHONE_ONLY: SecureStore.SecureStoreOptions = {
+  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY
+}
+
+/** What a connection to a host leaves for the next one. */
+interface KnownHost {
+  pins: Pins
+  flotiPath: string | undefined
+}
+
+const NOTHING_KNOWN: KnownHost = { pins: { sshHostKey: undefined, flotiHostKey: undefined }, flotiPath: undefined }
+
 /** The keystore, as the core asks it to sign an SSH login. */
 const signer: SshSigner = {
   async sign(data) {
@@ -48,8 +61,9 @@ export async function phoneKey(): Promise<{ line: string; protection: KeyProtect
 
 /** Connects to a host, and says how that ends whenever it does. The caller closes it. */
 export async function openHost(address: HostAddress, onEnd: (reason: CloseReason) => void): Promise<Connection> {
-  const pinsKey = pinsKeyOf(address)
-  const saved = await SecureStore.getItemAsync(pinsKey)
+  const knownAs = savedUnder(address)
+  const saved = await SecureStore.getItemAsync(knownAs)
+  const known = saved ? (JSON.parse(saved) as KnownHost) : NOTHING_KNOWN
   const connection = new Connection(
     {
       ...address,
@@ -57,7 +71,8 @@ export async function openHost(address: HostAddress, onEnd: (reason: CloseReason
       deviceKey: await deviceKey(),
       deviceName: undefined,
       capabilities: ['terminal'],
-      pins: saved ? (JSON.parse(saved) as Pins) : { sshHostKey: undefined, flotiHostKey: undefined }
+      pins: known.pins,
+      flotiPath: known.flotiPath
     },
     signer,
     {
@@ -66,8 +81,9 @@ export async function openHost(address: HostAddress, onEnd: (reason: CloseReason
       }
     }
   )
-  const { pins } = await connection.connect()
-  await SecureStore.setItemAsync(pinsKey, JSON.stringify(pins))
+  const { pins, flotiPath } = await connection.connect()
+  const learned: KnownHost = { pins, flotiPath }
+  await SecureStore.setItemAsync(knownAs, JSON.stringify(learned), THIS_PHONE_ONLY)
   return connection
 }
 
@@ -139,14 +155,14 @@ async function deviceKey(): Promise<ArrayBuffer> {
   const saved = await SecureStore.getItemAsync(DEVICE_KEY)
   if (saved) return buffer(Uint8Array.from(JSON.parse(saved) as number[]))
   const made = newDeviceKey()
-  await SecureStore.setItemAsync(DEVICE_KEY, JSON.stringify([...new Uint8Array(made)]))
+  await SecureStore.setItemAsync(DEVICE_KEY, JSON.stringify([...new Uint8Array(made)]), THIS_PHONE_ONLY)
   return made
 }
 
 /** A secure-store key holds only letters, digits, `.`, `-` and `_`. */
-function pinsKeyOf({ host, port, user }: HostAddress): string {
+function savedUnder({ host, port, user }: HostAddress): string {
   const text = [user, host, port].join('\n')
-  return `pins.${[...new TextEncoder().encode(text)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`
+  return `host.${[...new TextEncoder().encode(text)].map((byte) => byte.toString(16).padStart(2, '0')).join('')}`
 }
 
 /** `bytes` alone, whatever larger buffer they are a view of. */

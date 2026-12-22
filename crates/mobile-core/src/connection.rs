@@ -19,6 +19,7 @@ use tokio::task::{AbortHandle, JoinHandle};
 use zeroize::Zeroizing;
 
 use crate::error::{ConnectError, RequestError};
+use crate::floti::{Floti, Next, SYSTEM_LINE, probe_line};
 use crate::keys::ssh_public_key;
 use crate::listeners::{
     CloseReason, ConnectionListener, ConnectionState, StreamListener, SubscriptionListener,
@@ -26,7 +27,7 @@ use crate::listeners::{
 };
 use crate::mailbox::{Sender, mailbox};
 use crate::router::Router;
-use crate::session::{HostKey, Incoming, Outgoing, SendError, handshake, say_hello};
+use crate::session::{HostKey, Incoming, Outgoing, SendError, Unfinished, handshake, say_hello};
 use crate::ssh::{SshSession, SshSigner, SshTarget};
 
 /// How long connecting may take in all, from reaching the server to the
@@ -37,11 +38,12 @@ const CONNECT_DEADLINE: Duration = Duration::from_secs(30);
 /// has gone cannot.
 const GOODBYE: Duration = Duration::from_secs(2);
 
-/// The line that relays the protocol to the host on that computer.
-const CONNECT_LINE: &str = "floti connect";
+/// What floti is run with to relay the protocol to the host on that computer.
+const CONNECT: &str = "connect";
 
-/// The line that prints the public key of the host on that computer.
-const HOST_KEY_LINE: &str = "floti connect --host-key";
+/// What floti is run with to print the public key of the host on that
+/// computer.
+const HOST_KEY: &str = "connect --host-key";
 
 /// The process's one runtime. JavaScript polls the exported futures on
 /// threads of its own, so what needs tokio runs here and is awaited there.
@@ -81,6 +83,8 @@ pub struct ConnectOptions {
     pub capabilities: Vec<String>,
     /// What the last connection pinned; empty at the first.
     pub pins: Pins,
+    /// The last connection's `floti_path`; `None` at the first.
+    pub floti_path: Option<String>,
 }
 
 /// A connection that was made.
@@ -88,6 +92,9 @@ pub struct ConnectOptions {
 pub struct Connected {
     /// What to pin for this host.
     pub pins: Pins,
+    /// Where floti is on that computer, when the login's PATH does not have
+    /// it, for the next connection to run it there at once.
+    pub floti_path: Option<String>,
     /// The host's `Welcome`, as JSON: its version, its backends and the
     /// capabilities it accepted.
     pub welcome_json: String,
@@ -167,6 +174,7 @@ struct Setup {
     capabilities: Vec<String>,
     pinned_server: Option<russh::keys::PublicKey>,
     pinned_host: Option<PublicKey>,
+    floti: Floti,
 }
 
 /// The tasks a connection runs, which end with it.
@@ -492,6 +500,7 @@ impl Setup {
             device_name,
             capabilities,
             pins,
+            floti_path,
         } = options;
         Ok(Self {
             device: device_key_pair(&Zeroizing::new(device_key))?,
@@ -502,6 +511,7 @@ impl Setup {
             capabilities,
             pinned_server: parse_pin(pins.ssh_host_key.as_deref(), "SSH host key")?,
             pinned_host: parse_pin(pins.floti_host_key.as_deref(), "Floti host key")?,
+            floti: Floti::first(floti_path).map_err(invalid)?,
         })
     }
 }
@@ -528,15 +538,21 @@ async fn open(setup: Setup) -> Result<Open, ConnectError> {
         capabilities,
         pinned_server,
         pinned_host,
+        mut floti,
     } = setup;
     let at = target.at();
     let ssh = SshSession::open(&target, pinned_server, ssh_key, signer).await?;
-    let host = match pinned_host {
-        Some(key) => HostKey::Pinned(key),
-        None => HostKey::Learned(learn_host_key(&ssh, at).await?),
+    let (host, mut incoming, mut outgoing) = loop {
+        let missing = match reach_host(&ssh, &floti, &device, pinned_host, at).await {
+            Err(error @ ConnectError::FlotiNotFound { .. }) => error,
+            reached => break reached?,
+        };
+        floti = match floti.when_missing() {
+            Some(Next::OnPath) => Floti::OnPath,
+            Some(Next::Look) => look_for_floti(&ssh).await?.ok_or(missing)?,
+            None => return Err(missing),
+        };
     };
-    let program = ssh.run(CONNECT_LINE).await?;
-    let (mut incoming, mut outgoing) = handshake(program, &device, &host, at).await?;
     // Only a host that has proven its key is pinned, and so is the server
     // that led to it.
     let pins = Pins {
@@ -553,18 +569,71 @@ async fn open(setup: Setup) -> Result<Open, ConnectError> {
         ssh,
         incoming,
         outgoing,
-        connected: Connected { pins, welcome_json },
+        connected: Connected {
+            pins,
+            floti_path: floti.path().map(str::to_owned),
+            welcome_json,
+        },
     })
 }
 
-async fn learn_host_key(ssh: &SshSession, at: &str) -> Result<PublicKey, ConnectError> {
-    ssh.answer(HOST_KEY_LINE)
+/// Runs `floti` there, and the handshake with the host through it: held to
+/// `pinned`, or to the key it is known by over this login.
+async fn reach_host(
+    ssh: &SshSession,
+    floti: &Floti,
+    device: &KeyPair,
+    pinned: Option<PublicKey>,
+    at: &str,
+) -> Result<(HostKey, Incoming, Outgoing), ConnectError> {
+    let host = match pinned {
+        Some(key) => HostKey::Pinned(key),
+        None => HostKey::Learned(learn_host_key(ssh, floti, at).await?),
+    };
+    let program = ssh.run(&floti.line(CONNECT)).await?;
+    match handshake(program, device, &host, at).await {
+        Ok((incoming, outgoing)) => Ok((host, incoming, outgoing)),
+        Err(Unfinished::Failed(error)) => Err(error),
+        Err(Unfinished::ClosedByHost) => {
+            // A host that cannot say its key now is one to try again.
+            let holds = learn_host_key(ssh, floti, at).await;
+            Err(match holds {
+                Ok(key) if key != host.key() => host.not_proven(at),
+                _ => ConnectError::Failed {
+                    at: at.to_owned(),
+                    reason: "the host closed the connection before it answered".to_owned(),
+                },
+            })
+        }
+    }
+}
+
+/// The floti the install scripts put on that computer, if one is there.
+async fn look_for_floti(ssh: &SshSession) -> Result<Option<Floti>, ConnectError> {
+    let Some(system) = ssh.look(SYSTEM_LINE).await? else {
+        return Ok(None);
+    };
+    let Some(line) = probe_line(&system) else {
+        return Ok(None);
+    };
+    let probed = ssh.look(line).await?;
+    Ok(probed.as_deref().and_then(Floti::from_probe))
+}
+
+/// The key the host is known by over this login, which it has not proven.
+async fn learn_host_key(
+    ssh: &SshSession,
+    floti: &Floti,
+    at: &str,
+) -> Result<PublicKey, ConnectError> {
+    let line = floti.line(HOST_KEY);
+    ssh.answer(&line)
         .await?
         .trim()
         .parse()
         .map_err(|_| ConnectError::Failed {
             at: at.to_owned(),
-            reason: format!("`{HOST_KEY_LINE}` did not answer with a key"),
+            reason: format!("`{line}` did not answer with a key"),
         })
 }
 
@@ -629,8 +698,14 @@ async fn write(ssh: SshSession, mut outgoing: Outgoing, shared: Arc<Shared>) {
         };
         match outgoing.send(&message).await {
             Ok(()) => {}
-            // The reading task says how it ended.
-            Err(SendError::Ended) => return,
+            // The reading task says how it ended, from what is still to be
+            // read, which dropping the login would end.
+            Err(SendError::Ended) => {
+                while !matches!(*shared.lock(), Phase::Closed) {
+                    shared.outgoing.notified().await;
+                }
+                return;
+            }
             Err(SendError::NoFrame(reason)) => match message {
                 Message::Request(request) => {
                     let failed = Err(RequestError::BadPayload { reason });

@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use russh::client::{self, Handle};
+use russh::client::{self, AuthResult, Handle};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::ssh_key::Signature;
 use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PublicKey, PublicKeyOrCertificate};
@@ -19,6 +19,7 @@ use tokio::net::TcpStream;
 
 use crate::error::{ConnectError, SignError};
 use crate::signature::ssh_blob;
+use crate::stream::{HeldStream, Hold};
 
 /// How long the server's address may take to accept a connection.
 const REACH_DEADLINE: Duration = Duration::from_secs(10);
@@ -26,6 +27,10 @@ const REACH_DEADLINE: Duration = Duration::from_secs(10);
 /// How often a quiet connection asks the server whether it is still there. A
 /// connection three go unanswered on has ended.
 const KEEPALIVE: Duration = Duration::from_secs(20);
+
+/// How long saying goodbye to the server may take. One whose network has gone
+/// cannot be told.
+const FAREWELL: Duration = Duration::from_secs(1);
 
 /// The most of a program's standard error that is kept, from its start.
 const STDERR_LIMIT: usize = 4 * 1024;
@@ -57,11 +62,12 @@ impl SshTarget {
     }
 }
 
-/// An SSH login on the host's computer.
+/// An SSH login on the host's computer. Dropping it ends the connection.
 pub struct SshSession {
     handle: Handle<ServerCheck>,
     server_key: PublicKey,
     at: String,
+    _hold: Hold,
 }
 
 impl SshSession {
@@ -84,6 +90,10 @@ impl SshSession {
             .await
             .map_err(|_| unreachable("nothing answered in time".to_owned()))?
             .map_err(|err| unreachable(err.to_string()))?;
+        let failed = |reason: String| ConnectError::Failed {
+            at: at.clone(),
+            reason,
+        };
         // Keystrokes are small and must not wait for one another.
         stream
             .set_nodelay(true)
@@ -94,6 +104,8 @@ impl SshSession {
             pinned: pinned.clone(),
             offered: Arc::clone(&offered),
         };
+        // Dropped with this attempt, it ends what russh was given.
+        let (stream, hold) = HeldStream::new(stream);
         let connected =
             client::connect_stream(Arc::new(config(pinned.as_ref())), stream, check).await;
         let offered = offered
@@ -115,24 +127,33 @@ impl SshSession {
                     reason: format!("its {kind:?} algorithms are {}", theirs.join(", ")),
                 });
             }
+            (Err(err), _, _) if hold.negotiating() => return Err(failed(err.to_string())),
             (Err(err), _, _) => return Err(unreachable(err.to_string())),
         };
-        let server_key = offered.ok_or_else(|| unreachable("it proved no key".to_owned()))?;
+        let server_key = offered.ok_or_else(|| failed("it proved no key".to_owned()))?;
 
         let signed = handle
             .authenticate_publickey_with(&target.user, key, None, &mut KeystoreAuth(signer))
             .await;
         match signed {
-            Ok(result) if result.success() => Ok(Self {
+            Ok(AuthResult::Success) => Ok(Self {
                 handle,
                 server_key,
                 at,
+                _hold: hold,
             }),
-            Ok(_) => Err(ConnectError::SshKeyRefused { at }),
+            Ok(AuthResult::Failure {
+                remaining_methods,
+                partial_success,
+            }) => Err(not_let_in(
+                partial_success,
+                remaining_methods.is_empty(),
+                at,
+            )),
             Err(AuthError::Sign(reason)) => Err(ConnectError::SigningFailed { reason }),
             Err(AuthError::Ssh) => Err(ConnectError::Failed {
                 at,
-                reason: "the SSH server ended the login".to_owned(),
+                reason: LOGIN_ENDED.to_owned(),
             }),
         }
     }
@@ -164,6 +185,25 @@ impl SshSession {
     /// Runs `line` to its end and answers what it wrote on standard output.
     /// One that fails is the error [`RemoteOutput::failure`] makes of it.
     pub async fn answer(&self, line: &str) -> Result<String, ConnectError> {
+        let (answer, output) = self.run_to_end(line).await?;
+        match output.status {
+            Some(0) => Ok(answer),
+            _ => Err(output.failure(&self.at)),
+        }
+    }
+
+    /// What `line` wrote on standard output, or `None` when it ended badly,
+    /// as a line that looks for something not there does.
+    pub async fn look(&self, line: &str) -> Result<Option<String>, ConnectError> {
+        let (answer, output) = self.run_to_end(line).await?;
+        match output.status {
+            Some(0) => Ok(Some(answer)),
+            Some(_) => Ok(None),
+            None => Err(output.failure(&self.at)),
+        }
+    }
+
+    async fn run_to_end(&self, line: &str) -> Result<(String, RemoteOutput), ConnectError> {
         let RemoteProgram { mut output, input } = self.run(line).await?;
         // Its standard input ends at once: it is asked nothing more. A
         // program already gone has no input to end.
@@ -178,19 +218,42 @@ impl SshSession {
             }
             answer.extend_from_slice(&data);
         }
-        match output.status {
-            Some(0) => Ok(String::from_utf8_lossy(&answer).into_owned()),
-            _ => Err(output.failure(&self.at)),
-        }
+        Ok((String::from_utf8_lossy(&answer).into_owned(), output))
     }
 
-    /// Says goodbye to the server.
-    pub async fn close(&self) {
-        // A connection already gone has nobody to say it to.
-        let _ = self
-            .handle
-            .disconnect(russh::Disconnect::ByApplication, "", "")
-            .await;
+    /// Says goodbye to the server, and ends the connection.
+    pub async fn close(mut self) {
+        let goodbye = async {
+            // A connection already gone has nobody to say it to.
+            let _ = self
+                .handle
+                .disconnect(russh::Disconnect::ByApplication, "", "")
+                .await;
+            // Its task ends once that is sent; how is of no use to anyone.
+            let _ = (&mut self.handle).await;
+        };
+        let _ = tokio::time::timeout(FAREWELL, goodbye).await;
+    }
+}
+
+const LOGIN_ENDED: &str = "the SSH server ended the login";
+
+/// Why a login whose signature was made did not let the phone in. russh
+/// answers a connection that ended before the server did as a refusal that
+/// names no method to go on with, which a server's own always does.
+fn not_let_in(partial_success: bool, no_methods: bool, at: String) -> ConnectError {
+    if partial_success {
+        ConnectError::Failed {
+            at,
+            reason: "the SSH server accepts this phone's key and asks for a second way to sign in, which the app does not have".to_owned(),
+        }
+    } else if no_methods {
+        ConnectError::Failed {
+            at,
+            reason: LOGIN_ENDED.to_owned(),
+        }
+    } else {
+        ConnectError::SshKeyRefused { at }
     }
 }
 
@@ -249,11 +312,18 @@ const NOT_FOUND: [u32; 2] = [127, 9009];
 /// can also end with a plain 1.
 const NOT_RECOGNIZED: &str = "is not recognized";
 
+/// The whole of what `cmd` says of a full path whose folder is gone.
+const NO_SUCH_PATH: &str = "The system cannot find the path specified.";
+
 fn remote_failure(status: Option<u32>, stderr: &str, at: &str) -> ConnectError {
     let at = at.to_owned();
     match status {
         Some(NO_HOST) => ConnectError::NoHostRunning { at },
-        Some(status) if NOT_FOUND.contains(&status) || stderr.contains(NOT_RECOGNIZED) => {
+        Some(status)
+            if NOT_FOUND.contains(&status)
+                || stderr.contains(NOT_RECOGNIZED)
+                || stderr.trim() == NO_SUCH_PATH =>
+        {
             ConnectError::FlotiNotFound { at }
         }
         _ => {
@@ -402,6 +472,11 @@ mod tests {
             ),
             (
                 Some(1),
+                "The system cannot find the path specified.\r\n",
+                ConnectError::FlotiNotFound { at: at() },
+            ),
+            (
+                Some(1),
                 "first\nthe disk is full\n\n",
                 failed("the disk is full"),
             ),
@@ -411,6 +486,22 @@ mod tests {
         for (status, stderr, expected) in cases {
             assert_eq!(remote_failure(status, stderr, AT), expected);
         }
+    }
+
+    #[test]
+    fn only_a_server_that_answered_no_refuses_the_key() {
+        let reason = |partial_success, no_methods| match not_let_in(
+            partial_success,
+            no_methods,
+            AT.to_owned(),
+        ) {
+            ConnectError::Failed { reason, .. } => Some(reason),
+            ConnectError::SshKeyRefused { .. } => None,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(reason(false, false), None);
+        assert_eq!(reason(false, true).as_deref(), Some(LOGIN_ENDED));
+        assert!(reason(true, false).unwrap().contains("second way"));
     }
 
     #[test]
