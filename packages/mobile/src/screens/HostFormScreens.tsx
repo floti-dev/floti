@@ -1,13 +1,15 @@
 import { useState } from 'react'
+import { View } from 'react-native'
 import { Button } from '../components/Button'
-import { HostForm, readDraft } from '../components/HostForm'
-import { KeyInstall } from '../components/KeyInstall'
+import { Details } from '../components/Details'
+import { HostForm, readDraft, TargetField } from '../components/HostForm'
 import { PageBody } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { Text } from '../components/Text'
 import { useHostsNow, useHosts } from '../hosts'
 import { targetOf } from '../hosts/address'
 import type { PageProps } from '../navigation/types'
+import { space } from '../theme'
 
 export function AddHostScreen({ navigation }: PageProps<'AddHost'>) {
   const [draft, setDraft] = useState({ target: '', name: '' })
@@ -20,8 +22,7 @@ export function AddHostScreen({ navigation }: PageProps<'AddHost'>) {
     <>
       <PageHeader title="Add a host" />
       <PageBody foot={<Button kind="primary" label="Connect" disabled={'error' in read} onPress={connect} />}>
-        <HostForm draft={draft} others={others} onChange={setDraft} onDone={connect} />
-        <KeyInstall />
+        <TargetField draft={draft} others={others} onChange={setDraft} returnKey="done" onReturn={connect} />
       </PageBody>
     </>
   )
@@ -47,13 +48,11 @@ export function EditHostScreen({ navigation, route }: PageProps<'EditHost'>) {
       <PageHeader title="Edit host" detail={host?.name} />
       <PageBody foot={<Button kind="primary" label="Save" disabled={'error' in read} onPress={save} />}>
         <HostForm draft={draft} others={others} onChange={setDraft} onDone={save} />
-        <Text size="small" tone="fgSubtle">
-          Its keys stay pinned. To use this entry for another computer, remove the host and add that one.
-        </Text>
         {failure !== null && (
-          <Text size="small" tone="danger">
-            {`The change was not saved: ${failure}`}
-          </Text>
+          <View style={{ gap: space.sm }}>
+            <Text tone="danger">Couldn’t save the change</Text>
+            <Details>{failure}</Details>
+          </View>
         )}
       </PageBody>
     </>

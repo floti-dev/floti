@@ -1,40 +1,37 @@
-import * as Clipboard from 'expo-clipboard'
-import { useEffect, useState } from 'react'
 import { Share, View } from 'react-native'
 import { makeStyles, radius, space } from '../theme'
 import { Button } from './Button'
 import { Text } from './Text'
+import { useCopy } from './useCopy'
 
-/** How long a button says "Copied". */
-const SAID = 2_000
+interface CopyBlockProps {
+  text: string
+  /** Names the text for a screen reader. */
+  what: string
+  share?: boolean
+  /** Shows only its first line, cut at the end. The buttons take all of it. */
+  oneLine?: boolean
+}
 
-/** A line to take somewhere else: a key, or a command. `what` names it for a screen reader. */
-export function CopyBlock({ text, what, share = false }: { text: string; what: string; share?: boolean }) {
+/** A line to take somewhere else, such as a command. */
+export function CopyBlock({ text, what, share = false, oneLine = false }: CopyBlockProps) {
   const styles = useStyles()
-  const [copied, setCopied] = useState(0)
-  useEffect(() => {
-    if (copied === 0) return
-    const timer = setTimeout(() => setCopied(0), SAID)
-    return () => clearTimeout(timer)
-  }, [copied])
-  const copy = async () => {
-    await Clipboard.setStringAsync(text)
-    setCopied((times) => times + 1)
-  }
   return (
     <View style={styles.group}>
       <View style={styles.block}>
-        <Text size="meta" mono selectable accessibilityLabel={`${what}: ${text}`}>
+        <Text
+          size="meta"
+          mono
+          // Android does not cut text that can be selected.
+          selectable={!oneLine}
+          numberOfLines={oneLine ? 1 : undefined}
+          accessibilityLabel={`${what}: ${text}`}
+        >
           {text}
         </Text>
       </View>
       <View style={styles.buttons}>
-        <Button
-          small
-          icon={copied ? 'check' : 'copy'}
-          label={copied ? 'Copied' : 'Copy'}
-          onPress={() => void copy()}
-        />
+        <CopyButton text={text} />
         {share && (
           // A share sheet the user closes is no failure, and its error has nothing for them to do.
           <Button small icon="share" label="Share" onPress={() => void Share.share({ message: text }).catch(() => {})} />
@@ -42,6 +39,11 @@ export function CopyBlock({ text, what, share = false }: { text: string; what: s
       </View>
     </View>
   )
+}
+
+export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+  const { copied, copy } = useCopy(text)
+  return <Button small icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : label} onPress={copy} />
 }
 
 const useStyles = makeStyles(({ colors }) => ({

@@ -129,15 +129,12 @@ export function Terminal({ host, sessionId, showing, onHeld }: TerminalProps) {
           <Text size="strong" style={styles.centered}>
             This session has ended
           </Text>
-          <Text size="secondary" tone="fgMuted" style={styles.centered}>
-            There is no screen of it to show.
-          </Text>
         </View>
       )}
       {ended && held !== null && (
         <View style={[styles.ended, { paddingBottom: space.md + bottom }]}>
           <Text size="small" tone="fgMuted">
-            The terminal closed. This is its last screen.
+            Terminal closed
           </Text>
         </View>
       )}

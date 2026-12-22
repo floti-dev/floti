@@ -15,29 +15,16 @@ export function WelcomeScreen() {
     <ScrollView contentContainerStyle={[styles.page, { paddingTop: top, paddingBottom: bottom + space.lg }]}>
       <View style={styles.hero}>
         <FlotiMark size={104} />
-        <View style={styles.words}>
-          <Text size="hero" accessibilityRole="header">
-            Floti
-          </Text>
-          <Text tone="fgMuted" style={styles.centered}>
-            Every session on your computers, on this phone.
-          </Text>
-        </View>
-      </View>
-      <View style={styles.start}>
-        <Text size="small" tone="fgSubtle" style={styles.centered}>
-          Floti reaches each computer over SSH, through your own network or VPN.
+        <Text size="hero" accessibilityRole="header">
+          Floti
         </Text>
-        <Button kind="primary" icon="plus" label="Add a host" onPress={() => navigation.navigate('AddHost')} />
       </View>
+      <Button kind="primary" icon="plus" label="Add a host" onPress={() => navigation.navigate('AddHost')} />
     </ScrollView>
   )
 }
 
 const useStyles = makeStyles(() => ({
   page: { flexGrow: 1, paddingHorizontal: space.xxl, gap: space.xxl },
-  hero: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.xl },
-  words: { alignItems: 'center', gap: 10, maxWidth: 280 },
-  start: { gap: space.lg },
-  centered: { textAlign: 'center' }
+  hero: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.xl }
 }))

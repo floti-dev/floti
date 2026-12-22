@@ -4,6 +4,7 @@ import { View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { Details } from './components/Details'
 import { Text } from './components/Text'
 import { HostsProvider } from './hosts'
 import { startHosts } from './native/start'
@@ -49,13 +50,9 @@ function Started() {
 function CouldNotStart({ reason }: { reason: string }) {
   return (
     <View style={{ flex: 1, justifyContent: 'center', gap: space.sm, padding: space.xxl }}>
-      <Text size="title">Floti could not read its hosts</Text>
-      <Text tone="fgMuted">
-        This phone's secure storage did not open. Unlock the phone, close Floti and open it again.
-      </Text>
-      <Text size="small" tone="fgSubtle">
-        {reason}
-      </Text>
+      <Text size="title">Couldn’t open your hosts</Text>
+      <Text tone="fgMuted">Unlock the phone, then reopen Floti.</Text>
+      <Details>{reason}</Details>
     </View>
   )
 }

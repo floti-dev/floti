@@ -59,10 +59,10 @@ export function SessionsScreen() {
       }
     >
       {home.noNetwork && (
-        <Notice title="No connection">
+        <Notice title="No network">
           {home.asOf === null
-            ? 'Floti connects when the network is back.'
-            : `These are your sessions as they were at ${clockTime(home.asOf, now)}. Floti reconnects when the network is back.`}
+            ? 'Floti connects when it’s back.'
+            : `Last updated ${clockTime(home.asOf, now)}.`}
         </Notice>
       )}
       {home.needsYou.length > 0 && (
@@ -106,24 +106,24 @@ function Away({ section: { now: host }, now }: { section: HomeSection; now: numb
   const runtime = useHosts().get(host.host.id)
   const { state, sessions } = host
   if (isLive(host)) return null
-  const at = sessions.asOf === null ? '' : clockTime(sessions.asOf, now)
-  const none = sessions.list.length === 0
-  const from = at && (none ? ` No sessions were running at ${at}.` : ` Its sessions are as they were at ${at}.`)
+  const known = sessions.asOf !== null
+  // An empty list has nothing under it to date.
+  const from = sessions.asOf === null || sessions.list.length === 0 ? '' : ` Last updated ${clockTime(sessions.asOf, now)}.`
   const away = awayOf(state)
   if (!away) {
     const online = state.state === 'online'
-    const comingBack = at ? (online ? 'Updating…' : 'Reconnecting…') : online ? 'Reading its sessions…' : 'Connecting…'
+    const comingBack = known ? (online ? 'Updating…' : 'Reconnecting…') : online ? 'Loading sessions…' : 'Connecting…'
     return (
       <Text size="small" tone="fgMuted" style={styles.away}>
         {comingBack + from}
       </Text>
     )
   }
-  const { title, todo } = explain(away.problem, host.host)
+  const what = onlyTheUserCanFix(away.problem) ? explain(away.problem, host.host).title : 'Offline'
   return (
     <View style={styles.offline}>
       <Text size="small" tone="fgMuted" style={styles.away}>
-        {`${title}.${from}${onlyTheUserCanFix(away.problem) ? ` ${todo}` : ''}`}
+        {`${what}.${from}`}
       </Text>
       <View style={styles.actions}>
         <TryAgain trying={away.trying} onPress={() => runtime?.retry()} />

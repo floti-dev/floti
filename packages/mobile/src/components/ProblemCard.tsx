@@ -5,6 +5,8 @@ import type { Host, HostProblem } from '../runtime/types'
 import { makeStyles, radius, space } from '../theme'
 import { Button } from './Button'
 import { CopyBlock } from './CopyBlock'
+import { Details } from './Details'
+import { Key } from './HostFacts'
 import { Icon } from './Icon'
 import { Text } from './Text'
 import { useAppNavigation } from '../navigation/types'
@@ -21,7 +23,7 @@ interface ProblemCardProps {
 export function ProblemCard({ problem, host, retries, children }: ProblemCardProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
-  const { title, todo, command, details, needsKey } = explain(problem, host, retries)
+  const { title, todo, command, keys, reason, needsKey } = explain(problem, host, retries)
   return (
     <View style={styles.card} accessibilityLiveRegion="polite">
       <View style={styles.head}>
@@ -34,19 +36,13 @@ export function ProblemCard({ problem, host, retries, children }: ProblemCardPro
         </View>
       </View>
       {command !== undefined && <CopyBlock text={command} what="Command" />}
-      {details?.map(({ label, value }) => (
-        <View key={label}>
-          <Text size="small" tone="fgSubtle">
-            {label}
-          </Text>
-          <Text size="meta" tone="fgMuted" mono selectable>
-            {value}
-          </Text>
-        </View>
+      {keys?.map(({ label, value }) => (
+        <Key key={label} label={label} value={value} />
       ))}
       <View style={styles.actions}>
         {children}
         {needsKey && <Button small icon="key" label="Show the key" onPress={() => navigation.navigate('Key')} />}
+        {reason !== undefined && <Details>{reason}</Details>}
       </View>
     </View>
   )

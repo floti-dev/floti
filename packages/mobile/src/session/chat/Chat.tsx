@@ -228,7 +228,7 @@ export function Chat({ conversation, foot }: ChatProps) {
               {earlier === 'failed' && (
                 <>
                   <Text size="small" tone="fgMuted">
-                    Earlier messages did not load.
+                    Couldn’t load earlier messages
                   </Text>
                   <Button small label="Try again" onPress={() => conversation.showEarlier()} />
                 </>

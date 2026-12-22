@@ -9,27 +9,26 @@ import { makeStyles, space } from '../theme'
 interface AwayProps {
   host: Host
   state: Exclude<HostState, { state: 'online' }>
-  /** What is under it: the conversation, or the screen. */
-  what: string
-  /** When that was last so, epoch ms, or null when nothing of it is here. */
+  /** When what is under it was last so, epoch ms, or null when nothing of it is here. */
   asOf: number | null
   onRetry: () => void
 }
 
 /** Over what is shown of a host that is away: from when it is, and what happens now. */
-export function Away({ host, state, what, asOf, onRetry }: AwayProps) {
+export function Away({ host, state, asOf, onRetry }: AwayProps) {
   const styles = useStyles()
-  const stuck = state.state === 'offline' && !state.retries
-  const known = state.state === 'offline' ? explain(state.problem, host) : null
-  const title = stuck && known ? known.title : `${asOf === null ? 'Connecting' : 'Reconnecting'} to ${host.name}…`
-  const from = asOf === null ? `The ${what} shows once it is connected.` : `The ${what} below is from ${clockTime(asOf, Date.now())}.`
+  // Nothing is on its way without a network, or until the user has done something.
+  const stands = state.state === 'offline' && (!state.retries || state.problem.kind === 'noNetwork')
+  const title = stands ? explain(state.problem, host).title : `Reconnecting to ${host.name}…`
   return (
     <View style={styles.banner} accessibilityLiveRegion="polite">
       <View style={styles.text}>
         <Text size="secondary">{title}</Text>
-        <Text size="meta" tone="fgMuted">
-          {[from, stuck ? known?.todo : null].filter(Boolean).join(' ')}
-        </Text>
+        {asOf !== null && (
+          <Text size="meta" tone="fgMuted">
+            {`Last updated ${clockTime(asOf, Date.now())}.`}
+          </Text>
+        )}
       </View>
       <Button small label="Try again" onPress={onRetry} />
     </View>

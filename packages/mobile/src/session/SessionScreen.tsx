@@ -74,7 +74,6 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
         <Away
           host={host}
           state={state}
-          what={view === 'chat' ? 'conversation' : 'screen'}
           asOf={asOf}
           onRetry={() => runtime.retry()}
         />
@@ -107,7 +106,6 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
                 live={live}
                 ended={live && session !== null && now === null}
                 session={session}
-                backend={backend}
                 onTerminal={() => setChosen('terminal')}
               />
             )}
@@ -137,24 +135,21 @@ interface NoConversationProps {
   live: boolean
   ended: boolean
   session: HostSession | null
-  backend: string | null
   onTerminal: () => void
 }
 
 /** In place of a chat there is none of, saying which of the reasons it is. */
-function NoConversation({ phase, online, live, ended, session, backend, onTerminal }: NoConversationProps) {
+function NoConversation({ phase, online, live, ended, session, onTerminal }: NoConversationProps) {
   if (ended) return <Empty title="This session has ended" />
   if (phase === 'loading') return online ? <Loading /> : null
   if (phase === 'none') {
     return (
-      <Empty title="Nothing said yet" detail={session?.folder} action={live && session && <StatusLine session={session} />}>
-        {`What you and ${backend ?? 'the agent'} say in this session shows here.`}
-      </Empty>
+      <Empty title="Nothing said yet" detail={session?.folder} action={live && session && <StatusLine session={session} />} />
     )
   }
   return (
     <Empty
-      title="This conversation can’t be read"
+      title="Can’t show this conversation"
       action={
         online && (
           <>
@@ -164,7 +159,7 @@ function NoConversation({ phase, online, live, ended, session, backend, onTermin
         )
       }
     >
-      {`Floti could not read ${backend ? `${backend}’s` : 'the agent’s'} records of it. The session itself is not affected, and its terminal shows it.`}
+      You can still use the terminal.
     </Empty>
   )
 }

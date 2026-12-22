@@ -11,10 +11,10 @@ export function parseTarget(text: string): ParsedTarget {
   if (/\s/.test(target)) return { error: 'An SSH target has no spaces.' }
   const at = target.lastIndexOf('@')
   const user = target.slice(0, Math.max(at, 0))
-  if (user === '') return { error: 'Start with your user name on that computer, as in name@computer.' }
+  if (user === '') return { error: 'Start with your user name, as in you@computer.' }
   const rest = target.slice(at + 1)
   const parts = /^(\[[^\]]+\]|[^:[\]]+)(?::(\d+))?$/.exec(rest)
-  if (!parts?.[1]) return { error: 'After the @ goes the computer’s name or address, then a colon and a port if it has one.' }
+  if (!parts?.[1]) return { error: 'Check the computer’s name or address after the @.' }
   const port = parts[2] === undefined ? SSH_PORT : Number(parts[2])
   if (port < 1 || port > 65_535) return { error: 'A port is a number from 1 to 65535.' }
   return { address: { user, host: parts[1].replace(/^\[|\]$/g, ''), port } }
