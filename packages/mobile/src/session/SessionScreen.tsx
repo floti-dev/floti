@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Keyboard, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '../components/Button'
 import { STATE_TONES, STATE_WORDS } from '../components/Marks'
 import { PageHeader } from '../components/PageHeader'
@@ -13,7 +14,10 @@ import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types
 import { makeStyles, space, useReducedMotion, useTheme } from '../theme'
 import { Away } from './Away'
 import { Chat } from './chat/Chat'
+import { Composer } from './chat/Composer'
 import { Conversation } from './chat/conversation'
+import { lastOf, type Outbox, outboxOf, pending } from './chat/outbox'
+import { Pending } from './chat/Pending'
 import { StatusLine } from './chat/StatusLine'
 import { clock } from './clock'
 import { FamilyStrip } from './FamilyStrip'
@@ -52,7 +56,10 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const now = useHostSession(runtime, sessionId)
   const session = useLatest(now)
   const conversation = useConversation(runtime, sessionId, !reduced)
-  const { phase } = useStore(conversation.view)
+  const { phase, rows } = useStore(conversation.view)
+  const outbox = useOutbox(runtime, sessionId, conversation)
+  const { items, sends } = useStore(outbox.view)
+  const { bottom } = useSafeAreaInsets()
   const awaySince = useAwaySince(state)
   const [screen, setScreen] = useState<Held | null>(null)
   // A command has no agent, so nothing records what was said in it.
@@ -67,6 +74,13 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const live = isLive({ state, sessions: useStore(runtime.sessions) })
   const asOf = view === 'chat' ? (phase === 'loading' ? null : awaySince) : screenSince(screen, awaySince)
   const backend = useBackendName(state, session?.backend ?? null)
+  const ended = live && session !== null && now === null
+  const going = pending(items, rows)
+  const onItsWay = going.length > 0 && <Pending items={going} outbox={outbox} live={live && !ended} />
+  const look = (at: SessionView) => {
+    Keyboard.dismiss()
+    setChosen(at)
+  }
   const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
   return (
     <>
@@ -74,7 +88,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
         <SessionMenuButton hostId={host.id} session={now} />
       </PageHeader>
       <FamilyStrip runtime={runtime} sessionId={sessionId} live={live} />
-      {!isCommand && <ViewSwitch view={view} onChange={setChosen} />}
+      {!isCommand && <ViewSwitch view={view} onChange={look} />}
       {!online && (
         <Away
           host={host}
@@ -91,27 +105,43 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
             accessibilityElementsHidden={view !== 'chat'}
             importantForAccessibility={view === 'chat' ? 'auto' : 'no-hide-descendants'}
           >
-            {phase === 'ready' ? (
+            {phase === 'ready' || (phase === 'none' && onItsWay) ? (
               <Chat
                 conversation={conversation}
+                bottom={ended ? bottom : 0}
+                sends={sends}
                 foot={
-                  !live ? null : now ? (
-                    <StatusLine session={now} />
-                  ) : session ? (
-                    <Text size="small" tone="fgSubtle" style={styles.ended}>
-                      This session has ended.
-                    </Text>
-                  ) : null
+                  <>
+                    {onItsWay}
+                    {live && now && <StatusLine session={now} />}
+                    {ended && (
+                      <Text size="small" tone="fgSubtle" style={styles.ended}>
+                        This session has ended.
+                      </Text>
+                    )}
+                  </>
                 }
               />
             ) : (
-              <NoConversation
-                phase={phase}
-                online={online}
-                live={live}
-                ended={live && session !== null && now === null}
+              <>
+                <NoConversation
+                  phase={phase}
+                  online={online}
+                  live={live}
+                  ended={ended}
+                  session={session}
+                  onTerminal={() => look('terminal')}
+                />
+                {onItsWay && <View style={styles.onItsWay}>{onItsWay}</View>}
+              </>
+            )}
+            {!ended && (
+              <Composer
+                host={runtime}
                 session={session}
-                onTerminal={() => setChosen('terminal')}
+                outbox={outbox}
+                live={live && now !== null}
+                onTerminal={() => look('terminal')}
               />
             )}
           </View>
@@ -245,6 +275,13 @@ function useConversation(host: HostRuntime, sessionId: number, motion: boolean):
   return conversation
 }
 
+/** What the user writes to the session, with the host's list of it followed while its page is there. */
+function useOutbox(host: HostRuntime, sessionId: number, conversation: Conversation): Outbox {
+  const outbox = outboxOf(host, sessionId)
+  useEffect(() => outbox.follow(() => lastOf(conversation.view.get().rows)), [outbox, conversation])
+  return outbox
+}
+
 /** What was last known of a session, which its host stops listing when it ends. */
 function useLatest(now: HostSession | null): HostSession | null {
   const [latest, setLatest] = useState(now)
@@ -282,6 +319,7 @@ const useStyles = makeStyles(({ colors }) => ({
   shown: { opacity: 1 },
   hidden: { opacity: 0 },
   ended: { paddingTop: 14 },
+  onItsWay: { paddingHorizontal: space.lg, paddingBottom: space.lg },
   empty: { flex: 1, alignItems: 'center', gap: space.md, paddingTop: 56, paddingHorizontal: space.xxl },
   action: { alignItems: 'center' },
   centered: { textAlign: 'center', maxWidth: 420 },

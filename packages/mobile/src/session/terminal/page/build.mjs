@@ -18,7 +18,7 @@ const xterm = (path) => text(resolve(`@xterm/${path}`)).replace(/\n\/\/# sourceM
 export const OUTPUT = new URL('../page.generated.ts', import.meta.url)
 
 export function build() {
-  const scripts = [xterm('xterm/lib/xterm.js'), xterm('addon-unicode11/lib/addon-unicode11.js'), own('page.js')]
+  const scripts = [xterm('xterm/lib/xterm.js'), xterm('addon-unicode11/lib/addon-unicode11.js'), `${own('place.js').replaceAll(/^export /gm, '')}${own('page.js')}`]
   if (scripts.some((script) => /<\/script|<!--/i.test(script))) throw new Error('A script would end its own element')
   const hashes = scripts.map((script) => `'sha256-${createHash('sha256').update(script).digest('base64')}'`)
   const html = [

@@ -5,6 +5,7 @@ import { FakeClock, settle } from '../../runtime/testkit'
 import type { HostRuntime, StreamListener } from '../../runtime/types'
 import { readFromPage, type ToPage } from './messages'
 import { build, OUTPUT } from './page/build.mjs'
+import { EDGE, endTop, openScale, wholeScale, within } from './page/place.js'
 import { base64, RESIZED_MS, Screen } from './screen'
 
 function open(size: () => Promise<unknown> = async () => ({ cols: 100, rows: 30 }), refused = false) {
@@ -152,10 +153,33 @@ describe('the terminal’s page', () => {
   it('is believed only in the messages it has', () => {
     expect(readFromPage('{"type":"loaded","more":1}')).toEqual({ type: 'loaded' })
     expect(readFromPage('{"type":"drawn","id":3}')).toEqual({ type: 'drawn', id: 3 })
-    expect(readFromPage('{"type":"zoomed","on":true}')).toEqual({ type: 'zoomed', on: true })
-    for (const other of ['', 'null', '[]', '{"type":"drawn","id":"3"}', '{"type":"open"}', '{"type":"zoomed"}']) {
+    for (const other of ['', 'null', '[]', '{"type":"drawn","id":"3"}', '{"type":"open"}']) {
       expect(readFromPage(other), other).toBeNull()
     }
+  })
+})
+
+describe('where the terminal is on the phone', () => {
+  const view = { width: 411, height: 700 }
+  const wide = { width: 900, height: 480 }
+
+  it('opens with its text at its real size, and is never scaled down to fit', () => {
+    expect(openScale(view, wide)).toBe(1)
+    expect(wholeScale(view, wide)).toBeCloseTo(399 / 900)
+    // One that is narrower than the phone grows into it.
+    expect(openScale(view, { width: 350, height: 480 })).toBeCloseTo(399 / 350)
+    expect(openScale(view, { width: 100, height: 480 })).toBe(1.5)
+  })
+
+  it('leaves no more than its edge empty wherever it is dragged', () => {
+    expect(within(view, wide, 1, 50, 90)).toEqual({ x: EDGE, y: EDGE })
+    expect(within(view, wide, 1, -2_000, -90)).toEqual({ x: 411 - 900 - EDGE, y: EDGE })
+    expect(within(view, { width: 900, height: 1_000 }, 1, -100, -2_000)).toEqual({ x: -100, y: 700 - 1_000 - EDGE })
+  })
+
+  it('shows the last of what is written, and the top when all of it is in view', () => {
+    expect(endTop(view, 900, 1)).toBe(700 - 900 - EDGE)
+    expect(endTop(view, 900, 0.5)).toBe(EDGE)
   })
 })
 

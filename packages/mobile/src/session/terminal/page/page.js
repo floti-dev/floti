@@ -1,7 +1,9 @@
-// The terminal's page: one read-only xterm, drawn at the session's own size
-// and scaled to the phone. It runs in a WebView with no network. The app gives
-// it bytes to draw and it answers when they are drawn (`../messages.ts`).
-/* global Terminal, Unicode11Addon, document, window, requestAnimationFrame, cancelAnimationFrame, FontFace, ResizeObserver */
+// The terminal's page: one read-only xterm, drawn at the session's own size.
+// It opens with its text at its real size, to drag, and a double tap or a pinch
+// shows the whole width. `place.js` is in here too. It runs in a WebView with no
+// network. The app gives it bytes to draw and it answers when they are drawn
+// (`../messages.ts`).
+/* global EDGE, wholeScale, openScale, within, endTop, Terminal, Unicode11Addon, document, window, requestAnimationFrame, cancelAnimationFrame, FontFace, ResizeObserver */
 ;(() => {
   'use strict'
   // The desktop's terminal (`packages/desktop/src/renderer/src/terminal.ts`).
@@ -31,9 +33,6 @@
   }
   /** The size text has at a scale of 1. */
   const FONT_SIZE = 12.5
-  const EDGE = 6
-  /** A screen narrower than the phone grows no further than this. */
-  const WIDEST_FIT = 1.5
 
   const view = document.getElementById('view')
   const sheet = document.getElementById('sheet')
@@ -46,7 +45,10 @@
   let scale = 1
   let x = 0
   let y = 0
-  let zoomed = false
+  /** Whether it shows its whole width. */
+  let whole = false
+  /** Whether it stays at the end of what is written as more comes. */
+  let follows = true
 
   // ---- The terminal ----
 
@@ -56,6 +58,7 @@
   }
 
   function begin(cols, rows) {
+    const again = term?.cols === cols
     term?.dispose()
     sheet.replaceChildren()
     term = new Terminal({
@@ -82,7 +85,9 @@
     // Nothing here is typed into, and nothing may bring up the keyboard.
     if (term.textarea) term.textarea.disabled = true
     showCursor(term)
-    fit()
+    // Begun again, as after a reconnect, it stays as the user has it.
+    if (again) place()
+    else open()
   }
 
   /** xterm draws no cursor before its first focus, which this one never has. */
@@ -104,27 +109,58 @@
     const screen = sheet.querySelector('.xterm-screen')
     return { width: screen?.offsetWidth || 1, height: screen?.offsetHeight || 1 }
   }
-  const fitting = () => Math.min(WIDEST_FIT, (view.clientWidth - 2 * EDGE) / size().width)
+  const room = () => ({ width: view.clientWidth, height: view.clientHeight })
+  const fitting = () => wholeScale(room(), size())
   const most = () => Math.max(1.5, fitting() * 2)
 
   function place() {
-    const { width, height } = size()
-    const room = { x: view.clientWidth - width * scale, y: view.clientHeight - height * scale }
-    x = room.x >= 2 * EDGE ? room.x / 2 : Math.min(EDGE, Math.max(room.x - EDGE, x))
-    y = room.y >= 2 * EDGE ? EDGE : Math.min(EDGE, Math.max(room.y - EDGE, y))
+    const at = within(room(), size(), scale, x, y)
+    x = at.x
+    y = at.y
     sheet.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
-    const now = scale > fitting() * 1.01
-    if (now !== zoomed) {
-      zoomed = now
-      tell({ type: 'zoomed', on: zoomed })
-    }
+    whole = scale <= fitting() * 1.01
   }
 
-  /** The whole width, and the end of it where it is taller than the phone. */
-  function fit() {
-    scale = fitting()
-    y = -Infinity
+  /** How high what is written on the screen is, down to its last line or the cursor. */
+  function written() {
+    const buffer = term.buffer.active
+    let rows = term.rows
+    while (rows - 1 > buffer.cursorY && !buffer.getLine(buffer.baseY + rows - 1)?.translateToString(true)) rows--
+    return (size().height / term.rows) * rows
+  }
+  const end = () => endTop(room(), written(), scale)
+
+  function toEnd() {
+    follows = true
+    y = end()
     place()
+  }
+
+  /** At a size to read, from the left, where the agent asks. */
+  function open() {
+    scale = openScale(room(), size())
+    x = EDGE
+    toEnd()
+  }
+
+  function showWhole() {
+    scale = fitting()
+    toEnd()
+  }
+
+  /** After the user moved it: it follows again from the end. */
+  function look() {
+    const buffer = term.buffer.active
+    follows = buffer.viewportY === buffer.baseY && Math.abs(y - end()) < 8
+  }
+
+  let following = 0
+  function drawn() {
+    if (!follows || following !== 0) return
+    following = requestAnimationFrame(() => {
+      following = 0
+      if (term && follows) toEnd()
+    })
   }
 
   function zoomTo(next, at) {
@@ -133,6 +169,7 @@
     y = at.y - ((at.y - y) * to) / scale
     scale = to
     place()
+    look()
   }
 
   /** Part of a line that a drag has moved and the scrollback has not. */
@@ -147,7 +184,11 @@
     if (!back) y += dy
     place()
     const left = back ? dy : dy - (y - from)
-    if (left === 0) return
+    if (left !== 0) scroll(left)
+    look()
+  }
+
+  function scroll(left) {
     rest += left / ((size().height / term.rows) * scale)
     const lines = Math.trunc(rest)
     rest -= lines
@@ -214,12 +255,20 @@
     const at = { x: event.clientX, y: event.clientY, when: event.timeStamp }
     if (tapped && at.when - tapped.when < 320 && Math.hypot(at.x - tapped.x, at.y - tapped.y) < 30) {
       tapped = null
-      if (zoomed) fit()
-      else zoomTo(Math.max(1, fitting() * 1.6), at)
+      if (whole) magnify(at)
+      else showWhole()
     } else tapped = at
   }
   touch.addEventListener('pointerup', lift)
   touch.addEventListener('pointercancel', lift)
+
+  /** From the whole width to a size to read, where it was tapped. */
+  function magnify(at) {
+    const atEnd = follows
+    const readable = openScale(room(), size())
+    zoomTo(readable > scale * 1.01 ? readable : scale * 1.6, at)
+    if (atEnd) toEnd()
+  }
 
   function glide() {
     if (!motion) return
@@ -248,16 +297,18 @@
       case 'begin':
         return begin(message.cols, message.rows)
       case 'data': {
-        const drawn = () => tell({ type: 'drawn', id: message.id })
-        if (term) term.write(bytesOf(message.bytes), drawn)
-        else drawn()
+        const done = () => tell({ type: 'drawn', id: message.id })
+        if (!term) done()
+        else {
+          term.write(bytesOf(message.bytes), () => {
+            done()
+            drawn()
+          })
+        }
         return undefined
       }
       case 'motion':
         motion = message.on
-        return undefined
-      case 'fit':
-        if (term) fit()
     }
     return undefined
   }
@@ -273,8 +324,9 @@
 
   new ResizeObserver(() => {
     if (!term) return
-    if (zoomed) place()
-    else fit()
+    if (whole) scale = fitting()
+    if (follows) toEnd()
+    else place()
   }).observe(view)
 
   tell({ type: 'loaded' })

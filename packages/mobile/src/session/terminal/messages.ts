@@ -7,15 +7,11 @@ export type ToPage =
   /** What the session wrote, in base64. The page answers `drawn` with its `id`. */
   | { readonly type: 'data'; readonly id: number; readonly bytes: string }
   | { readonly type: 'motion'; readonly on: boolean }
-  /** Back to the whole width. */
-  | { readonly type: 'fit' }
 
 /** What the page tells the app. */
 export type FromPage =
   | { readonly type: 'loaded' }
   | { readonly type: 'drawn'; readonly id: number }
-  /** Whether it is zoomed in, past its whole width. */
-  | { readonly type: 'zoomed'; readonly on: boolean }
 
 /**
  * A message as the page sent it, or null for anything else: what a session
@@ -30,9 +26,8 @@ export function readFromPage(text: string): FromPage | null {
     return null
   }
   if (typeof message !== 'object' || message === null) return null
-  const { type, id, on } = message as Record<string, unknown>
+  const { type, id } = message as Record<string, unknown>
   if (type === 'loaded') return { type }
   if (type === 'drawn' && Number.isSafeInteger(id)) return { type, id: id as number }
-  if (type === 'zoomed' && typeof on === 'boolean') return { type, on }
   return null
 }

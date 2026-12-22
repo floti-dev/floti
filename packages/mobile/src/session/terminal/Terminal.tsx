@@ -3,14 +3,12 @@ import { Asset } from 'expo-asset'
 import { File } from 'expo-file-system'
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
-import { Button } from '../../components/Button'
 import { Text } from '../../components/Text'
 import { useStore } from '../../hosts'
 import type { HostRuntime } from '../../runtime/types'
-import { makeStyles, motion, radius, space, useReducedMotion } from '../../theme'
+import { makeStyles, space, useReducedMotion } from '../../theme'
 import { clock } from '../clock'
 import { readFromPage, type ToPage } from './messages'
 import { PAGE } from './page.generated'
@@ -45,15 +43,14 @@ interface TerminalProps {
 }
 
 /**
- * A session's terminal, to look at: its screen at its own size, scaled to the
- * phone, to pinch and drag. The last one stays while nobody looks at it.
+ * A session's terminal, to look at: its screen at a size to read, to
+ * drag, and to pinch or double tap for its whole width. The last one stays while nobody looks at it.
  */
 export function Terminal({ host, sessionId, showing, onHeld }: TerminalProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { bottom } = useSafeAreaInsets()
   const web = useRef<WebView<object>>(null)
-  const [zoomed, setZoomed] = useState(false)
   /** Counts the pages: Android ends one that is short of memory, and another takes its place. */
   const [page, setPage] = useState(0)
   const [post] = useState(() => (message: ToPage) => web.current?.postMessage(JSON.stringify(message)))
@@ -85,7 +82,6 @@ export function Terminal({ host, sessionId, showing, onHeld }: TerminalProps) {
   const again = () => {
     ready.current = false
     screen.lost()
-    setZoomed(false)
     setPage((count) => count + 1)
   }
   return (
@@ -98,7 +94,6 @@ export function Terminal({ host, sessionId, showing, onHeld }: TerminalProps) {
           const message = readFromPage(nativeEvent.data)
           if (message?.type === 'loaded') void loaded()
           else if (message?.type === 'drawn') screen.drawn(message.id)
-          else if (message?.type === 'zoomed') setZoomed(message.on)
         }}
         // Every address comes to the next line: one outside this list would be opened in the browser.
         originWhitelist={ANYWHERE}
@@ -138,15 +133,6 @@ export function Terminal({ host, sessionId, showing, onHeld }: TerminalProps) {
           </Text>
         </View>
       )}
-      {zoomed && held !== null && (
-        <Animated.View
-          entering={reduced ? undefined : FadeIn.duration(motion.quick)}
-          exiting={reduced ? undefined : FadeOut.duration(motion.quick)}
-          style={[styles.fit, { bottom: space.md + bottom }]}
-        >
-          <Button small label="Fit width" onPress={() => post({ type: 'fit' })} />
-        </Animated.View>
-      )}
     </View>
   )
 }
@@ -160,7 +146,6 @@ const GROUND = '#11121a'
 const useStyles = makeStyles(({ colors }) => ({
   ground: { flex: 1, backgroundColor: GROUND },
   page: { flex: 1, backgroundColor: GROUND },
-  fit: { position: 'absolute', right: space.md, borderRadius: radius.well, backgroundColor: colors.surfaceRaised },
   none: {
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
