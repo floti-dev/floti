@@ -19,6 +19,13 @@ export function openScale(view, screen) {
   return Math.max(1, wholeScale(view, screen))
 }
 
+/** The largest screen of `cell`s that shows whole with its text at its real size or larger. */
+export function gridFor(view, cell) {
+  const cols = Math.floor((view.width - 2 * EDGE) / cell.width)
+  const scale = openScale(view, { width: cols * cell.width, height: cell.height })
+  return { cols, rows: Math.floor((view.height - 2 * EDGE) / (cell.height * scale)) }
+}
+
 /** `x` and `y`, moved so that no more than the edge is left empty. A screen with room to spare stands at the top, in the middle. */
 export function within(view, screen, scale, x, y) {
   const room = { x: view.width - screen.width * scale, y: view.height - screen.height * scale }

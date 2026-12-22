@@ -153,7 +153,9 @@ describe('the terminal’s page', () => {
   it('is believed only in the messages it has', () => {
     expect(readFromPage('{"type":"loaded","more":1}')).toEqual({ type: 'loaded' })
     expect(readFromPage('{"type":"drawn","id":3}')).toEqual({ type: 'drawn', id: 3 })
-    for (const other of ['', 'null', '[]', '{"type":"drawn","id":"3"}', '{"type":"open"}']) {
+    expect(readFromPage('{"type":"room","cols":53,"rows":40}')).toEqual({ type: 'room', cols: 53, rows: 40 })
+    const room = '{"type":"room","cols":53,"rows":0}'
+    for (const other of ['', 'null', '[]', '{"type":"drawn","id":"3"}', '{"type":"open"}', room, '{"type":"arrows"}']) {
       expect(readFromPage(other), other).toBeNull()
     }
   })

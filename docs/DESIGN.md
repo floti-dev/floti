@@ -1617,10 +1617,16 @@ hand and a small screen need:
   at once as the user's bubble with where it stands under it: Queued with Cancel,
   then Sent, until the conversation has it. One that may not have been sent says
   so, and only the user sends it again. While the agent asks, a raised banner over
-  the box says what and opens the terminal.
+  the box says what and opens the terminal. While it works and the box is empty,
+  Send is Stop, in a plain ring.
 - **The terminal** opens with its text at its real size, from the left and at the
   end of what is written, and is dragged for the rest. A double tap or a pinch
   shows the whole width, and a double tap goes back.
+  Under it stand the Fit to phone switch, which lays the session out for the
+  phone so that nothing is dragged, and a row of 48 keys that scrolls sideways,
+  those that answer a prompt first.
+- **A switch** is a hairline track with a knob. On, its edge is the accent and its
+  ground accent-soft.
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
   (.2, .8, .2, 1), in transform and opacity only, and none for a user who
   asked the phone for less.

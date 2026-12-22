@@ -3,7 +3,7 @@
 // shows the whole width. `place.js` is in here too. It runs in a WebView with no
 // network. The app gives it bytes to draw and it answers when they are drawn
 // (`../messages.ts`).
-/* global EDGE, wholeScale, openScale, within, endTop, Terminal, Unicode11Addon, document, window, requestAnimationFrame, cancelAnimationFrame, FontFace, ResizeObserver */
+/* global EDGE, wholeScale, openScale, gridFor, within, endTop, Terminal, Unicode11Addon, document, window, requestAnimationFrame, cancelAnimationFrame, FontFace, ResizeObserver */
 ;(() => {
   'use strict'
   // The desktop's terminal (`packages/desktop/src/renderer/src/terminal.ts`).
@@ -55,6 +55,36 @@
   async function start(font) {
     const face = new FontFace('Cascadia Mono', bytesOf(font))
     document.fonts.add(await face.load())
+  }
+
+  /** The size of a character, which no session's size changes. */
+  let cell = null
+  function measure() {
+    begin(10, 2)
+    const { width, height } = size()
+    cell = { width: width / 10, height: height / 2 }
+    term.dispose()
+    term = null
+    sheet.replaceChildren()
+    tellRoom()
+  }
+
+  let told = ''
+  function tellRoom() {
+    if (!cell || view.clientHeight === 0) return
+    const { cols, rows } = gridFor(room(), cell)
+    if (cols < 1 || rows < 1 || told === `${cols} ${rows}`) return
+    told = `${cols} ${rows}`
+    tell({ type: 'room', cols, rows })
+  }
+
+  /** How the program wants its arrow keys. */
+  let application = false
+  function tellArrows() {
+    const now = term !== null && term.modes.applicationCursorKeysMode
+    if (now === application) return
+    application = now
+    tell({ type: 'arrows', application })
   }
 
   function begin(cols, rows) {
@@ -293,7 +323,9 @@
     switch (message.type) {
       case 'start':
         motion = message.motion
-        return start(message.font).catch(() => {})
+        return start(message.font)
+          .catch(() => {})
+          .then(measure)
       case 'begin':
         return begin(message.cols, message.rows)
       case 'data': {
@@ -303,6 +335,7 @@
           term.write(bytesOf(message.bytes), () => {
             done()
             drawn()
+            tellArrows()
           })
         }
         return undefined
@@ -323,6 +356,7 @@
   window.addEventListener('message', heard)
 
   new ResizeObserver(() => {
+    tellRoom()
     if (!term) return
     if (whole) scale = fitting()
     if (follows) toEnd()

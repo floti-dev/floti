@@ -2,14 +2,16 @@ import CASCADIA_MONO from '@expo-google-fonts/cascadia-mono/400Regular/CascadiaM
 import { Asset } from 'expo-asset'
 import { File } from 'expo-file-system'
 import { useEffect, useRef, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { AppState, StyleSheet, View } from 'react-native'
 import { WebView } from 'react-native-webview'
 import { Text } from '../../components/Text'
 import { useStore } from '../../hosts'
+import { fitToPhone } from '../../native/storage'
 import type { HostRuntime } from '../../runtime/types'
 import { makeStyles, space, useReducedMotion } from '../../theme'
 import { clock } from '../clock'
+import { KeysRow } from './KeysRow'
+import { bytesOf } from './keys'
 import { readFromPage, type ToPage } from './messages'
 import { PAGE } from './page.generated'
 import { type Held, Screen } from './screen'
@@ -33,9 +35,24 @@ function readFont(): Promise<string> {
   return font
 }
 
+let fit: Promise<boolean> | null = null
+
+/** What the user last chose, for every terminal. */
+function readFit(): Promise<boolean> {
+  fit ??= fitToPhone.load().catch(() => false)
+  return fit
+}
+
+function keepFit(on: boolean): void {
+  fit = Promise.resolve(on)
+  fitToPhone.save(on).catch((error: unknown) => console.warn('Failed keeping how terminals are laid out:', error))
+}
+
 interface TerminalProps {
   host: HostRuntime
   sessionId: number
+  /** Whether the session can be typed into now. */
+  live: boolean
   /** Whether the user is looking at it. The session is followed only then. */
   showing: boolean
   /** Told what screen there is to see, and with null when this goes away. */
@@ -43,13 +60,14 @@ interface TerminalProps {
 }
 
 /**
- * A session's terminal, to look at: its screen at a size to read, to
- * drag, and to pinch or double tap for its whole width. The last one stays while nobody looks at it.
+ * A session's terminal: its screen at a size to read, to drag, and to pinch or
+ * double tap for its whole width, or laid out for the phone, over the keys a
+ * prompt takes. The last screen stays while nobody looks at it.
  */
-export function Terminal({ host, sessionId, showing, onHeld }: TerminalProps) {
+export function Terminal({ host, sessionId, live, showing, onHeld }: TerminalProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
-  const { bottom } = useSafeAreaInsets()
+  const inFront = useInFront()
   const web = useRef<WebView<object>>(null)
   /** Counts the pages: Android ends one that is short of memory, and another takes its place. */
   const [page, setPage] = useState(0)
@@ -57,27 +75,33 @@ export function Terminal({ host, sessionId, showing, onHeld }: TerminalProps) {
   const [screen] = useState(() => new Screen(host, sessionId, clock, post))
   const ended = useStore(screen.ended)
   const held = useStore(screen.held)
+  const fits = useStore(screen.fits)
+  const canFit = useStore(screen.canFit)
+  const application = useRef(false)
   /** Whether the page has begun, and can be sent a screen. */
   const ready = useRef(false)
-  const showingNow = useRef(showing)
+  const looking = showing && inFront
+  const lookingNow = useRef(looking)
 
   useEffect(() => onHeld(held), [held, onHeld])
   useEffect(() => () => onHeld(null), [onHeld])
   useEffect(() => {
-    showingNow.current = showing
-    if (!showing) return
+    lookingNow.current = looking
+    if (!looking) return
     if (ready.current) screen.open()
     return () => screen.close()
-  }, [showing, screen])
+  }, [looking, screen])
   useEffect(() => post({ type: 'motion', on: !reduced }), [post, reduced])
 
   const loaded = async () => {
     const page = web.current
-    const read = await readFont()
+    const [read, fit] = await Promise.all([readFont(), readFit()])
     if (page === null || web.current !== page) return
     post({ type: 'start', font: read, motion: !reduced })
     ready.current = true
-    if (showingNow.current) screen.open()
+    application.current = false
+    screen.fit(fit)
+    if (lookingNow.current) screen.open()
   }
   const again = () => {
     ready.current = false
@@ -85,56 +109,80 @@ export function Terminal({ host, sessionId, showing, onHeld }: TerminalProps) {
     setPage((count) => count + 1)
   }
   return (
-    <View style={styles.ground}>
-      <WebView<object>
-        key={page}
-        ref={web}
-        source={SOURCE}
-        onMessage={({ nativeEvent }) => {
-          const message = readFromPage(nativeEvent.data)
-          if (message?.type === 'loaded') void loaded()
-          else if (message?.type === 'drawn') screen.drawn(message.id)
+    <View style={styles.terminal}>
+      <View style={styles.ground}>
+        <WebView<object>
+          key={page}
+          ref={web}
+          source={SOURCE}
+          onMessage={({ nativeEvent }) => {
+            const message = readFromPage(nativeEvent.data)
+            if (message?.type === 'loaded') void loaded()
+            else if (message?.type === 'drawn') screen.drawn(message.id)
+            else if (message?.type === 'room') screen.roomFor(message)
+            else if (message?.type === 'arrows') application.current = message.application
+          }}
+          // Every address comes to the next line: one outside this list would be opened in the browser.
+          originWhitelist={ANYWHERE}
+          onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'}
+          setSupportMultipleWindows={false}
+          javaScriptCanOpenWindowsAutomatically={false}
+          allowFileAccess={false}
+          domStorageEnabled={false}
+          thirdPartyCookiesEnabled={false}
+          incognito
+          cacheEnabled={false}
+          mixedContentMode="never"
+          geolocationEnabled={false}
+          hideKeyboardAccessoryView
+          textInteractionEnabled={false}
+          scrollEnabled={false}
+          bounces={false}
+          overScrollMode="never"
+          setBuiltInZoomControls={false}
+          textZoom={100}
+          onRenderProcessGone={again}
+          onContentProcessDidTerminate={again}
+          style={styles.page}
+          accessibilityLabel="Terminal"
+        />
+        {ended && held === null && (
+          <View style={styles.none}>
+            <Text size="strong" style={styles.centered}>
+              This session has ended
+            </Text>
+          </View>
+        )}
+        {ended && held !== null && (
+          <View style={styles.ended}>
+            <Text size="small" tone="fgMuted">
+              Terminal closed
+            </Text>
+          </View>
+        )}
+      </View>
+      <KeysRow
+        live={live && !ended}
+        fits={fits}
+        canFit={canFit}
+        onFit={(on) => {
+          keepFit(on)
+          screen.fit(on)
         }}
-        // Every address comes to the next line: one outside this list would be opened in the browser.
-        originWhitelist={ANYWHERE}
-        onShouldStartLoadWithRequest={({ url }) => url === 'about:blank'}
-        setSupportMultipleWindows={false}
-        javaScriptCanOpenWindowsAutomatically={false}
-        allowFileAccess={false}
-        domStorageEnabled={false}
-        thirdPartyCookiesEnabled={false}
-        incognito
-        cacheEnabled={false}
-        mixedContentMode="never"
-        geolocationEnabled={false}
-        hideKeyboardAccessoryView
-        textInteractionEnabled={false}
-        scrollEnabled={false}
-        bounces={false}
-        overScrollMode="never"
-        setBuiltInZoomControls={false}
-        textZoom={100}
-        onRenderProcessGone={again}
-        onContentProcessDidTerminate={again}
-        style={styles.page}
-        accessibilityLabel="Terminal"
+        onKey={(key) => screen.press(bytesOf(key, application.current))}
       />
-      {ended && held === null && (
-        <View style={styles.none}>
-          <Text size="strong" style={styles.centered}>
-            This session has ended
-          </Text>
-        </View>
-      )}
-      {ended && held !== null && (
-        <View style={[styles.ended, { paddingBottom: space.md + bottom }]}>
-          <Text size="small" tone="fgMuted">
-            Terminal closed
-          </Text>
-        </View>
-      )}
     </View>
   )
+}
+
+/** Whether the app is in front, a system sheet over it or not. */
+function useInFront(): boolean {
+  const [inFront, setInFront] = useState(AppState.currentState !== 'background')
+  useEffect(() => {
+    const following = AppState.addEventListener('change', (state) => setInFront(state !== 'background'))
+    return () => following.remove()
+  }, [])
+  return inFront
 }
 
 const SOURCE = { html: PAGE, baseUrl: 'about:blank' }
@@ -144,6 +192,7 @@ const ANYWHERE = ['*']
 const GROUND = '#11121a'
 
 const useStyles = makeStyles(({ colors }) => ({
+  terminal: { flex: 1 },
   ground: { flex: 1, backgroundColor: GROUND },
   page: { flex: 1, backgroundColor: GROUND },
   none: {
@@ -161,7 +210,7 @@ const useStyles = makeStyles(({ colors }) => ({
     right: 0,
     bottom: 0,
     paddingHorizontal: space.lg,
-    paddingTop: space.md,
+    paddingVertical: space.md,
     backgroundColor: colors.surfaceRaised,
     borderTopWidth: 1,
     borderTopColor: colors.borderStrong

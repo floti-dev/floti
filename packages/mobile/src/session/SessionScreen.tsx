@@ -26,7 +26,7 @@ import type { Held } from './terminal/screen'
 import { Terminal } from './terminal/Terminal'
 import { type SessionView, ViewSwitch } from './ViewSwitch'
 
-/** One session: what was said in it as a chat, and its terminal to look at. */
+/** One session: what was said in it as a chat, and its terminal. */
 export function SessionScreen({ route }: PageProps<'Session'>) {
   const { hostId, sessionId } = route.params
   const runtime = useHost(hostId)
@@ -154,7 +154,13 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
             importantForAccessibility={view === 'terminal' ? 'auto' : 'no-hide-descendants'}
           >
             <Animated.View entering={reduced ? undefined : FadeIn.duration(140)} style={styles.views}>
-              <Terminal host={runtime} sessionId={sessionId} showing={view === 'terminal'} onHeld={setScreen} />
+              <Terminal
+                host={runtime}
+                sessionId={sessionId}
+                live={live && now !== null}
+                showing={view === 'terminal'}
+                onHeld={setScreen}
+              />
             </Animated.View>
           </View>
         )}

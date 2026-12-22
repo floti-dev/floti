@@ -8,8 +8,9 @@ import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
 import { useStore } from '../../hosts'
-import type { HostRuntime, HostSession } from '../../runtime/types'
+import { type HostRuntime, type HostSession, RequestFailed } from '../../runtime/types'
 import { makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
+import { interrupt } from '../turns'
 import { type Command, commandTyped, matching, readCommands } from './commands'
 import type { Outbox } from './outbox'
 
@@ -31,6 +32,8 @@ export function Composer({ host, session, outbox, live, onTerminal }: ComposerPr
   const commands = useCommands(host, session, live && typed !== null)
   const found = typed === null ? [] : matching(commands, typed)
   const canSend = live && draft.trim() !== ''
+  const stop = useStop(host, session)
+  const stops = live && session?.state === 'working' && draft.trim() === '' && stop !== null
   const startTyping = () => {
     // One that kept the focus as the keyboard was put away would not bring it back.
     if (!Keyboard.isVisible()) input.current?.blur()
@@ -73,22 +76,53 @@ export function Composer({ host, session, outbox, live, onTerminal }: ComposerPr
             selectionHandleColor={styles.caret.color}
             style={styles.input}
           />
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            accessibilityState={{ disabled: !canSend }}
-            disabled={!canSend}
-            hitSlop={ROUND_SLOP}
-            onPress={() => outbox.send()}
-            style={({ pressed }) => [styles.round, canSend && styles.ready, pressed && styles.pressed]}
-          >
-            <Icon name="send" size={18} tone={canSend ? 'accentText' : 'fgSubtle'} />
-          </Pressable>
+          {stops ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Stop"
+              hitSlop={ROUND_SLOP}
+              onPress={stop}
+              style={({ pressed }) => [styles.round, pressed && styles.pressed]}
+            >
+              <Icon name="stop" size={18} />
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Send"
+              accessibilityState={{ disabled: !canSend }}
+              disabled={!canSend}
+              hitSlop={ROUND_SLOP}
+              onPress={() => outbox.send()}
+              style={({ pressed }) => [styles.round, canSend && styles.ready, pressed && styles.pressed]}
+            >
+              <Icon name="send" size={18} tone={canSend ? 'accentText' : 'fgSubtle'} />
+            </Pressable>
+          )}
         </View>
       </View>
       <OverKeyboard />
     </View>
   )
+}
+
+/** Stops the turn the session is in, or null when its host will not, as for a program with no key for it. */
+function useStop(host: HostRuntime, session: HostSession | null): (() => void) | null {
+  const [refused, setRefused] = useState(false)
+  const asking = useRef(false)
+  if (refused || session === null) return null
+  return () => {
+    // A second key could mean something else to the program.
+    if (asking.current) return
+    asking.current = true
+    interrupt(host, session.id)
+      .catch((error: unknown) => {
+        if (error instanceof RequestFailed && error.kind === 'refused') setRefused(true)
+      })
+      .finally(() => {
+        asking.current = false
+      })
+  }
 }
 
 /** As high as the keyboard, or as what the phone keeps for itself at its foot. */
