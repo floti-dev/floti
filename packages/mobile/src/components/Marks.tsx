@@ -17,3 +17,12 @@ export const STATE_TONES: Record<SessionState, keyof Colors | null> = {
   error: 'danger',
   unknown: null
 }
+
+/** A session's state in words. */
+export const STATE_WORDS: Record<SessionState, string> = {
+  working: 'Working',
+  waiting: 'Needs you',
+  idle: 'Idle',
+  error: 'Error',
+  unknown: 'Running'
+}
