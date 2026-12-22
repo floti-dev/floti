@@ -355,8 +355,9 @@ the app: the host is removed and added again.
 
 What is followed is subscribed again on each new connection, from a fresh
 snapshot, and an open stream is opened again. A request is sent once and never
-again. A host that is not online shows its sessions dimmed, as they last were,
-with the time.
+again. A host's sessions are live only once the connection there is has given
+their list; until then, and while the host is away, they are dimmed, as they last
+were, with the time.
 
 Hosts, their pinned keys and the phone's device key are in the OS's secure
 storage, and the SSH key is in its keystore. Each host's last session list is a

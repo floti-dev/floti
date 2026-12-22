@@ -7,6 +7,7 @@ import type {
 import { Channels } from './channels'
 import { Connector, type Phone } from './connection'
 import type { KnownHost, Ports, SavedHost } from './ports'
+import { waitAfter } from './retries'
 import { clockAhead, sessionsOf } from './sessions'
 import { Cell } from './store'
 import {
@@ -49,6 +50,11 @@ export class OneHost implements HostRuntime {
   #ahead = 0
   /** A list is being asked for, and whether another is wanted after it. */
   #listing: 'no' | 'once' | 'again' = 'no'
+  /** The last list asked for on this connection was given, and how many in a row were not. */
+  #listed = false
+  #failures = 0
+  #callOffList = () => {}
+  #followed: Subscription[] = []
   /** What the cache holds, as it was written. */
   #cached: string | null = null
   #stopped = false
@@ -82,12 +88,16 @@ export class OneHost implements HostRuntime {
       },
       carry: (link) => {
         this.#forget()
+        // Followed afresh on each connection: a channel that was refused, or
+        // whose listener threw, is not carried to the next.
+        for (const each of this.#followed) each.unsubscribe()
+        this.#followed = []
         this.#channels.carryOver(link)
-        if (link) this.#list()
-        else this.#leave()
+        if (!link) return this.#save()
+        this.#followSessions()
+        this.#list()
       }
     })
-    this.#followSessions()
   }
 
   get state(): Store<HostState> {
@@ -123,6 +133,7 @@ export class OneHost implements HostRuntime {
   /** Ends it for good, and writes nothing more of it. */
   stop(): void {
     this.#stopped = true
+    this.#callOffList()
     this.#connector.stop()
   }
 
@@ -140,6 +151,7 @@ export class OneHost implements HostRuntime {
     return this.#channels.read(channel, params, listener)
   }
 
+  /** Follows what the list is made of. */
   #followSessions(): void {
     const active = (activity: SessionActivityState[]) => {
       this.#activity = activity
@@ -147,21 +159,25 @@ export class OneHost implements HostRuntime {
       this.#list()
       this.#publish()
     }
-    this.subscribe('session:activity', null, { snapshot: active, event: active, refused: () => active([]) })
     const overview = (read: SessionsOverview, fresh: boolean) => {
       this.#ahead = clockAhead(this.#ahead, read, this.#ports.clock.now(), fresh)
       this.#live = read.sessions
+      // It is all that is told of a session's new name.
+      if (fresh) this.#list()
       this.#publish()
     }
-    this.subscribe('sessions:overview', null, {
-      snapshot: (read) => overview(read, false),
-      event: (read) => overview(read, true),
-      refused: () => {
-        this.#live = []
-        this.#publish()
-      }
-    })
-    this.subscribe('session:exit', null, { event: () => this.#list(), missed: () => this.#list() })
+    this.#followed = [
+      this.subscribe('session:activity', null, { snapshot: active, event: active, refused: () => active([]) }),
+      this.subscribe('sessions:overview', null, {
+        snapshot: (read) => overview(read, false),
+        event: (read) => overview(read, true),
+        refused: () => {
+          this.#live = []
+          this.#publish()
+        }
+      }),
+      this.subscribe('session:exit', null, { event: () => this.#list(), missed: () => this.#list() })
+    ]
   }
 
   /** Asks for the list, once more after the answer when it is wanted meanwhile. */
@@ -173,13 +189,19 @@ export class OneHost implements HostRuntime {
       return
     }
     this.#listing = 'once'
+    this.#callOffList()
     const done = (records: SessionRecord[] | null) => {
       if (this.#connector.link !== link) return
       const again = this.#listing === 'again'
       this.#listing = 'no'
-      if (records) this.#records = records
+      this.#listed = records !== null
+      if (records) {
+        this.#records = records
+        this.#failures = 0
+      }
       this.#publish()
-      if (again) this.#list()
+      if (!records) this.#callOffList = this.#ports.clock.after(waitAfter(++this.#failures), () => this.#list())
+      else if (again) this.#list()
     }
     this.request('session:list', null).then(done, (error: unknown) => {
       if (!(error instanceof RequestFailed && error.kind === 'offline')) this.#ports.log('listing sessions', error)
@@ -189,28 +211,29 @@ export class OneHost implements HostRuntime {
 
   /** What an earlier connection was told, which this one says again. */
   #forget(): void {
+    this.#callOffList()
     this.#records = null
     this.#activity = null
     this.#live = null
     this.#listing = 'no'
+    this.#listed = false
+    this.#failures = 0
+    // What is shown was so for as long as that connection was good.
+    const { list, asOf, current } = this.sessions.get()
+    if (current) this.sessions.set({ list, asOf: Math.max(asOf ?? 0, this.#connector.goodAt), current: false })
   }
 
   #publish(): void {
     if (!this.#records || !this.#activity || !this.#live) return
     const list = sessionsOf(this.#records, this.#activity, this.#live, this.#ahead)
     const shown = this.sessions.get()
+    const current = this.#listed
     const first = this.#cached === null
-    if (shown.asOf === null || JSON.stringify(shown.list) !== JSON.stringify(list)) {
-      this.sessions.set({ list, asOf: this.#ports.clock.now() })
+    if ((shown.current ?? false) !== current || JSON.stringify(shown.list) !== JSON.stringify(list)) {
+      const asOf = current || shown.current ? this.#ports.clock.now() : shown.asOf
+      this.sessions.set({ list, asOf, current })
     }
     if (first) this.#save()
-  }
-
-  /** The connection ended: what is shown is as it was just now. */
-  #leave(): void {
-    const shown = this.sessions.get()
-    if (shown.asOf !== null) this.sessions.set({ ...shown, asOf: this.#ports.clock.now() })
-    this.#save()
   }
 
   #save(): void {

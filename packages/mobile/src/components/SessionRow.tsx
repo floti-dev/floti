@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { Pressable, View } from 'react-native'
+import { waitsOnLine } from '../../../core/src/attention/waits'
 import { ago, folderName, type HomeRow } from '../hosts/home'
 import type { HostSession } from '../runtime/types'
 import { makeStyles, radius, space } from '../theme'
@@ -26,11 +27,12 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
   const isCommand = session.command !== null
   const dot = STATE_TONES[session.state]
   const place = [folderName(session.folder), session.branch].filter((part) => part !== null).join(' · ')
+  const detail = session.detail !== null && session.state === 'waiting' ? waitsOnLine(session.detail) : session.detail
   const doing = live ? doingOf(session, now) : 'as it was'
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[session.name, session.title, backend, host.name, spoken(session), doing, session.detail]
+      accessibilityLabel={[session.name, session.title, backend, host.name, spoken(session), doing, detail]
         .filter(Boolean)
         .join(', ')}
       onPress={() => navigation.navigate('Session', { hostId: host.id, sessionId: session.id })}
@@ -78,9 +80,9 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
             )}
           </Text>
         )}
-        {session.detail !== null && (
+        {detail !== null && (
           <Text size="small" tone={session.state === 'error' ? 'danger' : 'warn'} numberOfLines={2}>
-            {session.detail}
+            {detail}
           </Text>
         )}
       </View>

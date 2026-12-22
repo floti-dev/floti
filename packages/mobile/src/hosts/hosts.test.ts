@@ -55,7 +55,7 @@ const NO_NETWORK: HostState = { state: 'offline', problem: { kind: 'noNetwork' }
 
 test('what waits for the user comes first, from every host, and not again under its host', () => {
   const home = homeOf([
-    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, list: [session(1, { state: 'waiting', since: 10 }), session(2)] } },
+    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(1, { state: 'waiting', since: 10 }), session(2)] } },
     { host: host('attic'), state: NO_NETWORK, sessions: { asOf: 1, list: [session(1, { state: 'waiting', since: 20 })] } }
   ])
   expect(home.needsYou.map(({ host, live }) => [host.id, live])).toEqual([
@@ -64,6 +64,18 @@ test('what waits for the user comes first, from every host, and not again under 
   ])
   expect(home.hosts.map(({ rows }) => rows.map(({ session }) => session.id))).toEqual([[2], []])
   expect(home.noNetwork).toBe(false)
+})
+
+test('sessions are live only once the connection there is has given them', () => {
+  const list = [session(1, { state: 'waiting' }), session(2)]
+  const live = (state: HostState, current?: boolean) => {
+    const { needsYou, hosts } = homeOf([{ host: host('studio'), state, sessions: { asOf: 1, list, current } }])
+    return [...needsYou, ...(hosts[0]?.rows ?? [])].map(({ live }) => live)
+  }
+  expect(live(ONLINE)).toEqual([false, false])
+  expect(live(ONLINE, false)).toEqual([false, false])
+  expect(live(NO_NETWORK, true)).toEqual([false, false])
+  expect(live(ONLINE, true)).toEqual([true, true])
 })
 
 test('a child stands under its parent, or names it when the parent is elsewhere', () => {

@@ -1,8 +1,9 @@
+import type { Phone } from '../runtime/connection'
 import { Hosts } from '../runtime/hosts'
 import type { Ports } from '../runtime/ports'
 import type { HostsRuntime } from '../runtime/types'
 import { dial } from './core'
-import { followPhone, readPhone } from './phone'
+import { followPhone } from './phone'
 import { hostBook, sessionsCache } from './storage'
 
 const ports: Ports = {
@@ -22,8 +23,13 @@ const ports: Ports = {
 
 /** Opens the user's hosts, and keeps them told of the phone. Called once. */
 export async function startHosts(): Promise<HostsRuntime> {
-  const phone = await readPhone()
-  const hosts = await Hosts.open(ports, phone)
-  followPhone(phone, (now) => hosts.phoneChanged(now))
+  let hosts: Hosts | null = null
+  let missed: Phone | null = null
+  const phone = await followPhone((now) => {
+    if (hosts) hosts.phoneChanged(now)
+    else missed = now
+  })
+  hosts = await Hosts.open(ports, phone)
+  if (missed) hosts.phoneChanged(missed)
   return hosts
 }

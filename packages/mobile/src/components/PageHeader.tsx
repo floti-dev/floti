@@ -8,8 +8,8 @@ import { useAppNavigation } from '../navigation/types'
 
 interface PageHeaderProps {
   title: string
-  /** A line under the title, in mono: where the page's subject is. */
-  detail?: string
+  /** A line under the title: text in mono, such as where the page's subject is, or a node that draws itself. */
+  detail?: ReactNode
   /** What is at the bar's right end. */
   children?: ReactNode
 }
@@ -27,10 +27,12 @@ export function PageHeader({ title, detail, children }: PageHeaderProps) {
           <Text size="heading" numberOfLines={1} accessibilityRole="header">
             {title}
           </Text>
-          {detail !== undefined && (
+          {typeof detail === 'string' ? (
             <Text size="meta" tone="fgSubtle" mono numberOfLines={1}>
               {detail}
             </Text>
+          ) : (
+            detail
           )}
         </View>
         {children}

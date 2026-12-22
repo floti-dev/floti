@@ -12,7 +12,7 @@ import { ProblemCard } from '../components/ProblemCard'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHosts, useStore } from '../hosts'
 import { targetOf } from '../hosts/address'
-import { awayOf } from '../hosts/home'
+import { awayOf, isLive } from '../hosts/home'
 import type { PageProps } from '../navigation/types'
 import type { HostRuntime } from '../runtime/types'
 import { makeStyles, space } from '../theme'
@@ -42,7 +42,7 @@ function Standing({ host }: { host: HostRuntime }) {
   const styles = useStyles()
   const state = useStore(host.state)
   const details = useStore(host.host)
-  const { list } = useStore(host.sessions)
+  const sessions = useStore(host.sessions)
   const away = awayOf(state)
   if (away) {
     return (
@@ -51,7 +51,7 @@ function Standing({ host }: { host: HostRuntime }) {
       </ProblemCard>
     )
   }
-  const running = list.filter(({ command }) => command === null).length
+  const running = sessions.list.filter(({ command }) => command === null).length
   const title = state.state === 'online' ? 'Connected' : host.facts.get() ? 'Reconnecting…' : 'Connecting…'
   return (
     <Island>
@@ -61,7 +61,11 @@ function Standing({ host }: { host: HostRuntime }) {
           <Text>{title}</Text>
           {state.state === 'online' && (
             <Text size="small" tone="fgSubtle">
-              {running === 1 ? '1 session running' : `${running} sessions running`}
+              {!isLive({ state, sessions })
+                ? 'Reading its sessions…'
+                : running === 1
+                  ? '1 session running'
+                  : `${running} sessions running`}
             </Text>
           )}
         </View>

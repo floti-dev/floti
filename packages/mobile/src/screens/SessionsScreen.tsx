@@ -8,7 +8,7 @@ import { Notice } from '../components/ProblemCard'
 import { SessionRow } from '../components/SessionRow'
 import { Text } from '../components/Text'
 import { useHosts, useHostsNow, useNow } from '../hosts'
-import { awayOf, clockTime, homeOf, type HomeRow, type HomeSection } from '../hosts/home'
+import { awayOf, clockTime, homeOf, isLive, type HomeRow, type HomeSection } from '../hosts/home'
 import { explain } from '../hosts/problems'
 import { onlyTheUserCanFix } from '../runtime/retries'
 import type { HostState } from '../runtime/types'
@@ -87,8 +87,8 @@ export function SessionsScreen() {
 function Sessions({ section: { now, rows }, children }: { section: HomeSection; children: React.ReactNode }) {
   const styles = useStyles()
   if (rows.length > 0) return <Island>{children}</Island>
-  // Never been told, or away: there may be some.
-  if (now.sessions.asOf === null || now.state.state !== 'online') return null
+  // Not told on this connection: there may be some.
+  if (!isLive(now)) return null
   const waiting = now.sessions.list.length > 0
   return (
     <Island>
@@ -99,21 +99,23 @@ function Sessions({ section: { now, rows }, children }: { section: HomeSection; 
   )
 }
 
-/** Says once that a host is away, and from when its rows are. */
+/** Says once that a host's rows are not live, why, and from when they are. */
 function Away({ section: { now: host }, now }: { section: HomeSection; now: number }) {
   const styles = useStyles()
   const navigation = useAppNavigation()
   const runtime = useHosts().get(host.host.id)
   const { state, sessions } = host
-  if (state.state === 'online') return null
+  if (isLive(host)) return null
   const at = sessions.asOf === null ? '' : clockTime(sessions.asOf, now)
   const none = sessions.list.length === 0
   const from = at && (none ? ` No sessions were running at ${at}.` : ` Its sessions are as they were at ${at}.`)
   const away = awayOf(state)
   if (!away) {
+    const online = state.state === 'online'
+    const comingBack = at ? (online ? 'Updating…' : 'Reconnecting…') : online ? 'Reading its sessions…' : 'Connecting…'
     return (
       <Text size="small" tone="fgMuted" style={styles.away}>
-        {(sessions.asOf === null ? 'Connecting…' : 'Reconnecting…') + from}
+        {comingBack + from}
       </Text>
     )
   }

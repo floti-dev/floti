@@ -42,7 +42,7 @@ export function ConnectingScreen({ navigation, route }: PageProps<'Connecting'>)
         foot={<Button label={failed ? 'Change the address' : 'Cancel'} onPress={() => navigation.goBack()} />}
       >
         {failed ? (
-          <ProblemCard problem={failed} host={{ id: runtime.id, name, address }}>
+          <ProblemCard problem={failed} retries={false} host={{ id: runtime.id, name, address }}>
             <Button small kind="primary" label="Try again" onPress={() => runtime.retry()} />
           </ProblemCard>
         ) : (
@@ -115,10 +115,10 @@ export function ConnectedScreen({ navigation, route }: PageProps<'Connected'>) {
 
 function Counted({ host }: { host: HostRuntime }) {
   const styles = useStyles()
-  const { list, asOf } = useStore(host.sessions)
+  const { list, current } = useStore(host.sessions)
   return (
     <Text tone="fgMuted" style={styles.centered}>
-      {asOf === null ? ' ' : countSessions(list.filter(({ command }) => command === null).length)}
+      {current ? countSessions(list.filter(({ command }) => command === null).length) : 'Reading its sessions…'}
     </Text>
   )
 }

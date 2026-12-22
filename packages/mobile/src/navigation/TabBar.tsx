@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon, type IconName } from '../components/Icon'
 import { Text } from '../components/Text'
 import { useHostsNow } from '../hosts'
+import { isLive } from '../hosts/home'
 import { makeStyles, space, TOUCH, type } from '../theme'
 import type { TabParams } from './types'
 
@@ -12,9 +13,9 @@ const ICONS: Record<keyof TabParams, IconName> = { Sessions: 'terminal', Setting
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
-  // Of a host that is away, nobody knows.
+  // Of a host that has not said, nobody knows.
   const waiting = useHostsNow()
-    .filter(({ state }) => state.state === 'online')
+    .filter(isLive)
     .flatMap(({ sessions }) => sessions.list.filter(({ state }) => state === 'waiting')).length
   return (
     <View accessibilityRole="tablist" style={[styles.bar, { paddingBottom: Math.max(space.sm, bottom) }]}>
