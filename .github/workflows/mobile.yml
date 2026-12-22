@@ -5,7 +5,8 @@ name: Mobile
 # host.yml.
 #
 # It runs on a push to main and on a pull request, each when the change
-# touches the core, the protocol or the app, and by hand on any branch
+# touches the core, the protocol, the app or what the workspace builds them
+# with, and by hand on any branch
 # (`gh workflow run mobile.yml --ref <branch>`).
 on:
   # The two path lists are the same; keep them so.
@@ -15,11 +16,17 @@ on:
       - "crates/mobile-core/**"
       - "crates/floti-protocol/**"
       - "packages/mobile/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
   pull_request:
     paths:
       - "crates/mobile-core/**"
       - "crates/floti-protocol/**"
       - "packages/mobile/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
   workflow_dispatch:
 
 # A newer run on the same ref replaces an older one: this workflow publishes
