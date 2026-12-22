@@ -82,6 +82,9 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<SessionRemove>()
         .request::<SessionResize>()
         .request::<SessionSize>()
+        .request::<SessionTakeSize>()
+        .request::<SessionGiveSize>()
+        .request::<SessionInterrupt>()
         .request::<SessionFocus>()
         .request::<SessionsWatch>()
         .request::<SessionConfirmed>()
@@ -202,6 +205,36 @@ request_channel! {
     /// stream carries at the size it was drawn at. Fails with a sentence when
     /// the session is not running. Added in 2.1.
     SessionSize = "session:size", SessionSizeRequest => SessionSizeResult
+}
+
+request_channel! {
+    /// Gives a session's terminal this client's size, though the client only
+    /// watches it and has typed nothing. Asked again, it takes the new size.
+    /// It holds until the client gives it back or its connection ends, or a
+    /// person types through another client; it survives the client opening the
+    /// session's stream again. While another client's later ask has the size,
+    /// this one waits under it. The client learns the size a session has from
+    /// `session:size`. Fails with a sentence when the session is not running.
+    /// Added in 4.17.
+    SessionTakeSize = "session:takeSize", SessionTakeSizeRequest => (), needs Terminal
+}
+
+request_channel! {
+    /// Gives back the size this client asked for with `session:takeSize`. The
+    /// session returns to the size of the client that has it otherwise: one
+    /// whose ask still stands, else the last to type that is still attached,
+    /// else the attached one that reported its size last. With none it keeps
+    /// the size it has. Nothing happens when this client asked for none. Fails
+    /// with a sentence when the session is not running. Added in 4.17.
+    SessionGiveSize = "session:giveSize", SessionGiveSizeRequest => (), needs Terminal
+}
+
+request_channel! {
+    /// Presses the key that stops the turn a session's agent is in, only
+    /// while it is in one and no prompt is open. It is not a person's typing.
+    /// Fails with a sentence for an agent with no such key, a command, and a
+    /// session that has ended. Added in 4.17.
+    SessionInterrupt = "session:interrupt", SessionInterruptRequest => InterruptedSession, needs Terminal
 }
 
 request_channel! {
@@ -707,6 +740,37 @@ pub struct SessionSizeRequest {
 pub struct SessionSizeResult {
     pub cols: u16,
     pub rows: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionTakeSizeRequest {
+    #[ts(type = "number")]
+    pub host_session_id: u64,
+    pub cols: u16,
+    pub rows: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionGiveSizeRequest {
+    #[ts(type = "number")]
+    pub host_session_id: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInterruptRequest {
+    #[ts(type = "number")]
+    pub host_session_id: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct InterruptedSession {
+    /// Whether the key was pressed. False when there was nothing to stop: the
+    /// session was not in a turn, or a prompt was open.
+    pub interrupted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

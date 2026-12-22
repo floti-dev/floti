@@ -8,7 +8,8 @@
 //!   outlives its clients: it ends when its program exits or the host ends
 //!   it.
 //! - [`Session`] is one of them: clients attach to it, type into it and
-//!   resize it, and it takes the size of the client that typed last.
+//!   resize it, and it takes the size of the client that asked for it, or
+//!   else of the one that typed last (`sizes`).
 //! - [`Screen`] is the kept screen, and [`Screen::redraw`] the bytes that
 //!   draw it again.
 //! - [`session_env`] is the environment every session gets.
@@ -36,6 +37,7 @@ mod redraw;
 mod report;
 mod screen;
 mod shells;
+mod sizes;
 mod terminals;
 pub mod title;
 mod turn_signs;

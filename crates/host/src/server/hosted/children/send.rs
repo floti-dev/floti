@@ -75,7 +75,7 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use tokio::sync::watch;
+use tokio::sync::{OwnedMutexGuard, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::inbox::{self, EventKind, Facts};
@@ -186,20 +186,48 @@ pub(super) async fn type_turn(
         let stopped = child.now();
         let waits = stop_waits(child.turn_in_hand(), child.signs(), stopped);
         child.press(stop)?;
-        let bound = input
-            .turn_shows_within
-            .filter(|_| waits)
-            .map(|within| Instant::now() + within);
-        sleep(input.pause).await;
-        if let Some(bound) = bound {
-            shows_by(child.signs(), bound, |signs| signs.rested_after(stopped)).await;
-        }
+        stop_taken(child.signs(), input, stopped, waits).await;
     }
     child.press(&input.paste(text))?;
     sleep(input.pause).await;
     let given = child.give_a_turn();
     child.press(&input.submit)?;
     Ok(given)
+}
+
+/// Presses `stop`, `child`'s stop key, and keeps `turn`, the lock on its
+/// typing, until the stop has been taken. Call it from a Tokio runtime.
+///
+/// # Errors
+///
+/// A sentence when the terminal takes no more.
+fn press_stop(
+    child: Arc<impl Child + Send + Sync + 'static>,
+    stop: &[u8],
+    input: AgentInput,
+    turn: OwnedMutexGuard<()>,
+) -> Result<(), String> {
+    let stopped = child.now();
+    child.press(stop)?;
+    tokio::spawn(async move {
+        let _one_at_a_time = turn;
+        stop_taken(child.signs(), &input, stopped, true).await;
+    });
+    Ok(())
+}
+
+/// After a stop key pressed at `stopped`: waits the pause, so that it is read
+/// apart from what is typed next, and, when `waits`, until `signs` show the
+/// stopped turn's end or the bound passes.
+async fn stop_taken(signs: &TurnSigns, input: &AgentInput, stopped: u64, waits: bool) {
+    let bound = input
+        .turn_shows_within
+        .filter(|_| waits)
+        .map(|within| Instant::now() + within);
+    sleep(input.pause).await;
+    if let Some(bound) = bound {
+        shows_by(signs, bound, |signs| signs.rested_after(stopped)).await;
+    }
 }
 
 /// Whether a stop key pressed at `stopped` is followed by a wait for the
@@ -296,7 +324,7 @@ where
 const TO_A_PEER: &str = "To message a session you did not start, call sessions_send with its session number from sessions_list.";
 
 /// The refusal of an interrupt to an agent that has no stop key.
-const NO_STOP_KEY: &str = "That agent has no key that stops a turn.";
+pub(super) const NO_STOP_KEY: &str = "That agent has no key that stops a turn.";
 
 /// How long the turn a message gave may go with no sign of it before it is
 /// taken as over. An agent shows a turn it began within a moment of the
@@ -578,6 +606,39 @@ impl Hosted {
             ),
             Err(err) => log_line!("floti host: {err}"),
         }
+    }
+
+    /// Presses session `id`'s stop key, if it is in a turn with no prompt
+    /// open ([`queue::may_stop`]) by its records as of now. Whether it was
+    /// pressed. Call it from a blocking thread of a Tokio runtime.
+    ///
+    /// The session's typing stays locked until the stop has been taken: a
+    /// queued message is not read together with the key, and a second stop
+    /// asked for meanwhile finds the turn over and presses nothing, where the
+    /// key would reach the agent's own prompt.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the agent has no stop key or its terminal takes no
+    /// more.
+    pub(super) fn stop_turn(&self, id: SessionId) -> Result<bool, String> {
+        let turn = self.children.typing_lock(id).blocking_lock_owned();
+        if let Some(activity) = self.activity.get() {
+            let _ = activity.read_now();
+        }
+        let recipient = self.recipient_of(&self.ledger.store(), id);
+        let Some(recipient) = recipient else {
+            // It ended while this waited.
+            return Ok(false);
+        };
+        let Some(stop) = &recipient.input.stop else {
+            return Err(NO_STOP_KEY.to_owned());
+        };
+        if !queue::may_stop(&self.moment_of(id, &recipient)) {
+            return Ok(false);
+        }
+        press_stop(recipient.session, stop, recipient.input.clone(), turn)?;
+        Ok(true)
     }
 
     /// What child `child`'s queue holds first, and whether it can be typed.
@@ -964,6 +1025,26 @@ mod tests {
         assert_eq!(child.sent().len(), 3);
         assert_eq!(child.at(1) - child.at(0), WITHIN);
         assert_eq!(child.at(2) - child.at(1), PAUSE);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_second_stop_waits_until_the_first_has_ended_the_turn() {
+        let child = Arc::new(Fake::default());
+        child.pass(SessionActivity::Busy);
+        let typing = Arc::new(tokio::sync::Mutex::new(()));
+        let turn = Arc::clone(&typing).lock_owned().await;
+        press_stop(Arc::clone(&child), b"\x1b", input(), turn).unwrap();
+        assert_eq!(child.sent(), [b"\x1b".to_vec()]);
+
+        // The key's pause has passed, and the turn has not been seen to end:
+        // a second stop looking now would find it still going.
+        tokio::time::sleep(PAUSE * 2).await;
+        settle().await;
+        assert!(typing.try_lock().is_err());
+        child.pass(SessionActivity::Idle);
+        settle().await;
+        assert!(typing.try_lock().is_ok());
+        assert_eq!(child.sent().len(), 1);
     }
 
     #[tokio::test(start_paused = true)]

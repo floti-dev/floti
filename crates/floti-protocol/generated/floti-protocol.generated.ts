@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 16 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 17 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -2302,6 +2302,13 @@ error: string | null,
  */
 renamedTo: string | null, };
 
+export type InterruptedSession = { 
+/**
+ * Whether the key was pressed. False when there was nothing to stop: the
+ * session was not in a turn, or a prompt was open.
+ */
+interrupted: boolean, };
+
 /**
  * A value Floti either has or could not get.
  *
@@ -3790,6 +3797,10 @@ ids: number[],
  */
 active?: boolean, };
 
+export type SessionGiveSizeRequest = { hostSessionId: number, };
+
+export type SessionInterruptRequest = { hostSessionId: number, };
+
 /**
  * A listening socket held somewhere in a session's process tree.
  */
@@ -4029,6 +4040,8 @@ export type SessionStreamOpen = { id: number,
  * from a client before protocol 2.1.
  */
 watch?: boolean, };
+
+export type SessionTakeSizeRequest = { hostSessionId: number, cols: number, rows: number, };
 
 /**
  * One lost session to reopen, at the grid of the pane it goes back to.
@@ -4913,6 +4926,8 @@ export interface RequestChannels {
   "session:endings": { request: SessionEndingsRequest; response: Array<SessionEnding>; capability: null };
   "session:enqueue": { request: EnqueueMessageRequest; response: EnqueuedMessage; capability: "terminal" };
   "session:focus": { request: SessionFocusRequest; response: null; capability: null };
+  "session:giveSize": { request: SessionGiveSizeRequest; response: null; capability: "terminal" };
+  "session:interrupt": { request: SessionInterruptRequest; response: InterruptedSession; capability: "terminal" };
   "session:launch": { request: LaunchSessionRequest; response: LaunchedSession; capability: null };
   "session:list": { request: null; response: Array<SessionRecord>; capability: null };
   "session:notTaken": { request: NotTakenRequest; response: Array<WorkspacePart>; capability: null };
@@ -4925,6 +4940,7 @@ export interface RequestChannels {
   "session:size": { request: SessionSizeRequest; response: SessionSizeResult; capability: null };
   "session:start": { request: StartSessionRequest; response: SessionRecord; capability: null };
   "session:stopBackground": { request: BackgroundSessionRequest; response: null; capability: null };
+  "session:takeSize": { request: SessionTakeSizeRequest; response: null; capability: "terminal" };
   "sessions:watch": { request: SessionsWatchRequest; response: null; capability: null };
   "settings:read": { request: null; response: HostSettings; capability: null };
   "settings:write": { request: HostSettingsPatch; response: HostSettings; capability: null };
@@ -5118,6 +5134,8 @@ export const CHANNELS = [
   { name: "session:enqueue", kind: "request", capability: "terminal" },
   { name: "session:exit", kind: "event", capability: null },
   { name: "session:focus", kind: "request", capability: null },
+  { name: "session:giveSize", kind: "request", capability: "terminal" },
+  { name: "session:interrupt", kind: "request", capability: "terminal" },
   { name: "session:launch", kind: "request", capability: null },
   { name: "session:list", kind: "request", capability: null },
   { name: "session:messages", kind: "event", capability: null },
@@ -5132,6 +5150,7 @@ export const CHANNELS = [
   { name: "session:size", kind: "request", capability: null },
   { name: "session:start", kind: "request", capability: null },
   { name: "session:stopBackground", kind: "request", capability: null },
+  { name: "session:takeSize", kind: "request", capability: "terminal" },
   { name: "sessions:overview", kind: "event", capability: null },
   { name: "sessions:port", kind: "stream", capability: null },
   { name: "sessions:resources", kind: "event", capability: null },

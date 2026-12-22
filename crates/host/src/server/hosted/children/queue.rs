@@ -359,6 +359,16 @@ pub(super) fn hold(moment: &Moment, interrupt: bool) -> Option<Hold> {
     }
 }
 
+/// Whether a stop key pressed at `moment` stops a turn and does nothing
+/// else: the session's signals have it at work, and no prompt is open, which
+/// the key would answer. One that handed back with a background task still
+/// running ([`SessionActivity::Shell`]) is at its own prompt, not in a turn.
+/// What a person has half typed there does not hold it: they asked for the
+/// stop.
+pub(super) fn may_stop(moment: &Moment) -> bool {
+    !moment.at_a_prompt && moment.activity == Some(SessionActivity::Busy)
+}
+
 /// Whether the submit key of a message already typed may be pressed once
 /// more, at `moment`, when no turn has shown for it: the gates a message
 /// itself passes, but the turn it gave, which is the one not shown. Never
@@ -589,6 +599,38 @@ mod tests {
             ..at_rest()
         };
         assert_eq!(hold(&errored, false), None);
+    }
+
+    #[test]
+    fn a_stop_key_is_pressed_only_in_a_turn_with_no_prompt_open() {
+        for person_typed in [false, true] {
+            let busy = Moment {
+                person_typed,
+                activity: Some(SessionActivity::Busy),
+                ..at_rest()
+            };
+            assert!(may_stop(&busy));
+            assert!(!may_stop(&Moment {
+                at_a_prompt: true,
+                ..busy
+            }));
+        }
+        for activity in [
+            None,
+            Some(SessionActivity::Idle),
+            Some(SessionActivity::Shell),
+            Some(SessionActivity::Waiting),
+            Some(SessionActivity::Error),
+        ] {
+            assert!(
+                !may_stop(&Moment {
+                    activity,
+                    given_a_turn: true,
+                    ..at_rest()
+                }),
+                "{activity:?}"
+            );
+        }
     }
 
     #[test]

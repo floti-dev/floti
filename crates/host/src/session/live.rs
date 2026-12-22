@@ -36,6 +36,7 @@ use super::ledger::{NewSessionRow, SessionId, SessionLedger, SessionOrigin};
 use super::person::is_a_person_typing;
 use super::report::{ProgramStatus, ReportedStatus};
 use super::screen::{Screen, TermSize};
+use super::sizes::Sizes;
 use super::turn_signs::TurnSigns;
 use crate::agent::LaunchSpec;
 use crate::agent::launch_folder::remove_launch_folder;
@@ -305,7 +306,7 @@ impl SessionHost {
                 screen: Some(screen),
                 clients: BTreeMap::new(),
                 size: held.size,
-                typist: None,
+                sizes: Sizes::started(None, held.size),
                 exit: None,
                 status: ProgramStatus::default(),
                 opening: None,
@@ -401,7 +402,7 @@ impl SessionHost {
                 screen: Some(Screen::new(size)),
                 clients: BTreeMap::new(),
                 size,
-                typist: client,
+                sizes: Sizes::started(client, size),
                 exit: None,
                 status: ProgramStatus::default(),
                 opening: Some(Vec::new()),
@@ -509,7 +510,7 @@ impl SessionHost {
                 screen: Some(Screen::new(size)),
                 clients: BTreeMap::new(),
                 size,
-                typist: client,
+                sizes: Sizes::started(client, size),
                 exit: None,
                 status: ProgramStatus::default(),
                 // The keeper answers a request that opens the output.
@@ -681,9 +682,8 @@ struct State {
     screen: Option<Screen>,
     clients: BTreeMap<ClientId, Attached>,
     size: TermSize,
-    /// The client that typed last, whose size the session has. None until a
-    /// client types into a session none started.
-    typist: Option<ClientId>,
+    /// Which client's size it has, and whose it returns to.
+    sizes: Sizes,
     exit: Option<SessionExit>,
     /// What the program last reported about itself; cleared when it exits.
     status: ProgramStatus,
@@ -693,9 +693,9 @@ struct State {
 }
 
 struct Attached {
-    size: TermSize,
     output: UnboundedSender<SessionOutput>,
-    /// Attached to watch: its input and its size reach nothing.
+    /// Attached to watch: its input and the size its terminal reports reach
+    /// nothing. It may still ask for one ([`Session::take_size`]).
     watching: bool,
 }
 
@@ -753,8 +753,9 @@ impl Session {
     /// Attaches `client` to watch only: it is sent the current screen and
     /// everything after it, at the session's own size, and nothing it sends
     /// reaches the program. Its keys are dropped, it never becomes the one
-    /// that typed last, and a size it reports changes nothing. Attaching
-    /// `client` any other way replaces this, as attaching again always does.
+    /// that typed last, and a size it reports changes nothing; only one it
+    /// asks for does ([`Session::take_size`]). Attaching `client` any other
+    /// way replaces this, as attaching again always does.
     pub fn watch(&self, client: ClientId) -> Result<Attachment> {
         let size = self.size();
         self.attach_as(client, size, true)
@@ -777,20 +778,23 @@ impl Session {
 
     fn attach_as(&self, client: ClientId, size: TermSize, watching: bool) -> Result<Attachment> {
         let mut state = lock(&self.state);
+        if state.screen.is_none() {
+            return Err(self.has_ended());
+        }
+        if watching {
+            // One that typed and only watches now has no terminal here.
+            state.sizes.detach(client);
+            self.settle_size(&mut state)?;
+        } else {
+            state.sizes.attach(client, size);
+        }
         let session_size = state.size;
         let Some(screen) = state.screen.as_mut() else {
             return Err(self.has_ended());
         };
         let redraw = screen.redraw();
         let (output, receiver) = unbounded_channel();
-        state.clients.insert(
-            client,
-            Attached {
-                size,
-                output,
-                watching,
-            },
-        );
+        state.clients.insert(client, Attached { output, watching });
         Ok(Attachment {
             redraw,
             size: session_size,
@@ -799,38 +803,78 @@ impl Session {
     }
 
     /// Detaches `client`. The session runs on. A client that typed last and
-    /// leaves is no longer the one whose size the session keeps: every
-    /// connection is a new client, so a window that reconnects would
-    /// otherwise have its sizes stored and not applied until it typed.
+    /// leaves is no longer the one whose size the session keeps: it returns
+    /// to the size of the client that has it next. A window that reconnects is
+    /// a new client, and where no other attached has typed, its size is
+    /// applied before it types. A size `client` asked for stands until its
+    /// connection ends ([`Session::client_left`]), since it may be opening its
+    /// stream again.
     pub fn detach(&self, client: ClientId) {
         let mut state = lock(&self.state);
         state.clients.remove(&client);
-        if state.typist == Some(client) {
-            state.typist = None;
+        state.sizes.detach(client);
+        self.settle_size_or_log(&mut state);
+    }
+
+    /// `client`'s connection ended: it is detached, and a size it asked for
+    /// is given back.
+    pub fn client_left(&self, client: ClientId) {
+        let mut state = lock(&self.state);
+        state.clients.remove(&client);
+        state.sizes.leave(client);
+        self.settle_size_or_log(&mut state);
+    }
+
+    /// The session takes `size` for `client`, which may only be watching and
+    /// need not have typed, until it gives it back ([`Session::give_size`]),
+    /// its connection ends or a person types through another client. Asked
+    /// again, it takes the new size. It is the size of that client's own
+    /// terminal here too. Nothing is typed into the program. `others` are the
+    /// other connections of `client`'s device, whose say in the size ends.
+    pub fn take_size(&self, client: ClientId, size: TermSize, others: &[ClientId]) -> Result<()> {
+        let mut state = lock(&self.state);
+        if state.exit.is_some() {
+            return Err(self.has_ended());
         }
+        state.sizes.ask(client, size, others);
+        self.settle_size(&mut state)
+    }
+
+    /// Ends what `client` asked for with [`Session::take_size`]: the session
+    /// returns to the size of the client that has it otherwise, or keeps the
+    /// one it has when there is none. The say of `others`, the other
+    /// connections of `client`'s device, ends with it.
+    pub fn give_size(&self, client: ClientId, others: &[ClientId]) -> Result<()> {
+        let mut state = lock(&self.state);
+        state.sizes.give_back(client, others);
+        self.settle_size(&mut state)
     }
 
     /// `client`'s terminal is now `size`. The session takes it when that
     /// client is the one that typed last, or when nobody has typed yet: a
     /// session no client started (a child an agent started, one taken back
     /// from the keeper) has no size of a client's, and the terminal that
-    /// reports one first is the one its program is laid out for.
+    /// reports one first is the one its program is laid out for. While
+    /// another client has asked for the session's size, it is only noted, for
+    /// when the session returns to it.
     pub fn resize(&self, client: ClientId, size: TermSize) -> Result<()> {
         let mut state = lock(&self.state);
-        if let Some(attached) = state.clients.get_mut(&client) {
-            if attached.watching {
-                return Ok(());
-            }
-            attached.size = size;
+        if state
+            .clients
+            .get(&client)
+            .is_some_and(|attached| attached.watching)
+        {
+            return Ok(());
         }
-        if state.typist.is_none_or(|typist| typist == client) {
+        if state.sizes.report(client, size) {
             self.apply_size(&mut state, size)?;
         }
         Ok(())
     }
 
     /// Sends the keys `client` typed to the program, first giving the
-    /// session that client's size.
+    /// session that client's size. What its terminal answers the program with
+    /// by itself leaves a size another client asked for as it is.
     pub fn input(&self, client: ClientId, bytes: &[u8]) -> Result<()> {
         let person = is_a_person_typing(bytes);
         if person {
@@ -848,9 +892,8 @@ impl Session {
             {
                 return Ok(());
             }
-            state.typist = Some(client);
-            if let Some(size) = state.clients.get(&client).map(|attached| attached.size) {
-                self.apply_size(&mut state, size)?;
+            if state.sizes.typed(client, person) {
+                self.settle_size(&mut state)?;
             }
         }
         let mut pty = lock(&self.pty);
@@ -866,7 +909,9 @@ impl Session {
     /// Sends `bytes` to the program as a parent's turn for it, which no
     /// client types: the session keeps the size it has, and it does not count
     /// as a person typing ([`Session::typing`]), so a wait of the child's own
-    /// is not cut short by what its parent sent. Only `agents_send` calls it.
+    /// is not cut short by what its parent sent. Only the delivery of queued
+    /// messages and the stop key a client asks for
+    /// (`server/hosted/children/send.rs`) call it.
     pub fn type_for_parent(&self, bytes: &[u8]) -> Result<()> {
         if lock(&self.state).exit.is_some() {
             return Err(self.has_ended());
@@ -1075,6 +1120,22 @@ impl Session {
     #[cfg(test)]
     pub(crate) fn with_screen<R>(&self, f: impl FnOnce(&mut Screen) -> R) -> Option<R> {
         lock(&self.state).screen.as_mut().map(f)
+    }
+
+    /// Gives the session the size its clients' say comes to.
+    fn settle_size(&self, state: &mut State) -> Result<()> {
+        match state.sizes.decided() {
+            Some(size) => self.apply_size(state, size),
+            None => Ok(()),
+        }
+    }
+
+    /// [`Self::settle_size`] for a client that is gone, whom no failure can
+    /// be told.
+    fn settle_size_or_log(&self, state: &mut State) {
+        if let Err(err) = self.settle_size(state) {
+            log_line!("floti host: {err}");
+        }
     }
 
     fn apply_size(&self, state: &mut State, size: TermSize) -> Result<()> {

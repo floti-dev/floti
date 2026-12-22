@@ -448,6 +448,16 @@ conversation or terminal output is written to the phone.
   under the same gates (at most 1 MB of clients' texts a session), and `session:messages` says where each stands. It is
   not a person's typing, so it holds no other message and does not move the
   terminal's size; `session:cancelQueued` takes it back while it waits.
+  `session:interrupt` stops the session's turn with the agent's own stop key,
+  pressed only while the agent's signals have it in a turn with no prompt
+  open.
+- A session has one size, which its clients share (`session/sizes.rs`): the one
+  a client last asked for with `session:takeSize`, else that of the last to
+  type of the clients attached, else that of the last whose terminal reported
+  one. A client that only watches, such as a phone, may ask. Its ask ends with
+  `session:giveSize`, with its connection, or when a person types through
+  another client, and what other terminals report meanwhile is kept for when
+  the session returns to them.
 
 ## Browser pane
 

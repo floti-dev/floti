@@ -236,9 +236,9 @@ fn the_restart_frames_encode_to_their_frozen_bytes_and_decode_back() {
 }
 
 #[test]
-fn s1_this_release_speaks_protocol_4_16_and_refuses_a_client_on_3_1() {
-    assert_eq!(PROTOCOL_VERSION, ProtocolVersion::new(4, 16));
-    assert_eq!(PROTOCOL_VERSION.to_string(), "4.16");
+fn s1_this_release_speaks_protocol_4_17_and_refuses_a_client_on_3_1() {
+    assert_eq!(PROTOCOL_VERSION, ProtocolVersion::new(4, 17));
+    assert_eq!(PROTOCOL_VERSION.to_string(), "4.17");
     let refused = negotiate(PROTOCOL_VERSION, ProtocolVersion::new(3, 1)).unwrap_err();
     assert_eq!(refused.update, UpdateSide::Client);
 }

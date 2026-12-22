@@ -5,15 +5,17 @@
 //! tree, with the fake agent behind it.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use floti_host::agent::AgentBackend;
 use floti_host::fake_agent;
 use floti_host::server::HostConfig;
-use floti_host::testkit::{RunningHost, TestClient, TestDirs};
+use floti_host::testkit::{PATIENCE, RunningHost, TestClient, TestDirs};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
-    SessionList, SessionResize, SessionResizeRequest, SessionSize, SessionSizeRequest,
-    SessionStart, StartSessionRequest,
+    SessionGiveSize, SessionGiveSizeRequest, SessionList, SessionResize, SessionResizeRequest,
+    SessionSize, SessionSizeRequest, SessionStart, SessionTakeSize, SessionTakeSizeRequest,
+    StartSessionRequest,
 };
 
 const TERMINAL: &[&str] = &["terminal"];
@@ -162,5 +164,73 @@ async fn a_client_that_watches_is_told_the_grid_the_session_has_and_not_one_that
 
     drop(watcher);
     drop(typist);
+    host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_watching_client_takes_a_sessions_size_until_it_gives_it_back_or_its_connection_ends() {
+    let dirs = TestDirs::new();
+    let agent = fake_agent!(&dirs);
+    let endpoint = dirs.endpoint();
+    let host = RunningHost::start(HostConfig {
+        run: Default::default(),
+        folders: dirs.folders(),
+        endpoint: endpoint.clone(),
+        backends: vec![Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>],
+        inherited_env: std::env::vars_os().collect(),
+    });
+    let mut desk = TestClient::connect(&endpoint, TERMINAL).await;
+    let mut phone = TestClient::connect(&endpoint, TERMINAL).await;
+    let session = desk
+        .request::<SessionStart>(&StartSessionRequest {
+            cwd: dirs.folder("a project").to_string_lossy().into_owned(),
+            cols: 100,
+            rows: 30,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap();
+    desk.attach(1, session.id).await;
+    desk.type_into(1, b"first\r").await;
+    desk.read_stream_until(1, |bytes| text(bytes).contains("echo: first"))
+        .await;
+
+    phone.watch(1, session.id).await;
+    let take = SessionTakeSizeRequest {
+        host_session_id: session.id,
+        cols: 45,
+        rows: 60,
+    };
+    phone.request::<SessionTakeSize>(&take).await.unwrap();
+    let ask = SessionSizeRequest { id: session.id };
+    let size = phone.request::<SessionSize>(&ask).await.unwrap();
+    assert_eq!((size.cols, size.rows), (45, 60));
+    phone
+        .request::<SessionGiveSize>(&SessionGiveSizeRequest {
+            host_session_id: session.id,
+        })
+        .await
+        .unwrap();
+    let size = phone.request::<SessionSize>(&ask).await.unwrap();
+    assert_eq!((size.cols, size.rows), (100, 30));
+
+    phone.request::<SessionTakeSize>(&take).await.unwrap();
+    let size = desk.request::<SessionSize>(&ask).await.unwrap();
+    assert_eq!((size.cols, size.rows), (45, 60));
+    drop(phone);
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let size = desk.request::<SessionSize>(&ask).await.unwrap();
+        if (size.cols, size.rows) == (100, 30) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the size was not given back: {size:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+
+    drop(desk);
     host.stop(HostStopReason::Stop).await;
 }

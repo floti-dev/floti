@@ -28,7 +28,8 @@ use floti_protocol::channels::sessions::{
     ConversationSnapshot, ConversationState, EffortLevel, EnqueueMessageRequest, HostSessionKey,
     LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait, RenameSessionRequest,
     SessionActivity, SessionActivityState, SessionCancelQueued, SessionClose, SessionConversation,
-    SessionEnqueue, SessionLaunch, SessionList, SessionMessages, SessionRename, ToolState,
+    SessionEnqueue, SessionInterrupt, SessionInterruptRequest, SessionLaunch, SessionList,
+    SessionMessages, SessionRename, ToolState,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::{BackendFeature, BackendId, Payload};
@@ -598,6 +599,55 @@ fn snapshot<T: DeserializeOwned>(started: Message) -> T {
         Message::Snapshot(snapshot) => from_payload(&snapshot.state).expect("a snapshot"),
         other => panic!("a snapshot, not {other:?}"),
     }
+}
+
+/// A client stops a turn in progress with the key the agent stops on, once.
+/// With no turn to stop, or its prompt up, it is told so and the agent takes
+/// no key.
+pub async fn interrupted_by_a_client<S: Subject>() {
+    async fn interrupt(client: &mut TestClient, id: u64) -> bool {
+        client
+            .request::<SessionInterrupt>(&SessionInterruptRequest {
+                host_session_id: id,
+            })
+            .await
+            .expect("an agent with a stop key")
+            .interrupted
+    }
+
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let mut watcher = world.client().await;
+    watcher.subscribe_on(ACTIVITY, "session:activity").await;
+    let mut phone = world.client().await;
+    let session = world
+        .start(world.request(&world.project("stopped"), "stopped"))
+        .await;
+    let id = session.id();
+    let idle = |state: &SessionActivityState| state.activity == Some(SessionActivity::Idle);
+
+    next_state(&mut watcher, id, idle).await;
+    assert!(!interrupt(&mut phone, id).await, "at rest");
+
+    world.type_line(&session, "/wait").await;
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Waiting)
+    })
+    .await;
+    assert!(!interrupt(&mut phone, id).await, "at a prompt");
+    world.press(&session, "y").await;
+    next_state(&mut watcher, id, idle).await;
+
+    world.type_line(&session, "/busy hold").await;
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Busy)
+    })
+    .await;
+    assert!(interrupt(&mut phone, id).await, "in a turn");
+    next_state(&mut watcher, id, idle).await;
+    assert!(!interrupt(&mut phone, id).await, "stopped already");
+    assert_eq!(world.reread(&session).interrupts, 1);
+    host.stop(HostStopReason::Stop).await;
 }
 
 /// A client that never opens the session's terminal reads what is said in it

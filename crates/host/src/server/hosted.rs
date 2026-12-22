@@ -31,8 +31,8 @@ use floti_protocol::channels::sessions::{
     LaunchSessionRequest, LaunchedProfile, LaunchedSession, NotTakenRequest, Profile,
     PtermOpenRequest, PtermOpened, RenameSessionRequest, RestorableSession, RestoreOffer,
     RestoreSessionsRequest, RestoreSessionsResult, RestoredSession, ResumeSessionRequest,
-    ResumedSession, SessionEnding, SessionResizeRequest, SessionToRestore, StartSessionRequest,
-    UnrestoredSession,
+    ResumedSession, SessionEnding, SessionResizeRequest, SessionTakeSizeRequest, SessionToRestore,
+    StartSessionRequest, UnrestoredSession,
 };
 use floti_protocol::noise::PublicKey;
 use floti_protocol::{BackendId, Knowable, WorkspacePart};
@@ -187,6 +187,20 @@ struct Devices {
     terminals: HashMap<SessionId, String>,
 }
 
+impl Devices {
+    /// The other clients attached of the device `client` is.
+    fn others_of(&self, client: ClientId) -> Vec<ClientId> {
+        let Some(device) = self.clients.get(&client) else {
+            return Vec::new();
+        };
+        self.clients
+            .iter()
+            .filter(|(other, key)| **other != client && *key == device)
+            .map(|(other, _)| *other)
+            .collect()
+    }
+}
+
 impl Hosted {
     /// Sessions and plain terminals run in `keeper`, when there is one: what
     /// the keeper the last host left still runs is taken back, under the
@@ -282,6 +296,11 @@ impl Hosted {
     /// The device `client`'s connection proved, while it is attached.
     pub fn device_of(&self, client: ClientId) -> Option<PublicKey> {
         lock(&self.devices).clients.get(&client).copied()
+    }
+
+    /// The other connections attached now that `client`'s device made.
+    fn others_of(&self, client: ClientId) -> Vec<ClientId> {
+        lock(&self.devices).others_of(client)
     }
 
     /// The host now holds `count` WSL distros awake.
@@ -1517,6 +1536,42 @@ impl Hosted {
             .map_err(|err| err.to_string())
     }
 
+    /// Session `request.host_session_id` takes the size `client` asks for,
+    /// which may only be watching it.
+    pub fn take_size(
+        &self,
+        client: ClientId,
+        request: SessionTakeSizeRequest,
+    ) -> std::result::Result<(), String> {
+        self.running(request.host_session_id)?
+            .take_size(
+                client,
+                TermSize::new(request.cols, request.rows),
+                &self.others_of(client),
+            )
+            .map_err(|err| err.to_string())
+    }
+
+    /// `client` gives back the size it asked for in session `id`.
+    pub fn give_size(&self, client: ClientId, id: u64) -> std::result::Result<(), String> {
+        self.running(id)?
+            .give_size(client, &self.others_of(client))
+            .map_err(|err| err.to_string())
+    }
+
+    /// `client`'s connection ended: no session or plain terminal keeps
+    /// anything of its.
+    pub fn client_left(&self, client: ClientId) {
+        for session in self
+            .sessions
+            .list()
+            .into_iter()
+            .chain(self.terminals().list())
+        {
+            session.client_left(client);
+        }
+    }
+
     /// The grid session `id`'s terminal has now, which a client that only
     /// watches it draws its screen at.
     pub fn size(&self, id: u64) -> std::result::Result<TermSize, String> {
@@ -2190,4 +2245,26 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The record type's id for a session.
 pub(crate) fn session_id(id: u64) -> Option<SessionId> {
     i64::try_from(id).ok().map(SessionId)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clients_others_are_the_connections_of_its_own_device() {
+        let phone = PublicKey::from_bytes([1; 32]);
+        let desktop = PublicKey::from_bytes([2; 32]);
+        let devices = Devices {
+            clients: HashMap::from([
+                (ClientId(1), phone),
+                (ClientId(2), desktop),
+                (ClientId(3), phone),
+            ]),
+            ..Devices::default()
+        };
+        assert_eq!(devices.others_of(ClientId(3)), [ClientId(1)]);
+        assert_eq!(devices.others_of(ClientId(2)), []);
+        assert_eq!(devices.others_of(ClientId(4)), []);
+    }
 }
