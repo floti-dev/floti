@@ -39,7 +39,8 @@ export type HostProblem =
   | { readonly kind: 'sshHostKeyChanged'; readonly pinned: string; readonly offered: string }
   | { readonly kind: 'flotiNotFound' }
   | { readonly kind: 'noHostRunning' }
-  | { readonly kind: 'hostKeyChanged'; readonly pinned: string }
+  /** `offered` is the key the host is known by now, where it said so. */
+  | { readonly kind: 'hostKeyChanged'; readonly pinned: string; readonly offered?: string | undefined }
   | { readonly kind: 'versionMismatch'; readonly update: 'app' | 'host' }
   | { readonly kind: 'signingFailed'; readonly reason: string }
   | { readonly kind: 'hostClosed' }

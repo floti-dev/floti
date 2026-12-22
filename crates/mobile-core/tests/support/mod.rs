@@ -221,6 +221,9 @@ pub enum Behaviour {
     /// Its host closes each connection before it answers, as one that is
     /// restarting does.
     HostCloses,
+    /// Its host answers a handshake with something else, and says it is known
+    /// by this key, or does not say.
+    Impostor(Option<&'static str>),
     /// Its logins' PATH has no floti, which is where the install script put
     /// it: at this path, on Linux.
     OffPath(&'static str),
@@ -256,6 +259,13 @@ impl Behaviour {
                 }
             }
             Self::HostCloses if on_path == Some("connect") => says(String::new(), "", 0),
+            Self::Impostor(_) if on_path == Some("connect") => {
+                says("not the pinned host\n".to_owned(), "", 0)
+            }
+            Self::Impostor(known_by) if on_path == Some("connect --host-key") => match known_by {
+                Some(key) => says(format!("{key}\n"), "", 0),
+                None => says(String::new(), "it has no key\n", 1),
+            },
             _ => on_path.map_or(Does::Refuses, words),
         }
     }

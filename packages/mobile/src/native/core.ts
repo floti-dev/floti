@@ -182,7 +182,7 @@ function problemOf(error: ConnectError): HostProblem {
     case ConnectError_Tags.NoHostRunning:
       return { kind: 'noHostRunning' }
     case ConnectError_Tags.HostKeyChanged:
-      return { kind: 'hostKeyChanged', pinned: error.inner.pinned }
+      return { kind: 'hostKeyChanged', pinned: error.inner.pinned, offered: error.inner.offered }
     case ConnectError_Tags.VersionMismatch:
       return { kind: 'versionMismatch', update: error.inner.update === OutOfDate.App ? 'app' : 'host' }
     case ConnectError_Tags.SigningFailed:

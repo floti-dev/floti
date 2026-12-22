@@ -35,13 +35,14 @@ impl HostKey {
         }
     }
 
-    /// The host did not prove this key.
-    pub fn not_proven(&self, at: &str) -> ConnectError {
+    /// The host did not prove this key, and is known by `now` where it said so.
+    pub fn not_proven(&self, now: Option<PublicKey>, at: &str) -> ConnectError {
         let at = at.to_owned();
         match self {
             Self::Pinned(key) => ConnectError::HostKeyChanged {
                 at,
                 pinned: key.fingerprint(),
+                offered: now.map(|key| key.fingerprint()),
             },
             Self::Learned(key) => ConnectError::Failed {
                 at,
@@ -73,6 +74,8 @@ pub enum Unfinished {
     /// key does, since it cannot read the first message, and so does one that
     /// is stopping or restarting: only its key tells them apart.
     ClosedByHost,
+    /// Its answer was not one the key it is held to could make.
+    NotProven,
     Failed(ConnectError),
 }
 
@@ -124,7 +127,7 @@ pub async fn handshake(
                     Outgoing { input, sealer },
                 ));
             }
-            Err(NoiseError::HostNotProven) => return Err(host.not_proven(at).into()),
+            Err(NoiseError::HostNotProven) => return Err(Unfinished::NotProven),
             Err(err) => return Err(failed(err.to_string()).into()),
         }
     }

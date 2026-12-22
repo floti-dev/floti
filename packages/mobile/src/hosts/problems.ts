@@ -56,7 +56,7 @@ export function explain(problem: HostProblem, host: Host, retries = true): Expla
         todo: `Floti stopped, because another host may be answering in its place. If you know why the key changed, such as Floti’s data being removed there, remove ${name} and add it again.`,
         details: [
           { label: 'Pinned', value: problem.pinned },
-          { label: 'Now', value: 'The host could not show that key.' }
+          ...(problem.offered === undefined ? [] : [{ label: 'Now', value: problem.offered }])
         ]
       }
     case 'flotiNotFound':
