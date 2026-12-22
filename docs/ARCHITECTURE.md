@@ -381,8 +381,8 @@ means it is not showing.
 
 ## Live sessions
 
-- Floti renders nothing for a live session and draws no prompt: its hook
-  applies the launch's rules before the agent asks, allowing, refusing or
+- Floti never renders a session's screen and adds no approval of its own: its
+  hook applies the launch's rules before the agent asks, allowing, refusing or
   leaving the question to the agent's own prompt. The host reads one thing in a session's output, OSC 7501 status
   reports, kept as the program said them (a message cut to 200 characters),
   and draws no conclusion from
@@ -394,7 +394,8 @@ means it is not showing.
   interpreted by nobody. The host keeps the screen, hands a parent its
   child's screen as text, and a command child's recent output lines and its
   last 40 at exit (`session/screen.rs`).
-  Rendering an archived transcript (read-only, after the fact) is allowed.
+  A conversation, live or archived, may be rendered read-only from the
+  agent's own records, never from its screen.
   This holds for every agent: no RPC or JSON mode in place of its own TUI.
 
 ## Browser pane
