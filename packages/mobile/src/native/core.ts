@@ -1,5 +1,8 @@
 import type { Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import {
+  AddKeyError,
+  AddKeyError_Tags,
+  addKey as addKeyThere,
   CloseReason_Tags,
   ConnectError,
   ConnectError_Tags,
@@ -14,9 +17,9 @@ import {
   SubscriptionEnd_Tags
 } from '../../modules/mobile-core/src'
 import { sshKey } from '../../modules/ssh-key/src'
-import { type Dial, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
+import { type AddKey, type Dial, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
 import { type Host, type HostProblem, RequestFailed } from '../runtime/types'
-import { buffer, deviceKey, publicPoint } from './keys'
+import { buffer, deviceKey, KEY_COMMENT, publicPoint } from './keys'
 
 /** What the app draws, by the protocol's names. */
 const CAPABILITIES = ['terminal']
@@ -33,7 +36,28 @@ const signer: SshSigner = {
 }
 
 /** The core's connections, as the runtime holds them. */
-export const dial: Dial = (host, known, events) => new CoreLink(host, known, events)
+export const dial: Dial = (host, known, events, sshHostKey) => new CoreLink(host, known, events, sshHostKey)
+
+export const addKey: AddKey = async ({ address }, sshHostKey, password, signal) => {
+  try {
+    const { host, port, user } = address
+    const sshPublicPoint = await publicPoint()
+    await addKeyThere({ host, port, user, sshHostKey, sshPublicPoint, comment: KEY_COMMENT }, password, { signal })
+    return null
+  } catch (error) {
+    if (!AddKeyError.instanceOf(error)) throw error
+    switch (error.tag) {
+      case AddKeyError_Tags.WrongPassword:
+        return { kind: 'wrongPassword' }
+      case AddKeyError_Tags.NoPassword:
+        return { kind: 'noPassword' }
+      case AddKeyError_Tags.NotAdded:
+        return { kind: 'notAdded', reason: error.inner.reason }
+      case AddKeyError_Tags.NotConnected:
+        throw new NotConnected(problemOf(error.inner.error))
+    }
+  }
+}
 
 class CoreLink implements Link {
   #connection: Connection | null = null
@@ -42,7 +66,8 @@ class CoreLink implements Link {
   constructor(
     private readonly host: Host,
     private readonly known: KnownHost | null,
-    private readonly events: LinkEvents
+    private readonly events: LinkEvents,
+    private readonly sshHostKey: string | null
   ) {}
 
   async connect(): Promise<{ welcome: Welcome; known: KnownHost }> {
@@ -59,7 +84,10 @@ class CoreLink implements Link {
           deviceKey: device,
           deviceName: undefined,
           capabilities: CAPABILITIES,
-          pins: { sshHostKey: this.known?.sshHostKey, flotiHostKey: this.known?.flotiHostKey },
+          pins: {
+            sshHostKey: this.known?.sshHostKey ?? this.sshHostKey ?? undefined,
+            flotiHostKey: this.known?.flotiHostKey
+          },
           flotiPath: this.known?.flotiPath ?? undefined
         },
         signer,
@@ -174,7 +202,7 @@ function problemOf(error: ConnectError): HostProblem {
     case ConnectError_Tags.NoCommonAlgorithm:
       return { kind: 'noCommonAlgorithm', reason: error.inner.reason }
     case ConnectError_Tags.SshKeyRefused:
-      return { kind: 'sshKeyRefused' }
+      return { kind: 'sshKeyRefused', hostKey: error.inner.hostKey, fingerprint: error.inner.fingerprint }
     case ConnectError_Tags.SshHostKeyChanged:
       return { kind: 'sshHostKeyChanged', pinned: error.inner.pinned, offered: error.inner.offered }
     case ConnectError_Tags.FlotiNotFound:

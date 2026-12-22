@@ -11,6 +11,9 @@
 //! - `stream`: the TCP connection under it, which ends with whoever holds it.
 //! - [`floti`]: which floti is run there, on the login's PATH or not.
 //! - [`session`]: the Noise handshake over it, then `hello`.
+//! - [`add_key`](mod@add_key): the phone's key added to a computer, over a
+//!   login with a password the user typed for it.
+//! - [`authorized_keys`]: what is run there to add it.
 //! - [`connection`]: the [`Connection`](connection::Connection) the app holds.
 //! - `router`: which request, subscription or stream each message is
 //!   for, with the gaps and the credit.
@@ -20,7 +23,11 @@
 //! The phone's SSH key never enters this crate. The OS keystore holds it, and
 //! the app hands over its public point and a [`SshSigner`] that asks the
 //! keystore to sign.
+//!
+//! A password is in it only while [`add_key()`] logs in with it once.
 
+pub mod add_key;
+pub mod authorized_keys;
 pub mod connection;
 pub mod error;
 pub mod floti;
@@ -33,10 +40,13 @@ pub mod signature;
 pub mod ssh;
 mod stream;
 
+pub use add_key::{AddKeyOptions, add_key};
 pub use connection::{
     ConnectOptions, Connected, Connection, Fingerprints, Pins, Stream, Subscription,
 };
-pub use error::{ConnectError, KeyError, ListenerError, OutOfDate, RequestError, SignError};
+pub use error::{
+    AddKeyError, ConnectError, KeyError, ListenerError, OutOfDate, RequestError, SignError,
+};
 pub use keys::{authorized_key, key_fingerprint, new_device_key};
 pub use listeners::{
     CloseReason, ConnectionListener, ConnectionState, StreamListener, SubscriptionListener,

@@ -2,7 +2,7 @@ import type { Phone } from '../runtime/connection'
 import { Hosts } from '../runtime/hosts'
 import type { Ports } from '../runtime/ports'
 import type { HostsRuntime } from '../runtime/types'
-import { dial } from './core'
+import { addKey, dial } from './core'
 import { followPhone } from './phone'
 import { hostBook, sessionsCache } from './storage'
 
@@ -15,6 +15,7 @@ const ports: Ports = {
     }
   },
   dial,
+  addKey,
   book: hostBook,
   cache: sessionsCache,
   log: (what, error) => console.warn(`Failed ${what}:`, error),

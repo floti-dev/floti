@@ -169,8 +169,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   under `~/.ssh` and, on a computer, holds no SSH secret.
 - A phone has no ssh of the user's to borrow, so the phone client is the
   user's SSH client there. It makes its own key in the OS keystore; the
-  private half never leaves the phone and is never logged, shown or sent,
-  and the user installs the public half on the host themselves. It reaches
+  private half never leaves the phone and is never logged, shown or sent.
+  The phone may add its own public key to the host over a sign-in with a
+  password the user types for it, which is used once and never kept. It reaches
   the host as a computer does, `floti connect` over that SSH, and pins the
   host key at the first connection, never skipping the check.
 - Do not use `@anthropic-ai/claude-agent-sdk`.

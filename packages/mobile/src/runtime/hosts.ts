@@ -63,6 +63,7 @@ export class Hosts implements HostsRuntime {
     runtime.start()
     return {
       runtime,
+      letIn: (password) => runtime.letIn(password),
       cancel: () => {
         if (this.#trials.delete(runtime)) runtime.stop()
       }

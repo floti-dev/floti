@@ -18,6 +18,7 @@ use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::server::{HostConfig, HostRun, local_endpoint};
 use floti_host::testkit::{RunningHost, TestClient, TestDirs, node, path_without_agents};
+use floti_mobile_core::floti::SYSTEM_LINE;
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
@@ -25,7 +26,7 @@ use floti_protocol::channels::sessions::{
 };
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, Session, VerifiedPublicKey};
-use russh::{Channel, ChannelId};
+use russh::{Channel, ChannelId, MethodKind, MethodSet};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::process::ChildStdin;
@@ -34,6 +35,9 @@ use tokio::task::JoinSet;
 /// The file in the world's folder holding the keys its SSH server accepts,
 /// one `authorized_keys` line each, read at every login.
 const AUTHORIZED_KEYS: &str = "authorized keys";
+
+/// The password of whoever signs in to its SSH server.
+pub const PASSWORD: &str = "correct horse 7$";
 
 /// An isolated host behind an SSH server.
 pub struct World {
@@ -48,6 +52,7 @@ impl World {
     /// `port`, or at a free one for 0.
     pub async fn start(port: u16) -> Self {
         let dirs = TestDirs::new();
+        let root = dirs.root();
         let floti = built("floti");
         let host = RunningHost::start(HostConfig {
             run: HostRun {
@@ -63,7 +68,17 @@ impl World {
             let env = dirs.floti_command(&floti);
             Arc::new(move |args: &[&str]| copy_of(&env, args))
         };
-        let ssh = SshServer::start(port, dirs.root().join(AUTHORIZED_KEYS), command).await;
+        let shell = {
+            let dirs = isolated_env(&dirs);
+            let program_data = program_data(root);
+            Arc::new(move |line: &str| in_shell(line, &dirs, &program_data))
+        };
+        let keys = vec![
+            root.join(AUTHORIZED_KEYS),
+            user_keys(&dirs.home),
+            administrators_keys(&program_data(root)),
+        ];
+        let ssh = SshServer::start(port, keys, command, shell).await;
         Self {
             ssh,
             host: Some(host),
@@ -78,6 +93,11 @@ impl World {
     /// Where the SSH server reads the keys it accepts.
     pub fn authorized_keys(&self) -> PathBuf {
         self.dirs.root().join(AUTHORIZED_KEYS)
+    }
+
+    /// The folder of the user who signs in, and the computer's `ProgramData`.
+    pub fn key_folders(&self) -> [PathBuf; 2] {
+        [self.dirs.home.clone(), program_data(self.dirs.root())]
     }
 
     /// Starts a session of the fake Claude Code in a folder named `folder`.
@@ -166,7 +186,7 @@ fn plain(path: PathBuf) -> PathBuf {
 
 /// This process's environment with `dirs`' home in place of the user's, and
 /// no agent to be found.
-fn isolated_env(dirs: &TestDirs) -> Vec<(OsString, OsString)> {
+pub fn isolated_env(dirs: &TestDirs) -> Vec<(OsString, OsString)> {
     let own = [
         ("PATH", path_without_agents()),
         ("HOME", dirs.home.clone().into_os_string()),
@@ -180,6 +200,45 @@ fn isolated_env(dirs: &TestDirs) -> Vec<(OsString, OsString)> {
         })
         .chain(own.clone().map(|(name, value)| (name.into(), value)))
         .collect()
+}
+
+/// The folder standing in for Windows' `ProgramData` under `root`.
+fn program_data(root: &Path) -> PathBuf {
+    root.join("program data")
+}
+
+/// The keys of the user whose folder is `home`.
+pub fn user_keys(home: &Path) -> PathBuf {
+    home.join(".ssh").join("authorized_keys")
+}
+
+/// The keys of Windows' administrators.
+pub fn administrators_keys(program_data: &Path) -> PathBuf {
+    program_data
+        .join("ssh")
+        .join("administrators_authorized_keys")
+}
+
+/// `line` in the shell an SSH login runs it in on this OS, with `env` and
+/// `program_data` in place of the computer's own.
+pub fn in_shell(
+    line: &str,
+    env: &[(OsString, OsString)],
+    program_data: &Path,
+) -> tokio::process::Command {
+    let (shell, flag) = if cfg!(windows) {
+        ("cmd", "/c")
+    } else {
+        ("sh", "-c")
+    };
+    let mut command = tokio::process::Command::new(shell);
+    command
+        .args([flag, line])
+        .env_clear()
+        .envs(env.iter().cloned())
+        .env("ProgramData", program_data)
+        .kill_on_drop(true);
+    command
 }
 
 /// The program `name` of `floti-host`, built in this build's own folder: that
@@ -210,6 +269,56 @@ fn copy_of(command: &std::process::Command, args: &[&str]) -> tokio::process::Co
 }
 
 type FlotiCommand = Arc<dyn Fn(&[&str]) -> tokio::process::Command + Send + Sync>;
+type ShellCommand = Arc<dyn Fn(&str) -> tokio::process::Command + Send + Sync>;
+
+/// How somebody without a key it knows signs in to the SSH server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignIn {
+    /// Nobody does.
+    KeysOnly,
+    /// With [`PASSWORD`], which is `enough`, or a second factor comes after.
+    Password { enough: bool },
+    /// By answering these prompts, round after round. Each is what it says
+    /// and whether what is typed may be seen. A hidden one wants
+    /// [`PASSWORD`].
+    Asks(&'static [&'static [(&'static str, bool)]]),
+}
+
+impl SignIn {
+    fn methods(self) -> MethodSet {
+        let other = match self {
+            Self::KeysOnly => return MethodSet::from(&[MethodKind::PublicKey][..]),
+            Self::Password { .. } => MethodKind::Password,
+            Self::Asks(_) => MethodKind::KeyboardInteractive,
+        };
+        MethodSet::from(&[MethodKind::PublicKey, other][..])
+    }
+
+    fn refuses(self, partial_success: bool) -> Auth {
+        Auth::Reject {
+            proceed_with_methods: Some(self.methods()),
+            partial_success,
+        }
+    }
+
+    /// What it answers once `round` rounds were answered well.
+    fn asks(self, round: usize) -> Auth {
+        let Self::Asks(rounds) = self else {
+            return self.refuses(false);
+        };
+        let Some(prompts) = rounds.get(round) else {
+            return Auth::Accept;
+        };
+        Auth::Partial {
+            name: "".into(),
+            instructions: "".into(),
+            prompts: prompts
+                .iter()
+                .map(|&(prompt, echo)| (prompt.into(), echo))
+                .collect(),
+        }
+    }
+}
 
 /// What the SSH server does that is out of the ordinary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -232,6 +341,8 @@ pub enum Behaviour {
 /// What it does with a line it is asked to run.
 enum Does {
     Runs(Vec<String>),
+    /// Runs it in a shell.
+    InShell,
     Says {
         out: String,
         err: &'static str,
@@ -266,24 +377,35 @@ impl Behaviour {
                 Some(key) => says(format!("{key}\n"), "", 0),
                 None => says(String::new(), "it has no key\n", 1),
             },
+            _ if line == SYSTEM_LINE || line == "sh" || line.starts_with("powershell.exe ") => {
+                Does::InShell
+            }
             _ => on_path.map_or(Does::Refuses, words),
         }
     }
 }
 
-/// An SSH server on loopback that lets in the holders of the keys in a file
-/// and runs `floti` lines for them, and nothing else. Every connection and
+/// An SSH server on loopback that lets in the holders of the keys in its files,
+/// and whoever signs in as its [`SignIn`] has it. It runs `floti` lines and what
+/// adds a key for them, and nothing else. Every connection and
 /// every program it runs ends with it.
 pub struct SshServer {
     address: SocketAddr,
     key: PublicKey,
     behaviour: Arc<Mutex<Behaviour>>,
+    sign_in: Arc<Mutex<SignIn>>,
+    given: Arc<Mutex<Vec<String>>>,
     stop: tokio::sync::oneshot::Sender<()>,
     serving: tokio::task::JoinHandle<()>,
 }
 
 impl SshServer {
-    pub async fn start(port: u16, authorized_keys: PathBuf, floti: FlotiCommand) -> Self {
+    pub async fn start(
+        port: u16,
+        authorized_keys: Vec<PathBuf>,
+        floti: FlotiCommand,
+        shell: ShellCommand,
+    ) -> Self {
         let key = PrivateKey::random(&mut russh::keys::key::safe_rng(), Algorithm::Ed25519)
             .expect("make the SSH server's key");
         let public = key.public_key().clone();
@@ -298,12 +420,20 @@ impl SshServer {
         let address = listener.local_addr().expect("the server's address");
         let (stop, stopped) = tokio::sync::oneshot::channel();
         let behaviour = Arc::new(Mutex::new(Behaviour::Ordinary));
+        let sign_in = Arc::new(Mutex::new(SignIn::KeysOnly));
+        let given = Arc::new(Mutex::new(Vec::new()));
         let login = {
             let behaviour = Arc::clone(&behaviour);
+            let sign_in = Arc::clone(&sign_in);
+            let given = Arc::clone(&given);
             move || Login {
                 authorized_keys: authorized_keys.clone(),
                 floti: Arc::clone(&floti),
+                shell: Arc::clone(&shell),
                 behaviour: Arc::clone(&behaviour),
+                sign_in: *sign_in.lock().unwrap(),
+                given: Arc::clone(&given),
+                rounds: 0,
                 inputs: HashMap::new(),
                 programs: JoinSet::new(),
             }
@@ -313,6 +443,8 @@ impl SshServer {
             address,
             key: public,
             behaviour,
+            sign_in,
+            given,
             stop,
             serving,
         }
@@ -329,6 +461,16 @@ impl SshServer {
     /// What it does from now on.
     pub fn behave(&self, behaviour: Behaviour) {
         *self.behaviour.lock().unwrap() = behaviour;
+    }
+
+    /// How it signs in whoever comes from now on.
+    pub fn signs_in(&self, sign_in: SignIn) {
+        *self.sign_in.lock().unwrap() = sign_in;
+    }
+
+    /// The passwords it was sent since this was last asked, oldest first.
+    pub fn passwords_given(&self) -> Vec<String> {
+        std::mem::take(&mut *self.given.lock().unwrap())
     }
 
     async fn stop(self) {
@@ -364,9 +506,14 @@ async fn serve(
 
 /// One client's connection.
 struct Login {
-    authorized_keys: PathBuf,
+    authorized_keys: Vec<PathBuf>,
     floti: FlotiCommand,
+    shell: ShellCommand,
     behaviour: Arc<Mutex<Behaviour>>,
+    sign_in: SignIn,
+    given: Arc<Mutex<Vec<String>>>,
+    /// The rounds of prompts answered well.
+    rounds: usize,
     inputs: HashMap<ChannelId, ChildStdin>,
     programs: JoinSet<()>,
 }
@@ -382,11 +529,49 @@ impl server::Handler for Login {
         if *self.behaviour.lock().unwrap() == Behaviour::EndsLogin {
             return Err(russh::Error::Disconnect);
         }
-        if accepted(&self.authorized_keys, key.public_key) {
+        let known = |file: &PathBuf| accepted(file, key.public_key);
+        if self.authorized_keys.iter().any(known) {
             Ok(Auth::Accept)
         } else {
-            Ok(Auth::reject())
+            Ok(self.sign_in.refuses(false))
         }
+    }
+
+    async fn auth_none(&mut self, _user: &str) -> Result<Auth, Self::Error> {
+        Ok(self.sign_in.refuses(false))
+    }
+
+    async fn auth_password(&mut self, _user: &str, password: &str) -> Result<Auth, Self::Error> {
+        self.given.lock().unwrap().push(password.to_owned());
+        Ok(match self.sign_in {
+            SignIn::Password { enough: true } if password == PASSWORD => Auth::Accept,
+            SignIn::Password { enough: false } if password == PASSWORD => {
+                self.sign_in.refuses(true)
+            }
+            other => other.refuses(false),
+        })
+    }
+
+    async fn auth_keyboard_interactive<'a>(
+        &'a mut self,
+        _user: &str,
+        _submethods: &str,
+        response: Option<server::Response<'a>>,
+    ) -> Result<Auth, Self::Error> {
+        let Some(response) = response else {
+            self.rounds = 0;
+            return Ok(self.sign_in.asks(0));
+        };
+        let answers: Vec<String> = response
+            .map(|answer| String::from_utf8_lossy(&answer).into_owned())
+            .collect();
+        let right = answers.iter().all(|answer| answer == PASSWORD);
+        self.given.lock().unwrap().extend(answers);
+        if !right {
+            return Ok(self.sign_in.refuses(false));
+        }
+        self.rounds += 1;
+        Ok(self.sign_in.asks(self.rounds))
     }
 
     async fn channel_open_session(
@@ -407,8 +592,9 @@ impl server::Handler for Login {
     ) -> Result<(), Self::Error> {
         let line = String::from_utf8_lossy(line).into_owned();
         let behaviour = *self.behaviour.lock().unwrap();
-        let args = match behaviour.with(&line) {
-            Does::Runs(args) => args,
+        let mut command = match behaviour.with(&line) {
+            Does::Runs(args) => (self.floti)(&args.iter().map(String::as_str).collect::<Vec<_>>()),
+            Does::InShell => (self.shell)(&line),
             Does::Says { out, err, status } => {
                 session.channel_success(channel)?;
                 let handle = session.handle();
@@ -426,7 +612,7 @@ impl server::Handler for Login {
                 return Ok(());
             }
         };
-        let mut child = (self.floti)(&args.iter().map(String::as_str).collect::<Vec<_>>())
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -504,9 +690,25 @@ async fn end(to: &server::Handle, channel: ChannelId, status: Option<u32>) {
     let _ = to.close(channel).await;
 }
 
+/// What is in a file of keys. A real server on Windows is SYSTEM, which may
+/// open the administrators' file; this one lets itself in as its owner.
+pub fn read_keys(file: &Path) -> String {
+    let read = std::fs::read_to_string(file);
+    let shut = |err: &std::io::Error| err.kind() == std::io::ErrorKind::PermissionDenied;
+    if cfg!(windows) && read.as_ref().is_err_and(shut) {
+        let let_in = std::process::Command::new("icacls")
+            .arg(file)
+            .args(["/grant", "*S-1-1-0:F"])
+            .output()
+            .expect("run icacls");
+        assert!(let_in.status.success(), "{let_in:?}");
+        return std::fs::read_to_string(file).expect("read the administrators' keys");
+    }
+    read.unwrap_or_default()
+}
+
 fn accepted(authorized_keys: &Path, key: &PublicKey) -> bool {
-    std::fs::read_to_string(authorized_keys)
-        .unwrap_or_default()
+    read_keys(authorized_keys)
         .lines()
         .filter_map(|line| line.parse::<PublicKey>().ok())
         .any(|known| known.key_data() == key.key_data())

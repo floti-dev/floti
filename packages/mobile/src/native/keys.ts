@@ -17,9 +17,12 @@ export interface PhoneKey {
   readonly fingerprint: string
 }
 
+/** What the phone's key is called on a host's computer. */
+export const KEY_COMMENT = 'floti-phone'
+
 export const phoneKey = once(async (): Promise<PhoneKey> => {
   const point = await publicPoint()
-  return { line: authorizedKey(point, 'floti-phone'), fingerprint: keyFingerprint(point) }
+  return { line: authorizedKey(point, KEY_COMMENT), fingerprint: keyFingerprint(point) }
 })
 
 /** The SSH key's public point, uncompressed. */

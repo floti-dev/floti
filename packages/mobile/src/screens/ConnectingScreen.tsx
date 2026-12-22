@@ -2,7 +2,7 @@ import { CommonActions } from '@react-navigation/native'
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { Button } from '../components/Button'
-import { KeyInstall } from '../components/KeyInstall'
+import { LetIn } from '../components/LetIn'
 import { PageBody } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { ProblemCard } from '../components/ProblemCard'
@@ -12,6 +12,7 @@ import { useHosts, useStore } from '../hosts'
 import { targetOf } from '../hosts/address'
 import type { InstallWay } from '../hosts/install'
 import type { PageProps } from '../navigation/types'
+import type { KeyFailure } from '../runtime/types'
 import { makeStyles, space } from '../theme'
 
 /** A host's first connection. Leaving the page gives it up. */
@@ -25,55 +26,67 @@ export function ConnectingScreen({ navigation, route }: PageProps<'Connecting'>)
   const online = state.state === 'online'
   // Kept here, for the step goes while the host is tried again.
   const [way, setWay] = useState<InstallWay['id']>('unix')
+  const [byCommand, setByCommand] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [failure, setFailure] = useState<KeyFailure | null>(null)
   const [triedKey, setTriedKey] = useState(false)
   useEffect(() => () => trial.cancel(), [trial])
   useEffect(() => {
     // There is nothing to go back to: the host is added.
     if (online) navigation.dispatch(CommonActions.reset({ index: 0, routes: [{ name: 'Tabs' }] }))
   }, [online, navigation])
-  const failed = state.state === 'offline' ? state.problem : null
-  const refused = failed?.kind === 'sshKeyRefused'
+  const failed = state.state === 'offline' && !adding ? state.problem : null
   const connect = () => {
+    setFailure(null)
     setTriedKey(true)
     runtime.retry()
+  }
+  const letIn = async (password: string) => {
+    setAdding(true)
+    setTriedKey(false)
+    const failure = await trial.letIn(password)
+    setAdding(false)
+    setFailure(failure)
+    setByCommand(failure !== null && failure.kind !== 'wrongPassword')
+    // The key is there, and the computer is being asked again.
+    setTriedKey(failure === null && runtime.state.get().state === 'connecting')
   }
   return (
     <>
       <PageHeader title={name} detail={targetOf(address)} />
-      <PageBody
-        centered={!refused}
-        foot={
-          <>
-            {refused && <Button kind="primary" label="Connect" onPress={connect} />}
-            <Button label={failed ? 'Change the address' : 'Cancel'} onPress={() => navigation.goBack()} />
-          </>
-        }
-      >
-        {refused ? (
-          <>
-            <Text size="title" accessibilityRole="header">
-              Let this phone in
-            </Text>
-            <KeyInstall on={name} chosen={way} onChoose={setWay} />
-            {triedKey && (
-              <Text size="secondary" tone="warn" accessibilityLiveRegion="polite">
-                {`${name} still doesn’t know this phone.`}
+      {failed?.kind === 'sshKeyRefused' ? (
+        <LetIn
+          host={{ name, address }}
+          fingerprint={failed.fingerprint}
+          failure={failure}
+          stillRefused={triedKey}
+          byCommand={byCommand}
+          onByCommand={setByCommand}
+          way={way}
+          onWay={setWay}
+          onPassword={(password) => void letIn(password)}
+          onConnect={connect}
+          onBack={() => navigation.goBack()}
+        />
+      ) : (
+        <PageBody
+          centered
+          foot={<Button label={failed ? 'Change the address' : 'Cancel'} onPress={() => navigation.goBack()} />}
+        >
+          {failed ? (
+            <ProblemCard problem={failed} retries={false} host={{ id: runtime.id, name, address }}>
+              <Button small kind="primary" label="Try again" onPress={() => runtime.retry()} />
+            </ProblemCard>
+          ) : (
+            <View style={styles.connecting} accessible accessibilityState={{ busy: true }}>
+              <Spinner size={22} />
+              <Text tone="fgMuted" style={styles.words}>
+                {`Connecting to ${name}…`}
               </Text>
-            )}
-          </>
-        ) : failed ? (
-          <ProblemCard problem={failed} retries={false} host={{ id: runtime.id, name, address }}>
-            <Button small kind="primary" label="Try again" onPress={() => runtime.retry()} />
-          </ProblemCard>
-        ) : (
-          <View style={styles.connecting} accessible accessibilityState={{ busy: true }}>
-            <Spinner size={22} />
-            <Text tone="fgMuted" style={styles.words}>
-              {`Connecting to ${name}…`}
-            </Text>
-          </View>
-        )}
-      </PageBody>
+            </View>
+          )}
+        </PageBody>
+      )}
     </>
   )
 }

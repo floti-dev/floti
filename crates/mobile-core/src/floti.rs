@@ -92,16 +92,17 @@ pub fn probe_line(system: &str) -> Option<&'static str> {
     let kernel = system.split_whitespace().next()?;
     match kernel {
         "Linux" | "Darwin" => Some(POSIX_PROBE),
-        "Windows_NT" => Some(WINDOWS_PROBE),
-        // Windows, with MSYS's shell for its logins.
-        _ if ["MINGW", "MSYS", "CYGWIN"]
-            .iter()
-            .any(|shell| kernel.starts_with(shell)) =>
-        {
-            Some(WINDOWS_PROBE)
-        }
+        _ if is_windows(kernel) => Some(WINDOWS_PROBE),
         _ => None,
     }
+}
+
+/// Whether `kernel`, the first word of an answer to [`SYSTEM_LINE`], is
+/// Windows', with `cmd` or MSYS's shell for its logins.
+pub(crate) fn is_windows(kernel: &str) -> bool {
+    ["Windows_NT", "MINGW", "MSYS", "CYGWIN"]
+        .iter()
+        .any(|name| kernel.starts_with(name))
 }
 
 /// `floti <version> protocol <major>.<minor> <os> <cpu>`.
