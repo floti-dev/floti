@@ -89,6 +89,17 @@ fn process_token() -> io::Result<OwnedHandle> {
     Ok(unsafe { OwnedHandle::from_raw_handle(raw as RawHandle) })
 }
 
+/// Opens `file` to read, shared for reading only: until it is closed nothing
+/// can write, replace, rename or delete it.
+pub(super) fn open_unchanging(file: &std::path::Path) -> io::Result<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(file)
+}
+
 /// Answers `read` for the SID of the user this process's token belongs to.
 fn with_user_sid<T>(read: impl FnOnce(PSID) -> io::Result<T>) -> io::Result<T> {
     let token = process_token()?;
@@ -173,7 +184,9 @@ fn user_name() -> io::Result<(String, String)> {
 /// Whether this process's user ([`user_name`]) has a desktop session on this
 /// computer: a session other than session 0, where services run, whose
 /// user it is, at the console or over remote desktop, connected or not. An
-/// ssh login runs outside any such session, so it never counts.
+/// ssh login runs outside any such session, so it never counts. An error
+/// when the sessions cannot be listed, or when none is known to be the user's
+/// and Windows would not say whose one is.
 pub(super) fn desktop_session() -> io::Result<bool> {
     use windows_sys::Win32::System::RemoteDesktop::{
         WTS_CURRENT_SERVER_HANDLE, WTS_SESSION_INFOW, WTSActive, WTSDisconnected, WTSDomainName,
@@ -219,17 +232,30 @@ pub(super) fn desktop_session() -> io::Result<bool> {
     }
     // SAFETY: `count` entries were written at `sessions`.
     let listed = unsafe { std::slice::from_raw_parts(sessions, count as usize) };
-    let found = listed.iter().any(|session| {
-        session.SessionId != 0
-            && (session.State == WTSActive || session.State == WTSDisconnected)
-            && query(session.SessionId, WTSUserName)
-                .is_some_and(|name| name.eq_ignore_ascii_case(&user))
-            && (domain.is_empty()
-                || query(session.SessionId, WTSDomainName)
-                    .is_some_and(|name| name.eq_ignore_ascii_case(&domain)))
-    });
+    let (mut found, mut unknown) = (false, false);
+    for session in listed {
+        if session.SessionId == 0
+            || !(session.State == WTSActive || session.State == WTSDisconnected)
+        {
+            continue;
+        }
+        let whose =
+            query(session.SessionId, WTSUserName).zip(query(session.SessionId, WTSDomainName));
+        match whose {
+            Some((name, of)) => {
+                found |= name.eq_ignore_ascii_case(&user)
+                    && (domain.is_empty() || of.eq_ignore_ascii_case(&domain));
+            }
+            None => unknown = true,
+        }
+    }
     // SAFETY: allocated by WTSEnumerateSessionsW.
     unsafe { WTSFreeMemory(sessions.cast()) };
+    if unknown && !found {
+        return Err(io::Error::other(
+            "Windows would not say whose desktop session one is",
+        ));
+    }
     Ok(found)
 }
 

@@ -29,6 +29,12 @@ pub(super) fn desktop_session() -> std::io::Result<bool> {
     Ok(true)
 }
 
+/// Opens `file` to read. Only Windows holds it unchanged meanwhile, where
+/// Task Scheduler reads one.
+pub(super) fn open_unchanging(file: &std::path::Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(file)
+}
+
 /// The SID of the user this process runs as, which only Windows gives one.
 pub(super) fn user_sid() -> std::io::Result<String> {
     Err(std::io::Error::from(std::io::ErrorKind::Unsupported))

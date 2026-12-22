@@ -419,9 +419,14 @@ fn on_windows_with_nobody_at_the_desktop_the_login_starts_a_host_without_the_ssh
                 elevated: Some(true),
                 desktop_session: Some(false),
             },
-            // A desktop session Windows would not tell of counts as none.
+            // Not told of a desktop session, a login that is not elevated
+            // starts one.
             SaidLogin {
-                elevated: Some(true),
+                elevated: Some(false),
+                desktop_session: None,
+            },
+            SaidLogin {
+                elevated: None,
                 desktop_session: None,
             },
         ] {
@@ -438,14 +443,16 @@ fn on_windows_with_nobody_at_the_desktop_the_login_starts_a_host_without_the_ssh
 fn on_windows_with_the_user_at_the_desktop_the_host_starts_there_and_an_elevated_login_never_starts_it_itself()
  {
     for recorded in [false, true] {
-        for (elevated, or_from_login) in [
-            (Some(true), None),
-            (Some(false), Some(&super::SSH_VARS[..])),
-            (None, Some(&super::SSH_VARS[..])),
+        for (elevated, desktop_session, or_from_login) in [
+            (Some(true), Some(true), None),
+            // Elevated, and not told whether the user is there.
+            (Some(true), None, None),
+            (Some(false), Some(true), Some(&super::SSH_VARS[..])),
+            (None, Some(true), Some(&super::SSH_VARS[..])),
         ] {
             let login = SaidLogin {
                 elevated,
-                desktop_session: Some(true),
+                desktop_session,
             };
             assert_eq!(
                 windows::Native.on_connect(&data_folder(recorded).data, &login),

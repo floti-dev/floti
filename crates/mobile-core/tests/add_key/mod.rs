@@ -234,8 +234,8 @@ async fn what_the_file_holds_is_kept_and_the_key_is_added_once() {
         let mut after = Vec::new();
         for _ in 0..2 {
             run(&script, &dirs, &program_data).await;
-            if administrator {
-                only_administrators_open(&file);
+            if cfg!(windows) {
+                only_the_right_ones_open(&file, administrator);
             }
             after.push(read_keys(&file));
         }
@@ -260,9 +260,9 @@ async fn what_the_file_holds_is_kept_and_the_key_is_added_once() {
 }
 
 /// Checks that nothing is let into `file` by its folder, and that only
-/// Administrators and SYSTEM may write it. A computer may give others a right to
-/// read what is new in its temporary folder.
-fn only_administrators_open(file: &Path) {
+/// Administrators and SYSTEM may open it, and its user where it is not the
+/// administrators'.
+fn only_the_right_ones_open(file: &Path, administrators: bool) {
     let saved = file.with_extension("acl");
     let said = std::process::Command::new("icacls")
         .arg(file)
@@ -281,11 +281,20 @@ fn only_administrators_open(file: &Path) {
     // Without what `read_keys` lets this test in by.
     let acl = String::from_utf16_lossy(&units).replace("(A;;FA;;;WD)", "");
     assert!(acl.contains("D:P") && !acl.contains(";ID;"), "{acl}");
-    let mut may_write: Vec<&str> = acl
+    let mut open: Vec<&str> = acl
         .split('(')
-        .filter(|entry| entry.starts_with("A;") && !entry.contains(";0x1200a9;"))
+        .skip(1)
         .map(|entry| entry.split(')').next().unwrap())
         .collect();
-    may_write.sort_unstable();
-    assert_eq!(may_write, ["A;;FA;;;BA", "A;;FA;;;SY"], "{acl}");
+    for known in ["A;;FA;;;BA", "A;;FA;;;SY"] {
+        let at = open.iter().position(|entry| *entry == known);
+        open.remove(at.unwrap_or_else(|| panic!("no {known} in {acl}")));
+    }
+    // The user, by a SID or the short name Windows writes for some.
+    let user = usize::from(!administrators);
+    assert_eq!(open.len(), user, "{acl}");
+    assert!(
+        open.iter().all(|entry| entry.starts_with("A;;FA;;;")),
+        "{acl}"
+    );
 }

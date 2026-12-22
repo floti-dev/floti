@@ -61,12 +61,13 @@ impl HostStartup for Native {
 
     /// Always starts one: in the user's desktop session while they have one,
     /// and otherwise from the login, without the SSH variables. An elevated
-    /// login never starts one itself while the user has a desktop session.
-    /// Elevation or a desktop session Windows would not tell of counts as
-    /// none.
+    /// login starts one itself only with nobody signed in at the PC: where
+    /// Windows would not tell, it tries the desktop, and says to open Floti
+    /// there when none comes up. For any other login a desktop session
+    /// Windows would not tell of counts as none, as unknown elevation does.
     fn on_connect(&self, _data: &Path, login: &dyn Login) -> OnConnect {
-        if login.desktop_session().unwrap_or(false) {
-            let elevated = login.elevated() == Some(true);
+        let elevated = login.elevated() == Some(true);
+        if login.desktop_session().unwrap_or(elevated) {
             OnConnect::StartAtDesktop {
                 or_from_login: (!elevated).then_some(&SSH_VARS),
             }
