@@ -164,16 +164,25 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
 - A host on another computer is reached through the user's own
   `ssh -o BatchMode=yes <target>`, the command they gave, or `wsl.exe`. Floti
   adds no ssh option, never skips a host-key check, reads or writes nothing
-  under `~/.ssh` and holds no SSH secret.
+  under `~/.ssh` and, on a computer, holds no SSH secret.
+- A phone has no ssh of the user's to borrow, so the phone client is the
+  user's SSH client there. It makes its own key in the OS keystore; the
+  private half never leaves the phone and is never logged, shown or sent,
+  and the user installs the public half on the host themselves. It reaches
+  the host as a computer does, `floti connect` over that SSH, and pins the
+  host key at the first connection, never skipping the check.
 - Do not use `@anthropic-ai/claude-agent-sdk`.
-- Floti renders nothing for a live session and draws no prompt. Its hook
-  applies the launch's rules before the agent asks: it allows, refuses, or
-  leaves the question to the agent's own prompt.
+- Floti never renders a session's screen and adds no approval of its own.
+  Its hook applies the launch's rules before the agent asks: it allows,
+  refuses, or leaves the question to the agent's own prompt.
   The host reads one thing in a session's output, OSC 7501 status reports,
   draws no conclusion from screen text, passes every byte on untouched and
   puts nothing between the user and the TUI. No agent runs in an RPC or JSON
-  mode in place of its own TUI. Rendering an archived transcript (read-only,
-  after the fact) is allowed.
+  mode in place of its own TUI. A conversation, live or archived, may be
+  rendered read-only from the agent's own records, never from its screen.
+  A client may show a question the agent is asking with buttons that send
+  the keys its backend declares for answering it, only while the host's
+  status says the session is waiting on that question.
 - Windows, macOS and Linux: links are junctions (`mklink /J`) on Windows and
   symlinks on macOS and Linux; nothing needs elevation; tests use paths with
   spaces. What differs by OS sits behind one interface per concern (in the
