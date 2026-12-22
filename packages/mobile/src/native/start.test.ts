@@ -4,7 +4,7 @@ import { HOST, KNOWN, settle, World } from '../runtime/testkit'
 
 const given = vi.hoisted(() => ({ changed: (_: unknown) => {}, dial: vi.fn(), load: vi.fn() }))
 
-vi.mock('./core', () => ({ dial: given.dial }))
+vi.mock('./core', () => ({ addKey: vi.fn(), dial: given.dial }))
 vi.mock('./storage', () => ({
   hostBook: { load: given.load },
   sessionsCache: { load: async () => null }
