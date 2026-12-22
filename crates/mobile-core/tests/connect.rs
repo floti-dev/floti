@@ -269,8 +269,12 @@ async fn a_server_or_a_host_with_another_key_than_the_pinned_one_is_refused() {
     let world = World::start(0).await;
     let phone = Phone::new(1);
     phone.install_on(&world);
-    let (connection, Connected { pins, .. }) =
-        phone.connect(&world, Pins::default()).await.unwrap();
+    let (
+        connection,
+        Connected {
+            pins, fingerprints, ..
+        },
+    ) = phone.connect(&world, Pins::default()).await.unwrap();
     connection.close().await;
 
     let other_server = authorized_key(&Phone::new(3).public_point(), "").unwrap();
@@ -303,8 +307,39 @@ async fn a_server_or_a_host_with_another_key_than_the_pinned_one_is_refused() {
         Some(ConnectError::HostKeyChanged {
             at: "127.0.0.1".to_owned(),
             pinned: "ab".repeat(8),
+            offered: Some(fingerprints.floti_host_key),
         })
     );
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_that_does_not_prove_its_key_is_refused_whatever_key_it_names() {
+    const NAMED: &str = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
+    let world = World::start(0).await;
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    let (connection, Connected { pins, .. }) =
+        phone.connect(&world, Pins::default()).await.unwrap();
+    connection.close().await;
+
+    for (named, offered) in [(Some(NAMED), Some("cd".repeat(8))), (None, None)] {
+        world.ssh().behave(Behaviour::Impostor(named));
+        let refused = phone.connect(&world, pins.clone()).await.err();
+        let Some(ConnectError::HostKeyChanged {
+            pinned,
+            offered: now,
+            ..
+        }) = refused
+        else {
+            panic!("{refused:?}");
+        };
+        assert!(
+            pins.floti_host_key.as_deref().unwrap().starts_with(&pinned),
+            "{pinned}"
+        );
+        assert_eq!(now, offered);
+    }
     world.stop().await;
 }
 

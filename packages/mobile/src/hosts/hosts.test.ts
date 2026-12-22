@@ -3,6 +3,7 @@ import type { HostSession, HostState } from '../runtime/types'
 import { nameFrom, parseTarget, targetOf } from './address'
 import { ago, awayOf, homeOf } from './home'
 import { installWays } from './install'
+import { explain } from './problems'
 
 test.each([
   ['dev@studio.example', { user: 'dev', host: 'studio.example', port: 22 }],
@@ -106,6 +107,15 @@ test('a host that cannot be reached reads the same between attempts, and one tha
   expect(awayOf({ state: 'offline', problem, retries: true })).toEqual({ problem, trying: false })
   expect(awayOf(connecting(problem))).toEqual({ problem, trying: true })
   expect([connecting(null), connecting({ kind: 'hostClosed' }), ONLINE].map(awayOf)).toEqual([null, null, null])
+})
+
+test('a changed Floti host key shows the pinned one, and the one there is now where the host said it', () => {
+  const details = (offered?: string) => explain({ kind: 'hostKeyChanged', pinned: 'ab', offered }, host('studio')).details
+  expect(details('cd')).toEqual([
+    { label: 'Pinned', value: 'ab' },
+    { label: 'Now', value: 'cd' }
+  ])
+  expect(details()).toEqual([{ label: 'Pinned', value: 'ab' }])
 })
 
 test('no network is said once, with the time the lists are from', () => {

@@ -45,6 +45,9 @@ const CONNECT: &str = "connect";
 /// computer.
 const HOST_KEY: &str = "connect --host-key";
 
+/// How long a host that did not prove its key has to say which it is known by.
+const ANOTHER_KEY_DEADLINE: Duration = Duration::from_secs(10);
+
 /// The process's one runtime. JavaScript polls the exported futures on
 /// threads of its own, so what needs tokio runs here and is awaited there.
 static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
@@ -619,18 +622,35 @@ async fn reach_host(
     match handshake(program, device, &host, at).await {
         Ok((incoming, outgoing)) => Ok((host, incoming, outgoing)),
         Err(Unfinished::Failed(error)) => Err(error),
-        Err(Unfinished::ClosedByHost) => {
-            // A host that cannot say its key now is one to try again.
-            let holds = learn_host_key(ssh, floti, at).await;
-            Err(match holds {
-                Ok(key) if key != host.key() => host.not_proven(at),
-                _ => ConnectError::Failed {
-                    at: at.to_owned(),
-                    reason: "the host closed the connection before it answered".to_owned(),
-                },
-            })
+        Err(Unfinished::NotProven) => {
+            let now = another_key(ssh, floti, &host, at).await;
+            Err(host.not_proven(now, at))
         }
+        // A host that cannot say its key now is one to try again.
+        Err(Unfinished::ClosedByHost) => Err(match another_key(ssh, floti, &host, at).await {
+            Some(now) => host.not_proven(Some(now), at),
+            None => ConnectError::Failed {
+                at: at.to_owned(),
+                reason: "the host closed the connection before it answered".to_owned(),
+            },
+        }),
     }
+}
+
+/// The key the host is known by now, when it says one other than `held`. It is
+/// only for the user to see: nothing is pinned or trusted from it.
+async fn another_key(
+    ssh: &SshSession,
+    floti: &Floti,
+    held: &HostKey,
+    at: &str,
+) -> Option<PublicKey> {
+    // A host that never answers must not hide that it did not prove its key.
+    tokio::time::timeout(ANOTHER_KEY_DEADLINE, learn_host_key(ssh, floti, at))
+        .await
+        .ok()?
+        .ok()
+        .filter(|key| *key != held.key())
 }
 
 /// The floti the install scripts put on that computer, if one is there.

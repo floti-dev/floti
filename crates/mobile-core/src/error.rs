@@ -41,9 +41,14 @@ pub enum ConnectError {
 
     /// The Floti host holds another key than the pinned one, or did not prove
     /// it. A host that only ended the connection, as one restarting does, is
-    /// [`Failed`](Self::Failed).
+    /// [`Failed`](Self::Failed). `offered` is the key it is known by now, where
+    /// it said so. It has not proven that one either, and nothing is held to it.
     #[error("the Floti host on {at} did not prove the pinned key ({pinned})")]
-    HostKeyChanged { at: String, pinned: String },
+    HostKeyChanged {
+        at: String,
+        pinned: String,
+        offered: Option<String>,
+    },
 
     /// The host and the app speak versions of the protocol that do not fit.
     #[error("{reason}")]
