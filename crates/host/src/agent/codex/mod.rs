@@ -70,6 +70,7 @@ mod config;
 pub mod history;
 pub mod hook;
 pub(crate) mod lines;
+mod live;
 pub mod models;
 pub mod registry;
 pub mod server_name;
@@ -97,6 +98,7 @@ use super::{
     Transcript, Version, VersionCheck,
 };
 use crate::agent::ask;
+use crate::agent::live::{LiveConversations, RecordReader};
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{Native as NativeShell, ShellFamily};
 use crate::platform::folders::UserEnv;
@@ -556,6 +558,10 @@ impl AgentBackend for CodexBackend {
         Some(self)
     }
 
+    fn live_conversations(&self) -> Option<&dyn LiveConversations> {
+        Some(self)
+    }
+
     /// Its own OSC 7501 reports, with the hook naming its conversation.
     fn status_origin(&self) -> StatusOrigin {
         StatusOrigin::OwnReports
@@ -789,6 +795,16 @@ impl Resumer for CodexBackend {
 }
 
 /// Its rollouts under `$CODEX_HOME/sessions`, read and never written.
+impl LiveConversations for CodexBackend {
+    fn record(&self, conversation_id: &str) -> Result<Option<PathBuf>> {
+        history::find(&self.sessions_dir(), &conversation_id.to_lowercase())
+    }
+
+    fn reader(&self, conversation_id: &str) -> Box<dyn RecordReader> {
+        Box::new(live::Reader::new(conversation_id))
+    }
+}
+
 impl HistorySource for CodexBackend {
     fn conversations(&self) -> Result<Vec<super::Conversation>> {
         history::conversations(&self.sessions_dir())

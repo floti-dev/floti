@@ -84,6 +84,7 @@ use super::{not_found, off_runtime, rows};
 use crate::agent::{AgentInput, StatusOrigin};
 use crate::server::hosted::Hosted;
 use crate::session::{ReportState, Session, SessionId, TurnSigns, activity_of_report, epoch_ms};
+use crate::store::Store;
 use floti_protocol::channels::sessions::SessionActivity;
 
 /// What `agents_send` was asked: the child, the text and whether to stop the
@@ -324,7 +325,7 @@ struct Target {
 /// takes a turn, whether its backend keeps records of its sessions, whether
 /// anything tells its turns yet, and whether its status is what `floti hook`
 /// writes, which tells them once its hook has run.
-struct Recipient {
+pub(super) struct Recipient {
     session: Arc<Session>,
     input: AgentInput,
     records: bool,
@@ -592,23 +593,7 @@ impl Hosted {
         let Some(first) = waiting.into_iter().next() else {
             return Next::Empty;
         };
-        let recipient = self.sessions.get(child).and_then(|session| {
-            let backend = crate::server::records::read_record(&store, child)
-                .ok()
-                .and_then(|record| self.find_backend(&record.backend).cloned())?;
-            let input = backend.input()?;
-            let records = backend.status().is_some();
-            let signals = records || session.reported_status().is_some();
-            let hook = backend.status_origin() == StatusOrigin::Hook;
-            Some(Recipient {
-                session,
-                input,
-                records,
-                signals,
-                hook,
-            })
-        });
-        let Some(recipient) = recipient else {
+        let Some(recipient) = self.recipient_of(&store, child) else {
             match queue::drop_waiting(&store, child) {
                 Ok(0) => {}
                 Ok(_) => self.children.news.message_settled(),
@@ -624,8 +609,26 @@ impl Hosted {
         }
     }
 
+    /// Session `child`, while it runs and takes typed turns.
+    pub(super) fn recipient_of(&self, store: &Store, child: SessionId) -> Option<Recipient> {
+        let session = self.sessions.get(child)?;
+        let record = crate::server::records::read_record(store, child).ok()?;
+        let backend = self.find_backend(&record.backend)?;
+        let input = backend.input()?;
+        let records = backend.status().is_some();
+        let signals = records || session.reported_status().is_some();
+        let hook = backend.status_origin() == StatusOrigin::Hook;
+        Some(Recipient {
+            session,
+            input,
+            records,
+            signals,
+            hook,
+        })
+    }
+
     /// Where child `child` stands now, for the queue's gates.
-    fn moment_of(&self, child: SessionId, recipient: &Recipient) -> Moment {
+    pub(super) fn moment_of(&self, child: SessionId, recipient: &Recipient) -> Moment {
         let session = &recipient.session;
         let reported = session.reported_status();
         // A backend's records are read by the pass, and win over a report, as
@@ -651,7 +654,7 @@ impl Hosted {
 
     /// Message `message` has been typed into child `child`, or typing it
     /// failed with `failed`: it waits no more, and unless the send that
-    /// queued it is answering for it (`news` false) or a peer sent it, its
+    /// queued it is answering for it (`news` false) or its parent did not send it, its
     /// parent hears that it was delivered. One that could not be typed is
     /// dropped, since a terminal that takes no more keys is one that is
     /// ending. A send waiting for it looks again either way.
@@ -670,9 +673,9 @@ impl Hosted {
             log_line!("floti host: {err}");
         }
         drop(store);
-        // A peer's message is no news of the recipient's for its parent,
-        // which did not send it.
-        if news && !message.peer {
+        // A peer's or a client's message is no news of the recipient's for
+        // its parent, which did not send it.
+        if news && message.from_parent {
             self.write_news(
                 child,
                 EventKind::Delivered,

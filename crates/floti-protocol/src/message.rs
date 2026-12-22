@@ -244,13 +244,20 @@ pub enum ErrorCode {
 }
 
 /// Start receiving an event channel.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Subscribe {
     /// Chosen by the client; every snapshot and event for it carries it.
     #[ts(type = "number")]
     pub subscription: u64,
     pub channel: String,
+    /// Which of a keyed channel's topics to follow, in the type the channel
+    /// declares: each is a subscription of its own, with its own snapshot and
+    /// numbers. Left out on every other channel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<serde_json::Value>")]
+    #[ts(optional, type = "unknown")]
+    pub key: Option<Payload>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

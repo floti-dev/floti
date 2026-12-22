@@ -300,8 +300,9 @@ pub(in crate::server::hosted) struct Desk {
     /// deliverable: a child's activity moved, or its turn ended
     /// (`send::deliver_at_each_moment`).
     queue_moments: watch::Sender<u64>,
-    /// Counts the messages typed or dropped: a send that waits for its
-    /// message looks again at each (`peer::Hosted::send_to_peer`).
+    /// Counts the messages queued by a client, typed, dropped or taken back:
+    /// a send that waits for its message looks again at each
+    /// (`peer::Hosted::send_to_peer`), and so does what lists a client's.
     settled: watch::Sender<u64>,
 }
 
@@ -317,12 +318,12 @@ impl Desk {
         }
     }
 
-    /// The messages typed or dropped, from now on.
+    /// Each time where a message stands changes, from now on.
     pub fn messages_settled(&self) -> watch::Receiver<u64> {
         self.settled.subscribe()
     }
 
-    /// A message was typed or dropped.
+    /// Where a message stands changed.
     pub(super) fn message_settled(&self) {
         self.settled.send_modify(|settled| *settled += 1);
     }

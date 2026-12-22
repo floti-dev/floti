@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use crate::capability::CapabilitySet;
-use crate::channel::{Catalogue, ChannelDecl};
+use crate::channel::{Catalogue, ChannelDecl, KeyedChannel, from_payload};
 use crate::message::{
     ErrorReply, Event, Message, Payload, Request, StreamClose, StreamOpen, Subscribe,
     SubscriptionError,
@@ -21,8 +21,16 @@ use crate::message::{
 pub struct ClientChannels<'a> {
     catalogue: &'a Catalogue,
     capabilities: CapabilitySet,
-    /// Each subscription the client holds, and the channel it is on.
-    subscriptions: BTreeMap<u64, &'static str>,
+    /// Each subscription the client holds, and what it follows.
+    subscriptions: BTreeMap<u64, Followed>,
+}
+
+/// What a subscription follows: a channel and, where the channel is keyed,
+/// the topic of it.
+#[derive(Debug, Clone, PartialEq)]
+struct Followed {
+    channel: &'static str,
+    key: Option<Payload>,
 }
 
 impl<'a> ClientChannels<'a> {
@@ -61,9 +69,14 @@ impl<'a> ClientChannels<'a> {
     ) -> Result<&'a ChannelDecl, SubscriptionError> {
         let catalogue = self.catalogue;
         match catalogue.check_subscribe(subscribe, &self.capabilities) {
-            Ok(decl) => {
-                self.subscriptions
-                    .insert(subscribe.subscription, decl.name());
+            Ok((decl, key)) => {
+                self.subscriptions.insert(
+                    subscribe.subscription,
+                    Followed {
+                        channel: decl.name(),
+                        key,
+                    },
+                );
                 Ok(decl)
             }
             Err(refusal) => {
@@ -84,15 +97,47 @@ impl<'a> ClientChannels<'a> {
     }
 
     /// The client's subscriptions to `channel`, in order: where an event on
-    /// it goes. None for a channel its capabilities do not cover.
+    /// it goes. None for a channel its capabilities do not cover. On a keyed
+    /// channel an event goes to [`Self::subscriptions_to_topic`]'s alone.
     pub fn subscriptions_to(&self, channel: &str) -> Vec<u64> {
+        self.following(channel, |_| true)
+    }
+
+    /// The client's subscriptions to the topic of `channel` that `key` names,
+    /// in order; `None` is a channel that is not keyed.
+    pub fn subscriptions_to_topic(&self, channel: &str, key: Option<&Payload>) -> Vec<u64> {
+        self.following(channel, |followed| followed == key)
+    }
+
+    fn following(&self, channel: &str, topic: impl Fn(Option<&Payload>) -> bool) -> Vec<u64> {
         if !self.may_receive(channel) {
             return Vec::new();
         }
         self.subscriptions
             .iter()
-            .filter(|(_, on)| **on == channel)
+            .filter(|(_, on)| on.channel == channel && topic(on.key.as_ref()))
             .map(|(subscription, _)| *subscription)
+            .collect()
+    }
+
+    /// The channel subscription `subscription` follows.
+    pub fn channel_of(&self, subscription: u64) -> Option<&'static str> {
+        Some(self.subscriptions.get(&subscription)?.channel)
+    }
+
+    /// The key subscription `subscription` follows its channel by, on a keyed
+    /// channel.
+    pub fn key_of(&self, subscription: u64) -> Option<&Payload> {
+        self.subscriptions.get(&subscription)?.key.as_ref()
+    }
+
+    /// The keys of `C` the client follows, each as often as it subscribes to
+    /// it.
+    pub fn keys<C: KeyedChannel>(&self) -> Vec<C::Key> {
+        self.subscriptions
+            .values()
+            .filter(|on| on.channel == C::NAME)
+            .filter_map(|on| from_payload(on.key.as_ref()?).ok())
             .collect()
     }
 

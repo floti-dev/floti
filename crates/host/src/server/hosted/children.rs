@@ -48,6 +48,7 @@
 //! it was away ends the children they left ([`Hosted::end_orphans`]).
 
 mod choice;
+mod client;
 pub(in crate::server::hosted) mod commands;
 mod compose;
 mod folders;

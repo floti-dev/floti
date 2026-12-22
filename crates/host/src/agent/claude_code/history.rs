@@ -87,7 +87,7 @@ pub(super) fn holds(config_dir: &Path, id: &str) -> Result<bool> {
 /// The transcript holding conversation `id` (lower-cased) now. Where the
 /// last listing found it, which spares a scan of every project folder for
 /// each conversation a pass reads; a scan when it has moved.
-fn find(config_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
+pub(super) fn find(config_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
     let listed = SEEN
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -204,10 +204,19 @@ fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
     ))
 }
 
-/// One transcript row as a message somebody said, or `None` for every other
-/// row: system rows, attachments, the caveats the CLI injects (`isMeta`), and
-/// a message with nothing to read.
-fn message(value: &Value) -> Option<ArchiveMessage> {
+/// One transcript row that is somebody's turn.
+pub(super) struct TurnRow<'a> {
+    pub uuid: &'a str,
+    pub role: ArchiveRole,
+    /// When it was written, in epoch milliseconds.
+    pub at: u64,
+    pub content: &'a Value,
+}
+
+/// A transcript row as somebody's turn, or `None` for every other row:
+/// system rows, attachments, the caveats the CLI injects (`isMeta`), and a
+/// row with no id or time of its own.
+pub(super) fn turn_row(value: &Value) -> Option<TurnRow<'_>> {
     let role = match value.get("type")?.as_str()? {
         "user" => ArchiveRole::User,
         "assistant" => ArchiveRole::Assistant,
@@ -222,13 +231,25 @@ fn message(value: &Value) -> Option<ArchiveMessage> {
         .filter(|uuid| !uuid.is_empty())?;
     let at = parse_instant(value.get("timestamp")?.as_str()?)?;
     let content = value.get("message")?.get("content")?;
-    let text = message_text(content);
-    (!text.is_empty()).then(|| ArchiveMessage {
-        uuid: uuid.to_owned(),
+    Some(TurnRow {
+        uuid,
         role,
         at,
+        content,
+    })
+}
+
+/// One transcript row as a message somebody said, or `None` for a row that is
+/// no turn ([`turn_row`]) and a message with nothing to read.
+fn message(value: &Value) -> Option<ArchiveMessage> {
+    let row = turn_row(value)?;
+    let text = message_text(row.content);
+    (!text.is_empty()).then(|| ArchiveMessage {
+        uuid: row.uuid.to_owned(),
+        role: row.role,
+        at: row.at,
         text,
-        thinking: role == ArchiveRole::Assistant && only_thinking(content),
+        thinking: row.role == ArchiveRole::Assistant && only_thinking(row.content),
     })
 }
 

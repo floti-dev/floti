@@ -63,6 +63,15 @@ fn every_kind_of_message() -> Vec<Message> {
         Message::Subscribe(Subscribe {
             subscription: 7,
             channel: "settings:changed".into(),
+            key: None,
+        }),
+        Message::Subscribe(Subscribe {
+            subscription: 8,
+            channel: "session:conversation".into(),
+            key: Some(Payload::Map(vec![(
+                Payload::Text("hostSessionId".into()),
+                Payload::Integer(4.into()),
+            )])),
         }),
         Message::Snapshot(Snapshot {
             subscription: 7,

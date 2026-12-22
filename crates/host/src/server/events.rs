@@ -15,6 +15,11 @@
 //! only that this client missed some. A channel is one or the other, never
 //! both.
 //!
+//! A keyed channel ([`Events::serve_keyed`]) is many topics, each with a
+//! state and numbers of its own, kept by the feature that serves it: how a
+//! subscription to one starts is the feature's work, which may read a disk,
+//! and each event names its topic ([`Events::publish_keyed`]).
+//!
 //! Every connection listens to one broadcast of every publication and picks
 //! out its own subscriptions' channels, and of a per-client channel only the
 //! events addressed to it. A connection that falls too far behind misses
@@ -22,10 +27,11 @@
 //! for a fresh snapshot.
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use floti_protocol::Payload;
-use floti_protocol::channel::{EventChannel, to_payload};
+use floti_protocol::channel::{EventChannel, KeyedChannel, to_payload};
 use serde::Serialize;
 use tokio::sync::broadcast;
 
@@ -39,10 +45,13 @@ const BACKLOG: usize = 256;
 #[derive(Debug, Clone)]
 pub(crate) struct Publication {
     pub channel: &'static str,
+    /// The topic it is on, of a keyed channel.
+    pub key: Option<Payload>,
     /// The one client this is for, or `None` for every subscriber.
     pub to: Option<ClientId>,
     pub seq: u64,
-    pub payload: Payload,
+    /// Shared, since every connection takes each publication and few send it.
+    pub payload: Arc<Payload>,
 }
 
 impl Publication {
@@ -52,13 +61,21 @@ impl Publication {
     }
 }
 
+/// The work that starts a subscription to a topic of a keyed channel: the
+/// number of the last event its state includes and that state, or the sentence
+/// the subscription is refused with.
+pub(crate) type KeyedStart = Pin<Box<dyn Future<Output = Result<(u64, Payload), String>> + Send>>;
+
+type KeyedStarter = Arc<dyn Fn(&Payload) -> KeyedStart + Send + Sync>;
+
 /// How a subscription to a served channel starts.
-#[derive(Debug, Clone)]
 pub(crate) enum Start {
     /// The channel's state, which includes every event up to `seq`.
     Snapshot { seq: u64, state: Payload },
     /// Nothing until the next event: the channel carries no state.
     Quiet,
+    /// With what this work comes to: the channel is keyed.
+    Later(KeyedStart),
 }
 
 /// How one served channel numbers its events.
@@ -105,6 +122,8 @@ impl Channel {
 
 struct Served {
     channels: HashMap<&'static str, Channel>,
+    /// The keyed channels, each with how a subscription to one starts.
+    keyed: HashMap<&'static str, KeyedStarter>,
     /// The clients listening now.
     clients: BTreeSet<ClientId>,
 }
@@ -121,6 +140,7 @@ impl Events {
         Self {
             served: Mutex::new(Served {
                 channels: HashMap::new(),
+                keyed: HashMap::new(),
                 clients: BTreeSet::new(),
             }),
             published,
@@ -175,9 +195,10 @@ impl Events {
         let seq = channel.next_shared(C::NAME);
         let _ = self.published.send(Publication {
             channel: C::NAME,
+            key: None,
             to: None,
             seq,
-            payload,
+            payload: Arc::new(payload),
         });
         Ok(())
     }
@@ -199,6 +220,41 @@ impl Events {
             )
         };
         self.declare(C::NAME, Numbering::PerClient(HashMap::new()), None);
+    }
+
+    /// Serves `C`, a keyed channel: `start` begins the work that starts a
+    /// subscription to the topic a key names. It is called before the features
+    /// are told of the subscription, and the work runs after.
+    pub fn serve_keyed<C: KeyedChannel>(
+        &self,
+        start: impl Fn(&Payload) -> KeyedStart + Send + Sync + 'static,
+    ) {
+        let previous = self.lock().keyed.insert(C::NAME, Arc::new(start));
+        assert!(
+            previous.is_none(),
+            "event channel `{}` is served twice",
+            C::NAME
+        );
+    }
+
+    /// Event `seq` on the topic of `C` that `key` names, to every
+    /// subscription to it now. The caller numbers a topic's events, and
+    /// publishes them in that order.
+    pub fn publish_keyed<C: KeyedChannel>(
+        &self,
+        key: &C::Key,
+        seq: u64,
+        event: &C::Event,
+    ) -> crate::Result<()> {
+        let publication = Publication {
+            channel: C::NAME,
+            key: Some(encode::<C, C::Key>(key)?),
+            to: None,
+            seq,
+            payload: Arc::new(encode::<C, C::Event>(event)?),
+        };
+        let _ = self.published.send(publication);
+        Ok(())
     }
 
     fn declare(&self, name: &'static str, numbering: Numbering, state: Option<Payload>) {
@@ -227,9 +283,10 @@ impl Events {
         // Nobody listening is not a failure.
         let _ = self.published.send(Publication {
             channel: C::NAME,
+            key: None,
             to: None,
             seq,
-            payload,
+            payload: Arc::new(payload),
         });
         Ok(())
     }
@@ -242,9 +299,10 @@ impl Events {
         let seq = channel(&mut served, C::NAME).next_shared(C::NAME);
         let _ = self.published.send(Publication {
             channel: C::NAME,
+            key: None,
             to: None,
             seq,
-            payload,
+            payload: Arc::new(payload),
         });
         Ok(())
     }
@@ -272,17 +330,23 @@ impl Events {
         let seq = channel.next_for(C::NAME, client);
         let _ = self.published.send(Publication {
             channel: C::NAME,
+            key: None,
             to: Some(client),
             seq,
-            payload,
+            payload: Arc::new(payload),
         });
         Ok(())
     }
 
-    /// How a subscription to `channel` starts, or `None` when the host does
-    /// not serve it.
-    pub fn start(&self, channel: &str) -> Option<Start> {
+    /// How a subscription to `channel` starts, on the topic `key` names where
+    /// the channel is keyed, or `None` when the host does not serve it.
+    pub fn start(&self, channel: &str, key: Option<&Payload>) -> Option<Start> {
         let served = self.lock();
+        if let Some(key) = key {
+            let starter = Arc::clone(served.keyed.get(channel)?);
+            drop(served);
+            return Some(Start::Later(starter(key)));
+        }
         let channel = served.channels.get(channel)?;
         Some(match (&channel.state, &channel.numbering) {
             (Some(state), Numbering::Shared(seq)) => Start::Snapshot {
@@ -329,7 +393,13 @@ impl Events {
 
     /// The event channels served.
     pub fn served(&self) -> BTreeSet<&'static str> {
-        self.lock().channels.keys().copied().collect()
+        let served = self.lock();
+        served
+            .channels
+            .keys()
+            .chain(served.keyed.keys())
+            .copied()
+            .collect()
     }
 
     fn lock(&self) -> MutexGuard<'_, Served> {
@@ -380,7 +450,8 @@ mod tests {
             .unwrap();
         let mut listening = events.listen(A);
 
-        let Some(Start::Snapshot { seq: 0, state }) = events.start(SessionActivityChanged::NAME)
+        let Some(Start::Snapshot { seq: 0, state }) =
+            events.start(SessionActivityChanged::NAME, None)
         else {
             panic!("a state channel starts with a snapshot");
         };
@@ -397,7 +468,7 @@ mod tests {
             (published.channel, published.seq, published.to),
             (SessionActivityChanged::NAME, 1, None)
         );
-        let Some(Start::Snapshot { seq: 1, .. }) = events.start(SessionActivityChanged::NAME)
+        let Some(Start::Snapshot { seq: 1, .. }) = events.start(SessionActivityChanged::NAME, None)
         else {
             panic!("a later subscription starts from the latest state");
         };
@@ -409,7 +480,7 @@ mod tests {
         events.serve_events::<SessionActivate>();
         let mut listening = events.listen(A);
         assert!(matches!(
-            events.start(SessionActivate::NAME),
+            events.start(SessionActivate::NAME, None),
             Some(Start::Quiet)
         ));
 
@@ -423,7 +494,7 @@ mod tests {
 
     #[test]
     fn a_channel_nobody_serves_has_no_start() {
-        assert!(Events::new().start(SessionExit::NAME).is_none());
+        assert!(Events::new().start(SessionExit::NAME, None).is_none());
     }
 
     #[test]
@@ -433,7 +504,7 @@ mod tests {
         let mut listening = events.listen(A);
         let _also_listening = events.listen(B);
         assert!(matches!(
-            events.start(SessionActivate::NAME),
+            events.start(SessionActivate::NAME, None),
             Some(Start::Quiet)
         ));
 

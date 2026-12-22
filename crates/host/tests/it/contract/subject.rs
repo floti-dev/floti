@@ -24,6 +24,10 @@ pub trait Subject: Send + Sync + Sized + 'static {
     /// only the order within Floti's composed text is then Floti's.
     const ORDERS_ITS_OWN_INSTRUCTIONS: bool = false;
 
+    /// The line that has its agent begin another conversation under the same
+    /// process, where its fake has one.
+    const BEGINS_ANOTHER: Option<&'static str> = None;
+
     /// The prompt to give the session `record` is, as a person would, so its
     /// agent starts: `None` for an agent that starts at launch, or one given
     /// its first prompt already.

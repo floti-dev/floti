@@ -1,0 +1,231 @@
+//! What a client queues for a session without typing into its terminal
+//! (`session:enqueue`), such as a phone that shows the session's
+//! conversation and not its screen.
+//!
+//! **The same queue, under the same gates.** The text waits in the
+//! recipient's queue ([`super::queue`]) behind whatever was sent to it
+//! before, and is typed by the same delivery ([`super::send`]). It is the
+//! user's own words, so it is typed as written, with no line over it, and it
+//! reaches any session that takes typed turns.
+//!
+//! **It is not a person's typing.** Keys in a terminal hold every queued
+//! message until the turn they give ends; a queued text holds none, and it
+//! gives its client no say in the terminal's size.
+//!
+//! **Taken back only while it waits.** A cancel takes its turn with the
+//! typing of the recipient's messages, so a text is either never typed or
+//! was typed whole.
+
+use std::sync::Arc;
+
+use floti_protocol::channels::common::SessionStatus;
+use floti_protocol::channels::sessions::{ClientMessage, ClientMessageState, MessageWait};
+use tokio::sync::watch;
+
+use super::queue::{self, FromClient, Hold, Outcome, Sender};
+use crate::agent::AgentBackend;
+use crate::agent::transcript::parse_instant;
+use crate::server::hosted::{Hosted, session_id};
+use crate::server::records;
+use crate::session::SessionId;
+
+/// The longest text taken, in bytes: a session's list of them fits a frame.
+const TEXT_BYTES: usize = 256 * 1024;
+
+impl Hosted {
+    /// Session `session`'s backend, where this host has it, and the
+    /// conversation it is in now.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when there is no such session, or its row cannot be read.
+    pub(crate) fn conversation_of(
+        &self,
+        session: u64,
+    ) -> Result<(Option<Arc<dyn AgentBackend>>, Option<String>), String> {
+        let store = self.ledger.store();
+        let id = session_id(session).ok_or_else(|| unknown(session))?;
+        let record = records::read_record(&store, id).map_err(|_| unknown(session))?;
+        let conversation =
+            records::current_conversation(&store, id).map_err(|err| err.to_string())?;
+        Ok((self.find_backend(&record.backend).cloned(), conversation))
+    }
+
+    /// Queues `text` as session `session`'s next turn and has its queue
+    /// delivered as far as it can be. The message's id. Call it from a
+    /// blocking thread of a Tokio runtime.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the text is empty or past [`TEXT_BYTES`], or the session is unknown, has
+    /// ended or takes no typed turns.
+    pub(crate) fn enqueue_from_client(
+        self: &Arc<Self>,
+        session: u64,
+        text: &str,
+    ) -> Result<u64, String> {
+        if text.trim().is_empty() {
+            return Err("There is no text to send.".to_owned());
+        }
+        if text.len() > TEXT_BYTES {
+            return Err(format!(
+                "The message is too long: at most {} KB is sent at once.",
+                TEXT_BYTES / 1024
+            ));
+        }
+        let id = session_id(session).ok_or_else(|| unknown(session))?;
+        let message = {
+            let store = self.ledger.store();
+            let record = records::read_record(&store, id).map_err(|_| unknown(session))?;
+            let running = record.status == SessionStatus::Running
+                && self
+                    .sessions
+                    .get(id)
+                    .is_some_and(|session| session.exit().is_none());
+            if !running {
+                return Err("The session has ended, so it takes nothing more.".to_owned());
+            }
+            if self
+                .find_backend(&record.backend)
+                .and_then(|backend| backend.input())
+                .is_none()
+            {
+                return Err("The session takes no messages: it is not an agent.".to_owned());
+            }
+            queue::push(&store, id, Sender::Client, text, false).map_err(|err| err.to_string())?
+        };
+        self.children.news.message_settled();
+        let hosted = Arc::clone(self);
+        // A session that ended meanwhile has it dropped here.
+        tokio::spawn(async move {
+            hosted.deliver_to(id, None).await;
+        });
+        u64::try_from(message).map_err(|err| err.to_string())
+    }
+
+    /// Takes back message `message`, a client's to session `session`, if it
+    /// still waits. Whether it did. Call it from a blocking thread.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the queue cannot be read.
+    pub(crate) fn cancel_from_client(&self, session: u64, message: u64) -> Result<bool, String> {
+        let (Some(id), Ok(message)) = (session_id(session), i64::try_from(message)) else {
+            return Ok(false);
+        };
+        let turn = self.children.typing_lock(id);
+        let _one_at_a_time = turn.blocking_lock();
+        let cancelled = queue::cancel_from_client(&self.ledger.store(), id, message)
+            .map_err(|err| err.to_string())?;
+        if cancelled {
+            self.children.news.message_settled();
+            // The one behind it may be the next to go.
+            self.children.news.queue_moment();
+        }
+        Ok(cancelled)
+    }
+
+    /// The texts clients queued for session `session`, oldest first: every
+    /// one that waits and the latest of the others.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the queue cannot be read.
+    pub(crate) fn client_messages(&self, session: u64) -> Result<Vec<ClientMessage>, String> {
+        let id = session_id(session).ok_or_else(|| unknown(session))?;
+        let listed = {
+            let store = self.ledger.store();
+            queue::from_clients(&store, id).map_err(|err| err.to_string())?
+        };
+        let held = if listed
+            .iter()
+            .any(|message| message.outcome == Outcome::Waiting)
+        {
+            self.held_now(id)
+        } else {
+            None
+        };
+        Ok(listed
+            .into_iter()
+            .map(|message| told(message, held))
+            .collect())
+    }
+
+    /// The messages queued, typed, dropped or taken back, from now on.
+    pub(crate) fn messages_settled(&self) -> watch::Receiver<u64> {
+        self.children.news.messages_settled()
+    }
+
+    /// Why a message for session `id` cannot be typed now, if it cannot.
+    fn held_now(&self, id: SessionId) -> Option<Hold> {
+        let recipient = self.recipient_of(&self.ledger.store(), id)?;
+        queue::hold(&self.moment_of(id, &recipient), false)
+    }
+}
+
+fn unknown(session: u64) -> String {
+    format!("No session {session} is known to Floti on this host.")
+}
+
+/// `message` as its client is told it, in a session that holds its messages
+/// for `held`. One that waits though the session could take a turn is behind
+/// another, or being typed.
+fn told(message: FromClient, held: Option<Hold>) -> ClientMessage {
+    let state = match message.outcome {
+        Outcome::Waiting => ClientMessageState::Queued,
+        Outcome::Delivered => ClientMessageState::Sent,
+        Outcome::Cancelled => ClientMessageState::Cancelled,
+        Outcome::Dropped => ClientMessageState::Dropped,
+    };
+    ClientMessage {
+        id: message.id.try_into().unwrap_or_default(),
+        text: message.text,
+        at: parse_instant(&message.at).unwrap_or_default(),
+        state,
+        waits_for: (state == ClientMessageState::Queued).then_some(match held {
+            Some(Hold::Person) => MessageWait::PersonTyped,
+            Some(Hold::Prompt) => MessageWait::Prompt,
+            Some(Hold::NotStarted) => MessageWait::NotStarted,
+            Some(Hold::Working) | None => MessageWait::Working,
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_says_where_it_stands_and_why_it_waits_only_while_it_does() {
+        let message = |outcome, held| {
+            let told = told(
+                FromClient {
+                    id: 7,
+                    text: "go on".to_owned(),
+                    at: "2026-10-09T08:53:20.000Z".to_owned(),
+                    outcome,
+                },
+                held,
+            );
+            assert_eq!((told.id, told.at), (7, 1_791_536_000_000));
+            (told.state, told.waits_for)
+        };
+        use ClientMessageState::{Cancelled, Dropped, Queued, Sent};
+        for (held, wait) in [
+            (Some(Hold::Person), MessageWait::PersonTyped),
+            (Some(Hold::Prompt), MessageWait::Prompt),
+            (Some(Hold::NotStarted), MessageWait::NotStarted),
+            (Some(Hold::Working), MessageWait::Working),
+            (None, MessageWait::Working),
+        ] {
+            assert_eq!(message(Outcome::Waiting, held), (Queued, Some(wait)));
+        }
+        for (outcome, state) in [
+            (Outcome::Delivered, Sent),
+            (Outcome::Cancelled, Cancelled),
+            (Outcome::Dropped, Dropped),
+        ] {
+            assert_eq!(message(outcome, Some(Hold::Prompt)), (state, None));
+        }
+    }
+}

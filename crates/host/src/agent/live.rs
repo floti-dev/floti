@@ -1,0 +1,251 @@
+//! Reading a conversation while its agent records it: what a backend gives
+//! ([`LiveConversations`]) and what its reader makes blocks from.
+//!
+//! A backend names the file a conversation is kept in and gives a reader
+//! that takes the file's lines one at a time, in order, from the first. What
+//! a line means is the backend's own knowledge and stays in its module, next
+//! to its history reader, whose parsing it shares. The file itself is read by
+//! [`crate::conversation`], the same way for every backend.
+
+use std::path::PathBuf;
+
+use floti_protocol::channels::sessions::{
+    BlockBody, ConversationBlock, TOOL_OUTPUT_BYTES, TOOL_SUMMARY_CHARS, ToolOutput, ToolState,
+};
+use serde_json::Value;
+
+use crate::Result;
+
+/// The most of one block's text kept, in bytes: a prompt or an answer past
+/// it is cut, so that one block always fits a frame.
+pub const BLOCK_TEXT_BYTES: usize = 1024 * 1024;
+
+/// A backend's conversations, readable while the agent writes them.
+pub trait LiveConversations: Send + Sync {
+    /// The file conversation `conversation_id` is kept in now, or `None`
+    /// while the agent has recorded nothing of it.
+    ///
+    /// # Errors
+    ///
+    /// When where the agent keeps its records cannot be read.
+    fn record(&self, conversation_id: &str) -> Result<Option<PathBuf>>;
+
+    /// A reader of conversation `conversation_id`'s record, from its first
+    /// line.
+    fn reader(&self, conversation_id: &str) -> Box<dyn RecordReader>;
+}
+
+/// Makes blocks of a record's lines. It keeps what a later line refers to,
+/// such as the tool calls that have no result yet.
+pub trait RecordReader: Send {
+    /// Takes the record's next line, `at` its place in the file, and adds
+    /// what it changed to `changes`. A line that is nobody's turn, or not a
+    /// record at all, changes nothing.
+    fn line(&mut self, at: usize, line: &[u8], changes: &mut Vec<BlockChange>);
+}
+
+/// What a line of a record did to its conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BlockChange {
+    /// A block after every one before it.
+    New(ConversationBlock),
+    /// A block given before is this now.
+    Changed(ConversationBlock),
+}
+
+/// One line as JSON, or `None` for one that is not. A character cut or
+/// mangled in a string costs that character, not the line.
+pub fn parse_line(line: &[u8]) -> Option<Value> {
+    serde_json::from_slice(line)
+        .or_else(|_| serde_json::from_str(&String::from_utf8_lossy(line)))
+        .ok()
+}
+
+/// A block of `body`, its text cut to [`BLOCK_TEXT_BYTES`].
+pub fn block(id: String, at: u64, body: BlockBody) -> ConversationBlock {
+    let cut = |text: String| cut_to(&text, BLOCK_TEXT_BYTES).0;
+    let body = match body {
+        BlockBody::User { text } => BlockBody::User { text: cut(text) },
+        BlockBody::Assistant { text } => BlockBody::Assistant { text: cut(text) },
+        BlockBody::Thinking { text } => BlockBody::Thinking { text: cut(text) },
+        tool @ BlockBody::Tool { .. } => tool,
+    };
+    ConversationBlock { id, at, body }
+}
+
+/// A tool call with no result yet, called `name` on `summary`, which is
+/// brought to one line.
+pub fn tool_call(id: String, at: u64, name: &str, summary: &str) -> ConversationBlock {
+    ConversationBlock {
+        id,
+        at,
+        body: BlockBody::Tool {
+            name: one_line(name),
+            summary: one_line(summary),
+            state: ToolState::Running,
+            output: None,
+        },
+    }
+}
+
+/// `call` with the result it came to: `output` as the tool wrote it, cut to
+/// what a block carries, and nothing where there is nothing to read.
+pub fn tool_result(mut call: ConversationBlock, failed: bool, output: &str) -> ConversationBlock {
+    if let BlockBody::Tool {
+        state,
+        output: answered,
+        ..
+    } = &mut call.body
+    {
+        *state = if failed {
+            ToolState::Failed
+        } else {
+            ToolState::Done
+        };
+        *answered = (!output.trim().is_empty()).then(|| {
+            let (text, truncated) = cut_to(output, TOOL_OUTPUT_BYTES);
+            ToolOutput { text, truncated }
+        });
+    }
+    call
+}
+
+/// What a tool was called on, from its `input`: the first of `keys` it has a
+/// text or a list of texts under, else the first text it holds at all, else
+/// nothing. `keys` are the backend's, the most telling first.
+pub fn tool_subject(input: &Value, keys: &[&str]) -> String {
+    let said = |value: &Value| {
+        match value {
+            Value::String(text) => Some(text.clone()),
+            Value::Array(parts) => {
+                let words: Option<Vec<&str>> = parts.iter().map(Value::as_str).collect();
+                words.map(|words| words.join(" "))
+            }
+            _ => None,
+        }
+        .filter(|text| !text.trim().is_empty())
+    };
+    keys.iter()
+        .find_map(|key| said(input.get(key)?))
+        .or_else(|| input.as_object()?.values().find_map(said))
+        .or_else(|| input.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// `text` on one line of at most [`TOOL_SUMMARY_CHARS`] characters: its
+/// first line with anything on it, its spacing made single, ending in an
+/// ellipsis where it was cut.
+pub fn one_line(text: &str) -> String {
+    let first = text
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default();
+    let mut line = String::new();
+    let mut held = 0;
+    for word in first.split_whitespace() {
+        if held > 0 {
+            line.push(' ');
+            held += 1;
+        }
+        for c in word.chars() {
+            line.push(c);
+            held += 1;
+        }
+        if held > TOOL_SUMMARY_CHARS {
+            line = line.chars().take(TOOL_SUMMARY_CHARS - 1).collect();
+            line.push('…');
+            break;
+        }
+    }
+    line
+}
+
+/// The first `most` bytes of `text`, back to a whole character, and whether
+/// there was more.
+fn cut_to(text: &str, most: usize) -> (String, bool) {
+    if text.len() <= most {
+        return (text.to_owned(), false);
+    }
+    (text[..text.floor_char_boundary(most)].to_owned(), true)
+}
+
+/// Texts of a list of parts, those with one, joined by line breaks.
+pub fn joined_texts(parts: &[Value]) -> String {
+    parts
+        .iter()
+        .filter_map(|part| part.as_str().or_else(|| part.get("text")?.as_str()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_summary_is_the_first_line_with_words_cut_to_two_hundred_characters() {
+        assert_eq!(one_line("\n  cargo   test\t-q\nsecond"), "cargo test -q");
+        assert_eq!(one_line(" \n\t\n"), "");
+        let exact = "é".repeat(TOOL_SUMMARY_CHARS);
+        assert_eq!(one_line(&exact), exact);
+        let cut = one_line(&"é".repeat(TOOL_SUMMARY_CHARS + 1));
+        assert_eq!(cut.chars().count(), TOOL_SUMMARY_CHARS);
+        assert!(cut.ends_with('…'));
+        let words = one_line(&"word ".repeat(100));
+        assert_eq!(words.chars().count(), TOOL_SUMMARY_CHARS);
+    }
+
+    #[test]
+    fn an_output_is_cut_to_sixteen_kilobytes_on_a_whole_character() {
+        let call = || tool_call("a".into(), 1, "Read", "x");
+        let output = |text: &str| match tool_result(call(), false, text).body {
+            BlockBody::Tool { output, .. } => output,
+            _ => unreachable!(),
+        };
+        let whole = "y".repeat(TOOL_OUTPUT_BYTES);
+        assert_eq!(
+            output(&whole),
+            Some(ToolOutput {
+                text: whole.clone(),
+                truncated: false
+            })
+        );
+        // The last character would end one byte past the limit.
+        let cut = output(&format!("{}é", "y".repeat(TOOL_OUTPUT_BYTES - 1))).unwrap();
+        assert_eq!(cut.text.len(), TOOL_OUTPUT_BYTES - 1);
+        assert!(cut.truncated);
+        assert_eq!(output(" \n"), None);
+    }
+
+    #[test]
+    fn a_calls_subject_is_its_most_telling_field_then_any_text() {
+        let keys = ["path", "command"];
+        let subject = |input: Value| tool_subject(&input, &keys);
+        assert_eq!(subject(json!({ "command": "ls", "path": "src" })), "src");
+        assert_eq!(
+            subject(json!({ "command": ["git", "status"] })),
+            "git status"
+        );
+        assert_eq!(subject(json!({ "path": "", "query": "tokio" })), "tokio");
+        assert_eq!(subject(json!({ "count": 3 })), "");
+        assert_eq!(subject(json!("raw input")), "raw input");
+        assert_eq!(subject(Value::Null), "");
+    }
+
+    #[test]
+    fn a_text_past_the_limit_is_cut_so_a_block_fits_a_frame() {
+        let long = block(
+            "a".into(),
+            1,
+            BlockBody::User {
+                text: "x".repeat(BLOCK_TEXT_BYTES + 10),
+            },
+        );
+        let BlockBody::User { text } = long.body else {
+            unreachable!()
+        };
+        assert_eq!(text.len(), BLOCK_TEXT_BYTES);
+    }
+}

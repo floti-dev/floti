@@ -1784,6 +1784,37 @@
       ],
       "type": "object"
     },
+    "CancelQueuedRequest": {
+      "properties": {
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "messageId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hostSessionId",
+        "messageId"
+      ],
+      "type": "object"
+    },
+    "CancelledMessage": {
+      "properties": {
+        "cancelled": {
+          "description": "Whether the text was still waiting, and so will never be typed. False\nfor one already typed, dropped or cancelled, and for an id that is no\nclient's message to this session.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "cancelled"
+      ],
+      "type": "object"
+    },
     "Capability": {
       "oneOf": [
         {
@@ -2259,6 +2290,71 @@
         {
           "const": "other",
           "description": "A kind this version does not know.",
+          "type": "string"
+        }
+      ]
+    },
+    "ClientMessage": {
+      "description": "A text a client queued for a session.",
+      "properties": {
+        "at": {
+          "description": "When it was queued, in epoch milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/ClientMessageState"
+        },
+        "text": {
+          "type": "string"
+        },
+        "waitsFor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageWait"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it waits, while it is queued; null once it is not."
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "at",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ClientMessageState": {
+      "description": "Where a client's message stands.",
+      "oneOf": [
+        {
+          "const": "queued",
+          "description": "It waits in the session's queue.",
+          "type": "string"
+        },
+        {
+          "const": "sent",
+          "description": "It was typed into the session as its next turn.",
+          "type": "string"
+        },
+        {
+          "const": "cancelled",
+          "description": "A client took it back before it was typed.",
+          "type": "string"
+        },
+        {
+          "const": "dropped",
+          "description": "The session ended before it could be typed.",
           "type": "string"
         }
       ]
@@ -3127,6 +3223,273 @@
       ],
       "type": "object"
     },
+    "ConversationBeforeRequest": {
+      "properties": {
+        "before": {
+          "description": "The id of the earliest block the client has.",
+          "type": "string"
+        },
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "limit": {
+          "description": "The most blocks to answer: 200 at most, whatever is asked.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hostSessionId",
+        "before",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "ConversationBlock": {
+      "description": "One piece of a conversation.",
+      "oneOf": [
+        {
+          "description": "What the person said.",
+          "properties": {
+            "kind": {
+              "const": "user",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What the agent answered: Markdown as it wrote it.",
+          "properties": {
+            "kind": {
+              "const": "assistant",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The agent's thinking, where it records any.",
+          "properties": {
+            "kind": {
+              "const": "thinking",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A tool the agent called.",
+          "properties": {
+            "kind": {
+              "const": "tool",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "output": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ToolOutput"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "What it answered, or null while it runs or when it answered\nnothing to read."
+            },
+            "state": {
+              "$ref": "#/$defs/ToolState"
+            },
+            "summary": {
+              "description": "What it was called on, on one line: a path, a command, a pattern.\nAt most 200 characters, and empty when the call names nothing.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "summary",
+            "state"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "at": {
+          "description": "When it was recorded, in epoch milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "Stays the block's own across snapshots, pages and host restarts.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "at"
+      ],
+      "type": "object"
+    },
+    "ConversationEvent": {
+      "description": "What changed in a session's conversation.",
+      "oneOf": [
+        {
+          "description": "New blocks, in order, after every one before them.",
+          "properties": {
+            "blocks": {
+              "items": {
+                "$ref": "#/$defs/ConversationBlock"
+              },
+              "type": "array"
+            },
+            "event": {
+              "const": "append",
+              "type": "string"
+            }
+          },
+          "required": [
+            "event",
+            "blocks"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A block changed: a tool call's result arrived. The block may be one\nfrom before the snapshot.",
+          "properties": {
+            "block": {
+              "$ref": "#/$defs/ConversationBlock"
+            },
+            "event": {
+              "const": "update",
+              "type": "string"
+            }
+          },
+          "required": [
+            "event",
+            "block"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The session moved to another conversation (`/clear`, a resume, a\nfork), or whether its conversation can be read changed: this takes\nthe place of everything before it.",
+          "properties": {
+            "event": {
+              "const": "reset",
+              "type": "string"
+            },
+            "snapshot": {
+              "$ref": "#/$defs/ConversationSnapshot"
+            }
+          },
+          "required": [
+            "event",
+            "snapshot"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ConversationPage": {
+      "description": "Earlier blocks of a conversation.",
+      "properties": {
+        "blocks": {
+          "description": "The blocks just before the one asked about, oldest first.",
+          "items": {
+            "$ref": "#/$defs/ConversationBlock"
+          },
+          "type": "array"
+        },
+        "hasEarlier": {
+          "description": "Whether the conversation holds blocks before the first of these.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "blocks",
+        "hasEarlier"
+      ],
+      "type": "object"
+    },
+    "ConversationSnapshot": {
+      "description": "A session's conversation as a subscription starts with it.",
+      "properties": {
+        "blocks": {
+          "description": "The latest blocks, oldest first: at most 200, and fewer when they\nwould not fit one frame.",
+          "items": {
+            "$ref": "#/$defs/ConversationBlock"
+          },
+          "type": "array"
+        },
+        "conversationId": {
+          "description": "The agent's id for the conversation, where the session is in one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hasEarlier": {
+          "description": "Whether the conversation holds blocks before the first of these,\nwhich `conversation:before` answers.",
+          "type": "boolean"
+        },
+        "state": {
+          "$ref": "#/$defs/ConversationState"
+        }
+      },
+      "required": [
+        "state",
+        "blocks",
+        "hasEarlier"
+      ],
+      "type": "object"
+    },
+    "ConversationState": {
+      "description": "Whether a session's conversation could be read.",
+      "oneOf": [
+        {
+          "const": "ready",
+          "description": "It was read: `blocks` are its latest.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "The session has no conversation yet.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "The records could not be read, or this session's agent keeps none\nFloti reads.",
+          "type": "string"
+        }
+      ]
+    },
     "CreateTemplateRequest": {
       "properties": {
         "description": {
@@ -3905,6 +4268,38 @@
           "type": "string"
         }
       ]
+    },
+    "EnqueueMessageRequest": {
+      "properties": {
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "text": {
+          "description": "The session's next turn, as the person wrote it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hostSessionId",
+        "text"
+      ],
+      "type": "object"
+    },
+    "EnqueuedMessage": {
+      "description": "A queued text, as `session:messages` lists it and `session:cancelQueued`\nnames it.",
+      "properties": {
+        "messageId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "messageId"
+      ],
+      "type": "object"
     },
     "ErrorCode": {
       "oneOf": [
@@ -5105,6 +5500,20 @@
       ],
       "type": "object"
     },
+    "HostSessionKey": {
+      "description": "Names the session a keyed subscription follows.",
+      "properties": {
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hostSessionId"
+      ],
+      "type": "object"
+    },
     "HostSettings": {
       "description": "The host's settings.\n\nOne set for every client. What belongs to one client's window (theme,\nlayout, the terminal's look, the browser pane) is that client's own.",
       "properties": {
@@ -6251,6 +6660,31 @@
             "type"
           ],
           "type": "object"
+        }
+      ]
+    },
+    "MessageWait": {
+      "description": "Why a queued message waits.",
+      "oneOf": [
+        {
+          "const": "personTyped",
+          "description": "A person has typed in the session's terminal since its last turn, and\ntheir keys come first.",
+          "type": "string"
+        },
+        {
+          "const": "prompt",
+          "description": "The session waits on a prompt a person must answer.",
+          "type": "string"
+        },
+        {
+          "const": "notStarted",
+          "description": "The session has not begun its first turn.",
+          "type": "string"
+        },
+        {
+          "const": "working",
+          "description": "The session is in a turn, or takes the messages queued before this\none first.",
+          "type": "string"
         }
       ]
     },
@@ -10802,6 +11236,9 @@
         "channel": {
           "type": "string"
         },
+        "key": {
+          "description": "Which of a keyed channel's topics to follow, in the type the channel\ndeclares: each is a subscription of its own, with its own snapshot and\nnumbers. Left out on every other channel."
+        },
         "subscription": {
           "description": "Chosen by the client; every snapshot and event for it carries it.",
           "format": "uint64",
@@ -11205,6 +11642,45 @@
         "max"
       ],
       "type": "object"
+    },
+    "ToolOutput": {
+      "description": "What a tool answered.",
+      "properties": {
+        "text": {
+          "description": "Its first 16 KB.",
+          "type": "string"
+        },
+        "truncated": {
+          "description": "Whether there was more than `text` holds.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "truncated"
+      ],
+      "type": "object"
+    },
+    "ToolState": {
+      "description": "Where a tool call stands.",
+      "oneOf": [
+        {
+          "enum": [
+            "done"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "running",
+          "description": "No result is recorded yet.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "Its result says it failed, or it was refused or interrupted.",
+          "type": "string"
+        }
+      ]
     },
     "UnrestoredSession": {
       "properties": {
@@ -12492,6 +12968,17 @@
     },
     {
       "capability": null,
+      "kind": "request",
+      "name": "conversation:before",
+      "request": {
+        "$ref": "#/$defs/ConversationBeforeRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/ConversationPage"
+      }
+    },
+    {
+      "capability": null,
       "event": {
         "$ref": "#/$defs/AttachedDevices"
       },
@@ -13413,6 +13900,17 @@
       }
     },
     {
+      "capability": "terminal",
+      "kind": "request",
+      "name": "session:cancelQueued",
+      "request": {
+        "$ref": "#/$defs/CancelQueuedRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/CancelledMessage"
+      }
+    },
+    {
       "capability": null,
       "kind": "request",
       "name": "session:close",
@@ -13444,6 +13942,20 @@
       }
     },
     {
+      "capability": null,
+      "event": {
+        "$ref": "#/$defs/ConversationEvent"
+      },
+      "key": {
+        "$ref": "#/$defs/HostSessionKey"
+      },
+      "kind": "event",
+      "name": "session:conversation",
+      "snapshot": {
+        "$ref": "#/$defs/ConversationSnapshot"
+      }
+    },
+    {
       "capability": "terminal",
       "kind": "stream",
       "name": "session:data",
@@ -13463,6 +13975,17 @@
           "$ref": "#/$defs/SessionEnding"
         },
         "type": "array"
+      }
+    },
+    {
+      "capability": "terminal",
+      "kind": "request",
+      "name": "session:enqueue",
+      "request": {
+        "$ref": "#/$defs/EnqueueMessageRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/EnqueuedMessage"
       }
     },
     {
@@ -13506,6 +14029,26 @@
       "response": {
         "items": {
           "$ref": "#/$defs/SessionRecord"
+        },
+        "type": "array"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
+        "items": {
+          "$ref": "#/$defs/ClientMessage"
+        },
+        "type": "array"
+      },
+      "key": {
+        "$ref": "#/$defs/HostSessionKey"
+      },
+      "kind": "event",
+      "name": "session:messages",
+      "snapshot": {
+        "items": {
+          "$ref": "#/$defs/ClientMessage"
         },
         "type": "array"
       }
@@ -13984,5 +14527,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.15"
+  "x-protocolVersion": "4.16"
 }

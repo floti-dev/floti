@@ -13,7 +13,8 @@ use floti_protocol::message::{
     RestartState, StreamCredit, StreamData, StreamOpen, Subscribe, Welcome,
 };
 use floti_protocol::{
-    BackendId, Bytes, Message, PROTOCOL_VERSION, Payload, ProtocolVersion, StreamChannel,
+    BackendId, Bytes, KeyedChannel, Message, PROTOCOL_VERSION, Payload, ProtocolVersion,
+    StreamChannel,
 };
 use tokio::time::Instant;
 
@@ -371,8 +372,33 @@ impl TestClient {
         self.send(&Message::Subscribe(Subscribe {
             subscription,
             channel: channel.to_owned(),
+            key: None,
         }))
         .await;
+    }
+
+    /// Subscribes to `C`'s topic `key` as `subscription` and waits for how
+    /// the host starts it: a snapshot, or a subscription error.
+    pub async fn subscribe_keyed<C: KeyedChannel>(
+        &mut self,
+        subscription: u64,
+        key: &C::Key,
+    ) -> Message {
+        self.send(&Message::Subscribe(Subscribe {
+            subscription,
+            channel: C::NAME.to_owned(),
+            key: Some(to_payload(key).expect("encode a key")),
+        }))
+        .await;
+        self.wait_for(
+            &format!("the start of a subscription to a topic of `{}`", C::NAME),
+            |message| match message {
+                Message::Snapshot(snapshot) => snapshot.subscription == subscription,
+                Message::SubscriptionError(error) => error.subscription == subscription,
+                _ => false,
+            },
+        )
+        .await
     }
 
     /// Opens `channel` as stream `stream` with `params`, whatever their type.

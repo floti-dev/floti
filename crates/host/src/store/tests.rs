@@ -484,6 +484,59 @@ fn column_names(conn: &Connection, table: &str) -> Vec<String> {
 }
 
 #[test]
+fn messages_queued_before_a_client_could_send_one_keep_their_sender_and_where_they_stood() {
+    let dirs = TestDirs::new();
+    let upto = MIGRATIONS
+        .iter()
+        .position(|migration| migration.tag == "0039_client_messages")
+        .expect("the host carries the migration");
+    Store::open_with(&dirs.data, &MIGRATIONS[..upto])
+        .unwrap()
+        .close()
+        .unwrap();
+    Connection::open(dirs.data.join(DB_FILE))
+        .unwrap()
+        .execute_batch(
+            "INSERT INTO agent_messages (child_session_id, parent_session_id, text, peer)
+               VALUES (5, 1, 'waits', 1);
+             INSERT INTO agent_messages (child_session_id, parent_session_id, text, delivered_at)
+               VALUES (5, 1, 'typed', '2026-10-09T08:53:20.000Z');",
+        )
+        .unwrap();
+
+    let store = Store::open(&dirs.data).unwrap();
+
+    let kept: Vec<(i64, String, i64, bool, Option<String>, Option<String>)> = store
+        .connection()
+        .prepare(
+            "SELECT id, text, parent_session_id, peer, delivered_at, cancelled_at
+               FROM agent_messages ORDER BY id",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+                row.get(5)?,
+            ))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+    let typed = Some("2026-10-09T08:53:20.000Z".to_owned());
+    assert_eq!(
+        kept,
+        [
+            (1, "waits".to_owned(), 1, true, None, None),
+            (2, "typed".to_owned(), 1, false, typed, None),
+        ]
+    );
+}
+
+#[test]
 fn a_database_holding_every_earlier_migration_is_migrated_forward_keeping_its_rows_and_commands() {
     const LAST_EARLIER: &str = "0022_concerned_gwen_stacy";
     let dirs = TestDirs::new();

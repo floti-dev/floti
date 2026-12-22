@@ -122,7 +122,7 @@ pub(super) fn holds(sessions_dir: &Path, id: &str) -> Result<bool> {
 /// listing found it, which spares a scan of every day's folder for each
 /// conversation a pass reads; a scan when it has moved or been compressed
 /// since.
-fn find(sessions_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
+pub(super) fn find(sessions_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
     let listed = SEEN
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -277,7 +277,7 @@ fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
     ))
 }
 
-fn kind(line: &Value) -> Option<&str> {
+pub(super) fn kind(line: &Value) -> Option<&str> {
     line.get("type")?.as_str()
 }
 
@@ -306,7 +306,7 @@ fn message(id: &str, at: usize, line: &Value, shown_prompts: bool) -> Option<Arc
 }
 
 /// A prompt as the TUI showed it: an `event_msg` of type `user_message`.
-fn shown_prompt(line: &Value) -> Option<String> {
+pub(super) fn shown_prompt(line: &Value) -> Option<String> {
     if kind(line) != Some("event_msg") {
         return None;
     }
@@ -318,7 +318,7 @@ fn shown_prompt(line: &Value) -> Option<String> {
 
 /// One `response_item`'s role, text and whether it is thinking, or `None`
 /// for one that is nobody's turn.
-fn item(payload: &Value, shown_prompts: bool) -> Option<(ArchiveRole, String, bool)> {
+pub(super) fn item(payload: &Value, shown_prompts: bool) -> Option<(ArchiveRole, String, bool)> {
     let field = |key: &str| payload.get(key).and_then(Value::as_str);
     match field("type")? {
         "message" => match field("role")? {

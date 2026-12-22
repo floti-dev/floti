@@ -1040,27 +1040,26 @@ function recordPrompt(text) {
     join(configDir, 'history.jsonl'),
     JSON.stringify({ display: text, pastedContents: {}, timestamp, project: cwd, sessionId }) + '\n'
   )
+  recordRow('user', text)
+  recordRow('assistant', [{ type: 'text', text: `You said: ${text}` }])
+}
+
+/** One row of the conversation's transcript, as the CLI writes one. */
+function recordRow(role, content) {
+  const answered = {
+    model: 'claude-opus-5',
+    usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
+  }
+  const row = {
+    type: role,
+    uuid: randomUUID(),
+    sessionId,
+    cwd,
+    timestamp: new Date().toISOString(),
+    message: { role, content, ...(role === 'assistant' ? answered : {}) }
+  }
   mkdirSync(dirname(transcriptFile), { recursive: true })
-  const at = new Date(timestamp).toISOString()
-  appendFileSync(
-    transcriptFile,
-    JSON.stringify({ type: 'user', uuid: randomUUID(), sessionId, cwd, timestamp: at, message: { role: 'user', content: text } }) +
-      '\n' +
-      JSON.stringify({
-        type: 'assistant',
-        uuid: randomUUID(),
-        sessionId,
-        cwd,
-        timestamp: at,
-        message: {
-          role: 'assistant',
-          model: 'claude-opus-5',
-          content: [{ type: 'text', text: `You said: ${text}` }],
-          usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
-        }
-      }) +
-      '\n'
-  )
+  appendFileSync(transcriptFile, JSON.stringify(row) + '\n')
 }
 
 /**
@@ -1607,7 +1606,8 @@ function run(line) {
  * (`decideTool`): carried out, a write writes the file, and a read, a run
  * and a fetch are recorded and reach nothing; refused, it answers
  * `Refused.`; asked, its prompt holds as `/wait`'s does and y carries it
- * out. Each is logged in `actions` as `{ kind, target, answer, outcome, asked }`.
+ * out. Each is logged in `actions` as `{ kind, target, answer, outcome, asked }`,
+ * and kept in the transcript as the prompt, the call and its result.
  */
 function act(rest) {
   const space = rest.indexOf(' ')
@@ -1632,12 +1632,18 @@ function act(rest) {
   setStatus('busy')
   saveLog()
   runHook('UserPromptSubmit', { prompt: `/act ${rest}` })
+  const callId = `toolu_${randomUUID()}`
+  recordRow('user', `/act ${rest}`)
+  recordRow('assistant', [{ type: 'tool_use', id: callId, name: tool, input }])
   const finish = (outcome) => {
     entry.outcome = outcome
     const carried = outcome === 'ran' || outcome === 'allowed'
     if (carried && kind === 'write') writeFileSync(input.file_path, input.content)
     if (carried && kind === 'notebook') writeFileSync(input.notebook_path, input.new_source)
     if (carried) runHook('PostToolUse', { tool_name: tool, tool_input: input, tool_response: {} })
+    recordRow('user', [
+      { type: 'tool_result', tool_use_id: callId, content: carried ? 'Done.' : 'Refused.', is_error: !carried }
+    ])
     runHook('Stop', { stop_hook_active: false })
     working -= 1
     setStatus(working === 0 ? 'idle' : 'busy')

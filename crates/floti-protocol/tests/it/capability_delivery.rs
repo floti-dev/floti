@@ -40,6 +40,7 @@ fn subscribe(subscription: u64, channel: &str) -> Subscribe {
     Subscribe {
         subscription,
         channel: channel.into(),
+        key: None,
     }
 }
 

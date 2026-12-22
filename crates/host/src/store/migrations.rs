@@ -96,6 +96,7 @@ pub static MIGRATIONS: &[Migration] = drizzle_migrations![
     "0036_history_backends",
     "0037_peer_messages",
     "0038_profile_choices_by_backend",
+    "0039_client_messages",
 ];
 
 /// What opening a database applied.
