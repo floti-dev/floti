@@ -1,12 +1,22 @@
 import * as SecureStore from 'expo-secure-store'
-import type { SessionRecord } from '../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type {
+  ConversationEvent,
+  ConversationSnapshot,
+  HostSessionKey,
+  SessionRecord,
+  SessionStreamOpen
+} from '../../../crates/floti-protocol/generated/floti-protocol.generated'
 import {
   authorizedKey,
-  connect,
+  type CloseReason,
+  Connection,
+  ConnectionState,
   newDeviceKey,
   type Pins,
   SignError,
-  type SshSigner
+  type SshSigner,
+  type StreamEnd,
+  type SubscriptionEnd
 } from '../modules/mobile-core/src'
 import { type KeyProtection, sshKey } from '../modules/ssh-key/src'
 
@@ -36,28 +46,92 @@ export async function phoneKey(): Promise<{ line: string; protection: KeyProtect
   return { line: authorizedKey(buffer(point), 'floti-phone'), protection: await sshKey.protection() }
 }
 
-/** Connects to a host, lists its sessions and leaves. */
-export async function listSessions(address: HostAddress): Promise<{ sessions: SessionRecord[]; pins: Pins }> {
+/** Connects to a host, and says how that ends whenever it does. The caller closes it. */
+export async function openHost(address: HostAddress, onEnd: (reason: CloseReason) => void): Promise<Connection> {
   const pinsKey = pinsKeyOf(address)
   const saved = await SecureStore.getItemAsync(pinsKey)
-  const connection = await connect(
+  const connection = new Connection(
     {
       ...address,
       sshPublicPoint: buffer(await sshKey.publicPoint()),
       deviceKey: await deviceKey(),
       deviceName: undefined,
+      capabilities: ['terminal'],
       pins: saved ? (JSON.parse(saved) as Pins) : { sshHostKey: undefined, flotiHostKey: undefined }
     },
-    signer
+    signer,
+    {
+      async stateChanged(state) {
+        if (ConnectionState.Closed.instanceOf(state)) onEnd(state.inner.reason)
+      }
+    }
   )
-  try {
-    const pins = connection.pins()
-    await SecureStore.setItemAsync(pinsKey, JSON.stringify(pins))
-    const sessions = JSON.parse(await connection.request('session:list', 'null')) as SessionRecord[]
-    return { sessions, pins }
-  } finally {
-    await connection.close()
+  const { pins } = await connection.connect()
+  await SecureStore.setItemAsync(pinsKey, JSON.stringify(pins))
+  return connection
+}
+
+/** The host's sessions. */
+export async function listSessions(connection: Connection): Promise<SessionRecord[]> {
+  return JSON.parse(await connection.request('session:list', 'null')) as SessionRecord[]
+}
+
+/** Follows what is said in a session: every block so far, again at each change. Answers how to stop. */
+export function followConversation(
+  connection: Connection,
+  hostSessionId: number,
+  onChange: (conversation: ConversationSnapshot) => void,
+  onEnd: (reason: SubscriptionEnd) => void
+): () => void {
+  let held: ConversationSnapshot = { state: 'none', conversationId: null, blocks: [], hasEarlier: false }
+  const show = (next: ConversationSnapshot) => {
+    held = next
+    onChange(next)
   }
+  const key: HostSessionKey = { hostSessionId }
+  const subscription = connection.subscribe('session:conversation', JSON.stringify(key), {
+    async snapshot(json) {
+      show(JSON.parse(json) as ConversationSnapshot)
+    },
+    async event(json) {
+      show(changed(held, JSON.parse(json) as ConversationEvent))
+    },
+    async missed() {},
+    async ended(reason) {
+      onEnd(reason)
+    }
+  })
+  return () => subscription.unsubscribe()
+}
+
+function changed(held: ConversationSnapshot, event: ConversationEvent): ConversationSnapshot {
+  switch (event.event) {
+    case 'append':
+      return { ...held, blocks: [...held.blocks, ...event.blocks] }
+    case 'update':
+      return { ...held, blocks: held.blocks.map((block) => (block.id === event.block.id ? event.block : block)) }
+    case 'reset':
+      return event.snapshot
+  }
+}
+
+/** Watches a session's terminal, typing nothing in it. Answers how to stop. */
+export function watchTerminal(
+  connection: Connection,
+  id: number,
+  onBytes: (bytes: Uint8Array) => void,
+  onEnd: (reason: StreamEnd) => void
+): () => void {
+  const open: SessionStreamOpen = { id, watch: true }
+  const stream = connection.openStream('session:data', JSON.stringify(open), {
+    async data(bytes) {
+      onBytes(new Uint8Array(bytes))
+    },
+    async ended(reason) {
+      onEnd(reason)
+    }
+  })
+  return () => stream.close()
 }
 
 /** The phone's Noise device key, made once and kept in the OS's secure storage. */

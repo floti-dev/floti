@@ -1,5 +1,5 @@
 //! A host for the phone core to reach the way a phone does: an isolated host
-//! running the fake agent, and in front of it an SSH server on loopback that
+//! running the fake agents, and in front of it an SSH server on loopback that
 //! runs the `floti` built here. The machine's own SSH server, `~/.ssh` and
 //! the installed Floti are never used.
 //!
@@ -8,14 +8,20 @@
 //! `cargo build -p floti-host --bin floti --bin floti-fake-agent`.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 
 use floti_host::agent::AgentBackend;
-use floti_host::server::{HostConfig, local_endpoint};
-use floti_host::testkit::{FakeAgent, RunningHost, TestClient, TestDirs};
+use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
+use floti_host::platform::process_tree::Native as NativeTree;
+use floti_host::server::{HostConfig, HostRun, local_endpoint};
+use floti_host::testkit::{
+    FakeAgent, RunningHost, TestClient, TestDirs, node, path_without_agents,
+};
+use floti_protocol::BackendId;
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{SessionStart, StartSessionRequest};
@@ -34,7 +40,8 @@ const AUTHORIZED_KEYS: &str = "authorized keys";
 /// An isolated host behind an SSH server.
 pub struct World {
     ssh: SshServer,
-    host: RunningHost,
+    /// `None` once it was stopped.
+    host: Option<RunningHost>,
     dirs: TestDirs,
 }
 
@@ -46,18 +53,28 @@ impl World {
         let floti = built("floti");
         let agent = FakeAgent::new(built("floti-fake-agent"), &dirs);
         let host = RunningHost::start(HostConfig {
-            run: Default::default(),
+            run: HostRun {
+                node: Some(node().to_path_buf()),
+                ..HostRun::default()
+            },
             folders: dirs.folders(),
             endpoint: local_endpoint(&dirs.folders()),
-            backends: vec![Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>],
-            inherited_env: std::env::vars_os().collect(),
+            backends: vec![
+                Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>,
+                Arc::new(claude_code(&dirs)),
+            ],
+            inherited_env: isolated_env(&dirs),
         });
         let command = {
             let env = dirs.floti_command(&floti);
             Arc::new(move |args: &[&str]| copy_of(&env, args))
         };
         let ssh = SshServer::start(port, dirs.root().join(AUTHORIZED_KEYS), command).await;
-        Self { ssh, host, dirs }
+        Self {
+            ssh,
+            host: Some(host),
+            dirs,
+        }
     }
 
     pub fn ssh(&self) -> &SshServer {
@@ -71,23 +88,89 @@ impl World {
 
     /// Starts a session of the fake agent in a folder named `folder`.
     pub async fn start_session(&self, folder: &str) -> SessionRecord {
+        self.start(folder, StartSessionRequest::default()).await
+    }
+
+    /// Starts a session of the fake Claude Code, whose conversation Floti
+    /// reads, in a folder named `folder`, saying `prompt` to it first.
+    pub async fn start_conversation(&self, folder: &str, prompt: &str) -> SessionRecord {
+        let request = StartSessionRequest {
+            backend: Some(BackendId::new("claude-code")),
+            opening_prompt: Some(prompt.to_owned()),
+            ..StartSessionRequest::default()
+        };
+        self.start(folder, request).await
+    }
+
+    async fn start(&self, folder: &str, request: StartSessionRequest) -> SessionRecord {
         let mut client = TestClient::connect(&local_endpoint(&self.dirs.folders()), &[]).await;
         client
             .request::<SessionStart>(&StartSessionRequest {
                 cwd: self.dirs.folder(folder).to_string_lossy().into_owned(),
                 cols: 80,
                 rows: 24,
-                ..StartSessionRequest::default()
+                ..request
             })
             .await
             .expect("start a session")
     }
 
-    pub async fn stop(self) {
+    /// Stops the host and leaves its SSH server serving.
+    pub async fn stop_host(&mut self) {
+        if let Some(host) = self.host.take() {
+            host.stop(HostStopReason::Stop).await;
+        }
+    }
+
+    pub async fn stop(mut self) {
+        self.stop_host().await;
         self.ssh.stop().await;
-        self.host.stop(HostStopReason::Stop).await;
         drop(self.dirs);
     }
+}
+
+/// Claude Code as the host runs it, on the fake `claude` with a config folder
+/// under `dirs`.
+fn claude_code(dirs: &TestDirs) -> ClaudeCodeBackend {
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../test/fake-agents/claude-code.mjs")
+        .canonicalize()
+        .expect("the fake claude");
+    let settings = ClaudeCodeSettings {
+        search_first: Vec::new(),
+        program: node().into(),
+        leading_args: vec![plain(fake).into_os_string()],
+        config_dir: dirs.folder("claude config"),
+        pass_config_dir: true,
+        sign_in_var: Some("ANTHROPIC_API_KEY"),
+    };
+    ClaudeCodeBackend::new(settings, Arc::new(NativeTree))
+}
+
+/// `path` without Windows' `\\?\` prefix, which Node does not take.
+fn plain(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(rest) => PathBuf::from(rest),
+        None => path,
+    }
+}
+
+/// This process's environment with `dirs`' home in place of the user's, and
+/// no agent to be found.
+fn isolated_env(dirs: &TestDirs) -> Vec<(OsString, OsString)> {
+    let own = [
+        ("PATH", path_without_agents()),
+        ("HOME", dirs.home.clone().into_os_string()),
+        ("USERPROFILE", dirs.home.clone().into_os_string()),
+        ("LOCALAPPDATA", dirs.local_app_data().into_os_string()),
+    ];
+    std::env::vars_os()
+        .filter(|(name, _)| {
+            let name = name.to_string_lossy();
+            !own.iter().any(|(own, _)| name.eq_ignore_ascii_case(own))
+        })
+        .chain(own.clone().map(|(name, value)| (name.into(), value)))
+        .collect()
 }
 
 /// The program `name` of `floti-host`, built in this build's own folder: that

@@ -1,0 +1,60 @@
+name: Mobile
+
+# The phone client's Rust core, built for iOS: the one thing about it no
+# Windows or Linux machine can check. Its tests run with the workspace's in
+# host.yml.
+#
+# It runs on a push to main and on a pull request, each when the change
+# touches the core, the protocol or the app, and by hand on any branch
+# (`gh workflow run mobile.yml --ref <branch>`).
+on:
+  # The two path lists are the same; keep them so.
+  push:
+    branches: [main]
+    paths:
+      - "crates/mobile-core/**"
+      - "crates/floti-protocol/**"
+      - "packages/mobile/**"
+  pull_request:
+    paths:
+      - "crates/mobile-core/**"
+      - "crates/floti-protocol/**"
+      - "packages/mobile/**"
+  workflow_dispatch:
+
+# A newer run on the same ref replaces an older one: this workflow publishes
+# nothing.
+concurrency:
+  group: mobile-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  ios:
+    name: core (iOS)
+    runs-on: macos-latest
+    env:
+      # What the app's React Native supports, for the C in the core's
+      # dependencies as for its Rust.
+      IPHONEOS_DEPLOYMENT_TARGET: "15.1"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      # The Rust version lives in rust-toolchain.toml, and nowhere else.
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build for a device and for the simulator
+        run: >
+          cargo build -p floti-mobile-core --lib --release --locked
+          --target aarch64-apple-ios --target aarch64-apple-ios-sim

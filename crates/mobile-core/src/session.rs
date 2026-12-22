@@ -7,11 +7,11 @@ use floti_protocol::message::{ClientInfo, ClientKind, Hello, Welcome};
 use floti_protocol::noise::{
     Initiator, InitiatorStep, KeyPair, NoiseError, Opener, PublicKey, Sealer,
 };
-use floti_protocol::{FrameDecoder, Message, PROTOCOL_VERSION, encode_frame};
+use floti_protocol::{FrameDecoder, Message, PROTOCOL_VERSION, UpdateSide, encode_frame};
 use russh::ChannelWriteHalf;
 use russh::client::Msg;
 
-use crate::error::ConnectError;
+use crate::error::{ConnectError, OutOfDate};
 use crate::ssh::{RemoteOutput, RemoteProgram};
 
 /// What the app calls itself in the host's list of attached devices when it
@@ -116,11 +116,22 @@ pub async fn handshake(
     }
 }
 
-/// Says `hello` as the phone called `device_name` and is welcomed.
+/// Why a message was not sent.
+pub enum SendError {
+    /// It has no frame, as one too large does not. Nothing was sent, and the
+    /// next message can be.
+    NoFrame(String),
+    /// The connection has ended, which the reading half says more about.
+    Ended,
+}
+
+/// Says `hello` as the phone called `device_name`, which draws what
+/// `capabilities` name, and is welcomed.
 pub async fn say_hello(
     incoming: &mut Incoming,
     outgoing: &mut Outgoing,
     device_name: Option<String>,
+    capabilities: Vec<String>,
     at: &str,
 ) -> Result<Welcome, ConnectError> {
     let failed = |reason: String| ConnectError::Failed {
@@ -134,14 +145,22 @@ pub async fn say_hello(
             kind: ClientKind::Phone,
             device_name,
         },
-        capabilities: Vec::new(),
+        capabilities,
     });
-    outgoing.send(&hello).await.map_err(failed)?;
+    match outgoing.send(&hello).await {
+        // How the program ended says why.
+        Ok(()) | Err(SendError::Ended) => {}
+        Err(SendError::NoFrame(reason)) => return Err(failed(reason)),
+    }
     match incoming.next().await.map_err(failed)? {
         Some(Message::Welcome(welcome)) => Ok(welcome),
         Some(Message::Refused(refused)) => Err(ConnectError::VersionMismatch {
             at: at.to_owned(),
             reason: refused.message,
+            update: match refused.update {
+                UpdateSide::Client => OutOfDate::App,
+                UpdateSide::Host => OutOfDate::Host,
+            },
         }),
         Some(_) => Err(failed(
             "the host answered `hello` with something else".to_owned(),
@@ -167,17 +186,23 @@ impl Incoming {
             self.decoder.push(&opened);
         }
     }
+
+    /// Whether the host closed the connection, which `floti connect` then
+    /// ends well for, rather than the connection breaking.
+    pub fn closed_by_host(&self) -> bool {
+        self.output.status() == Some(0)
+    }
 }
 
 impl Outgoing {
     /// Sends one message, sealed.
-    pub async fn send(&mut self, message: &Message) -> Result<(), String> {
-        let frame = encode_frame(message).map_err(|err| err.to_string())?;
-        let sealed = self.sealer.seal(&frame).map_err(|err| err.to_string())?;
+    pub async fn send(&mut self, message: &Message) -> Result<(), SendError> {
+        let frame = encode_frame(message).map_err(|err| SendError::NoFrame(err.to_string()))?;
+        let sealed = self.sealer.seal(&frame).map_err(|_| SendError::Ended)?;
         self.input
             .data_bytes(Bytes::from(sealed))
             .await
-            .map_err(|err| err.to_string())
+            .map_err(|_| SendError::Ended)
     }
 
     /// Ends the connection's input, which `floti connect` reads as the

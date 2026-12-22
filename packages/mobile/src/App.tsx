@@ -1,17 +1,22 @@
-import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Pressable, ScrollView, Text, TextInput, useColorScheme } from 'react-native'
 import type { SessionRecord } from '../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { listSessions, phoneKey } from './host'
+import type { Connection } from '../modules/mobile-core/src'
+import { listSessions, openHost, phoneKey } from './host'
+import { SessionView } from './SessionView'
+import { type Colors, DARK, LIGHT, reasonOf, styles } from './look'
 
 type Listing =
   | { state: 'idle' }
   | { state: 'connecting' }
   | { state: 'failed'; reason: string }
-  | { state: 'listed'; sessions: SessionRecord[]; hostKey: string | undefined }
+  | { state: 'listed'; connection: Connection; sessions: SessionRecord[] }
 
-/** One screen: the phone's key, a host's address and that host's sessions. */
+/** The phone's key, a host's address and that host's sessions, one of which can be open. */
 export function App() {
-  const colors = useColorScheme() === 'dark' ? DARK : LIGHT
+  const colors: Colors = useColorScheme() === 'dark' ? DARK : LIGHT
+  const attempt = useRef(0)
+  const [shown, setShown] = useState<SessionRecord>()
   const [key, setKey] = useState('')
   const [host, setHost] = useState('10.0.2.2')
   const [port, setPort] = useState('2222')
@@ -26,13 +31,33 @@ export function App() {
   }, [])
 
   async function onConnect() {
+    const current = ++attempt.current
+    const settle = (next: Listing) => {
+      if (attempt.current === current) setListing(next)
+    }
+    if (listing.state === 'listed') void listing.connection.close()
+    setShown(undefined)
     setListing({ state: 'connecting' })
     try {
-      const { sessions, pins } = await listSessions({ host, port: Number(port), user })
-      setListing({ state: 'listed', sessions, hostKey: pins.flotiHostKey })
+      const connection = await openHost({ host, port: Number(port), user }, (reason) => {
+        settle({ state: 'failed', reason: reasonOf(reason) })
+      })
+      settle({ state: 'listed', connection, sessions: await listSessions(connection) })
     } catch (error) {
-      setListing({ state: 'failed', reason: reasonOf(error) })
+      settle({ state: 'failed', reason: reasonOf(error) })
     }
+  }
+
+  if (listing.state === 'listed' && shown) {
+    return (
+      <SessionView
+        key={shown.id}
+        colors={colors}
+        connection={listing.connection}
+        session={shown}
+        onBack={() => setShown(undefined)}
+      />
+    )
   }
 
   const text = { color: colors.text }
@@ -62,10 +87,14 @@ export function App() {
       {listing.state === 'failed' && <Text style={text}>{listing.reason}</Text>}
       {listing.state === 'listed' && (
         <>
-          <Text style={{ color: colors.muted }}>Host key {listing.hostKey?.slice(0, 16)}, pinned</Text>
           {listing.sessions.length === 0 && <Text style={text}>No sessions</Text>}
           {listing.sessions.map((session) => (
-            <View key={session.id} style={[styles.row, { borderColor: colors.line }]}>
+            <Pressable
+              accessibilityRole="button"
+              key={session.id}
+              onPress={() => setShown(session)}
+              style={[styles.row, { borderColor: colors.line }]}
+            >
               <Text style={text}>{session.label ?? session.name}</Text>
               <Text style={[styles.mono, { color: colors.muted }]}>
                 {session.backend} · {session.status}
@@ -73,28 +102,10 @@ export function App() {
               <Text numberOfLines={1} ellipsizeMode="head" style={[styles.mono, { color: colors.muted }]}>
                 {session.cwd}
               </Text>
-            </View>
+            </Pressable>
           ))}
         </>
       )}
     </ScrollView>
   )
 }
-
-/** What to say of an error. The core's typed ones have a tag and fields, and no words of their own. */
-function reasonOf(error: unknown): string {
-  if (typeof error === 'object' && error !== null && 'inner' in error) return `${String(error)} ${JSON.stringify(error.inner)}`
-  return error instanceof Error ? error.message : String(error)
-}
-
-const LIGHT = { ground: '#ffffff', text: '#1a1a1a', muted: '#6b6b6b', line: '#dddddd' }
-const DARK = { ground: '#161616', text: '#ededed', muted: '#9a9a9a', line: '#333333' }
-
-const styles = StyleSheet.create({
-  page: { padding: 16, paddingTop: 56, gap: 12 },
-  title: { fontSize: 22, fontWeight: '500' },
-  mono: { fontFamily: 'monospace', fontSize: 12 },
-  field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10 },
-  button: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 12, alignItems: 'center' },
-  row: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 8, padding: 12, gap: 4 }
-})

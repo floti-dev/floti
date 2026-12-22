@@ -10,6 +10,9 @@
 //!   authenticated through the keystore, and `floti connect` run.
 //! - [`session`]: the Noise handshake over it, then `hello`.
 //! - [`connection`]: the [`Connection`](connection::Connection) the app holds.
+//! - `router`: which request, subscription or stream each message is
+//!   for, with the gaps and the credit.
+//! - [`listeners`]: what the app is told, and how it is given it.
 //! - [`error`]: what can go wrong, typed so the app can say what to do.
 //!
 //! The phone's SSH key never enters this crate. The OS keystore holds it, and
@@ -19,13 +22,20 @@
 pub mod connection;
 pub mod error;
 mod keys;
+pub mod listeners;
+mod mailbox;
+mod router;
 pub mod session;
 pub mod signature;
 pub mod ssh;
 
-pub use connection::{ConnectOptions, Connection, Pins, connect};
-pub use error::{ConnectError, KeyError, RequestError, SignError};
+pub use connection::{ConnectOptions, Connected, Connection, Pins, Stream, Subscription};
+pub use error::{ConnectError, KeyError, ListenerError, OutOfDate, RequestError, SignError};
 pub use keys::{authorized_key, new_device_key};
+pub use listeners::{
+    CloseReason, ConnectionListener, ConnectionState, StreamListener, SubscriptionListener,
+};
+pub use router::{StreamEnd, SubscriptionEnd};
 pub use ssh::SshSigner;
 
 uniffi::setup_scaffolding!();

@@ -6,13 +6,123 @@ mod support;
 
 use std::sync::Arc;
 
+use floti_host::testkit::PATIENCE;
 use floti_mobile_core::{
-    ConnectError, ConnectOptions, Connection, Pins, SignError, SshSigner, authorized_key, connect,
-    new_device_key,
+    CloseReason, ConnectError, ConnectOptions, Connected, Connection, ConnectionListener,
+    ConnectionState, ListenerError, Pins, RequestError, SignError, SshSigner, StreamEnd,
+    StreamListener, SubscriptionEnd, SubscriptionListener, authorized_key, new_device_key,
 };
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{DerSignature, SigningKey};
+use serde_json::{Value, json};
 use support::World;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+/// What a listener was told, in order.
+struct Told<T>(UnboundedReceiver<T>);
+
+impl<T: std::fmt::Debug> Told<T> {
+    async fn next(&mut self) -> T {
+        tokio::time::timeout(PATIENCE, self.0.recv())
+            .await
+            .expect("the listener is told something more")
+            .expect("the listener is still held")
+    }
+
+    /// The next one `wanted` finds something in.
+    async fn until<F>(&mut self, wanted: impl Fn(&T) -> Option<F>) -> F {
+        loop {
+            if let Some(found) = wanted(&self.next().await) {
+                return found;
+            }
+        }
+    }
+}
+
+/// Passes on what it is told.
+struct Tells<T>(UnboundedSender<T>);
+
+impl<T> Tells<T> {
+    fn new() -> (Arc<Self>, Told<T>) {
+        let (tell, told) = unbounded_channel();
+        (Arc::new(Self(tell)), Told(told))
+    }
+
+    /// A test that has stopped listening is told nothing.
+    fn tell(&self, what: T) -> Result<(), ListenerError> {
+        let _ = self.0.send(what);
+        Ok(())
+    }
+}
+
+#[async_trait::async_trait]
+impl ConnectionListener for Tells<ConnectionState> {
+    async fn state_changed(&self, state: ConnectionState) -> Result<(), ListenerError> {
+        self.tell(state)
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Followed {
+    Snapshot(Value),
+    Event(Value),
+    Missed,
+    Ended(SubscriptionEnd),
+}
+
+#[async_trait::async_trait]
+impl SubscriptionListener for Tells<Followed> {
+    async fn snapshot(&self, state_json: String) -> Result<(), ListenerError> {
+        self.tell(Followed::Snapshot(state_json.parse().unwrap()))
+    }
+
+    async fn event(&self, payload_json: String) -> Result<(), ListenerError> {
+        self.tell(Followed::Event(payload_json.parse().unwrap()))
+    }
+
+    async fn missed(&self) -> Result<(), ListenerError> {
+        self.tell(Followed::Missed)
+    }
+
+    async fn ended(&self, reason: SubscriptionEnd) -> Result<(), ListenerError> {
+        self.tell(Followed::Ended(reason))
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Streamed {
+    Data(Vec<u8>),
+    Ended(StreamEnd),
+}
+
+#[async_trait::async_trait]
+impl StreamListener for Tells<Streamed> {
+    async fn data(&self, bytes: Vec<u8>) -> Result<(), ListenerError> {
+        self.tell(Streamed::Data(bytes))
+    }
+
+    async fn ended(&self, reason: StreamEnd) -> Result<(), ListenerError> {
+        self.tell(Streamed::Ended(reason))
+    }
+}
+
+/// A listener that throws at whatever it is given first.
+struct Throws(Tells<StreamEnd>);
+
+#[async_trait::async_trait]
+impl StreamListener for Throws {
+    async fn data(&self, _bytes: Vec<u8>) -> Result<(), ListenerError> {
+        Err(ListenerError::Threw {
+            reason: "no screen".to_owned(),
+        })
+    }
+
+    async fn ended(&self, reason: StreamEnd) -> Result<(), ListenerError> {
+        self.0.tell(reason)
+    }
+}
 
 /// A phone: its keystore and its device key.
 struct Phone {
@@ -53,18 +163,40 @@ impl Phone {
         std::fs::write(world.authorized_keys(), line).unwrap();
     }
 
-    async fn connect(&self, world: &World, pins: Pins) -> Result<Arc<Connection>, ConnectError> {
+    /// A connection to make to the SSH server at `port` on loopback.
+    fn connection(&self, port: u16, pins: Pins) -> (Arc<Connection>, Told<ConnectionState>) {
         let options = ConnectOptions {
             host: "127.0.0.1".to_owned(),
-            port: world.ssh().port(),
+            port,
             user: "me".to_owned(),
             ssh_public_point: self.public_point(),
             device_key: self.device_key.clone(),
             device_name: Some("test phone".to_owned()),
+            capabilities: vec!["terminal".to_owned()],
             pins,
         };
-        connect(options, Arc::clone(&self.keystore) as Arc<dyn SshSigner>).await
+        let (listener, states) = Tells::new();
+        let signer = Arc::clone(&self.keystore) as Arc<dyn SshSigner>;
+        (Connection::new(options, signer, listener), states)
     }
+
+    async fn connect(
+        &self,
+        world: &World,
+        pins: Pins,
+    ) -> Result<(Arc<Connection>, Connected), ConnectError> {
+        let (connection, _) = self.connection(world.ssh().port(), pins);
+        let connected = connection.connect().await?;
+        Ok((connection, connected))
+    }
+}
+
+async fn request(connection: &Connection, channel: &str, payload: Value) -> Value {
+    let answer = connection
+        .request(channel.to_owned(), payload.to_string())
+        .await
+        .unwrap();
+    answer.parse().unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -74,23 +206,21 @@ async fn a_phone_lists_the_hosts_sessions_and_connects_again_by_its_pins() {
     let phone = Phone::new(1);
     phone.install_on(&world);
 
-    let first = phone.connect(&world, Pins::default()).await.unwrap();
-    let listed = first
-        .request("session:list".to_owned(), "null".to_owned())
-        .await
-        .unwrap();
-    let listed: serde_json::Value = serde_json::from_str(&listed).unwrap();
+    let (first, Connected { pins, welcome_json }) =
+        phone.connect(&world, Pins::default()).await.unwrap();
+    let welcome: Value = welcome_json.parse().unwrap();
+    assert!(welcome["backends"].is_array(), "{welcome}");
+    let listed = request(&first, "session:list", Value::Null).await;
     assert_eq!(listed[0]["id"], session.id);
     assert_eq!(listed[0]["cwd"], session.cwd);
-    let pins = first.pins();
     assert_eq!(
         pins.ssh_host_key,
         Some(world.ssh().key().to_openssh().unwrap())
     );
     first.close().await;
 
-    let again = phone.connect(&world, pins.clone()).await.unwrap();
-    assert_eq!(again.pins(), pins);
+    let (again, connected) = phone.connect(&world, pins.clone()).await.unwrap();
+    assert_eq!(connected.pins, pins);
     again.close().await;
     world.stop().await;
 }
@@ -114,8 +244,8 @@ async fn a_server_or_a_host_with_another_key_than_the_pinned_one_is_refused() {
     let world = World::start(0).await;
     let phone = Phone::new(1);
     phone.install_on(&world);
-    let connection = phone.connect(&world, Pins::default()).await.unwrap();
-    let pins = connection.pins();
+    let (connection, Connected { pins, .. }) =
+        phone.connect(&world, Pins::default()).await.unwrap();
     connection.close().await;
 
     let other_server = authorized_key(&Phone::new(3).public_point(), "").unwrap();
@@ -151,4 +281,243 @@ async fn a_server_or_a_host_with_another_key_than_the_pinned_one_is_refused() {
         })
     );
     world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sessions_are_followed_until_the_host_stops() {
+    let mut world = World::start(0).await;
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    let (connection, mut states) = phone.connection(world.ssh().port(), Pins::default());
+    connection.connect().await.unwrap();
+    assert_eq!(states.next().await, ConnectionState::Connecting);
+    assert_eq!(states.next().await, ConnectionState::Ready);
+    assert!(connection.probe(20_000).await);
+    let again = connection.connect().await;
+    assert!(
+        matches!(again, Err(ConnectError::InvalidOptions { .. })),
+        "{again:?}"
+    );
+
+    let (listener, mut activity) = Tells::new();
+    connection
+        .subscribe("session:activity".to_owned(), None, listener)
+        .unwrap();
+    assert_eq!(activity.next().await, Followed::Snapshot(json!([])));
+    let session = world.start_session("my project").await;
+    activity
+        .until(|told| match told {
+            Followed::Event(sessions) => sessions
+                .to_string()
+                .contains(&format!(":{}", session.id))
+                .then_some(()),
+            _ => None,
+        })
+        .await;
+
+    world.stop_host().await;
+    assert_eq!(
+        states.next().await,
+        ConnectionState::Closed {
+            reason: CloseReason::HostClosed
+        }
+    );
+    activity
+        .until(|told| {
+            matches!(told, Followed::Ended(SubscriptionEnd::ConnectionClosed)).then_some(())
+        })
+        .await;
+    assert!(!connection.probe(20_000).await);
+    let refused = connection
+        .request("session:list".to_owned(), "null".to_owned())
+        .await;
+    assert_eq!(refused, Err(RequestError::Closed));
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_is_followed_as_it_is_said() {
+    let world = World::start(0).await;
+    let session = world
+        .start_conversation("talk", "the first thing said")
+        .await;
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    let (connection, _) = phone.connect(&world, Pins::default()).await.unwrap();
+
+    let (listener, mut conversation) = Tells::new();
+    let key = json!({ "hostSessionId": session.id }).to_string();
+    connection
+        .subscribe("session:conversation".to_owned(), Some(key), listener)
+        .unwrap();
+    // The snapshot has it, or an event brings it: the agent may still have
+    // been starting.
+    let says = |text: &'static str| {
+        move |told: &Followed| match told {
+            Followed::Snapshot(told) | Followed::Event(told) => {
+                told.to_string().contains(text).then_some(())
+            }
+            _ => None,
+        }
+    };
+    conversation.until(says("the first thing said")).await;
+    request(
+        &connection,
+        "session:enqueue",
+        json!({ "hostSessionId": session.id, "text": "the second thing said" }),
+    )
+    .await;
+    conversation.until(says("the second thing said")).await;
+
+    let (listener, mut refused) = Tells::new();
+    connection
+        .subscribe("session:conversation".to_owned(), None, listener)
+        .unwrap();
+    let refused = refused.next().await;
+    assert!(
+        matches!(&refused, Followed::Ended(SubscriptionEnd::Refused { code, .. }) if code == "badPayload"),
+        "{refused:?}"
+    );
+    connection.close().await;
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_is_typed_in_and_read_past_its_first_credit() {
+    let world = World::start(0).await;
+    let session = world.start_conversation("terminal", "ready").await;
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    let (connection, _) = phone.connect(&world, Pins::default()).await.unwrap();
+
+    let open = json!({ "id": session.id }).to_string();
+    let (listener, mut terminal) = Tells::new();
+    let stream = connection
+        .open_stream("session:data".to_owned(), open.clone(), listener)
+        .unwrap();
+    let mut screen = String::new();
+    read_until(&mut terminal, &mut screen, "You said: ready").await;
+    // Twice the credit a stream opens with, so its end comes only to a
+    // client that grants more.
+    assert!(stream.write(b"/flood 9000\r"));
+    read_until(&mut terminal, &mut screen, "flood done").await;
+
+    let (tell, mut ended) = Tells::new();
+    let throws = Throws(Arc::into_inner(tell).unwrap());
+    connection
+        .open_stream("session:data".to_owned(), open, Arc::new(throws))
+        .unwrap();
+    assert_eq!(
+        ended.next().await,
+        StreamEnd::Failed {
+            reason: "no screen".to_owned()
+        }
+    );
+
+    // One stream's failure is not another's.
+    stream.write(b"/exit\r");
+    terminal
+        .until(|told| matches!(told, Streamed::Ended(StreamEnd::Closed { .. })).then_some(()))
+        .await;
+    assert!(!stream.write(b"more"));
+    connection.close().await;
+    world.stop().await;
+}
+
+/// Reads into `screen` until it holds `text`.
+async fn read_until(terminal: &mut Told<Streamed>, screen: &mut String, text: &str) {
+    while !screen.contains(text) {
+        match terminal.next().await {
+            Streamed::Data(bytes) => screen.push_str(&String::from_utf8_lossy(&bytes)),
+            Streamed::Ended(reason) => panic!("the terminal ended: {reason:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_connection_closed_while_it_is_made_says_so() {
+    // It takes the connection and never says a word.
+    let silent = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let (connection, mut states) = Phone::new(1).connection(port, Pins::default());
+    let connecting = tokio::spawn({
+        let connection = Arc::clone(&connection);
+        async move { connection.connect().await }
+    });
+    let _held = silent.accept().await.unwrap();
+    connection.close().await;
+    assert_eq!(
+        connecting.await.unwrap(),
+        Err(ConnectError::Closed {
+            at: "127.0.0.1".to_owned()
+        })
+    );
+    assert_eq!(states.next().await, ConnectionState::Connecting);
+    assert_eq!(
+        states.next().await,
+        ConnectionState::Closed {
+            reason: CloseReason::ByApp
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_server_with_only_an_rsa_key_is_told_from_one_out_of_reach() {
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = server.local_addr().unwrap().port();
+    let serving = tokio::spawn(async move {
+        let (mut stream, _) = server.accept().await.unwrap();
+        stream.write_all(b"SSH-2.0-Old_1.0\r\n").await.unwrap();
+        stream.write_all(&rsa_only_offer()).await.unwrap();
+        // How the client leaves is not the server's to judge.
+        let _ = stream.read_to_end(&mut Vec::new()).await;
+    });
+    let (connection, mut states) = Phone::new(1).connection(port, Pins::default());
+    let error = connection.connect().await.unwrap_err();
+    assert!(
+        matches!(&error, ConnectError::NoCommonAlgorithm { at, reason }
+            if at == "127.0.0.1" && reason.contains("rsa-sha2-512")),
+        "{error:?}"
+    );
+    assert_eq!(states.next().await, ConnectionState::Connecting);
+    assert_eq!(
+        states.next().await,
+        ConnectionState::Closed {
+            reason: CloseReason::NotConnected { error }
+        }
+    );
+    serving.await.unwrap();
+}
+
+/// The first packet of an SSH server whose only key is RSA: its KEXINIT (RFC
+/// 4253, 7.1), unencrypted.
+fn rsa_only_offer() -> Vec<u8> {
+    const KEXINIT: u8 = 20;
+    let mut payload = vec![KEXINIT];
+    payload.extend([0; 16]);
+    for names in [
+        "curve25519-sha256",
+        "rsa-sha2-512,rsa-sha2-256",
+        "aes256-gcm@openssh.com",
+        "aes256-gcm@openssh.com",
+        "hmac-sha2-256",
+        "hmac-sha2-256",
+        "none",
+        "none",
+        "",
+        "",
+    ] {
+        payload.extend(u32::try_from(names.len()).unwrap().to_be_bytes());
+        payload.extend(names.as_bytes());
+    }
+    // No guessed packet follows, then the reserved word.
+    payload.extend([0; 5]);
+    // At least 4 bytes, up to a multiple of 8 with the 5 before the payload.
+    let padding = 4 + (8 - (payload.len() + 5 + 4) % 8) % 8;
+    let length = u32::try_from(1 + payload.len() + padding).unwrap();
+    let mut packet = length.to_be_bytes().to_vec();
+    packet.push(u8::try_from(padding).unwrap());
+    packet.extend(payload);
+    packet.extend(vec![0; padding]);
+    packet
 }

@@ -11,6 +11,11 @@ pub enum ConnectError {
     #[error("{at} could not be reached: {reason}")]
     Unreachable { at: String, reason: String },
 
+    /// An SSH server answered, and it and the app have no algorithm in common,
+    /// as with a server whose only key is RSA. `reason` names what it offered.
+    #[error("the SSH server at {at} is too old to connect to: {reason}")]
+    NoCommonAlgorithm { at: String, reason: String },
+
     /// The SSH server does not accept the phone's key for that user.
     #[error("{at} does not accept this phone's SSH key")]
     SshKeyRefused { at: String },
@@ -38,7 +43,11 @@ pub enum ConnectError {
 
     /// The host and the app speak versions of the protocol that do not fit.
     #[error("{reason}")]
-    VersionMismatch { at: String, reason: String },
+    VersionMismatch {
+        at: String,
+        reason: String,
+        update: OutOfDate,
+    },
 
     /// The phone's keystore did not sign.
     #[error("the phone's SSH key could not sign: {reason}")]
@@ -48,23 +57,37 @@ pub enum ConnectError {
     #[error("{reason}")]
     InvalidOptions { reason: String },
 
+    /// The app closed the connection before it was made.
+    #[error("the connection to {at} was closed")]
+    Closed { at: String },
+
     /// Anything else.
     #[error("the connection to {at} failed: {reason}")]
     Failed { at: String, reason: String },
 }
 
-/// Why a request got no answer to use.
+/// Which side is to be updated for the two to talk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum OutOfDate {
+    App,
+    Host,
+}
+
+/// Why a request got no answer to use, or a subscription or stream was not
+/// begun.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum RequestError {
-    /// The host answered with an error. `code` is the protocol's `ErrorCode`.
+    /// The host answered with an error, or the protocol has no such channel
+    /// to ask on. `code` is the protocol's `ErrorCode`.
     #[error("{reason}")]
     Refused { code: String, reason: String },
 
-    /// The connection ended before the answer came.
-    #[error("the connection is closed")]
+    /// The connection is not open, or ended before the answer came.
+    #[error("the connection is not open")]
     Closed,
 
-    /// The payload is not JSON, or an answer has no JSON form.
+    /// The payload is not JSON or is too large to send, or an answer has no
+    /// JSON form.
     #[error("{reason}")]
     BadPayload { reason: String },
 }
@@ -80,6 +103,21 @@ pub enum SignError {
 impl From<uniffi::UnexpectedUniFFICallbackError> for SignError {
     fn from(error: uniffi::UnexpectedUniFFICallbackError) -> Self {
         Self::Keystore {
+            reason: error.reason,
+        }
+    }
+}
+
+/// What one of the app's listeners threw.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum ListenerError {
+    #[error("{reason}")]
+    Threw { reason: String },
+}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for ListenerError {
+    fn from(error: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        Self::Threw {
             reason: error.reason,
         }
     }

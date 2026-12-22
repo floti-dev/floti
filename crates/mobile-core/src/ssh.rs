@@ -109,6 +109,12 @@ impl SshSession {
                     offered: fingerprint(offered),
                 });
             }
+            (Err(russh::Error::NoCommonAlgo { kind, theirs, .. }), _, _) => {
+                return Err(ConnectError::NoCommonAlgorithm {
+                    at,
+                    reason: format!("its {kind:?} algorithms are {}", theirs.join(", ")),
+                });
+            }
             (Err(err), _, _) => return Err(unreachable(err.to_string())),
         };
         let server_key = offered.ok_or_else(|| unreachable("it proved no key".to_owned()))?;

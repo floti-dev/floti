@@ -1,4 +1,4 @@
-//! An isolated host with three fake sessions behind an SSH server on
+//! An isolated host with fake sessions behind an SSH server on
 //! loopback, for the phone app in an emulator to connect to.
 //!
 //! ```text
@@ -27,6 +27,9 @@ async fn main() {
     for folder in ["storefront", "mobile app", "release notes"] {
         world.start_session(folder).await;
     }
+    world
+        .start_conversation("live conversation", "Say something to the phone")
+        .await;
     println!(
         "listening on 127.0.0.1:{}, SSH host key {}",
         world.ssh().port(),
