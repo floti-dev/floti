@@ -1207,7 +1207,7 @@ OS's startup rule (`HostStartup::on_connect`):
 
 | OS | Starts the host on connect |
 |---|---|
-| Windows | always, except from an elevated login while the user has a desktop session there |
+| Windows | always: in the user's desktop session while they have one there, otherwise from the login |
 | WSL without systemd | when setup recorded `start-on-connect` in the data folder |
 | macOS, Linux | never: the host starts at sign-in |
 
@@ -1221,12 +1221,28 @@ login cannot start a Floti host that outlives it. Windows OpenSSH runs the
 login in session 0, which has no desktop, so nothing such a host runs can
 show a window on the desktop.
 
-OpenSSH gives an administrator's login the full, elevated token. While that
-user has a desktop session on the PC, `floti connect` from such a login
-starts nothing and says, on the line the desktop shows as the connection's
-error, `no Floti host is running there, and an administrator's SSH login
-does not start one while you are signed in at that PC, so open Floti on that
-PC.` With nobody signed in it starts the host elevated. The host's pipes,
+While the user has a desktop session on the PC, at the screen or over remote
+desktop, connected or not, `floti connect` starts the host there instead, as
+that user and not elevated, whichever login asks
+(`platform/startup/at_desktop.rs`). It registers a task with Task Scheduler,
+runs it, waits up to 20 s for the host to answer, and deletes the task
+whether or not it did. The task has no trigger, so nothing starts the host
+at sign-in. It runs `conhost.exe --headless <floti> start-host-at-desktop`,
+which opens no window, starts the host detached and ends. The host gets the
+desktop session's environment, with the `FLOTI_*_DIR` overrides and
+`FLOTI_CONFIG_READ_ONLY` as the login has them. The task, "Floti host start"
+with the process id of the `floti connect` and a random part, keeps its XML
+under `startup` in the data folder while it exists: when a connection is cut
+before it deletes its task, the next `floti connect` and `floti uninstall`
+find it by that file and delete it.
+
+When no host comes up there, a login that is not elevated starts one itself,
+as with nobody signed in. An elevated one starts none and says, on the line
+the desktop shows as the connection's error, `the Floti host could not be
+started at that PC's desktop (<why>), so open Floti on that PC.`
+
+OpenSSH gives an administrator's login the full, elevated token, so with
+nobody signed in at the PC it starts the host elevated. The host's pipes,
 the keeper's pipe and its owner-only files carry a Medium mandatory label
 (`S:(ML;;NW;;;ME)`, set as each is made, which needs no privilege), so the
 same user's desktop client, which runs at Medium, is served by that host.
@@ -1236,9 +1252,12 @@ every OS, and from an SSH session on macOS and Linux, where it starts at
 sign-in; on Windows an SSH session is how another computer starts it.
 
 The rule is unit-tested with each login faked (`platform/startup/tests.rs`),
-and a test build alone reads `FLOTI_TEST_LOGIN` (`plain`, `elevated` or
-`elevated-at-desktop`) for the login `floti connect` decides by, since CI's
-Windows runners run tests elevated with a desktop session. The connection
+and a test build alone reads `FLOTI_TEST_LOGIN` (`plain`, `at-desktop`,
+`elevated` or `elevated-at-desktop`) for the login `floti connect` decides
+by, since CI's Windows runners run tests elevated with a desktop session. A
+test build's `floti connect` reaches no Task Scheduler
+(`at_desktop::task_scheduler`): the task is tested against a fake one, and
+the step it runs as a program of its own (`tests/it/console.rs`). The connection
 closing is tested with a job that ends what it holds when it closes and lets
 a program break away, as sshd's does (`floti-fake-program --in-job`, in
 `tests/it/remote.rs`).
@@ -1523,7 +1542,8 @@ half-working, and the next run carries on where it stopped:
    `default.target.wants` link go by hand). On Windows, which registers
    none, the logon task "Floti host" an earlier floti registered, when
    `schtasks /Query` lists it (`schtasks /Delete`, never `/End`), and its XML
-   under the data folder (`remove_leftover_task`). In a WSL distro without
+   under the data folder (`remove_leftover_task`), and a task a cut `floti
+   connect` left (`at_desktop::remove_left`). In a WSL distro without
    systemd, the record that has `floti connect` start the host goes instead.
    **Lingering is left on**: it is a per-user setting other services may rely
    on, so a Linux computer with it on gets one line saying so and that

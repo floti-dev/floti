@@ -39,6 +39,8 @@ use floti_host::uninstall::{
 /// is registered, and forgets it once a command takes it out.
 struct FakeOs {
     registered: Cell<bool>,
+    /// The task a cut `floti connect` left, while it is there.
+    start_task: RefCell<Option<&'static str>>,
     ran: RefCell<Vec<String>>,
 }
 
@@ -47,6 +49,26 @@ impl SignInSystem for FakeOs {
         let line = command.described();
         self.ran.borrow_mut().push(line.clone());
         let registered = self.registered.get();
+        if let Some(task) = *self.start_task.borrow()
+            && line == "schtasks /Query /FO CSV /NH"
+        {
+            return Ok(Ran {
+                success: true,
+                stdout: format!("\"\\{task}\",\"N/A\",\"Ready\"\r\n"),
+                stderr: String::new(),
+            });
+        }
+        if self
+            .start_task
+            .borrow_mut()
+            .take_if(|task| line == format!("schtasks /Delete /TN {task} /F"))
+            .is_some()
+        {
+            return Ok(Ran {
+                success: true,
+                ..Ran::default()
+            });
+        }
         let answer = |success: bool, stdout: &str| Ran {
             success,
             stdout: stdout.to_owned(),
@@ -118,6 +140,7 @@ impl Default for FakeSystem {
             alive: Vec::new(),
             os: FakeOs {
                 registered: Cell::new(false),
+                start_task: RefCell::default(),
                 ran: RefCell::default(),
             },
             closed: RefCell::default(),
@@ -495,6 +518,25 @@ fn a_first_run_removes_what_install_put_there_in_order_and_keeps_the_data() {
     assert!(world.folders.data.join("floti.db").exists());
     assert!(world.folders.config.join("settings.json").exists());
     assert!(system.secrets_asked.borrow().is_empty());
+}
+
+#[test]
+fn a_task_a_cut_connection_left_goes_and_is_said() {
+    let (world, system) = World::installed();
+    if !matches!(world.start, HostStart::WhenNeeded { .. }) {
+        return;
+    }
+    let name = "Floti host start 12-0123456789abcdef";
+    let record = world.entry_file().with_file_name(format!("{name}.xml"));
+    std::fs::write(&record, "<Task/>").unwrap();
+    system.os.start_task.replace(Some(name));
+
+    let ran = world.run(&system, false);
+    assert_eq!(ran.code, 0, "{}", ran.err);
+    let said = "sign-in entry: removed (task that starts the host at the desktop)";
+    assert!(ran.lines().contains(&said), "{}", ran.out);
+    assert!(system.os.start_task.borrow().is_none());
+    assert!(!record.exists());
 }
 
 #[test]

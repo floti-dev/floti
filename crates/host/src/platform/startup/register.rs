@@ -1,6 +1,8 @@
 //! Registering a start-at-sign-in definition with the OS's per-user
 //! mechanism, and starting the host through it, for `floti setup`. Windows
-//! registers nothing ([`HostStart::WhenNeeded`]).
+//! registers nothing for it ([`HostStart::WhenNeeded`]); the task that
+//! starts a host at its desktop for `floti connect` is
+//! [`at_desktop`](super::at_desktop)'s.
 //!
 //! - The LaunchAgent: the property list goes in `~/Library/LaunchAgents`,
 //!   replacing the one there. When this user's GUI domain (`gui/<uid>`)
@@ -66,14 +68,14 @@ pub struct OsCommand {
 }
 
 impl OsCommand {
-    fn new(program: &str, args: &[&str]) -> Self {
+    pub(super) fn new(program: &str, args: &[&str]) -> Self {
         Self {
             program: program.to_owned(),
             args: args.iter().map(OsString::from).collect(),
         }
     }
 
-    fn arg(mut self, arg: impl Into<OsString>) -> Self {
+    pub(super) fn arg(mut self, arg: impl Into<OsString>) -> Self {
         self.args.push(arg.into());
         self
     }
@@ -125,6 +127,12 @@ pub trait SignInSystem {
     fn inside_wsl(&self) -> bool {
         false
     }
+
+    /// The SID of the user this process runs as, for a task to name. Only
+    /// Windows has one.
+    fn user_sid(&self) -> io::Result<String> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
 }
 
 /// Whether the user's systemd service manager answers here: `systemctl
@@ -167,6 +175,10 @@ impl SignInSystem for NativeSystem {
         use crate::platform::folders::UserEnv;
         use crate::platform::wsl::{Native as NativeWsl, WslSide};
         NativeWsl.inside(&UserEnv::from_process())
+    }
+
+    fn user_sid(&self) -> io::Result<String> {
+        super::signin::user_sid()
     }
 }
 
@@ -695,7 +707,7 @@ pub fn lingering_on(system: &dyn SignInSystem) -> bool {
 }
 
 /// Removes `file`, a file or a link, and answers whether it was there.
-fn remove_file(file: &Path) -> Result<bool, String> {
+pub(super) fn remove_file(file: &Path) -> Result<bool, String> {
     match std::fs::remove_file(file) {
         Ok(()) => Ok(true),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
@@ -732,7 +744,7 @@ fn ran(system: &dyn SignInSystem, command: &OsCommand) -> Result<Ran, String> {
 }
 
 /// Runs `command`, which must succeed.
-fn must(system: &dyn SignInSystem, command: &OsCommand) -> Result<Ran, String> {
+pub(super) fn must(system: &dyn SignInSystem, command: &OsCommand) -> Result<Ran, String> {
     let ran = ran(system, command)?;
     if ran.success {
         return Ok(ran);

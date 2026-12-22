@@ -403,7 +403,7 @@ fn s5_on_macos_and_linux_connect_starts_a_host_only_where_setup_recorded_it_what
 }
 
 #[test]
-fn on_windows_connect_starts_a_host_without_the_ssh_variables_whether_setup_recorded_it_or_not() {
+fn on_windows_with_nobody_at_the_desktop_the_login_starts_a_host_without_the_ssh_variables() {
     let start = OnConnect::Start {
         env_remove: &["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"],
     };
@@ -419,16 +419,7 @@ fn on_windows_connect_starts_a_host_without_the_ssh_variables_whether_setup_reco
                 elevated: Some(true),
                 desktop_session: Some(false),
             },
-            // Signed in at the desktop, not elevated.
-            SaidLogin {
-                elevated: Some(false),
-                desktop_session: Some(true),
-            },
-            // What Windows would not tell counts as none.
-            SaidLogin {
-                elevated: None,
-                desktop_session: Some(true),
-            },
+            // A desktop session Windows would not tell of counts as none.
             SaidLogin {
                 elevated: Some(true),
                 desktop_session: None,
@@ -444,21 +435,24 @@ fn on_windows_connect_starts_a_host_without_the_ssh_variables_whether_setup_reco
 }
 
 #[test]
-fn on_windows_an_elevated_login_while_the_user_is_at_the_desktop_starts_nothing_and_says_to_open_floti_there()
+fn on_windows_with_the_user_at_the_desktop_the_host_starts_there_and_an_elevated_login_never_starts_it_itself()
  {
-    let login = SaidLogin {
-        elevated: Some(true),
-        desktop_session: Some(true),
-    };
     for recorded in [false, true] {
-        let OnConnect::Refuse(why) =
-            windows::Native.on_connect(&data_folder(recorded).data, &login)
-        else {
-            panic!("an elevated login at the desktop would start a host");
-        };
-        assert_eq!(why, windows::ELEVATED_AT_DESKTOP);
-        assert_one_sentence(why);
-        assert!(why.ends_with("so open Floti on that PC."), "{why}");
+        for (elevated, or_from_login) in [
+            (Some(true), None),
+            (Some(false), Some(&super::SSH_VARS[..])),
+            (None, Some(&super::SSH_VARS[..])),
+        ] {
+            let login = SaidLogin {
+                elevated,
+                desktop_session: Some(true),
+            };
+            assert_eq!(
+                windows::Native.on_connect(&data_folder(recorded).data, &login),
+                OnConnect::StartAtDesktop { or_from_login },
+                "recorded: {recorded}, {login:?}"
+            );
+        }
     }
 }
 
@@ -466,6 +460,7 @@ fn on_windows_an_elevated_login_while_the_user_is_at_the_desktop_starts_nothing_
 fn the_test_login_variable_says_the_login_connect_decides_by() {
     for (said, elevated, desktop_session) in [
         ("plain", false, false),
+        ("at-desktop", false, true),
         ("elevated", true, false),
         ("elevated-at-desktop", true, true),
     ] {

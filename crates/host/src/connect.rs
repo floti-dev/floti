@@ -19,15 +19,19 @@
 //! Standard output carries the host's bytes and nothing else. Every other
 //! word goes to standard error as one line, starting `floti connect: `. With
 //! no host running, this OS's startup rule says what it does
-//! ([`startup::on_connect`]). On Windows it starts the host, except from an
-//! elevated login while the user has a desktop session there, where it says
-//! to open Floti on that PC. On macOS and Linux it starts one only where
+//! ([`startup::on_connect`]). On Windows it starts the host: in the user's
+//! desktop session, not elevated, while they are signed in at the PC
+//! ([`at_desktop`]), and otherwise from this login. Where none comes up at
+//! the desktop, an elevated login says to open Floti on that PC, and any
+//! other starts it itself. On macOS and Linux it starts one only where
 //! `floti setup` recorded that the host starts on connect
 //! ([`START_ON_CONNECT_FILE`], in a WSL distro with no systemd user manager),
 //! and otherwise says no host is running. It starts `floti host` detached,
 //! outside its own tie, so the host outlives this connection, waits for it
-//! to answer, then relays. The host still refuses to start as root or a
-//! Windows service account, and on macOS and Linux from an SSH session.
+//! to answer, then relays. It also deletes what an earlier connection, cut
+//! while it started a host at the desktop, left in Task Scheduler.
+//! The host still refuses to start as root or a Windows service account, and
+//! on macOS and Linux from an SSH session.
 //!
 //! `floti connect --host-key` prints the host's public key, as 64 hex
 //! digits on one line, for a device that has pinned no host yet to hold the
@@ -46,7 +50,7 @@ use crate::client::is_closed;
 use crate::platform::folders::{self, UserEnv};
 use crate::platform::process_tree::{self, ProcessTree};
 use crate::platform::socket::{LocalSocket, Native as NativeSocket};
-use crate::platform::startup::{self, OnConnect};
+use crate::platform::startup::{self, OnConnect, at_desktop};
 use crate::server::{host_public_key, relay_endpoint};
 
 /// How `floti connect` ended, which is its exit status.
@@ -139,6 +143,10 @@ async fn relay(env: &UserEnv) -> ConnectExit {
         Err(err) => return fail(ConnectExit::Failed, &err.to_string()),
     };
     let endpoint = relay_endpoint(&folders);
+    let scheduler = at_desktop::task_scheduler();
+    // A task Task Scheduler will not delete runs nothing by itself, and is
+    // no reason to refuse the connection.
+    let _ = at_desktop::remove_left(&scheduler, &folders.data, &at_desktop::may_run);
     let socket = match NativeSocket.connect(&endpoint).await {
         Ok(socket) => socket,
         Err(_) => match startup::on_connect(env, &folders.data) {
@@ -148,8 +156,21 @@ async fn relay(env: &UserEnv) -> ConnectExit {
                     Err(why) => return fail(ConnectExit::NoHost, &why),
                 }
             }
+            OnConnect::StartAtDesktop { or_from_login } => {
+                let at_the_desktop = start_at_desktop(&scheduler, env, &folders.data, &endpoint);
+                let started = match (at_the_desktop.await, or_from_login) {
+                    (Ok(socket), _) => Ok(socket),
+                    (Err(_), Some(env_remove)) => {
+                        start_host(&endpoint, env_remove, START_DEADLINE).await
+                    }
+                    (Err(why), None) => Err(at_desktop::refusal(&why)),
+                };
+                match started {
+                    Ok(socket) => socket,
+                    Err(why) => return fail(ConnectExit::NoHost, &why),
+                }
+            }
             OnConnect::NoHost => return no_host(),
-            OnConnect::Refuse(why) => return fail(ConnectExit::NoHost, why),
         },
     };
     let (mut from_host, mut to_host) = tokio::io::split(socket);
@@ -231,8 +252,36 @@ pub const ENDS_WITH_LOGIN: &str = "this login cannot start a Floti host that out
 /// How long `floti connect` waits for a host it started to answer.
 pub const START_DEADLINE: Duration = Duration::from_secs(60);
 
+/// How long it waits for one it started at the desktop: less than a client
+/// waits for `floti connect` (the phone app 30 s), so its user sees why.
+pub const DESKTOP_START_DEADLINE: Duration = Duration::from_secs(20);
+
 /// How often it looks.
 const LOOK_AGAIN: Duration = Duration::from_millis(100);
+
+/// Starts `floti host`, this executable, in the user's desktop session
+/// ([`at_desktop::start`]), and waits up to [`DESKTOP_START_DEADLINE`] for it
+/// to answer on `endpoint`.
+async fn start_at_desktop(
+    scheduler: &dyn startup::register::SignInSystem,
+    env: &UserEnv,
+    data: &std::path::Path,
+    endpoint: &crate::platform::socket::Endpoint,
+) -> Result<crate::platform::socket::LocalStream, String> {
+    let exe = std::env::current_exe()
+        .map_err(|err| format!("could not tell where this floti is: {err}"))?;
+    let answered = async {
+        let deadline = Instant::now() + DESKTOP_START_DEADLINE;
+        loop {
+            match NativeSocket.connect(endpoint).await {
+                Ok(socket) => return Some(socket),
+                Err(_) if Instant::now() >= deadline => return None,
+                Err(_) => tokio::time::sleep(LOOK_AGAIN).await,
+            }
+        }
+    };
+    at_desktop::start(scheduler, env, &exe, data, answered).await
+}
 
 /// Starts `floti host`, this executable, detached
 /// ([`ProcessTree::start_detached`](crate::platform::process_tree::ProcessTree::start_detached)):

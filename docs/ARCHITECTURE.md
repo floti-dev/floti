@@ -322,12 +322,16 @@ means it is not showing.
   SSH login. A login whose job would not let it go starts none and says so.
   OpenSSH runs a login in session 0, with no desktop, so nothing such a host
   runs shows a window there; Floti opened at the desktop connects to it as
-  to any host. An administrator's login gets the full, elevated token:
-  `floti connect` there starts nothing while the user has a desktop session
-  (`TokenElevation`, then `desktop_session`), and says to open Floti on that
-  PC; with nobody signed in it starts the host, whose pipes and owner-only
-  files carry a Medium integrity label (`UserOnlyDescriptor`), so the same
-  user's desktop client, at Medium, is served by it.
+  to any host. While the user has a desktop session there, `floti connect`
+  starts the host in it instead, not elevated, through a Task Scheduler task
+  with no trigger that it deletes once the host answers
+  (`platform/startup/at_desktop.rs`); the host has the desktop session's
+  environment. When none comes up there, an elevated login starts none and
+  says to open Floti on that PC, and any other starts it itself. An
+  administrator's login gets the full, elevated token, so with nobody signed
+  in it starts an elevated host, whose pipes and owner-only files carry a
+  Medium integrity label (`UserOnlyDescriptor`), so the same user's desktop
+  client, at Medium, is served by it.
 
 ## The phone app
 
