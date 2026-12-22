@@ -15,9 +15,10 @@
 //! that was interrupted, with what was said before it stopped),
 //! `created_at` and `content`, and for a model's step `tool_calls`, each
 //! `{name, args}` with its arguments decoded. A prompt is a `USER_INPUT`
-//! step; an answer is a `PLANNER_RESPONSE`'s content, and each of its tool
-//! calls becomes a one-line marker naming the tool. A tool's output
-//! (`GENERIC`) and agy's own messages (`SYSTEM_MESSAGE`) are nobody's turn.
+//! step, wrapped by agy ([`asked`]); an answer is a `PLANNER_RESPONSE`'s
+//! content, and each of its tool calls becomes a one-line marker naming the
+//! tool. A tool's output (`GENERIC`) and agy's own messages
+//! (`SYSTEM_MESSAGE`) are nobody's turn.
 //!
 //! A conversation's folder is the one agy started in, the first of its
 //! `WorkspaceURIs` in `cache/conversation_metadata.json` (the rest are its
@@ -371,10 +372,10 @@ fn step_messages(id: &str, at: usize, step: &Value) -> Vec<ArchiveMessage> {
         thinking: false,
     };
     match field("type") {
-        Some("USER_INPUT") if !content.is_empty() => vec![message(
+        Some("USER_INPUT") if !asked(content).is_empty() => vec![message(
             format!("{id}:{at}"),
             ArchiveRole::User,
-            content.to_owned(),
+            asked(content).to_owned(),
         )],
         Some("PLANNER_RESPONSE") => {
             let mut said = Vec::new();
@@ -399,6 +400,31 @@ fn step_messages(id: &str, at: usize, step: &Value) -> Vec<ArchiveMessage> {
         }
         _ => Vec::new(),
     }
+}
+
+/// What the person wrote in a `USER_INPUT` step's `content`. agy records it
+/// inside `<USER_REQUEST>`, then its own `<ADDITIONAL_METADATA>` and at times
+/// `<USER_SETTINGS_CHANGE>`, none of it escaped: the request ends where the
+/// last of its closing tags has agy's elements or nothing after it, so one
+/// the person wrote does not cut it short. Content agy did not wrap is the
+/// person's as it is.
+pub(super) fn asked(content: &str) -> &str {
+    const CLOSE: &str = "</USER_REQUEST>";
+    let content = content.trim();
+    let Some(request) = content.strip_prefix("<USER_REQUEST>") else {
+        return content;
+    };
+    let end = request
+        .rmatch_indices(CLOSE)
+        .find(|(at, _)| {
+            let after = request[at + CLOSE.len()..].trim_start();
+            after.is_empty()
+                || after.starts_with("<ADDITIONAL_METADATA>")
+                || after.starts_with("<USER_SETTINGS_CHANGE>")
+        })
+        .or_else(|| request.rmatch_indices(CLOSE).next())
+        .map_or(request.len(), |(at, _)| at);
+    request[..end].trim()
 }
 
 /// What a tool call is called: its name, and for an MCP tool the server and

@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use super::history::{item, kind, shown_prompt};
 use crate::agent::live::{
-    BlockChange, RecordReader, block, joined_texts, parse_line, tool_call, tool_result,
+    BlockChange, RecordReader, block, joined_texts, parse_line, prompt, tool_call, tool_result,
     tool_subject,
 };
 use crate::agent::transcript::parse_instant;
@@ -81,7 +81,7 @@ impl RecordReader for Reader {
             let text = text.trim().to_owned();
             (!text.is_empty()).then(|| {
                 let body = match role {
-                    ArchiveRole::User => BlockBody::User { text },
+                    ArchiveRole::User => return prompt(id.clone(), when, &text),
                     ArchiveRole::Assistant if thinking => BlockBody::Thinking { text },
                     ArchiveRole::Assistant => BlockBody::Assistant { text },
                 };
@@ -226,6 +226,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::agent::live::peer_message;
+    use crate::session::SessionId;
 
     fn line(kind: &str, payload: Value) -> Value {
         json!({ "timestamp": "2026-10-09T08:53:20.000Z", "type": kind, "payload": payload })
@@ -330,6 +332,22 @@ mod tests {
             &[line("event_msg", json!({ "type": "item_completed" }))],
         );
         assert_eq!(told(&next), told_as(&[("c:0", "user: fix it")]));
+    }
+
+    #[test]
+    fn another_sessions_message_is_its_senders_row_however_it_is_recorded() {
+        let typed = peer_message("docs", SessionId(4), "Merged.");
+        let read = read(
+            &mut Reader::new("c"),
+            0,
+            &[
+                given(&typed),
+                line("event_msg", json!({ "type": "item_completed" })),
+                showed(&typed),
+            ],
+        );
+        let row = "Message from docs(Merged.) Done Some(\"Merged.\")";
+        assert_eq!(told(&read), told_as(&[("c:0", row), ("c:2", row)]));
     }
 
     #[test]

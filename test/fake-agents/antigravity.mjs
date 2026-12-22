@@ -86,7 +86,8 @@
 //   step a line (`step_index`, `source`, `type`, `status`, `created_at`,
 //   `content`; a model's step adds `model`, its token counts and
 //   `tool_calls` with each call's args decoded). A prompt is a `USER_INPUT`
-//   step and its answer a `PLANNER_RESPONSE`; a tool call is a
+//   step, inside `<USER_REQUEST>` with agy's own `<ADDITIONAL_METADATA>` after
+//   it, and its answer a `PLANNER_RESPONSE`; a tool call is a
 //   `PLANNER_RESPONSE` naming it, then a `GENERIC` step with its output where
 //   it ran; an interrupted turn ends on a `CANCELED` `PLANNER_RESPONSE` with
 //   what it had said. `--conversation <id>` appends to that conversation's
@@ -634,6 +635,17 @@ function recordConversation() {
 
 recordConversation()
 
+/** A prompt as agy records it: what was typed, then what agy adds. */
+function wrapped(line) {
+  const metadata = `The current local time is: ${new Date().toISOString()}.`
+  return `<USER_REQUEST>\n${line}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n${metadata}\n</ADDITIONAL_METADATA>`
+}
+
+/** What was typed, out of a prompt as {@link wrapped} records it. */
+function unwrapped(content) {
+  return /^<USER_REQUEST>\n([^]*)\n<\/USER_REQUEST>\n<ADDITIONAL_METADATA>/.exec(content)?.[1] ?? content
+}
+
 /** Appends one step to the transcript, as agy writes it. */
 function recordStep(type, status, content, extra = {}) {
   const source = type === 'USER_INPUT' ? 'USER_EXPLICIT' : type === 'PLANNER_RESPONSE' ? 'MODEL' : 'SYSTEM'
@@ -650,7 +662,7 @@ function recordStep(type, status, content, extra = {}) {
 /** On a resume, the earlier turns as its TUI redraws them. */
 function redrawEarlierTurns() {
   for (const step of transcriptSteps()) {
-    if (step.type === 'USER_INPUT') out(`> ${String(step.content)}\r\n`)
+    if (step.type === 'USER_INPUT') out(`> ${unwrapped(String(step.content))}\r\n`)
     else if (step.type === 'PLANNER_RESPONSE' && step.content !== '') out(`${String(step.content)}\r\n\r\n`)
   }
 }
@@ -968,7 +980,7 @@ function ask(prompt, answered) {
 function useTool({ line, call, entry, perform, settle }) {
   toolTurn = true
   turnBegan(line)
-  recordStep('USER_INPUT', 'DONE', line)
+  recordStep('USER_INPUT', 'DONE', wrapped(line))
   recordStep('PLANNER_RESPONSE', 'DONE', '', { tool_calls: [{ name: call.name, args: call.args }] })
   stepIdx += 1
   const toolCall = { args: call.args, id: `call_${randomUUID()}`, name: call.name }
@@ -1119,7 +1131,7 @@ function run(line) {
   if (command === '/crash') return exit(/^-?[0-9]+$/.test(arg ?? '') ? Number(arg) : 3)
   if (command === '/busy') {
     if (runningTurns.length === 0) turnBegan(line)
-    recordStep('USER_INPUT', 'DONE', line)
+    recordStep('USER_INPUT', 'DONE', wrapped(line))
     const running = { held: arg === 'hold', timer: null }
     runningTurns.push(running)
     if (!running.held) running.timer = setTimeout(() => endTurn(running, 'Done.'), Number(arg) || 1000)
@@ -1170,7 +1182,7 @@ function run(line) {
 /** A prompt, as a turn: working, answered, done. */
 function prompt(line) {
   turnBegan(line)
-  recordStep('USER_INPUT', 'DONE', line)
+  recordStep('USER_INPUT', 'DONE', wrapped(line))
   recordStep('PLANNER_RESPONSE', 'DONE', `Noted: ${line}`)
   answer(`Noted: ${line}`)
   turnEnded()

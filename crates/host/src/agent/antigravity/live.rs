@@ -13,9 +13,9 @@ use std::collections::VecDeque;
 use floti_protocol::channels::sessions::{BlockBody, ConversationBlock};
 use serde_json::Value;
 
-use super::history::tool_name;
+use super::history::{asked, tool_name};
 use crate::agent::live::{
-    BlockChange, RecordReader, block, parse_line, tool_call, tool_result, tool_subject,
+    BlockChange, RecordReader, block, parse_line, prompt, tool_call, tool_result, tool_subject,
 };
 use crate::agent::transcript::parse_instant;
 
@@ -70,9 +70,9 @@ impl RecordReader for Reader {
         match field("type") {
             Some("USER_INPUT") => {
                 self.give_up(changes);
-                if !content.is_empty() {
-                    let text = content.to_owned();
-                    changes.push(BlockChange::New(block(id, when, BlockBody::User { text })));
+                let text = asked(content);
+                if !text.is_empty() {
+                    changes.push(BlockChange::New(prompt(id, when, text)));
                 }
             }
             Some("PLANNER_RESPONSE") => {
@@ -146,6 +146,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::agent::live::peer_message;
+    use crate::session::SessionId;
 
     fn step(kind: &str, extra: Value) -> Value {
         let mut step = json!({
@@ -260,6 +262,37 @@ mod tests {
                 changed(
                     "c:1.2",
                     call("docs/find", "tail", Failed, Some("no server"))
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_prompt_is_read_out_of_agys_wrapper_and_another_sessions_message_is_its_senders_row() {
+        let wrapped = |text: &str| {
+            let content = format!(
+                "<USER_REQUEST>\n{text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nnoon\n</ADDITIONAL_METADATA>"
+            );
+            step("USER_INPUT", json!({ "content": content }))
+        };
+        let typed = peer_message("docs", SessionId(4), "Merged.");
+        assert_eq!(
+            read(&[wrapped("look"), wrapped(&typed), wrapped("")]),
+            [
+                new(
+                    "c:0",
+                    BlockBody::User {
+                        text: "look".into()
+                    }
+                ),
+                new(
+                    "c:1",
+                    call(
+                        "Message from docs",
+                        "Merged.",
+                        ToolState::Done,
+                        Some("Merged.")
+                    )
                 ),
             ]
         );

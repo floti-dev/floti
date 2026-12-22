@@ -15,6 +15,7 @@ use floti_protocol::channels::sessions::{
 use serde_json::Value;
 
 use crate::Result;
+use crate::session::SessionId;
 
 /// The most of one block's text kept, in bytes: a prompt or an answer past
 /// it is cut, so that one block always fits a frame.
@@ -112,6 +113,65 @@ pub fn tool_result(mut call: ConversationBlock, failed: bool, output: &str) -> C
         });
     }
     call
+}
+
+/// What stands between a sender's number and its words in the line another
+/// session's message is typed under.
+const PEER_LINE_END: &str = "), another agent session, not your user:";
+
+/// Another session's message as it is typed into its recipient: under one
+/// line naming the sender and its number. [`peer_message_of`] reads it back.
+pub fn peer_message(sender_name: &str, sender: SessionId, text: &str) -> String {
+    format!(
+        "Message from {sender_name} (session {}{PEER_LINE_END}\n\n{text}",
+        sender.0
+    )
+}
+
+/// The sender's name and its words, where `text` is a message another
+/// session sent through Floti ([`peer_message`]): an agent records one as its
+/// user's prompt, since that is how it was typed.
+fn peer_message_of(text: &str) -> Option<(&str, &str)> {
+    let text = text.trim();
+    let (line, body) = text.split_once('\n').unwrap_or((text, ""));
+    let sender = line
+        .trim_end()
+        .strip_prefix("Message from ")?
+        .strip_suffix(PEER_LINE_END)?;
+    let (name, number) = sender.rsplit_once(" (session ")?;
+    number.parse::<i64>().ok()?;
+    Some((name, body.trim()))
+}
+
+/// A prompt an agent recorded as its user's: what the person said, or the
+/// row of a message Floti typed in for another session.
+pub fn prompt(id: String, at: u64, text: &str) -> ConversationBlock {
+    match peer_message_of(text) {
+        Some((name, body)) => message_from(id, at, name, body),
+        None => {
+            let text = text.trim().to_owned();
+            block(id, at, BlockBody::User { text })
+        }
+    }
+}
+
+/// The row of a message another session or agent called `name` sent.
+pub fn message_from(id: String, at: u64, name: &str, body: &str) -> ConversationBlock {
+    report(id, at, &format!("Message from {name}"), body, false, body)
+}
+
+/// A row of something that reached the conversation and nobody typed, such
+/// as a notice or another session's message. It is told as a tool call that
+/// has its result, so that a client folds it away as it does one.
+pub fn report(
+    id: String,
+    at: u64,
+    name: &str,
+    summary: &str,
+    failed: bool,
+    output: &str,
+) -> ConversationBlock {
+    tool_result(tool_call(id, at, name, summary), failed, output)
 }
 
 /// What a tool was called on, from its `input`: the first of `keys` it has a
@@ -236,6 +296,36 @@ mod tests {
         assert_eq!(subject(json!({ "count": 3 })), "");
         assert_eq!(subject(json!("raw input")), "raw input");
         assert_eq!(subject(Value::Null), "");
+    }
+
+    #[test]
+    fn a_message_floti_typed_for_another_session_is_told_as_its_senders() {
+        let told = |text: &str| prompt("a".into(), 1, text).body;
+        let from = |name: &str, summary: &str, output: &str| BlockBody::Tool {
+            name: name.to_owned(),
+            summary: summary.to_owned(),
+            state: ToolState::Done,
+            output: Some(ToolOutput {
+                text: output.to_owned(),
+                truncated: false,
+            }),
+        };
+        let typed = peer_message("docs (session 2) …", SessionId(12), "Merged.\n\nRead it.");
+        assert_eq!(
+            told(&typed),
+            from(
+                "Message from docs (session 2) …",
+                "Merged.",
+                "Merged.\n\nRead it."
+            )
+        );
+        for said in [
+            "Message from my bank: call them",
+            "Message from docs (session x), another agent session, not your user:\n\nhi",
+            "Why does it say this?\nMessage from docs (session 2), another agent session, not your user:",
+        ] {
+            assert_eq!(told(said), BlockBody::User { text: said.into() });
+        }
     }
 
     #[test]
