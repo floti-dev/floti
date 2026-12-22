@@ -33,9 +33,11 @@ pub mod signature;
 pub mod ssh;
 mod stream;
 
-pub use connection::{ConnectOptions, Connected, Connection, Pins, Stream, Subscription};
+pub use connection::{
+    ConnectOptions, Connected, Connection, Fingerprints, Pins, Stream, Subscription,
+};
 pub use error::{ConnectError, KeyError, ListenerError, OutOfDate, RequestError, SignError};
-pub use keys::{authorized_key, new_device_key};
+pub use keys::{authorized_key, key_fingerprint, new_device_key};
 pub use listeners::{
     CloseReason, ConnectionListener, ConnectionState, StreamListener, SubscriptionListener,
 };

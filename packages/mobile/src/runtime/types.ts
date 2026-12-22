@@ -1,0 +1,221 @@
+/**
+ * What the app reads and asks of its hosts. Everything here is plain
+ * TypeScript: nothing in this folder imports React, React Native or the core,
+ * so its rules are tested by stepping a clock.
+ */
+import type {
+  BackendId,
+  EventChannels,
+  RequestChannels,
+  StreamChannels,
+  Welcome
+} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+
+/** Names a host in this app. Made when the user adds it, and never reused. */
+export type HostId = string
+
+/** A host as the user added it. */
+export interface HostAddress {
+  readonly host: string
+  readonly port: number
+  readonly user: string
+}
+
+export interface Host {
+  readonly id: HostId
+  readonly name: string
+  readonly address: HostAddress
+}
+
+/**
+ * Why a host is not connected, one kind for each thing the user would do about
+ * it. `reason` is the core's own sentence, for the details line.
+ */
+export type HostProblem =
+  | { readonly kind: 'noNetwork' }
+  | { readonly kind: 'unreachable'; readonly reason: string }
+  | { readonly kind: 'noCommonAlgorithm'; readonly reason: string }
+  | { readonly kind: 'sshKeyRefused' }
+  | { readonly kind: 'sshHostKeyChanged'; readonly pinned: string; readonly offered: string }
+  | { readonly kind: 'flotiNotFound' }
+  | { readonly kind: 'noHostRunning' }
+  | { readonly kind: 'hostKeyChanged'; readonly pinned: string }
+  | { readonly kind: 'versionMismatch'; readonly update: 'app' | 'host' }
+  | { readonly kind: 'signingFailed'; readonly reason: string }
+  | { readonly kind: 'hostClosed' }
+  | { readonly kind: 'lost'; readonly reason: string }
+  | { readonly kind: 'failed'; readonly reason: string }
+
+/** Where a host stands. Only `online` is live; what is shown in any other state is from before. */
+export type HostState =
+  /**
+   * An attempt is under way: `reaching` the computer over SSH, then, logged in,
+   * `asking` for the Floti host there. `after` is what ended the last
+   * connection or attempt, or null at the first.
+   */
+  | { readonly state: 'connecting'; readonly step: 'reaching' | 'asking'; readonly after: HostProblem | null }
+  | { readonly state: 'online'; readonly welcome: Welcome }
+  /**
+   * Nothing is under way. With `retries`, the app tries again by itself;
+   * without, only the user can fix it, and it waits for `retry()`.
+   */
+  | { readonly state: 'offline'; readonly problem: HostProblem; readonly retries: boolean }
+
+/** What the last connection to a host left to show of it. */
+export interface HostFacts {
+  /** The SSH server's key, pinned, as `ssh-keygen -l` writes it. */
+  readonly sshHostKey: string
+  /** The Floti host's key, pinned. */
+  readonly flotiHostKey: string
+  /** The Floti host's version. */
+  readonly version: string
+}
+
+/** A value that changes, in the shape `useSyncExternalStore` takes. */
+export interface Store<T> {
+  /** The same object until it changes. */
+  get(): T
+  /** Calls `listener` at each change. Answers how to stop. */
+  subscribe(listener: () => void): () => void
+}
+
+/** What a session is doing, in the words the app shows. */
+export type SessionState = 'working' | 'waiting' | 'idle' | 'error' | 'unknown'
+
+/** One running session on one host. */
+export interface HostSession {
+  /** The host's id for it, the `hostSessionId` its channels take. */
+  readonly id: number
+  readonly name: string
+  /** What it is doing, in its agent's words, or null. */
+  readonly title: string | null
+  readonly backend: BackendId
+  readonly folder: string
+  readonly branch: string | null
+  /** The session that started it, or null. */
+  readonly parentId: number | null
+  readonly parentName: string | null
+  /** The command line it runs, for a command a session started; null for an agent. */
+  readonly command: string | null
+  readonly state: SessionState
+  /** When it came to `state`, epoch ms, or null where its agent does not say. */
+  readonly since: number | null
+  /** What a `waiting` session waits on, or an `error`'s message, in the agent's words. */
+  readonly detail: string | null
+}
+
+/** A host's running sessions. */
+export interface HostSessions {
+  /** Parents before their children, otherwise oldest first. */
+  readonly list: readonly HostSession[]
+  /** When the host last said so, epoch ms, or null when it never has. */
+  readonly asOf: number | null
+}
+
+export type RequestChannel = keyof RequestChannels
+export type EventChannel = keyof EventChannels
+export type StreamChannel = keyof StreamChannels
+
+export type RequestOf<C extends RequestChannel> = RequestChannels[C]['request']
+export type ResponseOf<C extends RequestChannel> = RequestChannels[C]['response']
+export type EventOf<C extends EventChannel> = EventChannels[C]['event']
+export type SnapshotOf<C extends EventChannel> = EventChannels[C]['snapshot']
+/** What a keyed channel is subscribed on, such as a session; null on any other. */
+export type KeyOf<C extends EventChannel> = EventChannels[C] extends { key: infer K } ? K : null
+export type StreamParamsOf<C extends StreamChannel> = StreamChannels[C]['open']
+
+/** Why a request got no answer to use. */
+export class RequestFailed extends Error {
+  constructor(
+    /** `offline`: it was not sent, or its connection ended before the answer. `refused`: the host said no. */
+    readonly kind: 'offline' | 'refused' | 'bad',
+    /** The protocol's `ErrorCode` for a `refused` one. */
+    readonly code: string | null,
+    reason: string
+  ) {
+    super(reason)
+    this.name = 'RequestFailed'
+  }
+}
+
+/** Follows one channel, across every connection the host has while it lasts. */
+export interface ChannelListener<C extends EventChannel> {
+  /**
+   * The channel's whole state, in place of everything given before: first, and
+   * again after a reconnect or a gap.
+   */
+  snapshot?(state: SnapshotOf<C>): void
+  event(event: EventOf<C>): void
+  /**
+   * A channel that carries no state missed events, in a gap or while the host
+   * was away: whatever is kept from them is asked for afresh.
+   */
+  missed?(): void
+  /** The host does not serve it. Nothing more comes, on this connection or a later one. */
+  refused?(reason: string): void
+}
+
+/** Reads one stream, across every connection the host has while it lasts. */
+export interface StreamListener {
+  /**
+   * The stream begins, first and again after a reconnect. What was drawn from
+   * the last one is dropped: a session's starts with its screen as it is.
+   */
+  opened(): void
+  /** The next bytes. The host is held to the pace this settles at. */
+  data(bytes: Uint8Array): void | Promise<void>
+  /** The host ended it, as when its session ended. Nothing more comes. */
+  ended(reason: string | null): void
+}
+
+export interface Subscription {
+  unsubscribe(): void
+}
+
+export interface Stream {
+  /** Sends `bytes` in order. False when the host is away and they go nowhere. */
+  write(bytes: Uint8Array): boolean
+  close(): void
+}
+
+/**
+ * One host: its one connection, kept up while the app is in front, and what is
+ * read through it. A subscription or a stream made while it is offline begins
+ * when it is online.
+ */
+export interface HostRuntime {
+  readonly id: HostId
+  /** Its name and where it is, which the user can change. */
+  readonly host: Store<Host>
+  readonly state: Store<HostState>
+  /** Null until it has once been connected. */
+  readonly facts: Store<HostFacts | null>
+  readonly sessions: Store<HostSessions>
+  /** Tries now, whatever it is waiting for. */
+  retry(): void
+  /** Asks once, on the connection there is. Never sent again by itself. Rejects with `RequestFailed`. */
+  request<C extends RequestChannel>(channel: C, payload: RequestOf<C>): Promise<ResponseOf<C>>
+  subscribe<C extends EventChannel>(channel: C, key: KeyOf<C>, listener: ChannelListener<C>): Subscription
+  /** The host carries one `session:data` stream per session to this phone: a second takes the first's place. */
+  openStream<C extends StreamChannel>(channel: C, params: StreamParamsOf<C>, listener: StreamListener): Stream
+}
+
+/** A host being added: connected to once before it is kept. */
+export interface HostTrial {
+  /** It does not try again by itself. Once it is online it is one of the hosts, and stays. */
+  readonly runtime: HostRuntime
+  /** Gives it up. Does nothing to a host that was kept. */
+  cancel(): void
+}
+
+/** Every host the user added. */
+export interface HostsRuntime {
+  /** In the order they were added. */
+  readonly hosts: Store<readonly HostRuntime[]>
+  get(id: HostId): HostRuntime | undefined
+  add(name: string, address: HostAddress): HostTrial
+  /** Gives a host another name or address. Its pinned keys stay. */
+  change(id: HostId, name: string, address: HostAddress): Promise<void>
+  /** Forgets a host and its keys, and leaves its sessions running. */
+  remove(id: HostId): Promise<void>
+}

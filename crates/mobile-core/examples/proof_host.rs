@@ -3,8 +3,11 @@
 //!
 //! ```text
 //! cargo build -p floti-host --bin floti
-//! cargo run -p floti-mobile-core --example proof_host --features proof-host -- 2222
+//! cargo run -p floti-mobile-core --example proof_host --features proof-host -- 2222 many
 //! ```
+//!
+//! With `many` it runs a dozen sessions, some with long names, some working
+//! and some waiting for the user; with `none` it runs none.
 //!
 //! The Android emulator reaches it at 10.0.2.2. Every line on standard input
 //! is an `authorized_keys` line to let in, which is how the phone's key gets
@@ -19,18 +22,63 @@ use std::io::Write;
 use support::World;
 use tokio::io::{AsyncBufReadExt, BufReader};
 
+/// A dozen sessions: their folder, their name and what is said to each.
+const MANY: [(&str, Option<&str>, Option<&str>); 12] = [
+    ("storefront", Some("checkout"), Some("/busy hold")),
+    ("storefront", Some("checkout review"), Some("/wait")),
+    (
+        "storefront",
+        Some(
+            "Move the checkout page to the new payment provider and keep the old one behind a flag",
+        ),
+        Some("/busy hold"),
+    ),
+    ("mobile app", Some("release"), None),
+    ("mobile app", None, None),
+    (
+        "a folder with a very long name that no phone has the room to show",
+        None,
+        Some("/wait"),
+    ),
+    (
+        "release notes",
+        Some("notes"),
+        Some("Say something to the phone"),
+    ),
+    ("design system", Some("tokens"), None),
+    ("search service", Some("indexer"), Some("/busy hold")),
+    ("search service", Some("ranking"), None),
+    ("billing", Some("invoices"), None),
+    ("docs", Some("guide"), None),
+];
+
+async fn start_many(world: &World) {
+    for (folder, name, said) in MANY {
+        let session = world.start_named(folder, name).await;
+        if let Some(said) = said {
+            world.say(&session, said).await;
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let port = std::env::args()
         .nth(1)
         .map_or(0, |port| port.parse().expect("a port number"));
     let world = World::start(port).await;
-    for folder in ["storefront", "mobile app", "release notes"] {
-        world.start_session(folder).await;
+    match std::env::args().nth(2).as_deref() {
+        Some("none") => {}
+        Some("many") => start_many(&world).await,
+        _ => {
+            for folder in ["storefront", "mobile app", "release notes"] {
+                world.start_session(folder).await;
+            }
+            world
+                .start_conversation("live conversation", "Say something to the phone")
+                .await;
+        }
     }
-    world
-        .start_conversation("live conversation", "Say something to the phone")
-        .await;
     println!(
         "listening on 127.0.0.1:{}, SSH host key {}",
         world.ssh().port(),

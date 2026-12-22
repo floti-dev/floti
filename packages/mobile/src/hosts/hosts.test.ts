@@ -1,0 +1,99 @@
+import { expect, test } from 'vitest'
+import type { HostSession, HostState } from '../runtime/types'
+import { nameFrom, parseTarget, targetOf } from './address'
+import { ago, homeOf } from './home'
+import { installWays } from './install'
+
+test.each([
+  ['dev@studio.example', { user: 'dev', host: 'studio.example', port: 22 }],
+  [' dev@10.0.0.4:2222 ', { user: 'dev', host: '10.0.0.4', port: 2222 }],
+  ['DOMAIN\\dev@studio', { user: 'DOMAIN\\dev', host: 'studio', port: 22 }],
+  ['me@corp@studio', { user: 'me@corp', host: 'studio', port: 22 }],
+  ['dev@[fd00::1]:2222', { user: 'dev', host: 'fd00::1', port: 2222 }]
+])('%s is read as an SSH target, and written back', (text, address) => {
+  expect(parseTarget(text)).toEqual({ address })
+  expect(targetOf(address)).toBe(text.trim())
+})
+
+test.each(['studio', '@studio', 'dev@', 'dev@studio:', 'dev@studio:0', 'dev@studio:99999', 'dev@fd00::1', 'dev@studio -p 2222'])(
+  '%s is not an SSH target',
+  (text) => expect(parseTarget(text)).toHaveProperty('error')
+)
+
+test('a host with no name given takes the first part of its own, or its whole address', () => {
+  expect(nameFrom({ user: 'dev', host: 'studio.example', port: 22 })).toBe('studio')
+  expect(nameFrom({ user: 'dev', host: '10.0.0.4', port: 22 })).toBe('10.0.0.4')
+})
+
+test('every way to install the key writes the whole line, on a line of its own', () => {
+  const line = 'ecdsa-sha2-nistp256 AAAA floti-phone'
+  const [unix, windows, admin] = installWays(line).map(({ command }) => command)
+  expect(unix).toContain(`printf '\\n%s\\n' '${line}' >> ~/.ssh/authorized_keys`)
+  expect(windows).toContain(`"$HOME\\.ssh\\authorized_keys" "\`n${line}"`)
+  expect(admin).toContain(`\\ssh\\administrators_authorized_keys" "\`n${line}"`)
+  expect(admin).toContain('/inheritance:r')
+})
+
+const session = (id: number, more: Partial<HostSession> = {}): HostSession => ({
+  id,
+  name: `session ${id}`,
+  title: null,
+  backend: 'claude-code',
+  folder: '/work',
+  branch: null,
+  parentId: null,
+  parentName: null,
+  command: null,
+  state: 'working',
+  since: null,
+  detail: null,
+  ...more
+})
+const host = (id: string) => ({ id, name: id, address: { user: 'dev', host: id, port: 22 } })
+const ONLINE = { state: 'online' } as HostState
+const NO_NETWORK: HostState = { state: 'offline', problem: { kind: 'noNetwork' }, retries: true }
+
+test('what waits for the user comes first, from every host, and not again under its host', () => {
+  const home = homeOf([
+    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, list: [session(1, { state: 'waiting', since: 10 }), session(2)] } },
+    { host: host('attic'), state: NO_NETWORK, sessions: { asOf: 1, list: [session(1, { state: 'waiting', since: 20 })] } }
+  ])
+  expect(home.needsYou.map(({ host, live }) => [host.id, live])).toEqual([
+    ['attic', false],
+    ['studio', true]
+  ])
+  expect(home.hosts.map(({ rows }) => rows.map(({ session }) => session.id))).toEqual([[2], []])
+  expect(home.noNetwork).toBe(false)
+})
+
+test('a child stands under its parent, or names it when the parent is elsewhere', () => {
+  const child = { parentId: 1, parentName: 'lead' }
+  const list = (state: HostSession['state']) => [session(1, { state }), session(2, child), session(3, child), session(4)]
+  const rows = (state: HostSession['state']) =>
+    homeOf([{ host: host('studio'), state: ONLINE, sessions: { asOf: 1, list: list(state) } }]).hosts[0]?.rows.map(
+      ({ session, child, startedBy }) => [session.id, child, startedBy]
+    )
+  expect(rows('working')).toEqual([
+    [1, false, null],
+    [2, 'more', null],
+    [3, 'last', null],
+    [4, false, null]
+  ])
+  expect(rows('waiting')).toEqual([
+    [2, false, 'lead'],
+    [3, false, 'lead'],
+    [4, false, null]
+  ])
+})
+
+test('no network is said once, with the time the lists are from', () => {
+  const at = (asOf: number) => ({ host: host('studio'), state: NO_NETWORK, sessions: { asOf, list: [] } })
+  expect(homeOf([at(5), at(9)])).toMatchObject({ noNetwork: true, asOf: 9 })
+  expect(homeOf([])).toMatchObject({ noNetwork: false, asOf: null })
+})
+
+test('a time in a state is said in its largest unit', () => {
+  const minute = 60_000
+  expect([0, 1, 59, 60, 1_439, 1_440].map((minutes) => ago(0, minutes * minute))).toEqual(['now', '1m', '59m', '1h', '23h', '1d'])
+  expect(ago(1_000, 0)).toBe('now')
+})

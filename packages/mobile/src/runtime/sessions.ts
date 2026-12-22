@@ -1,0 +1,83 @@
+import type {
+  LiveSession,
+  SessionActivity,
+  SessionActivityState,
+  SessionRecord,
+  SessionsOverview
+} from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { HostSession, SessionState } from './types'
+
+const STATES: Record<SessionActivity, SessionState> = {
+  busy: 'working',
+  shell: 'working',
+  waiting: 'waiting',
+  idle: 'idle',
+  error: 'error'
+}
+
+/** A clock may be this far from the host's before the host's times are moved by it. */
+const CLOCK_SLACK = 2_000
+
+/**
+ * How far the phone's clock is ahead of the host's, by an overview that
+ * arrived at `now`. `held` is kept while it is near enough, so a time shown
+ * does not move with each overview's journey.
+ */
+export function clockAhead(held: number, overview: SessionsOverview, now: number): number {
+  const ahead = now - overview.readAtMs
+  return Math.abs(ahead - held) < CLOCK_SLACK ? held : ahead
+}
+
+/** What the host said of its sessions, as the app shows them. */
+export function sessionsOf(
+  records: readonly SessionRecord[],
+  activity: readonly SessionActivityState[],
+  live: readonly LiveSession[],
+  ahead: number
+): HostSession[] {
+  const activities = new Map(activity.map((each) => [each.id, each]))
+  const lives = new Map(live.map((each) => [each.hostSessionId, each]))
+  const sessions = records.map((record): HostSession => {
+    const now = activities.get(record.id)
+    const status = lives.get(record.id)
+    const doing = now?.activity ?? null
+    // An overview from before the change would time the state before it.
+    const sinceMs = status && status.activity === doing ? status.statusSinceMs : null
+    return {
+      id: record.id,
+      name: record.label ?? record.name,
+      title: record.title ?? null,
+      backend: record.backend,
+      folder: record.cwd,
+      branch: record.branch,
+      parentId: record.parentId ?? null,
+      parentName: record.parentName ?? null,
+      command: record.command ?? null,
+      state: doing ? STATES[doing] : 'unknown',
+      since: sinceMs === null ? null : sinceMs + ahead,
+      detail: (doing === 'waiting' ? now?.waitingFor : doing === 'error' ? now?.message : null) ?? null
+    }
+  })
+  return parentsFirst(sessions)
+}
+
+/** Each session followed by those it started, oldest first. */
+function parentsFirst(sessions: HostSession[]): HostSession[] {
+  const byAge = [...sessions].sort((a, b) => a.id - b.id)
+  const listed = new Set(byAge.map(({ id }) => id))
+  const children = new Map<number | null, HostSession[]>()
+  for (const session of byAge) {
+    // One whose parent has ended stands by itself.
+    const under = session.parentId !== null && listed.has(session.parentId) ? session.parentId : null
+    children.set(under, [...(children.get(under) ?? []), session])
+  }
+  const ordered: HostSession[] = []
+  const add = (under: number | null) => {
+    for (const session of children.get(under) ?? []) {
+      ordered.push(session)
+      add(session.id)
+    }
+  }
+  add(null)
+  return ordered
+}

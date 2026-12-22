@@ -1,4 +1,3 @@
-import type { ThemePreference } from '../types'
 import { contrastRatio, formatColor, mix, parseColor, withAlpha, type Rgba } from './color'
 
 /**
@@ -16,7 +15,8 @@ import { contrastRatio, formatColor, mix, parseColor, withAlpha, type Rgba } fro
  * - **Shape.** Gaps, corners and density are settings of their own, so a
  *   person's choice of corner survives changing colours.
  *
- * Pure: no DOM, no Node. The renderer imports it through `@floti/core/types`;
+ * Pure: no DOM, no Node, and nothing imported from outside this folder. The
+ * renderer imports it through `@floti/core/types`, the phone app by its path;
  * reading theme files off disk is `theme/load.ts`, which is not reachable from
  * there.
  */
@@ -60,6 +60,11 @@ export type ThemeToken = (typeof THEME_TOKENS)[number]
 export type ThemeTokens = Record<ThemeToken, string>
 export type ThemeKind = 'dark' | 'light'
 export const THEME_KINDS: readonly ThemeKind[] = ['dark', 'light']
+
+export type ThemePreference = 'system' | 'light' | 'dark'
+
+/** The three, as a value, so a validator and a control can share one list. */
+export const THEME_PREFERENCES: readonly ThemePreference[] = ['system', 'light', 'dark']
 
 /**
  * The categorical palette: eight hues for telling apart things of one kind

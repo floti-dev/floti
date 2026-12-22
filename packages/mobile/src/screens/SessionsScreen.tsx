@@ -1,0 +1,142 @@
+import { useMemo, useState } from 'react'
+import { RefreshControl, View } from 'react-native'
+import { Button } from '../components/Button'
+import { Island, Section } from '../components/Island'
+import { HostRing } from '../components/Marks'
+import { TabPage } from '../components/Page'
+import { Notice } from '../components/ProblemCard'
+import { SessionRow } from '../components/SessionRow'
+import { Text } from '../components/Text'
+import { useHosts, useHostsNow, useNow } from '../hosts'
+import { clockTime, homeOf, type HomeRow, type HomeSection } from '../hosts/home'
+import { explain } from '../hosts/problems'
+import type { HostState } from '../runtime/types'
+import { makeStyles, space, useTheme } from '../theme'
+import { useAppNavigation } from '../navigation/types'
+
+/** How often the times on the page move. */
+const TICK = 15_000
+
+/** The home: every session on every host, those that need the user first. */
+export function SessionsScreen() {
+  const styles = useStyles()
+  const { colors } = useTheme()
+  const hosts = useHosts()
+  const hostsNow = useHostsNow()
+  const now = useNow(TICK)
+  const home = useMemo(() => homeOf(hostsNow), [hostsNow])
+  const [pulled, setPulled] = useState(false)
+  const connecting = hostsNow.some(({ state }) => state.state === 'connecting')
+  const names = useMemo(() => backendNames(hostsNow.map(({ state }) => state)), [hostsNow])
+  const rows = (each: readonly HomeRow[], namesHost: boolean) =>
+    each.map((row) => (
+      <SessionRow
+        key={`${row.host.id}/${row.session.id}`}
+        row={row}
+        backend={names.get(row.session.backend) ?? row.session.backend}
+        now={now}
+        namesHost={namesHost}
+      />
+    ))
+  const reconnect = () => {
+    // What is online is up to date already.
+    for (const host of hosts.hosts.get()) host.retry()
+    setPulled(true)
+    setTimeout(() => setPulled(false), 800)
+  }
+  return (
+    <TabPage
+      title="Sessions"
+      refreshControl={
+        <RefreshControl
+          refreshing={pulled && connecting}
+          onRefresh={reconnect}
+          colors={[colors.accent]}
+          tintColor={colors.accent}
+          progressBackgroundColor={colors.surface}
+        />
+      }
+    >
+      {home.noNetwork && (
+        <Notice title="No connection">
+          {home.asOf === null
+            ? 'Floti connects when the network is back.'
+            : `These are your sessions as they were at ${clockTime(home.asOf, now)}. Floti reconnects when the network is back.`}
+        </Notice>
+      )}
+      {home.needsYou.length > 0 && (
+        <Section title="Needs you" mark={<View style={styles.needs} />}>
+          <Island>{rows(home.needsYou, true)}</Island>
+        </Section>
+      )}
+      {home.hosts.map((section) => (
+        <Section
+          key={section.now.host.id}
+          title={section.now.host.name}
+          mark={<HostRing state={section.now.state} />}
+        >
+          {!home.noNetwork && <Away section={section} now={now} />}
+          <Sessions section={section}>{rows(section.rows, false)}</Sessions>
+        </Section>
+      ))}
+    </TabPage>
+  )
+}
+
+function Sessions({ section: { now, rows }, children }: { section: HomeSection; children: React.ReactNode }) {
+  const styles = useStyles()
+  if (rows.length > 0) return <Island>{children}</Island>
+  // Never been told, or away: there may be some.
+  if (now.sessions.asOf === null || now.state.state !== 'online') return null
+  const waiting = now.sessions.list.length > 0
+  return (
+    <Island>
+      <Text size="secondary" tone="fgSubtle" style={styles.empty}>
+        {waiting ? 'No other sessions running.' : 'No sessions running.'}
+      </Text>
+    </Island>
+  )
+}
+
+/** Says once that a host is away, and from when its rows are. */
+function Away({ section: { now: host }, now }: { section: HomeSection; now: number }) {
+  const styles = useStyles()
+  const navigation = useAppNavigation()
+  const runtime = useHosts().get(host.host.id)
+  const { state, sessions } = host
+  if (state.state === 'online') return null
+  const from = sessions.asOf === null ? '' : ` Its sessions are as they were at ${clockTime(sessions.asOf, now)}.`
+  if (state.state === 'connecting') {
+    return (
+      <Text size="small" tone="fgMuted" style={styles.away}>
+        {(state.after ? 'Reconnecting…' : 'Connecting…') + from}
+      </Text>
+    )
+  }
+  const { title, todo } = explain(state.problem, host.host)
+  return (
+    <View style={styles.offline}>
+      <Text size="small" tone="fgMuted" style={styles.away}>
+        {`${title}.${from}${state.retries ? '' : ` ${todo}`}`}
+      </Text>
+      <View style={styles.actions}>
+        <Button small label="Try again" onPress={() => runtime?.retry()} />
+        <Button small label="Details" onPress={() => navigation.navigate('Host', { hostId: host.host.id })} />
+      </View>
+    </View>
+  )
+}
+
+function backendNames(states: readonly HostState[]): ReadonlyMap<string, string> {
+  return new Map(
+    states.flatMap((state) => (state.state === 'online' ? state.welcome.backends.map(({ id, name }) => [id, name]) : []))
+  )
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  needs: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.warn },
+  empty: { padding: space.lg },
+  away: { paddingHorizontal: space.xs },
+  offline: { gap: 10, paddingBottom: space.xs },
+  actions: { flexDirection: 'row', gap: 10, paddingHorizontal: space.xs }
+}))

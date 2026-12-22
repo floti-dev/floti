@@ -1,0 +1,200 @@
+import type { Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import {
+  CloseReason_Tags,
+  ConnectError,
+  ConnectError_Tags,
+  Connection,
+  ConnectionState_Tags,
+  OutOfDate,
+  RequestError,
+  RequestError_Tags,
+  SignError,
+  type SshSigner,
+  StreamEnd_Tags,
+  SubscriptionEnd_Tags
+} from '../../modules/mobile-core/src'
+import { sshKey } from '../../modules/ssh-key/src'
+import { type Dial, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
+import { type Host, type HostProblem, RequestFailed } from '../runtime/types'
+import { buffer, deviceKey, publicPoint } from './keys'
+
+/** What the app draws, by the protocol's names. */
+const CAPABILITIES = ['terminal']
+
+/** The keystore, as the core asks it to sign an SSH login. */
+const signer: SshSigner = {
+  async sign(data) {
+    try {
+      return buffer(await sshKey.sign(new Uint8Array(data)))
+    } catch (error) {
+      throw new SignError.Keystore({ reason: reasonOf(error) })
+    }
+  }
+}
+
+/** The core's connections, as the runtime holds them. */
+export const dial: Dial = (host, known, events) => new CoreLink(host, known, events)
+
+class CoreLink implements Link {
+  #connection: Connection | null = null
+  #closed = false
+
+  constructor(
+    private readonly host: Host,
+    private readonly known: KnownHost | null,
+    private readonly events: LinkEvents
+  ) {}
+
+  async connect(): Promise<{ welcome: Welcome; known: KnownHost }> {
+    try {
+      const [sshPublicPoint, device] = await Promise.all([publicPoint(), deviceKey()])
+      if (this.#closed) throw new NotConnected({ kind: 'lost', reason: 'it was closed' })
+      const { address } = this.host
+      const connection = new Connection(
+        {
+          host: address.host,
+          port: address.port,
+          user: address.user,
+          sshPublicPoint,
+          deviceKey: device,
+          deviceName: undefined,
+          capabilities: CAPABILITIES,
+          pins: { sshHostKey: this.known?.sshHostKey, flotiHostKey: this.known?.flotiHostKey },
+          flotiPath: this.known?.flotiPath ?? undefined
+        },
+        signer,
+        {
+          stateChanged: async (state) => {
+            if (state.tag === ConnectionState_Tags.LoggedIn) this.events.loggedIn()
+            if (state.tag !== ConnectionState_Tags.Closed) return
+            const { reason } = state.inner
+            if (reason.tag === CloseReason_Tags.HostClosed) this.events.closed({ kind: 'hostClosed' })
+            if (reason.tag === CloseReason_Tags.Lost) {
+              this.events.closed({ kind: 'lost', reason: reason.inner.reason })
+            }
+          }
+        }
+      )
+      this.#connection = connection
+      const { pins, fingerprints, flotiPath, welcomeJson } = await connection.connect()
+      const welcome = JSON.parse(welcomeJson) as Welcome
+      return {
+        welcome,
+        known: {
+          sshHostKey: pins.sshHostKey ?? '',
+          flotiHostKey: pins.flotiHostKey ?? '',
+          flotiPath: flotiPath ?? null,
+          facts: { ...fingerprints, version: welcome.hostVersion }
+        }
+      }
+    } catch (error) {
+      throw ConnectError.instanceOf(error) ? new NotConnected(problemOf(error)) : error
+    }
+  }
+
+  async request(channel: string, payload: unknown): Promise<unknown> {
+    try {
+      return JSON.parse(await this.#made().request(channel, JSON.stringify(payload)))
+    } catch (error) {
+      throw requestFailed(error)
+    }
+  }
+
+  subscribe(...[channel, key, subscriber]: Parameters<Link['subscribe']>): () => void {
+    try {
+      const subscription = this.#made().subscribe(channel, key === null ? undefined : JSON.stringify(key), {
+        snapshot: async (json) => subscriber.snapshot(JSON.parse(json)),
+        event: async (json) => subscriber.event(JSON.parse(json)),
+        missed: async () => subscriber.missed(),
+        ended: async (end) => {
+          switch (end.tag) {
+            case SubscriptionEnd_Tags.ConnectionClosed:
+              return subscriber.ended(null)
+            case SubscriptionEnd_Tags.Refused:
+            case SubscriptionEnd_Tags.Failed:
+              return subscriber.ended(end.inner.reason)
+          }
+        }
+      })
+      return () => subscription.unsubscribe()
+    } catch (error) {
+      throw requestFailed(error)
+    }
+  }
+
+  openStream(...[channel, params, reader]: Parameters<Link['openStream']>): ReturnType<Link['openStream']> {
+    try {
+      const stream = this.#made().openStream(channel, JSON.stringify(params), {
+        data: async (bytes) => reader.data(new Uint8Array(bytes)),
+        ended: async (end) => {
+          if (end.tag === StreamEnd_Tags.ConnectionClosed) reader.ended({ by: 'connection' })
+          else reader.ended({ by: 'host', reason: 'inner' in end ? (end.inner.reason ?? null) : null })
+        }
+      })
+      return { write: (bytes) => stream.write(buffer(bytes)), close: () => stream.close() }
+    } catch (error) {
+      throw requestFailed(error)
+    }
+  }
+
+  async probe(ms: number): Promise<boolean> {
+    return (await this.#connection?.probe(ms)) ?? false
+  }
+
+  close(): void {
+    if (this.#closed) return
+    this.#closed = true
+    // It ends whether or not its last bytes could be sent.
+    this.#connection?.close().catch(() => {})
+  }
+
+  #made(): Connection {
+    if (!this.#connection || this.#closed) throw new RequestFailed('offline', null, 'the host is not connected')
+    return this.#connection
+  }
+}
+
+function requestFailed(error: unknown): RequestFailed {
+  if (error instanceof RequestFailed) return error
+  if (!RequestError.instanceOf(error)) return new RequestFailed('bad', null, reasonOf(error))
+  switch (error.tag) {
+    case RequestError_Tags.Closed:
+      return new RequestFailed('offline', null, 'the connection ended')
+    case RequestError_Tags.Refused:
+      return new RequestFailed('refused', error.inner.code, error.inner.reason)
+    case RequestError_Tags.BadPayload:
+      return new RequestFailed('bad', null, error.inner.reason)
+  }
+}
+
+function problemOf(error: ConnectError): HostProblem {
+  switch (error.tag) {
+    case ConnectError_Tags.Unreachable:
+      return { kind: 'unreachable', reason: error.inner.reason }
+    case ConnectError_Tags.NoCommonAlgorithm:
+      return { kind: 'noCommonAlgorithm', reason: error.inner.reason }
+    case ConnectError_Tags.SshKeyRefused:
+      return { kind: 'sshKeyRefused' }
+    case ConnectError_Tags.SshHostKeyChanged:
+      return { kind: 'sshHostKeyChanged', pinned: error.inner.pinned, offered: error.inner.offered }
+    case ConnectError_Tags.FlotiNotFound:
+      return { kind: 'flotiNotFound' }
+    case ConnectError_Tags.NoHostRunning:
+      return { kind: 'noHostRunning' }
+    case ConnectError_Tags.HostKeyChanged:
+      return { kind: 'hostKeyChanged', pinned: error.inner.pinned }
+    case ConnectError_Tags.VersionMismatch:
+      return { kind: 'versionMismatch', update: error.inner.update === OutOfDate.App ? 'app' : 'host' }
+    case ConnectError_Tags.SigningFailed:
+      return { kind: 'signingFailed', reason: error.inner.reason }
+    case ConnectError_Tags.Closed:
+      return { kind: 'lost', reason: 'it was closed' }
+    case ConnectError_Tags.InvalidOptions:
+    case ConnectError_Tags.Failed:
+      return { kind: 'failed', reason: error.inner.reason }
+  }
+}
+
+function reasonOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}

@@ -28,7 +28,7 @@ use crate::listeners::{
 use crate::mailbox::{Sender, mailbox};
 use crate::router::Router;
 use crate::session::{HostKey, Incoming, Outgoing, SendError, Unfinished, handshake, say_hello};
-use crate::ssh::{SshSession, SshSigner, SshTarget};
+use crate::ssh::{SshSession, SshSigner, SshTarget, fingerprint};
 
 /// How long connecting may take in all, from reaching the server to the
 /// host's welcome.
@@ -66,6 +66,16 @@ pub struct Pins {
     pub floti_host_key: Option<String>,
 }
 
+/// The keys of [`Pins`] in the form a person compares: what the app shows of
+/// them.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Fingerprints {
+    /// The SSH server's, as `ssh-keygen -l` writes it.
+    pub ssh_host_key: String,
+    /// The Floti host's, as [`ConnectError::HostKeyChanged`] names it.
+    pub floti_host_key: String,
+}
+
 /// Which host to connect to, and as whom.
 #[derive(Clone, uniffi::Record)]
 pub struct ConnectOptions {
@@ -92,6 +102,7 @@ pub struct ConnectOptions {
 pub struct Connected {
     /// What to pin for this host.
     pub pins: Pins,
+    pub fingerprints: Fingerprints,
     /// Where floti is on that computer, when the login's PATH does not have
     /// it, for the next connection to run it there at once.
     pub floti_path: Option<String>,
@@ -146,6 +157,14 @@ impl Shared {
             self.states.put(state);
         }
         follows
+    }
+
+    /// Says the SSH login is done, unless the connection was closed meanwhile.
+    fn logged_in(&self) {
+        let phase = self.lock();
+        if matches!(*phase, Phase::Connecting) {
+            self.states.put(ConnectionState::LoggedIn);
+        }
     }
 
     /// Ends the connection for `reason`, unless it has ended.
@@ -246,7 +265,7 @@ impl Connection {
                     if matches!(*self.shared.lock(), Phase::Closed) {
                         return Err(self.closed());
                     }
-                    let making = RUNTIME.spawn(open_in_time(setup));
+                    let making = RUNTIME.spawn(open_in_time(setup, Arc::clone(&self.shared)));
                     tasks.connecting = Some(making.abort_handle());
                     making
                 };
@@ -516,9 +535,9 @@ impl Setup {
     }
 }
 
-async fn open_in_time(setup: Setup) -> Result<Open, ConnectError> {
+async fn open_in_time(setup: Setup, shared: Arc<Shared>) -> Result<Open, ConnectError> {
     let at = setup.target.at().to_owned();
-    tokio::time::timeout(CONNECT_DEADLINE, open(setup))
+    tokio::time::timeout(CONNECT_DEADLINE, open(setup, &shared))
         .await
         .unwrap_or_else(|_| {
             Err(ConnectError::Failed {
@@ -528,7 +547,7 @@ async fn open_in_time(setup: Setup) -> Result<Open, ConnectError> {
         })
 }
 
-async fn open(setup: Setup) -> Result<Open, ConnectError> {
+async fn open(setup: Setup, shared: &Shared) -> Result<Open, ConnectError> {
     let Setup {
         target,
         ssh_key,
@@ -542,6 +561,7 @@ async fn open(setup: Setup) -> Result<Open, ConnectError> {
     } = setup;
     let at = target.at();
     let ssh = SshSession::open(&target, pinned_server, ssh_key, signer).await?;
+    shared.logged_in();
     let (host, mut incoming, mut outgoing) = loop {
         let missing = match reach_host(&ssh, &floti, &device, pinned_host, at).await {
             Err(error @ ConnectError::FlotiNotFound { .. }) => error,
@@ -559,6 +579,10 @@ async fn open(setup: Setup) -> Result<Open, ConnectError> {
         ssh_host_key: Some(ssh.server_key().to_openssh().map_err(invalid)?),
         floti_host_key: Some(host.key().to_hex()),
     };
+    let fingerprints = Fingerprints {
+        ssh_host_key: fingerprint(ssh.server_key()),
+        floti_host_key: host.key().fingerprint(),
+    };
     let welcome: Welcome =
         say_hello(&mut incoming, &mut outgoing, device_name, capabilities, at).await?;
     let welcome_json = serde_json::to_string(&welcome).map_err(|err| ConnectError::Failed {
@@ -571,6 +595,7 @@ async fn open(setup: Setup) -> Result<Open, ConnectError> {
         outgoing,
         connected: Connected {
             pins,
+            fingerprints,
             floti_path: floti.path().map(str::to_owned),
             welcome_json,
         },
