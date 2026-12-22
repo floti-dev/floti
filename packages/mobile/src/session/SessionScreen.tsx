@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, { FadeIn } from 'react-native-reanimated'
 import { Button } from '../components/Button'
-import { STATE_TONES } from '../components/Marks'
+import { STATE_TONES, STATE_WORDS } from '../components/Marks'
 import { PageHeader } from '../components/PageHeader'
 import { Spinner } from '../components/Spinner'
 import { Text } from '../components/Text'
@@ -16,6 +16,7 @@ import { Chat } from './chat/Chat'
 import { Conversation } from './chat/conversation'
 import { StatusLine } from './chat/StatusLine'
 import { clock } from './clock'
+import { FamilyStrip } from './FamilyStrip'
 import type { Held } from './terminal/screen'
 import { Terminal } from './terminal/Terminal'
 import { type SessionView, ViewSwitch } from './ViewSwitch'
@@ -69,6 +70,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   return (
     <>
       <PageHeader title={session?.name ?? 'Session'} detail={<Place session={live ? now : null}>{place}</Place>} />
+      <FamilyStrip runtime={runtime} sessionId={sessionId} live={live} />
       {!isCommand && <ViewSwitch view={view} onChange={setChosen} />}
       {!online && (
         <Away
@@ -200,8 +202,6 @@ function Empty({ title, children, detail, action }: EmptyProps) {
     </View>
   )
 }
-
-const STATE_WORDS = { working: 'Working', waiting: 'Needs you', idle: 'Idle', error: 'Error', unknown: 'Running' } as const
 
 /** Where a session is, after a dot for what it is doing: null for one that is not known as it is now. */
 function Place({ session, children }: { session: HostSession | null; children: string }) {

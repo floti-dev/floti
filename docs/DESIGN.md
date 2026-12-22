@@ -1603,6 +1603,11 @@ hand and a small screen need:
   name and title, where it runs in mono, and at its right how long it has been
   in its state. A row whose host is away is at half strength and says no
   state: what is not live never looks live.
+- **A session's family** is a strip of chips under its page's header, the same on
+  the page of each: the top parent, then everyone running under it. A chip is a
+  32 pill in a hairline with the state's 6 dot, or a command's terminal glyph,
+  and the name; the one on screen is raised. The strip is not there for a
+  session by itself.
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
   (.2, .8, .2, 1), in transform and opacity only, and none for a user who
   asked the phone for less.
