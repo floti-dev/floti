@@ -5,7 +5,8 @@
 //! that backend's fake CLI (`test/fake-agents/<backend id>.mjs`), never the
 //! real agent, and asserts in Floti's terms what the contract says every
 //! backend does: rules in each of the five modes, status through a blocked
-//! prompt, the conversation id and a resume, each of Floti's tool families
+//! prompt, the conversation id and a resume, a conversation followed and
+//! written to by a client that draws no terminal, each of Floti's tool families
 //! called, a child given a task and stopped, a child started on it from an
 //! agent file by a session on Claude Code, a model and an effort from each
 //! place a launch takes them, a version outside its tested range, a
@@ -51,6 +52,16 @@ macro_rules! contract_suite {
             async fn the_conversation_id_is_known_from_the_first_turn_and_a_resume_reopens_it_in_its_folder()
              {
                 scenarios::conversation_and_resume::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn a_client_follows_a_conversation_from_its_records_and_queues_messages() {
+                scenarios::conversation_followed_and_messages_queued::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn a_session_that_moves_to_a_new_conversation_is_told_as_a_reset() {
+                scenarios::conversation_moved::<$subject>().await;
             }
 
             #[tokio::test(flavor = "multi_thread")]

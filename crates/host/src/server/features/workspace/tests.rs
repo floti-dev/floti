@@ -106,9 +106,9 @@ impl World {
     }
 
     fn snapshot(&self) -> HostSettings {
-        match self.features.events().start("settings:changed") {
+        match self.features.events().start("settings:changed", None) {
             Some(Start::Snapshot { state, .. }) => from_payload(&state).unwrap(),
-            other => panic!("settings:changed starts with its state, not {other:?}"),
+            _ => panic!("settings:changed starts with its state"),
         }
     }
 

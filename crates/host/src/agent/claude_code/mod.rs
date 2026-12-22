@@ -22,6 +22,7 @@ mod argv;
 mod config;
 mod history;
 pub mod hook;
+mod live;
 mod overlay;
 mod prompts;
 mod sign_in;
@@ -52,6 +53,7 @@ use super::{
     ResumeRequest, Resumer, SessionRef, SignIn, SignInCheck, StatusSource, TestedVersions,
     ToolRule, ToolSupport, Transcript, Version, VersionCheck,
 };
+use crate::agent::live::{LiveConversations, RecordReader};
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, Program, ProgramLauncher};
@@ -549,6 +551,10 @@ impl AgentBackend for ClaudeCodeBackend {
         Some(self)
     }
 
+    fn live_conversations(&self) -> Option<&dyn LiveConversations> {
+        Some(self)
+    }
+
     fn config(&self) -> Option<&dyn ConfigSource> {
         Some(self)
     }
@@ -973,6 +979,20 @@ impl Permissions for ClaudeCodeBackend {
                 Rule::parse(tool).is_ok()
             }
         }
+    }
+}
+
+impl LiveConversations for ClaudeCodeBackend {
+    fn root(&self) -> PathBuf {
+        history::projects_dir(&self.settings.config_dir)
+    }
+
+    fn records(&self, conversation_id: &str) -> Result<Vec<PathBuf>> {
+        history::records(&self.settings.config_dir, conversation_id)
+    }
+
+    fn reader(&self, _conversation_id: &str) -> Box<dyn RecordReader> {
+        Box::<live::Reader>::default()
     }
 }
 

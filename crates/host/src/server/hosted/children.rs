@@ -48,6 +48,7 @@
 //! it was away ends the children they left ([`Hosted::end_orphans`]).
 
 mod choice;
+mod client;
 pub(in crate::server::hosted) mod commands;
 mod compose;
 mod folders;
@@ -63,6 +64,7 @@ mod startup;
 mod wait;
 
 pub(crate) use choice::Starter;
+pub(crate) use client::ConversationSource;
 pub(crate) use commands::RunCommand;
 pub(super) use compose::agent_composition;
 use inbox::StoppedBy;

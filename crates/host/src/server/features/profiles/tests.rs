@@ -84,9 +84,9 @@ impl World {
     }
 
     fn snapshot(&self) -> Vec<Profile> {
-        match self.features.events().start("profiles:changed") {
+        match self.features.events().start("profiles:changed", None) {
             Some(Start::Snapshot { state, .. }) => from_payload(&state).unwrap(),
-            other => panic!("profiles:changed starts with its state, not {other:?}"),
+            _ => panic!("profiles:changed starts with its state"),
         }
     }
 

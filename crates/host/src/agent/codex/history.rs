@@ -26,6 +26,8 @@
 //! skipped with the reason in the host's log, and read again once it changes.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fs::{DirEntry, ReadDir};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::SystemTime;
@@ -143,27 +145,96 @@ fn find(sessions_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
     }
 }
 
+/// Every rollout of conversation `id`, plain and compressed.
+///
+/// # Errors
+///
+/// When none is found and a folder could not be listed: it may be the one
+/// that holds it.
+pub(super) fn records(sessions_dir: &Path, id: &str) -> Result<Vec<PathBuf>> {
+    records_listed_by(sessions_dir, id, list)
+}
+
+fn records_listed_by(
+    sessions_dir: &Path,
+    id: &str,
+    list: impl Fn(&Path) -> io::Result<ReadDir>,
+) -> Result<Vec<PathBuf>> {
+    let id = id.to_lowercase();
+    let mut found = Vec::new();
+    let skipped = walk(sessions_dir, list, |held, _, file| {
+        if held == id {
+            found.push(file.path());
+        }
+    })?;
+    match skipped {
+        Some(err) if found.is_empty() => Err(err),
+        _ => Ok(found),
+    }
+}
+
 /// Each conversation id with its rollout. Where one id names two rollouts,
 /// a plain one is kept over a compressed one: while Codex compresses a
 /// rollout both are there, and the plain one is whole while the compressed
 /// one may still be being written. Between two of the same kind the larger
-/// is kept, the fuller record of the two. Folders are walked only to the
-/// day's, and a link is never followed.
+/// is kept, the fuller record of the two. A year, month or day folder that
+/// cannot be listed is skipped.
 fn rollouts(sessions_dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
     let mut found: BTreeMap<String, (PathBuf, (bool, u64))> = BTreeMap::new();
+    walk(sessions_dir, list, |id, encoding, file| {
+        let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+        let rank = (encoding == Encoding::Plain, size);
+        match found.get(&id) {
+            Some((_, kept)) if *kept >= rank => {}
+            _ => {
+                found.insert(id, (file.path(), rank));
+            }
+        }
+    })?;
+    Ok(found
+        .into_iter()
+        .map(|(id, (path, _))| (id, path))
+        .collect())
+}
+
+fn list(folder: &Path) -> io::Result<ReadDir> {
+    std::fs::read_dir(folder)
+}
+
+/// Gives `each` every rollout with its conversation's id and how it is kept.
+/// Folders are walked only to the day's, and a link is never followed. The
+/// first failure to list a folder under `sessions_dir`, which is passed
+/// over; one that went meanwhile holds nothing and is no failure.
+fn walk(
+    sessions_dir: &Path,
+    list: impl Fn(&Path) -> io::Result<ReadDir>,
+    mut each: impl FnMut(String, Encoding, &DirEntry),
+) -> Result<Option<Error>> {
+    let mut skipped = None;
+    let mut skip = |folder: &Path, source: io::Error| {
+        if source.kind() != io::ErrorKind::NotFound {
+            skipped.get_or_insert_with(|| Error::path("list", folder, source));
+        }
+    };
     let mut folders = vec![(sessions_dir.to_path_buf(), 0)];
     while let Some((folder, depth)) = folders.pop() {
-        let entries = match std::fs::read_dir(&folder) {
+        let entries = match list(&folder) {
             Ok(entries) => entries,
-            Err(err) if depth == 0 && err.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(BTreeMap::new());
+            Err(source) if depth == 0 && source.kind() != io::ErrorKind::NotFound => {
+                return Err(Error::path("list", &folder, source));
             }
-            Err(source) if depth == 0 => return Err(Error::path("list", &folder, source)),
-            Err(_) => continue,
-        };
-        for entry in entries.flatten() {
-            let Ok(kind) = entry.file_type() else {
+            Err(source) => {
+                skip(&folder, source);
                 continue;
+            }
+        };
+        for entry in entries {
+            let (kind, entry) = match entry.and_then(|entry| Ok((entry.file_type()?, entry))) {
+                Ok(entry) => entry,
+                Err(source) => {
+                    skip(&folder, source);
+                    continue;
+                }
             };
             if kind.is_symlink() {
                 continue;
@@ -177,23 +248,12 @@ fn rollouts(sessions_dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
             if depth != DEPTH || !kind.is_file() {
                 continue;
             }
-            let Some((id, encoding)) = entry.file_name().to_str().and_then(rollout_id) else {
-                continue;
-            };
-            let size = entry.metadata().map(|meta| meta.len()).unwrap_or(0);
-            let rank = (encoding == Encoding::Plain, size);
-            match found.get(&id) {
-                Some((_, kept)) if *kept >= rank => {}
-                _ => {
-                    found.insert(id, (entry.path(), rank));
-                }
+            if let Some((id, encoding)) = entry.file_name().to_str().and_then(rollout_id) {
+                each(id, encoding, &entry);
             }
         }
     }
-    Ok(found
-        .into_iter()
-        .map(|(id, (path, _))| (id, path))
-        .collect())
+    Ok(skipped)
 }
 
 /// A rollout's conversation and messages, or `None` when it cannot be read,
@@ -277,7 +337,7 @@ fn read(id: &str, file: &Path) -> Option<(Conversation, Vec<ArchiveMessage>)> {
     ))
 }
 
-fn kind(line: &Value) -> Option<&str> {
+pub(super) fn kind(line: &Value) -> Option<&str> {
     line.get("type")?.as_str()
 }
 
@@ -306,7 +366,7 @@ fn message(id: &str, at: usize, line: &Value, shown_prompts: bool) -> Option<Arc
 }
 
 /// A prompt as the TUI showed it: an `event_msg` of type `user_message`.
-fn shown_prompt(line: &Value) -> Option<String> {
+pub(super) fn shown_prompt(line: &Value) -> Option<String> {
     if kind(line) != Some("event_msg") {
         return None;
     }
@@ -318,7 +378,7 @@ fn shown_prompt(line: &Value) -> Option<String> {
 
 /// One `response_item`'s role, text and whether it is thinking, or `None`
 /// for one that is nobody's turn.
-fn item(payload: &Value, shown_prompts: bool) -> Option<(ArchiveRole, String, bool)> {
+pub(super) fn item(payload: &Value, shown_prompts: bool) -> Option<(ArchiveRole, String, bool)> {
     let field = |key: &str| payload.get(key).and_then(Value::as_str);
     match field("type")? {
         "message" => match field("role")? {
@@ -484,6 +544,27 @@ mod tests {
         let day = sessions.join("2026").join("02").join("23");
         std::fs::create_dir_all(&day).unwrap();
         (sessions, day)
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_listed_is_an_error_only_where_the_rollout_is_not_found() {
+        let dirs = crate::testkit::TestDirs::new();
+        let (sessions, day) = day(&dirs);
+        std::fs::create_dir_all(day.with_file_name("24")).unwrap();
+        let look = || {
+            records_listed_by(&sessions, ID, |path| {
+                if path.ends_with("24") {
+                    Err(io::ErrorKind::PermissionDenied.into())
+                } else {
+                    list(path)
+                }
+            })
+        };
+        assert!(look().is_err(), "it may be in the folder not listed");
+        assert_eq!(records(&sessions, ID).unwrap(), Vec::<PathBuf>::new());
+        let file = day.join(format!("rollout-2026-02-23T20-42-43-{ID}.jsonl"));
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(look().unwrap(), [file]);
     }
 
     #[test]

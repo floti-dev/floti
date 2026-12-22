@@ -27,6 +27,7 @@ pub struct ClaudeCode {
 
 impl Subject for ClaudeCode {
     const ID: &'static str = "claude-code";
+    const BEGINS_ANOTHER: Option<&'static str> = Some("/clear");
 
     fn new(dirs: &TestDirs) -> Self {
         Self {

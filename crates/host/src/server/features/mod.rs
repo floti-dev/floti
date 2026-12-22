@@ -16,6 +16,8 @@
 //! - [`history`]: history, the transcript archive and usage.
 //! - [`config`]: what composition reads of an agent's config.
 //! - [`resources`]: processes and ports, what each hosted session holds.
+//! - [`conversations`]: what is said in a session as its agent records it,
+//!   and the texts clients queue for it.
 //! - [`forwards`]: connections to the loopback ports a session's own process
 //!   tree listens on (`sessions:port`).
 //! - [`workspace`]: the host's identity, settings and setup, and what the
@@ -50,6 +52,7 @@ mod blocking;
 mod carry;
 mod config;
 mod content;
+mod conversations;
 mod discovery;
 mod files;
 mod forwards;
@@ -89,7 +92,7 @@ pub(crate) use agent_browser::BrowserRelay;
 pub(crate) use agent_desktop::{DesktopCaller, DesktopRelay};
 pub(crate) use blocking::{BlockingRoutes, Earlier, InFlight};
 pub use resources::ResourcesHandle;
-pub(crate) use sessions::ActivityHandle;
+pub(crate) use sessions::{ACTIVITY_POLL, ActivityHandle};
 pub(crate) use update::Updates;
 pub(crate) use workspace::WorkspaceContext;
 
@@ -321,6 +324,7 @@ impl Features {
         let forwards = forwards::Forwards::new(&context, handle.clone());
         let mut features: Vec<Box<dyn Feature>> = vec![
             Box::new(sessions),
+            Box::new(conversations::Conversations::new(&context)),
             Box::new(forwards),
             Box::new(history),
             Box::new(carry),

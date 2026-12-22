@@ -416,13 +416,15 @@ export const agentInbox = sqliteTable(
  * message, delivered in the order they were sent (`id`) at the first moment
  * the session can take one with nothing typed over a person. A parent sends
  * its child a turn (`agents_send`); any session sends another on the same
- * host a peer message (`sessions_send`, `peer`). Only the Floti host writes
- * it. It is keyed by the recipient's row, which a host restart keeps, so a
+ * host a peer message (`sessions_send`, `peer`); a client sends any session
+ * its user's next turn (`session:enqueue`, no sender's row). Only the Floti
+ * host writes it. It is keyed by the recipient's row, which a host restart keeps, so a
  * message queued before a restart is delivered after it.
  *
  * The text is what is typed: a parent's own words to its child, or a peer's
  * under the line that says who sent it. A message is done once it was typed
- * (`delivered_at`) or its recipient ended before it could be (`dropped_at`).
+ * (`delivered_at`), its recipient ended before it could be (`dropped_at`) or a
+ * client took back what a client sent (`cancelled_at`).
  * The rows are not foreign keys, as with the inbox.
  */
 export const agentMessages = sqliteTable(
@@ -431,8 +433,11 @@ export const agentMessages = sqliteTable(
     id: integer('id').primaryKey({ autoIncrement: true }),
     /** The recipient's row: the session the message is for. */
     childSessionId: integer('child_session_id').notNull(),
-    /** The sender's row: the parent when it sent its child a turn. */
-    parentSessionId: integer('parent_session_id').notNull(),
+    /**
+     * The sender's row: the parent when it sent its child a turn. Null when a
+     * client sent it.
+     */
+    parentSessionId: integer('parent_session_id'),
     /**
      * Sent by a peer, a session that is not the recipient's parent: its
      * delivery is news to nobody's inbox.
@@ -445,7 +450,9 @@ export const agentMessages = sqliteTable(
     /** When it was typed into the child, or null while it waits. */
     deliveredAt: text('delivered_at'),
     /** When its child ended before it could be delivered. */
-    droppedAt: text('dropped_at')
+    droppedAt: text('dropped_at'),
+    /** When a client took it back before it was typed. */
+    cancelledAt: text('cancelled_at')
   },
   (t) => [index('agent_messages_child_idx').on(t.childSessionId, t.deliveredAt, t.droppedAt)]
 )

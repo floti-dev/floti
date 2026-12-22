@@ -53,6 +53,14 @@ pub trait EventChannel: 'static {
     type Snapshot: PayloadType;
 }
 
+/// An event channel of many topics, one per key, such as one per session. A
+/// subscription names its key and follows that topic alone: its snapshot and
+/// its events, numbered for it.
+pub trait KeyedChannel: EventChannel {
+    /// What a subscription names its topic with.
+    type Key: PayloadType;
+}
+
 /// A channel that carries bytes both ways, such as a terminal's input and
 /// output.
 pub trait StreamChannel: 'static {
@@ -81,6 +89,9 @@ pub(crate) struct TypeInfo {
     pub(crate) collect_ts: fn(&mut TsCollector),
     pub(crate) schema: fn(&mut SchemaGenerator) -> Schema,
     check: fn(&Payload) -> Result<(), String>,
+    /// The payload as this type writes it, whatever order or extra fields it
+    /// came with: two that name the same thing come out equal.
+    canonical: fn(&Payload) -> Result<Payload, String>,
 }
 
 impl TypeInfo {
@@ -90,6 +101,9 @@ impl TypeInfo {
             collect_ts: TsCollector::root::<T>,
             schema: |generator| generator.subschema_for::<T>(),
             check: |payload| from_payload::<T>(payload).map(drop),
+            canonical: |payload| {
+                to_payload(&from_payload::<T>(payload)?).map_err(|error| error.to_string())
+            },
         }
     }
 }
@@ -110,6 +124,8 @@ pub(crate) enum Shape {
     Event {
         event: TypeInfo,
         snapshot: Option<TypeInfo>,
+        /// What a subscription names its topic with, on a keyed channel.
+        key: Option<TypeInfo>,
     },
     Stream {
         open: TypeInfo,
@@ -141,6 +157,21 @@ impl ChannelDecl {
             },
             Shape::Stream { .. } => ChannelKind::Stream,
         }
+    }
+
+    /// Whether a subscription to it names one of many topics.
+    pub fn is_keyed(&self) -> bool {
+        matches!(self.shape, Shape::Event { key: Some(_), .. })
+    }
+
+    /// The key `subscribe` names, as the channel's key type writes it, or
+    /// `None` on a channel that takes none, whatever was sent. `Err` is why
+    /// the key does not fit.
+    fn key_of(&self, subscribe: &Subscribe) -> Result<Option<Payload>, String> {
+        let Shape::Event { key: Some(key), .. } = self.shape else {
+            return Ok(None);
+        };
+        (key.canonical)(subscribe.key.as_ref().unwrap_or(&Payload::Null)).map(Some)
     }
 
     /// Whether a client with `capabilities` may use this channel.
@@ -192,6 +223,15 @@ impl Catalogue {
     }
 
     pub fn event<C: EventChannel>(&mut self) -> &mut Self {
+        self.event_keyed_by::<C>(None)
+    }
+
+    /// An event channel with a topic per key.
+    pub fn keyed_event<C: KeyedChannel>(&mut self) -> &mut Self {
+        self.event_keyed_by::<C>(Some(TypeInfo::of::<C::Key>()))
+    }
+
+    fn event_keyed_by<C: EventChannel>(&mut self, key: Option<TypeInfo>) -> &mut Self {
         let snapshot = C::SNAPSHOT.then(TypeInfo::of::<C::Snapshot>);
         self.insert(
             C::NAME,
@@ -199,6 +239,7 @@ impl Catalogue {
             Shape::Event {
                 event: TypeInfo::of::<C::Event>(),
                 snapshot,
+                key,
             },
         )
     }
@@ -305,13 +346,15 @@ impl Catalogue {
         Ok(decl)
     }
 
-    /// The event channel a subscription names, once the client's
-    /// capabilities cover it; otherwise why it is refused.
+    /// The event channel a subscription names and, on a keyed channel, the
+    /// key it follows as that channel's key type writes it, once the client's
+    /// capabilities cover the channel and the key fits; otherwise why it is
+    /// refused.
     pub fn check_subscribe(
         &self,
         subscribe: &Subscribe,
         capabilities: &CapabilitySet,
-    ) -> Result<&ChannelDecl, SubscriptionError> {
+    ) -> Result<(&ChannelDecl, Option<Payload>), SubscriptionError> {
         let refuse = |(code, message): (ErrorCode, String)| SubscriptionError {
             subscription: subscribe.subscription,
             channel: subscribe.channel.clone(),
@@ -326,7 +369,13 @@ impl Catalogue {
             )));
         }
         decl.require(capabilities).map_err(refuse)?;
-        Ok(decl)
+        let key = decl.key_of(subscribe).map_err(|why| {
+            refuse((
+                ErrorCode::BadPayload,
+                format!("The key for `{}` does not fit its type: {why}", decl.name),
+            ))
+        })?;
+        Ok((decl, key))
     }
 
     /// The stream channel a `streamOpen` names, once the client's

@@ -10,7 +10,8 @@
 //! refused, so a corrupt record is never read as if it were whole.
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
+use std::ops::ControlFlow;
 use std::path::Path;
 
 use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
@@ -43,7 +44,7 @@ impl Encoding {
 
     /// The encoding a file name's suffix says, and the name without it, or
     /// `None` for a file that is neither.
-    pub(super) fn split(file_name: &str) -> Option<(&str, Self)> {
+    pub(crate) fn split(file_name: &str) -> Option<(&str, Self)> {
         if let Some(stem) = file_name.strip_suffix(Self::ZSTD_SUFFIX) {
             return Some((stem, Self::Zstd));
         }
@@ -66,29 +67,62 @@ impl Encoding {
 pub(crate) fn for_each_line(
     file: &Path,
     encoding: Encoding,
-    each: impl FnMut(usize, &[u8]),
+    mut each: impl FnMut(usize, &[u8]),
 ) -> io::Result<()> {
-    let opened = File::open(file)?;
+    for_each_line_from(file, encoding, 0, 0, |at, line| {
+        each(at, line);
+        ControlFlow::Continue(())
+    })
+    .map(drop)
+}
+
+/// What a read of a file's lines took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct LinesRead {
+    /// The bytes of the lines read, their ends included: past `from`, where
+    /// the next read of a plain file goes on.
+    pub bytes: u64,
+    /// How many lines that was.
+    pub lines: usize,
+}
+
+/// [`for_each_line`] past the first `from` bytes of `file`, which hold its
+/// first `before` lines, until `each` breaks. A compressed file is only read
+/// from its start.
+pub(crate) fn for_each_line_from(
+    file: &Path,
+    encoding: Encoding,
+    from: u64,
+    before: usize,
+    each: impl FnMut(usize, &[u8]) -> ControlFlow<()>,
+) -> io::Result<LinesRead> {
+    let mut opened = File::open(file)?;
     match encoding {
-        Encoding::Plain => split_lines(BufReader::new(opened), MAX_LINE, each),
+        Encoding::Plain => {
+            opened.seek(SeekFrom::Start(from))?;
+            split_lines(BufReader::new(opened), MAX_LINE, before, each)
+        }
         Encoding::Zstd => split_lines(
             BufReader::new(Frames::new(BufReader::new(opened))),
             MAX_LINE,
+            0,
             each,
         ),
     }
 }
 
-/// Cuts `reader` into lines at `\n`, keeping at most `max_line` bytes of
-/// one at a time.
+/// Cuts `reader` into lines at `\n`, the first the file's line `first`,
+/// keeping at most `max_line` bytes of one at a time.
 fn split_lines(
     mut reader: impl BufRead,
     max_line: usize,
-    mut each: impl FnMut(usize, &[u8]),
-) -> io::Result<()> {
+    first: usize,
+    mut each: impl FnMut(usize, &[u8]) -> ControlFlow<()>,
+) -> io::Result<LinesRead> {
     let mut line = Vec::new();
     let mut overlong = false;
-    let mut at = 0;
+    let mut read = LinesRead { bytes: 0, lines: 0 };
+    let mut begun = 0;
     loop {
         let (used, ended) = {
             let available = match reader.fill_buf() {
@@ -98,7 +132,7 @@ fn split_lines(
             };
             if available.is_empty() {
                 // What is left never ended: a line still being written.
-                return Ok(());
+                return Ok(read);
             }
             let end = available.iter().position(|&byte| byte == b'\n');
             let piece = &available[..end.unwrap_or(available.len())];
@@ -113,11 +147,14 @@ fn split_lines(
             (piece.len() + usize::from(end.is_some()), end.is_some())
         };
         reader.consume(used);
+        begun += used as u64;
         if ended {
-            if !overlong {
-                each(at, &line);
+            let at = first + read.lines;
+            read.lines += 1;
+            read.bytes += std::mem::take(&mut begun);
+            if !overlong && each(at, &line).is_break() {
+                return Ok(read);
             }
-            at += 1;
             line.clear();
             overlong = false;
         }
@@ -222,10 +259,15 @@ mod tests {
 
     use super::*;
 
-    fn lines_of(bytes: &[u8], max_line: usize) -> (Vec<(usize, String)>, io::Result<()>) {
+    fn lines_of(
+        bytes: &[u8],
+        max_line: usize,
+        first: usize,
+    ) -> (Vec<(usize, String)>, io::Result<LinesRead>) {
         let mut seen = Vec::new();
-        let result = split_lines(bytes, max_line, |at, line| {
+        let result = split_lines(bytes, max_line, first, |at, line| {
             seen.push((at, String::from_utf8_lossy(line).into_owned()));
+            ControlFlow::Continue(())
         });
         (seen, result)
     }
@@ -252,8 +294,15 @@ mod tests {
 
     #[test]
     fn only_lines_that_end_are_read_and_each_keeps_its_place() {
-        let (seen, result) = lines_of(b"one\n\nthree\r\nhalf wri", 64);
-        result.unwrap();
+        let (seen, result) = lines_of(b"one\n\nthree\r\nhalf wri", 64, 0);
+        // Up to where the unfinished line starts, which the next read takes.
+        assert_eq!(
+            result.unwrap(),
+            LinesRead {
+                bytes: 12,
+                lines: 3
+            }
+        );
         assert_eq!(
             seen,
             [
@@ -265,6 +314,20 @@ mod tests {
     }
 
     #[test]
+    fn a_read_that_goes_on_counts_from_the_line_it_is_given_and_stops_where_it_is_told() {
+        let (seen, _) = lines_of(b"four\nfive\n", 64, 3);
+        assert_eq!(seen, [(3, "four".to_owned()), (4, "five".to_owned())]);
+        let read = split_lines(&b"a\nbb\nc\n"[..], 64, 0, |at, _| {
+            if at == 1 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        });
+        assert_eq!(read.unwrap(), LinesRead { bytes: 5, lines: 2 });
+    }
+
+    #[test]
     fn a_line_past_the_limit_is_passed_over_and_still_counted() {
         let long = "x".repeat(40);
         let text = format!("short\n{long}\nafter\n");
@@ -272,8 +335,9 @@ mod tests {
         // arrives in pieces, as it would from a large file.
         let reader = BufReader::with_capacity(7, text.as_bytes());
         let mut seen = Vec::new();
-        split_lines(reader, 16, |at, line| {
+        split_lines(reader, 16, 0, |at, line| {
             seen.push((at, String::from_utf8_lossy(line).into_owned()));
+            ControlFlow::Continue(())
         })
         .unwrap();
         assert_eq!(seen, [(0, "short".to_owned()), (2, "after".to_owned())]);

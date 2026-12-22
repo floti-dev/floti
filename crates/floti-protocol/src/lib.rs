@@ -53,7 +53,8 @@ pub use backend::{
 pub use bytes::Bytes;
 pub use capability::{Capability, CapabilitySet};
 pub use channel::{
-    Catalogue, ChannelDecl, ChannelKind, EventChannel, RequestChannel, Router, StreamChannel,
+    Catalogue, ChannelDecl, ChannelKind, EventChannel, KeyedChannel, RequestChannel, Router,
+    StreamChannel,
 };
 pub use delivery::ClientChannels;
 pub use error::ProtocolError;

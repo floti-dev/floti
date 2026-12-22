@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 15 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 16 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -908,6 +908,16 @@ lastSeenAt: string,
  */
 template: string | null, };
 
+export type CancelQueuedRequest = { hostSessionId: number, messageId: number, };
+
+export type CancelledMessage = { 
+/**
+ * Whether the text was still waiting, and so will never be typed. False
+ * for one already typed, dropped or cancelled, and for an id that is no
+ * client's message to this session.
+ */
+cancelled: boolean, };
+
 export type Capability = "terminal" | "files" | "pluginPages" | "browser" | "desktop";
 
 /**
@@ -1093,6 +1103,24 @@ name: string, kind: ClientKind,
 deviceName?: string, };
 
 export type ClientKind = "desktop" | "tui" | "phone" | "website" | "other";
+
+/**
+ * A text a client queued for a session.
+ */
+export type ClientMessage = { id: number, text: string, 
+/**
+ * When it was queued, in epoch milliseconds.
+ */
+at: number, state: ClientMessageState, 
+/**
+ * Why it waits, while it is queued; null once it is not.
+ */
+waitsFor: MessageWait | null, };
+
+/**
+ * Where a client's message stands.
+ */
+export type ClientMessageState = "queued" | "sent" | "cancelled" | "dropped";
 
 export type CloseSessionRequest = { id: number, 
 /**
@@ -1340,6 +1368,81 @@ target: string, label: string, heading: string | null,
  */
 resolved: string | null, };
 
+export type ConversationBeforeRequest = { hostSessionId: number, 
+/**
+ * The id of the earliest block the client has.
+ */
+before: string, 
+/**
+ * The most blocks to answer: 200 at most, whatever is asked.
+ */
+limit: number, };
+
+/**
+ * One piece of a conversation.
+ */
+export type ConversationBlock = { 
+/**
+ * Stays the block's own across snapshots, pages and host restarts.
+ */
+id: string, 
+/**
+ * When it was recorded, in epoch milliseconds.
+ */
+at: number, } & ({ "kind": "user", text: string, } | { "kind": "assistant", text: string, } | { "kind": "thinking", text: string, } | { "kind": "tool", name: string, 
+/**
+ * What it was called on, on one line: a path, a command, a pattern.
+ * At most 200 characters, and empty when the call names nothing.
+ */
+summary: string, state: ToolState, 
+/**
+ * What it answered, or null while it runs or when it answered
+ * nothing to read.
+ */
+output: ToolOutput | null, });
+
+/**
+ * What changed in a session's conversation.
+ */
+export type ConversationEvent = { "event": "append", blocks: Array<ConversationBlock>, } | { "event": "update", block: ConversationBlock, } | { "event": "reset", snapshot: ConversationSnapshot, };
+
+/**
+ * Earlier blocks of a conversation.
+ */
+export type ConversationPage = { 
+/**
+ * The blocks just before the one asked about, oldest first.
+ */
+blocks: Array<ConversationBlock>, 
+/**
+ * Whether the conversation holds blocks before the first of these.
+ */
+hasEarlier: boolean, };
+
+/**
+ * A session's conversation as a subscription starts with it.
+ */
+export type ConversationSnapshot = { state: ConversationState, 
+/**
+ * The agent's id for the conversation, where the session is in one.
+ */
+conversationId: string | null, 
+/**
+ * The latest blocks, oldest first: at most 200, and fewer when they
+ * would not fit one frame.
+ */
+blocks: Array<ConversationBlock>, 
+/**
+ * Whether the conversation holds blocks before the first of these,
+ * which `conversation:before` answers.
+ */
+hasEarlier: boolean, };
+
+/**
+ * Whether a session's conversation could be read.
+ */
+export type ConversationState = "ready" | "none" | "unknown";
+
 export type CreateTemplateRequest = { name: string, label: string | null, description: string | null, };
 
 export type CreateWorkspaceOutcome = { 
@@ -1572,6 +1675,18 @@ export type EffortLevel = string;
  * How a session that has exited came to end.
  */
 export type EndedBy = "exited" | "parent" | "person" | "floti";
+
+export type EnqueueMessageRequest = { hostSessionId: number, 
+/**
+ * The session's next turn, as the person wrote it.
+ */
+text: string, };
+
+/**
+ * A queued text, as `session:messages` lists it and `session:cancelQueued`
+ * names it.
+ */
+export type EnqueuedMessage = { messageId: number, };
 
 export type ErrorCode = "unknownChannel" | "notARequest" | "badPayload" | "unavailable" | "failed" | "missingCapability" | "notAnEvent" | "other";
 
@@ -2043,6 +2158,11 @@ export type HostQuitRequest = {
 end: boolean, };
 
 /**
+ * Names the session a keyed subscription follows.
+ */
+export type HostSessionKey = { hostSessionId: number, };
+
+/**
  * The host's settings.
  *
  * One set for every client. What belongs to one client's window (theme,
@@ -2420,6 +2540,11 @@ export type LocateBackendRequest = { backend: BackendId, path: string, };
 export type McpScope = "local" | "user" | "project";
 
 export type Message = { "type": "hello" } & Hello | { "type": "welcome" } & Welcome | { "type": "refused" } & Refused | { "type": "request" } & Request | { "type": "response" } & Response | { "type": "error" } & ErrorReply | { "type": "subscribe" } & Subscribe | { "type": "unsubscribe" } & Unsubscribe | { "type": "subscriptionError" } & SubscriptionError | { "type": "snapshot" } & Snapshot | { "type": "event" } & Event | { "type": "streamOpen" } & StreamOpen | { "type": "streamData" } & StreamData | { "type": "streamCredit" } & StreamCredit | { "type": "streamClose" } & StreamClose | { "type": "restartAsk" } & RestartAsk | { "type": "restart" } & Restart | { "type": "restartState" } & RestartState;
+
+/**
+ * Why a queued message waits.
+ */
+export type MessageWait = "personTyped" | "prompt" | "notStarted" | "working";
 
 /**
  * Milliseconds, as a number that may have a fraction: a file's modification
@@ -4131,7 +4256,13 @@ export type Subscribe = {
 /**
  * Chosen by the client; every snapshot and event for it carries it.
  */
-subscription: number, channel: string, };
+subscription: number, channel: string, 
+/**
+ * Which of a keyed channel's topics to follow, in the type the channel
+ * declares: each is a subscription of its own, with its own snapshot and
+ * numbers. Left out on every other channel.
+ */
+key?: unknown, };
 
 /**
  * A subscription the host did not start, and why. Nothing is ever sent for
@@ -4267,6 +4398,24 @@ problems: Array<string>, };
  * The versions of a backend this host was tested against, inclusive.
  */
 export type TestedRange = { min: string, max: string, };
+
+/**
+ * What a tool answered.
+ */
+export type ToolOutput = { 
+/**
+ * Its first 16 KB.
+ */
+text: string, 
+/**
+ * Whether there was more than `text` holds.
+ */
+truncated: boolean, };
+
+/**
+ * Where a tool call stands.
+ */
+export type ToolState = "running" | "done" | "failed";
 
 export type UnrestoredSession = { id: number, name: string, 
 /**
@@ -4700,6 +4849,7 @@ export interface RequestChannels {
   "content:snapshots": { request: ScopedFile; response: Array<ConfigSnapshotMeta>; capability: "files" };
   "content:wikilink": { request: WikilinkRequest; response: WikilinkTarget; capability: "files" };
   "content:write": { request: WriteConfigRequest; response: WriteConfigResult; capability: "files" };
+  "conversation:before": { request: ConversationBeforeRequest; response: ConversationPage; capability: null };
   "devices:disconnect": { request: DisconnectDevice; response: null; capability: null };
   "discovery:cached": { request: null; response: Array<CachedProject>; capability: null };
   "discovery:scan": { request: ScanRequest; response: DiscoveryResult; capability: null };
@@ -4757,9 +4907,11 @@ export interface RequestChannels {
   "secrets:list": { request: null; response: SecretsState; capability: null };
   "secrets:remove": { request: SecretRemoveRequest; response: SecretsState; capability: null };
   "secrets:save": { request: SecretInput; response: SecretsState; capability: null };
+  "session:cancelQueued": { request: CancelQueuedRequest; response: CancelledMessage; capability: "terminal" };
   "session:close": { request: CloseSessionRequest; response: CloseSessionResult; capability: null };
   "session:confirmed": { request: SessionConfirmAnswer; response: null; capability: null };
   "session:endings": { request: SessionEndingsRequest; response: Array<SessionEnding>; capability: null };
+  "session:enqueue": { request: EnqueueMessageRequest; response: EnqueuedMessage; capability: "terminal" };
   "session:focus": { request: SessionFocusRequest; response: null; capability: null };
   "session:launch": { request: LaunchSessionRequest; response: LaunchedSession; capability: null };
   "session:list": { request: null; response: Array<SessionRecord>; capability: null };
@@ -4799,7 +4951,7 @@ export interface RequestChannels {
   "wsl:keepAwake": { request: WslKeepAwakeRequest; response: null; capability: null };
 }
 
-/** Every event channel: its events, its snapshot (null when it carries no state) and the capability it needs. */
+/** Every event channel: its events, its snapshot (null when it carries no state), the key a subscription names on a keyed one, and the capability it needs. */
 export interface EventChannels {
   "agentBrowser:call": { event: AgentBrowserToolCall; snapshot: null; capability: "browser" };
   "agentDesktop:call": { event: AgentDesktopToolCall; snapshot: null; capability: "desktop" };
@@ -4823,7 +4975,9 @@ export interface EventChannels {
   "session:activate": { event: SessionActivation; snapshot: null; capability: null };
   "session:activity": { event: Array<SessionActivityState>; snapshot: Array<SessionActivityState>; capability: null };
   "session:confirm": { event: SessionConfirmRequest; snapshot: null; capability: null };
+  "session:conversation": { event: ConversationEvent; snapshot: ConversationSnapshot; key: HostSessionKey; capability: null };
   "session:exit": { event: SessionRecord; snapshot: null; capability: null };
+  "session:messages": { event: Array<ClientMessage>; snapshot: Array<ClientMessage>; key: HostSessionKey; capability: null };
   "session:notify": { event: SessionRecord; snapshot: null; capability: null };
   "sessions:overview": { event: SessionsOverview; snapshot: SessionsOverview; capability: null };
   "sessions:resources": { event: Array<SessionResources>; snapshot: Array<SessionResources>; capability: null };
@@ -4880,6 +5034,7 @@ export const CHANNELS = [
   { name: "content:snapshots", kind: "request", capability: "files" },
   { name: "content:wikilink", kind: "request", capability: "files" },
   { name: "content:write", kind: "request", capability: "files" },
+  { name: "conversation:before", kind: "request", capability: null },
   { name: "devices:attached", kind: "event", capability: null },
   { name: "devices:disconnect", kind: "request", capability: null },
   { name: "discovery:cached", kind: "request", capability: null },
@@ -4953,15 +5108,19 @@ export const CHANNELS = [
   { name: "secrets:save", kind: "request", capability: null },
   { name: "session:activate", kind: "event", capability: null },
   { name: "session:activity", kind: "event", capability: null },
+  { name: "session:cancelQueued", kind: "request", capability: "terminal" },
   { name: "session:close", kind: "request", capability: null },
   { name: "session:confirm", kind: "event", capability: null },
   { name: "session:confirmed", kind: "request", capability: null },
+  { name: "session:conversation", kind: "event", capability: null },
   { name: "session:data", kind: "stream", capability: "terminal" },
   { name: "session:endings", kind: "request", capability: null },
+  { name: "session:enqueue", kind: "request", capability: "terminal" },
   { name: "session:exit", kind: "event", capability: null },
   { name: "session:focus", kind: "request", capability: null },
   { name: "session:launch", kind: "request", capability: null },
   { name: "session:list", kind: "request", capability: null },
+  { name: "session:messages", kind: "event", capability: null },
   { name: "session:notTaken", kind: "request", capability: null },
   { name: "session:notify", kind: "event", capability: null },
   { name: "session:openBackground", kind: "request", capability: null },

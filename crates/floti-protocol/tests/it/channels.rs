@@ -370,6 +370,7 @@ impl Client {
                     self.resubscribe = Some(Subscribe {
                         subscription: self.subscription,
                         channel: CounterChanged::NAME.into(),
+                        key: None,
                     });
                 }
             },

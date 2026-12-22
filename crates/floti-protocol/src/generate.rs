@@ -157,11 +157,17 @@ pub fn typescript(catalogue: &Catalogue) -> String {
                     (response.ts_name)()
                 );
             }
-            Shape::Event { event, snapshot } => {
+            Shape::Event {
+                event,
+                snapshot,
+                key,
+            } => {
+                let key =
+                    key.map_or_else(String::new, |info| format!(" key: {};", (info.ts_name)()));
                 let snapshot = snapshot.map_or_else(|| "null".to_owned(), |info| (info.ts_name)());
                 let _ = writeln!(
                     events,
-                    "  {name:?}: {{ event: {}; snapshot: {snapshot}; capability: {capability} }};",
+                    "  {name:?}: {{ event: {}; snapshot: {snapshot};{key} capability: {capability} }};",
                     (event.ts_name)()
                 );
             }
@@ -185,7 +191,7 @@ pub fn typescript(catalogue: &Catalogue) -> String {
     );
     let _ = writeln!(
         out,
-        "/** Every event channel: its events, its snapshot (null when it carries no state) and the capability it needs. */\nexport interface EventChannels {{\n{events}}}\n"
+        "/** Every event channel: its events, its snapshot (null when it carries no state), the key a subscription names on a keyed one, and the capability it needs. */\nexport interface EventChannels {{\n{events}}}\n"
     );
     let _ = writeln!(
         out,
@@ -292,8 +298,15 @@ pub(crate) fn schema_parts(catalogue: &Catalogue) -> SchemaParts {
                 schema("request", request);
                 schema("response", response);
             }
-            Shape::Event { event, snapshot } => {
+            Shape::Event {
+                event,
+                snapshot,
+                key,
+            } => {
                 schema("event", event);
+                if let Some(key) = key {
+                    schema("key", key);
+                }
                 match snapshot {
                     Some(info) => schema("snapshot", info),
                     None => {
@@ -349,9 +362,13 @@ fn for_each_type(catalogue: &Catalogue, mut visit: impl FnMut(TypeInfo)) {
                 visit(request);
                 visit(response);
             }
-            Shape::Event { event, snapshot } => {
+            Shape::Event {
+                event,
+                snapshot,
+                key,
+            } => {
                 visit(event);
-                snapshot.into_iter().for_each(&mut visit);
+                snapshot.into_iter().chain(key).for_each(&mut visit);
             }
             Shape::Stream { open } => visit(open),
         }

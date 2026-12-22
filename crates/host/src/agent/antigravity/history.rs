@@ -248,6 +248,20 @@ pub(super) fn transcript(state_dir: &Path, id: &str) -> Result<Option<Transcript
     }))
 }
 
+/// The transcript of conversation `id`, or `None` when it has none.
+pub(super) fn record(state_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
+    let id = id.to_lowercase();
+    if !is_conversation_id(&id) {
+        return Ok(None);
+    }
+    let file = transcript_file(state_dir, &id);
+    match std::fs::metadata(&file) {
+        Ok(meta) => Ok(meta.is_file().then_some(file)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(Error::path("read", &file, source)),
+    }
+}
+
 /// Whether agy holds conversation `id`: its transcript, or its own store,
 /// is there. That is all `agy --conversation <id>` needs, as agy finds it by
 /// its id.
@@ -379,7 +393,7 @@ fn step_messages(id: &str, at: usize, step: &Value) -> Vec<ArchiveMessage> {
 
 /// What a tool call is called: its name, and for an MCP tool the server and
 /// tool it reached.
-fn tool_name(call: &Value) -> Option<String> {
+pub(super) fn tool_name(call: &Value) -> Option<String> {
     let name = call.get("name")?.as_str()?;
     let args = call.get("args");
     let arg = |key: &str| args.and_then(|args| args.get(key)?.as_str());

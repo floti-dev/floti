@@ -17,8 +17,9 @@ import { agentCliName, FolderIcon, PencilIcon, ResumeIcon, SearchIcon } from './
  * is read only. The tab carries the title, so the bar starts with the facts.
  * Turns run down a centred column, the user's tinted with the accent edge,
  * and a run of tool calls is one mono line between rules. Only an archived
- * conversation is drawn: Floti renders no part of a live one. Where the archive
- * has none, what the user typed is shown instead.
+ * conversation is drawn here: a live one is served to clients from the agent's
+ * records on `session:conversation`, which this tab does not follow. Where the
+ * archive has none, what the user typed is shown instead.
  */
 export interface ConversationTabProps {
   title: string

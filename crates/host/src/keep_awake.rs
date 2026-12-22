@@ -110,6 +110,7 @@ async fn follow(connection: &mut Connection) -> KeepAwakeEnd {
     let subscribe = Message::Subscribe(Subscribe {
         subscription: EXITS,
         channel: SessionExit::NAME.to_owned(),
+        key: None,
     });
     if connection.send(&subscribe).await.is_err() {
         return KeepAwakeEnd::LetGo;

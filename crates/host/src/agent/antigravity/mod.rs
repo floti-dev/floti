@@ -54,6 +54,7 @@ pub mod config;
 pub mod history;
 pub mod hook;
 pub mod launch;
+mod live;
 pub mod models;
 pub mod registry;
 pub mod sign_in;
@@ -81,6 +82,7 @@ use super::{
 };
 use super::{ConfigSource, LiveRecord};
 use crate::agent::ask;
+use crate::agent::live::{LiveConversations, RecordReader};
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{CommandShell, Native as NativeShell, ShellFamily};
 use crate::platform::folders::UserEnv;
@@ -507,6 +509,10 @@ impl AgentBackend for AntigravityBackend {
         Some(self)
     }
 
+    fn live_conversations(&self) -> Option<&dyn LiveConversations> {
+        Some(self)
+    }
+
     /// Its own OSC 7501 reports, with the hook naming its conversation and
     /// process.
     fn status_origin(&self) -> StatusOrigin {
@@ -693,6 +699,21 @@ impl Resumer for AntigravityBackend {
 
 /// Its transcripts under `brain/` in its state root, read and never
 /// written.
+impl LiveConversations for AntigravityBackend {
+    fn root(&self) -> PathBuf {
+        self.settings.state_dir.join("brain")
+    }
+
+    fn records(&self, conversation_id: &str) -> Result<Vec<PathBuf>> {
+        history::record(&self.settings.state_dir, conversation_id)
+            .map(|file| file.into_iter().collect())
+    }
+
+    fn reader(&self, conversation_id: &str) -> Box<dyn RecordReader> {
+        Box::new(live::Reader::new(conversation_id))
+    }
+}
+
 impl HistorySource for AntigravityBackend {
     fn conversations(&self) -> Result<Vec<super::Conversation>> {
         history::conversations(&self.settings.state_dir)

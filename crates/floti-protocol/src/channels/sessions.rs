@@ -42,6 +42,7 @@ use crate::channel::Catalogue;
 use crate::channels::common::{EndedBy, PermissionMode, SessionRecord, SessionStatus};
 use crate::version::ProtocolVersion;
 
+mod conversation;
 mod history;
 mod notices;
 mod profiles;
@@ -51,6 +52,7 @@ mod usage;
 #[cfg(test)]
 mod tests;
 
+pub use conversation::*;
 pub use history::*;
 pub use notices::*;
 pub use profiles::*;
@@ -93,6 +95,7 @@ pub fn declare(catalogue: &mut Catalogue) {
         .stream::<SessionTerminal>()
         .stream::<SessionPortForward>();
     terminal::declare(catalogue);
+    conversation::declare(catalogue);
     notices::declare(catalogue);
     profiles::declare(catalogue);
     history::declare(catalogue);
