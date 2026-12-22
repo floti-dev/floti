@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { FakeClock, settle } from '../../runtime/testkit'
 import { type HostRuntime, RequestFailed, type StreamListener } from '../../runtime/types'
-import type { Grid } from '../turns'
 import { bytesOf } from './keys'
 import type { ToPage } from './messages'
 import { EDGE, gridFor, openScale } from './page/place.js'
-import { RESIZED_MS, Screen } from './screen'
+import { type Grid, RESIZED_MS, Screen } from './screen'
 
 const DESKTOP = { cols: 160, rows: 45 }
 const PHONE = { cols: 53, rows: 40 }

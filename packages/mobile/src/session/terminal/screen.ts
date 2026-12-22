@@ -1,13 +1,17 @@
 import type { Clock } from '../../runtime/ports'
 import { Cell } from '../../runtime/store'
 import { type HostRuntime, RequestFailed, type Store, type Stream, type StreamListener } from '../../runtime/types'
-import { type Grid, giveSize, takeSize } from '../turns'
 import type { ToPage } from './messages'
 
 /** A host that cannot say a session's size gets the size the desktop draws it at. */
 const UNSAID = { cols: 120, rows: 32 }
 /** How long after the session wrote its size is asked for again, in ms. */
 export const RESIZED_MS = 1_500
+
+export interface Grid {
+  readonly cols: number
+  readonly rows: number
+}
 
 /** A screen the page has. */
 export interface Held {
@@ -170,7 +174,7 @@ export class Screen {
     if (before && before.on === on && before.standing !== 'asking' && same(grid, before.grid)) return null
     const asked: Asked = { grid, on, standing: 'asking' }
     this.#asked = asked
-    return takeSize(this.#host, this.#session, grid).then(
+    return this.#host.request('session:takeSize', { hostSessionId: this.#session, ...grid }).then(
       () => {
         asked.standing = 'taken'
       },
@@ -190,7 +194,7 @@ export class Screen {
     this.#asked = null
     // The host took it back with the connection.
     if (!asked || asked.on !== this.#connection()) return null
-    return giveSize(this.#host, this.#session).then(
+    return this.#host.request('session:giveSize', { hostSessionId: this.#session }).then(
       () => {},
       () => {}
     )

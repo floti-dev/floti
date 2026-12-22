@@ -11,7 +11,6 @@ import { useStore } from '../../hosts'
 import type { HostRuntime, HostSession } from '../../runtime/types'
 import { makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
 import { clock } from '../clock'
-import { interrupt } from '../turns'
 import { type Command, commandTyped, matching, readCommands } from './commands'
 import type { Outbox } from './outbox'
 import { offersStop, Stop } from './stop'
@@ -114,7 +113,7 @@ export function Composer({ host, sessionId, session, outbox, live, onTerminal }:
 
 /** The session's Stop, told of each change in what it does. */
 function useStop(host: HostRuntime, sessionId: number, session: HostSession | null): Stop {
-  const [stop] = useState(() => new Stop(() => interrupt(host, sessionId), clock))
+  const [stop] = useState(() => new Stop(() => host.request('session:interrupt', { hostSessionId: sessionId }), clock))
   const { state, since } = session ?? {}
   useEffect(() => () => stop.turned(), [stop, state, since])
   return stop
