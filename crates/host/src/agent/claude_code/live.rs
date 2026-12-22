@@ -59,7 +59,7 @@ impl RecordReader for Reader {
         }
         let said = |text: &str| {
             let text = text.trim().to_owned();
-            (!text.is_empty()).then(|| match row.role {
+            (!text.is_empty()).then_some(match row.role {
                 ArchiveRole::User => BlockBody::User { text },
                 ArchiveRole::Assistant => BlockBody::Assistant { text },
             })
@@ -200,30 +200,23 @@ mod tests {
                 ]),
             )],
         );
-        let call =
-            |id: &str, name: &str, summary: &str, state, output: Option<&str>| BlockBody::Tool {
-                name: name.to_owned(),
-                summary: summary.to_owned(),
-                state,
-                output: output.map(|text| {
-                    let _ = id;
-                    ToolOutput {
-                        text: text.to_owned(),
-                        truncated: false,
-                    }
-                }),
-            };
+        let call = |name: &str, summary: &str, state, output: Option<&str>| BlockBody::Tool {
+            name: name.to_owned(),
+            summary: summary.to_owned(),
+            state,
+            output: output.map(|text| ToolOutput {
+                text: text.to_owned(),
+                truncated: false,
+            }),
+        };
         assert_eq!(
             calls,
             [
                 new(
                     "a1:0",
-                    call("t1", "Read", "src/main.rs", ToolState::Running, None)
+                    call("Read", "src/main.rs", ToolState::Running, None)
                 ),
-                new(
-                    "a1:1",
-                    call("t2", "Bash", "cargo test", ToolState::Running, None)
-                ),
+                new("a1:1", call("Bash", "cargo test", ToolState::Running, None)),
             ]
         );
         // The results come out of order, one a list of parts, and one names
@@ -257,23 +250,11 @@ mod tests {
             [
                 changed(
                     "a1:1",
-                    call(
-                        "t2",
-                        "Bash",
-                        "cargo test",
-                        ToolState::Failed,
-                        Some("exit 1")
-                    )
+                    call("Bash", "cargo test", ToolState::Failed, Some("exit 1"))
                 ),
                 changed(
                     "a1:0",
-                    call(
-                        "t1",
-                        "Read",
-                        "src/main.rs",
-                        ToolState::Done,
-                        Some("fn main() {}")
-                    )
+                    call("Read", "src/main.rs", ToolState::Done, Some("fn main() {}"))
                 ),
             ]
         );

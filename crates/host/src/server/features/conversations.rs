@@ -32,7 +32,7 @@ use super::blocking::{BlockingRoutes, Keyed};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
 use crate::conversation::{self, Found, RecordWatch, Tail};
-use crate::server::hosted::Hosted;
+use crate::server::hosted::{ConversationSource, Hosted};
 use crate::server::topics::{Followed, Topics};
 use crate::session::ClientId;
 
@@ -83,7 +83,10 @@ impl Feature for Conversations {
             .handle_blocking::<ConversationBefore, _>(move |request| {
                 let hosted = hosted();
                 move || {
-                    let (backend, conversation) = source(&hosted, request.host_session_id)?;
+                    let ConversationSource {
+                        backend,
+                        conversation,
+                    } = source(&hosted, request.host_session_id)?;
                     let gone = || {
                         "The session's conversation no longer holds that message. Read it again from its end."
                             .to_owned()
@@ -134,22 +137,18 @@ impl Feature for Conversations {
     }
 }
 
-/// Where session `session`'s conversation is read: its backend, where this
-/// host has it and it keeps records Floti reads, and the conversation the
-/// session is in now.
+/// Where session `session`'s conversation is read, with no backend where it
+/// keeps no records Floti reads.
 ///
 /// # Errors
 ///
 /// A sentence when there is no such session, or its row cannot be read.
-fn source(
-    hosted: &Hosted,
-    session: u64,
-) -> Result<(Option<Arc<dyn AgentBackend>>, Option<String>), String> {
-    let (backend, conversation) = hosted.conversation_of(session)?;
-    Ok((
-        backend.filter(|backend| backend.live_conversations().is_some()),
-        conversation,
-    ))
+fn source(hosted: &Hosted, session: u64) -> Result<ConversationSource, String> {
+    let mut source = hosted.conversation_of(session)?;
+    source.backend = source
+        .backend
+        .filter(|backend| backend.live_conversations().is_some());
+    Ok(source)
 }
 
 /// The conversation of each session followed.
@@ -178,20 +177,20 @@ impl Followee {
 
     /// Looks at the conversation `source` names: the events that lead to what
     /// it is now.
-    fn look(
-        &mut self,
-        source: Result<(Option<Arc<dyn AgentBackend>>, Option<String>), String>,
-    ) -> Vec<ConversationEvent> {
+    fn look(&mut self, source: Result<ConversationSource, String>) -> Vec<ConversationEvent> {
         let before = (self.state, self.conversation());
         let (state, found) = match source {
-            Ok((Some(backend), Some(conversation))) => self.read(&backend, conversation),
-            Ok((Some(_), None)) => {
+            Ok(ConversationSource {
+                backend: Some(backend),
+                conversation: Some(conversation),
+            }) => self.read(&backend, conversation),
+            Ok(ConversationSource { backend, .. }) => {
                 self.tail = None;
-                (ConversationState::None, Found::Same)
-            }
-            Ok((None, _)) => {
-                self.tail = None;
-                (ConversationState::Unknown, Found::Same)
+                let state = match backend {
+                    Some(_) => ConversationState::None,
+                    None => ConversationState::Unknown,
+                };
+                (state, Found::Same)
             }
             Err(why) => (self.unknown(&why), Found::Same),
         };
@@ -386,10 +385,10 @@ mod tests {
         }
 
         fn look(&self, topic: &mut Followee, conversation: Option<&str>) -> Vec<ConversationEvent> {
-            topic.look(Ok((
-                Some(Arc::clone(&self.backend)),
-                conversation.map(str::to_owned),
-            )))
+            topic.look(Ok(ConversationSource {
+                backend: Some(Arc::clone(&self.backend)),
+                conversation: conversation.map(str::to_owned),
+            }))
         }
     }
 
@@ -482,7 +481,10 @@ mod tests {
             Arc::new(FakeAgent::new("agent", &TestDirs::new()).backend([""]));
         assert!(silent.live_conversations().is_none());
         assert_eq!(
-            reset(&topic.look(Ok((None, Some(ONE.to_owned()))))),
+            reset(&topic.look(Ok(ConversationSource {
+                backend: None,
+                conversation: Some(ONE.to_owned()),
+            }))),
             (ConversationState::Unknown, None, vec![])
         );
         assert_eq!(topic.look(Err("no store".to_owned())), []);

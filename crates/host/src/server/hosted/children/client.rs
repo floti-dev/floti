@@ -32,23 +32,30 @@ use crate::session::SessionId;
 /// The longest text taken, in bytes: a session's list of them fits a frame.
 const TEXT_BYTES: usize = 256 * 1024;
 
+/// Where a session's conversation is read.
+pub(crate) struct ConversationSource {
+    /// The session's backend, where this host has it.
+    pub backend: Option<Arc<dyn AgentBackend>>,
+    /// The conversation the session is in now, where it has one.
+    pub conversation: Option<String>,
+}
+
 impl Hosted {
-    /// Session `session`'s backend, where this host has it, and the
-    /// conversation it is in now.
+    /// Where session `session`'s conversation is read.
     ///
     /// # Errors
     ///
     /// A sentence when there is no such session, or its row cannot be read.
-    pub(crate) fn conversation_of(
-        &self,
-        session: u64,
-    ) -> Result<(Option<Arc<dyn AgentBackend>>, Option<String>), String> {
+    pub(crate) fn conversation_of(&self, session: u64) -> Result<ConversationSource, String> {
         let store = self.ledger.store();
         let id = session_id(session).ok_or_else(|| unknown(session))?;
         let record = records::read_record(&store, id).map_err(|_| unknown(session))?;
         let conversation =
             records::current_conversation(&store, id).map_err(|err| err.to_string())?;
-        Ok((self.find_backend(&record.backend).cloned(), conversation))
+        Ok(ConversationSource {
+            backend: self.find_backend(&record.backend).cloned(),
+            conversation,
+        })
     }
 
     /// Queues `text` as session `session`'s next turn and has its queue

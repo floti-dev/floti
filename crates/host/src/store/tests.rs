@@ -506,32 +506,22 @@ fn messages_queued_before_a_client_could_send_one_keep_their_sender_and_where_th
 
     let store = Store::open(&dirs.data).unwrap();
 
-    let kept: Vec<(i64, String, i64, bool, Option<String>, Option<String>)> = store
+    let kept: Vec<String> = store
         .connection()
         .prepare(
-            "SELECT id, text, parent_session_id, peer, delivered_at, cancelled_at
+            "SELECT json_array(id, text, parent_session_id, peer, delivered_at, cancelled_at)
                FROM agent_messages ORDER BY id",
         )
         .unwrap()
-        .query_map([], |row| {
-            Ok((
-                row.get(0)?,
-                row.get(1)?,
-                row.get(2)?,
-                row.get(3)?,
-                row.get(4)?,
-                row.get(5)?,
-            ))
-        })
+        .query_map([], |row| row.get(0))
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap();
-    let typed = Some("2026-10-09T08:53:20.000Z".to_owned());
     assert_eq!(
         kept,
         [
-            (1, "waits".to_owned(), 1, true, None, None),
-            (2, "typed".to_owned(), 1, false, typed, None),
+            r#"[1,"waits",1,1,null,null]"#,
+            r#"[2,"typed",1,0,"2026-10-09T08:53:20.000Z",null]"#,
         ]
     );
 }

@@ -64,6 +64,7 @@ mod startup;
 mod wait;
 
 pub(crate) use choice::Starter;
+pub(crate) use client::ConversationSource;
 pub(crate) use commands::RunCommand;
 pub(super) use compose::agent_composition;
 use inbox::StoppedBy;
