@@ -277,6 +277,7 @@ mod tests {
             waiting_for: Some("Allow Bash?".to_owned()),
             message: None,
             conversation_id: Some("a-conversation".to_owned()),
+            prompt: None,
         }
     }
 

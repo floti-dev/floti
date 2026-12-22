@@ -522,6 +522,8 @@ mod tests {
                 text: text.to_owned(),
                 truncated: false,
             }),
+            edits: Vec::new(),
+            todos: Vec::new(),
         };
         assert_eq!(
             calls,
@@ -627,6 +629,8 @@ mod tests {
                 text: output.to_owned(),
                 truncated: false,
             }),
+            edits: Vec::new(),
+            todos: Vec::new(),
         }
     }
 

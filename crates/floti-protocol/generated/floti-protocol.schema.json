@@ -990,6 +990,32 @@
       ],
       "type": "object"
     },
+    "AnswerPromptRequest": {
+      "properties": {
+        "answer": {
+          "$ref": "#/$defs/PromptAnswer"
+        },
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "promptId": {
+          "description": "The [`SessionPrompt::id`] of the prompt the person answered.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hostSessionId",
+        "promptId",
+        "answer"
+      ],
+      "type": "object"
+    },
+    "AnsweredPrompt": {
+      "description": "The answer was given: its key was pressed.",
+      "type": "object"
+    },
     "AppInfo": {
       "description": "The host's identity.",
       "properties": {
@@ -3305,6 +3331,13 @@
         {
           "description": "A tool the agent called.",
           "properties": {
+            "edits": {
+              "description": "The files it changed, one entry a file, where the agent's record\nholds the change. Left out when there is none. Added in 4.18.",
+              "items": {
+                "$ref": "#/$defs/FileEdit"
+              },
+              "type": "array"
+            },
             "kind": {
               "const": "tool",
               "type": "string"
@@ -3329,6 +3362,13 @@
             "summary": {
               "description": "What it was called on, on one line: a path, a command, a pattern.\nAt most 200 characters, and empty when the call names nothing.",
               "type": "string"
+            },
+            "todos": {
+              "description": "The agent's whole to-do list as it stands after this call, for a\ncall that wrote it. Left out for any other call. Added in 4.18.",
+              "items": {
+                "$ref": "#/$defs/TodoItem"
+              },
+              "type": "array"
             }
           },
           "required": [
@@ -3762,6 +3802,40 @@
       ],
       "type": "object"
     },
+    "DiffHunk": {
+      "description": "One run of lines of a [`FileEdit`].",
+      "properties": {
+        "lines": {
+          "description": "Each line led by a space where it stayed, `+` where it was added and\n`-` where it was removed.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "newStart": {
+          "description": "The first line's number in the file after the change. Absent where\nthe agent recorded no line numbers.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "oldStart": {
+          "description": "The first line's number in the file before the change. Absent where\nthe agent recorded no line numbers.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "lines"
+      ],
+      "type": "object"
+    },
     "DisconnectDevice": {
       "properties": {
         "fingerprint": {
@@ -3846,6 +3920,24 @@
         "id"
       ],
       "type": "object"
+    },
+    "EditChange": {
+      "description": "What became of an edited file.",
+      "oneOf": [
+        {
+          "enum": [
+            "added",
+            "changed",
+            "deleted"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "moved",
+          "description": "It has another path now, `movedTo`, and may have changed as well.",
+          "type": "string"
+        }
+      ]
     },
     "EditorHighlight": {
       "description": "A draft, tokenised per line for an editor's underlay.",
@@ -4486,6 +4578,57 @@
           "type": "object"
         }
       ]
+    },
+    "FileEdit": {
+      "description": "What a tool call did, or would do, to one file. Added in 4.18.",
+      "properties": {
+        "added": {
+          "description": "How many lines the whole change adds, those cut from `hunks` too.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "change": {
+          "$ref": "#/$defs/EditChange"
+        },
+        "hunks": {
+          "description": "The changed lines with the lines around them, in the file's order. A\nblock carries at most 32 KB of lines, a prompt 4 KB.",
+          "items": {
+            "$ref": "#/$defs/DiffHunk"
+          },
+          "type": "array"
+        },
+        "movedTo": {
+          "description": "Where a moved file went.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "The file, as the agent named it.",
+          "type": "string"
+        },
+        "removed": {
+          "description": "How many lines the whole change removes, those cut from `hunks` too.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "truncated": {
+          "description": "Whether the change has more lines than `hunks` hold.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path",
+        "change",
+        "added",
+        "removed",
+        "hunks",
+        "truncated"
+      ],
+      "type": "object"
     },
     "FileListSource": {
       "description": "Where a file list came from.",
@@ -8951,6 +9094,43 @@
         }
       ]
     },
+    "PromptAction": {
+      "description": "What a prompt asks to do.",
+      "oneOf": [
+        {
+          "enum": [
+            "other"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "run",
+          "description": "Run a command.",
+          "type": "string"
+        },
+        {
+          "const": "edit",
+          "description": "Change files.",
+          "type": "string"
+        }
+      ]
+    },
+    "PromptAnswer": {
+      "description": "An answer to a prompt.",
+      "oneOf": [
+        {
+          "enum": [
+            "deny"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "allowOnce",
+          "description": "Allow this one call, and nothing after it.",
+          "type": "string"
+        }
+      ]
+    },
     "ProtocolVersion": {
       "description": "A protocol version: `major.minor`.",
       "properties": {
@@ -10063,6 +10243,17 @@
             "null"
           ]
         },
+        "prompt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionPrompt"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The permission prompt a `waiting` session has open, where the host\nknows what it asks. Absent otherwise. Added in 4.18."
+        },
         "waitingFor": {
           "description": "What a `waiting` session waits on: the agent's own sentence, or for a\nreported block its kind in words (`permission prompt`, `question`,\n`sign-in`), or the program's message when it gave no kind. Null\notherwise.",
           "type": [
@@ -10390,6 +10581,58 @@
         "parentPid",
         "name",
         "depth"
+      ],
+      "type": "object"
+    },
+    "SessionPrompt": {
+      "description": "A permission prompt an agent has open. Added in 4.18.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/PromptAction"
+        },
+        "answers": {
+          "description": "The answers a client may give. Empty for a prompt that is answered in\nthe session's terminal only.",
+          "items": {
+            "$ref": "#/$defs/PromptAnswer"
+          },
+          "type": "array"
+        },
+        "description": {
+          "description": "What the agent says the call is for, where it says.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "edits": {
+          "description": "What an `edit` would change, where the agent says.",
+          "items": {
+            "$ref": "#/$defs/FileEdit"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The host's own id for it, which `session:answerPrompt` names.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The command, the path, or the tool's one-line summary: at most 2 KB.",
+          "type": "string"
+        },
+        "tool": {
+          "description": "The tool the agent asks to use, by the agent's name for it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "action",
+        "tool",
+        "text",
+        "answers"
       ],
       "type": "object"
     },
@@ -11707,6 +11950,40 @@
         "max"
       ],
       "type": "object"
+    },
+    "TodoItem": {
+      "description": "One entry of an agent's to-do list. Added in 4.18.",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/TodoState"
+        },
+        "text": {
+          "description": "On one line, at most 200 characters.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "state"
+      ],
+      "type": "object"
+    },
+    "TodoState": {
+      "description": "Where a to-do stands.",
+      "oneOf": [
+        {
+          "enum": [
+            "pending",
+            "done"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "now",
+          "description": "The agent is on it.",
+          "type": "string"
+        }
+      ]
     },
     "ToolOutput": {
       "description": "What a tool answered.",
@@ -13967,6 +14244,17 @@
     {
       "capability": "terminal",
       "kind": "request",
+      "name": "session:answerPrompt",
+      "request": {
+        "$ref": "#/$defs/AnswerPromptRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/AnsweredPrompt"
+      }
+    },
+    {
+      "capability": "terminal",
+      "kind": "request",
       "name": "session:cancelQueued",
       "request": {
         "$ref": "#/$defs/CancelQueuedRequest"
@@ -14625,5 +14913,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.17"
+  "x-protocolVersion": "4.18"
 }

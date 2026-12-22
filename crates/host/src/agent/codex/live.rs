@@ -271,6 +271,7 @@ mod tests {
                         summary,
                         state,
                         output,
+                        ..
                     } => {
                         let output = output.as_ref().map(|output| output.text.as_str());
                         format!("{name}({summary}) {state:?} {output:?}")

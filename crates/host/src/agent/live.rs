@@ -89,6 +89,8 @@ pub fn tool_call(id: String, at: u64, name: &str, summary: &str) -> Conversation
             summary: one_line(summary),
             state: ToolState::Running,
             output: None,
+            edits: Vec::new(),
+            todos: Vec::new(),
         },
     }
 }
@@ -309,6 +311,8 @@ mod tests {
                 text: output.to_owned(),
                 truncated: false,
             }),
+            edits: Vec::new(),
+            todos: Vec::new(),
         };
         let typed = peer_message("docs (session 2) …", SessionId(12), "Merged.\n\nRead it.");
         assert_eq!(

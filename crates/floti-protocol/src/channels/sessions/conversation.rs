@@ -32,6 +32,10 @@ pub const TOOL_SUMMARY_CHARS: usize = 200;
 /// The most of a tool call's output a block carries, in bytes.
 pub const TOOL_OUTPUT_BYTES: usize = 16 * 1024;
 
+/// The most of its edits' lines a block carries, in bytes, every file's
+/// together.
+pub const EDIT_LINES_BYTES: usize = 32 * 1024;
+
 event_channel! {
     /// One session's conversation as it is recorded: its latest blocks, then
     /// each new block and each change to one.
@@ -151,6 +155,16 @@ pub enum BlockBody {
         /// What it answered, or null while it runs or when it answered
         /// nothing to read.
         output: Option<ToolOutput>,
+        /// The files it changed, one entry a file, where the agent's record
+        /// holds the change. Left out when there is none. Added in 4.18.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<Vec<FileEdit>>", optional)]
+        edits: Vec<FileEdit>,
+        /// The agent's whole to-do list as it stands after this call, for a
+        /// call that wrote it. Left out for any other call. Added in 4.18.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[ts(as = "Option<Vec<TodoItem>>", optional)]
+        todos: Vec<TodoItem>,
     },
 }
 
@@ -173,6 +187,77 @@ pub struct ToolOutput {
     pub text: String,
     /// Whether there was more than `text` holds.
     pub truncated: bool,
+}
+
+/// What a tool call did, or would do, to one file. Added in 4.18.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct FileEdit {
+    /// The file, as the agent named it.
+    pub path: String,
+    pub change: EditChange,
+    /// Where a moved file went.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub moved_to: Option<String>,
+    /// How many lines the whole change adds, those cut from `hunks` too.
+    pub added: u32,
+    /// How many lines the whole change removes, those cut from `hunks` too.
+    pub removed: u32,
+    /// The changed lines with the lines around them, in the file's order. A
+    /// block carries at most 32 KB of lines, a prompt 4 KB.
+    pub hunks: Vec<DiffHunk>,
+    /// Whether the change has more lines than `hunks` hold.
+    pub truncated: bool,
+}
+
+/// What became of an edited file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum EditChange {
+    Added,
+    Changed,
+    Deleted,
+    /// It has another path now, `movedTo`, and may have changed as well.
+    Moved,
+}
+
+/// One run of lines of a [`FileEdit`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffHunk {
+    /// The first line's number in the file before the change. Absent where
+    /// the agent recorded no line numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub old_start: Option<u32>,
+    /// The first line's number in the file after the change. Absent where
+    /// the agent recorded no line numbers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub new_start: Option<u32>,
+    /// Each line led by a space where it stayed, `+` where it was added and
+    /// `-` where it was removed.
+    pub lines: Vec<String>,
+}
+
+/// One entry of an agent's to-do list. Added in 4.18.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TodoItem {
+    /// On one line, at most 200 characters.
+    pub text: String,
+    pub state: TodoState,
+}
+
+/// Where a to-do stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum TodoState {
+    Pending,
+    /// The agent is on it.
+    Now,
+    Done,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

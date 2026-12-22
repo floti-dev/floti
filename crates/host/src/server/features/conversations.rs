@@ -2,7 +2,8 @@
 //! and does: `session:conversation` and `conversation:before`, what was said
 //! in it, and `session:messages`, `session:enqueue` and
 //! `session:cancelQueued`, the texts clients queued for it, and
-//! `session:interrupt`, which stops its turn.
+//! `session:interrupt`, which stops its turn, and `session:answerPrompt`,
+//! which answers the prompt it waits on.
 //!
 //! **A conversation comes from the agent's own records**, read by
 //! [`crate::conversation`], and never from the session's screen. Which one a
@@ -24,8 +25,8 @@ use floti_protocol::ClientChannels;
 use floti_protocol::channel::Router;
 use floti_protocol::channels::sessions::{
     CancelledMessage, ClientMessage, ConversationBefore, ConversationEvent, ConversationSnapshot,
-    ConversationState, EnqueuedMessage, HostSessionKey, InterruptedSession, SessionCancelQueued,
-    SessionConversation, SessionEnqueue, SessionInterrupt, SessionMessages,
+    ConversationState, EnqueuedMessage, HostSessionKey, InterruptedSession, SessionAnswerPrompt,
+    SessionCancelQueued, SessionConversation, SessionEnqueue, SessionInterrupt, SessionMessages,
 };
 use tokio::sync::Notify;
 
@@ -41,8 +42,8 @@ pub(crate) struct Conversations {
     hosted: Arc<Hosted>,
     conversations: Arc<Topics<Records>>,
     messages: Arc<Topics<Messages>>,
-    /// The texts queued and taken back and the turns stopped, in the order
-    /// they were routed for each session.
+    /// The texts queued and taken back, the turns stopped and the prompts
+    /// answered, in the order they were routed for each session.
     queued: Keyed<u64>,
 }
 
@@ -127,6 +128,11 @@ impl Feature for Conversations {
                     hosted
                         .interrupt_from_client(request.host_session_id)
                         .map(|interrupted| InterruptedSession { interrupted })
+                })
+            })
+            .handle_keyed::<SessionAnswerPrompt, _, _, _>(&self.queued, |request| {
+                ([request.host_session_id], || {
+                    Err("Answer this prompt in the session's terminal.".to_owned())
                 })
             });
     }

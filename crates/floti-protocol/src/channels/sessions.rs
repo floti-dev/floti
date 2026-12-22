@@ -85,6 +85,7 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<SessionTakeSize>()
         .request::<SessionGiveSize>()
         .request::<SessionInterrupt>()
+        .request::<SessionAnswerPrompt>()
         .request::<SessionFocus>()
         .request::<SessionsWatch>()
         .request::<SessionConfirmed>()
@@ -235,6 +236,14 @@ request_channel! {
     /// Fails with a sentence for an agent with no such key, a command, and a
     /// session that has ended. Added in 4.17.
     SessionInterrupt = "session:interrupt", SessionInterruptRequest => InterruptedSession, needs Terminal
+}
+
+request_channel! {
+    /// Answers the prompt a session waits on, `SessionActivityState::prompt`,
+    /// with the agent's own key for that answer. It is not a person's typing.
+    /// Fails with a sentence for the person when that prompt is not the one
+    /// open any more or cannot be answered from here. Added in 4.18.
+    SessionAnswerPrompt = "session:answerPrompt", AnswerPromptRequest => AnsweredPrompt, needs Terminal
 }
 
 request_channel! {
@@ -775,6 +784,21 @@ pub struct InterruptedSession {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase")]
+pub struct AnswerPromptRequest {
+    #[ts(type = "number")]
+    pub host_session_id: u64,
+    /// The [`SessionPrompt::id`] of the prompt the person answered.
+    pub prompt_id: String,
+    pub answer: PromptAnswer,
+}
+
+/// The answer was given: its key was pressed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct AnsweredPrompt {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionFocusRequest {
     /// The sessions on screen: the front tab of each pane showing one.
     /// A client that sends no `active` sends none while its window is not
@@ -911,6 +935,62 @@ pub struct SessionActivityState {
     /// The conversation id the agent reports now. Not necessarily the
     /// record's: a cleared conversation gets a new one in the same process.
     pub conversation_id: Option<String>,
+    /// The permission prompt a `waiting` session has open, where the host
+    /// knows what it asks. Absent otherwise. Added in 4.18.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub prompt: Option<SessionPrompt>,
+}
+
+/// The most [`SessionPrompt::text`] holds, in bytes.
+pub const PROMPT_TEXT_BYTES: usize = 2 * 1024;
+
+/// The most of its edits' lines a prompt carries, in bytes, every file's
+/// together.
+pub const PROMPT_EDIT_LINES_BYTES: usize = 4 * 1024;
+
+/// A permission prompt an agent has open. Added in 4.18.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionPrompt {
+    /// The host's own id for it, which `session:answerPrompt` names.
+    pub id: String,
+    pub action: PromptAction,
+    /// The tool the agent asks to use, by the agent's name for it.
+    pub tool: String,
+    /// The command, the path, or the tool's one-line summary: at most 2 KB.
+    pub text: String,
+    /// What the agent says the call is for, where it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub description: Option<String>,
+    /// What an `edit` would change, where the agent says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub edits: Option<Vec<FileEdit>>,
+    /// The answers a client may give. Empty for a prompt that is answered in
+    /// the session's terminal only.
+    pub answers: Vec<PromptAnswer>,
+}
+
+/// What a prompt asks to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PromptAction {
+    /// Run a command.
+    Run,
+    /// Change files.
+    Edit,
+    Other,
+}
+
+/// An answer to a prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PromptAnswer {
+    /// Allow this one call, and nothing after it.
+    AllowOnce,
+    Deny,
 }
 
 /// One live agent session on the machine, whoever started it. Listing is

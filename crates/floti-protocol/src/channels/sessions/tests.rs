@@ -44,6 +44,7 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("session:takeSize", REQUEST, Some(Capability::Terminal)),
     ("session:giveSize", REQUEST, Some(Capability::Terminal)),
     ("session:interrupt", REQUEST, Some(Capability::Terminal)),
+    ("session:answerPrompt", REQUEST, Some(Capability::Terminal)),
     ("session:focus", REQUEST, None),
     ("sessions:watch", REQUEST, None),
     ("session:confirmed", REQUEST, None),
@@ -671,6 +672,14 @@ fn session_requests_and_answers_round_trip_over_cbor() {
         },
         InterruptedSession { interrupted: true },
     );
+    exchange::<SessionAnswerPrompt>(
+        AnswerPromptRequest {
+            host_session_id: 12,
+            prompt_id: "12-3".into(),
+            answer: PromptAnswer::AllowOnce,
+        },
+        AnsweredPrompt {},
+    );
     exchange::<SessionFocus>(
         SessionFocusRequest {
             ids: vec![1, 2],
@@ -697,6 +706,27 @@ fn session_events_and_state_round_trip_over_cbor() {
             waiting_for: Some("permission prompt".into()),
             message: None,
             conversation_id: Some("0b9c".into()),
+            prompt: Some(SessionPrompt {
+                id: "12-3".into(),
+                action: PromptAction::Edit,
+                tool: "Edit".into(),
+                text: "src/main.rs".into(),
+                description: None,
+                edits: Some(vec![FileEdit {
+                    path: "src/main.rs".into(),
+                    change: EditChange::Changed,
+                    moved_to: None,
+                    added: 1,
+                    removed: 1,
+                    hunks: vec![DiffHunk {
+                        old_start: None,
+                        new_start: None,
+                        lines: vec!["-one".into(), "+two".into()],
+                    }],
+                    truncated: false,
+                }]),
+                answers: vec![PromptAnswer::AllowOnce, PromptAnswer::Deny],
+            }),
         },
         SessionActivityState {
             id: 13,
@@ -704,6 +734,7 @@ fn session_events_and_state_round_trip_over_cbor() {
             waiting_for: None,
             message: Some("build failed".into()),
             conversation_id: None,
+            prompt: None,
         },
     ]);
     state::<SessionsOverviewChanged>(SessionsOverview {
