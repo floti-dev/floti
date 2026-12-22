@@ -1237,9 +1237,10 @@ before it deletes its task, the next `floti connect` and `floti uninstall`
 find it by that file and delete it.
 
 When no host comes up there, a login that is not elevated starts one itself,
-as with nobody signed in. An elevated one starts none and says, on the line
-the desktop shows as the connection's error, `the Floti host could not be
-started at that PC's desktop (<why>), so open Floti on that PC.`
+as with nobody signed in. An elevated one, which goes this way too when
+Windows will not say whether the user is there, starts none and says, on the
+line the desktop shows as the connection's error, `the Floti host could not
+be started at that PC's desktop (<why>), so open Floti on that PC.`
 
 OpenSSH gives an administrator's login the full, elevated token, so with
 nobody signed in at the PC it starts the host elevated. The host's pipes,

@@ -35,6 +35,7 @@
 
 use std::ffi::OsString;
 use std::future::Future;
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -148,9 +149,13 @@ impl<'a> StartTask<'a> {
         let xml = task_xml(&user, program, &carried(env)?)?;
         let name = new_name()?;
         let file = data.join(TASK_FILE_FOLDER).join(format!("{name}.xml"));
-        write_utf16(&file, &xml)?;
         let create = OsCommand::new("schtasks", &["/Create", "/TN", &name, "/XML"]).arg(&file);
-        if let Err(why) = must(system, &create) {
+        let created = write_held(&file, &xml).and_then(|held| {
+            let created = must(system, &create);
+            drop(held);
+            created
+        });
+        if let Err(why) = created {
             let _ = remove_file(&file);
             return Err(why);
         }
@@ -243,9 +248,10 @@ fn registered_by(name: &str) -> Option<u32> {
     (hex && digits).then(|| pid.parse().ok())?
 }
 
-/// Writes `text` as `schtasks /Create /XML` reads it: UTF-16 with a byte
-/// order mark.
-fn write_utf16(file: &Path, text: &str) -> Result<(), String> {
+/// Writes `text` as `schtasks /Create /XML` reads it, UTF-16 with a byte
+/// order mark, and answers the file held ([`held`]) until Task Scheduler has
+/// read it.
+fn write_held(file: &Path, text: &str) -> Result<std::fs::File, String> {
     if let Some(folder) = file.parent() {
         std::fs::create_dir_all(folder)
             .map_err(|err| format!("could not create {}: {err}", folder.display()))?;
@@ -256,7 +262,23 @@ fn write_utf16(file: &Path, text: &str) -> Result<(), String> {
         .collect();
     NativeFiles
         .write(file, &bytes)
-        .map_err(|err| err.to_string())
+        .map_err(|err| err.to_string())?;
+    held(file, &bytes)
+}
+
+/// `file` open so that on Windows nothing can change, replace or delete it
+/// meanwhile, once it is seen to hold `bytes`: a program of the user's that
+/// is not elevated may write in the data folder, and an elevated login
+/// registers what the file says.
+fn held(file: &Path, bytes: &[u8]) -> Result<std::fs::File, String> {
+    let mut found = Vec::new();
+    let held = super::signin::open_unchanging(file)
+        .and_then(|mut held| held.read_to_end(&mut found).map(|_| held))
+        .map_err(|err| format!("could not read {}: {err}", file.display()))?;
+    if found != bytes {
+        return Err(format!("{} was changed before it was read", file.display()));
+    }
+    Ok(held)
 }
 
 /// The task for the user whose SID is `user`: no trigger, their desktop
@@ -448,6 +470,12 @@ mod tests {
             match args[..] {
                 ["/Create", "/TN", name, "/XML", file] => {
                     let bytes = std::fs::read(file).unwrap();
+                    // Held while Task Scheduler reads it.
+                    if cfg!(windows) {
+                        assert!(std::fs::write(file, "<Task/>").is_err());
+                        assert!(std::fs::rename(file, format!("{file}.old")).is_err());
+                        assert!(std::fs::remove_file(file).is_err());
+                    }
                     let units: Vec<u16> = bytes
                         .chunks(2)
                         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
@@ -681,6 +709,15 @@ mod tests {
             quoted(Path::new(r"C:\100% mine\floti.exe")).unwrap(),
             r#""C:\100% mine\floti.exe""#
         );
+    }
+
+    #[test]
+    fn a_file_swapped_before_it_is_held_is_not_registered() {
+        let dirs = TestDirs::new();
+        let file = record(&dirs.data, "Floti host start 12-0123456789abcdef");
+        assert!(held(&file, b"<Task/>").is_ok());
+        let why = held(&file, b"<Task>mine</Task>").unwrap_err();
+        assert!(why.ends_with("was changed before it was read"), "{why}");
     }
 
     /// Before it changes this process's environment or starts anything.

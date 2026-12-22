@@ -92,7 +92,10 @@ echo '{DONE}'
 }
 
 /// For Windows, where a member of the group `admins` has the key in the file
-/// for administrators, which only they and SYSTEM may open.
+/// for administrators. The script sets the file's whole access list, as the
+/// SSH server there insists: only Administrators and SYSTEM may open it, and
+/// a user's own file that user too, whatever the file was made with. A
+/// user's file whose list is not theirs to set keeps the one it has.
 ///
 /// Its programs are named by their full paths, for a login's PATH may have
 /// others by those names. The file is read back before its access is set: an
@@ -105,6 +108,7 @@ try{{
 $there='(?m)^[^#\r\n]*'+[regex]::Escape('{key}')
 $s="$env:SystemRoot\System32"
 $admin=[bool]((& "$s\whoami.exe" /groups) -match '{admins}\b')
+$who=if($admin){{''}}else{{'(A;;FA;;;'+[Security.Principal.WindowsIdentity]::GetCurrent().User.Value+')'}}
 $f=if($admin){{"$env:ProgramData\ssh\administrators_authorized_keys"}}else{{"$env:USERPROFILE\.ssh\authorized_keys"}}
 $null=[IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($f))
 $t=if([IO.File]::Exists($f)){{[IO.File]::ReadAllText($f)}}else{{''}}
@@ -113,10 +117,11 @@ $n=if($t -and !$t.EndsWith("`n")){{"`r`n"}}else{{''}}
 [IO.File]::AppendAllText($f,$n+'{line}'+"`r`n",[Text.Encoding]::ASCII)
 if([IO.File]::ReadAllText($f) -cnotmatch $there){{throw 'the key was not in the file once it was written'}}
 }}
-if($admin){{
-$null=& "$s\icacls.exe" $f /inheritance:r /grant '*{ADMINISTRATORS}:F' /grant '*S-1-5-18:F'
-if($LASTEXITCODE){{throw "icacls ended with status $LASTEXITCODE"}}
-}}
+try{{
+$acl=New-Object Security.AccessControl.FileSecurity
+$acl.SetSecurityDescriptorSddlForm('D:P(A;;FA;;;BA)(A;;FA;;;SY)'+$who,'Access')
+[IO.File]::SetAccessControl($f,$acl)
+}}catch{{if($admin){{throw}}}}
 [Console]::Out.WriteLine('{DONE}')
 }}catch{{[Console]::Error.WriteLine($_.Exception.GetBaseException().Message);exit 1}}
 "#
