@@ -258,6 +258,19 @@ describe('after a reconnect', () => {
     expect(conversation.view.get().earlier).toBe('none')
   })
 
+  it('reads again the tools that were still running before what the host tells', async () => {
+    const { conversation, view, asked } = open()
+    conversation.snapshot(ready([tool('t1', 'running'), says('a'), tool('t2', 'running'), says('b')]))
+    conversation.snapshot(ready([says('b')], { hasEarlier: true }))
+    asked[0]?.answer({ blocks: [says('a'), tool('t2')], hasEarlier: true })
+    await settle()
+    asked[1]?.answer({ blocks: [tool('t1')], hasEarlier: false })
+    await settle()
+    expect(asked.map(({ id }) => id)).toEqual(['b', 'a'])
+    expect(view().rows[0]).toMatchObject({ tools: [{ id: 't1', state: 'done' }] })
+    expect(view().rows[2]).toMatchObject({ tools: [{ id: 't2', state: 'done' }] })
+  })
+
   it('starts over where more was said than one snapshot holds', () => {
     const { conversation, rows, view } = open()
     conversation.snapshot(ready([says('a'), says('b')]))

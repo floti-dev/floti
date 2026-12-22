@@ -2,18 +2,19 @@ import CASCADIA_MONO from '@expo-google-fonts/cascadia-mono/400Regular/CascadiaM
 import { Asset } from 'expo-asset'
 import { File } from 'expo-file-system'
 import { useEffect, useRef, useState } from 'react'
-import { View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { WebView } from 'react-native-webview'
 import { Button } from '../../components/Button'
 import { Text } from '../../components/Text'
+import { useStore } from '../../hosts'
 import type { HostRuntime } from '../../runtime/types'
 import { makeStyles, motion, radius, space, useReducedMotion } from '../../theme'
 import { clock } from '../clock'
 import { readFromPage, type ToPage } from './messages'
 import { PAGE } from './page.generated'
-import { Screen } from './screen'
+import { type Held, Screen } from './screen'
 
 let font: Promise<string> | null = null
 
@@ -37,15 +38,17 @@ function readFont(): Promise<string> {
 interface TerminalProps {
   host: HostRuntime
   sessionId: number
-  /** Told when there is a screen to see, and with false when this goes away. */
-  onBegun: (begun: boolean) => void
+  /** Whether the user is looking at it. The session is followed only then. */
+  showing: boolean
+  /** Told what screen there is to see, and with null when this goes away. */
+  onHeld: (held: Held | null) => void
 }
 
 /**
  * A session's terminal, to look at: its screen at its own size, scaled to the
- * phone, to pinch and drag. It is followed only while this is there.
+ * phone, to pinch and drag. The last one stays while nobody looks at it.
  */
-export function Terminal({ host, sessionId, onBegun }: TerminalProps) {
+export function Terminal({ host, sessionId, showing, onHeld }: TerminalProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { bottom } = useSafeAreaInsets()
@@ -55,19 +58,20 @@ export function Terminal({ host, sessionId, onBegun }: TerminalProps) {
   const [page, setPage] = useState(0)
   const [post] = useState(() => (message: ToPage) => web.current?.postMessage(JSON.stringify(message)))
   const [screen] = useState(() => new Screen(host, sessionId, clock, post))
-  const [ended, setEnded] = useState(false)
+  const ended = useStore(screen.ended)
+  const held = useStore(screen.held)
+  /** Whether the page has begun, and can be sent a screen. */
+  const ready = useRef(false)
+  const showingNow = useRef(showing)
 
+  useEffect(() => onHeld(held), [held, onHeld])
+  useEffect(() => () => onHeld(null), [onHeld])
   useEffect(() => {
-    const stops = [
-      screen.ended.subscribe(() => setEnded(screen.ended.get())),
-      screen.begun.subscribe(() => onBegun(screen.begun.get()))
-    ]
-    return () => {
-      for (const stop of stops) stop()
-      screen.close()
-      onBegun(false)
-    }
-  }, [screen, onBegun])
+    showingNow.current = showing
+    if (!showing) return
+    if (ready.current) screen.open()
+    return () => screen.close()
+  }, [showing, screen])
   useEffect(() => post({ type: 'motion', on: !reduced }), [post, reduced])
 
   const loaded = async () => {
@@ -75,10 +79,12 @@ export function Terminal({ host, sessionId, onBegun }: TerminalProps) {
     const read = await readFont()
     if (page === null || web.current !== page) return
     post({ type: 'start', font: read, motion: !reduced })
-    screen.open()
+    ready.current = true
+    if (showingNow.current) screen.open()
   }
   const again = () => {
-    screen.close()
+    ready.current = false
+    screen.lost()
     setZoomed(false)
     setPage((count) => count + 1)
   }
@@ -118,14 +124,24 @@ export function Terminal({ host, sessionId, onBegun }: TerminalProps) {
         style={styles.page}
         accessibilityLabel="Terminal"
       />
-      {ended && (
+      {ended && held === null && (
+        <View style={styles.none}>
+          <Text size="strong" style={styles.centered}>
+            This session has ended
+          </Text>
+          <Text size="secondary" tone="fgMuted" style={styles.centered}>
+            There is no screen of it to show.
+          </Text>
+        </View>
+      )}
+      {ended && held !== null && (
         <View style={[styles.ended, { paddingBottom: space.md + bottom }]}>
           <Text size="small" tone="fgMuted">
             The terminal closed. This is its last screen.
           </Text>
         </View>
       )}
-      {zoomed && (
+      {zoomed && held !== null && (
         <Animated.View
           entering={reduced ? undefined : FadeIn.duration(motion.quick)}
           exiting={reduced ? undefined : FadeOut.duration(motion.quick)}
@@ -148,6 +164,15 @@ const useStyles = makeStyles(({ colors }) => ({
   ground: { flex: 1, backgroundColor: GROUND },
   page: { flex: 1, backgroundColor: GROUND },
   fit: { position: 'absolute', right: space.md, borderRadius: radius.well, backgroundColor: colors.surfaceRaised },
+  none: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    gap: space.md,
+    paddingTop: 56,
+    paddingHorizontal: space.xxl,
+    backgroundColor: colors.bg
+  },
+  centered: { textAlign: 'center' },
   ended: {
     position: 'absolute',
     left: 0,

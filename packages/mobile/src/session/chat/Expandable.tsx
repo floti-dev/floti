@@ -1,19 +1,26 @@
-import { createContext, type ReactNode, use, useState } from 'react'
+import { createContext, type ReactNode, use, useEffect, useRef, useState } from 'react'
 import { type LayoutChangeEvent, Pressable, View } from 'react-native'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 import { Icon } from '../../components/Icon'
+import { useStore } from '../../hosts'
 import { makeStyles, motion, space, useReducedMotion } from '../../theme'
+import { Opening } from './opening'
 
 /** Which rows the user opened or closed, kept while a row is scrolled away. */
 export interface OpenRows {
   readonly rows: Map<string, boolean>
-  /** Told when a row begins to change its height, and when it has. */
+  /** Told when a row begins to change its height, and when it has: once each, in turns. */
   changing(): void
   changed(): void
 }
 
 export const OpenRowsContext = createContext<OpenRows>({ rows: new Map(), changing() {}, changed() {} })
+
+/** Calls `then` once what was just drawn has its place. */
+export function afterLayout(then: () => void): void {
+  requestAnimationFrame(() => requestAnimationFrame(then))
+}
 
 const TIMING = { duration: motion.quick, easing: Easing.bezier(...motion.curve) }
 
@@ -35,41 +42,38 @@ export function Expandable({ id, label, initially = false, head, headStyle, chil
   const styles = useStyles()
   const reduced = useReducedMotion()
   const { rows, changing, changed } = use(OpenRowsContext)
-  const [open, setOpen] = useState(() => rows.get(id) ?? initially)
-  // What is under it stays until it has closed.
-  const [there, setThere] = useState(open)
-  const height = useSharedValue(0)
-  const shown = useSharedValue(open ? 1 : 0)
-
-  const settled = (nowOpen: boolean) => {
-    if (!nowOpen) setThere(false)
-    changed()
-  }
-  const move = (to: 0 | 1) => {
-    shown.value = withTiming(to, TIMING, (finished) => {
-      if (finished) scheduleOnRN(settled, to === 1)
+  const [height, shown] = [useSharedValue(0), useSharedValue((rows.get(id) ?? initially) ? 1 : 0)]
+  const [opening] = useState(() => {
+    const arrived = (at: 0 | 1) => line.arrived(at)
+    const line = new Opening(rows.get(id) ?? initially, {
+      move: (to, atOnce) => {
+        shown.value = atOnce
+          ? to
+          : withTiming(to, TIMING, (finished) => {
+              if (finished) scheduleOnRN(arrived, to)
+            })
+      },
+      moving: (on) => (on ? changing() : afterLayout(changed))
     })
-  }
+    return line
+  })
+  const { open, there, body } = useStore(opening.view)
+  useEffect(() => () => opening.gone(), [opening])
+
   const toggle = () => {
-    const next = !open
-    rows.set(id, next)
-    setOpen(next)
-    changing()
-    if (reduced) {
-      shown.value = next ? 1 : 0
-      setThere(next)
-      requestAnimationFrame(changed)
-    } else if (!next) move(0)
-    else if (there) move(1)
-    // Otherwise it opens once its height is known.
-    else setThere(true)
+    opening.press(reduced)
+    rows.set(id, opening.view.get().open)
   }
+  const whole = useRef(0)
   const measured = ({ nativeEvent }: LayoutChangeEvent) => {
-    const first = height.value === 0
-    height.value = nativeEvent.layout.height
-    if (first && open && shown.value === 0) move(1)
+    whole.current = nativeEvent.layout.height
+    height.value = whole.current
+    opening.measured()
   }
-  const body = useAnimatedStyle(() =>
+  const grown = ({ nativeEvent }: LayoutChangeEvent) => {
+    if (whole.current > 0 && nativeEvent.layout.height >= whole.current - 1) opening.grown()
+  }
+  const bodyStyle = useAnimatedStyle(() =>
     // Once open it is as high as what is in it, which may open too.
     shown.value === 1 ? { height: 'auto', opacity: 1 } : { height: height.value * shown.value, opacity: shown.value }
   )
@@ -90,7 +94,7 @@ export function Expandable({ id, label, initially = false, head, headStyle, chil
         </Animated.View>
       </Pressable>
       {there && (
-        <Animated.View style={[styles.body, body]}>
+        <Animated.View key={body} onLayout={grown} style={[styles.body, bodyStyle]}>
           <View onLayout={measured} style={styles.inner}>
             {children()}
           </View>

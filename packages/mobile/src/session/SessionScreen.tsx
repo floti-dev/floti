@@ -15,6 +15,7 @@ import { Chat } from './chat/Chat'
 import { Conversation } from './chat/conversation'
 import { StatusLine } from './chat/StatusLine'
 import { clock } from './clock'
+import type { Held } from './terminal/screen'
 import { Terminal } from './terminal/Terminal'
 import { type SessionView, ViewSwitch } from './ViewSwitch'
 
@@ -50,13 +51,16 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const conversation = useConversation(runtime, sessionId, !reduced)
   const { phase } = useStore(conversation.view)
   const awaySince = useAwaySince(state)
-  const [screenBegun, setScreenBegun] = useState(false)
+  const [screen, setScreen] = useState<Held | null>(null)
   // A command has no agent, so nothing records what was said in it.
   const isCommand = session !== null && session.command !== null
   const [chosen, setChosen] = useState<SessionView>('chat')
   const view = isCommand ? 'terminal' : chosen
+  // Once looked at it stays, with its last screen, which an ended session cannot give again.
+  const [looked, setLooked] = useState(false)
+  if (view === 'terminal' && !looked) setLooked(true)
   const online = state.state === 'online'
-  const held = view === 'chat' ? phase !== 'loading' : screenBegun
+  const asOf = view === 'chat' ? (phase === 'loading' ? null : awaySince) : screenSince(screen, awaySince)
   const backend = useBackendName(state, session?.backend ?? null)
   const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
   return (
@@ -70,7 +74,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
           host={host}
           state={state}
           what={view === 'chat' ? 'conversation' : 'screen'}
-          asOf={held ? awaySince : null}
+          asOf={asOf}
           onRetry={() => runtime.retry()}
         />
       )}
@@ -107,10 +111,17 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
             )}
           </View>
         )}
-        {view === 'terminal' && (
-          <Animated.View entering={reduced ? undefined : FadeIn.duration(140)} style={styles.view}>
-            <Terminal host={runtime} sessionId={sessionId} onBegun={setScreenBegun} />
-          </Animated.View>
+        {looked && (
+          <View
+            style={[styles.view, view === 'terminal' ? styles.shown : styles.hidden]}
+            pointerEvents={view === 'terminal' ? 'auto' : 'none'}
+            accessibilityElementsHidden={view !== 'terminal'}
+            importantForAccessibility={view === 'terminal' ? 'auto' : 'no-hide-descendants'}
+          >
+            <Animated.View entering={reduced ? undefined : FadeIn.duration(140)} style={styles.views}>
+              <Terminal host={runtime} sessionId={sessionId} showing={view === 'terminal'} onHeld={setScreen} />
+            </Animated.View>
+          </View>
         )}
       </View>
     </>
@@ -244,6 +255,12 @@ function useAwaySince(state: HostState): number | null {
   return since
 }
 
+/** From when the terminal's screen is while its host is away: it may have been left before that. */
+function screenSince(screen: Held | null, awaySince: number | null): number | null {
+  if (screen === null || awaySince === null) return null
+  return Math.min(screen.until ?? awaySince, awaySince)
+}
+
 /** What the session's program is called, as its host last said. */
 function useBackendName(state: HostState, id: string | null): string | null {
   const names = state.state === 'online' ? state.welcome.backends : null
@@ -255,6 +272,9 @@ function useBackendName(state: HostState, id: string | null): string | null {
 const useStyles = makeStyles(({ colors }) => ({
   views: { flex: 1 },
   view: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg },
+  // Said outright: Android keeps the 0 of an opacity that is taken away.
+  shown: { opacity: 1 },
+  hidden: { opacity: 0 },
   ended: { paddingTop: 14 },
   empty: { flex: 1, alignItems: 'center', gap: space.md, paddingTop: 56, paddingHorizontal: space.xxl },
   action: { alignItems: 'center' },

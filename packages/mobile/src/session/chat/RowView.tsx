@@ -4,11 +4,14 @@ import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
 import { Text } from '../../components/Text'
 import { makeStyles, motion, radius, space } from '../../theme'
 import { Glyph, type GlyphName } from '../Glyph'
+import { clip, type Limit } from './clip'
 import type { Conversation } from './conversation'
 import { Expandable } from './Expandable'
 import { MarkdownView } from './MarkdownView'
 import { parse, take } from './markdown'
+import { More } from './More'
 import type { Row, ToolBlock } from './rows'
+import { isPath } from './summary'
 
 const RISE = FadeInDown.duration(motion.quick)
   .easing(Easing.bezier(...motion.curve))
@@ -41,35 +44,26 @@ function contentOf(row: Row, conversation: Conversation) {
   }
 }
 
-/** The most of a message shown before the rest is asked for. */
-const SAID_LINES = 24
-const SAID_CHARACTERS = 1_600
+/** The most of each shown before the rest is asked for. */
+const SAID: Limit = { lines: 24, characters: 1_600 }
+const THOUGHT: Limit = { lines: 40, characters: 3_000 }
+const OUTPUT: Limit = { lines: 40, characters: 4_000 }
+/** The most calls of a run shown before earlier ones are asked for, and how many come each time. */
+const CALLS = 30
 
 function Said({ text }: { text: string }) {
   const styles = useStyles()
   const [whole, setWhole] = useState(false)
-  const start = text.split('\n', SAID_LINES).join('\n').slice(0, SAID_CHARACTERS)
-  const cut = !whole && start.length < text.length
+  const start = clip(text, SAID)
   return (
     <View style={styles.said}>
       <View style={styles.bubble}>
         <Text selectable style={styles.saidText}>
-          {cut ? `${start.trimEnd()}…` : text}
+          {whole ? text : start.text}
         </Text>
-        {cut && <More label="Show all of it" onPress={() => setWhole(true)} />}
+        {!whole && start.more !== null && <More label={start.more} onPress={() => setWhole(true)} />}
       </View>
     </View>
-  )
-}
-
-function More({ label, onPress }: { label: string; onPress: () => void }) {
-  const styles = useStyles()
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} hitSlop={{ top: 8, bottom: 8 }} style={styles.more}>
-      <Text size="small" tone="accentText">
-        {label}
-      </Text>
-    </Pressable>
   )
 }
 
@@ -111,12 +105,22 @@ function Thinking({ id, text }: { id: string; text: string }) {
         </>
       }
     >
-      {() => (
-        <Text size="secondary" tone="fgMuted" selectable style={styles.thought}>
-          {text}
-        </Text>
-      )}
+      {() => <Thought text={text} />}
     </Expandable>
+  )
+}
+
+function Thought({ text }: { text: string }) {
+  const styles = useStyles()
+  const [whole, setWhole] = useState(false)
+  const start = clip(text, THOUGHT)
+  return (
+    <View style={styles.thought}>
+      <Text size="secondary" tone="fgMuted" selectable>
+        {whole ? text : start.text}
+      </Text>
+      {!whole && start.more !== null && <More label={start.more} onPress={() => setWhole(true)} />}
+    </View>
   )
 }
 
@@ -145,15 +149,36 @@ function ToolRun({ id, tools }: { id: string; tools: readonly ToolBlock[] }) {
           </>
         }
       >
-        {() =>
-          tools.map((tool) => (
-            <View key={tool.id} style={styles.line}>
-              <ToolLine tool={tool} inRun />
-            </View>
-          ))
-        }
+        {() => <Calls tools={tools} />}
       </Expandable>
     </View>
+  )
+}
+
+/** The calls of a run, from its latest. */
+function Calls({ tools }: { tools: readonly ToolBlock[] }) {
+  const styles = useStyles()
+  const latest = Math.max(0, tools.length - CALLS)
+  // By its id: a run grows at both ends.
+  const [first, setFirst] = useState(tools[latest]?.id)
+  const found = tools.findIndex(({ id }) => id === first)
+  const from = found < 0 ? latest : found
+  return (
+    <>
+      {from > 0 && (
+        <View style={[styles.line, styles.earlier]}>
+          <More
+            label={`Show ${Math.min(CALLS, from)} earlier of ${from}`}
+            onPress={() => setFirst(tools[Math.max(0, from - CALLS)]?.id)}
+          />
+        </View>
+      )}
+      {tools.slice(from).map((tool) => (
+        <View key={tool.id} style={styles.line}>
+          <ToolLine tool={tool} inRun />
+        </View>
+      ))}
+    </>
   )
 }
 
@@ -180,7 +205,12 @@ function ToolLine({ tool, inRun = false }: { tool: ToolBlock; inRun?: boolean })
           <Text size="secondary" tone="fgMuted" numberOfLines={1} style={styles.name}>
             {name}
           </Text>
-          <Text mono numberOfLines={1} style={[styles.summary, styles.subject]}>
+          <Text
+            mono
+            numberOfLines={1}
+            ellipsizeMode={isPath(summary) ? 'head' : 'tail'}
+            style={[styles.summary, styles.subject]}
+          >
             {summary}
           </Text>
           {state !== 'done' && <State text={state} bad={state === 'failed'} />}
@@ -200,14 +230,11 @@ function State({ text, bad }: { text: string; bad: boolean }) {
   )
 }
 
-/** The most lines of an output shown before the rest is asked for. */
-const OUTPUT_LINES = 40
-
 function ToolOutput({ tool: { summary, state, output } }: { tool: ToolBlock }) {
   const styles = useStyles()
   const [whole, setWhole] = useState(false)
-  const lines = output?.text.split('\n') ?? []
-  const left = whole ? 0 : Math.max(0, lines.length - OUTPUT_LINES)
+  const start = clip(output?.text ?? '', OUTPUT)
+  const more = whole ? null : start.more
   return (
     <View style={styles.output}>
       {summary !== '' && (
@@ -221,11 +248,11 @@ function ToolOutput({ tool: { summary, state, output } }: { tool: ToolBlock }) {
         </Text>
       ) : (
         <Text mono tone="fgMuted" selectable style={styles.outputText}>
-          {left > 0 ? lines.slice(0, OUTPUT_LINES).join('\n') : output.text}
+          {whole ? output.text : start.text}
         </Text>
       )}
-      {left > 0 && <More label={`Show ${left} more ${left === 1 ? 'line' : 'lines'}`} onPress={() => setWhole(true)} />}
-      {left === 0 && output?.truncated && (
+      {more !== null && <More label={more} onPress={() => setWhole(true)} />}
+      {more === null && output?.truncated && (
         <Text size="meta" tone="fgSubtle">
           It answered more. This is the first of it.
         </Text>
@@ -261,7 +288,6 @@ const useStyles = makeStyles(({ colors }) => ({
     borderLeftColor: colors.accent
   },
   saidText: { lineHeight: 22 },
-  more: { alignSelf: 'flex-start', paddingTop: space.xs },
   thinkingHead: { minHeight: 34, paddingLeft: 2, paddingRight: 2, alignSelf: 'flex-start' },
   thought: {
     marginLeft: 9,
@@ -280,6 +306,7 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   line: { borderTopWidth: 1, borderTopColor: colors.border },
   inRun: { paddingLeft: 20 },
+  earlier: { paddingLeft: 20, paddingBottom: space.sm, paddingTop: space.xs },
   name: { flexShrink: 0, maxWidth: '50%' },
   summary: { flex: 1, minWidth: 0 },
   subject: { fontSize: 12.5, lineHeight: 18 },

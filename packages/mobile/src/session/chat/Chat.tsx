@@ -48,10 +48,11 @@ export function Chat({ conversation, foot }: ChatProps) {
   const { rows, earlier } = useStore(conversation.view)
   const list = useRef<FlatList<Row>>(null)
   /**
-   * Where the list is. `held`: a finger, a throw or a row opening has it.
+   * Where the list is. `touched`: a finger or a throw has it. `moving`: how
+   * many rows are changing their height. It follows nothing during either.
    * `dragged`: a finger moved it last, so its gliding on is the user's.
    */
-  const at = useRef({ pinned: true, held: false, dragged: false, offset: 0, height: 0, content: 0 })
+  const at = useRef({ pinned: true, touched: false, moving: 0, dragged: false, offset: 0, height: 0, content: 0 })
   const following = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [placed, setPlaced] = useState(false)
   /** Counts the lists: one begins at the end again rather than go back through all that was read. */
@@ -71,13 +72,14 @@ export function Chat({ conversation, foot }: ChatProps) {
   const follow = (tries = TRIES) => {
     if (following.current !== null) clearTimeout(following.current)
     following.current = null
-    const { pinned, held, offset, height, content } = at.current
-    if (!pinned || held) return
+    const { pinned, touched, moving, offset, height, content } = at.current
+    if (!pinned || touched || moving > 0 || height === 0 || content === 0) return
     const left = content - height - offset
     if (left < 1 || tries === 0) return setPlaced(true)
     const moves = placed && !reduced
     requestAnimationFrame(() => {
-      if (at.current.pinned && !at.current.held) toEnd(moves)
+      const { pinned, touched, moving } = at.current
+      if (pinned && !touched && moving === 0) toEnd(moves)
     })
     following.current = setTimeout(
       () => followNow.current(at.current.offset === offset ? tries - 1 : TRIES),
@@ -101,10 +103,13 @@ export function Chat({ conversation, foot }: ChatProps) {
   }
   const settle = () => {
     const where = at.current
-    where.held = false
     where.pinned = where.content - where.height - where.offset < NEAR
     follow()
     look()
+  }
+  const letGo = () => {
+    at.current.touched = false
+    settle()
   }
   const rowsNow = useRef(rows)
   useEffect(() => {
@@ -117,17 +122,17 @@ export function Chat({ conversation, foot }: ChatProps) {
     where.offset = nativeEvent.contentOffset.y
     const near = where.content - where.height - where.offset < NEAR
     // Growing under the last row moves the end away too, and that is no scroll.
-    if (where.held) where.pinned = near
+    if (where.touched || where.moving > 0) where.pinned = near
     else if (near) where.pinned = true
     look()
   }
   const grown = (_width: number, content: number) => {
     at.current.content = content
-    if (content > 0 && at.current.height > 0) follow()
+    follow()
   }
   const laidOut = ({ nativeEvent }: LayoutChangeEvent) => {
     at.current.height = nativeEvent.layout.height
-    if (at.current.content > 0) follow()
+    follow()
   }
   const [open] = useState((): OpenRows['rows'] => new Map())
   const openRows = useMemo<OpenRows>(
@@ -135,9 +140,11 @@ export function Chat({ conversation, foot }: ChatProps) {
       rows: open,
       // The line that was pressed stays where it is.
       changing: () => {
-        at.current.held = true
+        at.current.moving++
       },
-      changed: () => settleNow.current()
+      changed: () => {
+        if (--at.current.moving === 0) settleNow.current()
+      }
     }),
     [open]
   )
@@ -172,10 +179,10 @@ export function Chat({ conversation, foot }: ChatProps) {
     setLeftAt(null)
     if (near) {
       where.pinned = true
-      where.held = false
+      where.touched = false
       return follow()
     }
-    at.current = { pinned: true, held: false, dragged: false, offset: 0, height: 0, content: 0 }
+    at.current = { ...where, pinned: true, touched: false, dragged: false, offset: 0, height: 0, content: 0 }
     setPlaced(false)
     conversation.showLatest()
     setBegun((count) => count + 1)
@@ -203,15 +210,15 @@ export function Chat({ conversation, foot }: ChatProps) {
           onScroll={scrolled}
           scrollEventThrottle={16}
           onScrollBeginDrag={() => {
-            at.current.held = true
+            at.current.touched = true
             at.current.dragged = true
           }}
-          onScrollEndDrag={settle}
+          onScrollEndDrag={letGo}
           onMomentumScrollBegin={() => {
-            if (at.current.dragged) at.current.held = true
+            if (at.current.dragged) at.current.touched = true
           }}
           onMomentumScrollEnd={() => {
-            if (at.current.dragged) settle()
+            if (at.current.dragged) letGo()
           }}
           onContentSizeChange={grown}
           onLayout={laidOut}

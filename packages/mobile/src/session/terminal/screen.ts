@@ -8,6 +8,12 @@ const UNSAID = { cols: 120, rows: 32 }
 /** How long after the session wrote its size is asked for again, in ms. */
 export const RESIZED_MS = 1_500
 
+/** A screen the page has. */
+export interface Held {
+  /** When it was last followed, epoch ms, or null while it is. */
+  readonly until: number | null
+}
+
 type Grid = { readonly cols: number; readonly rows: number }
 
 /**
@@ -21,7 +27,7 @@ export class Screen {
   readonly #clock: Clock
   readonly #post: (message: ToPage) => void
   readonly #ended = new Cell(false)
-  readonly #begun = new Cell(false)
+  readonly #held = new Cell<Held | null>(null)
   #stream: Stream | null = null
   #grid: Grid = UNSAID
   #sent = 0
@@ -45,15 +51,17 @@ export class Screen {
     return this.#ended
   }
 
-  /** Whether the page has a screen to show, which may be of a while ago. */
-  get begun(): Store<boolean> {
-    return this.#begun
+  /** The screen the page shows, which may be of a while ago, or null when it has none. */
+  get held(): Store<Held | null> {
+    return this.#held
   }
 
-  /** Begins, from the screen as it is. The page is there and empty. */
+  /** Follows the session. What the page shows stays until there is something newer. */
   open(): void {
     this.close()
-    this.#stream = this.#host.openStream('session:data', { id: this.#session, watch: true }, this.#listener())
+    const listener = this.#listener()
+    this.#current = listener
+    this.#stream = this.#host.openStream('session:data', { id: this.#session, watch: true }, listener)
   }
 
   close(): void {
@@ -61,8 +69,16 @@ export class Screen {
     this.#checking = null
     const stream = this.#stream
     this.#stream = null
+    this.#current = null
     stream?.close()
     this.#letGo()
+    if (this.#held.get()?.until === null) this.#held.set({ until: this.#clock.now() })
+  }
+
+  /** The page went, and its screen with it. */
+  lost(): void {
+    this.close()
+    this.#held.set(null)
   }
 
   /** The page drew the bytes it was sent as `id`. */
@@ -72,40 +88,45 @@ export class Screen {
   }
 
   #listener(): StreamListener {
-    let begun: Promise<void> = Promise.resolve()
+    let sized: Promise<void> = Promise.resolve()
     let turn = 0
+    let begun = false
+    const isOver = (mine: number) => mine !== turn || this.#current !== listener
     const listener: StreamListener = {
       opened: () => {
-        this.#ended.set(false)
         this.#letGo()
         const mine = ++turn
-        begun = this.#askGrid().then((grid) => {
-          if (mine !== turn) return
-          this.#grid = grid ?? this.#grid
-          this.#post({ type: 'begin', ...this.#grid })
-          this.#begun.set(true)
+        begun = false
+        sized = this.#askGrid().then((grid) => {
+          if (grid && !isOver(mine)) this.#grid = grid
         })
       },
       data: async (bytes) => {
         const mine = turn
-        await begun
-        if (mine !== turn || this.#closed(listener)) return
+        await sized
+        if (isOver(mine)) return
+        // Only now: a session that ended begins a stream too, and says nothing in it.
+        if (!begun) {
+          begun = true
+          this.#post({ type: 'begin', ...this.#grid })
+          this.#ended.set(false)
+          this.#held.set({ until: null })
+        }
         this.#watchSize()
         await this.#draw(bytes)
       },
-      ended: () => {
-        if (!this.#closed(listener)) this.#ended.set(true)
+      ended: async () => {
+        const mine = turn
+        // After the bytes that came before it.
+        await sized
+        if (!isOver(mine)) this.#ended.set(true)
       }
     }
-    this.#current = listener
     return listener
   }
 
+  /** The one being read, from before its stream is there. */
   #current: StreamListener | null = null
-
-  #closed(listener: StreamListener): boolean {
-    return this.#stream === null || this.#current !== listener
-  }
 
   #draw(bytes: Uint8Array): Promise<void> {
     const id = ++this.#sent

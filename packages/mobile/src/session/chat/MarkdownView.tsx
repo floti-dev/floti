@@ -1,9 +1,12 @@
-import { memo } from 'react'
-import { Linking, Pressable, ScrollView, type TextStyle, View } from 'react-native'
+import { memo, useMemo, useState } from 'react'
+import { Linking, Pressable, ScrollView, type TextStyle, useWindowDimensions, View } from 'react-native'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
 import { makeStyles, MONO, radius, space } from '../../theme'
+import { clip, type Limit } from './clip'
+import { CELL_EDGE, columnWidths } from './columns'
 import type { Block, Span } from './markdown'
+import { More } from './More'
 import { useCopy } from './useCopy'
 
 interface MarkdownProps {
@@ -129,9 +132,14 @@ function SpanView({ span }: { span: Span }) {
   )
 }
 
+/** The most of a code block shown before the rest is asked for. Copy takes all of it. */
+const CODE: Limit = { lines: 60, characters: 4_000 }
+
 function CodeBlock({ language, text }: { language: string; text: string }) {
   const styles = useStyles()
   const { copied, copy } = useCopy(text)
+  const [whole, setWhole] = useState(false)
+  const start = clip(text, CODE)
   return (
     <View style={styles.codeBlock}>
       <View style={styles.codeHead}>
@@ -153,28 +161,20 @@ function CodeBlock({ language, text }: { language: string; text: string }) {
       </View>
       <ScrollView horizontal nestedScrollEnabled contentContainerStyle={styles.codeBody}>
         <Text mono style={styles.codeText}>
-          {text}
+          {whole ? text : start.text}
         </Text>
       </ScrollView>
+      {!whole && start.more !== null && (
+        <More label={start.more} onPress={() => setWhole(true)} style={styles.codeMore} />
+      )}
     </View>
   )
 }
 
-/** A column is as wide as its longest cell, within these, and a longer cell wraps. */
-const NARROWEST = 56
-const WIDEST = 220
-const CHARACTER = 7.6
-const CODE_CHARACTER = 8.4
-const CELL_EDGE = 10
-
 function Table({ rows, selectable }: { rows: Extract<Block, { kind: 'table' }>['rows']; selectable: boolean }) {
   const styles = useStyles()
-  const widthOf = (cell: readonly Span[]) => 
-    cell.reduce((sum, { text, code }) => sum + text.length * (code ? CODE_CHARACTER : CHARACTER), 0)
-  const widths = (rows[0] ?? []).map((_, column) => {
-    const longest = Math.max(...rows.map((row) => widthOf(row[column] ?? [])))
-    return Math.min(WIDEST, Math.max(NARROWEST, longest + 2 * CELL_EDGE))
-  })
+  const { fontScale } = useWindowDimensions()
+  const widths = useMemo(() => columnWidths(rows, fontScale), [rows, fontScale])
   return (
     <View style={styles.table}>
       <ScrollView horizontal nestedScrollEnabled>
@@ -249,6 +249,7 @@ const useStyles = makeStyles(({ colors }) => ({
   copy: { height: 30, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, borderRadius: 6 },
   pressed: { backgroundColor: colors.hover },
   codeBody: { paddingHorizontal: space.md, paddingVertical: 10 },
+  codeMore: { paddingTop: 0, paddingBottom: 10, paddingHorizontal: space.md },
   codeText: { fontSize: 12.5, lineHeight: 19 },
   table: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.island, overflow: 'hidden' },
   tableRow: { flexDirection: 'row' },

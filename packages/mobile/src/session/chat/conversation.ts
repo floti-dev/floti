@@ -57,6 +57,8 @@ export class Conversation implements ChannelListener<'session:conversation'> {
   #hasEarlier = false
   #failed = false
   #asking: Asking | null = null
+  /** Stands for the page being read again, so that a late one is left. */
+  #readingAgain: object | null = null
   /** Rows that came in while the chat was open and have not been drawn. */
   readonly #entering = new Set<string>()
 
@@ -172,10 +174,12 @@ export class Conversation implements ChannelListener<'session:conversation'> {
     const first = blocks[0]
     const joins =
       first && conversationId === this.#conversationId ? this.#blocks.findIndex(({ id }) => id === first.id) : -1
-    if (joins >= 0) {
+    this.#readingAgain = null
+    if (first && joins >= 0) {
       this.#blocks = [...this.#blocks.slice(0, joins), ...blocks]
       if (joins === 0) this.#hasEarlier = hasEarlier
       this.#from = Math.min(this.#from, this.#startOf(this.#blocks.length - DRAWN))
+      this.#readAgain(first.id)
     } else {
       this.#blocks = [...blocks]
       this.#hasEarlier = hasEarlier
@@ -200,6 +204,31 @@ export class Conversation implements ChannelListener<'session:conversation'> {
       blocks.map((block) => ({ id: block.id, units: block.kind === 'assistant' ? unitsOf(parse(block.text)) : 0 }))
     )
     this.#draw()
+  }
+
+  /**
+   * A tool that ran before `id` may have ended while the host was away, and
+   * nothing would say so: the pages with one still running are read again.
+   */
+  #readAgain(id: string): void {
+    const end = this.#blocks.findIndex((block) => block.id === id)
+    if (!this.#blocks.slice(0, Math.max(0, end)).some(isRunning)) return
+    const reading = {}
+    this.#readingAgain = reading
+    this.#ports.before(id).then(
+      ({ blocks, hasEarlier }) => {
+        if (this.#readingAgain !== reading) return
+        this.#readingAgain = null
+        const read = new Map(blocks.map((block) => [block.id, block]))
+        // One that is not running any more was changed since.
+        this.#blocks = this.#blocks.map((block) => (isRunning(block) ? (read.get(block.id) ?? block) : block))
+        this.#draw()
+        const first = blocks[0]
+        if (first && hasEarlier) this.#readAgain(first.id)
+      },
+      // The next reconnect reads them.
+      () => {}
+    )
   }
 
   /** The block may be one from before those here, and is then left. */
@@ -233,4 +262,8 @@ export class Conversation implements ChannelListener<'session:conversation'> {
     if (same && view.earlier === earlier && view.phase === this.#phase) return
     this.#view.set({ phase: this.#phase, rows: same ? view.rows : next, earlier })
   }
+}
+
+function isRunning(block: ConversationBlock): boolean {
+  return block.kind === 'tool' && block.state === 'running'
 }

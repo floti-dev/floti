@@ -1,4 +1,5 @@
-import { type MarkedToken, marked, type Token } from 'marked'
+import type { MarkedToken, Token } from 'marked'
+import { BoundedLexer, LIMITS } from './lexer'
 
 /** A stretch of text that looks one way. */
 export interface Span {
@@ -29,10 +30,6 @@ export type Block =
   | { readonly kind: 'table'; readonly rows: readonly (readonly (readonly Span[])[])[] }
   | { readonly kind: 'rule' }
 
-/** Past these a text is drawn as it was written: no answer nests or runs on so far. */
-const DEEPEST = 12
-const LONGEST = 200_000
-
 const parsed = new Map<string, readonly Block[]>()
 const REMEMBERED = 300
 
@@ -48,21 +45,20 @@ export function parse(text: string): readonly Block[] {
 
 function read(text: string): readonly Block[] {
   const plain: Block[] = [{ kind: 'paragraph', spans: [{ text }] }]
-  if (text.length > LONGEST) return plain
+  if (text.length > LIMITS.characters) return plain
   try {
-    return blocksOf(marked.lexer(text, { gfm: true }), 0)
+    return blocksOf(new BoundedLexer(text).lex(text))
   } catch {
-    // It nests deeper than the parser can follow.
+    // It nests deeper than it can be followed.
     return plain
   }
 }
 
-function blocksOf(tokens: readonly Token[], depth: number): Block[] {
-  return tokens.flatMap((token) => blockOf(token as MarkedToken, depth))
+function blocksOf(tokens: readonly Token[]): Block[] {
+  return tokens.flatMap((token) => blockOf(token as MarkedToken))
 }
 
-function blockOf(token: MarkedToken, depth: number): Block[] {
-  if (depth > DEEPEST) return [{ kind: 'paragraph', spans: [{ text: token.raw }] }]
+function blockOf(token: MarkedToken): Block[] {
   switch (token.type) {
     case 'space':
     case 'def':
@@ -72,14 +68,14 @@ function blockOf(token: MarkedToken, depth: number): Block[] {
     case 'code':
       return [{ kind: 'code', language: token.lang?.match(/^\S+/)?.[0] ?? '', text: token.text }]
     case 'blockquote':
-      return [{ kind: 'quote', blocks: blocksOf(token.tokens, depth + 1) }]
+      return [{ kind: 'quote', blocks: blocksOf(token.tokens) }]
     case 'list':
       return [
         {
           kind: 'list',
           start: token.ordered ? Number(token.start) : null,
           items: token.items.map((item) => ({
-            blocks: blocksOf(item.tokens, depth + 1),
+            blocks: blocksOf(item.tokens),
             done: item.task ? item.checked === true : null
           }))
         }

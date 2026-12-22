@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { LIMITS } from './lexer'
 import { type Block, parse, take, unitsOf, webAddress } from './markdown'
 
 const spans = (text: string) => {
@@ -62,6 +63,53 @@ describe('an answer’s Markdown', () => {
     expect(unitsOf(parse('>'.repeat(20_000)))).toBeGreaterThan(0)
     const long = 'word '.repeat(50_000)
     expect(parse(long)).toEqual([{ kind: 'paragraph', spans: [{ text: long }] }])
+  })
+})
+
+describe('what a text may cost', () => {
+  /** How often the parser looks for something, which is what takes its time. */
+  const searches = (text: string) => {
+    const exec = vi.spyOn(RegExp.prototype, 'exec')
+    parse(text)
+    const count = exec.mock.calls.length
+    exec.mockRestore()
+    return count
+  }
+  const cellsIn = (blocks: readonly Block[]) =>
+    blocks.reduce((sum, block) => sum + (block.kind === 'table' ? block.rows.flat().length : 0), 0)
+
+  it('shows a table of far too many cells as it was written', () => {
+    const table = `${'|a'.repeat(1_000)}|\n${'|-'.repeat(1_000)}|\n${'b\n'.repeat(1_000)}`
+    expect(parse(table)).toEqual([{ kind: 'paragraph', spans: [{ text: table.trim() }] }])
+    expect(searches(`${table} `)).toBeLessThan(200)
+  })
+
+  it('counts the cells of all its tables together', () => {
+    const table = `|a|b|c|d|e|\n|-|-|-|-|-|\n${'x\n'.repeat(30)}\n`
+    const blocks = parse(table.repeat(100))
+    expect(blocks[0]?.kind).toBe('table')
+    expect(cellsIn(blocks)).toBeLessThanOrEqual(LIMITS.cells)
+    expect(blocks.at(-1)?.kind).toBe('paragraph')
+  })
+
+  it('shows marks that never close as they were written, for work that grows with the text', () => {
+    const marks = (count: number) => '*a '.repeat(count)
+    expect(parse(marks(20_000).trim())).toEqual([{ kind: 'paragraph', spans: [{ text: marks(20_000).trim() }] }])
+    expect(searches(marks(10_000))).toBeLessThan(200)
+    // In paragraphs that are each within the limit, too.
+    const paragraphs = (count: number) => `${marks(150)}\n\n`.repeat(count)
+    const [some, twice] = [searches(paragraphs(40)), searches(paragraphs(80))]
+    expect(twice).toBeLessThan(some * 2)
+  })
+
+  it('reads lists and quotes in one another only so far, and loses none of the text', () => {
+    for (const nest of ['> ', '- ']) {
+      const text = `${nest.repeat(200)}end`
+      const words = JSON.stringify(parse(text))
+      expect(words).toContain('end')
+      expect(words.split('"kind"').length).toBeLessThan(LIMITS.depth + 5)
+    }
+    expect(searches(`${'> '.repeat(12)}a\n${'b\n'.repeat(500)}`)).toBeLessThan(20_000)
   })
 })
 
