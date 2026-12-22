@@ -499,15 +499,24 @@ mod tests {
 
     /// A listener dropped with its connect pending, as a crashed host's is
     /// when its runtime shuts down, keeps the pipe's name until the runtime's
-    /// I/O driver has taken the cancelled connect. The driver outlives the
-    /// runtime for as long as anything holds a handle of it, and a host bound
-    /// meanwhile is refused as one already running; once the handle goes, so
-    /// does the pipe.
+    /// I/O driver takes the cancelled connect: when it is next polled, or at
+    /// the latest when it goes, with the last handle of the runtime.
+    ///
+    /// Guaranteed on any runtime: once the last handle is gone a new bind
+    /// succeeds, and a bind refused before that reads as a host already
+    /// running. Not guaranteed on a host's own, multi-thread runtime: that the
+    /// name is still held after the shutdown. A worker still waiting on the
+    /// driver while another drops the listener takes the cancelled connect,
+    /// and the name is free at once; nothing in Floti counts on either.
+    ///
+    /// This runtime has no workers. Only `block_on` polls its driver, and it
+    /// has returned before the shutdown drops the listener, so nothing takes
+    /// the connect until the handle goes.
     #[test]
     fn a_pipe_dropped_with_its_connect_pending_is_held_while_its_runtimes_driver_lives() {
         let dirs = TestDirs::new();
         let endpoint = dirs.endpoint();
-        let runtime = tokio::runtime::Builder::new_multi_thread()
+        let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("a runtime");
@@ -535,7 +544,7 @@ mod tests {
         let refused = Native.bind(&endpoint).err();
         assert!(
             matches!(&refused, Some(Error::AlreadyRunning(why)) if why.contains("listening at")),
-            "the pipe is held while its runtime's driver lives: {refused:?}"
+            "the pipe is held until its runtime's driver takes the connect: {refused:?}"
         );
         drop(held);
         drop(
