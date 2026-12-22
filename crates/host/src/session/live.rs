@@ -829,22 +829,24 @@ impl Session {
     /// need not have typed, until it gives it back ([`Session::give_size`]),
     /// its connection ends or a person types through another client. Asked
     /// again, it takes the new size. It is the size of that client's own
-    /// terminal here too. Nothing is typed into the program.
-    pub fn take_size(&self, client: ClientId, size: TermSize) -> Result<()> {
+    /// terminal here too. Nothing is typed into the program. `others` are the
+    /// other connections of `client`'s device, whose say in the size ends.
+    pub fn take_size(&self, client: ClientId, size: TermSize, others: &[ClientId]) -> Result<()> {
         let mut state = lock(&self.state);
         if state.exit.is_some() {
             return Err(self.has_ended());
         }
-        state.sizes.ask(client, size);
+        state.sizes.ask(client, size, others);
         self.settle_size(&mut state)
     }
 
     /// Ends what `client` asked for with [`Session::take_size`]: the session
     /// returns to the size of the client that has it otherwise, or keeps the
-    /// one it has when there is none.
-    pub fn give_size(&self, client: ClientId) -> Result<()> {
+    /// one it has when there is none. The say of `others`, the other
+    /// connections of `client`'s device, ends with it.
+    pub fn give_size(&self, client: ClientId, others: &[ClientId]) -> Result<()> {
         let mut state = lock(&self.state);
-        state.sizes.give_back(client);
+        state.sizes.give_back(client, others);
         self.settle_size(&mut state)
     }
 

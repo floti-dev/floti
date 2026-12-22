@@ -75,7 +75,7 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use tokio::sync::watch;
+use tokio::sync::{OwnedMutexGuard, watch};
 use tokio::time::{Instant, sleep, sleep_until};
 
 use super::inbox::{self, EventKind, Facts};
@@ -193,6 +193,27 @@ pub(super) async fn type_turn(
     let given = child.give_a_turn();
     child.press(&input.submit)?;
     Ok(given)
+}
+
+/// Presses `stop`, `child`'s stop key, and keeps `turn`, the lock on its
+/// typing, until the stop has been taken. Call it from a Tokio runtime.
+///
+/// # Errors
+///
+/// A sentence when the terminal takes no more.
+fn press_stop(
+    child: Arc<impl Child + Send + Sync + 'static>,
+    stop: &[u8],
+    input: AgentInput,
+    turn: OwnedMutexGuard<()>,
+) -> Result<(), String> {
+    let stopped = child.now();
+    child.press(stop)?;
+    tokio::spawn(async move {
+        let _one_at_a_time = turn;
+        stop_taken(child.signs(), &input, stopped, true).await;
+    });
+    Ok(())
 }
 
 /// After a stop key pressed at `stopped`: waits the pause, so that it is read
@@ -616,18 +637,7 @@ impl Hosted {
         if !queue::may_stop(&self.moment_of(id, &recipient)) {
             return Ok(false);
         }
-        let stopped = recipient.session.now();
-        recipient.session.press(stop)?;
-        tokio::spawn(async move {
-            let _one_at_a_time = turn;
-            stop_taken(
-                recipient.session.turn_signs(),
-                &recipient.input,
-                stopped,
-                true,
-            )
-            .await;
-        });
+        press_stop(recipient.session, stop, recipient.input.clone(), turn)?;
         Ok(true)
     }
 
@@ -1015,6 +1025,26 @@ mod tests {
         assert_eq!(child.sent().len(), 3);
         assert_eq!(child.at(1) - child.at(0), WITHIN);
         assert_eq!(child.at(2) - child.at(1), PAUSE);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_second_stop_waits_until_the_first_has_ended_the_turn() {
+        let child = Arc::new(Fake::default());
+        child.pass(SessionActivity::Busy);
+        let typing = Arc::new(tokio::sync::Mutex::new(()));
+        let turn = Arc::clone(&typing).lock_owned().await;
+        press_stop(Arc::clone(&child), b"\x1b", input(), turn).unwrap();
+        assert_eq!(child.sent(), [b"\x1b".to_vec()]);
+
+        // The key's pause has passed, and the turn has not been seen to end:
+        // a second stop looking now would find it still going.
+        tokio::time::sleep(PAUSE * 2).await;
+        settle().await;
+        assert!(typing.try_lock().is_err());
+        child.pass(SessionActivity::Idle);
+        settle().await;
+        assert!(typing.try_lock().is_ok());
+        assert_eq!(child.sent().len(), 1);
     }
 
     #[tokio::test(start_paused = true)]

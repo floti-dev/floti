@@ -847,7 +847,7 @@ fn a_size_a_watching_client_takes_reaches_the_program_and_is_given_back() {
     let all = |size: TermSize| (size, Some(size), Some(size));
 
     let _b = Watcher::watch(&session, B);
-    session.take_size(B, phone).unwrap();
+    session.take_size(B, phone, &[]).unwrap();
     assert_eq!(sizes(&session), all(phone));
     a.wait_for("A told of the new size", |w| {
         w.events.contains(&SessionOutput::Resized(phone))
@@ -863,14 +863,14 @@ fn a_size_a_watching_client_takes_reaches_the_program_and_is_given_back() {
     session.detach(B);
     let _b = Watcher::watch(&session, B);
     assert_eq!(sizes(&session), all(phone));
-    session.give_size(B).unwrap();
+    session.give_size(B, &[]).unwrap();
     assert_eq!(sizes(&session), all(desk));
 
     // Its connection ending gives it back too, and so does A typing.
-    session.take_size(B, phone).unwrap();
+    session.take_size(B, phone, &[]).unwrap();
     session.client_left(B);
     assert_eq!(sizes(&session), all(desk));
-    session.take_size(B, phone).unwrap();
+    session.take_size(B, phone, &[]).unwrap();
     session.input(A, b"x").unwrap();
     assert_eq!(sizes(&session), all(desk));
 
@@ -883,7 +883,7 @@ fn a_size_a_watching_client_takes_reaches_the_program_and_is_given_back() {
 
     session.end_now().unwrap();
     assert!(session.wait_exit(PATIENCE).is_some());
-    assert!(session.take_size(B, phone).is_err(), "it has ended");
+    assert!(session.take_size(B, phone, &[]).is_err(), "it has ended");
 }
 
 #[test]

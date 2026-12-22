@@ -187,6 +187,20 @@ struct Devices {
     terminals: HashMap<SessionId, String>,
 }
 
+impl Devices {
+    /// The other clients attached of the device `client` is.
+    fn others_of(&self, client: ClientId) -> Vec<ClientId> {
+        let Some(device) = self.clients.get(&client) else {
+            return Vec::new();
+        };
+        self.clients
+            .iter()
+            .filter(|(other, key)| **other != client && *key == device)
+            .map(|(other, _)| *other)
+            .collect()
+    }
+}
+
 impl Hosted {
     /// Sessions and plain terminals run in `keeper`, when there is one: what
     /// the keeper the last host left still runs is taken back, under the
@@ -282,6 +296,11 @@ impl Hosted {
     /// The device `client`'s connection proved, while it is attached.
     pub fn device_of(&self, client: ClientId) -> Option<PublicKey> {
         lock(&self.devices).clients.get(&client).copied()
+    }
+
+    /// The other connections attached now that `client`'s device made.
+    fn others_of(&self, client: ClientId) -> Vec<ClientId> {
+        lock(&self.devices).others_of(client)
     }
 
     /// The host now holds `count` WSL distros awake.
@@ -1525,14 +1544,18 @@ impl Hosted {
         request: SessionTakeSizeRequest,
     ) -> std::result::Result<(), String> {
         self.running(request.host_session_id)?
-            .take_size(client, TermSize::new(request.cols, request.rows))
+            .take_size(
+                client,
+                TermSize::new(request.cols, request.rows),
+                &self.others_of(client),
+            )
             .map_err(|err| err.to_string())
     }
 
     /// `client` gives back the size it asked for in session `id`.
     pub fn give_size(&self, client: ClientId, id: u64) -> std::result::Result<(), String> {
         self.running(id)?
-            .give_size(client)
+            .give_size(client, &self.others_of(client))
             .map_err(|err| err.to_string())
     }
 
@@ -2222,4 +2245,26 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 /// The record type's id for a session.
 pub(crate) fn session_id(id: u64) -> Option<SessionId> {
     i64::try_from(id).ok().map(SessionId)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clients_others_are_the_connections_of_its_own_device() {
+        let phone = PublicKey::from_bytes([1; 32]);
+        let desktop = PublicKey::from_bytes([2; 32]);
+        let devices = Devices {
+            clients: HashMap::from([
+                (ClientId(1), phone),
+                (ClientId(2), desktop),
+                (ClientId(3), phone),
+            ]),
+            ..Devices::default()
+        };
+        assert_eq!(devices.others_of(ClientId(3)), [ClientId(1)]);
+        assert_eq!(devices.others_of(ClientId(2)), []);
+        assert_eq!(devices.others_of(ClientId(4)), []);
+    }
 }
