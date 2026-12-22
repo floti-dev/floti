@@ -9,7 +9,6 @@ import {
   View
 } from 'react-native'
 import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { Spinner } from '../../components/Spinner'
@@ -38,13 +37,16 @@ interface ChatProps {
   conversation: Conversation
   /** What stands under the last row. */
   foot: ReactNode
+  /** What the phone keeps for itself under it. */
+  bottom: number
+  /** How many texts the user has sent: at each, it goes to its end. */
+  sends: number
 }
 
 /** A conversation, from its end. It stays at the end as more comes, unless the user has scrolled up. */
-export function Chat({ conversation, foot }: ChatProps) {
+export function Chat({ conversation, foot, bottom, sends }: ChatProps) {
   const styles = useStyles()
   const reduced = useReducedMotion()
-  const { bottom } = useSafeAreaInsets()
   const { rows, earlier } = useStore(conversation.view)
   const list = useRef<FlatList<Row>>(null)
   /**
@@ -187,6 +189,15 @@ export function Chat({ conversation, foot }: ChatProps) {
     conversation.showLatest()
     setBegun((count) => count + 1)
   }
+  const jumpNow = useRef(jump)
+  useEffect(() => {
+    jumpNow.current = jump
+  })
+  const sentBefore = useRef(sends)
+  useEffect(() => {
+    if (sentBefore.current !== sends) jumpNow.current()
+    sentBefore.current = sends
+  }, [sends])
   const seen = leftAt === null ? -1 : rows.findIndex(({ key }) => key === leftAt)
   const unseen = seen < 0 ? 0 : rows.slice(seen + 1).filter((row) => row.kind === 'tools' || row.block.kind !== 'user').length
   return (
@@ -201,6 +212,7 @@ export function Chat({ conversation, foot }: ChatProps) {
           // The end is found by drawing down to it, so all there is at first is drawn.
           initialNumToRender={DRAWN}
           windowSize={9}
+          keyboardShouldPersistTaps="handled"
           removeClippedSubviews={false}
           maintainVisibleContentPosition={KEEP_PLACE}
           onStartReached={() => {

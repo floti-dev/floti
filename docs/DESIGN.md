@@ -1612,6 +1612,21 @@ hand and a small screen need:
   32 pill in a hairline with the state's 6 dot, or a command's terminal glyph,
   and the name; the one on screen is raised. The strip is not there for a
   session by itself.
+- **The message box** stands at the foot of the chat, over the keyboard: a sunken
+  field between two 40 rings, `/` for commands and skills and Send. A text shows
+  at once as the user's bubble with where it stands under it: Queued with Cancel,
+  then Sent, until the conversation has it. One that may not have been sent says
+  so, and only the user sends it again. While the agent asks, a raised banner over
+  the box says what and opens the terminal. While it works, Stop stands in a
+  plain ring at Send's left. Send never moves.
+- **The terminal** opens with its text at its real size, from the left and at the
+  end of what is written, and is dragged for the rest. A double tap or a pinch
+  shows the whole width, and a double tap goes back.
+  Under it stand the Fit to phone switch, which lays the session out for the
+  phone so that nothing is dragged, and a row of 48 keys that scrolls sideways,
+  those that answer a prompt first.
+- **A switch** is a hairline track with a knob. On, its edge is the accent and its
+  ground accent-soft.
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
   (.2, .8, .2, 1), in transform and opacity only, and none for a user who
   asked the phone for less.

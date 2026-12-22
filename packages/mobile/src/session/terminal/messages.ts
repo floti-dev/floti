@@ -7,15 +7,15 @@ export type ToPage =
   /** What the session wrote, in base64. The page answers `drawn` with its `id`. */
   | { readonly type: 'data'; readonly id: number; readonly bytes: string }
   | { readonly type: 'motion'; readonly on: boolean }
-  /** Back to the whole width. */
-  | { readonly type: 'fit' }
 
 /** What the page tells the app. */
 export type FromPage =
   | { readonly type: 'loaded' }
   | { readonly type: 'drawn'; readonly id: number }
-  /** Whether it is zoomed in, past its whole width. */
-  | { readonly type: 'zoomed'; readonly on: boolean }
+  /** The largest screen that shows whole at a size to read. Told again when that changes. */
+  | { readonly type: 'room'; readonly cols: number; readonly rows: number }
+  /** Whether the program asked for its arrow keys in application mode. Told when that changes. */
+  | { readonly type: 'arrows'; readonly application: boolean }
 
 /**
  * A message as the page sent it, or null for anything else: what a session
@@ -30,9 +30,13 @@ export function readFromPage(text: string): FromPage | null {
     return null
   }
   if (typeof message !== 'object' || message === null) return null
-  const { type, id, on } = message as Record<string, unknown>
+  const { type, id, cols, rows, application } = message as Record<string, unknown>
   if (type === 'loaded') return { type }
   if (type === 'drawn' && Number.isSafeInteger(id)) return { type, id: id as number }
-  if (type === 'zoomed' && typeof on === 'boolean') return { type, on }
+  if (type === 'room' && isLength(cols) && isLength(rows)) return { type, cols, rows }
+  if (type === 'arrows' && typeof application === 'boolean') return { type, application }
   return null
 }
+
+/** A number of columns or rows a phone could show. */
+const isLength = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 500

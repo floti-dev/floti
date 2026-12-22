@@ -1,4 +1,4 @@
-import { memo, useState, useSyncExternalStore } from 'react'
+import { memo, type ReactNode, useState, useSyncExternalStore } from 'react'
 import { Pressable, View } from 'react-native'
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
 import { Text } from '../../components/Text'
@@ -51,19 +51,27 @@ const OUTPUT: Limit = { lines: 40, characters: 4_000 }
 /** The most calls of a run shown before earlier ones are asked for, and how many come each time. */
 const CALLS = 30
 
+/** Around what the user says, at the right. */
+export function Bubble({ children }: { children: ReactNode }) {
+  const styles = useStyles()
+  return (
+    <View style={styles.said}>
+      <View style={styles.bubble}>{children}</View>
+    </View>
+  )
+}
+
 function Said({ text }: { text: string }) {
   const styles = useStyles()
   const [whole, setWhole] = useState(false)
   const start = clip(text, SAID)
   return (
-    <View style={styles.said}>
-      <View style={styles.bubble}>
-        <Text selectable style={styles.saidText}>
-          {whole ? text : start.text}
-        </Text>
-        {!whole && start.more !== null && <More label={start.more} onPress={() => setWhole(true)} />}
-      </View>
-    </View>
+    <Bubble>
+      <Text selectable style={styles.saidText}>
+        {whole ? text : start.text}
+      </Text>
+      {!whole && start.more !== null && <More label={start.more} onPress={() => setWhole(true)} />}
+    </Bubble>
   )
 }
 

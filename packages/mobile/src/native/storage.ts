@@ -61,5 +61,14 @@ function filesIn<T>(name: string) {
 /** Each host's last session list. */
 export const sessionsCache: SessionsCache = filesIn<HostSessions>('sessions')
 
+const settings = filesIn<boolean>('settings')
+const FIT_TO_PHONE = 'fit-to-phone'
+
+/** Whether the user has terminals laid out for the phone. They are not until they say so. */
+export const fitToPhone = {
+  load: async () => (await settings.load(FIT_TO_PHONE)) ?? false,
+  save: (on: boolean) => settings.save(FIT_TO_PHONE, on)
+}
+
 /** What the user started last on each host. */
 export const lastStarts = filesIn<LastStart>('starts')
