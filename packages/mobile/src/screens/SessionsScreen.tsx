@@ -106,7 +106,9 @@ function Away({ section: { now: host }, now }: { section: HomeSection; now: numb
   const runtime = useHosts().get(host.host.id)
   const { state, sessions } = host
   if (state.state === 'online') return null
-  const from = sessions.asOf === null ? '' : ` Its sessions are as they were at ${clockTime(sessions.asOf, now)}.`
+  const at = sessions.asOf === null ? '' : clockTime(sessions.asOf, now)
+  const none = sessions.list.length === 0
+  const from = at && (none ? ` No sessions were running at ${at}.` : ` Its sessions are as they were at ${at}.`)
   const away = awayOf(state)
   if (!away) {
     return (
