@@ -1,21 +1,264 @@
-import { View } from 'react-native'
+import { type ReactNode, useEffect, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
+import Animated, { FadeIn } from 'react-native-reanimated'
+import { Button } from '../components/Button'
+import { STATE_TONES } from '../components/Marks'
 import { PageHeader } from '../components/PageHeader'
+import { Spinner } from '../components/Spinner'
 import { Text } from '../components/Text'
-import { useHost, useHostDetails, useHostSession } from '../hosts'
+import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
 import type { PageProps } from '../navigation/types'
-import { space } from '../theme'
+import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
+import { makeStyles, space, useReducedMotion, useTheme } from '../theme'
+import { Away } from './Away'
+import { Chat } from './chat/Chat'
+import { Conversation } from './chat/conversation'
+import { StatusLine } from './chat/StatusLine'
+import { clock } from './clock'
+import { Terminal } from './terminal/Terminal'
+import { type SessionView, ViewSwitch } from './ViewSwitch'
 
-/** One session. Its chat and its terminal go here. */
+/** One session: what was said in it as a chat, and its terminal to look at. */
 export function SessionScreen({ route }: PageProps<'Session'>) {
-  const host = useHost(route.params.hostId)
-  const details = useHostDetails(host)
-  const session = useHostSession(host, route.params.sessionId)
+  const { hostId, sessionId } = route.params
+  const runtime = useHost(hostId)
+  const host = useHostDetails(runtime)
+  const state = useHostState(runtime)
+  if (!runtime || !host || !state) {
+    return (
+      <>
+        <PageHeader title="Session" />
+        <Empty title="This computer was removed" />
+      </>
+    )
+  }
+  return <Session key={`${hostId}/${sessionId}`} runtime={runtime} host={host} state={state} sessionId={sessionId} />
+}
+
+interface SessionProps {
+  runtime: HostRuntime
+  host: Host
+  state: HostState
+  sessionId: number
+}
+
+function Session({ runtime, host, state, sessionId }: SessionProps) {
+  const styles = useStyles()
+  const reduced = useReducedMotion()
+  const now = useHostSession(runtime, sessionId)
+  const session = useLatest(now)
+  const conversation = useConversation(runtime, sessionId, !reduced)
+  const { phase } = useStore(conversation.view)
+  const awaySince = useAwaySince(state)
+  const [screenBegun, setScreenBegun] = useState(false)
+  // A command has no agent, so nothing records what was said in it.
+  const isCommand = session !== null && session.command !== null
+  const [chosen, setChosen] = useState<SessionView>('chat')
+  const view = isCommand ? 'terminal' : chosen
+  const online = state.state === 'online'
+  const held = view === 'chat' ? phase !== 'loading' : screenBegun
+  const backend = useBackendName(state, session?.backend ?? null)
+  const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
   return (
     <>
-      <PageHeader title={session?.name ?? 'Session'} detail={details?.name} />
-      <View style={{ padding: space.xl }}>
-        <Text tone="fgMuted">{session?.title ?? 'Nothing to show yet.'}</Text>
+      <PageHeader title={session?.name ?? 'Session'} detail={place}>
+        {online && now && <StateMark session={now} />}
+      </PageHeader>
+      {!isCommand && <ViewSwitch view={view} onChange={setChosen} />}
+      {!online && (
+        <Away
+          host={host}
+          state={state}
+          what={view === 'chat' ? 'conversation' : 'screen'}
+          asOf={held ? awaySince : null}
+          onRetry={() => runtime.retry()}
+        />
+      )}
+      <View style={styles.views}>
+        {!isCommand && (
+          // It stays under the terminal, where the user left it.
+          <View
+            style={styles.view}
+            accessibilityElementsHidden={view !== 'chat'}
+            importantForAccessibility={view === 'chat' ? 'auto' : 'no-hide-descendants'}
+          >
+            {phase === 'ready' ? (
+              <Chat
+                conversation={conversation}
+                foot={
+                  !online ? null : now ? (
+                    <StatusLine session={now} />
+                  ) : session ? (
+                    <Text size="small" tone="fgSubtle" style={styles.ended}>
+                      This session has ended.
+                    </Text>
+                  ) : null
+                }
+              />
+            ) : (
+              <NoConversation
+                phase={phase}
+                online={online}
+                ended={online && session !== null && now === null}
+                session={session}
+                backend={backend}
+                onTerminal={() => setChosen('terminal')}
+              />
+            )}
+          </View>
+        )}
+        {view === 'terminal' && (
+          <Animated.View entering={reduced ? undefined : FadeIn.duration(140)} style={styles.view}>
+            <Terminal host={runtime} sessionId={sessionId} onBegun={setScreenBegun} />
+          </Animated.View>
+        )}
       </View>
     </>
   )
 }
+
+interface NoConversationProps {
+  phase: 'loading' | 'none' | 'unknown'
+  online: boolean
+  ended: boolean
+  session: HostSession | null
+  backend: string | null
+  onTerminal: () => void
+}
+
+/** In place of a chat there is none of, saying which of the reasons it is. */
+function NoConversation({ phase, online, ended, session, backend, onTerminal }: NoConversationProps) {
+  if (ended) return <Empty title="This session has ended" />
+  if (phase === 'loading') return online ? <Loading /> : null
+  if (phase === 'none') {
+    return (
+      <Empty title="Nothing said yet" detail={session?.folder} action={online && session && <StatusLine session={session} />}>
+        {`What you and ${backend ?? 'the agent'} say in this session shows here.`}
+      </Empty>
+    )
+  }
+  return (
+    <Empty
+      title="This conversation can’t be read"
+      action={
+        online && (
+          <>
+            <Button small icon="terminal" label="Open the terminal" onPress={onTerminal} />
+            {session && <StatusLine session={session} />}
+          </>
+        )
+      }
+    >
+      {`Floti could not read ${backend ? `${backend}’s` : 'the agent’s'} records of it. The session itself is not affected, and its terminal shows it.`}
+    </Empty>
+  )
+}
+
+/** Told only after a moment: most conversations are there before it. */
+function Loading() {
+  const styles = useStyles()
+  const [late, setLate] = useState(false)
+  useEffect(() => clock.after(300, () => setLate(true)), [])
+  return <View style={styles.empty}>{late && <Spinner size={22} />}</View>
+}
+
+interface EmptyProps {
+  title: string
+  children?: string
+  detail?: string | undefined
+  action?: ReactNode
+}
+
+function Empty({ title, children, detail, action }: EmptyProps) {
+  const styles = useStyles()
+  return (
+    <View style={styles.empty}>
+      <Text size="strong" style={styles.centered}>
+        {title}
+      </Text>
+      {children !== undefined && (
+        <Text size="secondary" tone="fgMuted" style={styles.centered}>
+          {children}
+        </Text>
+      )}
+      {detail !== undefined && (
+        <Text size="meta" tone="fgSubtle" mono style={styles.centered}>
+          {detail}
+        </Text>
+      )}
+      {action !== undefined && <View style={styles.action}>{action}</View>}
+    </View>
+  )
+}
+
+const STATE_WORDS = { working: 'Working', waiting: 'Needs you', idle: 'Idle', error: 'Error', unknown: '' } as const
+
+function StateMark({ session: { state } }: { session: HostSession }) {
+  const styles = useStyles()
+  const { colors } = useTheme()
+  const tone = STATE_TONES[state]
+  if (tone === null) return null
+  return (
+    <View style={styles.state}>
+      <View style={[styles.dot, { backgroundColor: colors[tone] }]} />
+      <Text size="meta" tone="fgMuted">
+        {STATE_WORDS[state]}
+      </Text>
+    </View>
+  )
+}
+
+/** The session's conversation, followed while its page is there. */
+function useConversation(host: HostRuntime, sessionId: number, motion: boolean): Conversation {
+  const [conversation] = useState(
+    () =>
+      new Conversation({
+        clock,
+        before: (before) => host.request('conversation:before', { hostSessionId: sessionId, before, limit: 200 })
+      })
+  )
+  useEffect(() => conversation.setMotion(motion), [conversation, motion])
+  useEffect(() => {
+    const following = host.subscribe('session:conversation', { hostSessionId: sessionId }, conversation)
+    return () => {
+      following.unsubscribe()
+      conversation.showAll()
+    }
+  }, [host, sessionId, conversation])
+  return conversation
+}
+
+/** What was last known of a session, which its host stops listing when it ends. */
+function useLatest(now: HostSession | null): HostSession | null {
+  const [latest, setLatest] = useState(now)
+  if (now !== null && now !== latest) setLatest(now)
+  return now ?? latest
+}
+
+/** When the host went away, epoch ms, or null while it is here. */
+function useAwaySince(state: HostState): number | null {
+  const online = state.state === 'online'
+  const [since, setSince] = useState<number | null>(null)
+  if (online && since !== null) setSince(null)
+  if (!online && since === null) setSince(clock.now())
+  return since
+}
+
+/** What the session's program is called, as its host last said. */
+function useBackendName(state: HostState, id: string | null): string | null {
+  const names = state.state === 'online' ? state.welcome.backends : null
+  const [held, setHeld] = useState(names)
+  if (names !== null && names !== held) setHeld(names)
+  return (names ?? held)?.find((backend) => backend.id === id)?.name ?? id
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  views: { flex: 1 },
+  view: { ...StyleSheet.absoluteFill, backgroundColor: colors.bg },
+  ended: { paddingTop: 14 },
+  empty: { flex: 1, alignItems: 'center', gap: space.md, paddingTop: 56, paddingHorizontal: space.xxl },
+  action: { alignItems: 'center' },
+  centered: { textAlign: 'center', maxWidth: 420 },
+  state: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: space.md },
+  dot: { width: 6, height: 6, borderRadius: 3 }
+}))

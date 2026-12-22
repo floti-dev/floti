@@ -1,0 +1,295 @@
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  FlatList,
+  type LayoutChangeEvent,
+  type ListRenderItemInfo,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Pressable,
+  View
+} from 'react-native'
+import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Button } from '../../components/Button'
+import { Icon } from '../../components/Icon'
+import { Spinner } from '../../components/Spinner'
+import { Text } from '../../components/Text'
+import { useStore } from '../../hosts'
+import { makeStyles, motion, radius, space, useReducedMotion } from '../../theme'
+import { type Conversation, DRAWN } from './conversation'
+import { type OpenRows, OpenRowsContext } from './Expandable'
+import type { Row } from './rows'
+import { RowView } from './RowView'
+
+/** This near the end, it follows what comes. */
+const NEAR = 40
+/** This far from it, there is a way back. */
+const FAR = 120
+/** This many screens from its start, it goes further back. */
+const BACK = 1.5
+/** How often it tries again to get to the end. */
+const TRIES = 5
+/** The widest a line of text runs. */
+const WIDEST = 640
+
+const EASE = Easing.bezier(...motion.curve)
+
+interface ChatProps {
+  conversation: Conversation
+  /** What stands under the last row. */
+  foot: ReactNode
+}
+
+/** A conversation, from its end. It stays at the end as more comes, unless the user has scrolled up. */
+export function Chat({ conversation, foot }: ChatProps) {
+  const styles = useStyles()
+  const reduced = useReducedMotion()
+  const { bottom } = useSafeAreaInsets()
+  const { rows, earlier } = useStore(conversation.view)
+  const list = useRef<FlatList<Row>>(null)
+  /**
+   * Where the list is. `held`: a finger, a throw or a row opening has it.
+   * `dragged`: a finger moved it last, so its gliding on is the user's.
+   */
+  const at = useRef({ pinned: true, held: false, dragged: false, offset: 0, height: 0, content: 0 })
+  const following = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [placed, setPlaced] = useState(false)
+  /** Counts the lists: one begins at the end again rather than go back through all that was read. */
+  const [begun, setBegun] = useState(0)
+  /** The last row there was when the user scrolled away, or null at the end. */
+  const [leftAt, setLeftAt] = useState<string | null>(null)
+
+  const toEnd = (animated: boolean) => {
+    at.current.dragged = false
+    list.current?.getScrollResponder()?.scrollToEnd({ animated })
+  }
+  /**
+   * Goes to the end, and looks whether it got there: a new size is told
+   * before the list has it, so the end it scrolls to can be the one before.
+   * It gives up after `TRIES` that moved it nowhere.
+   */
+  const follow = (tries = TRIES) => {
+    if (following.current !== null) clearTimeout(following.current)
+    following.current = null
+    const { pinned, held, offset, height, content } = at.current
+    if (!pinned || held) return
+    const left = content - height - offset
+    if (left < 1 || tries === 0) return setPlaced(true)
+    const moves = placed && !reduced
+    requestAnimationFrame(() => {
+      if (at.current.pinned && !at.current.held) toEnd(moves)
+    })
+    following.current = setTimeout(
+      () => followNow.current(at.current.offset === offset ? tries - 1 : TRIES),
+      moves ? 320 : 32
+    )
+  }
+  const followNow = useRef(follow)
+  useEffect(() => {
+    followNow.current = follow
+  })
+  useEffect(
+    () => () => {
+      if (following.current !== null) clearTimeout(following.current)
+    },
+    []
+  )
+  const look = () => {
+    const { pinned, offset, height, content } = at.current
+    const far = !pinned && content - height - offset > FAR
+    setLeftAt((left) => (far ? (left ?? rowsNow.current.at(-1)?.key ?? '') : null))
+  }
+  const settle = () => {
+    const where = at.current
+    where.held = false
+    where.pinned = where.content - where.height - where.offset < NEAR
+    follow()
+    look()
+  }
+  const rowsNow = useRef(rows)
+  useEffect(() => {
+    rowsNow.current = rows
+  }, [rows])
+
+  const scrolled = ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const where = at.current
+    // Its sizes in here can be older than the ones it was told of below.
+    where.offset = nativeEvent.contentOffset.y
+    const near = where.content - where.height - where.offset < NEAR
+    // Growing under the last row moves the end away too, and that is no scroll.
+    if (where.held) where.pinned = near
+    else if (near) where.pinned = true
+    look()
+  }
+  const grown = (_width: number, content: number) => {
+    at.current.content = content
+    if (content > 0 && at.current.height > 0) follow()
+  }
+  const laidOut = ({ nativeEvent }: LayoutChangeEvent) => {
+    at.current.height = nativeEvent.layout.height
+    if (at.current.content > 0) follow()
+  }
+  const [open] = useState((): OpenRows['rows'] => new Map())
+  const openRows = useMemo<OpenRows>(
+    () => ({
+      rows: open,
+      // The line that was pressed stays where it is.
+      changing: () => {
+        at.current.held = true
+      },
+      changed: () => settleNow.current()
+    }),
+    [open]
+  )
+  const settleNow = useRef(settle)
+  useEffect(() => {
+    settleNow.current = settle
+  })
+
+  const drawRow = useCallback(
+    ({ item, index }: ListRenderItemInfo<Row>) => (
+      <View style={[styles.column, index > 0 && (closeTo(rows[index - 1], item) ? styles.close : styles.apart)]}>
+        <RowView row={item} conversation={conversation} />
+      </View>
+    ),
+    [rows, conversation, styles]
+  )
+  const goBack = () => {
+    if (earlier === 'more') conversation.showEarlier()
+  }
+  // It passes its start on the way to its end, which asks for nothing. Once
+  // there, one that is short has its start in reach and says so no more.
+  const goBackNow = useRef(goBack)
+  useEffect(() => {
+    goBackNow.current = goBack
+  })
+  useEffect(() => {
+    if (placed && at.current.offset < BACK * at.current.height) goBackNow.current()
+  }, [placed])
+  const jump = () => {
+    const where = at.current
+    const near = where.content - where.height - where.offset < 2 * where.height
+    setLeftAt(null)
+    if (near) {
+      where.pinned = true
+      where.held = false
+      return follow()
+    }
+    at.current = { pinned: true, held: false, dragged: false, offset: 0, height: 0, content: 0 }
+    setPlaced(false)
+    conversation.showLatest()
+    setBegun((count) => count + 1)
+  }
+  const seen = leftAt === null ? -1 : rows.findIndex(({ key }) => key === leftAt)
+  const unseen = seen < 0 ? 0 : rows.slice(seen + 1).filter((row) => row.kind === 'tools' || row.block.kind !== 'user').length
+  return (
+    <OpenRowsContext value={openRows}>
+      <View style={styles.fill}>
+        <FlatList
+          key={begun}
+          ref={list}
+          data={rows}
+          keyExtractor={({ key }) => key}
+          renderItem={drawRow}
+          // The end is found by drawing down to it, so all there is at first is drawn.
+          initialNumToRender={DRAWN}
+          windowSize={9}
+          removeClippedSubviews={false}
+          maintainVisibleContentPosition={KEEP_PLACE}
+          onStartReached={() => {
+            if (placed) goBack()
+          }}
+          onStartReachedThreshold={BACK}
+          onScroll={scrolled}
+          scrollEventThrottle={16}
+          onScrollBeginDrag={() => {
+            at.current.held = true
+            at.current.dragged = true
+          }}
+          onScrollEndDrag={settle}
+          onMomentumScrollBegin={() => {
+            if (at.current.dragged) at.current.held = true
+          }}
+          onMomentumScrollEnd={() => {
+            if (at.current.dragged) settle()
+          }}
+          onContentSizeChange={grown}
+          onLayout={laidOut}
+          ListHeaderComponent={
+            <View style={[styles.column, styles.earlier]}>
+              {earlier === 'loading' && <Spinner />}
+              {earlier === 'failed' && (
+                <>
+                  <Text size="small" tone="fgMuted">
+                    Earlier messages did not load.
+                  </Text>
+                  <Button small label="Try again" onPress={() => conversation.showEarlier()} />
+                </>
+              )}
+            </View>
+          }
+          ListFooterComponent={<View style={styles.column}>{foot}</View>}
+          contentContainerStyle={[styles.content, { paddingBottom: space.lg + bottom }]}
+          style={placed ? styles.placed : styles.unplaced}
+          accessibilityLabel="Conversation"
+        />
+        {leftAt !== null && (
+          <Animated.View
+            entering={reduced ? undefined : FadeInDown.duration(motion.quick).easing(EASE).withInitialValues({ opacity: 0, transform: [{ translateY: 10 }] })}
+            exiting={reduced ? undefined : FadeOutDown.duration(motion.quick)}
+            style={[styles.jumpPlace, { bottom: space.md + bottom }]}
+            pointerEvents="box-none"
+          >
+            <Pressable
+              accessibilityRole="button"
+              onPress={jump}
+              hitSlop={6}
+              style={({ pressed }) => [styles.jump, pressed && styles.pressed]}
+            >
+              <Icon name="down" size={15} />
+              <Text size="small">
+                Jump to latest
+                {unseen > 0 && <Text size="small" tone="accentText">{` · ${unseen} new`}</Text>}
+              </Text>
+            </Pressable>
+          </Animated.View>
+        )}
+      </View>
+    </OpenRowsContext>
+  )
+}
+
+/** What is on the screen stays there as earlier rows come in over it. */
+const KEEP_PLACE = { minIndexForVisible: 0 }
+
+/** What the agent did stands closer together than what was said. */
+function closeTo(before: Row | undefined, row: Row): boolean {
+  const did = (each: Row) => each.kind === 'tools' || each.block.kind === 'thinking'
+  return before !== undefined && did(before) && did(row)
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  fill: { flex: 1 },
+  // Said outright: Android keeps the 0 of an opacity that is taken away.
+  placed: { opacity: 1 },
+  unplaced: { opacity: 0 },
+  content: { paddingHorizontal: space.lg },
+  column: { width: '100%', maxWidth: WIDEST, alignSelf: 'center' },
+  close: { paddingTop: space.sm },
+  apart: { paddingTop: space.lg },
+  earlier: { minHeight: space.lg, alignItems: 'center', justifyContent: 'center', gap: space.sm, paddingVertical: space.sm },
+  jumpPlace: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  jump: {
+    height: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingLeft: 10,
+    paddingRight: 14,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceRaised
+  },
+  pressed: { backgroundColor: colors.active }
+}))

@@ -1,0 +1,236 @@
+import type {
+  ConversationBlock,
+  ConversationEvent,
+  ConversationPage,
+  ConversationSnapshot
+} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { Clock } from '../../runtime/ports'
+import { Cell } from '../../runtime/store'
+import type { ChannelListener, Store } from '../../runtime/types'
+import { parse, unitsOf } from './markdown'
+import { Reveal, type Revealing } from './reveal'
+import { type Row, rowsOf } from './rows'
+
+/** How many more blocks are drawn at a time. */
+export const DRAWN = 40
+/** How many earlier blocks are asked for at a time: the most the host answers. */
+export const PAGE = 200
+
+export interface ConversationView {
+  /**
+   * `none`: nothing is recorded yet. `unknown`: it could not be read. The two
+   * are never shown as the same. `loading`: the host has not said.
+   */
+  readonly phase: 'loading' | 'ready' | 'none' | 'unknown'
+  /** What is drawn, oldest first. */
+  readonly rows: readonly Row[]
+  /** Whether there is more before the first row, here or on the host. */
+  readonly earlier: 'none' | 'more' | 'loading' | 'failed'
+}
+
+export interface ConversationPorts {
+  readonly clock: Clock
+  /** Asks the host for the blocks before the one it names. */
+  readonly before: (id: string) => Promise<ConversationPage>
+}
+
+/** A page asked for: the blocks that changed since, which it may be older than. */
+interface Asking {
+  readonly changed: Map<string, ConversationBlock>
+}
+
+/**
+ * One session's conversation as the phone shows it: what the host said of it,
+ * how far back it is drawn, and what is still to be shown as typed.
+ */
+export class Conversation implements ChannelListener<'session:conversation'> {
+  readonly #ports: ConversationPorts
+  readonly #view = new Cell<ConversationView>({ phase: 'loading', rows: [], earlier: 'none' })
+  readonly #reveal: Reveal
+  #motion = true
+  #phase: ConversationView['phase'] = 'loading'
+  #conversationId: string | null = null
+  #blocks: ConversationBlock[] = []
+  /** The first block drawn. */
+  #from = 0
+  /** Whether the host has blocks before the first one here. */
+  #hasEarlier = false
+  #failed = false
+  #asking: Asking | null = null
+  /** Rows that came in while the chat was open and have not been drawn. */
+  readonly #entering = new Set<string>()
+
+  constructor(ports: ConversationPorts) {
+    this.#ports = ports
+    this.#reveal = new Reveal(ports.clock, () => this.#draw())
+  }
+
+  get view(): Store<ConversationView> {
+    return this.#view
+  }
+
+  /** The block being shown as typed, or null. */
+  get revealing(): Store<Revealing | null> {
+    return this.#reveal.now
+  }
+
+  /** Whether what arrives is shown as typed, or at once. */
+  setMotion(on: boolean): void {
+    this.#motion = on
+    if (!on) this.showAll()
+  }
+
+  /** Shows everything that arrived. */
+  showAll(): void {
+    this.#reveal.finish()
+  }
+
+  /** Whether the row came in just now. True once: it moves in when it is first drawn. */
+  enters(key: string): boolean {
+    return this.#entering.delete(key)
+  }
+
+  snapshot(state: ConversationSnapshot): void {
+    this.#take(state)
+    this.#draw()
+  }
+
+  event(event: ConversationEvent): void {
+    switch (event.event) {
+      case 'append':
+        this.#append(event.blocks)
+        return
+      case 'update':
+        this.#update(event.block)
+        break
+      case 'reset': {
+        // The first thing said in a session that had said nothing comes as a reset.
+        const { state, blocks, hasEarlier } = event.snapshot
+        const begins = blocks.filter(({ kind }) => kind === 'user').length <= 1 && !hasEarlier
+        if (this.#phase === 'none' && state === 'ready' && begins) {
+          this.#take({ ...event.snapshot, blocks: [] })
+          this.#append(blocks)
+          return
+        }
+        this.#take(event.snapshot)
+      }
+    }
+    this.#draw()
+  }
+
+  refused(): void {
+    // What was read stays: a session that ended has nothing more to follow.
+    if (this.#phase === 'loading') this.#phase = 'unknown'
+    this.#draw()
+  }
+
+  /** Draws further back: what is here first, then what the host has. */
+  showEarlier(): void {
+    if (this.#from > 0) {
+      this.#from = this.#startOf(this.#from - DRAWN)
+      this.#draw()
+      return
+    }
+    const first = this.#blocks[0]
+    if (!first || !this.#hasEarlier || this.#asking) return
+    const asking: Asking = { changed: new Map() }
+    this.#asking = asking
+    this.#failed = false
+    this.#draw()
+    this.#ports.before(first.id).then(
+      (page) => this.#prepend(asking, page),
+      () => {
+        if (this.#asking !== asking) return
+        this.#asking = null
+        this.#failed = true
+        this.#draw()
+      }
+    )
+  }
+
+  /** Draws only the end again, as when it opened. */
+  showLatest(): void {
+    this.#from = this.#startOf(this.#blocks.length - DRAWN)
+    this.#draw()
+  }
+
+  #prepend(asking: Asking, page: ConversationPage): void {
+    if (this.#asking !== asking) return
+    this.#asking = null
+    const held = new Set(this.#blocks.map(({ id }) => id))
+    const earlier = page.blocks.filter(({ id }) => !held.has(id)).map((block) => asking.changed.get(block.id) ?? block)
+    this.#blocks = [...earlier, ...this.#blocks]
+    // A page with nothing new would be asked for again and again.
+    this.#hasEarlier = page.hasEarlier && earlier.length > 0
+    // Unless it was wanted and is no longer, as after `showLatest`.
+    this.#from = this.#from > 0 ? this.#from + earlier.length : this.#startOf(earlier.length - DRAWN)
+    this.#draw()
+  }
+
+  /** The whole state, shown at once, with what was read from before it kept. */
+  #take({ state, conversationId, blocks, hasEarlier }: ConversationSnapshot): void {
+    const first = blocks[0]
+    const joins =
+      first && conversationId === this.#conversationId ? this.#blocks.findIndex(({ id }) => id === first.id) : -1
+    if (joins >= 0) {
+      this.#blocks = [...this.#blocks.slice(0, joins), ...blocks]
+      if (joins === 0) this.#hasEarlier = hasEarlier
+      this.#from = Math.min(this.#from, this.#startOf(this.#blocks.length - DRAWN))
+    } else {
+      this.#blocks = [...blocks]
+      this.#hasEarlier = hasEarlier
+      this.#from = this.#startOf(blocks.length - DRAWN)
+      this.#asking = null
+    }
+    this.#phase = state
+    this.#conversationId = conversationId
+    this.#failed = false
+    this.#entering.clear()
+    this.#reveal.finish()
+  }
+
+  #append(blocks: readonly ConversationBlock[]): void {
+    this.#blocks = [...this.#blocks, ...blocks]
+    if (!this.#motion) {
+      this.#draw()
+      return
+    }
+    for (const { id } of blocks) this.#entering.add(id)
+    this.#reveal.add(
+      blocks.map((block) => ({ id: block.id, units: block.kind === 'assistant' ? unitsOf(parse(block.text)) : 0 }))
+    )
+    this.#draw()
+  }
+
+  /** The block may be one from before those here, and is then left. */
+  #update(block: ConversationBlock): void {
+    this.#asking?.changed.set(block.id, block)
+    const index = this.#blocks.findLastIndex(({ id }) => id === block.id)
+    if (index >= 0) this.#blocks = this.#blocks.with(index, block)
+  }
+
+  /** `index`, or the start of the run of tool calls it would cut. */
+  #startOf(index: number): number {
+    let start = Math.max(0, index)
+    while (start > 0 && this.#blocks[start]?.kind === 'tool' && this.#blocks[start - 1]?.kind === 'tool') start--
+    return start
+  }
+
+  #draw(): void {
+    const view = this.#view.get()
+    const drawn = this.#blocks.slice(this.#from, this.#blocks.length - this.#reveal.waiting)
+    const next = rowsOf(drawn, view.rows)
+    const same = next.length === view.rows.length && next.every((row, index) => row === view.rows[index])
+    const earlier = this.#asking
+      ? 'loading'
+      : this.#from > 0
+        ? 'more'
+        : this.#failed
+          ? 'failed'
+          : this.#hasEarlier
+            ? 'more'
+            : 'none'
+    if (same && view.earlier === earlier && view.phase === this.#phase) return
+    this.#view.set({ phase: this.#phase, rows: same ? view.rows : next, earlier })
+  }
+}
