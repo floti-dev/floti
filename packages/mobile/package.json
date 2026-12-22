@@ -22,6 +22,7 @@
     "@ubjs/core": "0.31.0-8",
     "@ubjs/react-native": "0.31.0-8",
     "expo": "58.1.4",
+    "expo-asset": "~58.0.21",
     "expo-build-properties": "~58.0.12",
     "expo-clipboard": "~58.0.4",
     "expo-dev-client": "~58.0.23",
@@ -31,6 +32,7 @@
     "expo-secure-store": "~58.0.4",
     "expo-splash-screen": "~58.0.15",
     "expo-system-ui": "~58.0.7",
+    "marked": "17.0.6",
     "react": "19.3.0",
     "react-native": "0.88.2",
     "react-native-gesture-handler": "~3.3.0",
@@ -44,6 +46,8 @@
   },
   "devDependencies": {
     "@types/react": "^19.3.4",
+    "@xterm/addon-unicode11": "0.9.0",
+    "@xterm/xterm": "6.0.0",
     "typescript": "6.0.3",
     "uniffi-bindgen-react-native": "0.31.0-8",
     "vitest": "^4.1.12"

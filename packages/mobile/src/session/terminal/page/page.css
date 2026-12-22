@@ -1,0 +1,9 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #11121a; }
+#view, #touch { position: fixed; inset: 0; overflow: hidden; }
+#sheet { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+/* Over the terminal, which is never touched: xterm would take the keyboard. */
+#touch { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.xterm .xterm-scrollable-element > .scrollbar { display: none; }
+/* Lines and blocks reach past their row to meet the next one's. Cut off at it,
+   they would show a gap at the scales where a row ends between two pixels. */
+.xterm .xterm-rows > div { overflow: visible !important; }

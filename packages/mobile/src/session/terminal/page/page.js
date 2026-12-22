@@ -1,0 +1,281 @@
+// The terminal's page: one read-only xterm, drawn at the session's own size
+// and scaled to the phone. It runs in a WebView with no network. The app gives
+// it bytes to draw and it answers when they are drawn (`../messages.ts`).
+/* global Terminal, Unicode11Addon, document, window, requestAnimationFrame, cancelAnimationFrame, FontFace, ResizeObserver */
+;(() => {
+  'use strict'
+  // The desktop's terminal (`packages/desktop/src/renderer/src/terminal.ts`).
+  // Its look is fixed in every theme (DESIGN.md, "Foreign-ground islands").
+  const THEME = {
+    background: '#11121a',
+    foreground: '#c9d1d9',
+    cursor: '#f0c674',
+    cursorAccent: '#11121a',
+    selectionBackground: '#2b4a6f',
+    black: '#1c1e26',
+    red: '#e06c75',
+    green: '#98c379',
+    yellow: '#e5c07b',
+    blue: '#61afef',
+    magenta: '#c678dd',
+    cyan: '#56b6c2',
+    white: '#abb2bf',
+    brightBlack: '#5c6370',
+    brightRed: '#ff7b86',
+    brightGreen: '#b5e890',
+    brightYellow: '#ffd68a',
+    brightBlue: '#7cc4ff',
+    brightMagenta: '#dd93f0',
+    brightCyan: '#6fd3e0',
+    brightWhite: '#ffffff'
+  }
+  /** The size text has at a scale of 1. */
+  const FONT_SIZE = 12.5
+  const EDGE = 6
+  /** A screen narrower than the phone grows no further than this. */
+  const WIDEST_FIT = 1.5
+
+  const view = document.getElementById('view')
+  const sheet = document.getElementById('sheet')
+  const touch = document.getElementById('touch')
+  const tell = (message) => window.ReactNativeWebView.postMessage(JSON.stringify(message))
+
+  let term = null
+  let motion = true
+  /** Where the sheet is: its scale, and its left and top in the view. */
+  let scale = 1
+  let x = 0
+  let y = 0
+  let zoomed = false
+
+  // ---- The terminal ----
+
+  async function start(font) {
+    const face = new FontFace('Cascadia Mono', bytesOf(font))
+    document.fonts.add(await face.load())
+  }
+
+  function begin(cols, rows) {
+    term?.dispose()
+    sheet.replaceChildren()
+    term = new Terminal({
+      cols,
+      rows,
+      allowProposedApi: true,
+      fontFamily: '"Cascadia Mono", monospace',
+      fontSize: FONT_SIZE,
+      lineHeight: 1,
+      letterSpacing: 0,
+      scrollback: 10000,
+      minimumContrastRatio: 1,
+      drawBoldTextInBrightColors: false,
+      rescaleOverlappingGlyphs: true,
+      cursorBlink: false,
+      cursorStyle: 'block',
+      cursorInactiveStyle: 'outline',
+      disableStdin: true,
+      theme: THEME
+    })
+    term.loadAddon(new Unicode11Addon.Unicode11Addon())
+    term.unicode.activeVersion = '11'
+    term.open(sheet)
+    // Nothing here is typed into, and nothing may bring up the keyboard.
+    if (term.textarea) term.textarea.disabled = true
+    showCursor(term)
+    fit()
+  }
+
+  /** xterm draws no cursor before its first focus, which this one never has. */
+  function showCursor(shown) {
+    const service = shown._core?.coreService
+    if (typeof service?.isCursorInitialized === 'boolean') service.isCursorInitialized = true
+  }
+
+  function bytesOf(base64) {
+    const text = atob(base64)
+    const bytes = new Uint8Array(text.length)
+    for (let at = 0; at < text.length; at++) bytes[at] = text.charCodeAt(at)
+    return bytes
+  }
+
+  // ---- Where it is ----
+
+  const size = () => {
+    const screen = sheet.querySelector('.xterm-screen')
+    return { width: screen?.offsetWidth || 1, height: screen?.offsetHeight || 1 }
+  }
+  const fitting = () => Math.min(WIDEST_FIT, (view.clientWidth - 2 * EDGE) / size().width)
+  const most = () => Math.max(1.5, fitting() * 2)
+
+  function place() {
+    const { width, height } = size()
+    const room = { x: view.clientWidth - width * scale, y: view.clientHeight - height * scale }
+    x = room.x >= 2 * EDGE ? room.x / 2 : Math.min(EDGE, Math.max(room.x - EDGE, x))
+    y = room.y >= 2 * EDGE ? EDGE : Math.min(EDGE, Math.max(room.y - EDGE, y))
+    sheet.style.transform = `translate(${x}px, ${y}px) scale(${scale})`
+    const now = scale > fitting() * 1.01
+    if (now !== zoomed) {
+      zoomed = now
+      tell({ type: 'zoomed', on: zoomed })
+    }
+  }
+
+  /** The whole width, and the end of it where it is taller than the phone. */
+  function fit() {
+    scale = fitting()
+    y = -Infinity
+    place()
+  }
+
+  function zoomTo(next, at) {
+    const to = Math.min(most(), Math.max(fitting(), next))
+    x = at.x - ((at.x - x) * to) / scale
+    y = at.y - ((at.y - y) * to) / scale
+    scale = to
+    place()
+  }
+
+  /** Part of a line that a drag has moved and the scrollback has not. */
+  let rest = 0
+
+  /** Moves by a drag: over the screen first, then through what scrolled off it. */
+  function pan(dx, dy) {
+    x += dx
+    const buffer = term.buffer.active
+    const back = dy < 0 && buffer.viewportY < buffer.baseY
+    const from = y
+    if (!back) y += dy
+    place()
+    const left = back ? dy : dy - (y - from)
+    if (left === 0) return
+    rest += left / ((size().height / term.rows) * scale)
+    const lines = Math.trunc(rest)
+    rest -= lines
+    if (lines !== 0) term.scrollLines(-lines)
+  }
+
+  // ---- Fingers ----
+
+  const fingers = new Map()
+  let pinch = null
+  let moved = false
+  let speed = { x: 0, y: 0, at: 0 }
+  let gliding = 0
+  let tapped = null
+
+  const middle = () => {
+    const [a, b] = [...fingers.values()]
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, apart: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }
+  }
+
+  touch.addEventListener('pointerdown', (event) => {
+    event.preventDefault()
+    cancelAnimationFrame(gliding)
+    touch.setPointerCapture(event.pointerId)
+    if (fingers.size === 0) {
+      moved = false
+      rest = 0
+      speed = { x: 0, y: 0, at: event.timeStamp }
+    }
+    fingers.set(event.pointerId, { x: event.clientX, y: event.clientY, fromX: event.clientX, fromY: event.clientY })
+    pinch = fingers.size === 2 ? middle() : null
+  })
+
+  touch.addEventListener('pointermove', (event) => {
+    const finger = fingers.get(event.pointerId)
+    if (!finger || !term) return
+    const dx = event.clientX - finger.x
+    const dy = event.clientY - finger.y
+    if (!moved && Math.hypot(event.clientX - finger.fromX, event.clientY - finger.fromY) < 8) return
+    moved = true
+    finger.x = event.clientX
+    finger.y = event.clientY
+    if (fingers.size === 2 && pinch) {
+      const now = middle()
+      x += now.x - pinch.x
+      y += now.y - pinch.y
+      zoomTo((scale * now.apart) / pinch.apart, now)
+      pinch = now
+    } else if (fingers.size === 1) {
+      const ms = Math.max(1, event.timeStamp - speed.at)
+      speed = { x: dx / ms, y: dy / ms, at: event.timeStamp }
+      pan(dx, dy)
+    }
+  })
+
+  const lift = (event) => {
+    if (!fingers.delete(event.pointerId)) return
+    pinch = null
+    if (fingers.size > 0 || !term) return
+    if (moved) {
+      if (event.type === 'pointerup' && event.timeStamp - speed.at < 60) glide()
+      return
+    }
+    const at = { x: event.clientX, y: event.clientY, when: event.timeStamp }
+    if (tapped && at.when - tapped.when < 320 && Math.hypot(at.x - tapped.x, at.y - tapped.y) < 30) {
+      tapped = null
+      if (zoomed) fit()
+      else zoomTo(Math.max(1, fitting() * 1.6), at)
+    } else tapped = at
+  }
+  touch.addEventListener('pointerup', lift)
+  touch.addEventListener('pointercancel', lift)
+
+  function glide() {
+    if (!motion) return
+    let last = null
+    const step = (now) => {
+      const ms = last === null ? 16 : Math.min(48, now - last)
+      last = now
+      pan(speed.x * ms, speed.y * ms)
+      const slower = 0.94 ** (ms / 16)
+      speed.x *= slower
+      speed.y *= slower
+      if (Math.hypot(speed.x, speed.y) > 0.02) gliding = requestAnimationFrame(step)
+    }
+    if (Math.hypot(speed.x, speed.y) > 0.15) gliding = requestAnimationFrame(step)
+  }
+
+  // ---- The app ----
+
+  let queue = Promise.resolve()
+
+  function take(message) {
+    switch (message.type) {
+      case 'start':
+        motion = message.motion
+        return start(message.font).catch(() => {})
+      case 'begin':
+        return begin(message.cols, message.rows)
+      case 'data': {
+        const drawn = () => tell({ type: 'drawn', id: message.id })
+        if (term) term.write(bytesOf(message.bytes), drawn)
+        else drawn()
+        return undefined
+      }
+      case 'motion':
+        motion = message.on
+        return undefined
+      case 'fit':
+        if (term) fit()
+    }
+    return undefined
+  }
+
+  // Android tells the document and iOS the window.
+  const heard = (event) => {
+    if (typeof event.data !== 'string') return
+    const message = JSON.parse(event.data)
+    queue = queue.then(() => take(message))
+  }
+  document.addEventListener('message', heard)
+  window.addEventListener('message', heard)
+
+  new ResizeObserver(() => {
+    if (!term) return
+    if (zoomed) place()
+    else fit()
+  }).observe(view)
+
+  tell({ type: 'loaded' })
+})()
