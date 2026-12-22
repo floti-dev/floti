@@ -81,7 +81,7 @@ export function App() {
   )
 }
 
-/** What to say of an error: the core's typed ones carry their own words. */
+/** What to say of an error. The core's typed ones have a tag and fields, and no words of their own. */
 function reasonOf(error: unknown): string {
   if (typeof error === 'object' && error !== null && 'inner' in error) return `${String(error)} ${JSON.stringify(error.inner)}`
   return error instanceof Error ? error.message : String(error)
