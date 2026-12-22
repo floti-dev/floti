@@ -828,6 +828,65 @@ fn a_watching_client_gets_the_screen_and_output_but_sets_no_size_and_types_nothi
 }
 
 #[test]
+fn a_size_a_watching_client_takes_reaches_the_program_and_is_given_back() {
+    let fx = Fixture::new();
+    let folder = fx.dirs.folder("project");
+    let desk = TermSize::new(132, 50);
+    let phone = TermSize::new(45, 60);
+    let session = fx.start(&folder, &[], desk);
+    let mut a = Watcher::attach(&session, A, desk);
+    session.input(A, b"first\r").unwrap();
+    a.wait_for_text("echo: first");
+    let sizes = |session: &Session| {
+        (
+            session.size(),
+            session.pty_size(),
+            session.with_screen(|screen| screen.size()),
+        )
+    };
+    let all = |size: TermSize| (size, Some(size), Some(size));
+
+    let _b = Watcher::watch(&session, B);
+    session.take_size(B, phone).unwrap();
+    assert_eq!(sizes(&session), all(phone));
+    a.wait_for("A told of the new size", |w| {
+        w.events.contains(&SessionOutput::Resized(phone))
+    });
+    assert_eq!(*session.typing().borrow(), 1, "nobody typed for it");
+
+    // A's terminal answers the program as it draws afresh, then falls behind
+    // and is caught up: the size stands, and A's own is not lost.
+    session.input(A, b"\x1b[12;40R").unwrap();
+    let _a = session.reattach(A).expect("reattach");
+    assert_eq!(sizes(&session), all(phone));
+    // B's stream is opened again.
+    session.detach(B);
+    let _b = Watcher::watch(&session, B);
+    assert_eq!(sizes(&session), all(phone));
+    session.give_size(B).unwrap();
+    assert_eq!(sizes(&session), all(desk));
+
+    // Its connection ending gives it back too, and so does A typing.
+    session.take_size(B, phone).unwrap();
+    session.client_left(B);
+    assert_eq!(sizes(&session), all(desk));
+    session.take_size(B, phone).unwrap();
+    session.input(A, b"x").unwrap();
+    assert_eq!(sizes(&session), all(desk));
+
+    // B typed last and detaches: the session is not left at its size.
+    let _b = Watcher::attach(&session, B, phone);
+    session.input(B, b"y").unwrap();
+    assert_eq!(sizes(&session), all(phone));
+    session.detach(B);
+    assert_eq!(sizes(&session), all(desk));
+
+    session.end_now().unwrap();
+    assert!(session.wait_exit(PATIENCE).is_some());
+    assert!(session.take_size(B, phone).is_err(), "it has ended");
+}
+
+#[test]
 fn a_watching_client_caught_up_stays_a_watcher() {
     let fx = Fixture::new();
     let folder = fx.dirs.folder("project");

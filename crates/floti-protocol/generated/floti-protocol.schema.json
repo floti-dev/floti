@@ -5880,6 +5880,18 @@
       },
       "type": "object"
     },
+    "InterruptedSession": {
+      "properties": {
+        "interrupted": {
+          "description": "Whether the key was pressed. False when there was nothing to stop: the\nsession was not in a turn, or a prompt was open.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "interrupted"
+      ],
+      "type": "object"
+    },
     "Knowable": {
       "description": "A value Floti either has or could not get.\n\n\"Could not look\" and \"nothing there\" are never merged: `Known([])` is an\nanswer, `Unknown` is the absence of one.",
       "oneOf": [
@@ -10246,6 +10258,32 @@
       ],
       "type": "object"
     },
+    "SessionGiveSizeRequest": {
+      "properties": {
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hostSessionId"
+      ],
+      "type": "object"
+    },
+    "SessionInterruptRequest": {
+      "properties": {
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hostSessionId"
+      ],
+      "type": "object"
+    },
     "SessionPort": {
       "description": "A listening socket held somewhere in a session's process tree.",
       "properties": {
@@ -10701,6 +10739,33 @@
       },
       "required": [
         "id"
+      ],
+      "type": "object"
+    },
+    "SessionTakeSizeRequest": {
+      "properties": {
+        "cols": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hostSessionId",
+        "cols",
+        "rows"
       ],
       "type": "object"
     },
@@ -14009,6 +14074,28 @@
       }
     },
     {
+      "capability": "terminal",
+      "kind": "request",
+      "name": "session:giveSize",
+      "request": {
+        "$ref": "#/$defs/SessionGiveSizeRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": "terminal",
+      "kind": "request",
+      "name": "session:interrupt",
+      "request": {
+        "$ref": "#/$defs/SessionInterruptRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/InterruptedSession"
+      }
+    },
+    {
       "capability": null,
       "kind": "request",
       "name": "session:launch",
@@ -14177,6 +14264,17 @@
       "name": "session:stopBackground",
       "request": {
         "$ref": "#/$defs/BackgroundSessionRequest"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": "terminal",
+      "kind": "request",
+      "name": "session:takeSize",
+      "request": {
+        "$ref": "#/$defs/SessionTakeSizeRequest"
       },
       "response": {
         "type": "null"
@@ -14527,5 +14625,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.16"
+  "x-protocolVersion": "4.17"
 }

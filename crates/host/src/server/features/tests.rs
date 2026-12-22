@@ -35,6 +35,14 @@ const FROM_MEMORY: &[(&str, &str)] = &[
         "session:resize",
         "sets the size kept in memory and on the terminal, in order with the keys typed on the same connection, which are written on its task too",
     ),
+    (
+        "session:takeSize",
+        "sets the size kept in memory and on the terminal, in order with the keys typed on the same connection and before the connection's own end, which gives it back",
+    ),
+    (
+        "session:giveSize",
+        "sets the size kept in memory and on the terminal, in order with the takes asked before it on the same connection",
+    ),
     ("session:size", "the running session's size, kept in memory"),
     (
         "session:focus",

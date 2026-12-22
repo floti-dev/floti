@@ -136,7 +136,7 @@ impl HostLedger {
 
     /// Whether session `id`'s row says it runs a command for the session that
     /// started it.
-    fn runs_command(&self, id: SessionId) -> bool {
+    pub(crate) fn runs_command(&self, id: SessionId) -> bool {
         self.store()
             .connection()
             .query_row(

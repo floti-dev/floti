@@ -44,8 +44,8 @@ use floti_protocol::channels::sessions::{
     CloseSessionRequest, HistoryRefresh, HistoryResume, RemoveSessionsRequest,
     RestoreSessionsRequest, ResumeSessionRequest, SessionActivity, SessionActivityState,
     SessionClose, SessionConfirmAnswer, SessionConfirmRequest, SessionConfirmed, SessionExit,
-    SessionFocus, SessionFocusRequest, SessionList, SessionRemove, SessionRestore, SessionStart,
-    SessionToRestore, StartSessionRequest,
+    SessionFocus, SessionFocusRequest, SessionInterrupt, SessionInterruptRequest, SessionList,
+    SessionRemove, SessionRestore, SessionStart, SessionToRestore, StartSessionRequest,
 };
 use floti_protocol::channels::workspace::{
     HostSettings, HostSettingsPatch, SettingsChanged, WriteSettings,
@@ -5507,6 +5507,15 @@ async fn agents_run_from_the_agents_own_tool_call_runs_a_command_child_that_wait
             "{ran}"
         );
         assert_eq!(world.run_count(), runs, "a command is not an agent");
+        let refused = world
+            .client()
+            .await
+            .request::<SessionInterrupt>(&SessionInterruptRequest {
+                host_session_id: child.id,
+            })
+            .await
+            .expect_err("a command has no turn to stop");
+        assert!(refused.message.contains("runs a command"), "{refused:?}");
 
         // agents_read sees its lines, and agents_stop ends it.
         eventually("the command's lines on its screen", async || {

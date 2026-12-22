@@ -1,6 +1,7 @@
 //! What a client queues for a session without typing into its terminal
 //! (`session:enqueue`), such as a phone that shows the session's
-//! conversation and not its screen.
+//! conversation and not its screen, and the stop of a session's turn it asks
+//! for (`session:interrupt`).
 //!
 //! **The same queue, under the same gates.** The text waits in the
 //! recipient's queue ([`super::queue`]) behind whatever was sent to it
@@ -23,8 +24,9 @@ use floti_protocol::channels::sessions::{ClientMessage, ClientMessageState, Mess
 use tokio::sync::watch;
 
 use super::queue::{self, FromClient, Hold, Outcome, Sender};
-use crate::agent::AgentBackend;
+use super::send::NO_STOP_KEY;
 use crate::agent::transcript::parse_instant;
+use crate::agent::{AgentBackend, AgentInput};
 use crate::server::hosted::{Hosted, session_id};
 use crate::server::records;
 use crate::session::SessionId;
@@ -83,20 +85,7 @@ impl Hosted {
         let id = session_id(session).ok_or_else(|| unknown(session))?;
         let message = {
             let store = self.ledger.store();
-            let record = records::read_record(&store, id).map_err(|_| unknown(session))?;
-            let running = record.status == SessionStatus::Running
-                && self
-                    .sessions
-                    .get(id)
-                    .is_some_and(|session| session.exit().is_none());
-            if !running {
-                return Err("The session has ended, so it takes nothing more.".to_owned());
-            }
-            if self
-                .find_backend(&record.backend)
-                .and_then(|backend| backend.input())
-                .is_none()
-            {
+            if self.running_input(&store, session, id)?.is_none() {
                 return Err("The session takes no messages: it is not an agent.".to_owned());
             }
             push(&store, id, text)?
@@ -108,6 +97,47 @@ impl Hosted {
             hosted.deliver_to(id, None).await;
         });
         u64::try_from(message).map_err(|err| err.to_string())
+    }
+
+    /// Stops the turn session `session` is in, with its backend's own key.
+    /// Whether there was one to stop. Call it from a blocking thread of a
+    /// Tokio runtime.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when the session is unknown, has ended, runs a command, or
+    /// is an agent with no key that stops a turn.
+    pub(crate) fn interrupt_from_client(self: &Arc<Self>, session: u64) -> Result<bool, String> {
+        let id = session_id(session).ok_or_else(|| unknown(session))?;
+        let input = self.running_input(&self.ledger.store(), session, id)?;
+        can_be_stopped(self.ledger.runs_command(id), input.as_ref())?;
+        self.stop_turn(id)
+    }
+
+    /// How session `session`, whose id is `id`, takes a turn, or `None` when
+    /// it takes none.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when it is unknown or has ended.
+    fn running_input(
+        &self,
+        store: &Store,
+        session: u64,
+        id: SessionId,
+    ) -> Result<Option<AgentInput>, String> {
+        let record = records::read_record(store, id).map_err(|_| unknown(session))?;
+        let running = record.status == SessionStatus::Running
+            && self
+                .sessions
+                .get(id)
+                .is_some_and(|session| session.exit().is_none());
+        if !running {
+            return Err("The session has ended, so it takes nothing more.".to_owned());
+        }
+        Ok(self
+            .find_backend(&record.backend)
+            .and_then(|backend| backend.input()))
     }
 
     /// Takes back message `message`, a client's to session `session`, if it
@@ -190,6 +220,17 @@ fn push(store: &Store, id: SessionId, text: &str) -> Result<i64, String> {
     queue::push(store, id, Sender::Client, text, false).map_err(|err| err.to_string())
 }
 
+/// Refuses, with a sentence, a stop of a session that runs a `command` or
+/// whose `input` has no key that stops a turn.
+fn can_be_stopped(command: bool, input: Option<&AgentInput>) -> Result<(), String> {
+    match input {
+        _ if command => Err("The session runs a command, which has no turn to stop.".to_owned()),
+        None => Err("The session has no turn to stop: it is not an agent.".to_owned()),
+        Some(input) if input.stop.is_none() => Err(NO_STOP_KEY.to_owned()),
+        Some(_) => Ok(()),
+    }
+}
+
 fn unknown(session: u64) -> String {
     format!("No session {session} is known to Floti on this host.")
 }
@@ -240,6 +281,20 @@ mod tests {
         push(&store, SessionId(6), "x").expect("another session has its own room");
         queue::delivered(&store, queued[0]).unwrap();
         push(&store, id, "x").expect("one sent makes room");
+    }
+
+    #[test]
+    fn only_an_agent_with_a_stop_key_can_be_stopped() {
+        let keys = |stop| AgentInput::from_words(Some("enter"), stop).unwrap();
+        assert_eq!(can_be_stopped(false, keys(Some("escape")).as_ref()), Ok(()));
+        for (command, input, why) in [
+            (true, keys(Some("ctrl-c")), "runs a command"),
+            (false, None, "not an agent"),
+            (false, keys(None), "no key that stops a turn"),
+        ] {
+            let refused = can_be_stopped(command, input.as_ref()).unwrap_err();
+            assert!(refused.contains(why), "{refused}");
+        }
     }
 
     #[test]

@@ -41,6 +41,9 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("session:remove", REQUEST, None),
     ("session:resize", REQUEST, Some(Capability::Terminal)),
     ("session:size", REQUEST, None),
+    ("session:takeSize", REQUEST, Some(Capability::Terminal)),
+    ("session:giveSize", REQUEST, Some(Capability::Terminal)),
+    ("session:interrupt", REQUEST, Some(Capability::Terminal)),
     ("session:focus", REQUEST, None),
     ("sessions:watch", REQUEST, None),
     ("session:confirmed", REQUEST, None),
@@ -647,6 +650,26 @@ fn session_requests_and_answers_round_trip_over_cbor() {
             rows: 60,
         },
         (),
+    );
+    exchange::<SessionTakeSize>(
+        SessionTakeSizeRequest {
+            host_session_id: 12,
+            cols: 45,
+            rows: 60,
+        },
+        (),
+    );
+    exchange::<SessionGiveSize>(
+        SessionGiveSizeRequest {
+            host_session_id: 12,
+        },
+        (),
+    );
+    exchange::<SessionInterrupt>(
+        SessionInterruptRequest {
+            host_session_id: 12,
+        },
+        InterruptedSession { interrupted: true },
     );
     exchange::<SessionFocus>(
         SessionFocusRequest {

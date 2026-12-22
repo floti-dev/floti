@@ -62,11 +62,11 @@ use floti_protocol::channels::sessions::{
     PtermClose, PtermExit, PtermExited, PtermOpen, PtermResize, PtermShells, PtermStreamOpen,
     PtermTerminal, RemovedSessions, SessionActivate, SessionActivityChanged, SessionActivityState,
     SessionClose, SessionConfirm, SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest,
-    SessionConfirmed, SessionEndings, SessionExit, SessionFocus, SessionLaunch, SessionList,
-    SessionNotTaken, SessionNotify, SessionOpenBackground, SessionRemove, SessionRename,
-    SessionResize, SessionRestorable, SessionRestore, SessionSize, SessionSizeResult, SessionStart,
-    SessionStopBackground, SessionStreamOpen, SessionTerminal, SessionsOverview,
-    SessionsOverviewChanged,
+    SessionConfirmed, SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLaunch,
+    SessionList, SessionNotTaken, SessionNotify, SessionOpenBackground, SessionRemove,
+    SessionRename, SessionResize, SessionRestorable, SessionRestore, SessionSize,
+    SessionSizeResult, SessionStart, SessionStopBackground, SessionStreamOpen, SessionTakeSize,
+    SessionTerminal, SessionsOverview, SessionsOverviewChanged,
 };
 use tokio::sync::broadcast::{self, error::RecvError};
 
@@ -540,6 +540,10 @@ impl Feature for Sessions {
                 (session, move || changing.confirmed(&answer, session))
             })
             .handle::<SessionResize>(move |request| live.resize(client, request))
+            .handle::<SessionTakeSize>(move |request| live.take_size(client, request))
+            .handle::<SessionGiveSize>(move |request| {
+                live.give_size(client, request.host_session_id)
+            })
             .handle::<SessionSize>(|request| {
                 live.size(request.id).map(|size| SessionSizeResult {
                     cols: size.cols,
@@ -623,6 +627,7 @@ impl Feature for Sessions {
 
     fn client_left(&self, client: ClientId) {
         lock(&self.changing.focus).leave(client);
+        self.changing.hosted.client_left(client);
     }
 }
 

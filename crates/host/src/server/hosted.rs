@@ -31,8 +31,8 @@ use floti_protocol::channels::sessions::{
     LaunchSessionRequest, LaunchedProfile, LaunchedSession, NotTakenRequest, Profile,
     PtermOpenRequest, PtermOpened, RenameSessionRequest, RestorableSession, RestoreOffer,
     RestoreSessionsRequest, RestoreSessionsResult, RestoredSession, ResumeSessionRequest,
-    ResumedSession, SessionEnding, SessionResizeRequest, SessionToRestore, StartSessionRequest,
-    UnrestoredSession,
+    ResumedSession, SessionEnding, SessionResizeRequest, SessionTakeSizeRequest, SessionToRestore,
+    StartSessionRequest, UnrestoredSession,
 };
 use floti_protocol::noise::PublicKey;
 use floti_protocol::{BackendId, Knowable, WorkspacePart};
@@ -1515,6 +1515,38 @@ impl Hosted {
         self.running(request.id)?
             .resize(client, TermSize::new(request.cols, request.rows))
             .map_err(|err| err.to_string())
+    }
+
+    /// Session `request.host_session_id` takes the size `client` asks for,
+    /// which may only be watching it.
+    pub fn take_size(
+        &self,
+        client: ClientId,
+        request: SessionTakeSizeRequest,
+    ) -> std::result::Result<(), String> {
+        self.running(request.host_session_id)?
+            .take_size(client, TermSize::new(request.cols, request.rows))
+            .map_err(|err| err.to_string())
+    }
+
+    /// `client` gives back the size it asked for in session `id`.
+    pub fn give_size(&self, client: ClientId, id: u64) -> std::result::Result<(), String> {
+        self.running(id)?
+            .give_size(client)
+            .map_err(|err| err.to_string())
+    }
+
+    /// `client`'s connection ended: no session or plain terminal keeps
+    /// anything of its.
+    pub fn client_left(&self, client: ClientId) {
+        for session in self
+            .sessions
+            .list()
+            .into_iter()
+            .chain(self.terminals().list())
+        {
+            session.client_left(client);
+        }
     }
 
     /// The grid session `id`'s terminal has now, which a client that only
