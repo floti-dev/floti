@@ -1,8 +1,8 @@
 import type { Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { type Clock, type Dial, type KnownHost, type Link, type Network, NotConnected } from './ports'
+import { type AddKey, type Clock, type Dial, type KnownHost, type Link, type LinkEvents, type Network, NotConnected } from './ports'
 import { onlyTheUserCanFix, waitAfter } from './retries'
 import { Cell } from './store'
-import type { Host, HostProblem, HostState } from './types'
+import type { Host, HostProblem, HostState, KeyFailure } from './types'
 
 /** A connection that lasted this long was a good one: the waits start over. */
 const STEADY = 10_000
@@ -40,7 +40,8 @@ interface Live {
  * - Coming to the front with a connection from before, it is asked whether it
  *   still answers and raced by a new one: the first good one is kept and the
  *   other closed.
- * - What only the user can fix waits for `retry()`.
+ * - What only the user can fix waits for `retry()`, or for `letIn()` where the
+ *   phone's key is what is missing.
  */
 export class Connector {
   readonly state: Cell<HostState>
@@ -51,6 +52,10 @@ export class Connector {
   #races = 0
   #failures = 0
   #last: HostProblem | null = null
+  /** The SSH key a computer proved when it refused the phone's: it is held to it from then on. */
+  #sshHostKey: string | null = null
+  /** The phone's key is being added there. */
+  #adding: AbortController | null = null
   /** When the app went behind, until the connection has answered since. */
   #unproven: number | null = null
   #timers = new Set<() => void>()
@@ -61,6 +66,7 @@ export class Connector {
     private readonly options: {
       readonly clock: Clock
       readonly dial: Dial
+      readonly addKey: AddKey
       readonly phone: Phone
       /** Read at each attempt. */
       readonly target: () => { host: Host; known: KnownHost | null }
@@ -92,9 +98,30 @@ export class Connector {
 
   /** The user asked: whatever it waits for, it tries now. */
   retry(): void {
-    if (this.#live || this.#attempt) return
+    if (this.#live || this.#attempt || this.#adding) return
     this.#failures = 0
     this.#try()
+  }
+
+  /** Adds the phone's key over a login with `password`, then connects with the key. */
+  async letIn(password: string): Promise<KeyFailure | null> {
+    const sshHostKey = this.#sshHostKey
+    if (this.#live || this.#attempt || this.#adding || sshHostKey === null) return null
+    const adding = new AbortController()
+    this.#adding = adding
+    let failure: KeyFailure | null = null
+    let problem: HostProblem | null = null
+    try {
+      failure = await this.options.addKey(this.options.target().host, sshHostKey, password, adding.signal)
+    } catch (error) {
+      problem = problemOf(error)
+    }
+    // Given up meanwhile.
+    if (this.#adding !== adding) return null
+    this.#adding = null
+    if (problem) this.#failed(problem)
+    else if (!failure) this.retry()
+    return failure
   }
 
   /** Where the host is has changed: what there is goes to the old place. */
@@ -102,6 +129,7 @@ export class Connector {
     this.#drop()
     this.#failures = 0
     this.#last = null
+    this.#sshHostKey = null
     this.#try()
   }
 
@@ -147,8 +175,9 @@ export class Connector {
       this.#noNetwork()
       return
     }
-    if (!inFront) return
+    // Behind, it is on its way too: it goes on once the app is in front.
     this.state.set({ state: 'connecting', step: 'reaching', after: this.#last })
+    if (!inFront) return
     this.#dial()
   }
 
@@ -156,7 +185,7 @@ export class Connector {
   #dial(): void {
     this.#giveUpAttempt()
     const { host, known } = this.options.target()
-    const link: Link = this.options.dial(host, known, {
+    const events: LinkEvents = {
       loggedIn: () => {
         const state = this.state.get()
         if (this.#attempt?.link === link && state.state === 'connecting') {
@@ -166,7 +195,8 @@ export class Connector {
       closed: (problem) => {
         if (this.#live?.link === link) this.#ended(problem)
       }
-    })
+    }
+    const link: Link = this.options.dial(host, known, events, this.#sshHostKey)
     this.#attempt = { link }
     link.connect().then(
       ({ welcome, known }) => {
@@ -221,6 +251,7 @@ export class Connector {
     // The old connection may still answer.
     if (this.#asking !== 0) return
     this.#last = problem
+    if (problem.kind === 'sshKeyRefused') this.#sshHostKey = problem.hostKey
     this.#failures += 1
     this.#wait(problem)
   }
@@ -289,6 +320,8 @@ export class Connector {
   #drop(): void {
     this.#callOff()
     this.#giveUpAttempt()
+    this.#adding?.abort()
+    this.#adding = null
     this.#asking = 0
     const live = this.#live
     this.#live = null

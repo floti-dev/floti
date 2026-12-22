@@ -2,6 +2,7 @@
 //! that runs `floti connect` (`support`). The keystore is a P-256 key in
 //! memory that answers in DER, as the OS's do.
 
+mod add_key;
 mod support;
 
 use std::sync::Arc;
@@ -258,7 +259,9 @@ async fn a_key_the_server_does_not_know_is_refused() {
     assert_eq!(
         refused.err(),
         Some(ConnectError::SshKeyRefused {
-            at: "127.0.0.1".to_owned()
+            at: "127.0.0.1".to_owned(),
+            host_key: world.ssh().key().to_openssh().unwrap(),
+            fingerprint: world.ssh().key().fingerprint(HashAlg::Sha256).to_string(),
         })
     );
     world.stop().await;

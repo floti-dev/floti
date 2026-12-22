@@ -35,7 +35,11 @@ export type HostProblem =
   | { readonly kind: 'noNetwork' }
   | { readonly kind: 'unreachable'; readonly reason: string }
   | { readonly kind: 'noCommonAlgorithm'; readonly reason: string }
-  | { readonly kind: 'sshKeyRefused' }
+  /**
+   * `hostKey` is the SSH key the computer proved, which the login that adds the
+   * phone's key and the next connection are held to. `fingerprint` names it.
+   */
+  | { readonly kind: 'sshKeyRefused'; readonly hostKey: string; readonly fingerprint: string }
   | { readonly kind: 'sshHostKeyChanged'; readonly pinned: string; readonly offered: string }
   | { readonly kind: 'flotiNotFound' }
   | { readonly kind: 'noHostRunning' }
@@ -206,10 +210,24 @@ export interface HostRuntime {
   openStream<C extends StreamChannel>(channel: C, params: StreamParamsOf<C>, listener: StreamListener): Stream
 }
 
+/** Why the phone's key was not added to a computer. */
+export type KeyFailure =
+  | { readonly kind: 'wrongPassword' }
+  /** The computer lets nobody in by a password alone. */
+  | { readonly kind: 'noPassword' }
+  /** The login worked. `reason` is what that computer said. */
+  | { readonly kind: 'notAdded'; readonly reason: string }
+
 /** A host being added: connected to once before it is kept. */
 export interface HostTrial {
   /** It does not try again by itself. Once it is online it is one of the hosts, and stays. */
   readonly runtime: HostRuntime
+  /**
+   * For a computer that refused the phone's key: logs in there once with
+   * `password`, adds the key and connects with it. Answers why the key was not
+   * added. Null is for all else, which the host's state says.
+   */
+  letIn(password: string): Promise<KeyFailure | null>
   /** Gives it up. Does nothing to a host that was kept. */
   cancel(): void
 }

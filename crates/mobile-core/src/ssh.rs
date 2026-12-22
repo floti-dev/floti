@@ -1,6 +1,6 @@
 //! The SSH half of a connection: reaching the server, holding it to its
-//! pinned key, authenticating with a signature the OS keystore makes, and
-//! running `floti connect` there.
+//! pinned key, authenticating with a signature the OS keystore makes, or once
+//! with a password to add the phone's key, and running `floti connect` there.
 //!
 //! The server's key is learned at the first connection and held to from then
 //! on; nothing skips the check.
@@ -10,14 +10,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use russh::client::{self, AuthResult, Handle};
+use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::ssh_key::Signature;
 use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PublicKey, PublicKeyOrCertificate};
-use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, Preferred};
+use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, MethodKind, Preferred};
 use tokio::net::TcpStream;
+use zeroize::Zeroizing;
 
-use crate::error::{ConnectError, SignError};
+use crate::error::{AddKeyError, ConnectError, SignError};
 use crate::signature::ssh_blob;
 use crate::stream::{HeldStream, Hold};
 
@@ -62,24 +63,28 @@ impl SshTarget {
     }
 }
 
-/// An SSH login on the host's computer. Dropping it ends the connection.
-pub struct SshSession {
+/// A password the user typed, wiped once it is let go. It has no `Debug`, so
+/// nothing can print it.
+pub struct Password(Zeroizing<String>);
+
+impl Password {
+    pub fn new(text: String) -> Self {
+        Self(Zeroizing::new(text))
+    }
+}
+
+/// A server that proved the key it is held to, and has let nobody in yet.
+struct Reached {
     handle: Handle<ServerCheck>,
     server_key: PublicKey,
     at: String,
-    _hold: Hold,
+    hold: Hold,
 }
 
-impl SshSession {
-    /// Logs in to `target` as the holder of `key`, whose signatures `signer`
-    /// makes. A server that proves another key than `pinned` is refused
-    /// before anything is authenticated to it.
-    pub async fn open(
-        target: &SshTarget,
-        pinned: Option<PublicKey>,
-        key: PublicKey,
-        signer: Arc<dyn SshSigner>,
-    ) -> Result<Self, ConnectError> {
+impl Reached {
+    /// Reaches `target`. A server that proves another key than `pinned` is
+    /// refused here, before anything is authenticated to it.
+    async fn new(target: &SshTarget, pinned: Option<PublicKey>) -> Result<Self, ConnectError> {
         let at = target.at().to_owned();
         let unreachable = |reason: String| ConnectError::Unreachable {
             at: at.clone(),
@@ -112,7 +117,7 @@ impl SshSession {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .take();
-        let mut handle = match (connected, &pinned, &offered) {
+        let handle = match (connected, &pinned, &offered) {
             (Ok(handle), _, _) => handle,
             (Err(_), Some(pinned), Some(offered)) if !same_key(pinned, offered) => {
                 return Err(ConnectError::SshHostKeyChanged {
@@ -131,30 +136,80 @@ impl SshSession {
             (Err(err), _, _) => return Err(unreachable(err.to_string())),
         };
         let server_key = offered.ok_or_else(|| failed("it proved no key".to_owned()))?;
+        Ok(Self {
+            handle,
+            server_key,
+            at,
+            hold,
+        })
+    }
 
-        let signed = handle
+    fn logged_in(self) -> SshSession {
+        SshSession {
+            handle: self.handle,
+            server_key: self.server_key,
+            at: self.at,
+            _hold: self.hold,
+        }
+    }
+}
+
+/// An SSH login on the host's computer. Dropping it ends the connection.
+pub struct SshSession {
+    handle: Handle<ServerCheck>,
+    server_key: PublicKey,
+    at: String,
+    _hold: Hold,
+}
+
+impl SshSession {
+    /// Logs in to `target` as the holder of `key`, whose signatures `signer`
+    /// makes. A server that proves another key than `pinned` is refused
+    /// before anything is authenticated to it.
+    pub async fn open(
+        target: &SshTarget,
+        pinned: Option<PublicKey>,
+        key: PublicKey,
+        signer: Arc<dyn SshSigner>,
+    ) -> Result<Self, ConnectError> {
+        let mut server = Reached::new(target, pinned).await?;
+        let signed = server
+            .handle
             .authenticate_publickey_with(&target.user, key, None, &mut KeystoreAuth(signer))
             .await;
         match signed {
-            Ok(AuthResult::Success) => Ok(Self {
-                handle,
-                server_key,
-                at,
-                _hold: hold,
-            }),
+            Ok(AuthResult::Success) => Ok(server.logged_in()),
             Ok(AuthResult::Failure {
                 remaining_methods,
                 partial_success,
             }) => Err(not_let_in(
                 partial_success,
                 remaining_methods.is_empty(),
-                at,
+                server.at,
+                &server.server_key,
             )),
             Err(AuthError::Sign(reason)) => Err(ConnectError::SigningFailed { reason }),
-            Err(AuthError::Ssh) => Err(ConnectError::Failed {
-                at,
-                reason: LOGIN_ENDED.to_owned(),
-            }),
+            Err(AuthError::Ssh) => Err(login_ended(server.at)),
+        }
+    }
+
+    /// Logs in to `target` with `password`, which is sent once at most and
+    /// only to a server that proves `server_key`.
+    pub async fn open_with_password(
+        target: &SshTarget,
+        server_key: PublicKey,
+        password: Password,
+    ) -> Result<Self, AddKeyError> {
+        let mut server = Reached::new(target, Some(server_key)).await?;
+        let signed_in = sign_in(&mut server.handle, &target.user, &password).await;
+        // Its only use is over.
+        drop(password);
+        let at = server.at.clone();
+        match signed_in {
+            Ok(()) => Ok(server.logged_in()),
+            Err(NotSignedIn::Wrong) => Err(AddKeyError::WrongPassword { at }),
+            Err(NotSignedIn::NotTaken) => Err(AddKeyError::NoPassword { at }),
+            Err(NotSignedIn::Ended) => Err(login_ended(at).into()),
         }
     }
 
@@ -185,7 +240,7 @@ impl SshSession {
     /// Runs `line` to its end and answers what it wrote on standard output.
     /// One that fails is the error [`RemoteOutput::failure`] makes of it.
     pub async fn answer(&self, line: &str) -> Result<String, ConnectError> {
-        let (answer, output) = self.run_to_end(line).await?;
+        let (answer, output) = self.run_to_end(line, String::new()).await?;
         match output.status {
             Some(0) => Ok(answer),
             _ => Err(output.failure(&self.at)),
@@ -195,7 +250,7 @@ impl SshSession {
     /// What `line` wrote on standard output, or `None` when it ended badly,
     /// as a line that looks for something not there does.
     pub async fn look(&self, line: &str) -> Result<Option<String>, ConnectError> {
-        let (answer, output) = self.run_to_end(line).await?;
+        let (answer, output) = self.run_to_end(line, String::new()).await?;
         match output.status {
             Some(0) => Ok(Some(answer)),
             Some(_) => Ok(None),
@@ -203,11 +258,20 @@ impl SshSession {
         }
     }
 
-    async fn run_to_end(&self, line: &str) -> Result<(String, RemoteOutput), ConnectError> {
-        let RemoteProgram { mut output, input } = self.run(line).await?;
-        // Its standard input ends at once: it is asked nothing more. A
-        // program already gone has no input to end.
-        let _ = input.eof().await;
+    /// Runs `line`, given `input` to read and nothing after it, and answers
+    /// what it wrote on standard output and how it ended.
+    pub async fn run_to_end(
+        &self,
+        line: &str,
+        input: String,
+    ) -> Result<(String, RemoteOutput), ConnectError> {
+        let program = self.run(line).await?;
+        let mut output = program.output;
+        // A program already gone reads nothing, and how it ended says why.
+        if !input.is_empty() {
+            let _ = program.input.data_bytes(input).await;
+        }
+        let _ = program.input.eof().await;
         let mut answer = Vec::new();
         while let Some(data) = output.next().await {
             if answer.len() + data.len() > ANSWER_LIMIT {
@@ -238,22 +302,140 @@ impl SshSession {
 
 const LOGIN_ENDED: &str = "the SSH server ended the login";
 
+fn login_ended(at: String) -> ConnectError {
+    ConnectError::Failed {
+        at,
+        reason: LOGIN_ENDED.to_owned(),
+    }
+}
+
+/// How often a server may ask while it signs one user in. PAM asks once more
+/// with no prompt after a right password.
+const ROUNDS: usize = 4;
+
+/// Why a password did not let the user in.
+#[derive(Debug, PartialEq, Eq)]
+enum NotSignedIn {
+    Wrong,
+    /// The server takes none, or wants something beside it.
+    NotTaken,
+    /// The server ended the connection.
+    Ended,
+}
+
+/// Signs `user` in with `password`, by SSH's `password` where the server
+/// offers it, else by `keyboard-interactive` when that asks for one hidden
+/// answer. Which it offers is asked first, so a server that takes no password
+/// is sent none.
+///
+/// russh wipes the copy it sends as a `password`. The one that answers
+/// `keyboard-interactive`, and the packet either is sent in, it lets go as
+/// they are.
+async fn sign_in(
+    handle: &mut Handle<ServerCheck>,
+    user: &str,
+    password: &Password,
+) -> Result<(), NotSignedIn> {
+    let ended = |_: russh::Error| NotSignedIn::Ended;
+    let offered = match handle.authenticate_none(user).await.map_err(ended)? {
+        AuthResult::Success => return Ok(()),
+        AuthResult::Failure {
+            remaining_methods, ..
+        } => remaining_methods,
+    };
+    if offered.is_empty() {
+        return Err(NotSignedIn::Ended);
+    }
+    if offered.contains(&MethodKind::Password) {
+        let answer = handle
+            .authenticate_password(user, password.0.as_str())
+            .await
+            .map_err(ended)?;
+        return match answer {
+            AuthResult::Success => Ok(()),
+            AuthResult::Failure {
+                remaining_methods,
+                partial_success,
+            } => Err(not_signed_in(partial_success, remaining_methods.is_empty())),
+        };
+    }
+    if !offered.contains(&MethodKind::KeyboardInteractive) {
+        return Err(NotSignedIn::NotTaken);
+    }
+    let mut asked = handle
+        .authenticate_keyboard_interactive_start(user, None)
+        .await
+        .map_err(ended)?;
+    let mut answered = false;
+    for _ in 0..ROUNDS {
+        let answers = match asked {
+            KeyboardInteractiveAuthResponse::Success => return Ok(()),
+            KeyboardInteractiveAuthResponse::Failure {
+                remaining_methods,
+                partial_success,
+            } => {
+                let refused = not_signed_in(partial_success, remaining_methods.is_empty());
+                return Err(match refused {
+                    NotSignedIn::Wrong if !answered => NotSignedIn::NotTaken,
+                    refused => refused,
+                });
+            }
+            KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => match &prompts[..] {
+                [] => Vec::new(),
+                [prompt] if !prompt.echo && !answered => {
+                    answered = true;
+                    vec![password.0.as_str().to_owned()]
+                }
+                _ => return Err(NotSignedIn::NotTaken),
+            },
+        };
+        asked = handle
+            .authenticate_keyboard_interactive_respond(answers)
+            .await
+            .map_err(ended)?;
+    }
+    Err(NotSignedIn::NotTaken)
+}
+
+/// What a server's no to a password means, read as [`not_let_in`] reads one.
+fn not_signed_in(partial_success: bool, no_methods: bool) -> NotSignedIn {
+    if partial_success {
+        NotSignedIn::NotTaken
+    } else if no_methods {
+        NotSignedIn::Ended
+    } else {
+        NotSignedIn::Wrong
+    }
+}
+
 /// Why a login whose signature was made did not let the phone in. russh
 /// answers a connection that ended before the server did as a refusal that
 /// names no method to go on with, which a server's own always does.
-fn not_let_in(partial_success: bool, no_methods: bool, at: String) -> ConnectError {
+fn not_let_in(
+    partial_success: bool,
+    no_methods: bool,
+    at: String,
+    server_key: &PublicKey,
+) -> ConnectError {
     if partial_success {
         ConnectError::Failed {
             at,
             reason: "the SSH server accepts this phone's key and asks for a second way to sign in, which the app does not have".to_owned(),
         }
     } else if no_methods {
-        ConnectError::Failed {
-            at,
-            reason: LOGIN_ENDED.to_owned(),
-        }
+        login_ended(at)
     } else {
-        ConnectError::SshKeyRefused { at }
+        match server_key.to_openssh() {
+            Ok(host_key) => ConnectError::SshKeyRefused {
+                at,
+                host_key,
+                fingerprint: fingerprint(server_key),
+            },
+            Err(err) => ConnectError::Failed {
+                at,
+                reason: err.to_string(),
+            },
+        }
     }
 }
 
@@ -300,6 +482,11 @@ impl RemoteOutput {
     pub fn failure(&self, at: &str) -> ConnectError {
         remote_failure(self.status, &String::from_utf8_lossy(&self.stderr), at)
     }
+
+    /// The last line it wrote on standard error, which says why it failed.
+    pub fn last_words(&self) -> Option<String> {
+        last_line(&String::from_utf8_lossy(&self.stderr)).map(str::to_owned)
+    }
 }
 
 /// `floti connect`'s status when no host is running (`ConnectExit::NoHost`).
@@ -315,6 +502,10 @@ const NOT_RECOGNIZED: &str = "is not recognized";
 /// The whole of what `cmd` says of a full path whose folder is gone.
 const NO_SUCH_PATH: &str = "The system cannot find the path specified.";
 
+fn last_line(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).rfind(|line| !line.is_empty())
+}
+
 fn remote_failure(status: Option<u32>, stderr: &str, at: &str) -> ConnectError {
     let at = at.to_owned();
     match status {
@@ -327,8 +518,7 @@ fn remote_failure(status: Option<u32>, stderr: &str, at: &str) -> ConnectError {
             ConnectError::FlotiNotFound { at }
         }
         _ => {
-            let said = stderr.lines().map(str::trim).rfind(|line| !line.is_empty());
-            let reason = match (said, status) {
+            let reason = match (last_line(stderr), status) {
                 (Some(said), _) => said.to_owned(),
                 (None, Some(status)) => format!("`floti connect` ended with status {status}"),
                 (None, None) => "the SSH connection ended".to_owned(),
@@ -448,6 +638,12 @@ mod tests {
 
     const AT: &str = "studio";
 
+    fn server_key() -> PublicKey {
+        "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU="
+            .parse()
+            .unwrap()
+    }
+
     #[test]
     fn how_floti_connect_ended_is_a_typed_error() {
         let at = || AT.to_owned();
@@ -495,6 +691,7 @@ mod tests {
             partial_success,
             no_methods,
             AT.to_owned(),
+            &server_key(),
         ) {
             ConnectError::Failed { reason, .. } => Some(reason),
             ConnectError::SshKeyRefused { .. } => None,
@@ -507,9 +704,7 @@ mod tests {
 
     #[test]
     fn a_pinned_servers_kind_of_key_is_asked_for_first() {
-        let pinned: PublicKey = "ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBGsX0fLhLEJH+Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT+NC4v4af5uO5+tKfA+eFivOM1drMV7Oy7ZAaDe/UfU="
-            .parse()
-            .unwrap();
+        let pinned = server_key();
         assert_eq!(config(Some(&pinned)).preferred.key[0], pinned.algorithm());
         assert_eq!(config(None).preferred.key[0], Algorithm::Ed25519);
     }

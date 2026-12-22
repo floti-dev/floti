@@ -1,4 +1,4 @@
-import type { Host, HostProblem } from '../runtime/types'
+import type { Host, HostProblem, KeyFailure } from '../runtime/types'
 
 /** A problem as the app words it. */
 export interface Explained {
@@ -39,7 +39,7 @@ export function explain(problem: HostProblem, host: Host, retries = true): Expla
     case 'sshHostKeyChanged':
       return {
         title: `${name}’s SSH key changed`,
-        todo: `Another computer may be answering. If you reinstalled ${name}, remove it and add it again.`,
+        todo: `Another computer may be answering. If you reinstalled ${name}, ${retries ? 'remove it' : 'go back'} and add it again.`,
         keys: [
           { label: 'Before', value: problem.pinned },
           { label: 'Now', value: problem.offered }
@@ -70,5 +70,17 @@ export function explain(problem: HostProblem, host: Host, retries = true): Expla
       return { title: `Lost the connection to ${name}`, todo: 'Reconnecting.', reason: problem.reason }
     case 'failed':
       return { title: `Couldn’t connect to ${name}`, todo: 'Try again.', reason: problem.reason }
+  }
+}
+
+/** Why a password did not add the phone's key to the computer called `name`. */
+export function explainKey(failure: KeyFailure, name: string): { readonly title: string; readonly reason?: string } {
+  switch (failure.kind) {
+    case 'wrongPassword':
+      return { title: 'That password didn’t work.' }
+    case 'noPassword':
+      return { title: `${name} doesn’t take a password over SSH.` }
+    case 'notAdded':
+      return { title: `Couldn’t add the key on ${name}`, reason: failure.reason }
   }
 }

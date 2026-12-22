@@ -1,6 +1,6 @@
 /** What the runtime is given: the core, the clock, the phone and its storage. */
 import type { Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import type { Host, HostFacts, HostId, HostProblem, HostSessions } from './types'
+import type { Host, HostFacts, HostId, HostProblem, HostSessions, KeyFailure } from './types'
 
 export interface Clock {
   /** Epoch ms. */
@@ -64,7 +64,20 @@ export interface LinkEvents {
   closed(problem: HostProblem): void
 }
 
-export type Dial = (host: Host, known: KnownHost | null, events: LinkEvents) => Link
+/** `sshHostKey` is what a host not `known` yet is held to, once a login there has seen its key. */
+export type Dial = (host: Host, known: KnownHost | null, events: LinkEvents, sshHostKey: string | null) => Link
+
+/**
+ * Logs in to `host` with `password` and adds the phone's key. The password is
+ * sent only to a computer that proves `sshHostKey`, and is kept nowhere.
+ * Rejects with `NotConnected` when it came to no login.
+ */
+export type AddKey = (
+  host: Host,
+  sshHostKey: string,
+  password: string,
+  signal: AbortSignal
+) => Promise<KeyFailure | null>
 
 export interface SavedHost {
   readonly host: Host
@@ -95,6 +108,7 @@ export interface Network {
 export interface Ports {
   readonly clock: Clock
   readonly dial: Dial
+  readonly addKey: AddKey
   readonly book: HostBook
   readonly cache: SessionsCache
   /** Told of what the app went on without, such as a list that was not saved. */

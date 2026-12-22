@@ -9,6 +9,9 @@
 //! With `many` it runs a dozen sessions, some with long names, some working
 //! and some waiting for the user; with `none` it runs none.
 //!
+//! A phone it does not know signs in with the password it prints, unless its
+//! third argument is `keys`: then it takes keys alone.
+//!
 //! The Android emulator reaches it at 10.0.2.2. Every line on standard input
 //! is an `authorized_keys` line to let in, which is how the phone's key gets
 //! there; it stops, leaving nothing behind, when standard input closes.
@@ -19,7 +22,7 @@ mod support;
 
 use std::io::Write;
 
-use support::World;
+use support::{PASSWORD, SignIn, World};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
 /// A dozen sessions: their folder, their name and what is said to each.
@@ -78,6 +81,10 @@ async fn main() {
                 .start_conversation("live conversation", "Say something to the phone")
                 .await;
         }
+    }
+    if std::env::args().nth(3).as_deref() != Some("keys") {
+        world.ssh().signs_in(SignIn::Password { enough: true });
+        println!("the password is {PASSWORD}");
     }
     println!(
         "listening on 127.0.0.1:{}, SSH host key {}",

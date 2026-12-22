@@ -18,6 +18,7 @@ import {
   type HostRuntime,
   type HostSessions,
   type HostState,
+  type KeyFailure,
   type KeyOf,
   RequestFailed,
   type RequestChannel,
@@ -78,6 +79,7 @@ export class OneHost implements HostRuntime {
     this.#connector = new Connector({
       clock: ports.clock,
       dial: ports.dial,
+      addKey: ports.addKey,
       phone,
       target: () => ({ host: this.host.get(), known: this.#known }),
       trial: owner.isTrial,
@@ -114,6 +116,10 @@ export class OneHost implements HostRuntime {
 
   retry(): void {
     this.#connector.retry()
+  }
+
+  letIn(password: string): Promise<KeyFailure | null> {
+    return this.#connector.letIn(password)
   }
 
   phoneChanged(phone: Phone): void {

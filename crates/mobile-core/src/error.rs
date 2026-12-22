@@ -17,9 +17,16 @@ pub enum ConnectError {
     NoCommonAlgorithm { at: String, reason: String },
 
     /// The SSH server answered the login, and does not accept the phone's key
-    /// for that user.
+    /// for that user. `host_key` is the key the server proved, as OpenSSH
+    /// writes one, for the login that adds the phone's key and the connection
+    /// after it to be held to, and `fingerprint` is the same key as
+    /// `ssh-keygen -l` writes it.
     #[error("{at} does not accept this phone's SSH key")]
-    SshKeyRefused { at: String },
+    SshKeyRefused {
+        at: String,
+        host_key: String,
+        fingerprint: String,
+    },
 
     /// The SSH server proved another key than the pinned one. Nothing was
     /// authenticated to it.
@@ -73,6 +80,35 @@ pub enum ConnectError {
     /// Anything else.
     #[error("the connection to {at} failed: {reason}")]
     Failed { at: String, reason: String },
+}
+
+/// Why the phone's key was not added to a computer. No variant says anything
+/// of the password.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum AddKeyError {
+    /// The server took the password and refused it.
+    #[error("{at} did not accept that password")]
+    WrongPassword { at: String },
+
+    /// The server lets nobody in by a password alone. One with a second
+    /// factor does not either.
+    #[error("{at} takes no password over SSH")]
+    NoPassword { at: String },
+
+    /// The login worked and the key could not be written.
+    #[error("the key could not be added on {at}: {reason}")]
+    NotAdded { at: String, reason: String },
+
+    /// It came to no login, for what would end a connection too. A server that
+    /// proved another key than the one it is held to was sent no password.
+    #[error("{error}")]
+    NotConnected { error: ConnectError },
+}
+
+impl From<ConnectError> for AddKeyError {
+    fn from(error: ConnectError) -> Self {
+        Self::NotConnected { error }
+    }
 }
 
 /// Which side is to be updated for the two to talk.

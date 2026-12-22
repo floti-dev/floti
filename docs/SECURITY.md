@@ -205,3 +205,6 @@ preview.
   the handshake is closed without a byte. Keys and the Noise sessions they
   prove come from snow, through `floti_protocol::noise`; never hand-rolled
   crypto.
+- The phone may add its own public key to a computer over a sign-in with a
+  password the user types for it, which is used once, sent only to a computer
+  that proves the SSH host key first seen there, and never kept.

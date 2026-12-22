@@ -7,6 +7,7 @@ import type {
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { Phone } from './connection'
 import {
+  type AddKey,
   type Clock,
   type HostBook,
   type KnownHost,
@@ -19,7 +20,7 @@ import {
   type SavedHost,
   type SessionsCache
 } from './ports'
-import { type Host, type HostProblem, type HostSessions, RequestFailed } from './types'
+import { type Host, type HostProblem, type HostSessions, type KeyFailure, RequestFailed } from './types'
 
 export const START = 1_000_000
 
@@ -94,7 +95,8 @@ export class FakeLink implements Link {
   constructor(
     readonly host: Host,
     readonly known: KnownHost | null,
-    readonly events: LinkEvents
+    readonly events: LinkEvents,
+    readonly sshHostKey: string | null = null
   ) {}
 
   connect(): Promise<{ welcome: Welcome; known: KnownHost }> {
@@ -173,7 +175,19 @@ export class FakeLink implements Link {
   }
 }
 
+export const KEY_REFUSED: HostProblem = { kind: 'sshKeyRefused', hostKey: 'ssh-ed25519 SEEN', fingerprint: 'SHA256:seen' }
+
+/** A login with a password, whose outcome the test gives. */
+export interface FakeLogin {
+  readonly sshHostKey: string
+  readonly password: string
+  readonly signal: AbortSignal
+  answer(failure: KeyFailure | null): Promise<void>
+  fail(problem: HostProblem): Promise<void>
+}
+
 export class World {
+  readonly logins: FakeLogin[] = []
   readonly clock = new FakeClock()
   readonly links: FakeLink[] = []
   readonly logged: string[] = []
@@ -181,10 +195,28 @@ export class World {
   readonly cache = new Map<string, HostSessions>()
   phone: Phone = { inFront: true, network: { connected: true, via: 'wifi' } }
 
-  readonly dial = (host: Host, known: KnownHost | null, events: LinkEvents): FakeLink => {
-    const link = new FakeLink(host, known, events)
+  readonly dial = (host: Host, known: KnownHost | null, events: LinkEvents, sshHostKey: string | null): FakeLink => {
+    const link = new FakeLink(host, known, events, sshHostKey)
     this.links.push(link)
     return link
+  }
+
+  readonly addKey: AddKey = (_host, sshHostKey, password, signal) => {
+    const { promise, resolve, reject } = Promise.withResolvers<KeyFailure | null>()
+    this.logins.push({
+      sshHostKey,
+      password,
+      signal,
+      answer: (failure) => {
+        resolve(failure)
+        return settle()
+      },
+      fail: (problem) => {
+        reject(new NotConnected(problem))
+        return settle()
+      }
+    })
+    return promise
   }
 
   get ports(): Ports {
@@ -202,6 +234,7 @@ export class World {
     return {
       clock: this.clock,
       dial: this.dial,
+      addKey: this.addKey,
       book,
       cache,
       log: (what) => this.logged.push(what),

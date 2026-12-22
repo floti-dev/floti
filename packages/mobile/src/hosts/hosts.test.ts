@@ -3,7 +3,7 @@ import type { HostSession, HostState } from '../runtime/types'
 import { nameFrom, parseTarget, targetOf } from './address'
 import { ago, awayOf, homeOf } from './home'
 import { installWays } from './install'
-import { explain } from './problems'
+import { explain, explainKey } from './problems'
 
 test.each([
   ['dev@studio.example', { user: 'dev', host: 'studio.example', port: 22 }],
@@ -116,6 +116,21 @@ test('a changed Floti host key shows the pinned one, and the one there is now wh
     { label: 'Now', value: 'cd' }
   ])
   expect(keys()).toEqual([{ label: 'Before', value: 'ab' }])
+})
+
+test('a changed SSH key says how to accept it: a host being added is not there to remove', () => {
+  const problem = { kind: 'sshHostKeyChanged', pinned: 'ab', offered: 'cd' } as const
+  expect(explain(problem, host('studio')).todo).toContain('remove it and add it again')
+  expect(explain(problem, host('studio'), false).todo).toContain('go back and add it again')
+})
+
+test('a password that did not add the key says which of the three it was', () => {
+  expect(explainKey({ kind: 'wrongPassword' }, 'Studio')).toEqual({ title: 'That password didn’t work.' })
+  expect(explainKey({ kind: 'noPassword' }, 'Studio')).toEqual({ title: 'Studio doesn’t take a password over SSH.' })
+  expect(explainKey({ kind: 'notAdded', reason: 'read-only' }, 'Studio')).toEqual({
+    title: 'Couldn’t add the key on Studio',
+    reason: 'read-only'
+  })
 })
 
 test('no network is said once, with the time the lists are from', () => {

@@ -50,7 +50,7 @@ const ANOTHER_KEY_DEADLINE: Duration = Duration::from_secs(10);
 
 /// The process's one runtime. JavaScript polls the exported futures on
 /// threads of its own, so what needs tokio runs here and is awaited there.
-static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
+pub(crate) static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .thread_name("floti")
@@ -682,13 +682,13 @@ async fn learn_host_key(
         })
 }
 
-fn invalid(error: impl std::fmt::Display) -> ConnectError {
+pub(crate) fn invalid(error: impl std::fmt::Display) -> ConnectError {
     ConnectError::InvalidOptions {
         reason: error.to_string(),
     }
 }
 
-fn parse_pin<T: std::str::FromStr>(
+pub(crate) fn parse_pin<T: std::str::FromStr>(
     pin: Option<&str>,
     what: &str,
 ) -> Result<Option<T>, ConnectError> {

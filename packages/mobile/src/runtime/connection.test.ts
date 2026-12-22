@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import { Connector, type Phone } from './connection'
 import type { FakeLink } from './testkit'
-import { HOST, settle, UNREACHABLE, WELCOME, World } from './testkit'
+import { HOST, KEY_REFUSED, settle, UNREACHABLE, WELCOME, World } from './testkit'
 import type { HostProblem } from './types'
 
 const WIFI = { connected: true, via: 'wifi' }
@@ -14,6 +14,7 @@ function begin({ trial = false, phone }: { trial?: boolean; phone?: Phone } = {}
   const connector = new Connector({
     clock: world.clock,
     dial: world.dial,
+    addKey: world.addKey,
     phone: phone ?? world.phone,
     target: () => ({ host: HOST, known: null }),
     trial: () => trial,
@@ -78,7 +79,7 @@ test('a connection that ends as soon as it is made waits as a failure does', asy
 })
 
 const FOR_THE_USER: HostProblem[] = [
-  { kind: 'sshKeyRefused' },
+  KEY_REFUSED,
   { kind: 'sshHostKeyChanged', pinned: 'a', offered: 'b' },
   { kind: 'hostKeyChanged', pinned: 'a' },
   { kind: 'flotiNotFound' },
@@ -115,6 +116,70 @@ test('a host being added that failed as the network went says so, and still wait
   await clock.step(600_000)
   expect(world.links).toHaveLength(1)
   connector.retry()
+  expect(world.links).toHaveLength(2)
+})
+
+async function refused() {
+  const begun = begin({ trial: true })
+  await begun.world.link.fail(KEY_REFUSED)
+  return begun
+}
+
+test('a password adds the key, and the login and the connection after it are held to the key first seen', async () => {
+  const { world, connector, state } = await refused()
+  const added = connector.letIn('correct horse')
+  const [login] = world.logins
+  expect(login).toMatchObject({ sshHostKey: 'ssh-ed25519 SEEN', password: 'correct horse' })
+  // Nothing else is begun beside it.
+  connector.retry()
+  expect(await connector.letIn('again')).toBeNull()
+  expect([world.logins.length, world.links.length]).toEqual([1, 1])
+  await login?.answer(null)
+  expect(await added).toBeNull()
+  expect(world.links.map(({ sshHostKey }) => sshHostKey)).toEqual([null, 'ssh-ed25519 SEEN'])
+  expect(state().state).toBe('connecting')
+  await world.link.succeed()
+  expect(state().state).toBe('online')
+})
+
+test('a password that did not add the key says why, and can be given again', async () => {
+  const { world, connector, state } = await refused()
+  const first = connector.letIn('wrong')
+  await world.logins[0]?.answer({ kind: 'wrongPassword' })
+  expect(await first).toEqual({ kind: 'wrongPassword' })
+  expect(world.links).toHaveLength(1)
+  expect(state()).toEqual({ state: 'offline', problem: KEY_REFUSED, retries: false })
+  void connector.letIn('correct horse')
+  expect(world.logins).toHaveLength(2)
+})
+
+test('a login that is not made is the host’s problem', async () => {
+  const { world, connector, state } = await refused()
+  const problem: HostProblem = { kind: 'sshHostKeyChanged', pinned: 'a', offered: 'b' }
+  const added = connector.letIn('correct horse')
+  await world.logins[0]?.fail(problem)
+  expect(await added).toBeNull()
+  expect(world.links).toHaveLength(1)
+  expect(state()).toEqual({ state: 'offline', problem, retries: false })
+})
+
+test('a host given up while its key is added is not connected to', async () => {
+  const { world, connector } = await refused()
+  void connector.letIn('correct horse')
+  connector.stop()
+  expect(world.logins[0]?.signal.aborted).toBe(true)
+  await world.logins[0]?.answer(null)
+  expect(world.links).toHaveLength(1)
+})
+
+test('a key added while the app is behind is used once it is in front', async () => {
+  const { world, connector, state } = await refused()
+  void connector.letIn('correct horse')
+  connector.phoneChanged({ inFront: false, network: WIFI })
+  await world.logins[0]?.answer(null)
+  expect(world.links).toHaveLength(1)
+  expect(state().state).toBe('connecting')
+  connector.phoneChanged({ inFront: true, network: WIFI })
   expect(world.links).toHaveLength(2)
 })
 
