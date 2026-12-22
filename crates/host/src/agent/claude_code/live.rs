@@ -329,18 +329,53 @@ fn typed(id: String, at: u64, text: &str) -> Option<ConversationBlock> {
     if text.is_empty() {
         return None;
     }
-    // A long message typed in at once is recorded as pasted.
-    let pasted = Some(text)
-        .filter(|text| text.starts_with("<pasted_content"))
-        // Nothing the person typed after it.
-        .filter(|text| {
-            text.rsplit_once("</pasted_content")
-                .is_some_and(|(_, end)| end.find('>').is_some_and(|at| at + 1 == end.len()))
-        })
-        .and_then(|text| element(text, "pasted_content"))
-        .map(|inner| prompt(id.clone(), at, inner))
-        .filter(|block| matches!(block.body, BlockBody::Tool { .. }));
-    Some(pasted.unwrap_or_else(|| prompt(id, at, text)))
+    // A message Floti types in for another session is recorded as one paste.
+    // With anything typed around it, it is the person's own.
+    let shown = without_paste_tags(text);
+    let shown = shown.trim();
+    if shown.is_empty() {
+        return None;
+    }
+    let whole = matches!(first_paste(text), None | Some(("", _, "")));
+    Some(if whole {
+        prompt(id, at, shown)
+    } else {
+        let text = shown.to_owned();
+        block(id, at, BlockBody::User { text })
+    })
+}
+
+/// `text` with what was pasted into it in place, without the tags Claude Code
+/// records around each paste. A tag inside a paste is part of what was pasted
+/// and stays.
+fn without_paste_tags(text: &str) -> String {
+    let mut shown = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, pasted, after)) = first_paste(rest) {
+        shown.push_str(before);
+        shown.push_str(pasted);
+        rest = after;
+    }
+    shown.push_str(rest);
+    shown
+}
+
+/// What comes before the first paste in `text`, the paste, and what comes
+/// after it. Claude Code writes a paste as `<pasted_content id="1f">`, the
+/// text on lines of its own, and `</pasted_content id="1f">`: the closing tag
+/// repeats the id, and one with another id closes nothing.
+fn first_paste(text: &str) -> Option<(&str, &str, &str)> {
+    const OPEN: &str = "<pasted_content id=\"";
+    text.match_indices(OPEN).find_map(|(from, _)| {
+        let (id, inner) = text[from + OPEN.len()..].split_once("\">")?;
+        if id.contains(['"', '<', '>', '\n']) {
+            return None;
+        }
+        let (pasted, after) = inner.split_once(&format!("</pasted_content id=\"{id}\">"))?;
+        let pasted = pasted.strip_prefix('\n').unwrap_or(pasted);
+        let pasted = pasted.strip_suffix('\n').unwrap_or(pasted);
+        Some((&text[..from], pasted, after))
+    })
 }
 
 /// `/name args`, where `text` is the record of a slash command.
@@ -691,17 +726,53 @@ mod tests {
             read,
             ["u1:0", "q1:0", "u2:0", "u3:0", "q2:0"].map(|id| new(id, message.clone()))
         );
-        // What the person wrote after one, or pasted themselves, is theirs.
-        for text in [
-            format!("{}\nDo you agree?", pasted.trim()),
-            format!("<pasted_content id=\"7\">\n{typed}\n</pasted_content"),
-            "<pasted_content id=\"7\">\na log\n</pasted_content id=\"7\">".to_owned(),
+        // With words of the person's own after it, it is all theirs.
+        assert_eq!(
+            super::typed("u".into(), 1, &format!("{}\nDo you agree?", pasted.trim()))
+                .map(|block| block.body),
+            Some(said(&format!("{typed}\nDo you agree?")))
+        );
+    }
+
+    #[test]
+    fn pasted_text_shows_without_its_tags_among_what_was_typed() {
+        let paste = |id: &str, text: &str| {
+            format!("<pasted_content id=\"{id}\">\n{text}\n</pasted_content id=\"{id}\">")
+        };
+        let inside = "<pasted_content id=\"b\">\nquoted\n</pasted_content>";
+        for (recorded, shown) in [
+            (format!("\n\n{}\n", paste("a", "a log")), "a log".to_owned()),
+            (
+                format!(
+                    "Look at\n\n{}\nand at\n{}\nplease",
+                    paste("a", "one\n\n  two"),
+                    paste("b", "three")
+                ),
+                "Look at\n\none\n\n  two\nand at\nthree\nplease".to_owned(),
+            ),
+            // A tag in what was pasted is part of it.
+            (paste("a", inside), inside.to_owned()),
+            (paste("a", &paste("b", "quoted")), paste("b", "quoted")),
         ] {
             assert_eq!(
-                super::typed("u".into(), 1, &text).map(|block| block.body),
-                Some(said(&text))
+                super::typed("u".into(), 1, &recorded).map(|block| block.body),
+                Some(said(&shown)),
+                "{recorded}"
             );
         }
+        // Tags that are not a pair are what was typed.
+        for text in [
+            "<pasted_content id=\"a\">\na log\n</pasted_content",
+            "<pasted_content id=\"a\">\na log\n</pasted_content id=\"b\">",
+            "what does <pasted_content id=\"a\"> mean?",
+        ] {
+            assert_eq!(
+                super::typed("u".into(), 1, text).map(|block| block.body),
+                Some(said(text))
+            );
+        }
+        // A paste of nothing says nothing.
+        assert_eq!(super::typed("u".into(), 1, &paste("a", "")), None);
     }
 
     #[test]
