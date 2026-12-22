@@ -980,6 +980,87 @@ fn each_backends_pass_leaves_every_other_backends_prompts_sessions_marks_and_cur
     assert_eq!(rows_of(&store, &codex_id, CODEX_ONE), codex_rows);
 }
 
+/// Every row a store holds, by SQLite's own count, that anything written
+/// through its connection has changed so far.
+fn rows_changed(store: &Mutex<Store>) -> i64 {
+    store
+        .lock()
+        .unwrap()
+        .connection()
+        .query_row("SELECT total_changes()", [], |row| row.get(0))
+        .unwrap()
+}
+
+#[test]
+fn a_second_pass_over_every_backends_unchanged_history_writes_only_their_cursors() {
+    let world = Claude::new();
+    let alpha = world.project("alpha");
+    world.transcript(
+        "a",
+        ONE,
+        &alpha,
+        &[
+            ("user", &uuid(1), T0, "plan the release"),
+            ("assistant", &uuid(2), T0 + 1, "planned"),
+        ],
+    );
+    world.prompt(TWO, &alpha, T0 + 2, "its transcript is gone");
+    rollout(&world, CODEX_ONE, &alpha, T0 + 10, "fix the export");
+    let agy = crate::testkit::FakeAntigravity::install(&world.dirs);
+    agy_transcript(agy.state_dir(), AGY_ONE, "run outside floti");
+    let store = Mutex::new(world.open_store());
+    let (claude, codex, agy) = (world.backend(), codex(&world), agy.backend());
+    let backends = [
+        (claude.history().unwrap(), BackendId::claude_code(), ONE),
+        (codex.history().unwrap(), BackendId::new("codex"), CODEX_ONE),
+        (
+            agy.history().unwrap(),
+            BackendId::new("antigravity"),
+            AGY_ONE,
+        ),
+    ];
+    let pass_each = || {
+        for (source, backend, _) in &backends {
+            pass_as(&store, *source, backend);
+        }
+    };
+    let held = || {
+        backends
+            .each_ref()
+            .map(|(_, backend, id)| rows_of(&store, backend, id))
+    };
+    pass_each();
+    let (rows, changed) = (held(), rows_changed(&store));
+    pass_each();
+    assert_eq!(rows_changed(&store) - changed, 3, "one cursor a backend");
+    assert_eq!(held(), rows);
+}
+
+#[test]
+fn a_transcript_that_grew_writes_as_many_rows_however_many_other_conversations_there_are() {
+    let written = |beside: bool| {
+        let world = Claude::new();
+        let alpha = world.project("alpha");
+        let codex_id = BackendId::new("codex");
+        let grows = rollout(&world, CODEX_ONE, &alpha, T0, "fix the export");
+        if beside {
+            rollout(&world, CODEX_TWO, &alpha, T0 + 50_000, "ship it");
+        }
+        let store = Mutex::new(world.open_store());
+        let codex = codex(&world);
+        pass_as(&store, codex.history().unwrap(), &codex_id);
+        let grown = rollout_text(CODEX_ONE, &alpha, T0, &["fix the export", "and the import"]);
+        std::fs::write(&grows, grown).unwrap();
+        let changed = rows_changed(&store);
+        pass_as(&store, codex.history().unwrap(), &codex_id);
+        let (prompts, _, messages) = codex_rows(&store, CODEX_ONE);
+        assert_eq!(prompts, ["fix the export", "and the import"]);
+        assert_eq!(messages.len(), 4);
+        rows_changed(&store) - changed
+    };
+    assert_eq!(written(true), written(false));
+}
+
 /// Claude Code's conversations, every transcript of which fails to read.
 struct Failing<'a>(&'a ClaudeCodeBackend);
 

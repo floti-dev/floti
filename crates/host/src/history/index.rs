@@ -8,12 +8,17 @@
 //! the backend it ran on.
 //!
 //! `history_prompts` is the record; `history_sessions` is derived from it and
-//! rebuilt in full on any pass that changed the prompts, so arithmetic never
-//! has to stay right across resets and re-reads. `history_names` holds the
-//! names given by hand and is derived from nothing, which is why a rebuild
+//! computed again in full on any pass that changed the prompts, so arithmetic
+//! never has to stay right across resets and re-reads. `history_names` holds
+//! the names given by hand and is derived from nothing, which is why a rebuild
 //! never touches it. The transcript columns say what is on disk now and are
-//! written on every pass, because a transcript is reaped and a project
+//! checked on every pass, because a transcript is reaped and a project
 //! folder deleted without the record changing.
+//!
+//! A pass runs every few seconds for as long as the host does, and a session's
+//! row carries whole prompts, so a pass writes a row only where it differs
+//! from what the row holds. The one row written every time is the pass's
+//! cursor, whose `indexed_at` is what [`HistoryIndex::last_record`] reads.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
@@ -152,13 +157,8 @@ impl<'a> HistoryIndex<'a> {
                 tx.execute("DELETE FROM history_prompts WHERE backend = ?", [backend])?;
                 tx.execute("DELETE FROM history_sessions WHERE backend = ?", [backend])?;
             }
-            for session in input.replaced {
-                tx.execute(
-                    "DELETE FROM history_prompts WHERE session_id = ?",
-                    [session],
-                )?;
-            }
-            if !input.lines.is_empty() {
+            let (removed, lines) = drop_replaced(&tx, backend, input)?;
+            if !lines.is_empty() {
                 let next: i64 = tx.query_row(
                     "SELECT COALESCE(MAX(seq), -1) + 1 FROM history_prompts",
                     [],
@@ -169,7 +169,7 @@ impl<'a> HistoryIndex<'a> {
                        (seq, session_id, backend, project, at, text, title_rank)
                      VALUES (?, ?, ?, ?, ?, ?, ?)",
                 )?;
-                for (seq, line) in (next..).zip(input.lines) {
+                for (seq, line) in (next..).zip(&lines) {
                     insert.execute(params![
                         seq,
                         line.session_id,
@@ -184,11 +184,7 @@ impl<'a> HistoryIndex<'a> {
             // Always: rows written without a rank have no next prompt coming
             // to trigger a pass.
             let backfilled = rank_unranked(&tx)?;
-            if input.reset
-                || !input.lines.is_empty()
-                || !input.replaced.is_empty()
-                || backfilled > 0
-            {
+            if input.reset || !lines.is_empty() || removed > 0 || backfilled > 0 {
                 rebuild_sessions(&tx, backend)?;
             }
             apply_transcripts(&tx, backend, input.transcripts)?;
@@ -722,6 +718,71 @@ const JOINS: &str = concat!(
        WHERE k.parent IS NOT NULL GROUP BY k.parent) c ON c.parent = lower(s.session_id)"
 );
 
+/// Removes the prompts of `input.replaced` that their conversation no longer
+/// says, and answers how many went and the lines still to add. The prompts a
+/// conversation opens with as it did before stay where they are: one that
+/// grew keeps all it had.
+fn drop_replaced<'l>(
+    tx: &Connection,
+    backend: &str,
+    input: &IndexInput<'l>,
+) -> rusqlite::Result<(usize, Vec<&'l PromptLine>)> {
+    let mut given: HashMap<&str, Vec<&PromptLine>> = HashMap::new();
+    for line in input.lines {
+        if input.replaced.contains(&line.session_id) {
+            given.entry(&line.session_id).or_default().push(line);
+        }
+    }
+    let mut held = tx.prepare(
+        "SELECT seq, backend, project, at, text FROM history_prompts
+         WHERE session_id = ? ORDER BY seq",
+    )?;
+    let mut drop_from =
+        tx.prepare("DELETE FROM history_prompts WHERE session_id = ? AND seq >= ?")?;
+    let mut removed = 0;
+    // How many of each conversation's lines are already held.
+    let mut kept: HashMap<&str, usize> = HashMap::new();
+    for session in input.replaced {
+        let lines = given.get(session.as_str()).map_or(&[][..], Vec::as_slice);
+        let mut same = 0;
+        let mut rows = held.query([session])?;
+        let mut differs_from: Option<i64> = None;
+        while let Some(row) = rows.next()? {
+            let holds = match lines.get(same) {
+                Some(line) => {
+                    row.get_ref(1)?.as_str()? == backend
+                        && row.get_ref(2)?.as_str()? == line.project
+                        && row.get::<_, i64>(3)? == to_i64(line.at)
+                        && row.get_ref(4)?.as_str()? == line.text
+                }
+                None => false,
+            };
+            if !holds {
+                differs_from = Some(row.get(0)?);
+                break;
+            }
+            same += 1;
+        }
+        drop(rows);
+        if let Some(seq) = differs_from {
+            removed += drop_from.execute(params![session, seq])?;
+        }
+        kept.insert(session, same);
+    }
+    let lines = input
+        .lines
+        .iter()
+        .filter(|line| match kept.get_mut(line.session_id.as_str()) {
+            Some(held) if *held > 0 => {
+                *held -= 1;
+                false
+            }
+            _ => true,
+        })
+        .collect();
+    Ok((removed, lines))
+}
+
 /// Ranks the prompts with no rank yet, and says how many there were.
 fn rank_unranked(tx: &Connection) -> rusqlite::Result<usize> {
     let rows: Vec<(i64, String)> = tx
@@ -735,7 +796,8 @@ fn rank_unranked(tx: &Connection) -> rusqlite::Result<usize> {
     Ok(rows.len())
 }
 
-/// Every session row of `backend`'s again from its prompts. `project` and
+/// Every session row of `backend`'s computed again from its prompts, and
+/// written where it is not what the row holds. `project` and
 /// `first_prompt` are the earliest prompt's, joined back on its `seq`;
 /// `title_prompt` is the earliest that says something, failing that the
 /// earliest that is legible. The transcript columns are left alone, and so
@@ -775,7 +837,15 @@ fn rebuild_sessions(tx: &Connection, backend: &str) -> rusqlite::Result<()> {
            first_at     = excluded.first_at,
            last_at      = excluded.last_at,
            first_prompt = excluded.first_prompt,
-           title_prompt = excluded.title_prompt",
+           title_prompt = excluded.title_prompt
+         WHERE backend      IS NOT excluded.backend
+            OR project      IS NOT excluded.project
+            OR project_key  IS NOT excluded.project_key
+            OR prompt_count IS NOT excluded.prompt_count
+            OR first_at     IS NOT excluded.first_at
+            OR last_at      IS NOT excluded.last_at
+            OR first_prompt IS NOT excluded.first_prompt
+            OR title_prompt IS NOT excluded.title_prompt",
         [backend],
     )?;
     tx.execute(
@@ -788,33 +858,51 @@ fn rebuild_sessions(tx: &Connection, backend: &str) -> rusqlite::Result<()> {
 }
 
 /// What is on disk now of `backend`'s transcripts, not what was when the
-/// row was written.
+/// row was written: set on each session whose row says otherwise, and
+/// cleared on each whose transcript has gone.
 fn apply_transcripts(
     tx: &Connection,
     backend: &str,
     transcripts: &BTreeMap<String, TranscriptFile>,
 ) -> rusqlite::Result<()> {
-    tx.execute(
-        "UPDATE history_sessions SET transcript_file = NULL, transcript_bytes = NULL
-         WHERE backend = ?",
-        [backend],
+    type Mark<'t> = (Option<&'t str>, Option<i64>);
+    let on_disk: HashMap<String, Mark<'_>> = transcripts
+        .iter()
+        .map(|(id, transcript)| {
+            let mark = (
+                Some(transcript.file.as_str()),
+                Some(to_i64(transcript.bytes)),
+            );
+            (id.to_lowercase(), mark)
+        })
+        .collect();
+    let mut stale: Vec<(String, Mark<'_>)> = Vec::new();
+    let mut held = tx.prepare(
+        "SELECT session_id, lower(session_id), transcript_file, transcript_bytes
+         FROM history_sessions WHERE backend = ?",
     )?;
+    let mut rows = held.query([backend])?;
+    while let Some(row) = rows.next()? {
+        let now = on_disk
+            .get(row.get_ref(1)?.as_str()?)
+            .copied()
+            .unwrap_or_default();
+        if (row.get_ref(2)?.as_str_or_null()?, row.get(3)?) != now {
+            stale.push((row.get(0)?, now));
+        }
+    }
     let mut mark = tx.prepare(
         "UPDATE history_sessions SET transcript_file = ?, transcript_bytes = ?
-         WHERE lower(session_id) = ? AND backend = ?",
+         WHERE session_id = ?",
     )?;
-    for (id, transcript) in transcripts {
-        mark.execute(params![
-            transcript.file,
-            to_i64(transcript.bytes),
-            id.to_lowercase(),
-            backend
-        ])?;
+    for (session, (file, bytes)) in stale {
+        mark.execute(params![file, bytes, session])?;
     }
     Ok(())
 }
 
-/// One look per distinct recorded folder. A project recorded under several
+/// One look per distinct recorded folder, written on the sessions whose row
+/// says otherwise. A project recorded under several
 /// casings exists when any of them does: on a case-sensitive file system only
 /// the spelling on disk answers.
 fn apply_project_existence(tx: &Connection, exists: &dyn Fn(&str) -> bool) -> rusqlite::Result<()> {
@@ -829,8 +917,10 @@ fn apply_project_existence(tx: &Connection, exists: &dyn Fn(&str) -> bool) -> ru
         }
         found.insert(key, exists(&project));
     }
-    let mut set =
-        tx.prepare("UPDATE history_sessions SET project_exists = ? WHERE project_key = ?")?;
+    let mut set = tx.prepare(
+        "UPDATE history_sessions SET project_exists = ?1
+         WHERE project_key = ?2 AND project_exists IS NOT ?1",
+    )?;
     for (key, present) in found {
         set.execute(params![i64::from(present), key])?;
     }

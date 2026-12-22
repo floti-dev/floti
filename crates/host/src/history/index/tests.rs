@@ -84,6 +84,9 @@ fn pin<'a>(session: &'a str, text: &'a str, project: &'a str) -> Prompt<'a> {
 #[derive(Default)]
 struct Pass<'a> {
     transcripts: &'a [&'a str],
+    /// The transcripts themselves, where a test says more of them than ids.
+    files: Option<&'a BTreeMap<String, TranscriptFile>>,
+    replaced: &'a [&'a str],
     missing: &'a [&'a str],
     bytes: Option<u64>,
     reset: bool,
@@ -141,19 +144,30 @@ impl Indexed {
             })
             .collect();
         let missing: BTreeSet<String> = pass.missing.iter().map(|p| p.to_lowercase()).collect();
-        let transcripts = self.transcripts(pass.transcripts);
+        let transcripts = pass
+            .files
+            .cloned()
+            .unwrap_or_else(|| self.transcripts(pass.transcripts));
+        let replaced = pass.replaced.iter().map(|id| (*id).to_owned()).collect();
         self.index()
             .index(&IndexInput {
                 record: RECORD,
                 bytes: pass.bytes.unwrap_or(100),
                 reset: pass.reset,
-                replaced: &BTreeSet::new(),
+                replaced: &replaced,
                 lines: &lines,
                 transcripts: &transcripts,
                 directory_exists: &|folder| !missing.contains(&folder.to_lowercase()),
                 error: pass.error.map(str::to_owned),
             })
             .expect("index a pass")
+    }
+
+    /// The rows a pass wrote, by SQLite's own count, its cursor's among them.
+    fn rows_written(&mut self, prompts: &[Prompt<'_>], pass: Pass<'_>) -> i64 {
+        let before = self.sql_count("SELECT total_changes()");
+        self.pass(prompts, pass);
+        self.sql_count("SELECT total_changes()") - before
     }
 
     fn sessions(&self, query: HistoryQuery) -> HistoryPage {
@@ -359,6 +373,191 @@ fn running_a_pass_again_changes_nothing() {
         },
     );
     assert_eq!(again, first);
+}
+
+/// The one row every pass writes.
+const CURSOR: i64 = 1;
+
+/// Two conversations in alpha and two in beta, two of them with a transcript.
+fn settled(world: &mut Indexed) {
+    let beta = world.beta.clone();
+    world.pass(
+        &[
+            p("a", "first thing"),
+            p("a", "second thing"),
+            p("b", "/usage"),
+            pin("c", "another session", &beta),
+            pin("d", "one more", &beta),
+        ],
+        Pass {
+            transcripts: &["a", "c"],
+            ..Pass::default()
+        },
+    );
+}
+
+#[test]
+fn a_pass_over_an_unchanged_history_writes_only_its_cursor() {
+    let mut world = Indexed::new();
+    settled(&mut world);
+    let before = world.all().sessions;
+    let written = world.rows_written(
+        &[],
+        Pass {
+            transcripts: &["a", "c"],
+            ..Pass::default()
+        },
+    );
+    assert_eq!(written, CURSOR);
+    assert_eq!(world.all().sessions, before);
+}
+
+#[test]
+fn a_new_prompt_writes_itself_and_its_own_session() {
+    let mut world = Indexed::new();
+    settled(&mut world);
+    let others = |world: &Indexed| ["b", "c", "d"].map(|id| world.session(id));
+    let before = others(&world);
+    let written = world.rows_written(
+        &[p("a", "third thing")],
+        Pass {
+            transcripts: &["a", "c"],
+            ..Pass::default()
+        },
+    );
+    assert_eq!(written, 2 + CURSOR);
+    assert_eq!(world.session("a").unwrap().prompt_count, 3);
+    assert_eq!(others(&world), before);
+}
+
+#[test]
+fn a_conversation_read_again_writes_only_the_prompts_that_differ() {
+    let mut world = Indexed::new();
+    let start = world.clock;
+    settled(&mut world);
+    let end = world.clock;
+    let again = || Pass {
+        transcripts: &["a", "c"],
+        replaced: &["a"],
+        ..Pass::default()
+    };
+    let mut read_again = |texts: &[&str]| {
+        world.clock = start;
+        let prompts: Vec<Prompt<'_>> = texts.iter().map(|text| p("a", text)).collect();
+        let written = world.rows_written(&prompts, again());
+        let held: Vec<String> = world
+            .index()
+            .prompts("a")
+            .unwrap()
+            .into_iter()
+            .map(|prompt| prompt.text)
+            .collect();
+        assert_eq!(held, texts);
+        let session = world.session("a");
+        assert_eq!(
+            session.as_ref().map_or(0, |a| a.prompt_count as usize),
+            texts.len()
+        );
+        (written, session)
+    };
+
+    // Only the agent spoke: the prompts are the ones held.
+    assert_eq!(read_again(&["first thing", "second thing"]).0, CURSOR);
+    // It grew: the new prompt and the session's row.
+    let (written, _) = read_again(&["first thing", "second thing", "third"]);
+    assert_eq!(written, 2 + CURSOR);
+    // Its last prompt changed: that one out, the new one in. The session's
+    // row says nothing of a last prompt but when it was.
+    let (written, _) = read_again(&["first thing", "second thing", "other"]);
+    assert_eq!(written, 2 + CURSOR);
+    // Its first changed, and it lost its last: every prompt is a new row.
+    let (written, session) = read_again(&["opening", "second thing"]);
+    assert_eq!(written, 3 + 2 + 1 + CURSOR);
+    assert_eq!(session.unwrap().first_prompt, "opening");
+    // Nothing left of it: its prompts and its session go.
+    let (written, session) = read_again(&[]);
+    assert_eq!(written, 2 + 1 + CURSOR);
+    assert_eq!(session, None);
+    world.clock = end;
+    assert_eq!(ids(&world.all()), ["d", "c", "b"]);
+}
+
+#[test]
+fn a_transcript_that_goes_comes_back_moves_or_grows_is_written_on_its_own_session() {
+    let mut world = Indexed::new();
+    settled(&mut world);
+    let mut files = world.transcripts(&["a", "c"]);
+    let mut check = |files: &BTreeMap<String, TranscriptFile>, expected: i64| {
+        let written = world.rows_written(
+            &[],
+            Pass {
+                files: Some(files),
+                ..Pass::default()
+            },
+        );
+        assert_eq!(written, expected + CURSOR);
+        for id in ["a", "b", "c", "d"] {
+            let session = world.session(id).unwrap();
+            let held = session.transcript_file.zip(session.transcript_bytes);
+            let on_disk = files.get(id).map(|t| (t.file.clone(), t.bytes));
+            assert_eq!(held, on_disk, "{id}");
+        }
+    };
+    check(&files, 0);
+    let gone = files.remove("a").unwrap();
+    check(&files, 1);
+    files.insert("a".to_owned(), gone);
+    check(&files, 1);
+    files.get_mut("a").unwrap().file = "elsewhere/a.jsonl".to_owned();
+    check(&files, 1);
+    files.get_mut("a").unwrap().bytes = 5678;
+    check(&files, 1);
+    files.clear();
+    check(&files, 2);
+}
+
+#[test]
+fn a_project_folder_that_goes_or_comes_back_is_written_on_its_own_sessions() {
+    let mut world = Indexed::new();
+    settled(&mut world);
+    let beta = world.beta.clone();
+    let gone = [beta.as_str()];
+    for (missing, expected) in [(&gone[..], 2), (&gone[..], 0), (&[][..], 2), (&[][..], 0)] {
+        let written = world.rows_written(
+            &[],
+            Pass {
+                transcripts: &["a", "c"],
+                missing,
+                ..Pass::default()
+            },
+        );
+        assert_eq!(written, expected + CURSOR);
+        for session in world.all().sessions {
+            let there = session.project != beta || missing.is_empty();
+            assert_eq!(session.project_exists, there, "{}", session.session_id);
+        }
+    }
+}
+
+#[test]
+fn a_record_that_starts_over_with_the_same_conversation_keeps_its_transcript_and_folder() {
+    let mut world = Indexed::new();
+    settled(&mut world);
+    world.pass(
+        &[p("a", "a new world")],
+        Pass {
+            transcripts: &["a", "c"],
+            reset: true,
+            ..Pass::default()
+        },
+    );
+    assert_eq!(ids(&world.all()), ["a"]);
+    let a = world.session("a").unwrap();
+    assert_eq!(
+        (a.prompt_count, a.first_prompt.as_str()),
+        (1, "a new world")
+    );
+    assert!(can_resume(&a));
 }
 
 #[test]
