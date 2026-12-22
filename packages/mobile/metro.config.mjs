@@ -5,7 +5,15 @@ import { getDefaultConfig } from 'expo/metro-config'
 const app = dirname(fileURLToPath(import.meta.url))
 const config = getDefaultConfig(app)
 
-// The protocol's types, generated from the Rust that defines them.
-config.watchFolders = [...config.watchFolders, resolve(app, '../../crates/floti-protocol/generated')]
+config.watchFolders = [
+  ...config.watchFolders,
+  // The protocol's types, generated from the Rust that defines them.
+  resolve(app, '../../crates/floti-protocol/generated'),
+  // Floti's themes, marks and words, which the desktop draws with too. What is taken
+  // from here imports nothing outside its own folder.
+  resolve(app, '../core/src/attention'),
+  resolve(app, '../core/src/theme'),
+  resolve(app, '../ui/src/components')
+]
 
 export default config

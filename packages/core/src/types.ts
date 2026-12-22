@@ -14,6 +14,7 @@
 // a re-export alone does not bring a name into this file's scope.
 import type { BrowserReach, BrowserSearch } from './browser/reach'
 import type { SavedPaneLayout } from './layout/panes'
+import type { ThemePreference } from './theme/themes'
 // A plugin's tab is a `WorkspaceTab`, and its rail id may be in `railHidden`.
 import type { PluginPage, PluginParams, PluginRailId } from './plugins/tabs'
 // `AppSettings.hosts` names it, and `quitEndsSessions` reads the key.
@@ -69,6 +70,7 @@ export * from './agents/agentFile'
  * other. Reading theme files off disk is `theme/load.ts`, which only the
  * package root reaches.
  */
+export * from './attention/waits'
 export * from './theme/color'
 export * from './theme/themes'
 
@@ -1465,11 +1467,6 @@ export type ProfileDraft = Omit<Profile, 'id' | 'createdAt' | 'updatedAt'>
  * earlier version built.
  */
 export type OverlayLinkMode = 'junction' | 'symlink' | 'copy'
-
-export type ThemePreference = 'system' | 'light' | 'dark'
-
-/** The three, as a value, so a validator and a control can share one list. */
-export const THEME_PREFERENCES: readonly ThemePreference[] = ['system', 'light', 'dark']
 
 /**
  * The canvas showing between islands, in px. Two is the least that still reads

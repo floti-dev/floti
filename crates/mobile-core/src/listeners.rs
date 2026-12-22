@@ -18,6 +18,8 @@ const TAKE: usize = 64 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ConnectionState {
     Connecting,
+    /// Connecting still: the SSH login is done, and floti is asked for there.
+    LoggedIn,
     Ready,
     /// It has ended and stays ended: the app makes another to try again.
     Closed {

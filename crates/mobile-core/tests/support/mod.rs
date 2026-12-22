@@ -82,9 +82,15 @@ impl World {
 
     /// Starts a session of the fake Claude Code in a folder named `folder`.
     pub async fn start_session(&self, folder: &str) -> SessionRecord {
+        self.start_named(folder, None).await
+    }
+
+    /// [`World::start_session`], called `name`.
+    pub async fn start_named(&self, folder: &str, name: Option<&str>) -> SessionRecord {
         self.client()
             .await
             .request::<SessionStart>(&StartSessionRequest {
+                name: name.map(str::to_owned),
                 cwd: self.dirs.folder(folder).to_string_lossy().into_owned(),
                 cols: 80,
                 rows: 24,
@@ -97,16 +103,21 @@ impl World {
     /// [`World::start_session`], with `prompt` said to it.
     pub async fn start_conversation(&self, folder: &str, prompt: &str) -> SessionRecord {
         let session = self.start_session(folder).await;
-        // The fake answers what is typed, and not a prompt it starts with.
+        self.say(&session, prompt).await;
+        session
+    }
+
+    /// Says `text` to `session`: the fake answers what is typed, and not a
+    /// prompt it starts with.
+    pub async fn say(&self, session: &SessionRecord, text: &str) {
         self.client()
             .await
             .request::<SessionEnqueue>(&EnqueueMessageRequest {
                 host_session_id: session.id,
-                text: prompt.to_owned(),
+                text: text.to_owned(),
             })
             .await
-            .expect("queue the first message");
-        session
+            .expect("queue a message");
     }
 
     async fn client(&self) -> TestClient {

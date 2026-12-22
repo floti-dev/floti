@@ -1,0 +1,125 @@
+import { useState } from 'react'
+import { View } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Button, TryAgain } from '../components/Button'
+import { HostKeys } from '../components/HostKeys'
+import { Island } from '../components/Island'
+import { KeyInstall } from '../components/KeyInstall'
+import { HostRing } from '../components/Marks'
+import { PageBody } from '../components/Page'
+import { PageHeader } from '../components/PageHeader'
+import { ProblemCard } from '../components/ProblemCard'
+import { Text } from '../components/Text'
+import { useHost, useHostDetails, useHosts, useStore } from '../hosts'
+import { targetOf } from '../hosts/address'
+import { awayOf, isLive } from '../hosts/home'
+import type { PageProps } from '../navigation/types'
+import type { HostRuntime } from '../runtime/types'
+import { makeStyles, space } from '../theme'
+
+/** One host: how it is connected, what it is held to, and removing it. */
+export function HostScreen({ navigation, route }: PageProps<'Host'>) {
+  const { hostId } = route.params
+  const host = useHost(hostId)
+  const details = useHostDetails(host)
+  if (!host || !details) return null
+  return (
+    <>
+      <PageHeader title={details.name} detail={targetOf(details.address)} />
+      <PageBody>
+        <Standing host={host} />
+        <HostKeys host={host} />
+        <View style={{ gap: 10 }}>
+          <Button icon="pencil" label="Edit host" onPress={() => navigation.navigate('EditHost', { hostId })} />
+          <Button kind="danger" label="Remove host" onPress={() => navigation.navigate('RemoveHost', { hostId })} />
+        </View>
+      </PageBody>
+    </>
+  )
+}
+
+function Standing({ host }: { host: HostRuntime }) {
+  const styles = useStyles()
+  const state = useStore(host.state)
+  const details = useStore(host.host)
+  const sessions = useStore(host.sessions)
+  const away = awayOf(state)
+  if (away) {
+    return (
+      <ProblemCard problem={away.problem} host={details}>
+        <TryAgain trying={away.trying} onPress={() => host.retry()} />
+      </ProblemCard>
+    )
+  }
+  const running = sessions.list.filter(({ command }) => command === null).length
+  const title = state.state === 'online' ? 'Connected' : host.facts.get() ? 'Reconnecting…' : 'Connecting…'
+  return (
+    <Island>
+      <View style={styles.standing} accessibilityLiveRegion="polite">
+        <HostRing state={state} size={9} />
+        <View style={styles.words}>
+          <Text>{title}</Text>
+          {state.state === 'online' && (
+            <Text size="small" tone="fgSubtle">
+              {!isLive({ state, sessions })
+                ? 'Reading its sessions…'
+                : running === 1
+                  ? '1 session running'
+                  : `${running} sessions running`}
+            </Text>
+          )}
+        </View>
+      </View>
+    </Island>
+  )
+}
+
+/** Asks before a host is removed. */
+export function RemoveHostSheet({ navigation, route }: PageProps<'RemoveHost'>) {
+  const styles = useStyles()
+  const { bottom } = useSafeAreaInsets()
+  const hosts = useHosts()
+  const details = useHostDetails(useHost(route.params.hostId))
+  // The name stays while the sheet closes over a host that is gone.
+  const [name] = useState(details?.name ?? '')
+  const [failure, setFailure] = useState<string | null>(null)
+  const remove = () => {
+    hosts.remove(route.params.hostId).then(
+      () => navigation.popTo('Tabs'),
+      (error: unknown) => setFailure(error instanceof Error ? error.message : String(error))
+    )
+  }
+  return (
+    <View style={[styles.sheet, { paddingBottom: Math.max(space.xl, bottom + space.md) }]}>
+      <Text size="heading" accessibilityRole="header">
+        {`Remove ${name} from this phone?`}
+      </Text>
+      <Text size="secondary" tone="fgMuted">
+        {`Its sessions keep running on ${name}. To reach them from this phone again, add the host again.`}
+      </Text>
+      {failure !== null && <Text tone="danger">{`It was not removed: ${failure}`}</Text>}
+      <View style={styles.actions}>
+        <Button kind="danger" label="Remove host" onPress={remove} />
+        <Button label="Cancel" onPress={() => navigation.goBack()} />
+      </View>
+    </View>
+  )
+}
+
+export function KeyScreen() {
+  return (
+    <>
+      <PageHeader title="This phone's key" />
+      <PageBody>
+        <KeyInstall />
+      </PageBody>
+    </>
+  )
+}
+
+const useStyles = makeStyles(() => ({
+  standing: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.lg, paddingVertical: 14 },
+  words: { flex: 1, gap: 2 },
+  sheet: { gap: space.md, paddingHorizontal: space.xl, paddingTop: space.xl },
+  actions: { gap: 10, paddingTop: space.xs }
+}))

@@ -388,7 +388,8 @@ fn same_key(one: &PublicKey, other: &PublicKey) -> bool {
     one.key_data() == other.key_data()
 }
 
-fn fingerprint(key: &PublicKey) -> String {
+/// `key` as `ssh-keygen -l` names it.
+pub(crate) fn fingerprint(key: &PublicKey) -> String {
     key.fingerprint(HashAlg::Sha256).to_string()
 }
 

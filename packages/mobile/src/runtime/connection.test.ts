@@ -1,0 +1,256 @@
+import { expect, test } from 'vitest'
+import { Connector, type Phone } from './connection'
+import type { FakeLink } from './testkit'
+import { HOST, settle, UNREACHABLE, WELCOME, World } from './testkit'
+import type { HostProblem } from './types'
+
+const WIFI = { connected: true, via: 'wifi' }
+const MOBILE = { connected: true, via: 'mobile' }
+const NONE = { connected: false, via: 'none' }
+
+function begin({ trial = false, phone }: { trial?: boolean; phone?: Phone } = {}) {
+  const world = new World()
+  const carried: (FakeLink | null)[] = []
+  const connector = new Connector({
+    clock: world.clock,
+    dial: world.dial,
+    phone: phone ?? world.phone,
+    target: () => ({ host: HOST, known: null }),
+    trial: () => trial,
+    carry: (link) => carried.push(link as FakeLink | null),
+    learned: () => {}
+  })
+  connector.start()
+  return { world, connector, carried, clock: world.clock, state: () => connector.state.get() }
+}
+
+async function online() {
+  const begun = begin()
+  await begun.world.link.succeed()
+  return { ...begun, first: begun.world.link }
+}
+
+test('a connection goes from reaching the computer to asking for floti to online', async () => {
+  const { world, state, carried } = begin()
+  expect(state()).toEqual({ state: 'connecting', step: 'reaching', after: null })
+  world.link.events.loggedIn()
+  expect(state()).toEqual({ state: 'connecting', step: 'asking', after: null })
+  await world.link.succeed()
+  expect(state()).toEqual({ state: 'online', welcome: WELCOME })
+  expect(carried).toEqual([world.link])
+})
+
+test('attempts that fail wait 1 s, doubling to 30 s', async () => {
+  const { world, clock, state } = begin()
+  for (const wait of [1, 2, 4, 8, 16, 30, 30]) {
+    const before = world.links.length
+    await world.link.fail(UNREACHABLE)
+    expect(state()).toEqual({ state: 'offline', problem: UNREACHABLE, retries: true })
+    await clock.step(wait * 1000 - 1)
+    expect(world.links).toHaveLength(before)
+    await clock.step(1)
+    expect(world.links).toHaveLength(before + 1)
+    expect(state()).toEqual({ state: 'connecting', step: 'reaching', after: UNREACHABLE })
+  }
+})
+
+test('a steady connection that ends is made again at once', async () => {
+  const { world, clock, state, carried, first } = await online()
+  await clock.step(10_000)
+  await first.lose()
+  expect(first.closed).toBe(true)
+  expect(carried.at(-1)).toBeNull()
+  expect(world.links).toHaveLength(2)
+  expect(state().state).toBe('connecting')
+})
+
+test('a connection that ends as soon as it is made waits as a failure does', async () => {
+  const { world, clock, first } = await online()
+  await first.lose()
+  expect(world.links).toHaveLength(1)
+  await clock.step(1_000)
+  await world.link.succeed()
+  await world.link.lose()
+  await clock.step(1_999)
+  expect(world.links).toHaveLength(2)
+  await clock.step(1)
+  expect(world.links).toHaveLength(3)
+})
+
+const FOR_THE_USER: HostProblem[] = [
+  { kind: 'sshKeyRefused' },
+  { kind: 'sshHostKeyChanged', pinned: 'a', offered: 'b' },
+  { kind: 'hostKeyChanged', pinned: 'a' },
+  { kind: 'flotiNotFound' },
+  { kind: 'versionMismatch', update: 'app' },
+  { kind: 'noCommonAlgorithm', reason: 'none' }
+]
+test.each(FOR_THE_USER)('$kind waits for the user, whatever the phone does', async (problem) => {
+  const { world, connector, clock, state } = begin()
+  await world.link.fail(problem)
+  await clock.step(600_000)
+  connector.phoneChanged({ inFront: true, network: NONE })
+  connector.phoneChanged({ inFront: false, network: MOBILE })
+  connector.phoneChanged({ inFront: true, network: MOBILE })
+  expect(world.links).toHaveLength(1)
+  expect(state()).toEqual({ state: 'offline', problem, retries: false })
+  connector.retry()
+  expect(world.links).toHaveLength(2)
+})
+
+test('a host being added is tried once', async () => {
+  const { world, clock, state } = begin({ trial: true })
+  await world.link.fail(UNREACHABLE)
+  await clock.step(600_000)
+  expect(world.links).toHaveLength(1)
+  expect(state()).toEqual({ state: 'offline', problem: UNREACHABLE, retries: false })
+})
+
+test('a host being added that failed as the network went says so, and still waits for the user', async () => {
+  const { world, connector, clock, state } = begin({ trial: true })
+  await world.link.fail(UNREACHABLE)
+  connector.phoneChanged({ inFront: true, network: NONE })
+  expect(state()).toEqual({ state: 'offline', problem: { kind: 'noNetwork' }, retries: false })
+  connector.phoneChanged({ inFront: true, network: WIFI })
+  await clock.step(600_000)
+  expect(world.links).toHaveLength(1)
+  connector.retry()
+  expect(world.links).toHaveLength(2)
+})
+
+test('without a network it is offline at once, and it connects when there is one', async () => {
+  const { world, connector, clock, state, first } = await online()
+  connector.phoneChanged({ inFront: true, network: NONE })
+  expect(first.closed).toBe(true)
+  expect(state()).toEqual({ state: 'offline', problem: { kind: 'noNetwork' }, retries: true })
+  await clock.step(600_000)
+  expect(world.links).toHaveLength(1)
+  connector.phoneChanged({ inFront: true, network: MOBILE })
+  expect(world.links).toHaveLength(2)
+})
+
+test('another network cuts a wait short', async () => {
+  const { world, connector } = begin()
+  await world.link.fail(UNREACHABLE)
+  connector.phoneChanged({ inFront: true, network: MOBILE })
+  expect(world.links).toHaveLength(2)
+})
+
+test('behind, it neither waits nor tries, and at the front it tries at once', async () => {
+  const { world, connector, clock } = begin()
+  connector.phoneChanged({ inFront: false, network: WIFI })
+  expect(world.link.closed).toBe(true)
+  expect(clock.waiting).toBe(0)
+  connector.phoneChanged({ inFront: true, network: WIFI })
+  expect(world.links).toHaveLength(2)
+})
+
+test('a connection lost while behind is made again at the front', async () => {
+  const { world, connector, clock, state, first } = await online()
+  await clock.step(60_000)
+  connector.phoneChanged({ inFront: false, network: WIFI })
+  await first.lose()
+  expect(state().state).toBe('offline')
+  expect(world.links).toHaveLength(1)
+  connector.phoneChanged({ inFront: true, network: WIFI })
+  expect(world.links).toHaveLength(2)
+})
+
+async function resumed() {
+  const begun = await online()
+  await begun.clock.step(60_000)
+  begun.connector.phoneChanged({ inFront: false, network: WIFI })
+  begun.connector.phoneChanged({ inFront: true, network: WIFI })
+  return begun
+}
+
+test('on resume, a connection that answers is kept and no other is made', async () => {
+  const { world, clock, state, first } = await resumed()
+  first.probes[0]?.(true)
+  await settle()
+  await clock.step(60_000)
+  expect(world.links).toHaveLength(1)
+  expect(first.closed).toBe(false)
+  expect(state().state).toBe('online')
+})
+
+test('on resume, a connection that answers late still wins over one not yet made', async () => {
+  const { world, clock, state, first } = await resumed()
+  await clock.step(1_000)
+  expect(state().state).toBe('connecting')
+  first.probes[0]?.(true)
+  await settle()
+  expect(world.links).toHaveLength(2)
+  expect(world.link.closed).toBe(true)
+  expect(first.closed).toBe(false)
+  expect(state().state).toBe('online')
+})
+
+test('on resume, a new connection wins over one that has not answered', async () => {
+  const { world, clock, carried, state, first } = await resumed()
+  await clock.step(250)
+  await world.link.succeed()
+  expect(first.closed).toBe(true)
+  expect(carried.at(-1)).toBe(world.link)
+  first.probes[0]?.(false)
+  await first.lose()
+  expect(state().state).toBe('online')
+  expect(world.link.closed).toBe(false)
+})
+
+test('on resume, a dead connection gives way to the one being made', async () => {
+  const { world, clock, carried, state, first } = await resumed()
+  await clock.step(250)
+  first.probes[0]?.(false)
+  await settle()
+  expect(first.closed).toBe(true)
+  expect(carried.at(-1)).toBeNull()
+  expect(world.links).toHaveLength(2)
+  expect(state().state).toBe('connecting')
+  await world.link.succeed()
+  expect(state().state).toBe('online')
+})
+
+test('on resume, a new connection that fails leaves the old one to answer', async () => {
+  const { world, clock, state, first } = await resumed()
+  await clock.step(250)
+  await world.link.fail(UNREACHABLE)
+  expect(first.closed).toBe(false)
+  first.probes[0]?.(true)
+  await settle()
+  expect(state().state).toBe('online')
+})
+
+test('a race cut off by going behind leaves the connection to the next one', async () => {
+  const { world, connector, clock, first } = await resumed()
+  await clock.step(1_000)
+  connector.phoneChanged({ inFront: false, network: WIFI })
+  expect(world.link.closed).toBe(true)
+  expect(clock.waiting).toBe(0)
+  connector.phoneChanged({ inFront: true, network: WIFI })
+  first.probes[0]?.(false)
+  await settle()
+  expect(first.closed).toBe(false)
+  first.probes[1]?.(true)
+  await settle()
+  expect(connector.state.get().state).toBe('online')
+})
+
+test('stopped, it ends what there is and begins nothing', async () => {
+  const { world, connector, first } = await online()
+  connector.stop()
+  expect(first.closed).toBe(true)
+  connector.phoneChanged({ inFront: true, network: MOBILE })
+  connector.retry()
+  expect(world.links).toHaveLength(1)
+})
+
+test('an attempt that was given up is closed when it is made after all', async () => {
+  const { world, connector, state } = begin()
+  const given = world.link
+  connector.startOver()
+  await given.succeed()
+  expect(given.closed).toBe(true)
+  expect(state().state).toBe('connecting')
+  expect(world.links).toHaveLength(2)
+})

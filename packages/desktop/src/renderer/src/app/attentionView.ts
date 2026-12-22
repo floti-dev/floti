@@ -1,4 +1,4 @@
-import type { StandingNotice } from '@floti/core/types'
+import { waitsOnLine, waitsOnPhrase, type StandingNotice } from '@floti/core/types'
 import type { AwayRowView, TreeNotice } from '@floti/ui'
 import type { NeedsYouToastView } from './needsYou'
 
@@ -6,20 +6,6 @@ import type { NeedsYouToastView } from './needsYou'
  * What the toast, While you were away and the limit notice say, from the
  * notices the host keeps. The wording lives here so the views only draw.
  */
-
-/** The three things the host names a wait by, with their article; null for the agent's own words. */
-function waitsOnPhrase(text: string): string | null {
-  switch (text) {
-    case 'permission prompt':
-      return 'a permission prompt'
-    case 'question':
-      return 'a question'
-    case 'sign-in':
-      return 'a sign-in'
-    default:
-      return null
-  }
-}
 
 /** What a wait is on, as a sentence: the kinds the host names, or the agent's own words. */
 export function waitsOnSentence(text: string): string {
@@ -66,10 +52,7 @@ export function awayTitle(notice: StandingNotice): string {
 /** The sentence under it. */
 export function awayDetail(notice: StandingNotice): string {
   if (notice.kind !== 'needs-you') return notice.text
-  const phrase = waitsOnPhrase(notice.text)
-  const what = phrase === null ? notice.text.replace(/\.$/, '') : `waiting on ${phrase}`
-  const said = `${what.charAt(0).toUpperCase()}${what.slice(1)} since ${clockTime(notice.since)}`
-  return `${said}. Started by ${notice.parentName}, which Floti notified.`
+  return `${waitsOnLine(notice.text)} since ${clockTime(notice.since)}. Started by ${notice.parentName}, which Floti notified.`
 }
 
 export interface AwayActions {

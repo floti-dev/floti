@@ -1,0 +1,35 @@
+import type { Phone } from '../runtime/connection'
+import { Hosts } from '../runtime/hosts'
+import type { Ports } from '../runtime/ports'
+import type { HostsRuntime } from '../runtime/types'
+import { dial } from './core'
+import { followPhone } from './phone'
+import { hostBook, sessionsCache } from './storage'
+
+const ports: Ports = {
+  clock: {
+    now: () => Date.now(),
+    after: (ms, ring) => {
+      const timer = setTimeout(ring, ms)
+      return () => clearTimeout(timer)
+    }
+  },
+  dial,
+  book: hostBook,
+  cache: sessionsCache,
+  log: (what, error) => console.warn(`Failed ${what}:`, error),
+  newId: () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+}
+
+/** Opens the user's hosts, and keeps them told of the phone. Called once. */
+export async function startHosts(): Promise<HostsRuntime> {
+  let hosts: Hosts | null = null
+  let missed: Phone | null = null
+  const phone = await followPhone((now) => {
+    if (hosts) hosts.phoneChanged(now)
+    else missed = now
+  })
+  hosts = await Hosts.open(ports, phone)
+  if (missed) hosts.phoneChanged(missed)
+  return hosts
+}

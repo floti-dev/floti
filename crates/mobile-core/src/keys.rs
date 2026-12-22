@@ -7,6 +7,7 @@ use russh::keys::ssh_key::public::{EcdsaPublicKey, KeyData};
 use russh::keys::{EcdsaCurve, PublicKey};
 
 use crate::error::KeyError;
+use crate::ssh::fingerprint;
 
 /// The line to add to `authorized_keys` on the host's computer, for the key
 /// whose uncompressed public point (`0x04 || x || y`) is `public_point`.
@@ -15,6 +16,12 @@ pub fn authorized_key(public_point: &[u8], comment: &str) -> Result<String, KeyE
     let mut key = ssh_public_key(public_point)?;
     key.set_comment(comment);
     key.to_openssh().map_err(|_| KeyError::NotAPublicPoint)
+}
+
+/// The phone's SSH key as `ssh-keygen -l` names it on the host's computer.
+#[uniffi::export]
+pub fn key_fingerprint(public_point: &[u8]) -> Result<String, KeyError> {
+    Ok(fingerprint(&ssh_public_key(public_point)?))
 }
 
 /// A new Noise device key, for the app to keep in the OS's secure storage.
@@ -52,6 +59,11 @@ mod tests {
         assert_eq!(
             read.key_data(),
             ssh_public_key(point.as_bytes()).unwrap().key_data()
+        );
+        // `ssh-keygen -l` on that line answers the same.
+        assert_eq!(
+            key_fingerprint(point.as_bytes()).unwrap(),
+            "SHA256:ZV2bFitY8/5t39DITy20N/r8HKhvJ0slnPrrTbvzAcQ"
         );
     }
 

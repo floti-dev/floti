@@ -14,6 +14,7 @@ use floti_mobile_core::{
 };
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{DerSignature, SigningKey};
+use russh::keys::HashAlg;
 use serde_json::{Value, json};
 use support::{Behaviour, World};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -218,6 +219,7 @@ async fn a_phone_lists_the_hosts_sessions_and_connects_again_by_its_pins() {
     let (first, connected) = phone.connect(&world, Pins::default()).await.unwrap();
     let Connected {
         pins,
+        fingerprints,
         floti_path,
         welcome_json,
     } = connected;
@@ -230,6 +232,15 @@ async fn a_phone_lists_the_hosts_sessions_and_connects_again_by_its_pins() {
     assert_eq!(
         pins.ssh_host_key,
         Some(world.ssh().key().to_openssh().unwrap())
+    );
+    assert_eq!(
+        fingerprints.ssh_host_key,
+        world.ssh().key().fingerprint(HashAlg::Sha256).to_string()
+    );
+    let pinned = pins.floti_host_key.as_deref().unwrap();
+    assert!(
+        pinned.starts_with(&fingerprints.floti_host_key),
+        "{fingerprints:?}"
     );
     first.close().await;
 
@@ -367,6 +378,7 @@ async fn sessions_are_followed_until_the_host_stops() {
     let (connection, mut states) = phone.connection(world.ssh().port(), Pins::default());
     connection.connect().await.unwrap();
     assert_eq!(states.next().await, ConnectionState::Connecting);
+    assert_eq!(states.next().await, ConnectionState::LoggedIn);
     assert_eq!(states.next().await, ConnectionState::Ready);
     assert!(connection.probe(20_000).await);
     let again = connection.connect().await;

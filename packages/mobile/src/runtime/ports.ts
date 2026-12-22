@@ -1,0 +1,103 @@
+/** What the runtime is given: the core, the clock, the phone and its storage. */
+import type { Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { Host, HostFacts, HostId, HostProblem, HostSessions } from './types'
+
+export interface Clock {
+  /** Epoch ms. */
+  now(): number
+  /** Calls `ring` once, `ms` from now. Answers how to call it off. */
+  after(ms: number, ring: () => void): () => void
+}
+
+/** What a connection leaves for the next one: its pins and what is shown of the host. */
+export interface KnownHost {
+  readonly sshHostKey: string
+  readonly flotiHostKey: string
+  readonly flotiPath: string | null
+  readonly facts: HostFacts
+}
+
+/** A connection was not made. */
+export class NotConnected extends Error {
+  constructor(readonly problem: HostProblem) {
+    super(problem.kind)
+    this.name = 'NotConnected'
+  }
+}
+
+export interface LinkSubscriber {
+  snapshot(state: unknown): void
+  event(event: unknown): void
+  missed(): void
+  /** `refusal` is why the host does not serve it, or null when the connection ended. */
+  ended(refusal: string | null): void
+}
+
+export interface LinkReader {
+  data(bytes: Uint8Array): void | Promise<void>
+  ended(end: { by: 'host'; reason: string | null } | { by: 'connection' }): void
+}
+
+export interface LinkStream {
+  write(bytes: Uint8Array): boolean
+  close(): void
+}
+
+/** One connection, made once. After its end the runtime makes another. */
+export interface Link {
+  /** Rejects with `NotConnected`. */
+  connect(): Promise<{ welcome: Welcome; known: KnownHost }>
+  /** Rejects with `RequestFailed`. */
+  request(channel: string, payload: unknown): Promise<unknown>
+  /** Answers how to end it. */
+  subscribe(channel: string, key: unknown, subscriber: LinkSubscriber): () => void
+  openStream(channel: string, params: unknown, reader: LinkReader): LinkStream
+  /** Whether the host still answers, within `ms`. */
+  probe(ms: number): Promise<boolean>
+  /** Ends it. It is always called: dropping a link tells its listeners nothing. */
+  close(): void
+}
+
+/** Told of a link that it logged in, and that it ended after it was made. */
+export interface LinkEvents {
+  loggedIn(): void
+  closed(problem: HostProblem): void
+}
+
+export type Dial = (host: Host, known: KnownHost | null, events: LinkEvents) => Link
+
+export interface SavedHost {
+  readonly host: Host
+  readonly known: KnownHost | null
+}
+
+/** Where hosts and their keys are kept: the OS's secure storage. */
+export interface HostBook {
+  /** In the order they were added. */
+  load(): Promise<SavedHost[]>
+  save(saved: SavedHost): Promise<void>
+  remove(id: HostId): Promise<void>
+}
+
+/** Where each host's last session list is kept: the app's private files. */
+export interface SessionsCache {
+  load(id: HostId): Promise<HostSessions | null>
+  save(id: HostId, sessions: HostSessions): Promise<void>
+  remove(id: HostId): Promise<void>
+}
+
+/** The network the phone is on. `via` changes when it moves to another one. */
+export interface Network {
+  readonly connected: boolean
+  readonly via: string
+}
+
+export interface Ports {
+  readonly clock: Clock
+  readonly dial: Dial
+  readonly book: HostBook
+  readonly cache: SessionsCache
+  /** Told of what the app went on without, such as a list that was not saved. */
+  readonly log: (what: string, error: unknown) => void
+  readonly newId: () => HostId
+}
