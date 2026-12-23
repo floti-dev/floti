@@ -18,6 +18,7 @@ use crate::capability::Capability;
 use crate::channel::{
     Catalogue, ChannelKind, EventChannel, RequestChannel, from_payload, to_payload,
 };
+use crate::channels::common::NotifyLevel;
 use crate::frame::{FrameDecoder, encode_frame};
 use crate::message::{Event, Message, Payload, Request, Response, Snapshot};
 
@@ -225,6 +226,7 @@ fn settings() -> HostSettings {
         reach_ssh_port: 2222,
         reach_relay: "https://relay.example".into(),
         push_relay: "https://push.example".into(),
+        notify_default: NotifyLevel::NeedsMe,
     }
 }
 

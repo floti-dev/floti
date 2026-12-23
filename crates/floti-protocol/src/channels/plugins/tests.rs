@@ -166,6 +166,7 @@ fn text(value: &str) -> Value {
 
 fn record() -> SessionRecord {
     SessionRecord {
+        notify: None,
         id: 31,
         name: "factory: triage".into(),
         label: None,

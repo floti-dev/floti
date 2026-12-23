@@ -364,7 +364,7 @@ impl Mark {
                 || words::waits_on(self.now.waiting_for.as_deref()),
                 words::asks,
             )),
-            PushKind::Finished => text,
+            PushKind::Finished | PushKind::Message => text,
             PushKind::Gone => None,
         };
         Say {

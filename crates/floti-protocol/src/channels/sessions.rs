@@ -39,7 +39,7 @@ use ts_rs::TS;
 
 use crate::backend::{BackendId, WorkspacePart};
 use crate::channel::Catalogue;
-use crate::channels::common::{EndedBy, PermissionMode, SessionRecord, SessionStatus};
+use crate::channels::common::{EndedBy, NotifyLevel, PermissionMode, SessionRecord, SessionStatus};
 use crate::version::ProtocolVersion;
 
 mod conversation;
@@ -77,6 +77,7 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<SessionList>()
         .request::<SessionEndings>()
         .request::<SessionRename>()
+        .request::<SessionSetNotify>()
         .request::<SessionOpenBackground>()
         .request::<SessionStopBackground>()
         .request::<SessionRemove>()
@@ -167,6 +168,14 @@ request_channel! {
 request_channel! {
     /// Renames a session's tab. Answers with the row as the host now holds it.
     SessionRename = "session:rename", RenameSessionRequest => SessionRecord
+}
+
+request_channel! {
+    /// Chooses what the user's phones are told of a session, for every device
+    /// of theirs, or has it follow the host's default again. The choice stays
+    /// with its conversation when that is resumed. Answers with the row as
+    /// the host now holds it. Added in 4.21.
+    SessionSetNotify = "session:setNotify", SetNotifyRequest => SessionRecord
 }
 
 request_channel! {
@@ -661,6 +670,17 @@ pub struct RenameSessionRequest {
     #[ts(type = "number")]
     pub id: u64,
     pub label: Option<String>,
+}
+
+/// What the user's phones are told of a session from now on. Added in 4.21.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SetNotifyRequest {
+    /// The session's row id.
+    #[ts(type = "number")]
+    pub session: u64,
+    /// Null follows the default.
+    pub level: Option<NotifyLevel>,
 }
 
 /// The sessions a client asks how they ended, by row id.

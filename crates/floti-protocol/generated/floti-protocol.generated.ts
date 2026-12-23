@@ -2423,7 +2423,12 @@ reachRelay: string,
  * services. Nothing is sent to it while no phone is registered
  * (`push:register`). A host before protocol 4.21 sends none.
  */
-pushRelay: string, };
+pushRelay: string, 
+/**
+ * What the user's phones are told of a session nobody chose a level for
+ * (`session:setNotify`). A host before protocol 4.21 sends none.
+ */
+notifyDefault: NotifyLevel, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2433,7 +2438,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -2754,6 +2759,11 @@ export type NoticeKind = "needs-you" | "limit" | "error";
  * The limit that refused a start.
  */
 export type NoticeLimit = "children" | "sessions" | "depth" | "starts";
+
+/**
+ * How much of a session the user's phones are told. Added in 4.21.
+ */
+export type NotifyLevel = "every" | "needsMe" | "off";
 
 /**
  * A background session to show in a new tab, with the grid of the pane it
@@ -4128,6 +4138,26 @@ export type SessionGiveSizeRequest = { hostSessionId: number, };
 export type SessionInterruptRequest = { hostSessionId: number, };
 
 /**
+ * A session's [`NotifyLevel`], and what it would have by default. Added in
+ * 4.21.
+ */
+export type SessionNotifyLevel = { 
+/**
+ * The level it has now.
+ */
+level: NotifyLevel, 
+/**
+ * Whether nobody chose one for it, so that it follows the default.
+ */
+isDefault: boolean, 
+/**
+ * The level it has while nobody chose one: the host's `notifyDefault`,
+ * but `needsMe` in place of `every` for a session another session
+ * started, which reports to that one when it finishes.
+ */
+defaultLevel: NotifyLevel, };
+
+/**
  * A piece of a picture for the session's next messages. Added in 4.19.
  */
 export type SessionPictureRequest = { hostSessionId: number, 
@@ -4367,7 +4397,13 @@ permissionMode?: PermissionMode,
  * sessions pane's Launched as. Absent for a plain command line, a row
  * written before it, and from a host before 2.3.
  */
-launchedAs?: LaunchedAs, };
+launchedAs?: LaunchedAs, 
+/**
+ * What the user's phones are told of the session. Absent for a command
+ * child, which is told of to nobody, and from a host before protocol
+ * 4.21.
+ */
+notify?: SessionNotifyLevel, };
 
 export type SessionResizeRequest = { id: number, cols: number, rows: number, };
 
@@ -4457,6 +4493,19 @@ export type SessionsWatchRequest = {
  * False means this client is not looking any more.
  */
 watching: boolean, };
+
+/**
+ * What the user's phones are told of a session from now on. Added in 4.21.
+ */
+export type SetNotifyRequest = { 
+/**
+ * The session's row id.
+ */
+session: number, 
+/**
+ * Null follows the default.
+ */
+level: NotifyLevel | null, };
 
 /**
  * One layer's value for a setting.
@@ -5339,6 +5388,7 @@ export interface RequestChannels {
   "session:resize": { request: SessionResizeRequest; response: null; capability: "terminal" };
   "session:restorable": { request: null; response: RestoreOffer | null; capability: null };
   "session:restore": { request: RestoreSessionsRequest; response: RestoreSessionsResult; capability: null };
+  "session:setNotify": { request: SetNotifyRequest; response: SessionRecord; capability: null };
   "session:size": { request: SessionSizeRequest; response: SessionSizeResult; capability: null };
   "session:start": { request: StartSessionRequest; response: SessionRecord; capability: null };
   "session:stopBackground": { request: BackgroundSessionRequest; response: null; capability: null };
@@ -5558,6 +5608,7 @@ export const CHANNELS = [
   { name: "session:resize", kind: "request", capability: "terminal" },
   { name: "session:restorable", kind: "request", capability: null },
   { name: "session:restore", kind: "request", capability: null },
+  { name: "session:setNotify", kind: "request", capability: null },
   { name: "session:size", kind: "request", capability: null },
   { name: "session:start", kind: "request", capability: null },
   { name: "session:stopBackground", kind: "request", capability: null },

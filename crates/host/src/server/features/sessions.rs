@@ -1011,6 +1011,7 @@ mod tests {
         exit_code: Option<i32>,
     ) -> SessionRecord {
         SessionRecord {
+            notify: None,
             id: 7,
             name: "floti-7".to_owned(),
             label: None,

@@ -825,6 +825,7 @@ fn record_from(row: &Row<'_>) -> rusqlite::Result<SessionRecord> {
         (!agent.is_empty()).then(|| agent.to_owned())
     });
     Ok(SessionRecord {
+        notify: None,
         id: unsigned(row.get::<_, i64>(0)?),
         name: row.get(1)?,
         label: row.get(2)?,
