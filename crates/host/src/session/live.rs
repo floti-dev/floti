@@ -604,15 +604,17 @@ impl Drop for TiedTree {
     }
 }
 
-/// What a person has sent into a session from any client, keys and the mouse
-/// alike, for as long as it has run in this host. Unlike
+/// What was sent into a session for as long as it has run in this host: by a
+/// person from any client, keys and the mouse alike, and by anyone. Unlike
 /// [`Session::person_typed`], nothing spends it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Touched {
-    /// How many times.
+    /// How many times a person did.
     pub count: u64,
-    /// The last time, in milliseconds since the epoch.
+    /// The last time a person did, in milliseconds since the epoch.
     pub at_ms: Option<u64>,
+    /// The last time anyone did, what the host types itself included.
+    pub input_at_ms: Option<u64>,
 }
 
 /// One running session.
@@ -920,6 +922,7 @@ impl Session {
             let mut touched = lock(&self.touched);
             touched.count += 1;
             touched.at_ms = Some(now_ms());
+            touched.input_at_ms = touched.at_ms;
         }
         written.map_err(|err| Error::io(format!("type into session {}", self.id), err))?;
         if person {
@@ -940,8 +943,9 @@ impl Session {
         }
         let mut pty = lock(&self.pty);
         let pty = pty.as_mut().ok_or_else(|| self.has_ended())?;
-        pty.write(bytes)
-            .map_err(|err| Error::io(format!("type into session {}", self.id), err))
+        let written = pty.write(bytes);
+        lock(&self.touched).input_at_ms = Some(now_ms());
+        written.map_err(|err| Error::io(format!("type into session {}", self.id), err))
     }
 
     /// Whether a client has typed into the session since its last turn ended
@@ -953,7 +957,8 @@ impl Session {
         self.person_typed.load(Ordering::SeqCst) != 0
     }
 
-    /// What a person has sent into the session, keys and the mouse alike.
+    /// What a person has sent into the session, keys and the mouse alike, and
+    /// when anyone last did.
     pub fn touched(&self) -> Touched {
         *lock(&self.touched)
     }
@@ -974,8 +979,9 @@ impl Session {
         if self.touched().count != touches {
             return Ok(false);
         }
-        pty.write(key)
-            .map_err(|err| Error::io(format!("type into session {}", self.id), err))?;
+        let written = pty.write(key);
+        lock(&self.touched).input_at_ms = Some(now_ms());
+        written.map_err(|err| Error::io(format!("type into session {}", self.id), err))?;
         Ok(true)
     }
 

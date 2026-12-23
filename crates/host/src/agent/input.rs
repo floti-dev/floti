@@ -71,6 +71,10 @@ pub struct PromptKeys {
     /// How long after the agent says that it waits its prompt may not be
     /// drawn yet, and a key would go to what is there before it.
     pub drawn_within: Duration,
+    /// How long after the last input it was sent the agent may still hold its
+    /// prompt back, so that somebody typing does not answer it unseen. A key
+    /// would go into the message box.
+    pub held_after_input: Duration,
 }
 
 impl PromptKeys {
@@ -226,6 +230,7 @@ mod tests {
             deny: b"\x1b",
             tools: &["Bash", "mcp__*"],
             drawn_within: Duration::ZERO,
+            held_after_input: Duration::ZERO,
         };
         for (tool, held) in [
             ("Bash", true),

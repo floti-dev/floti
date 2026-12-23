@@ -926,9 +926,12 @@ fn only_a_clients_keys_mark_a_person_typed_and_a_parents_text_and_a_terminals_re
     assert!(!session.person_typed());
     // Nor is the key that answers its prompt for a client.
     let before = session.touched();
-    assert_eq!(before, Touched::default());
+    assert_eq!((before.count, before.at_ms), (0, None));
+    assert!(before.input_at_ms.is_some(), "the parent's text");
     assert!(session.press_untouched(b"y", before.count).unwrap());
-    assert_eq!(session.touched(), before);
+    let pressed = session.touched();
+    assert_eq!((pressed.count, pressed.at_ms), (0, None));
+    assert!(pressed.input_at_ms >= before.input_at_ms);
     // The mouse is no typing, and holds back an answer meant for before it.
     session.input(A, b"\x1b[<0;10;5M").unwrap();
     assert!(!session.person_typed());
