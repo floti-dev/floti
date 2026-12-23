@@ -136,7 +136,8 @@ together. The agent tools listener's token and origin rules are in
   Electron.
 - What else the policy does not cover, as `<link rel="preconnect">`, goes on
   Android to a proxy that is not there, and is stopped on an iPhone by the rule
-  list, so a page opens no TCP connection.
+  list, so a page opens no TCP connection. A video playlist (HLS) that names
+  addresses elsewhere has not been tested on an iPhone, whose system fetches it.
 - Every page is answered with `X-DNS-Prefetch-Control: off`, and a page's own
   tag that says otherwise is taken out. In a DNS log on the emulator's WebView,
   no name went out for a `dns-prefetch` or `preconnect` link, in the page or
