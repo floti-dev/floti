@@ -14,6 +14,7 @@ import { calledOf } from '../hosts/home'
 import { type Ending, endingOf, listed } from '../launch/ending'
 import { Options } from '../launch/Options'
 import { whyAway, whyFailed } from '../launch/reasons'
+import { pagesOfEnded } from '../navigation/ended'
 import type { PageProps } from '../navigation/types'
 import { LEVEL_NAMES, levelsOf } from '../notify/levels'
 import type { Host, HostRuntime, HostSession } from '../runtime/types'
@@ -22,7 +23,7 @@ import { makeStyles, radius, space } from '../theme'
 /** What the menu goes on to ask. */
 type Asking = 'end' | 'rename' | 'notify'
 
-/** What can be done with a session, from its page. */
+/** What can be done with a session, from its page or its row in the list. */
 export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>) {
   const { hostId, sessionId } = route.params
   const runtime = useHost(hostId)
@@ -75,9 +76,9 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
         session={session}
         gone={now === null}
         onCancel={close}
-        // The sheet and the session's page both go, unless the user closed the sheet meanwhile.
+        // The sheet goes, unless the user closed it meanwhile, and the session's page where it is under it.
         onEnded={() => {
-          if (navigation.isFocused()) navigation.pop(2)
+          if (navigation.isFocused()) navigation.pop(pagesOfEnded(navigation.getState().routes, hostId, sessionId))
         }}
       />
     )

@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { Pressable, View } from 'react-native'
+import { Platform, Pressable, Vibration, View } from 'react-native'
 import { waitsOnLine } from '../../../core/src/attention/waits'
 import { ago, folderName, type HomeRow } from '../hosts/home'
 import type { HostSession } from '../runtime/types'
@@ -19,7 +19,10 @@ interface SessionRowProps {
   namesHost?: boolean
 }
 
-/** One session: what it is, where, and what it is doing. */
+/** How long the phone vibrates when a held row is taken, in milliseconds: a light tap. */
+const TAP = 12
+
+/** One session: what it is, where, and what it is doing. A tap opens it, and holding it opens its menu. */
 export const SessionRow = memo(function SessionRow({ row, backend, now, namesHost = false }: SessionRowProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
@@ -32,13 +35,21 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
   const waitsOn = session.detail !== null && session.state === 'waiting' ? waitsOnLine(session.detail) : session.detail
   const detail = wants ?? waitsOn
   const doing = live ? doingOf(session, now) : 'as it was'
+  const openMenu = () => navigation.navigate('SessionMenu', { hostId: host.id, sessionId: session.id })
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={[session.name, session.title, backend, host.name, spoken(session), doing, detail]
         .filter(Boolean)
         .join(', ')}
+      accessibilityActions={[{ name: 'longpress', label: 'Open the session’s menu' }]}
+      onAccessibilityAction={openMenu}
       onPress={() => navigation.navigate('Session', { hostId: host.id, sessionId: session.id })}
+      onLongPress={() => {
+        // An iPhone's own takes no length, and is far more than a tap.
+        if (Platform.OS === 'android') Vibration.vibrate(TAP)
+        openMenu()
+      }}
       style={({ pressed }) => [
         styles.row,
         small && styles.child,
