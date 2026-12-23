@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { makeStyles, space } from '../theme'
 import { IconButton } from './IconButton'
@@ -19,8 +19,10 @@ interface SheetProps {
 export function Sheet({ title, detail, mark, onBack, children }: SheetProps) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
+  // An iPhone makes the sheet that much higher itself.
+  const clear = Platform.OS === 'ios' ? 0 : bottom
   return (
-    <View style={[styles.sheet, { paddingBottom: Math.max(space.xl, bottom + space.md) }]}>
+    <View style={[styles.sheet, { paddingBottom: Math.max(space.xl, clear + space.md) }]}>
       <View style={[styles.head, mark != null && styles.headMark, onBack && styles.headBack]}>
         {onBack && <IconButton icon="back" label="Back" onPress={onBack} />}
         {mark}

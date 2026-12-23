@@ -26,12 +26,21 @@
     },
     "ios": {
       "bundleIdentifier": "dev.floti.mobile",
-      "deploymentTarget": "16.4"
+      "deploymentTarget": "16.4",
+      "infoPlist": {
+        "NSCameraUsageDescription": "To take a picture and send it to a session.",
+        "NSLocalNetworkUsageDescription": "To connect to your computers on this network."
+      }
     },
     "plugins": [
       "./plugins/with-cmake.mjs",
       "./plugins/with-links.mjs",
-      "expo-secure-store",
+      [
+        "expo-secure-store",
+        {
+          "faceIDPermission": false
+        }
+      ],
       [
         "expo-font",
         {
