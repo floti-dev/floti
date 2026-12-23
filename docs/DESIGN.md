@@ -401,9 +401,10 @@ screen. What agents read is written for them and is not held to this.
   sessions…", "Reconnecting to build-box…".
 - **What will happen anyway is not said.** "Version 2.9 cannot keep these
   sessions running." ends there, without what Floti offers afterwards.
-- **What an action does to something else is said once, in its confirmation
-  dialog**, not on the page: Stop host's dialog says it ends sessions started
-  from any device. An action with no dialog that loses nothing says nothing.
+- **What an action does to something else is not said on the page.** Where the
+  action already has a confirmation dialog, it may be said there: Stop host's
+  says it ends sessions started from any device. A dialog is never added to
+  hold a text.
 - **A full sentence stays where a wrong choice loses work, ends sessions or
   widens what agents or others can reach**: "Programs run with your account’s
   permissions on this PC."
@@ -1756,7 +1757,7 @@ hand and a small screen need:
 ## 6. Foreign-ground islands
 
 Two islands host content Floti does not own: the terminal and the embedded
-document/artifact viewer. The rule: **the island's chrome is themed; the
+document/artifact viewer. A QR code's ground is fixed for the same reason. The rule: **the island's chrome is themed; the
 content's ground is its own, fixed in every theme.** A plugin page is not
 foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
 
@@ -1775,6 +1776,9 @@ foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
   label, the running executable in mono at `#9397ab`, and a select in the
   standard shape. Foreign ground governs the content, not the furniture
   around it.
+- A **QR code** is black on white in every theme (`bg-qr-ground`, `text-qr-ink`),
+  with its four light modules of margin, because a phone's camera expects it so.
+  A module is a whole number of pixels.
 - A rendered document or artifact paints whatever ground it declares; never
   invert it, never theme it.
 - The hairline edge and the island radius are what make a foreign surface

@@ -1730,7 +1730,7 @@ new BroadcastChannel("go").onmessage = () => floti.tools.handle("later", () => "
         .await
         .unwrap_err();
     assert!(crashed.contains("it threw on start"), "{crashed}");
-    assert!(crashed.contains("Reloading the plugin"), "{crashed}");
+    assert!(crashed.contains("Reload the plugin"), "{crashed}");
     world.stop().await;
 }
 

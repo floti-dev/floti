@@ -92,7 +92,7 @@ pub(super) fn build_overlays(
         let project = WorkspaceProject::read(project);
         if project.parts().is_empty() {
             warnings.push(format!(
-                "{} has no .claude/ or .agents/ directory and no CLAUDE.md or AGENTS.md to compose.",
+                "{} has no .claude or .agents folder and no CLAUDE.md or AGENTS.md.",
                 project.path.display()
             ));
         }

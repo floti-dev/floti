@@ -203,7 +203,7 @@ async fn add(host: &mut Connection, before: Vec<AddedPhone>) -> Result<(), Strin
             println!("Added {}.", added?);
             Ok(())
         }
-        Err(_) => Err("the code's time is over.".to_owned()),
+        Err(_) => Err("the code expired. Run floti phone add for a new one.".to_owned()),
     }
 }
 

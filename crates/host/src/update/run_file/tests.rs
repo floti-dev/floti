@@ -69,15 +69,12 @@ fn each_step_is_kept_and_the_end_says_how_it_went() {
     let dirs = TestDirs::new();
     let mut lock =
         RunLock::take(&dirs.data, ME, "Starting.", &alive(Knowable::Known(true))).unwrap();
-    lock.step(
-        "Waiting for Floti to quit; it is updated once it has.",
-        true,
-    );
+    lock.step("Waiting for Floti to quit.", true);
     assert_eq!(
         look(&dirs.data),
         Look::Running(RunRecord {
             pid: ME,
-            line: "Waiting for Floti to quit; it is updated once it has.".into(),
+            line: "Waiting for Floti to quit.".into(),
             waiting_for_app: true
         })
     );

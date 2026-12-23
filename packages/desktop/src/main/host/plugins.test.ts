@@ -283,7 +283,7 @@ describe('plugins in the local host', () => {
       await w.link.connect()
       expect(w.marks).toEqual([])
       expect(w.logged).toEqual([
-        "host: Floti's plugins were not copied into the local host (The connection to the local host was closed.)"
+        "host: Floti's plugins were not copied into the local host (The connection to the host was closed.)"
       ])
     })
   })

@@ -156,7 +156,13 @@ async fn a_file_that_holds_no_address_is_said_until_a_new_one_replaces_it() {
     let told = world.told();
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].address, None);
-    assert!(told[0].problem.as_ref().unwrap().contains("New address"));
+    assert!(
+        told[0]
+            .problem
+            .as_ref()
+            .unwrap()
+            .contains("Make a new address")
+    );
 
     let state = world.route.new_address().unwrap();
     assert!(state.address.is_some() && state.problem.is_none());

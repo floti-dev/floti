@@ -570,7 +570,10 @@ fn a_save_whose_snapshot_cannot_be_taken_is_aborted_and_the_file_left_alone() {
     let refused = world
         .write(&scope, &note, "# After\n", Some(hash_content("# Before\n")))
         .unwrap_err();
-    assert!(refused.contains("could not take a snapshot"), "{refused}");
+    assert!(
+        refused.contains("could not keep a copy of it first"),
+        "{refused}"
+    );
     assert!(refused.contains("the disk is full"), "{refused}");
     assert_eq!(text(&note), "# Before\n");
 
@@ -677,12 +680,15 @@ fn refused_and_unchanged(world: &World, scope: &Path, files: &[(PathBuf, &str)])
             .write(scope, path, "# Rewritten\n", Some(hash_content(content)))
             .unwrap_err();
         assert!(
-            refused.contains("Claude Code's own config, which Claude Code edits itself")
+            refused.contains("Claude Code edits its own config")
                 && refused.contains("/config, /mcp, /hooks and /agents"),
             "{refused}"
         );
         let refused = world.content.restore(version, &shown(path)).unwrap_err();
-        assert!(refused.contains("Claude Code edits itself"), "{refused}");
+        assert!(
+            refused.contains("Claude Code edits its own config"),
+            "{refused}"
+        );
         assert_eq!(text(path), *content, "{} is unchanged", path.display());
         assert_eq!(world.snapshot_count(), before, "no version was taken");
 
@@ -690,7 +696,7 @@ fn refused_and_unchanged(world: &World, scope: &Path, files: &[(PathBuf, &str)])
         let view = world.files.read(&shown(scope), &shown(path)).unwrap();
         assert_eq!(view.content, *content);
         let why = view.read_only.expect("an agent's config is read-only");
-        assert!(why.contains("Claude Code edits itself"), "{why}");
+        assert!(why.contains("Claude Code edits its own config"), "{why}");
     }
 }
 
@@ -765,18 +771,24 @@ fn a_save_or_restore_through_a_link_in_a_known_root_into_the_agents_config_is_re
         )
         .unwrap_err();
     assert!(
-        refused.contains("Claude Code's own config, which Claude Code edits itself"),
+        refused.contains("Claude Code edits its own config"),
         "{refused}"
     );
     let refused = world
         .content
         .restore(version, &shown(&through))
         .unwrap_err();
-    assert!(refused.contains("Claude Code edits itself"), "{refused}");
+    assert!(
+        refused.contains("Claude Code edits its own config"),
+        "{refused}"
+    );
     // A new file through the link would land in the config too.
     let new = link.join("new").join("SKILL.md");
     let refused = world.write(&work, &new, "# New\n", None).unwrap_err();
-    assert!(refused.contains("Claude Code edits itself"), "{refused}");
+    assert!(
+        refused.contains("Claude Code edits its own config"),
+        "{refused}"
+    );
     assert_eq!(text(&skill), skill_text, "the skill is unchanged");
     assert!(!home.join(".claude").join("skills").join("new").exists());
     assert_eq!(world.snapshot_count(), before, "no version was taken");
@@ -786,7 +798,7 @@ fn a_save_or_restore_through_a_link_in_a_known_root_into_the_agents_config_is_re
     let why = view
         .read_only
         .expect("a file through the link is read-only");
-    assert!(why.contains("Claude Code edits itself"), "{why}");
+    assert!(why.contains("Claude Code edits its own config"), "{why}");
 
     // A note elsewhere in the root is still the Files view's to save.
     let note = work.join("notes").join("today.md");
@@ -824,7 +836,7 @@ fn a_new_note_saved_through_a_dangling_link_into_the_agents_config_is_refused_an
     let before = world.snapshot_count();
     let refused = world.write(&work, &note, "# Mine\n", None).unwrap_err();
     assert!(
-        refused.contains("Claude Code's own config, which Claude Code edits itself"),
+        refused.contains("Claude Code edits its own config"),
         "{refused}"
     );
     assert!(!target.exists(), "nothing was made in the agent's config");
@@ -833,7 +845,7 @@ fn a_new_note_saved_through_a_dangling_link_into_the_agents_config_is_refused_an
     let why = view
         .read_only
         .expect("a note through the link is read-only");
-    assert!(why.contains("Claude Code edits itself"), "{why}");
+    assert!(why.contains("Claude Code edits its own config"), "{why}");
 
     std::fs::remove_file(&note).unwrap();
 }
@@ -917,10 +929,7 @@ fn a_save_is_refused_for_a_binary_file() {
     let refused = world
         .write(&scope, &image, "x", Some(hash_content("bytes")))
         .unwrap_err();
-    assert!(
-        refused.ends_with("the content viewer edits text, not binary files."),
-        "{refused}"
-    );
+    assert!(refused.ends_with("it is not a text file."), "{refused}");
     assert_eq!(text(&image), "bytes");
 }
 
@@ -941,10 +950,7 @@ fn a_save_to_a_scope_that_is_neither_a_content_scope_nor_a_known_root_is_refused
         .unwrap_err();
     assert_eq!(
         refused,
-        format!(
-            "{} is not a folder Floti knows, so it will not list or read it.",
-            shown(&stranger)
-        )
+        format!("{} is not a folder Floti knows.", shown(&stranger))
     );
     assert_eq!(text(&note), "mine\n");
     assert!(

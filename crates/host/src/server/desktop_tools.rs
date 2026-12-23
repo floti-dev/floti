@@ -1352,10 +1352,7 @@ mod tests {
             json!({ "view": "folder", "path": fixture.outside }),
         )
         .unwrap_err();
-        assert!(
-            refused.contains("not inside a folder Floti knows"),
-            "{refused}"
-        );
+        assert!(refused.contains("not in a folder Floti knows"), "{refused}");
     }
 
     #[test]

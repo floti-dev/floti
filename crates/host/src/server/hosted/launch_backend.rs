@@ -39,7 +39,7 @@ pub(super) fn launch_backend(
             .iter()
             .find(|backend| backend.id() == id)
             .cloned()
-            .ok_or_else(|| format!("This Floti host has no program `{id}`."));
+            .ok_or_else(|| format!("This host has no program {id}."));
     }
     let agents = backends
         .iter()
@@ -63,7 +63,7 @@ pub(super) fn launch_backend(
     unknown
         .or_else(|| backends.first())
         .cloned()
-        .ok_or_else(|| "The Floti host has no program to run sessions with.".to_owned())
+        .ok_or_else(|| "This host has no program to run sessions with.".to_owned())
 }
 
 #[cfg(test)]
@@ -199,7 +199,7 @@ mod tests {
         );
         assert_eq!(
             both.order(Some("gemini"), None, "claude-code").unwrap_err(),
-            "This Floti host has no program `gemini`."
+            "This host has no program gemini."
         );
     }
 
@@ -216,7 +216,7 @@ mod tests {
         );
         assert_eq!(
             both.order(None, Some("gemini"), "codex").unwrap_err(),
-            "This Floti host has no program `gemini`."
+            "This host has no program gemini."
         );
     }
 

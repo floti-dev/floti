@@ -83,7 +83,7 @@ fn load(path: &str, seen: &mut Seen) -> LoadResult {
             return failed(format!("there is no {MANIFEST_FILE} in this folder"));
         }
         Ok(meta) if meta.len() > MANIFEST_MAX_BYTES => {
-            return failed(format!("{MANIFEST_FILE} is larger than a manifest can be"));
+            return failed(format!("{MANIFEST_FILE} is too large"));
         }
         _ => match std::fs::read(&file) {
             Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
@@ -195,7 +195,7 @@ fn file_problem(dir: &Path, entry: &str) -> Option<String> {
                 .iter()
                 .any(|ext| lower.ends_with(ext));
             let hint = if built {
-                " - has the plugin been built?"
+                ". Has the plugin been built?"
             } else {
                 ""
             };

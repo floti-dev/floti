@@ -88,7 +88,7 @@ describe('the artifact scheme', () => {
       expect((await serve('floti-content://artifact/tok/missing.js')).status).toBe(404)
       const broken = await serve('floti-content://artifact/tok/broken.js')
       expect(broken.status).toBe(502)
-      expect(await broken.text()).toMatch(/local host was closed/)
+      expect(await broken.text()).toMatch(/connection to the host was closed/)
       expect(asked[0]).toBe('floti-content://artifact/tok/report.html')
     } finally {
       serveArtifactsFrom(null)

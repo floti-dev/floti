@@ -437,10 +437,9 @@ folder (design I12, `src/main/dataFolder.ts`), so its Chromium profile and
   `floti update-stop "%LOCALAPPDATA%\Floti\desktop\host-client" --ask`
   connects with the desktop's client folder keys, as `floti bridge` does, so the device key never leaves
   that process, and it never pins a host. When the host runs sessions it
-  prints the question ("Installing this update stops the local host on this
-  PC, ending 2 sessions. Floti offers them back when it next starts.") and the
-  installer shows it with OK and Cancel. Cancel quits the installer and every
-  session keeps running; OK runs `--stop`, which stops the host for an update
+  prints the question ("Installing this update stops this PC's host, ending 2
+  sessions.") and the installer shows it with OK and Cancel. Cancel quits the
+  installer and every session keeps running; OK runs `--stop`, which stops the host for an update
   (`HostStopReason::Update`: the sessions end with their rows left running,
   so Floti's next start offers them back once) and returns once the host has
   exited. A host running no session (status 7) is stopped the same way with

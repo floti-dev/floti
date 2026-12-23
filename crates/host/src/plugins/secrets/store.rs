@@ -32,8 +32,7 @@ use crate::store::Store;
 pub const VALUE_MAX: usize = 16 * 1024;
 
 /// What a refused save says when this computer cannot seal.
-pub const CANNOT_SEAL: &str =
-    "Floti cannot encrypt on this computer, so it will not store a secret. Nothing was saved.";
+pub const CANNOT_SEAL: &str = "This host cannot encrypt, so Floti stores no secrets there.";
 
 /// What a refused save says when this computer's store is waiting on the
 /// user or refused the key: why, then this.
@@ -280,7 +279,7 @@ impl SecretStore {
                     return Err("A secret needs a value.".into());
                 }
                 if value.encode_utf16().count() > VALUE_MAX {
-                    return Err("That value is longer than a secret can be.".into());
+                    return Err("That value is too long.".into());
                 }
                 Some(self.with_seal(|seal| seal.seal(value.as_bytes())).map_err(
                     |err| match err {

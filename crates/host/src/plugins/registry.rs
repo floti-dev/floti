@@ -653,7 +653,7 @@ impl Registry {
         let state = lock(&self.inner.state);
         let loaded = by_id(&state, plugin)
             .and_then(Entry::live)
-            .ok_or_else(|| format!("No plugin that is on has the id \"{plugin}\"."))?;
+            .ok_or_else(|| format!("No plugin with the id \"{plugin}\" is on."))?;
         match &loaded.page_files {
             Ok(pages) => Ok(PluginFiles {
                 content_hash: pages.content_hash.clone(),

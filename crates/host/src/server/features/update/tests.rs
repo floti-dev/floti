@@ -33,7 +33,7 @@ fn at(second: i64) -> Timestamp {
 
 const T0: i64 = 1_800_000_000;
 const UPDATE: u32 = 7001;
-const WAITING: &str = "Waiting for Floti to quit; it is updated once it has.";
+const WAITING: &str = "Waiting for Floti to quit.";
 
 /// What a start does to the data folder, as `floti update` would.
 type OnStart = Box<dyn FnMut(&Path) + Send>;
@@ -243,10 +243,7 @@ async fn a_development_run_says_why_answers_a_check_at_once_and_refuses_to_updat
     let answered = fx.updates.shared.check_now().await.unwrap();
     assert_eq!(answered, state, "nothing was checked");
     let refused = fx.updates.shared.install().unwrap_err();
-    assert!(
-        refused.contains("another host's config folder"),
-        "{refused}"
-    );
+    assert!(refused.contains("development or check run"), "{refused}");
     assert_eq!(fx.starts(), 0);
 }
 

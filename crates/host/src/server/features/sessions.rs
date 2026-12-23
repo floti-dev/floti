@@ -300,7 +300,7 @@ impl Sessions {
         let SessionStreamOpen { id, watch } = open;
         let session = session_id(id)
             .and_then(|id| self.changing.hosted.sessions().get(id))
-            .ok_or_else(|| format!("Session {id} is not running on this Floti host."))?;
+            .ok_or_else(|| format!("Session {id} is not running on this host."))?;
         if watch {
             return watch_session(client, session);
         }
@@ -318,7 +318,7 @@ impl Sessions {
             .hosted
             .terminals()
             .get(id)
-            .ok_or_else(|| format!("Terminal {id} is not open on this Floti host."))?;
+            .ok_or_else(|| format!("Terminal {id} is not open on this host."))?;
         attach(client, session)
     }
 }
@@ -344,7 +344,7 @@ impl Changing {
         let (record, agent) = self
             .hosted
             .describe(request.id)
-            .ok_or_else(|| format!("Session {} is not in this database.", request.id))?;
+            .ok_or_else(|| format!("This host does not know session {}.", request.id))?;
         let label = label_of(&record);
         // The agents it started end with it unless they were started to
         // outlive it: the question names both.
@@ -382,12 +382,7 @@ impl Changing {
 
     /// A client's answer to a close's question about `session`.
     fn confirmed(&self, answer: &SessionConfirmAnswer, session: Option<u64>) -> Result<(), String> {
-        let session = session.ok_or_else(|| {
-            format!(
-                "Confirmation {} is not waiting for an answer: it was answered already or never asked.",
-                answer.id
-            )
-        })?;
+        let session = session.ok_or_else(|| "This has already been answered.".to_owned())?;
         if answer.agreed {
             self.end(session);
         }
@@ -913,10 +908,10 @@ fn close_detail(agent: &str, cwd: &str, closing: &Closing) -> String {
         0 => format!("Closing the tab ends the {agent} session in {cwd}."),
         // The sessions follow as a list, which the client draws from the ids.
         1 => format!(
-            "Ending it stops the {agent} session in {cwd}, and the session it started, which ends with it:"
+            "Ending it stops the {agent} session in {cwd}. It also ends the session it started:"
         ),
         count => format!(
-            "Ending it stops the {agent} session in {cwd}, and the {count} sessions it started, which end with it:"
+            "Ending it stops the {agent} session in {cwd}. It also ends the {count} sessions it started:"
         ),
     }
 }
@@ -944,7 +939,7 @@ mod tests {
         };
         assert_eq!(
             close_detail("Claude Code", "C:/work", &family),
-            "Ending it stops the Claude Code session in C:/work, and the 2 sessions it started, which end with it:"
+            "Ending it stops the Claude Code session in C:/work. It also ends the 2 sessions it started:"
         );
     }
 

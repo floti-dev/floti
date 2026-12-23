@@ -127,7 +127,7 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
       cancel: vi.fn()
     },
     onHostInstalled: vi.fn(),
-    devices: { hosts: [], onDisconnect: vi.fn() },
+    devices: { hosts: [], onDisconnect: vi.fn(), onRemovePhone: vi.fn(), renderAddPhone: () => null },
     ...overrides
   }
 }

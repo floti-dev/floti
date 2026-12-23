@@ -252,8 +252,7 @@ pub enum Outcome {
 }
 
 /// What an update says when the manifest is not there.
-pub const NOTHING_PUBLISHED_LINE: &str =
-    "There is nothing to update yet: no release has been published.";
+pub const NOTHING_PUBLISHED_LINE: &str = "No release has been published yet.";
 
 /// How asking this computer's host to start the new floti in its place went.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -439,7 +438,7 @@ impl Updater<'_> {
             && let Some(app) = self.older_desktop(&version)
         {
             self.say(&format!(
-                "floti {version} is not put in place alone: {app} on this computer is older and could not reach a host running it. Floti's Update replaces both."
+                "floti {version} was not installed: {app} on this computer is older and could not reach a host running it. Update in Floti desktop replaces both."
             ));
             return Ok(Outcome::HeldForDesktop {
                 version: version.to_string(),
@@ -705,11 +704,10 @@ impl Updater<'_> {
             Some(entry) => Some((app, entry.clone())),
             None => {
                 self.say(&format!(
-                    "floti {} has no {} for {}, so {} stays as it is.",
+                    "floti {} has no {} for {}.",
                     release.version(),
                     app.name,
-                    self.target,
-                    app.name
+                    self.target
                 ));
                 None
             }
@@ -739,7 +737,7 @@ impl Updater<'_> {
         match relaunch() {
             HostRelaunch::NoHost => {}
             HostRelaunch::Relaunched => self.say(&format!(
-                "This computer's host is starting floti {version} in its place; its sessions keep running."
+                "This computer's host is starting floti {version}."
             )),
             HostRelaunch::Failed(why) => self.say(&format!(
                 "This computer's host was not restarted ({why}); it runs floti {} until it next starts.",
@@ -824,13 +822,7 @@ impl Updater<'_> {
                 return Ok(());
             };
             if waited.is_none() {
-                self.report(
-                    &format!(
-                        "Waiting for {} to quit; it is updated once it has.",
-                        app.name
-                    ),
-                    true,
-                );
+                self.report(&format!("Waiting for {} to quit.", app.name), true);
                 *waited = Some(self.installs.display_env(running.pid));
             }
             (self.pause)(APP_POLL);
@@ -855,7 +847,7 @@ impl Updater<'_> {
                 }
                 // The app is updated; its own start puts its floti in place.
                 Err(line) => self.say(&format!(
-                    "{} could not put its floti and Node in place now ({line}); it does when it next starts.",
+                    "{} could not put its floti and Node in place now ({line}).",
                     app.name
                 )),
             }

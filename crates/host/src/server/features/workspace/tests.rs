@@ -362,7 +362,7 @@ async fn a_pick_that_is_not_a_program_is_a_sentence_and_nothing_is_kept() {
             path: text.display().to_string(),
         })
         .unwrap_err();
-    assert_eq!(unknown, "This Floti host has no program `nobody`.");
+    assert_eq!(unknown, "This host has no program nobody.");
 }
 
 #[tokio::test]

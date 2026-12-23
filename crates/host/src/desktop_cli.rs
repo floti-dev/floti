@@ -657,17 +657,12 @@ mod tests {
             rpc_result(json!({})),
             tool_answer(
                 true,
-                &["/x is not inside a folder Floti knows, so it will not open it."],
+                &["/x is not in a folder Floti knows, so Floti will not open it."],
             ),
         ]);
         let outcome = execute(&command, &refused.url, "secret-token");
         assert_eq!(outcome.code, 1);
-        assert!(
-            outcome
-                .err
-                .unwrap()
-                .contains("not inside a folder Floti knows")
-        );
+        assert!(outcome.err.unwrap().contains("not in a folder Floti knows"));
 
         // A launch without the desktop tools has no route for them.
         let off = host(vec![(404, String::new())]);

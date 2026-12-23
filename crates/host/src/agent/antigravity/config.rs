@@ -562,9 +562,7 @@ pub(super) fn effective_view(
         let exists = path.is_dir();
         let mut count = 0;
         if !exists {
-            warnings.push(format!(
-                "{shown} is not on disk, so nothing would be composed from it."
-            ));
+            warnings.push(format!("{shown} is not on disk."));
         } else if !walked(path) {
             for file in skills_in(path, &credentials) {
                 skills.push(entry_of(&file, EffectiveSource::Overlay, path));
@@ -652,10 +650,8 @@ pub(super) fn in_project(_rel_path: &str) -> Option<String> {
 
 /// Why a file of agy's state root is never copied out of it.
 pub(super) fn kept_out(rel_path: &str) -> Option<&'static str> {
-    (rel_path == SETTINGS_FILE).then_some(
-        "settings.json was left out: a user's own Antigravity settings can hold secrets \
-         (a sandbox proxy) and name their folders, so Floti never copies them into a template.",
-    )
+    (rel_path == SETTINGS_FILE)
+        .then_some("settings.json was left out, because it can hold secrets.")
 }
 
 /// Why a file of a project is never copied into a template: an
@@ -666,10 +662,8 @@ pub(super) fn kept_out_of_project(rel_path: &str) -> Option<&'static str> {
     let is_agents = AGENTS_FOLDERS
         .iter()
         .any(|agents| agents.eq_ignore_ascii_case(folder));
-    (is_agents && name.eq_ignore_ascii_case(MCP_FILE)).then_some(
-        "mcp_config.json was left out: its servers' headers and environment can hold \
-         secrets, so Floti never copies it into a template.",
-    )
+    (is_agents && name.eq_ignore_ascii_case(MCP_FILE))
+        .then_some("mcp_config.json was left out, because it can hold secrets.")
 }
 
 #[cfg(test)]

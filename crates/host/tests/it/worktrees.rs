@@ -1066,7 +1066,7 @@ async fn s5_a_folder_outside_a_repository_refuses_a_worktree_and_writes_nothing(
     ] {
         let refused = parent.start(arguments).await;
         let sentence = refused.refused();
-        assert!(sentence.contains("not in a git repository"), "{sentence}");
+        assert!(sentence.contains("not in a Git repository"), "{sentence}");
     }
 
     assert_eq!(world.children_made(), made);
@@ -1093,7 +1093,7 @@ async fn s5_the_shipped_worker_is_refused_outside_a_repository_and_starts_inside
         .await;
 
     assert!(
-        refused.refused().contains("not in a git repository"),
+        refused.refused().contains("not in a Git repository"),
         "{refused:?}"
     );
     assert_eq!(world.run_count(), runs);

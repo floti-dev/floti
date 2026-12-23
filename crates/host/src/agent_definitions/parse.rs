@@ -239,9 +239,8 @@ pub fn read_agent_file(name: &str, source: &str) -> AgentFileReading {
         problems.push(DefinitionProblem {
             field: Some("profile".to_owned()),
             line: line_of(&values, "profile"),
-            message:
-                "a command line runs as a plain tab and takes no profile: remove its profile line"
-                    .to_owned(),
+            message: "a role that runs a command takes no profile: remove its profile line"
+                .to_owned(),
             backend: None,
         });
     }

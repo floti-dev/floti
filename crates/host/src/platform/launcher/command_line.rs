@@ -70,9 +70,6 @@ pub struct Overrun {
     pub limit: usize,
     /// `"characters"` (UTF-16 units) on Windows, `"bytes"` elsewhere.
     pub unit: &'static str,
-    /// What the limit is of, completing "past the {limit} {unit} …": such
-    /// as "a Windows command line may hold".
-    pub of: &'static str,
 }
 
 impl CommandLineRules {
@@ -110,7 +107,6 @@ impl CommandLineRules {
                             length,
                             limit: cmd_line,
                             unit: "characters",
-                            of: "cmd.exe reads of the line it runs a batch file with",
                         });
                     }
                 }
@@ -120,7 +116,6 @@ impl CommandLineRules {
                     length,
                     limit,
                     unit: "characters",
-                    of: "a Windows command line may hold, with room for a launcher script to start its program",
                 })
             }
             Self::Unix {
@@ -140,7 +135,6 @@ impl CommandLineRules {
                         length: longest,
                         limit: per_string,
                         unit: "bytes",
-                        of: "this system takes in one argument",
                     });
                 }
                 let env_bytes: usize = env
@@ -152,7 +146,6 @@ impl CommandLineRules {
                     length,
                     limit: total,
                     unit: "bytes",
-                    of: "this system takes in a program's arguments and environment together",
                 })
             }
         }

@@ -404,10 +404,7 @@ async fn a_malformed_key_origin_or_plugin_or_an_empty_or_overlong_value_is_refus
         ),
         (input("k", Some(""), &[], &[]), "A secret needs a value."),
         (input("k", None, &[], &[]), "A secret needs a value."),
-        (
-            input("k", Some(&long), &[], &[]),
-            "That value is longer than a secret can be.",
-        ),
+        (input("k", Some(&long), &[], &[]), "That value is too long."),
     ];
     for (refused, sentence) in &cases {
         assert_eq!(
@@ -535,7 +532,7 @@ async fn with_no_secret_store_a_value_is_refused_the_list_says_so_and_the_rest_o
     );
     assert_eq!(
         CANNOT_SEAL,
-        "Floti cannot encrypt on this computer, so it will not store a secret. Nothing was saved."
+        "This host cannot encrypt, so Floti stores no secrets there."
     );
     assert!(world.list().await.secrets.is_empty(), "nothing was saved");
 
