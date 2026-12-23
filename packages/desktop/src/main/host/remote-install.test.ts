@@ -1091,7 +1091,7 @@ describe('following a floti update over a host’s connection', () => {
     host.answer('update:install', () => new Promise<null>(() => undefined) as unknown as null)
     await expect(following(host).end).resolves.toEqual({
       kind: 'failed',
-      lastLine: 'The connection to the local host was closed.'
+      lastLine: 'The connection to the host was closed.'
     })
   })
 
