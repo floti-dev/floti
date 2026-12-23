@@ -19,6 +19,7 @@ function begin({ trial = false, phone }: { trial?: boolean; phone?: Phone } = {}
     target: () => ({ host: HOST, known: null }),
     trial: () => trial,
     carry: (link) => carried.push(link as FakeLink | null),
+    failed: () => {},
     learned: () => {}
   })
   connector.start()
@@ -199,6 +200,33 @@ test('another network cuts a wait short', async () => {
   await world.link.fail(UNREACHABLE)
   connector.phoneChanged({ inFront: true, network: MOBILE })
   expect(world.links).toHaveLength(2)
+})
+
+test('the user asking begins an attempt afresh, unless it has got in', async () => {
+  const { world, connector } = begin()
+  const [first] = world.links
+  connector.retry()
+  expect(first?.closed).toBe(true)
+  expect(world.links).toHaveLength(2)
+  world.link.events.loggedIn()
+  connector.retry()
+  expect(world.links).toHaveLength(2)
+  expect(world.link.closed).toBe(false)
+})
+
+test('a connection that says nothing is made again at once, and after that as a failure is', async () => {
+  const { world, connector, clock, state, first } = await online()
+  connector.unanswered(first)
+  expect(first.closed).toBe(true)
+  expect(world.links).toHaveLength(2)
+  expect(state().state).toBe('connecting')
+  // One that is gone has nothing more to say.
+  connector.unanswered(first)
+  await world.link.succeed()
+  connector.unanswered(world.link)
+  expect(state().state).toBe('offline')
+  await clock.step(1_000)
+  expect(world.links).toHaveLength(3)
 })
 
 test('behind, it neither waits nor tries, and at the front it tries at once', async () => {

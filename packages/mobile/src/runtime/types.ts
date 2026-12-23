@@ -11,6 +11,7 @@ import type {
   StreamChannels,
   Welcome
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { Tried } from './steps'
 
 /** Names a host in this app. Made when the user adds it, and never reused. */
 export type HostId = string
@@ -206,6 +207,8 @@ export interface HostRuntime {
   /** Null until it has once been connected. */
   readonly facts: Store<HostFacts | null>
   readonly sessions: Store<HostSessions>
+  /** How the last connection went, or null until one was made or failed. */
+  readonly tried: Store<Tried | null>
   /** Tries now, whatever it is waiting for. */
   retry(): void
   /** Asks once, on the connection there is. Never sent again by itself. Rejects with `RequestFailed`. */

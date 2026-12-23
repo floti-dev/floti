@@ -29,6 +29,7 @@ use crate::mailbox::{Sender, mailbox};
 use crate::router::Router;
 use crate::session::{HostKey, Incoming, Outgoing, SendError, Unfinished, handshake, say_hello};
 use crate::ssh::{SshSession, SshSigner, SshTarget, fingerprint};
+use crate::steps::{Step, StepTimes, Steps};
 
 /// How long connecting may take in all, from reaching the server to the
 /// host's welcome.
@@ -214,6 +215,7 @@ pub struct Connection {
     /// Taken by the first [`connect`](Self::connect).
     setup: Mutex<Option<Result<Setup, ConnectError>>>,
     shared: Arc<Shared>,
+    steps: Arc<Steps>,
     tasks: Mutex<Tasks>,
 }
 
@@ -237,6 +239,7 @@ impl Connection {
                 outgoing: Notify::new(),
                 states,
             }),
+            steps: Arc::default(),
             tasks: Mutex::default(),
         })
     }
@@ -268,7 +271,11 @@ impl Connection {
                     if matches!(*self.shared.lock(), Phase::Closed) {
                         return Err(self.closed());
                     }
-                    let making = RUNTIME.spawn(open_in_time(setup, Arc::clone(&self.shared)));
+                    let making = RUNTIME.spawn(open_in_time(
+                        setup,
+                        Arc::clone(&self.shared),
+                        Arc::clone(&self.steps),
+                    ));
                     tasks.connecting = Some(making.abort_handle());
                     making
                 };
@@ -279,6 +286,7 @@ impl Connection {
             Err(error) => Err(error),
         };
         attempt.making = None;
+        self.steps.end();
         match made {
             Ok(open) => self.begin(open),
             Err(error) => {
@@ -288,6 +296,11 @@ impl Connection {
                 Err(error)
             }
         }
+    }
+
+    /// How long each step of connecting took, or has until now.
+    pub fn step_times(&self) -> StepTimes {
+        self.steps.times()
     }
 
     /// Calls the request channel `channel` with `payload_json` and answers
@@ -538,19 +551,27 @@ impl Setup {
     }
 }
 
-async fn open_in_time(setup: Setup, shared: Arc<Shared>) -> Result<Open, ConnectError> {
+async fn open_in_time(
+    setup: Setup,
+    shared: Arc<Shared>,
+    steps: Arc<Steps>,
+) -> Result<Open, ConnectError> {
     let at = setup.target.at().to_owned();
-    tokio::time::timeout(CONNECT_DEADLINE, open(setup, &shared))
-        .await
-        .unwrap_or_else(|_| {
-            Err(ConnectError::Failed {
-                at,
-                reason: "it did not finish connecting in time".to_owned(),
-            })
-        })
+    in_time(open(setup, &shared, &steps), &steps, at).await
 }
 
-async fn open(setup: Setup, shared: &Shared) -> Result<Open, ConnectError> {
+/// What `opening` comes to within the time a connection has.
+async fn in_time<T>(
+    opening: impl Future<Output = Result<T, ConnectError>>,
+    steps: &Steps,
+    at: String,
+) -> Result<T, ConnectError> {
+    tokio::time::timeout(CONNECT_DEADLINE, opening)
+        .await
+        .unwrap_or_else(|_| Err(steps.out_of_time(at, "it did not finish connecting in time")))
+}
+
+async fn open(setup: Setup, shared: &Shared, steps: &Steps) -> Result<Open, ConnectError> {
     let Setup {
         target,
         ssh_key,
@@ -563,8 +584,9 @@ async fn open(setup: Setup, shared: &Shared) -> Result<Open, ConnectError> {
         mut floti,
     } = setup;
     let at = target.at();
-    let ssh = SshSession::open(&target, pinned_server, ssh_key, signer).await?;
+    let ssh = SshSession::open(&target, pinned_server, ssh_key, signer, steps).await?;
     shared.logged_in();
+    steps.begin(Step::Floti);
     let (host, mut incoming, mut outgoing) = loop {
         let missing = match reach_host(&ssh, &floti, &device, pinned_host, at).await {
             Err(error @ ConnectError::FlotiNotFound { .. }) => error,
@@ -586,6 +608,7 @@ async fn open(setup: Setup, shared: &Shared) -> Result<Open, ConnectError> {
         ssh_host_key: fingerprint(ssh.server_key()),
         floti_host_key: host.key().fingerprint(),
     };
+    steps.begin(Step::Welcome);
     let welcome: Welcome =
         say_hello(&mut incoming, &mut outgoing, device_name, capabilities, at).await?;
     let welcome_json = serde_json::to_string(&welcome).map_err(|err| ConnectError::Failed {
@@ -778,5 +801,37 @@ fn from_json(json: &str) -> Result<Payload, RequestError> {
 fn bad_payload(error: impl std::fmt::Display) -> RequestError {
     RequestError::BadPayload {
         reason: error.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::time::Instant;
+
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_connection_out_of_time_was_unreachable_until_something_answered() {
+        for (step, answered) in [
+            (Step::Lookup, false),
+            (Step::Tcp, false),
+            (Step::KeyExchange, true),
+            (Step::Welcome, true),
+        ] {
+            let steps = Steps::default();
+            steps.begin(step);
+            let start = Instant::now();
+            let ended = in_time::<()>(std::future::pending(), &steps, "studio".to_owned()).await;
+            assert_eq!(start.elapsed(), CONNECT_DEADLINE);
+            let at = "studio".to_owned();
+            let expected = if answered {
+                let reason = "it did not finish connecting in time".to_owned();
+                ConnectError::Failed { at, reason }
+            } else {
+                let reason = "nothing answered in time".to_owned();
+                ConnectError::Unreachable { at, reason }
+            };
+            assert_eq!(ended, Err(expected));
+        }
     }
 }

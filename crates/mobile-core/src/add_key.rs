@@ -2,6 +2,7 @@
 //! user typed for it. The password is used for that one login and is kept
 //! nowhere.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::task::JoinSet;
@@ -12,6 +13,7 @@ use crate::error::{AddKeyError, ConnectError};
 use crate::floti::SYSTEM_LINE;
 use crate::keys::ssh_public_key;
 use crate::ssh::{Password, SshSession, SshTarget};
+use crate::steps::Steps;
 
 /// How long adding the key may take in all. A server may hold a wrong
 /// password's answer back for some seconds.
@@ -41,27 +43,26 @@ pub async fn add_key(options: AddKeyOptions, password: String) -> Result<(), Add
     let at = options.host.clone();
     // Dropped by a caller that gave up, it ends what it runs.
     let mut adding = JoinSet::new();
+    let steps = Arc::new(Steps::default());
+    let walked = Arc::clone(&steps);
     adding.spawn_on(
         // Made on the runtime: the thread that polls this has none.
-        async move { tokio::time::timeout(DEADLINE, add(options, password)).await },
+        async move { tokio::time::timeout(DEADLINE, add(options, password, &walked)).await },
         RUNTIME.handle(),
     );
-    let failed = |reason: &str| {
-        Err(AddKeyError::NotConnected {
-            error: ConnectError::Failed {
-                at,
-                reason: reason.to_owned(),
-            },
-        })
-    };
     match adding.join_next().await {
         Some(Ok(Ok(added))) => added,
-        Some(Ok(Err(_))) => failed("it did not finish in time"),
-        Some(Err(_)) | None => failed("adding the key ended early"),
+        Some(Ok(Err(_))) => Err(steps.out_of_time(at, "it did not finish in time").into()),
+        Some(Err(_)) | None => Err(AddKeyError::NotConnected {
+            error: ConnectError::Failed {
+                at,
+                reason: "adding the key ended early".to_owned(),
+            },
+        }),
     }
 }
 
-async fn add(options: AddKeyOptions, password: Password) -> Result<(), AddKeyError> {
+async fn add(options: AddKeyOptions, password: Password, steps: &Steps) -> Result<(), AddKeyError> {
     let AddKeyOptions {
         host,
         port,
@@ -78,7 +79,7 @@ async fn add(options: AddKeyOptions, password: Password) -> Result<(), AddKeyErr
     let server_key = parse_pin(Some(&ssh_host_key), "SSH host key")?
         .ok_or_else(|| invalid("no SSH host key was given"))?;
     let target = SshTarget { host, port, user };
-    let ssh = SshSession::open_with_password(&target, server_key, password).await?;
+    let ssh = SshSession::open_with_password(&target, server_key, password, steps).await?;
     let system = ssh.look(SYSTEM_LINE).await?;
     let script = script(system.as_deref(), &key);
     let (said, output) = ssh.run_to_end(&script.line, script.input).await?;

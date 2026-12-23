@@ -1,0 +1,60 @@
+/** Where a connection's time went, step by step, in words that name no computer. */
+
+/** The steps of a connection, in the order they come. `list` is the host's first list of its sessions. */
+const STEPS = ['lookup', 'tcp', 'keyExchange', 'signIn', 'floti', 'welcome', 'list'] as const
+export type Step = (typeof STEPS)[number]
+
+/** How long each step took, in ms. The last there is of a connection that failed is the step it was in. */
+export type StepTimes = Readonly<Partial<Record<Step, number | undefined>>>
+
+/** The last connection that was made, or failed. */
+export interface Tried {
+  readonly connected: boolean
+  readonly times: StepTimes
+}
+
+const NAMES: Record<Step, string> = {
+  lookup: 'name lookup',
+  tcp: 'TCP',
+  keyExchange: 'key exchange',
+  signIn: 'sign-in',
+  floti: 'Floti',
+  welcome: 'welcome',
+  list: 'session list'
+}
+
+/** What a person can tell apart: the way there, getting in, and Floti. */
+const PARTS: Record<Step, string> = {
+  lookup: 'network',
+  tcp: 'network',
+  keyExchange: 'sign-in',
+  signIn: 'sign-in',
+  floti: 'Floti',
+  welcome: 'Floti',
+  list: 'Floti'
+}
+
+/** One line for the host's details: `Connected in 1.4 s: network 0.8, sign-in 0.3, Floti 0.3`. Null where no step was begun. */
+export function inShort(tried: Tried): string | null {
+  return line(tried, PARTS)
+}
+
+/** One line for the log, with every step. */
+export function inFull(tried: Tried): string | null {
+  return line(tried, NAMES)
+}
+
+function line({ connected, times }: Tried, names: Record<Step, string>): string | null {
+  const took = new Map<string, number>()
+  for (const step of STEPS) {
+    const ms = times[step]
+    if (ms !== undefined) took.set(names[step], (took.get(names[step]) ?? 0) + ms)
+  }
+  const last = [...took.keys()].at(-1)
+  if (last === undefined) return null
+  const total = seconds([...took.values()].reduce((sum, ms) => sum + ms, 0))
+  const each = [...took].map(([name, ms]) => `${name} ${seconds(ms)}`).join(', ')
+  return `${connected ? `Connected in ${total} s` : `Failed at ${last} after ${total} s`}: ${each}`
+}
+
+const seconds = (ms: number) => (ms / 1000).toFixed(1)

@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { useStore } from '../hosts'
+import { inShort } from '../runtime/steps'
 import type { HostRuntime } from '../runtime/types'
 import { makeStyles, space } from '../theme'
 import { Icon } from './Icon'
 import { Fact, Island } from './Island'
 import { Text } from './Text'
 
-/** What the last connection to a host left: its version, and the keys it is held to. */
+/** What the last connection to a host left: its version, the keys it is held to and where its time went. */
 export function HostFacts({ host }: { host: HostRuntime }) {
   const styles = useStyles()
   const facts = useStore(host.facts)
+  const tried = useStore(host.tried)
+  const took = tried && inShort(tried)
   const [open, setOpen] = useState(false)
   if (!facts) return null
   return (
@@ -34,6 +37,11 @@ export function HostFacts({ host }: { host: HostRuntime }) {
           <Key label="SSH" value={facts.sshHostKey} />
           <Key label="Floti" value={facts.flotiHostKey} />
         </View>
+      )}
+      {took && (
+        <Text size="small" tone="fgSubtle" style={styles.took}>
+          {took}
+        </Text>
       )}
     </Island>
   )
@@ -64,5 +72,6 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   pressed: { backgroundColor: colors.hover },
   turned: { transform: [{ rotate: '90deg' }] },
+  took: { paddingHorizontal: space.lg, paddingVertical: space.md },
   keys: { gap: space.sm, paddingHorizontal: space.lg, paddingVertical: 14 }
 }))

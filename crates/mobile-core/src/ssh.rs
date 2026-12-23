@@ -15,15 +15,13 @@ use russh::keys::agent::AgentIdentity;
 use russh::keys::ssh_key::Signature;
 use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, MethodKind, Preferred};
-use tokio::net::TcpStream;
 use zeroize::Zeroizing;
 
 use crate::error::{AddKeyError, ConnectError, SignError};
+use crate::reach::reach;
 use crate::signature::ssh_blob;
+use crate::steps::{Step, Steps};
 use crate::stream::{HeldStream, Hold};
-
-/// How long the server's address may take to accept a connection.
-const REACH_DEADLINE: Duration = Duration::from_secs(10);
 
 /// How often a quiet connection asks the server whether it is still there. A
 /// connection three go unanswered on has ended.
@@ -83,17 +81,20 @@ struct Reached {
 
 impl Reached {
     /// Reaches `target`. A server that proves another key than `pinned` is
-    /// refused here, before anything is authenticated to it.
-    async fn new(target: &SshTarget, pinned: Option<PublicKey>) -> Result<Self, ConnectError> {
+    /// refused here, before anything is authenticated to it. It goes on trying
+    /// until it is dropped.
+    async fn new(
+        target: &SshTarget,
+        pinned: Option<PublicKey>,
+        steps: &Steps,
+    ) -> Result<Self, ConnectError> {
         let at = target.at().to_owned();
         let unreachable = |reason: String| ConnectError::Unreachable {
             at: at.clone(),
             reason,
         };
-        let address = (target.host.as_str(), target.port);
-        let stream = tokio::time::timeout(REACH_DEADLINE, TcpStream::connect(address))
+        let stream = reach(&target.host, target.port, steps)
             .await
-            .map_err(|_| unreachable("nothing answered in time".to_owned()))?
             .map_err(|err| unreachable(err.to_string()))?;
         let failed = |reason: String| ConnectError::Failed {
             at: at.clone(),
@@ -104,6 +105,7 @@ impl Reached {
             .set_nodelay(true)
             .map_err(|err| unreachable(err.to_string()))?;
 
+        steps.begin(Step::KeyExchange);
         let offered = Arc::new(Mutex::new(None));
         let check = ServerCheck {
             pinned: pinned.clone(),
@@ -171,8 +173,10 @@ impl SshSession {
         pinned: Option<PublicKey>,
         key: PublicKey,
         signer: Arc<dyn SshSigner>,
+        steps: &Steps,
     ) -> Result<Self, ConnectError> {
-        let mut server = Reached::new(target, pinned).await?;
+        let mut server = Reached::new(target, pinned, steps).await?;
+        steps.begin(Step::SignIn);
         let signed = server
             .handle
             .authenticate_publickey_with(&target.user, key, None, &mut KeystoreAuth(signer))
@@ -199,8 +203,10 @@ impl SshSession {
         target: &SshTarget,
         server_key: PublicKey,
         password: Password,
+        steps: &Steps,
     ) -> Result<Self, AddKeyError> {
-        let mut server = Reached::new(target, Some(server_key)).await?;
+        let mut server = Reached::new(target, Some(server_key), steps).await?;
+        steps.begin(Step::SignIn);
         let signed_in = sign_in(&mut server.handle, &target.user, &password).await;
         // Its only use is over.
         drop(password);

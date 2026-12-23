@@ -8,6 +8,7 @@
 //! - [`signature`]: a keystore's ECDSA signature as SSH writes it.
 //! - [`ssh`]: the SSH half: the server's key held to its pin, the user
 //!   authenticated through the keystore, and `floti connect` run.
+//! - `reach`: the TCP connection made, by tries that overlap.
 //! - `stream`: the TCP connection under it, which ends with whoever holds it.
 //! - [`floti`]: which floti is run there, on the login's PATH or not.
 //! - [`session`]: the Noise handshake over it, then `hello`.
@@ -17,6 +18,7 @@
 //! - [`connection`]: the [`Connection`](connection::Connection) the app holds.
 //! - `router`: which request, subscription or stream each message is
 //!   for, with the gaps and the credit.
+//! - [`steps`]: how long each step of connecting took.
 //! - [`listeners`]: what the app is told, and how it is given it.
 //! - [`error`]: what can go wrong, typed so the app can say what to do.
 //!
@@ -34,10 +36,12 @@ pub mod floti;
 mod keys;
 pub mod listeners;
 mod mailbox;
+mod reach;
 mod router;
 pub mod session;
 pub mod signature;
 pub mod ssh;
+pub mod steps;
 mod stream;
 
 pub use add_key::{AddKeyOptions, add_key};
@@ -53,5 +57,6 @@ pub use listeners::{
 };
 pub use router::{StreamEnd, SubscriptionEnd};
 pub use ssh::SshSigner;
+pub use steps::StepTimes;
 
 uniffi::setup_scaffolding!();

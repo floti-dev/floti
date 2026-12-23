@@ -1,5 +1,6 @@
 /** What the runtime is given: the core, the clock, the phone and its storage. */
 import type { Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { StepTimes } from './steps'
 import type { Host, HostFacts, HostId, HostProblem, HostSessions, KeyFailure } from './types'
 
 export interface Clock {
@@ -47,6 +48,8 @@ export interface LinkStream {
 export interface Link {
   /** Rejects with `NotConnected`. */
   connect(): Promise<{ welcome: Welcome; known: KnownHost }>
+  /** How long each step of connecting took, or has until now. */
+  steps(): StepTimes
   /** Rejects with `RequestFailed`. */
   request(channel: string, payload: unknown): Promise<unknown>
   /** Answers how to end it. */
@@ -113,5 +116,7 @@ export interface Ports {
   readonly cache: SessionsCache
   /** Told of what the app went on without, such as a list that was not saved. */
   readonly log: (what: string, error: unknown) => void
+  /** Told what happened, in a line that names no computer, person or key. */
+  readonly note: (line: string) => void
   readonly newId: () => HostId
 }

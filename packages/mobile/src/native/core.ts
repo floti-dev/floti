@@ -18,6 +18,7 @@ import {
 } from '../../modules/mobile-core/src'
 import { sshKey } from '../../modules/ssh-key/src'
 import { type AddKey, type Dial, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
+import type { StepTimes } from '../runtime/steps'
 import { type Host, type HostProblem, RequestFailed } from '../runtime/types'
 import { buffer, deviceKey, KEY_COMMENT, publicPoint } from './keys'
 
@@ -117,6 +118,19 @@ class CoreLink implements Link {
       }
     } catch (error) {
       throw ConnectError.instanceOf(error) ? new NotConnected(problemOf(error)) : error
+    }
+  }
+
+  steps(): StepTimes {
+    if (!this.#connection) return {}
+    const times = this.#connection.stepTimes()
+    return {
+      lookup: times.lookupMs,
+      tcp: times.tcpMs,
+      keyExchange: times.keyExchangeMs,
+      signIn: times.signInMs,
+      floti: times.flotiMs,
+      welcome: times.welcomeMs
     }
   }
 
