@@ -1,16 +1,15 @@
-import { type ComponentRef, useEffect, useRef, useState } from 'react'
-import { AppState, Platform, type TextInput, View } from 'react-native'
+import { useState } from 'react'
+import { View } from 'react-native'
 import type { InstallWay } from '../hosts/install'
 import { explainKey } from '../hosts/problems'
 import type { Host, KeyFailure } from '../runtime/types'
 import { makeStyles } from '../theme'
 import { Button } from './Button'
 import { Details } from './Details'
-import { Field } from './Field'
 import { Key } from './HostFacts'
-import { IconButton } from './IconButton'
 import { KeyInstall } from './KeyInstall'
 import { PageBody } from './Page'
+import { PasswordField } from './PasswordField'
 import { Text } from './Text'
 
 interface LetInProps {
@@ -81,6 +80,7 @@ export function LetIn({ host, fingerprint, failure, stillRefused, byCommand, onB
       ) : (
         <PasswordField
           label={`Password for ${address.user} on ${name}`}
+          what="password"
           // What was wrong is not what is being typed now.
           error={wrong && password === '' ? (said?.title ?? null) : null}
           value={password}
@@ -108,63 +108,6 @@ export function LetIn({ host, fingerprint, failure, stillRefused, byCommand, onB
         </Details>
       </View>
     </PageBody>
-  )
-}
-
-interface PasswordFieldProps {
-  label: string
-  error: string | null
-  value: string
-  onChange: (password: string) => void
-  onSubmit: () => void
-}
-
-/** A password, hidden until it is asked to be shown. No keyboard learns it and nothing offers to save it. */
-function PasswordField({ label, error, value, onChange, onSubmit }: PasswordFieldProps) {
-  const [shown, setShown] = useState(false)
-  const input = useRef<ComponentRef<typeof TextInput>>(null)
-  const focused = useRef(false)
-  const focusOnce = () => {
-    if (focused.current) return
-    focused.current = true
-    input.current?.focus()
-  }
-  useEffect(() => {
-    // Hidden before the system draws the app among the recent ones.
-    const hide = () => setShown(false)
-    const events = Platform.OS === 'android' ? (['blur', 'change'] as const) : (['change'] as const)
-    const listening = events.map((event) => AppState.addEventListener(event, hide))
-    return () => {
-      for (const each of listening) each.remove()
-    }
-  }, [])
-  return (
-    <Field
-      label={label}
-      error={error}
-      value={value}
-      onChangeText={onChange}
-      onSubmitEditing={onSubmit}
-      ref={input}
-      // `autoFocus` comes before the field is in place, and brings up no keyboard on Android.
-      onLayout={focusOnce}
-      secureTextEntry
-      revealed={shown ? value : null}
-      autoCapitalize="none"
-      autoCorrect={false}
-      spellCheck={false}
-      autoComplete="off"
-      importantForAutofill="no"
-      returnKeyType="go"
-      submitBehavior="submit"
-      trailing={
-        <IconButton
-          icon={shown ? 'eyeOff' : 'eye'}
-          label={shown ? 'Hide the password' : 'Show the password'}
-          onPress={() => setShown(!shown)}
-        />
-      }
-    />
   )
 }
 

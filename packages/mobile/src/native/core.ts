@@ -24,7 +24,7 @@ import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
 import { buffer, pack, unpack } from '../runtime/packed'
 
 /** What the app draws, by the protocol's names. */
-const CAPABILITIES = ['terminal']
+const CAPABILITIES = ['terminal', 'pluginPages']
 
 /** The keystore, as the core asks it to sign an SSH login. */
 const signer: SshSigner = {

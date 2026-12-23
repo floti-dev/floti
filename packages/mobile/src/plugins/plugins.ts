@@ -11,7 +11,7 @@ import { isPluginId, type Surface } from './address'
 import type { PageCalls } from './calls'
 import { type FileStore, PageFiles } from './files'
 
-/** What a list is without. */
+/** A host's plugins as the app has them. */
 export interface PluginList {
   readonly plugins: readonly PluginInfo[]
   /** When the host last said so, epoch ms, or null when it never has. */
@@ -99,7 +99,9 @@ export class HostPlugins {
     if (kept) this.list.set({ ...kept, current: false })
     const following = this.host.subscribe('plugins:changed', null, {
       snapshot: (plugins) => this.#take(plugins),
-      event: (plugins) => this.#take(plugins)
+      event: (plugins) => this.#take(plugins),
+      // A host from before plugins has none.
+      refused: () => this.list.set({ plugins: [], asOf: this.ports.clock.now(), current: true })
     })
     this.#stops.push(
       () => following.unsubscribe(),
@@ -162,8 +164,8 @@ export class HostPlugins {
 
   /** The user will. Answers the session's id, or null for an ask that is gone. */
   async startSession(requestId: string, grid: { cols: number; rows: number }): Promise<number | null> {
+    if (!this.#settle(requestId)) return null
     const record = await this.host.request('plugins:session', { requestId, start: true, ...grid })
-    this.#settle(requestId)
     return record?.id ?? null
   }
 
@@ -250,6 +252,8 @@ async function disableUnder({ shortcuts, log }: PluginsPorts, host: HostId, plug
 /** Every host's plugins, following the hosts as they come and go. */
 export class Plugins {
   readonly hosts = new Cell<readonly HostPlugins[]>([])
+  /** Each host's list, in the same order. */
+  readonly lists = new Cell<readonly PluginList[]>([])
 
   constructor(
     hosts: Store<readonly HostRuntime[]>,
@@ -259,8 +263,14 @@ export class Plugins {
       const now = hosts.get()
       const had = this.hosts.get()
       const next = now.map((host) => had.find((each) => each.host === host) ?? new HostPlugins(host, this.ports))
+      const gather = () => this.lists.set(this.hosts.get().map(({ list }) => list.get()))
       this.hosts.set(next)
-      for (const each of next) if (!had.includes(each)) void each.start()
+      gather()
+      for (const each of next) {
+        if (had.includes(each)) continue
+        each.list.subscribe(gather)
+        void each.start()
+      }
       for (const each of had) if (!next.includes(each)) void each.remove()
     }
     hosts.subscribe(follow)

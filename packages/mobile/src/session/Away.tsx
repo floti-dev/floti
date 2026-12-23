@@ -13,11 +13,13 @@ interface AwayProps {
   state: Exclude<HostState, { state: 'online' }>
   /** When what is under it was last so, epoch ms, or null when nothing of it is here. */
   asOf: number | null
+  /** What is under it instead, where it is not of a time. */
+  note?: string | null
   onRetry: () => void
 }
 
 /** Over what is shown of a host that is away: from when it is, and that it is being tried, or why not with Try again. */
-export function Away({ host, state, asOf, onRetry }: AwayProps) {
+export function Away({ host, state, asOf, note = null, onRetry }: AwayProps) {
   const styles = useStyles()
   const { trying, retry } = useRetrying(state, onRetry)
   const title = trying || state.state !== 'offline' ? `Reconnecting to ${host.name}…` : explain(state.problem, host).title
@@ -25,9 +27,9 @@ export function Away({ host, state, asOf, onRetry }: AwayProps) {
     <View style={styles.banner} accessibilityLiveRegion="polite">
       <View style={styles.text}>
         <Text size="secondary">{title}</Text>
-        {asOf !== null && (
+        {(note !== null || asOf !== null) && (
           <Text size="meta" tone="fgMuted">
-            {`Last updated ${clockTime(asOf, Date.now())}.`}
+            {note ?? (asOf !== null && `Last updated ${clockTime(asOf, Date.now())}.`)}
           </Text>
         )}
       </View>
