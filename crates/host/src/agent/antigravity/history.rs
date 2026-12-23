@@ -409,10 +409,31 @@ fn step_messages(id: &str, at: usize, step: &Value) -> Vec<ArchiveMessage> {
 /// the person wrote does not cut it short. Content agy did not wrap is the
 /// person's as it is.
 pub(super) fn asked(content: &str) -> &str {
+    split_request(content).0
+}
+
+/// The files the person attached to the request in a `USER_INPUT` step's
+/// `content`. agy lists them past it, one a line, under how many there are:
+/// `The user has uploaded 2 image(s):`.
+pub(super) fn attached(content: &str) -> impl Iterator<Item = &str> {
+    split_request(content)
+        .1
+        .lines()
+        .skip_while(|line| {
+            !(line.starts_with("The user has uploaded ") && line.trim_end().ends_with("image(s):"))
+        })
+        .skip(1)
+        .map_while(|line| line.strip_prefix("- "))
+        .map(str::trim)
+}
+
+/// What the person wrote in a `USER_INPUT` step's `content`, and what agy
+/// wrote after it.
+fn split_request(content: &str) -> (&str, &str) {
     const CLOSE: &str = "</USER_REQUEST>";
     let content = content.trim();
     let Some(request) = content.strip_prefix("<USER_REQUEST>") else {
-        return content;
+        return (content, "");
     };
     let end = request
         .rmatch_indices(CLOSE)
@@ -424,7 +445,7 @@ pub(super) fn asked(content: &str) -> &str {
         })
         .or_else(|| request.rmatch_indices(CLOSE).next())
         .map_or(request.len(), |(at, _)| at);
-    request[..end].trim()
+    (request[..end].trim(), &request[end..])
 }
 
 /// What a tool call is called: its name, and for an MCP tool the server and

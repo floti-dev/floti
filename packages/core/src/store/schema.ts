@@ -452,7 +452,23 @@ export const agentMessages = sqliteTable(
     /** When its child ended before it could be delivered. */
     droppedAt: text('dropped_at'),
     /** When a client took it back before it was typed. */
-    cancelledAt: text('cancelled_at')
+    cancelledAt: text('cancelled_at'),
+    /**
+     * The pictures a client sent with it, as JSON: a list of `{id, file}`, the
+     * client's id for each and the name of the host's file of it. Null when it
+     * has none.
+     */
+    pictures: text('pictures'),
+    /**
+     * When the first part of a message with pictures was about to be typed.
+     * One that still waits with it is never typed again.
+     */
+    typingBeganAt: text('typing_began_at'),
+    /**
+     * When its typing was broken off: a person typed, a prompt opened, or the
+     * session or the host ended between two of its parts. It is dropped too.
+     */
+    brokenOffAt: text('broken_off_at')
   },
   (t) => [index('agent_messages_child_idx').on(t.childSessionId, t.deliveredAt, t.droppedAt)]
 )

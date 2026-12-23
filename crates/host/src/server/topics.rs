@@ -157,6 +157,15 @@ impl<F: Followed> Topics<F> {
         }
     }
 
+    /// What `of` finds in session `session`'s topic as it was at the last
+    /// look, or `None` where nobody follows it. It waits for a look under
+    /// way, so call it from a blocking thread.
+    pub fn peek<R>(&self, session: u64, of: impl FnOnce(&F::Topic) -> Option<R>) -> Option<R> {
+        let topic = lock(&self.open).topics.get(&session).cloned()?;
+        let told = lock(&topic.told);
+        told.topic.as_ref().and_then(of)
+    }
+
     fn open_topic(self: &Arc<Self>, session: u64) -> Arc<Topic<F::Topic>> {
         let opening = self.openings.fetch_add(1, Ordering::Relaxed) + 1;
         let topic = Arc::new(Topic {

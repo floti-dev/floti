@@ -3,9 +3,8 @@
 //! in it, and `session:messages`, `session:enqueue` and
 //! `session:cancelQueued`, the texts clients queued for it, and
 //! `session:interrupt`, which stops its turn, and `session:answerPrompt`,
-//! which answers the prompt it waits on. The picture channels
-//! (`conversation:picture`, `session:picture`) and a message with pictures
-//! are refused with a sentence, and no block names a picture.
+//! which answers the prompt it waits on. `conversation:picture` answers a
+//! picture a block names, and `session:picture` takes one for a text to come.
 //!
 //! **A conversation comes from the agent's own records**, read by
 //! [`crate::conversation`], and never from the session's screen. Which one a
@@ -15,34 +14,38 @@
 //! or whose agent keeps none Floti reads, are told apart, and neither as an
 //! empty conversation.
 //!
+//! **A picture** is asked for by its block and place, never by a path: the
+//! host finds it again in the record, where the followed conversation already
+//! knows it is, and else by reading the record once.
+//!
 //! **A queued text** waits in the host's own queue
 //! (`hosted/children/client.rs`), behind what was sent before it and under
 //! the same gates.
 //!
 //! These are for the user's own clients. No agent tool reads them.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use floti_protocol::ClientChannels;
 use floti_protocol::channel::Router;
 use floti_protocol::channels::sessions::{
     AnsweredPrompt, CancelledMessage, ClientMessage, ConversationBefore, ConversationEvent,
-    ConversationPicture, ConversationSnapshot, ConversationState, EnqueuedMessage, HostSessionKey,
-    InterruptedSession, SessionAnswerPrompt, SessionCancelQueued, SessionConversation,
-    SessionEnqueue, SessionInterrupt, SessionMessages, SessionPicture,
+    ConversationPicture, ConversationPictureRequest, ConversationSnapshot, ConversationState,
+    EnqueuedMessage, HostSessionKey, InterruptedSession, PicturePiece, ReceivedPicture,
+    SessionAnswerPrompt, SessionCancelQueued, SessionConversation, SessionEnqueue,
+    SessionInterrupt, SessionMessages, SessionPicture,
 };
 use tokio::sync::Notify;
 
 use super::blocking::{BlockingRoutes, Keyed};
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::AgentBackend;
+use crate::agent::pictures::PictureAt;
 use crate::conversation::{self, Found, RecordWatch, Tail};
 use crate::server::hosted::{ConversationSource, Hosted};
 use crate::server::topics::{Followed, Topics};
 use crate::session::ClientId;
-
-const SHOWS_NO_PICTURES: &str = "This host cannot show a conversation's pictures yet.";
-const TAKES_NO_PICTURES: &str = "This host cannot send pictures to a session yet.";
 
 pub(crate) struct Conversations {
     hosted: Arc<Hosted>,
@@ -112,17 +115,42 @@ impl Feature for Conversations {
                     .ok_or_else(gone)
                 }
             })
-            .handle::<ConversationPicture>(|_| Err(SHOWS_NO_PICTURES.to_owned()))
-            .handle::<SessionPicture>(|_| Err(TAKES_NO_PICTURES.to_owned()))
+            .handle_blocking::<ConversationPicture, _>(move |request| {
+                let hosted = hosted();
+                let conversations = Arc::clone(&self.conversations);
+                move || {
+                    let followed = |conversation: &str| {
+                        conversations.peek(request.host_session_id, |topic| {
+                            topic.picture(conversation, &request)
+                        })
+                    };
+                    let credentials: Vec<PathBuf> = hosted
+                        .backends()
+                        .iter()
+                        .flat_map(|backend| backend.credential_paths())
+                        .collect();
+                    let source = source(&hosted, request.host_session_id)?;
+                    picture(source, &request, followed, &credentials)
+                }
+            })
+            // In turn with the message that names it.
+            .handle_keyed::<SessionPicture, _, _, _>(&self.queued, move |request| {
+                let hosted = hosted();
+                ([request.host_session_id], move || {
+                    hosted
+                        .picture_from_client(&request)
+                        .map(|received_bytes| ReceivedPicture { received_bytes })
+                })
+            })
             .handle_keyed::<SessionEnqueue, _, _, _>(&self.queued, move |request| {
                 let hosted = hosted();
                 ([request.host_session_id], move || {
-                    // Queued without them, the text would say something else.
-                    if !request.pictures.is_empty() {
-                        return Err(TAKES_NO_PICTURES.to_owned());
-                    }
                     hosted
-                        .enqueue_from_client(request.host_session_id, &request.text)
+                        .enqueue_from_client(
+                            request.host_session_id,
+                            &request.text,
+                            &request.pictures,
+                        )
                         .map(|message_id| EnqueuedMessage { message_id })
                 })
             })
@@ -183,6 +211,42 @@ fn source(hosted: &Hosted, session: u64) -> Result<ConversationSource, String> {
         .backend
         .filter(|backend| backend.live_conversations().is_some());
     Ok(source)
+}
+
+/// The piece `request` asks for of a picture in the conversation `source`
+/// names. `followed` finds the picture where that conversation is followed;
+/// where it does not, the record is read for it.
+///
+/// # Errors
+///
+/// A sentence when the conversation holds no such picture, or it cannot be
+/// read.
+fn picture(
+    source: ConversationSource,
+    request: &ConversationPictureRequest,
+    followed: impl FnOnce(&str) -> Option<(PathBuf, PictureAt)>,
+    credentials: &[PathBuf],
+) -> Result<PicturePiece, String> {
+    let gone = || "The session's conversation no longer holds that picture.".to_owned();
+    let backend = source
+        .backend
+        .ok_or_else(|| "Floti cannot read this session's conversation.".to_owned())?;
+    let conversation = source.conversation.ok_or_else(gone)?;
+    let (record, at) = match followed(&conversation) {
+        Some(found) => found,
+        None => {
+            let mut tail = Tail::new(backend, conversation);
+            tail.read()
+                .map_err(|err| conversation::without_path(&err))?;
+            tail.picture(&request.block_id, index_of(request))
+                .ok_or_else(gone)?
+        }
+    };
+    conversation::picture::piece(&record, &at, request.offset, credentials)
+}
+
+fn index_of(request: &ConversationPictureRequest) -> usize {
+    usize::try_from(request.index).unwrap_or(usize::MAX)
 }
 
 /// The conversation of each session followed.
@@ -279,6 +343,18 @@ impl Followee {
         ConversationState::Unknown
     }
 
+    /// Where the picture `request` asks for is, where this is conversation
+    /// `conversation` and it holds it.
+    fn picture(
+        &self,
+        conversation: &str,
+        request: &ConversationPictureRequest,
+    ) -> Option<(PathBuf, PictureAt)> {
+        let tail = self.tail.as_ref()?;
+        (tail.conversation_id() == conversation)
+            .then(|| tail.picture(&request.block_id, index_of(request)))?
+    }
+
     /// The conversation it is told to be in: none where nothing is recorded.
     fn conversation(&self) -> Option<String> {
         self.tail
@@ -362,14 +438,14 @@ impl Followed for Messages {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
+    use base64::prelude::{BASE64_STANDARD, Engine as _};
     use floti_protocol::channels::sessions::ConversationBlock;
     use serde_json::json;
 
     use super::*;
     use crate::agent::{ClaudeCodeBackend, claude_code::ClaudeCodeSettings};
     use crate::platform::process_tree::Native as NativeTree;
+    use crate::testkit::pictures::png;
     use crate::testkit::{FakeAgent, TestDirs};
 
     struct Fixture {
@@ -400,10 +476,14 @@ mod tests {
         }
 
         fn say(&self, conversation: &str, text: &str) {
+            self.record(conversation, text, json!(text));
+        }
+
+        fn record(&self, conversation: &str, uuid: &str, content: serde_json::Value) {
             use std::io::Write as _;
             let row = json!({
-                "type": "user", "uuid": text, "timestamp": "2026-10-09T08:53:20.000Z",
-                "message": { "content": text },
+                "type": "user", "uuid": uuid, "timestamp": "2026-10-09T08:53:20.000Z",
+                "message": { "content": content },
             });
             let file = self
                 .projects
@@ -467,6 +547,53 @@ mod tests {
         };
         assert_eq!(ids(blocks), ["b:0"]);
         assert_eq!(ids(&topic.snapshot().blocks), ["a:0", "b:0"]);
+    }
+
+    #[test]
+    fn a_picture_is_found_where_it_is_followed_and_where_it_is_not() {
+        let fx = Fixture::new();
+        fx.say(ONE, "a");
+        let whole = png(8, 6);
+        fx.record(
+            ONE,
+            "b",
+            json!([
+                { "type": "text", "text": "look" },
+                { "type": "image", "source": { "type": "base64", "data": BASE64_STANDARD.encode(&whole) } },
+            ]),
+        );
+        let mut topic = Followee::new(1, &Arc::new(Notify::new()));
+        fx.look(&mut topic, Some(ONE));
+        let asked = |block: &str, index: u32, offset: u64| ConversationPictureRequest {
+            host_session_id: 1,
+            block_id: block.to_owned(),
+            index,
+            offset,
+        };
+        let source = |conversation: &str| ConversationSource {
+            backend: Some(Arc::clone(&fx.backend)),
+            conversation: Some(conversation.to_owned()),
+        };
+        let answer = |request: &ConversationPictureRequest, follows: bool| {
+            let followed = |conversation: &str| {
+                let found = topic.picture(conversation, request);
+                assert!(found.is_some() || request.block_id != "b:0" || request.index > 0);
+                found.filter(|_| follows)
+            };
+            picture(source(ONE), request, followed, &[])
+        };
+        for follows in [true, false] {
+            let piece = answer(&asked("b:0", 0, 3), follows).unwrap();
+            assert_eq!(piece.media_type, "image/png");
+            assert_eq!(piece.total_bytes, whole.len() as u64);
+            assert_eq!(piece.body.0, whole[3..]);
+            for (block, index) in [("b:0", 1), ("a:0", 0), ("../b:0", 0)] {
+                let refused = answer(&asked(block, index, 0), follows).unwrap_err();
+                assert!(refused.contains("no longer holds"), "{refused}");
+            }
+        }
+        // A session that moved on shows none of the conversation it left.
+        assert_eq!(topic.picture(TWO, &asked("b:0", 0, 0)), None);
     }
 
     #[test]

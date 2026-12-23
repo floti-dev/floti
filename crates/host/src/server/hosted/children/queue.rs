@@ -17,8 +17,10 @@
 //! whether the turn a message gave it has ended. Nothing on its screen is read.
 
 use floti_protocol::channels::sessions::SessionActivity;
+use rusqlite::types::Type;
 use rusqlite::{OptionalExtension, Row, params};
 
+use super::pictures::Sent;
 use crate::session::SessionId;
 use crate::store::Store;
 use crate::{Error, Result};
@@ -33,6 +35,8 @@ pub(super) struct Queued {
     /// The recipient's parent sent it, and hears in its inbox that it was
     /// delivered. One from a peer or a client is news to nobody's.
     pub from_parent: bool,
+    /// The pictures typed before its text.
+    pub pictures: Vec<Sent>,
 }
 
 /// Who sent a message: the recipient's parent, giving its child a turn, a
@@ -53,6 +57,19 @@ pub(super) fn push(
     text: &str,
     interrupt: bool,
 ) -> Result<i64> {
+    insert(store, child, sender, text, interrupt, None)
+}
+
+/// Puts a message at the end of `child`'s queue, with `pictures` as its column
+/// keeps them, and the id it was given.
+fn insert(
+    store: &Store,
+    child: SessionId,
+    sender: Sender,
+    text: &str,
+    interrupt: bool,
+    pictures: Option<String>,
+) -> Result<i64> {
     let (from, peer) = match sender {
         Sender::Parent(id) => (Some(id.0), false),
         Sender::Peer(id) => (Some(id.0), true),
@@ -61,12 +78,35 @@ pub(super) fn push(
     store
         .connection()
         .query_row(
-            "INSERT INTO agent_messages (child_session_id, parent_session_id, text, interrupt, peer) \
-             VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
-            params![child.0, from, text, interrupt, peer],
+            "INSERT INTO agent_messages (child_session_id, parent_session_id, text, interrupt, peer, \
+             pictures) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
+            params![child.0, from, text, interrupt, peer, pictures],
             |row| row.get(0),
         )
         .map_err(sql("queue a message for an agent"))
+}
+
+/// Puts a client's `text` with `pictures` at the end of `child`'s queue, and
+/// the id it was given.
+pub(super) fn push_from_client(
+    store: &Store,
+    child: SessionId,
+    text: &str,
+    pictures: &[Sent],
+) -> Result<i64> {
+    let pictures =
+        (!pictures.is_empty()).then(|| serde_json::to_string(pictures).expect("names serialise"));
+    insert(store, child, Sender::Client, text, false, pictures)
+}
+
+/// The pictures in column `at` of `row`.
+fn pictures_at(row: &Row<'_>, at: usize) -> rusqlite::Result<Vec<Sent>> {
+    row.get::<_, Option<String>>(at)?
+        .map_or(Ok(Vec::new()), |listed| {
+            serde_json::from_str(&listed).map_err(|err| {
+                rusqlite::Error::FromSqlConversionFailure(at, Type::Text, err.into())
+            })
+        })
 }
 
 /// Where one message stands.
@@ -78,13 +118,15 @@ pub(super) enum Outcome {
     Delivered,
     /// Its recipient ended, or its terminal took no more, before it could be.
     Dropped,
+    /// Its typing was broken off between two of its parts.
+    BrokenOff,
     /// Its client took it back before it was typed.
     Cancelled,
 }
 
 /// The columns [`outcome_at`] reads an outcome from.
-const OUTCOME_COLUMNS: &str =
-    "delivered_at IS NOT NULL, dropped_at IS NOT NULL, cancelled_at IS NOT NULL";
+const OUTCOME_COLUMNS: &str = "delivered_at IS NOT NULL, dropped_at IS NOT NULL, cancelled_at IS NOT NULL, \
+     broken_off_at IS NOT NULL";
 
 /// What says that a message still waits.
 const WAITS: &str = "delivered_at IS NULL AND dropped_at IS NULL AND cancelled_at IS NULL";
@@ -94,6 +136,8 @@ const WAITS: &str = "delivered_at IS NULL AND dropped_at IS NULL AND cancelled_a
 fn outcome_at(row: &Row<'_>, first: usize) -> rusqlite::Result<Outcome> {
     Ok(if row.get(first)? {
         Outcome::Delivered
+    } else if row.get(first + 3)? {
+        Outcome::BrokenOff
     } else if row.get(first + 1)? {
         Outcome::Dropped
     } else if row.get(first + 2)? {
@@ -121,7 +165,7 @@ pub(super) fn waiting(store: &Store, child: SessionId) -> Result<Vec<Queued>> {
     let mut select = store
         .connection()
         .prepare(&format!(
-            "SELECT id, text, interrupt, parent_session_id IS NOT NULL AND NOT peer \
+            "SELECT id, text, interrupt, parent_session_id IS NOT NULL AND NOT peer, pictures \
              FROM agent_messages WHERE child_session_id = ?1 AND {WAITS} ORDER BY id"
         ))
         .map_err(sql("read an agent's queued messages"))?;
@@ -132,6 +176,7 @@ pub(super) fn waiting(store: &Store, child: SessionId) -> Result<Vec<Queued>> {
                 text: row.get(1)?,
                 interrupt: row.get(2)?,
                 from_parent: row.get(3)?,
+                pictures: pictures_at(row, 4)?,
             })
         })
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
@@ -181,14 +226,77 @@ pub(super) fn dropped(store: &Store, id: i64) -> Result<()> {
         .map_err(sql("drop an agent's message"))
 }
 
+/// Marks that the typing of message `id`, which has pictures, is about to
+/// begin. Whether it may: not where it waits no more, or began before.
+pub(super) fn begin_typing(store: &Store, id: i64) -> Result<bool> {
+    store
+        .connection()
+        .execute(
+            &format!(
+                "UPDATE agent_messages SET typing_began_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                 WHERE id = ?1 AND typing_began_at IS NULL AND {WAITS}"
+            ),
+            [id],
+        )
+        .map(|marked| marked > 0)
+        .map_err(sql("mark that a message is being typed"))
+}
+
+/// Takes back the mark [`begin_typing`] made: nothing of message `id` was
+/// typed.
+pub(super) fn began_nothing(store: &Store, id: i64) -> Result<()> {
+    store
+        .connection()
+        .execute(
+            "UPDATE agent_messages SET typing_began_at = NULL WHERE id = ?1",
+            [id],
+        )
+        .map(drop)
+        .map_err(sql("mark that a message was not typed"))
+}
+
+/// Breaks off every message a host that ended was typing: nobody knows how
+/// much of it was. Run at the host's start, before any delivery. How many
+/// there were.
+pub(super) fn break_off_begun(store: &Store) -> Result<usize> {
+    store
+        .connection()
+        .execute(
+            &format!(
+                "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), \
+                 broken_off_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                 WHERE typing_began_at IS NOT NULL AND {WAITS}"
+            ),
+            [],
+        )
+        .map_err(sql("break off the messages being typed"))
+}
+
+/// Message `id` was typed in part and is not to be typed again.
+pub(super) fn broken_off(store: &Store, id: i64) -> Result<()> {
+    store
+        .connection()
+        .execute(
+            &format!(
+                "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), \
+                 broken_off_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id = ?1 AND {WAITS}"
+            ),
+            [id],
+        )
+        .map(drop)
+        .map_err(sql("break off an agent's message"))
+}
+
 /// Everything waiting for `child` is never to be delivered: it has ended.
-/// How many there were.
+/// One being typed then is broken off. How many there were.
 pub(super) fn drop_waiting(store: &Store, child: SessionId) -> Result<usize> {
     store
         .connection()
         .execute(
             &format!(
-                "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), \
+                 broken_off_at = CASE WHEN typing_began_at IS NOT NULL \
+                 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END \
                  WHERE child_session_id = ?1 AND {WAITS}"
             ),
             [child.0],
@@ -196,20 +304,42 @@ pub(super) fn drop_waiting(store: &Store, child: SessionId) -> Result<usize> {
         .map_err(sql("drop an ended agent's messages"))
 }
 
-/// Takes back message `id`, a client's to `child`, if it still waits.
-/// Whether it did.
-pub(super) fn cancel_from_client(store: &Store, child: SessionId, id: i64) -> Result<bool> {
+/// Takes back message `id`, a client's to `child`, if it still waits. The
+/// pictures it had, or `None` where it waited no more.
+pub(super) fn cancel_from_client(
+    store: &Store,
+    child: SessionId,
+    id: i64,
+) -> Result<Option<Vec<Sent>>> {
     store
         .connection()
-        .execute(
+        .query_row(
             &format!(
                 "UPDATE agent_messages SET cancelled_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
-                 WHERE id = ?1 AND child_session_id = ?2 AND parent_session_id IS NULL AND {WAITS}"
+                 WHERE id = ?1 AND child_session_id = ?2 AND parent_session_id IS NULL AND {WAITS} \
+                 RETURNING pictures"
             ),
             [id, child.0],
+            |row| pictures_at(row, 0),
         )
-        .map(|taken| taken > 0)
+        .optional()
         .map_err(sql("take back a queued message"))
+}
+
+/// The pictures of every message sent to `child` that was not taken back.
+pub(super) fn pictures_of(store: &Store, child: SessionId) -> Result<Vec<Sent>> {
+    let mut select = store
+        .connection()
+        .prepare(
+            "SELECT pictures FROM agent_messages WHERE child_session_id = ?1 \
+             AND pictures IS NOT NULL AND cancelled_at IS NULL",
+        )
+        .map_err(sql("read the pictures sent to a session"))?;
+    select
+        .query_map([child.0], |row| pictures_at(row, 0))
+        .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
+        .map(|sent| sent.concat())
+        .map_err(sql("read the pictures sent to a session"))
 }
 
 /// A message a client sent, and where it stands.
@@ -220,6 +350,7 @@ pub(super) struct FromClient {
     /// When it was queued.
     pub at: String,
     pub outcome: Outcome,
+    pub pictures: Vec<Sent>,
 }
 
 /// How many of the messages that wait no more [`from_clients`] lists.
@@ -231,7 +362,7 @@ pub(super) fn from_clients(store: &Store, child: SessionId) -> Result<Vec<FromCl
     let mut select = store
         .connection()
         .prepare(&format!(
-            "SELECT id, text, at, {OUTCOME_COLUMNS} FROM agent_messages \
+            "SELECT id, text, at, pictures, {OUTCOME_COLUMNS} FROM agent_messages \
              WHERE child_session_id = ?1 AND parent_session_id IS NULL AND (({WAITS}) OR id IN \
              (SELECT id FROM agent_messages WHERE child_session_id = ?1 \
               AND parent_session_id IS NULL AND NOT ({WAITS}) ORDER BY id DESC LIMIT ?2)) \
@@ -244,24 +375,27 @@ pub(super) fn from_clients(store: &Store, child: SessionId) -> Result<Vec<FromCl
                 id: row.get(0)?,
                 text: row.get(1)?,
                 at: row.get(2)?,
-                outcome: outcome_at(row, 3)?,
+                outcome: outcome_at(row, 4)?,
+                pictures: pictures_at(row, 3)?,
             })
         })
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
         .map_err(sql("read the messages clients queued"))
 }
 
-/// How many bytes of text clients have waiting for `child`.
-pub(super) fn waiting_from_clients(store: &Store, child: SessionId) -> Result<i64> {
+/// How many bytes of text, and how many pictures, clients have waiting for
+/// `child`.
+pub(super) fn waiting_from_clients(store: &Store, child: SessionId) -> Result<(i64, i64)> {
     store
         .connection()
         .query_row(
             &format!(
-                "SELECT COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0) FROM agent_messages \
+                "SELECT COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0), \
+                 COALESCE(SUM(json_array_length(pictures)), 0) FROM agent_messages \
                  WHERE child_session_id = ?1 AND parent_session_id IS NULL AND {WAITS}"
             ),
             [child.0],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(sql("read the messages clients queued"))
 }
@@ -369,6 +503,21 @@ pub(super) fn may_stop(moment: &Moment) -> bool {
     !moment.at_a_prompt && moment.activity == Some(SessionActivity::Busy)
 }
 
+/// Whether the rest of a message typed in part may follow at `moment`: no
+/// person has typed since its first part, and no prompt or dialog has opened.
+/// `typed` is whether [`Session::typing`] has moved since: it outlasts a turn
+/// they gave the session and saw end, which [`Moment::person_typed`] does not,
+/// and never moves for the mouse or a change of focus. The message's turn has
+/// not begun, so what the session does otherwise holds nothing.
+///
+/// [`Session::typing`]: crate::session::Session::typing
+pub(super) fn may_go_on(moment: &Moment, typed: bool) -> bool {
+    !typed
+        && !moment.person_typed
+        && !moment.at_a_prompt
+        && moment.activity != Some(SessionActivity::Waiting)
+}
+
 /// Whether the submit key of a message already typed may be pressed once
 /// more, at `moment`, when no turn has shown for it: the gates a message
 /// itself passes, but the turn it gave, which is the one not shown. Never
@@ -376,10 +525,7 @@ pub(super) fn may_stop(moment: &Moment) -> bool {
 /// dialog (the key would answer it), and never into a session nothing tells
 /// the turns of (no turn could show).
 pub(super) fn may_submit_again(moment: &Moment) -> bool {
-    !moment.person_typed
-        && !moment.at_a_prompt
-        && moment.activity != Some(SessionActivity::Waiting)
-        && moment.signals
+    may_go_on(moment, false) && moment.signals
 }
 
 fn sql(action: &'static str) -> impl Fn(rusqlite::Error) -> Error {
@@ -476,7 +622,7 @@ mod tests {
         let parents = push(&store, CHILD, PARENT, "a parent's", false).unwrap();
         let mine = push(&store, CHILD, Sender::Client, "mine", false).unwrap();
         delivered(&store, sent).unwrap();
-        let cancel = |child, id| cancel_from_client(&store, child, id).unwrap();
+        let cancel = |child, id| cancel_from_client(&store, child, id).unwrap().is_some();
         assert!(!cancel(CHILD, sent), "it was typed");
         assert!(!cancel(CHILD, parents), "no client sent it");
         assert!(!cancel(SessionId(6), mine), "another session's");
@@ -489,6 +635,80 @@ mod tests {
         dropped(&store, mine).unwrap();
         assert_eq!(outcome(&store, mine).unwrap(), Some(Outcome::Cancelled));
         assert!(children_waiting(&store).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_message_keeps_its_pictures_until_it_is_taken_back() {
+        let (_dirs, store) = store();
+        let picture = |name: &str| Sent {
+            id: format!("{name}'s id"),
+            file: format!("{name}.png"),
+        };
+        let (one, two, three) = (picture("one"), picture("two"), picture("three"));
+        let typed = push_from_client(&store, CHILD, "a", &[one.clone(), two.clone()]).unwrap();
+        let taken = push_from_client(&store, CHILD, "", std::slice::from_ref(&three)).unwrap();
+        push_from_client(&store, CHILD, "words", &[]).unwrap();
+        let pictures: Vec<usize> = waiting(&store, CHILD)
+            .unwrap()
+            .iter()
+            .map(|queued| queued.pictures.len())
+            .collect();
+        assert_eq!(pictures, [2, 1, 0]);
+        assert_eq!(waiting_from_clients(&store, CHILD).unwrap(), (6, 3));
+
+        delivered(&store, typed).unwrap();
+        let taken_back = cancel_from_client(&store, CHILD, taken).unwrap();
+        assert_eq!(taken_back, Some(vec![three]));
+        assert_eq!(waiting_from_clients(&store, CHILD).unwrap(), (5, 0));
+        assert_eq!(
+            pictures_of(&store, CHILD).unwrap(),
+            [one.clone(), two.clone()]
+        );
+        assert_eq!(pictures_of(&store, SessionId(6)).unwrap(), []);
+        assert_eq!(from_clients(&store, CHILD).unwrap()[0].pictures, [one, two]);
+    }
+
+    #[test]
+    fn a_message_a_host_ended_while_typing_is_broken_off_and_never_typed_again() {
+        let (_dirs, store) = store();
+        let push = |text| push(&store, CHILD, Sender::Client, text, false).unwrap();
+        let (typing, untyped, typed, waits) = (push("1"), push("2"), push("3"), push("4"));
+        for id in [typing, untyped, typed] {
+            assert!(begin_typing(&store, id).unwrap());
+        }
+        assert!(!begin_typing(&store, typing).unwrap(), "it began before");
+        began_nothing(&store, untyped).unwrap();
+        delivered(&store, typed).unwrap();
+
+        assert_eq!(break_off_begun(&store).unwrap(), 1);
+        let left: Vec<i64> = waiting(&store, CHILD)
+            .unwrap()
+            .iter()
+            .map(|queued| queued.id)
+            .collect();
+        assert_eq!(left, [untyped, waits]);
+        let stands = |id| outcome(&store, id).unwrap().unwrap();
+        assert_eq!(stands(typing), Outcome::BrokenOff);
+        assert_eq!(stands(typed), Outcome::Delivered);
+
+        // The session ends while one is typed.
+        assert!(begin_typing(&store, untyped).unwrap());
+        assert_eq!(drop_waiting(&store, CHILD).unwrap(), 2);
+        assert_eq!(stands(untyped), Outcome::BrokenOff);
+        assert_eq!(stands(waits), Outcome::Dropped);
+    }
+
+    #[test]
+    fn a_message_broken_off_waits_no_more_and_says_so() {
+        let (_dirs, store) = store();
+        let id = push(&store, CHILD, Sender::Client, "in part", false).unwrap();
+        broken_off(&store, id).unwrap();
+        assert!(waiting(&store, CHILD).unwrap().is_empty());
+        assert_eq!(outcome(&store, id).unwrap(), Some(Outcome::BrokenOff));
+        assert_eq!(
+            from_clients(&store, CHILD).unwrap()[0].outcome,
+            Outcome::BrokenOff
+        );
     }
 
     #[test]
@@ -557,6 +777,8 @@ mod tests {
             ..at_rest()
         };
         assert!(may_submit_again(&given));
+        assert!(may_go_on(&given, false));
+        assert!(!may_go_on(&given, true), "a person came and went");
         assert!(may_submit_again(&Moment {
             activity: Some(SessionActivity::Error),
             ..given

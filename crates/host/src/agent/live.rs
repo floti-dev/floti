@@ -16,6 +16,7 @@ use floti_protocol::channels::sessions::{
 use serde_json::Value;
 
 use super::edits;
+use super::pictures::{Picture, PictureAt};
 use crate::Result;
 use crate::session::SessionId;
 
@@ -48,7 +49,17 @@ pub trait RecordReader: Send {
     /// Takes the record's next line, `at` its place in the file, and adds
     /// what it changed to `changes`. A line that is nobody's turn, or not a
     /// record at all, changes nothing.
-    fn line(&mut self, at: usize, line: &[u8], changes: &mut Vec<BlockChange>);
+    fn line(&mut self, at: LineAt, line: &[u8], changes: &mut Vec<BlockChange>);
+}
+
+/// A line's place in a record.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LineAt {
+    /// How many lines are before it.
+    pub number: usize,
+    /// How many bytes are before it, as the record reads: decoded, where the
+    /// file is compressed.
+    pub start: u64,
 }
 
 /// What a line of a record did to its conversation.
@@ -58,6 +69,31 @@ pub enum BlockChange {
     New(ConversationBlock),
     /// A block given before is this now.
     Changed(ConversationBlock),
+    /// Where the pictures of the block `id` are, in the order the block names
+    /// them. It is the host's own and goes to no client.
+    Pictured { id: String, at: Vec<PictureAt> },
+}
+
+/// Adds `block`, with `pictures` in it, to `changes`: as `told` says it, a
+/// new one or one that changed.
+pub fn tell(
+    told: fn(ConversationBlock) -> BlockChange,
+    mut block: ConversationBlock,
+    pictures: Vec<Picture>,
+    changes: &mut Vec<BlockChange>,
+) {
+    if !pictures.is_empty() {
+        let at;
+        (block.pictures, at) = pictures
+            .into_iter()
+            .map(|picture| (picture.shown, picture.at))
+            .unzip();
+        changes.push(BlockChange::Pictured {
+            id: block.id.clone(),
+            at,
+        });
+    }
+    changes.push(told(block));
 }
 
 /// One line as JSON, or `None` for one that is not. A character cut or

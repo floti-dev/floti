@@ -453,7 +453,13 @@ conversation or terminal output is written to the phone.
   tool call's result as the agent records it, and `conversation:before` for
   earlier ones. A tool call carries the files it changed as diffs
   (`agent/edits.rs`, at most 32 KB of lines a call) and the agent's whole
-  to-do list after a call that writes it, where the agent records them. A backend gives the files a conversation is kept in and a
+  to-do list after a call that writes it, where the agent records them. A block
+  says which pictures it has (type, size, and size in pixels where the record's
+  first bytes tell it), never their bytes: `conversation:picture` answers one by
+  its block and place, in pieces, from the record or the file the record names
+  (`conversation/picture.rs`), only a PNG, JPEG, GIF or WebP by content of at
+  most 10 MB, never by a path from a client, and never from another computer. A
+  backend gives the files a conversation is kept in and a
   reader of their lines (`agent/live.rs`); the host reads what is added to the
   one last written (`conversation/`), once however many clients follow. A session that moves to
   another conversation sends a reset. Nothing recorded yet, and records that
@@ -464,6 +470,18 @@ conversation or terminal output is written to the phone.
   under the same gates (at most 1 MB of clients' texts a session), and `session:messages` says where each stands. It is
   not a person's typing, so it holds no other message and does not move the
   terminal's size; `session:cancelQueued` takes it back while it waits.
+  Its pictures come before it on `session:picture`, in pieces: PNG, JPEG, GIF
+  or WebP by content, at most 10 MB each and 10 a message. The host keeps them
+  in the session's launch folder under names it makes
+  (`server/hosted/children/pictures.rs`), so they go with the session; those of
+  a message taken back go at once, and what a crashed host had not sent goes at
+  the next start. A backend that takes pictures (`AgentInput::picture_pause`)
+  gets each as a paste of its path alone, which its agent attaches, then the
+  text and one submit key. Before each of these the gates are looked at again:
+  once a person types or a prompt opens, nothing more is typed, and the message
+  is told as one that may not have been sent (`unsure`). So is one a host ended
+  in: its row says that its typing began, and the next host never types it
+  again.
   `session:interrupt` stops the session's turn with the agent's own stop key,
   pressed only while the agent's signals have it in a turn with no prompt
   open.

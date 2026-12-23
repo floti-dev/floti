@@ -17,6 +17,10 @@
 //! own, called `apply_patch`; where it does name one, the change is that
 //! call's, and so is its failure, whichever of the event and the call's
 //! output comes first.
+//!
+//! **Pictures are `data:` addresses in the items**: beside a prompt's text,
+//! among the parts of a call's output, and as the `result` of an
+//! `image_generation_call`, which is a call with no output item.
 
 use std::collections::HashMap;
 
@@ -28,9 +32,10 @@ use serde_json::Value;
 use super::history::{item, kind, shown_prompt};
 use crate::agent::edits;
 use crate::agent::live::{
-    BlockChange, RecordReader, block, joined_texts, parse_line, prompt, todo_list, tool_call,
-    tool_failed, tool_result, tool_subject, with_edits, with_todos,
+    BlockChange, LineAt, RecordReader, block, joined_texts, parse_line, prompt, tell, todo_list,
+    tool_call, tool_failed, tool_result, tool_subject, with_edits, with_todos,
 };
+use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::parse_instant;
 
 /// What says what a tool was called on, the most telling first.
@@ -53,6 +58,8 @@ pub(super) struct Reader {
     shown: bool,
     /// An item that reads as a prompt, until the next line.
     held: Option<ConversationBlock>,
+    /// The pictures of the line before, where it was a `user` item.
+    attached: Vec<Picture>,
     /// The calls with no output yet, by `call_id`.
     running: HashMap<String, Call>,
     /// The `apply_patch` calls answered before any event of their patch.
@@ -76,6 +83,7 @@ impl Reader {
             id: id.to_lowercase(),
             shown: false,
             held: None,
+            attached: Vec::new(),
             running: HashMap::new(),
             answered: HashMap::new(),
         }
@@ -83,11 +91,11 @@ impl Reader {
 }
 
 impl RecordReader for Reader {
-    fn line(&mut self, at: usize, line: &[u8], changes: &mut Vec<BlockChange>) {
+    fn line(&mut self, at: LineAt, line: &[u8], changes: &mut Vec<BlockChange>) {
         let Some(line) = parse_line(line) else {
             return;
         };
-        let id = format!("{}:{at}", self.id);
+        let id = format!("{}:{}", self.id, at.number);
         let when = line
             .get("timestamp")
             .and_then(Value::as_str)
@@ -97,23 +105,22 @@ impl RecordReader for Reader {
             self.shown = true;
             self.held = None;
         }
-        changes.extend(self.held.take().map(BlockChange::New));
+        let mut attached = std::mem::take(&mut self.attached);
+        if let Some(held) = self.held.take() {
+            tell(
+                BlockChange::New,
+                held,
+                std::mem::take(&mut attached),
+                changes,
+            );
+        }
         let (Some(when), Some(payload)) = (when, line.get("payload")) else {
             return;
         };
-        let said = |role: ArchiveRole, thinking: bool, text: &str| {
-            let text = text.trim().to_owned();
-            (!text.is_empty()).then(|| {
-                let body = match role {
-                    ArchiveRole::User => return prompt(id.clone(), when, &text),
-                    ArchiveRole::Assistant if thinking => BlockBody::Thinking { text },
-                    ArchiveRole::Assistant => BlockBody::Assistant { text },
-                };
-                block(id.clone(), when, body)
-            })
-        };
         if let Some(text) = shown {
-            changes.extend(said(ArchiveRole::User, false, &text).map(BlockChange::New));
+            if let Some(block) = asked(id, when, &text, &attached) {
+                tell(BlockChange::New, block, attached, changes);
+            }
             return;
         }
         if let Some(patch) = patch(&line) {
@@ -165,6 +172,19 @@ impl RecordReader for Reader {
                 let call = tool_call(id.clone(), when, "web_search", &subject);
                 changes.push(BlockChange::New(tool_result(call, false, "")));
             }
+            Some("image_generation_call") => {
+                let subject = field("revised_prompt").unwrap_or_default();
+                let call = tool_call(id.clone(), when, "image_generation", subject);
+                let picture = field("result")
+                    .and_then(|made| pictures::recorded(made, at, "/payload/result".to_owned()));
+                let failed = field("status") == Some("failed");
+                tell(
+                    BlockChange::New,
+                    tool_result(call, failed, ""),
+                    picture.into_iter().collect(),
+                    changes,
+                );
+            }
             Some(
                 "function_call_output" | "custom_tool_call_output" | "local_shell_call_output",
             ) => {
@@ -182,22 +202,58 @@ impl RecordReader for Reader {
                     if !failed {
                         block = with_todos(block, call.todos);
                     }
-                    changes.push(BlockChange::Changed(block));
+                    let pictures = match payload.get("output") {
+                        Some(parts @ Value::Array(_)) => pictures_in(parts, "/payload/output", at),
+                        Some(output) => output.get("content").map_or_else(Vec::new, |parts| {
+                            pictures_in(parts, "/payload/output/content", at)
+                        }),
+                        None => Vec::new(),
+                    };
+                    tell(BlockChange::Changed, block, pictures, changes);
                 }
             }
             _ => {
+                if field("type") == Some("message")
+                    && field("role") == Some("user")
+                    && let Some(parts) = payload.get("content")
+                {
+                    self.attached = pictures_in(parts, "/payload/content", at);
+                }
                 let Some((role, text, thinking)) = item(payload, self.shown) else {
                     return;
                 };
-                let block = said(role, thinking, &text);
                 if role == ArchiveRole::User {
-                    self.held = block;
-                } else {
-                    changes.extend(block.map(BlockChange::New));
+                    self.held = asked(id, when, &text, &self.attached);
+                    return;
+                }
+                let text = text.trim().to_owned();
+                if !text.is_empty() {
+                    let body = if thinking {
+                        BlockBody::Thinking { text }
+                    } else {
+                        BlockBody::Assistant { text }
+                    };
+                    changes.push(BlockChange::New(block(id, when, body)));
                 }
             }
         }
     }
+}
+
+/// What the person asked with `text` and the pictures `attached`, or `None`
+/// where there is nothing of either.
+fn asked(id: String, at: u64, text: &str, attached: &[Picture]) -> Option<ConversationBlock> {
+    let text = if attached.is_empty() {
+        text.trim()
+    } else {
+        pictures::without_tags(text)
+    };
+    (!text.is_empty() || !attached.is_empty()).then(|| prompt(id, at, text))
+}
+
+/// The pictures among an item's `parts`, a list at `under` in the line `at`.
+fn pictures_in(parts: &Value, under: &str, at: LineAt) -> Vec<Picture> {
+    pictures::recorded_in(parts, under, "/image_url", at)
 }
 
 /// What the event of a patch says of it.
@@ -363,9 +419,13 @@ mod tests {
     use floti_protocol::channels::sessions::{TodoState, ToolState};
     use serde_json::json;
 
+    use base64::Engine as _;
+
     use super::*;
     use crate::agent::live::{peer_message, todo};
+    use crate::agent::pictures::PictureAt;
     use crate::session::SessionId;
+    use crate::testkit::pictures::png;
 
     fn line(kind: &str, payload: Value) -> Value {
         json!({ "timestamp": "2026-10-09T08:53:20.000Z", "type": kind, "payload": payload })
@@ -388,7 +448,11 @@ mod tests {
     fn read(reader: &mut Reader, from: usize, lines: &[Value]) -> Vec<BlockChange> {
         let mut changes = Vec::new();
         for (n, line) in lines.iter().enumerate() {
-            reader.line(from + n, line.to_string().as_bytes(), &mut changes);
+            let at = LineAt {
+                number: from + n,
+                start: 0,
+            };
+            reader.line(at, line.to_string().as_bytes(), &mut changes);
         }
         changes
     }
@@ -398,8 +462,10 @@ mod tests {
     fn told(changes: &[BlockChange]) -> Vec<(String, String)> {
         changes
             .iter()
-            .map(|change| {
-                let (BlockChange::New(block) | BlockChange::Changed(block)) = change;
+            .filter_map(|change| {
+                let (BlockChange::New(block) | BlockChange::Changed(block)) = change else {
+                    return None;
+                };
                 let told = match &block.body {
                     BlockBody::User { text } => format!("user: {text}"),
                     BlockBody::Assistant { text } => format!("assistant: {text}"),
@@ -415,7 +481,7 @@ mod tests {
                         format!("{name}({summary}) {state:?} {output:?}")
                     }
                 };
-                (block.id.clone(), told)
+                Some((block.id.clone(), told))
             })
             .collect()
     }
@@ -567,7 +633,9 @@ mod tests {
     }
 
     fn tool(change: &BlockChange) -> (&str, ToolState, &[FileEdit], &[TodoItem]) {
-        let (BlockChange::New(block) | BlockChange::Changed(block)) = change;
+        let (BlockChange::New(block) | BlockChange::Changed(block)) = change else {
+            panic!("{change:?} is no block");
+        };
         match &block.body {
             BlockBody::Tool {
                 summary,
@@ -578,6 +646,156 @@ mod tests {
             } => (summary, *state, edits, todos),
             other => panic!("{other:?} is no tool call"),
         }
+    }
+
+    /// Where the pictures of each block are, by its id: the line and the
+    /// pointer.
+    fn pictured(changes: &[BlockChange]) -> Vec<(String, Vec<(usize, String)>)> {
+        changes
+            .iter()
+            .filter_map(|change| {
+                let BlockChange::Pictured { id, at } = change else {
+                    return None;
+                };
+                let places = at.iter().map(|at| match at {
+                    PictureAt::Recorded { line, pointer } => (line.number, pointer.clone()),
+                    PictureAt::File(path) => panic!("no file: {path:?}"),
+                });
+                Some((id.clone(), places.collect()))
+            })
+            .collect()
+    }
+
+    fn data(bytes: &[u8]) -> String {
+        format!(
+            "data:image/png;base64,{}",
+            base64::prelude::BASE64_STANDARD.encode(bytes)
+        )
+    }
+
+    #[test]
+    fn a_prompts_pictures_go_with_its_words_and_codexs_own_do_not_show() {
+        let picture = data(&png(8, 6));
+        let attached = |text: &str| {
+            line(
+                "response_item",
+                json!({ "type": "message", "role": "user", "content": [
+                    { "type": "input_text", "text": "<image name=[Image #1] path=\"/tmp/a b.png\">" },
+                    { "type": "input_image", "image_url": picture, "detail": "original" },
+                    { "type": "input_text", "text": "</image>" },
+                    { "type": "input_text", "text": text },
+                ]}),
+            )
+        };
+        let next = line("event_msg", json!({ "type": "item_completed" }));
+        let at = |line: usize| vec![(line, "/payload/content/1/image_url".to_owned())];
+
+        let items = read(
+            &mut Reader::new("c"),
+            0,
+            &[
+                attached("[Image #1] why is it red?"),
+                next.clone(),
+                attached("[Image #1]"),
+                next.clone(),
+                given("and now?"),
+                next,
+            ],
+        );
+        assert_eq!(
+            told(&items),
+            told_as(&[
+                ("c:0", "user: why is it red?"),
+                ("c:2", "user: "),
+                ("c:4", "user: and now?"),
+            ])
+        );
+        assert_eq!(
+            pictured(&items),
+            [("c:0".to_owned(), at(0)), ("c:2".to_owned(), at(2))]
+        );
+
+        // Where the TUI's own record of a prompt is taken, the pictures are
+        // those of the item before it, for the first prompt and the next.
+        let shown = read(
+            &mut Reader::new("c"),
+            0,
+            &[
+                attached("[Image #1] red?"),
+                showed("[Image #1] red?"),
+                attached("[Image #1]"),
+                showed("[Image #1]"),
+                given("thanks"),
+                showed("thanks"),
+            ],
+        );
+        assert_eq!(
+            told(&shown),
+            told_as(&[
+                ("c:1", "user: red?"),
+                ("c:3", "user: "),
+                ("c:5", "user: thanks")
+            ])
+        );
+        assert_eq!(
+            pictured(&shown),
+            [("c:1".to_owned(), at(0)), ("c:3".to_owned(), at(2))]
+        );
+    }
+
+    #[test]
+    fn a_calls_pictures_are_in_its_output_and_a_made_one_is_a_call() {
+        let picture = data(&png(8, 6));
+        let image = json!({ "type": "input_image", "image_url": picture });
+        let call = |id: &str| {
+            line(
+                "response_item",
+                json!({ "type": "custom_tool_call", "name": "exec", "input": "look", "call_id": id }),
+            )
+        };
+        let output = |id: &str, output: Value| {
+            line(
+                "response_item",
+                json!({ "type": "custom_tool_call_output", "call_id": id, "output": output }),
+            )
+        };
+        let read = read(
+            &mut Reader::new("c"),
+            0,
+            &[
+                call("1"),
+                call("2"),
+                output(
+                    "1",
+                    json!([{ "type": "input_text", "text": "seen" }, image]),
+                ),
+                output("2", json!({ "content": [image], "success": true })),
+                line(
+                    "response_item",
+                    json!({ "type": "image_generation_call", "id": "ig", "status": "completed",
+                            "revised_prompt": "a red door", "result": picture.split_once(',').unwrap().1 }),
+                ),
+            ],
+        );
+        assert_eq!(
+            told(&read)[2..],
+            told_as(&[
+                ("c:0", "exec(look) Done Some(\"seen\")"),
+                ("c:1", "exec(look) Done None"),
+                ("c:4", "image_generation(a red door) Done None"),
+            ])
+        );
+        let place = |id: &str, line: usize, pointer: &str| {
+            (id.to_owned(), vec![(line, pointer.to_owned())])
+        };
+        assert_eq!(
+            pictured(&read),
+            [
+                place("c:0", 2, "/payload/output/1/image_url"),
+                place("c:1", 3, "/payload/output/content/0/image_url"),
+                place("c:4", 4, "/payload/result"),
+            ]
+        );
     }
 
     #[test]

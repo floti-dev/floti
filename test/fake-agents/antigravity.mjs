@@ -111,7 +111,8 @@
 //
 // Its input: bracketed paste, submitted by CR, its stop key Escape (which
 // declines what it asks or interrupts a running turn). Ctrl+C once arms its
-// exit and twice exits.
+// exit and twice exits. A paste that is a picture's path alone attaches the
+// picture.
 //
 // Commands typed at its prompt, as the other fakes have them:
 //   /exit, /crash [code], /busy <ms>|hold, /idle, /flood <n>, /shell <cmd>,
@@ -144,7 +145,7 @@ import {
   statSync,
   writeFileSync
 } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import {
   ENABLE_BRACKETED_PASTE,
@@ -152,6 +153,7 @@ import {
   holdWhile,
   InputReader,
   parseArgv,
+  PastedPictures,
   RunLog,
   runShell,
   UsageError,
@@ -638,10 +640,30 @@ function recordConversation() {
 
 recordConversation()
 
-/** A prompt as agy records it: what was typed, then what agy adds. */
+const pictures = new PastedPictures()
+
+/** Copies a picture beside the conversation, as agy keeps one. Its path. */
+function uploaded({ tag, path }) {
+  const folder = join(dirname(transcriptPath), '.user_uploaded')
+  mkdirSync(folder, { recursive: true })
+  const kept = join(folder, `uploaded_media_${tag.replace(/\D/g, '')}${extname(path)}`)
+  writeFileSync(kept, readFileSync(path))
+  return kept
+}
+
+/**
+ * A prompt as agy records it: what was typed, then what agy adds, the
+ * pictures attached among it.
+ */
 function wrapped(line) {
-  const metadata = `The current local time is: ${new Date().toISOString()}.`
-  return `<USER_REQUEST>\n${line}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n${metadata}\n</ADDITIONAL_METADATA>`
+  const attached = pictures.in(line)
+  let metadata = `The current local time is: ${new Date().toISOString()}.`
+  if (attached.length > 0) {
+    const listed = attached.map((picture) => `- ${uploaded(picture)}`).join('\n')
+    metadata += `\n\nThe user has uploaded ${String(attached.length)} image(s):\n${listed}\nYou can embed them.`
+  }
+  const typed = attached.reduce((text, { tag }) => text.replace(tag, ''), line).trim()
+  return `<USER_REQUEST>\n${attached.length > 0 ? typed : line}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n${metadata}\n</ADDITIONAL_METADATA>`
 }
 
 /** What was typed, out of a prompt as {@link wrapped} records it. */
@@ -1230,7 +1252,9 @@ function onPaste(text, withSubmit) {
     done = false
     report(['state=idle'])
   }
-  buffer += withSubmit ? `${text}\n` : text
+  const tag = withSubmit ? null : pictures.take(text)
+  if (tag !== null) buffer += `${tag} `
+  else buffer += withSubmit ? `${text}\n` : text
   drawPrompt()
 }
 

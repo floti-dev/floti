@@ -122,6 +122,12 @@ pub const MCP_TASKS_FROM: Version = Version(2, 1, 304);
 /// replaced by the measured value once the owner has run that measurement.
 pub const INPUT_PAUSE: Duration = Duration::from_millis(250);
 
+/// How long Claude Code is given to read a picture after the paste of its path:
+/// a chosen default, not a measurement. It reads the file, and makes a large one
+/// smaller, while it takes keys, so what follows too soon may be typed before
+/// the picture is attached.
+pub const PICTURE_PAUSE: Duration = Duration::from_secs(1);
+
 /// The Claude Code version [`INPUT_PAUSE`] was recorded against.
 pub const INPUT_PAUSE_RECORDED_ON: &str = "2.1.319";
 
@@ -670,6 +676,7 @@ impl AgentBackend for ClaudeCodeBackend {
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .taking_pictures(PICTURE_PAUSE)
                 .answering(Some(&PROMPT_KEYS)),
         )
     }

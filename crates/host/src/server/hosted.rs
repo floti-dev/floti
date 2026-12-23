@@ -248,6 +248,12 @@ impl Hosted {
         children.clear_unowned_notices(&ledger.store());
         // Children the keeper kept running are not news again.
         children.adopt(held.iter().copied());
+        children.break_off_begun(&ledger.store())?;
+        for session in sessions.list() {
+            if let Some(launch) = session.launch_folder() {
+                children.remove_unsent_pictures(&ledger.store(), session.id(), launch);
+            }
+        }
         let mut devices = Devices::default();
         for (kind, id, device) in opened {
             match kind {

@@ -11,6 +11,10 @@
 //! What an edit changes and the to-do list are in the arguments of their
 //! calls. An edit's are the text it replaces and the new one, with no line
 //! numbers.
+//!
+//! **No picture's bytes are in a transcript**, only paths: the pictures a
+//! person attached are files agy keeps with the conversation and names after
+//! the request, and one the agent read is the file its call was given.
 
 use std::collections::VecDeque;
 
@@ -19,12 +23,13 @@ use floti_protocol::channels::sessions::{
 };
 use serde_json::Value;
 
-use super::history::{asked, tool_name};
+use super::history::{asked, attached, tool_name};
 use crate::agent::edits;
 use crate::agent::live::{
-    BlockChange, RecordReader, block, parse_line, prompt, todo_list, tool_call, tool_result,
-    tool_subject, with_edits, with_todos,
+    BlockChange, LineAt, RecordReader, block, parse_line, prompt, tell, todo_list, tool_call,
+    tool_result, tool_subject, with_edits, with_todos,
 };
+use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::parse_instant;
 
 /// What says what a tool was called on, the most telling first.
@@ -51,6 +56,8 @@ struct Call {
     block: ConversationBlock,
     /// The to-do list it writes.
     todos: Vec<TodoItem>,
+    /// The picture it reads.
+    picture: Option<Picture>,
 }
 
 impl Reader {
@@ -72,7 +79,7 @@ impl Reader {
 }
 
 impl RecordReader for Reader {
-    fn line(&mut self, at: usize, line: &[u8], changes: &mut Vec<BlockChange>) {
+    fn line(&mut self, at: LineAt, line: &[u8], changes: &mut Vec<BlockChange>) {
         let Some(step) = parse_line(line) else {
             return;
         };
@@ -81,13 +88,15 @@ impl RecordReader for Reader {
             return;
         };
         let content = field("content").map(str::trim).unwrap_or_default();
-        let id = format!("{}:{at}", self.id);
+        let id = format!("{}:{}", self.id, at.number);
         match field("type") {
             Some("USER_INPUT") => {
                 self.give_up(changes);
                 let text = asked(content);
-                if !text.is_empty() {
-                    changes.push(BlockChange::New(prompt(id, when, text)));
+                let pictures: Vec<Picture> =
+                    attached(content).filter_map(pictures::named).collect();
+                if !text.is_empty() || !pictures.is_empty() {
+                    tell(BlockChange::New, prompt(id, when, text), pictures, changes);
                 }
             }
             Some("PLANNER_RESPONSE") => {
@@ -122,6 +131,10 @@ impl RecordReader for Reader {
                         todos: todos
                             .and_then(|steps| todo_list(steps, "title"))
                             .unwrap_or_default(),
+                        picture: args
+                            .get("Path")
+                            .filter(|_| name == "read_file")
+                            .and_then(|path| pictures::named(path.as_str()?)),
                     });
                     changes.push(BlockChange::New(block));
                 }
@@ -136,10 +149,13 @@ impl RecordReader for Reader {
                         output => output,
                     };
                     let mut block = tool_result(call.block, failed, output);
+                    let mut picture = None;
                     if !failed {
                         block = with_todos(block, call.todos);
+                        picture = call.picture;
                     }
-                    changes.push(BlockChange::Changed(block));
+                    let pictures = picture.into_iter().collect();
+                    tell(BlockChange::Changed, block, pictures, changes);
                 }
             }
             _ => {}
@@ -211,6 +227,7 @@ mod tests {
 
     use super::*;
     use crate::agent::live::{peer_message, todo};
+    use crate::agent::pictures::PictureAt;
     use crate::session::SessionId;
 
     fn step(kind: &str, extra: Value) -> Value {
@@ -227,6 +244,10 @@ mod tests {
         let mut reader = Reader::new("C");
         let mut changes = Vec::new();
         for (at, step) in steps.iter().enumerate() {
+            let at = LineAt {
+                number: at,
+                start: 0,
+            };
             reader.line(at, step.to_string().as_bytes(), &mut changes);
         }
         changes
@@ -330,6 +351,80 @@ mod tests {
                     "c:1.2",
                     call("docs/find", "tail", Failed, Some("no server"))
                 ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_picture_is_the_file_attached_or_read() {
+        let dirs = crate::testkit::TestDirs::new();
+        let path = |name: &str| dirs.root().join(name).to_string_lossy().into_owned();
+        let (one, two) = (path("uploaded one.png"), path("two.jpg"));
+        let asking = |text: &str| {
+            let content = format!(
+                "<USER_REQUEST>\n{text}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nThe time is now.\n\n\
+                 The user has uploaded 2 image(s):\n- {one}\n- {two}\nYou can embed this image.\n- {two}\n\
+                 </ADDITIONAL_METADATA>"
+            );
+            step("USER_INPUT", json!({ "content": content }))
+        };
+        let looking = |name: &str, file: &str| {
+            step(
+                "PLANNER_RESPONSE",
+                json!({ "tool_calls": [{ "name": name, "args": { "Path": file } }] }),
+            )
+        };
+        let ask = "- mine.png\nThe user has uploaded 1 image(s):\n- not/one.png";
+        let changes = read(&[
+            asking(ask),
+            asking(""),
+            looking("read_file", &one),
+            step("GENERIC", json!({ "content": "" })),
+            looking("read_file", &one),
+            step("GENERIC", json!({ "status": "ERROR" })),
+            looking("write_file", &one),
+            step("GENERIC", json!({})),
+        ]);
+        let files = |names: &[&String]| -> Vec<PictureAt> {
+            names
+                .iter()
+                .map(|name| PictureAt::File(name.into()))
+                .collect()
+        };
+        let mut at = Vec::new();
+        let mut shown = Vec::new();
+        for change in changes {
+            match change {
+                BlockChange::Pictured { id, at: places } => at.push((id, places)),
+                BlockChange::New(block) | BlockChange::Changed(block) => {
+                    let types: Vec<String> = block
+                        .pictures
+                        .into_iter()
+                        .map(|picture| picture.media_type)
+                        .collect();
+                    if let BlockBody::User { text } = block.body {
+                        shown.push((text, types));
+                    } else if !types.is_empty() {
+                        shown.push((block.id, types));
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            at,
+            [
+                ("c:0".to_owned(), files(&[&one, &two])),
+                ("c:1".to_owned(), files(&[&one, &two])),
+                ("c:2.0".to_owned(), files(&[&one])),
+            ]
+        );
+        let (png, jpeg) = ("image/png".to_owned(), "image/jpeg".to_owned());
+        assert_eq!(
+            shown,
+            [
+                (ask.to_owned(), vec![png.clone(), jpeg.clone()]),
+                (String::new(), vec![png.clone(), jpeg]),
+                ("c:2.0".to_owned(), vec![png]),
             ]
         );
     }

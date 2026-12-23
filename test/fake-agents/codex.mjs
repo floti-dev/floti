@@ -100,7 +100,8 @@
 //
 // Its input: bracketed paste, submitted by CR, its stop key Escape (which
 // ends a running turn as an interrupt). An LF is a line break in the
-// composer. Ctrl-C quits.
+// composer. Ctrl-C quits. A paste that is a picture's path alone attaches the
+// picture.
 //
 // Commands typed at its prompt, as the other fake has them:
 //   /exit, /crash [code], /busy <ms>|hold, /idle, /flood <n>, /shell <cmd>,
@@ -148,6 +149,7 @@ import {
   holdWhile,
   InputReader,
   parseArgv,
+  PastedPictures,
   RunLog,
   runShell,
   UsageError,
@@ -1317,6 +1319,18 @@ function todo(line, text) {
   turnEnded()
 }
 
+const pictures = new PastedPictures()
+
+/** The parts of a prompt's item: each picture between its tags, then the text. */
+function promptParts(line) {
+  const attached = pictures.in(line).flatMap(({ tag, path, type, data }) => [
+    { type: 'input_text', text: `<image name=${tag} path="${path}">` },
+    { type: 'input_image', image_url: `data:${type};base64,${data}`, detail: 'original' },
+    { type: 'input_text', text: '</image>' }
+  ])
+  return [...attached, { type: 'input_text', text: line }]
+}
+
 /** A prompt, as a turn: working, recorded in the rollout as Codex records one, answered, done. */
 function prompt(line) {
   turnBegan()
@@ -1326,7 +1340,7 @@ function prompt(line) {
     const context = `<environment_context>\n  <cwd>${cwd}</cwd>\n</environment_context>`
     appendRollout('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: context }] })
   }
-  appendRollout('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: line }] })
+  appendRollout('response_item', { type: 'message', role: 'user', content: promptParts(line) })
   appendRollout('event_msg', { type: 'user_message', message: line, images: [] })
   appendRollout('response_item', {
     type: 'reasoning',
@@ -1366,7 +1380,9 @@ function onPaste(text, withSubmit) {
     done = false
     report(['state=idle'])
   }
-  buffer += withSubmit ? `${text}\n` : text
+  const tag = withSubmit ? null : pictures.take(text)
+  if (tag !== null) buffer += `${tag} `
+  else buffer += withSubmit ? `${text}\n` : text
   drawPrompt()
 }
 

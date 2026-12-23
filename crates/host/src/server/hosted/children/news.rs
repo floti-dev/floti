@@ -826,6 +826,7 @@ impl Hosted {
             Ok(None) => {}
             Err(err) => log_line!("floti host: {err}"),
         }
+        self.children.pictures.forget(child);
         // What was queued for it is never delivered: no delivered news comes.
         match super::queue::drop_waiting(&self.ledger.store(), child) {
             Ok(0) => {}

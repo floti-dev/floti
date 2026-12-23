@@ -86,6 +86,7 @@
 // a read of its own after a pause. Text submitted while a turn runs is queued
 // and taken as the next turn once that one ends. The run log records each
 // (`pastes`, `submitKeys`, `prompts`, `queued`, `interrupts`; `common.mjs`).
+// A paste that is a picture's path alone attaches the picture.
 // It reports idle only once it reads what is typed, raw, as the real CLI
 // does: text typed sooner would meet a terminal still in line mode, which
 // turns CR into LF. A number in `<config>/fake-start-delay-ms` makes getting
@@ -206,6 +207,7 @@ import {
   holdWhile,
   InputReader,
   parseArgv,
+  PastedPictures,
   RunLog,
   runShell,
   UsageError,
@@ -1042,6 +1044,9 @@ function writeKey() {
   writeFileSync(keyFile, JSON.stringify({ peerToken: `fake-peer-token-${String(process.pid)}`, procStartFt: '0' }))
 }
 
+const pictures = new PastedPictures()
+
+/** A prompt's row: its text, and the pictures pasted into it as parts after it. */
 function recordPrompt(text) {
   const timestamp = Date.now()
   mkdirSync(configDir, { recursive: true })
@@ -1049,7 +1054,10 @@ function recordPrompt(text) {
     join(configDir, 'history.jsonl'),
     JSON.stringify({ display: text, pastedContents: {}, timestamp, project: cwd, sessionId }) + '\n'
   )
-  recordRow('user', text)
+  const attached = pictures
+    .in(text)
+    .map(({ type, data }) => ({ type: 'image', source: { type: 'base64', media_type: type, data } }))
+  recordRow('user', attached.length === 0 ? text : [{ type: 'text', text }, ...attached])
   recordRow('assistant', [{ type: 'text', text: `You said: ${text}` }])
 }
 
@@ -1750,11 +1758,19 @@ function onStop() {
   endTurn(runningTurns[0], 'Interrupted.')
 }
 
-/** A paste: one block into the prompt, newlines and all, submitting nothing. */
+/**
+ * A paste: one block into the prompt, newlines and all, submitting nothing.
+ * One that is a picture's path alone attaches the picture.
+ */
 function onPaste(text, withSubmit) {
   log.pastes.push({ text, withSubmit })
   saveLog()
   if (asking) return
+  const tag = withSubmit ? null : pictures.take(text)
+  if (tag !== null) {
+    buffer += tag
+    return drawPrompt()
+  }
   // A submit key that came with the paste is part of it, as a line break.
   buffer += withSubmit ? `${text}\n` : text
   drawPrompt()

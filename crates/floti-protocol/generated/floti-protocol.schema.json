@@ -2387,6 +2387,10 @@
         "text": {
           "type": "string"
         },
+        "unsure": {
+          "description": "It may not have been submitted, or only in part: a person typed in the\nsession's terminal, a prompt opened, or the session or the host ended,\nafter its typing began and before the host knew it done. Nothing more of\nit is typed. Only ever true of one that is `dropped`, and left out when\nit is not. Added in 4.19.",
+          "type": "boolean"
+        },
         "waitsFor": {
           "anyOf": [
             {
@@ -2427,7 +2431,7 @@
         },
         {
           "const": "dropped",
-          "description": "The session ended before it could be typed.",
+          "description": "It will not be typed: the session ended first, one of its pictures was\ngone, or its typing was broken off ([`ClientMessage::unsure`]).",
           "type": "string"
         }
       ]

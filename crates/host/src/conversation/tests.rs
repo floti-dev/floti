@@ -5,7 +5,8 @@
 use std::fs::OpenOptions;
 use std::io::Write as _;
 
-use floti_protocol::channels::sessions::{EditChange, TodoState};
+use base64::prelude::{BASE64_STANDARD, Engine as _};
+use floti_protocol::channels::sessions::{BlockPicture, EditChange, TodoState};
 use serde_json::json;
 
 use super::*;
@@ -13,7 +14,7 @@ use crate::agent::edits;
 use crate::agent::live::{todo, tool_call, with_edits, with_todos};
 use crate::agent::{ClaudeCodeBackend, claude_code::ClaudeCodeSettings};
 use crate::platform::process_tree::Native as NativeTree;
-use crate::testkit::TestDirs;
+use crate::testkit::{TestDirs, pictures};
 
 const ID: &str = "0b9e2f6a-1c1d-4a57-9d2e-5c0f3a7b8d10";
 
@@ -126,6 +127,54 @@ fn a_tail_reads_the_record_once_then_only_what_was_added() {
     );
     let (blocks, _) = tail.latest();
     assert_eq!(blocks[1], changed[0]);
+}
+
+/// The result of the call `of`: a picture of `bytes`, called a `kind`.
+fn seen(uuid: &str, of: &str, kind: &str, bytes: &[u8]) -> String {
+    let data = BASE64_STANDARD.encode(bytes);
+    row(
+        "user",
+        uuid,
+        json!([{ "type": "tool_result", "tool_use_id": of, "content": [
+            { "type": kind, "source": { "type": "base64", "data": data } },
+        ]}]),
+    )
+}
+
+#[test]
+fn a_picture_is_read_from_the_line_it_was_found_in_however_the_record_grew() {
+    let fx = Fixture::new();
+    let mut tail = fx.tail();
+    let read = |tail: &Tail, block: &str| {
+        let (record, at) = tail.picture(block, 0)?;
+        Some(picture::piece(&record, &at, 0, &[]).map(|piece| piece.body.0))
+    };
+    let (one, two) = (pictures::png(1, 1), pictures::png(2, 2));
+    fx.write(&(prompt("ué") + &call("a1") + &seen("r1", "a1", "image", &one) + &call("a2")));
+    tail.read().unwrap();
+    assert_eq!(read(&tail, "a1:0"), Some(Ok(one.clone())));
+    assert_eq!(read(&tail, "a2:0"), None, "not read yet");
+    assert_eq!(read(&tail, "ué:0"), None);
+
+    fx.write(&seen("r2", "a2", "image", &two));
+    let Found::More { changed, .. } = tail.read().unwrap() else {
+        panic!("the record grew");
+    };
+    assert_eq!(changed[0].pictures.len(), 1);
+    assert_eq!(read(&tail, "a2:0"), Some(Ok(two)));
+    // Every block's stay known, past the latest ones a client is given.
+    let later: String = (0..=CONVERSATION_BLOCKS)
+        .map(|n| prompt(&format!("p{n}")))
+        .collect();
+    fx.write(&later);
+    tail.read().unwrap();
+    assert!(!ids(&tail.latest().0).contains(&"a1:0"));
+    assert_eq!(read(&tail, "a1:0"), Some(Ok(one)));
+    assert_eq!(tail.picture("a1:0", 1), None);
+
+    // Rewritten since: what is at that line now is no picture.
+    std::fs::write(&fx.file, prompt("u9").repeat(9)).unwrap();
+    assert!(read(&tail, "a1:0").unwrap().is_err());
 }
 
 #[test]
@@ -301,7 +350,7 @@ fn blocks_that_would_not_fit_a_message_are_fewer_or_split() {
 }
 
 #[test]
-fn blocks_with_edits_and_to_dos_are_split_so_each_message_is_under_its_limit() {
+fn blocks_with_edits_to_dos_and_pictures_are_split_so_each_message_is_under_its_limit() {
     // As many lines as a block carries, which is where their encoding
     // weighs the most against their text, and as many files and to-dos.
     let lines = vec![edits::of_content(
@@ -311,13 +360,23 @@ fn blocks_with_edits_and_to_dos_are_split_so_each_message_is_under_its_limit() {
     )];
     let files = vec![edits::of_content("b.rs", EditChange::Added, "x"); 400];
     let list = vec![todo("t", TodoState::Now); 400];
+    let picture = BlockPicture {
+        media_type: "image/jpeg".to_owned(),
+        bytes: Some(u64::from(u32::MAX)),
+        width: Some(u32::MAX),
+        height: Some(u32::MAX),
+    };
     let blocks: Vec<ConversationBlock> = (0..600)
         .map(|n| {
             let call = tool_call(n.to_string(), 1, "Edit", "a.rs");
             match n % 3 {
                 0 => with_edits(call, lines.clone()),
                 1 => with_edits(call, files.clone()),
-                _ => with_todos(call, list.clone()),
+                _ if n % 2 == 0 => with_todos(call, list.clone()),
+                _ => ConversationBlock {
+                    pictures: vec![picture.clone(); 400],
+                    ..call
+                },
             }
         })
         .collect();
@@ -329,4 +388,42 @@ fn blocks_with_edits_and_to_dos_are_split_so_each_message_is_under_its_limit() {
         assert!(encoded.len() <= MESSAGE_BYTES, "{} bytes", encoded.len());
     }
     assert_eq!(runs.concat(), blocks);
+}
+
+/// Run only on request, through `pnpm test:speed` (docs/TESTING.md).
+mod speed {
+    use super::*;
+
+    /// What a picture costs a tail is the look at its first bytes. The same
+    /// record with parts no reader takes for pictures is the measure, so the
+    /// budget holds on any machine.
+    #[test]
+    #[ignore = "a speed budget: runs only on request, through `pnpm test:speed`"]
+    fn a_record_full_of_pictures_is_read_as_fast_as_one_without() {
+        let mut whole = pictures::jpeg(1600, 900, 2_000);
+        whole.resize(300 * 1024, 0x5a);
+        let best = |bytes: &[u8]| {
+            let fx = Fixture::new();
+            for n in 0..200 {
+                let of = format!("a{n}");
+                fx.write(&(call(&of) + &seen(&format!("r{n}"), &of, "image", bytes)));
+            }
+            let read = || {
+                let mut tail = fx.tail();
+                let from = Instant::now();
+                tail.read().unwrap();
+                let took = from.elapsed();
+                (took, tail.latest().0[0].pictures.len())
+            };
+            (0..8).map(|_| read()).min().unwrap()
+        };
+        let (with, found) = best(&whole);
+        assert_eq!(found, 1);
+        // The first byte is what makes it a picture.
+        whole[0] = 0;
+        let (without, found) = best(&whole);
+        assert_eq!(found, 0);
+        println!("200 pictures of 300 KB: {with:?}, and {without:?} as anything else");
+        assert!(with < without.mul_f64(1.25), "{with:?} against {without:?}");
+    }
 }

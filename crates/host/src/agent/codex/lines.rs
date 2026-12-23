@@ -17,6 +17,8 @@ use std::path::Path;
 use ruzstd::decoding::errors::{FrameDecoderError, ReadFrameHeaderError};
 use ruzstd::decoding::{BlockDecodingStrategy, FrameDecoder};
 
+use crate::agent::live::LineAt;
+
 /// The longest line kept. Codex writes a tool's whole output, and an image
 /// as base64, on one line; a line past this is no turn anybody wants to
 /// read again, and is passed over rather than held.
@@ -69,8 +71,8 @@ pub(crate) fn for_each_line(
     encoding: Encoding,
     mut each: impl FnMut(usize, &[u8]),
 ) -> io::Result<()> {
-    for_each_line_from(file, encoding, 0, 0, |at, line| {
-        each(at, line);
+    for_each_line_from(file, encoding, LineAt::default(), |at, line| {
+        each(at.number, line);
         ControlFlow::Continue(())
     })
     .map(drop)
@@ -86,38 +88,36 @@ pub(crate) struct LinesRead {
     pub lines: usize,
 }
 
-/// [`for_each_line`] past the first `from` bytes of `file`, which hold its
-/// first `before` lines, until `each` breaks. A compressed file is only read
-/// from its start.
+/// [`for_each_line`] from the line `from` of `file` on, until `each` breaks.
+/// A compressed file is only read from its start.
 pub(crate) fn for_each_line_from(
     file: &Path,
     encoding: Encoding,
-    from: u64,
-    before: usize,
-    each: impl FnMut(usize, &[u8]) -> ControlFlow<()>,
+    from: LineAt,
+    each: impl FnMut(LineAt, &[u8]) -> ControlFlow<()>,
 ) -> io::Result<LinesRead> {
     let mut opened = File::open(file)?;
     match encoding {
         Encoding::Plain => {
-            opened.seek(SeekFrom::Start(from))?;
-            split_lines(BufReader::new(opened), MAX_LINE, before, each)
+            opened.seek(SeekFrom::Start(from.start))?;
+            split_lines(BufReader::new(opened), MAX_LINE, from, each)
         }
         Encoding::Zstd => split_lines(
             BufReader::new(Frames::new(BufReader::new(opened))),
             MAX_LINE,
-            0,
+            LineAt::default(),
             each,
         ),
     }
 }
 
-/// Cuts `reader` into lines at `\n`, the first the file's line `first`,
+/// Cuts `reader` into lines at `\n`, the first of them the file's line `first`,
 /// keeping at most `max_line` bytes of one at a time.
 fn split_lines(
     mut reader: impl BufRead,
     max_line: usize,
-    first: usize,
-    mut each: impl FnMut(usize, &[u8]) -> ControlFlow<()>,
+    first: LineAt,
+    mut each: impl FnMut(LineAt, &[u8]) -> ControlFlow<()>,
 ) -> io::Result<LinesRead> {
     let mut line = Vec::new();
     let mut overlong = false;
@@ -149,7 +149,10 @@ fn split_lines(
         reader.consume(used);
         begun += used as u64;
         if ended {
-            let at = first + read.lines;
+            let at = LineAt {
+                number: first.number + read.lines,
+                start: first.start + read.bytes,
+            };
             read.lines += 1;
             read.bytes += std::mem::take(&mut begun);
             if !overlong && each(at, &line).is_break() {
@@ -265,8 +268,12 @@ mod tests {
         first: usize,
     ) -> (Vec<(usize, String)>, io::Result<LinesRead>) {
         let mut seen = Vec::new();
+        let first = LineAt {
+            number: first,
+            start: 0,
+        };
         let result = split_lines(bytes, max_line, first, |at, line| {
-            seen.push((at, String::from_utf8_lossy(line).into_owned()));
+            seen.push((at.number, String::from_utf8_lossy(line).into_owned()));
             ControlFlow::Continue(())
         });
         (seen, result)
@@ -317,8 +324,13 @@ mod tests {
     fn a_read_that_goes_on_counts_from_the_line_it_is_given_and_stops_where_it_is_told() {
         let (seen, _) = lines_of(b"four\nfive\n", 64, 3);
         assert_eq!(seen, [(3, "four".to_owned()), (4, "five".to_owned())]);
-        let read = split_lines(&b"a\nbb\nc\n"[..], 64, 0, |at, _| {
-            if at == 1 {
+        let from = LineAt {
+            number: 7,
+            start: 40,
+        };
+        let read = split_lines(&b"a\nbb\nc\n"[..], 64, from, |at, _| {
+            if at.number == 8 {
+                assert_eq!(at.start, 42);
                 ControlFlow::Break(())
             } else {
                 ControlFlow::Continue(())
@@ -335,12 +347,19 @@ mod tests {
         // arrives in pieces, as it would from a large file.
         let reader = BufReader::with_capacity(7, text.as_bytes());
         let mut seen = Vec::new();
-        split_lines(reader, 16, 0, |at, line| {
-            seen.push((at, String::from_utf8_lossy(line).into_owned()));
+        split_lines(reader, 16, LineAt::default(), |at, line| {
+            seen.push((
+                at.number,
+                at.start,
+                String::from_utf8_lossy(line).into_owned(),
+            ));
             ControlFlow::Continue(())
         })
         .unwrap();
-        assert_eq!(seen, [(0, "short".to_owned()), (2, "after".to_owned())]);
+        assert_eq!(
+            seen,
+            [(0, 0, "short".to_owned()), (2, 47, "after".to_owned())]
+        );
     }
 
     #[test]

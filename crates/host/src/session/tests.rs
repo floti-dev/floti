@@ -919,7 +919,9 @@ fn only_a_clients_keys_mark_a_person_typed_and_a_parents_text_and_a_terminals_re
     assert!(!session.person_typed());
 
     // A parent's text is not a person typing.
-    session.type_for_parent(b"from the parent\r").unwrap();
+    session
+        .type_for_parent(b"from the parent\r", Over::Nobody)
+        .unwrap();
     assert!(!session.person_typed());
     // Nor is what a client's terminal answers its program with.
     session.input(A, b"\x1b[12;40R\x1b[?62;4c\x1b[I").unwrap();
@@ -942,6 +944,9 @@ fn only_a_clients_keys_mark_a_person_typed_and_a_parents_text_and_a_terminals_re
     // A key is, until the session's turn ends.
     session.input(A, b"x").unwrap();
     assert!(session.person_typed());
+    // What a parent types over nobody is held back from then on.
+    assert!(!session.type_for_parent(b"y", Over::Nobody).unwrap());
+    assert!(session.type_for_parent(b"y", Over::Anybody).unwrap());
     session.turn_ended();
     assert!(!session.person_typed());
     // It holds back an answer meant for what was there before it, even then.

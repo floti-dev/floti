@@ -11,6 +11,10 @@
 //! schedule in that pause still reads them together, so the host presses the
 //! key once more when no turn shows within [`AgentInput::turn_shows_within`].
 //!
+//! An agent that takes pictures attaches one when a paste holds nothing but its
+//! path, so a backend says how long it is given to read each
+//! ([`AgentInput::picture_pause`]).
+//!
 //! A backend also says which keys answer its permission prompt for a client,
 //! and for which tools ([`PromptKeys`]).
 //!
@@ -24,6 +28,8 @@
 use std::time::Duration;
 
 use floti_protocol::channels::sessions::PromptAnswer;
+
+use super::rules::PathStyle;
 
 /// What a terminal sends before pasted text.
 pub const PASTE_OPEN: &[u8] = b"\x1b[200~";
@@ -52,6 +58,10 @@ pub struct AgentInput {
     /// whose signals are not known to show each turn (a plain command line):
     /// it gets neither the second key nor the wait.
     pub turn_shows_within: Option<Duration>,
+    /// How long the agent is given to read a picture after the paste of its
+    /// path and before what is typed next, or `None` for an agent that is not
+    /// known to take a picture so: it is sent none.
+    pub picture_pause: Option<Duration>,
     /// The keys that answer the agent's own permission prompt for a client,
     /// or none for an agent whose prompts are answered in its terminal only.
     pub prompts: Option<&'static PromptKeys>,
@@ -112,7 +122,16 @@ impl AgentInput {
             stop: stop.map(<[u8]>::to_vec),
             pause,
             turn_shows_within: Some(turn_shows_within),
+            picture_pause: None,
             prompts: None,
+        }
+    }
+
+    /// With pictures taken as pasted paths, `pause` after each.
+    pub fn taking_pictures(self, pause: Duration) -> Self {
+        Self {
+            picture_pause: Some(pause),
+            ..self
         }
     }
 
@@ -145,6 +164,7 @@ impl AgentInput {
             stop,
             pause: PLAIN_PAUSE,
             turn_shows_within: None,
+            picture_pause: None,
             prompts: None,
         }))
     }
@@ -175,6 +195,24 @@ impl AgentInput {
         }
         bytes.extend_from_slice(&self.paste_close);
         bytes
+    }
+}
+
+/// The file at `path` as this OS's terminals write one dropped on them, which
+/// is how an agent knows a pasted path: in double quotes on Windows where it
+/// has a space, and with a backslash before each character a shell would not
+/// take as it is elsewhere.
+pub fn dropped_path(path: &str, style: PathStyle) -> String {
+    match style {
+        PathStyle::Windows if path.contains(' ') => format!("\"{path}\""),
+        PathStyle::Windows => path.to_owned(),
+        PathStyle::Posix => path
+            .chars()
+            .flat_map(|c| {
+                let plain = c.is_alphanumeric() || "/._-+,:@%".contains(c);
+                (!plain).then_some('\\').into_iter().chain([c])
+            })
+            .collect(),
     }
 }
 
@@ -275,6 +313,26 @@ mod tests {
     }
 
     #[test]
+    fn a_path_is_written_as_a_terminal_writes_a_dropped_file() {
+        for (style, path, written) in [
+            (PathStyle::Windows, r"C:\one\a.png", r"C:\one\a.png"),
+            (
+                PathStyle::Windows,
+                r"C:\some one\a.png",
+                r#""C:\some one\a.png""#,
+            ),
+            (PathStyle::Posix, "/one/a-1.png", "/one/a-1.png"),
+            (
+                PathStyle::Posix,
+                "/some one/é(1)'s.png",
+                r"/some\ one/é\(1\)\'s.png",
+            ),
+        ] {
+            assert_eq!(dropped_path(path, style), written);
+        }
+    }
+
+    #[test]
     fn the_words_are_turned_into_bytes_in_any_case() {
         for (word, bytes) in [
             ("enter", &b"\r"[..]),
@@ -324,6 +382,8 @@ mod tests {
         // No bound: its submit word is never pressed a second time, and an
         // interrupt does not wait for its signals.
         assert_eq!(input.turn_shows_within, None);
+        // Nothing says that it takes a pasted path as a picture.
+        assert_eq!(input.picture_pause, None);
     }
 
     #[test]

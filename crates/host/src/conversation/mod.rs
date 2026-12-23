@@ -22,10 +22,15 @@
 //! What a line means is the backend's ([`crate::agent::live`]). [`page`]
 //! reads a conversation once for the blocks before one a client has.
 //! [`watch`] says when a record may have grown.
+//!
+//! **Of a picture only its place in the record is kept** ([`PictureAt`]), for
+//! every block of the conversation, so a client's request for one reads that
+//! line or file and nothing else ([`picture`]).
 
+pub mod picture;
 mod watch;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::ControlFlow;
@@ -40,7 +45,8 @@ use floti_protocol::channels::sessions::{
 
 use crate::agent::AgentBackend;
 use crate::agent::codex::lines::{self, Encoding};
-use crate::agent::live::{BlockChange, LiveConversations, RecordReader};
+use crate::agent::live::{BlockChange, LineAt, LiveConversations, RecordReader};
+use crate::agent::pictures::PictureAt;
 use crate::{Error, Result};
 
 pub use watch::{RecordWatch, Watched};
@@ -62,7 +68,7 @@ const SEARCH_EVERY: Duration = Duration::from_secs(30);
 /// names of its fields.
 const BLOCK_OVERHEAD: usize = 256;
 
-/// What an edit, a hunk of one or a to-do takes besides its texts.
+/// What an edit, a hunk of one, a to-do or a picture takes besides its texts.
 const PART_OVERHEAD: usize = 96;
 
 /// What a line of a hunk takes besides its text.
@@ -92,7 +98,7 @@ fn weight(block: &ConversationBlock) -> usize {
                     .sum::<usize>()
         }
     };
-    BLOCK_OVERHEAD + block.id.len() + texts
+    BLOCK_OVERHEAD + block.id.len() + PART_OVERHEAD * block.pictures.len() + texts
 }
 
 fn edit_weight(edit: &FileEdit) -> usize {
@@ -210,28 +216,28 @@ pub enum Found {
 /// How far into a record a tail has read.
 struct Place {
     file: PathBuf,
-    /// The byte after the last line read.
-    offset: u64,
-    /// How many lines are before it.
-    lines: usize,
+    /// The line after the last one read.
+    next: LineAt,
     /// The bytes just before it, as they were read.
     mark: Vec<u8>,
     /// The file's length and time when it was read to its end.
     stamp: Option<(u64, Option<SystemTime>)>,
     reader: Box<dyn RecordReader>,
     window: Window,
+    /// Where the pictures of each block that has any are, by its id.
+    pictures: HashMap<String, Vec<PictureAt>>,
 }
 
 impl Place {
     fn at_start_of(file: PathBuf, reader: Box<dyn RecordReader>) -> Self {
         Self {
             file,
-            offset: 0,
-            lines: 0,
+            next: LineAt::default(),
             mark: Vec::new(),
             stamp: None,
             reader,
             window: Window::new(CONVERSATION_BLOCKS),
+            pictures: HashMap::new(),
         }
     }
 }
@@ -301,6 +307,14 @@ impl Tail {
                 )
             },
         )
+    }
+
+    /// Where picture `index` of block `block` is, and the record it is in or
+    /// named by, as far as the record was read.
+    pub fn picture(&self, block: &str, index: usize) -> Option<(PathBuf, PictureAt)> {
+        let place = self.place.as_ref()?;
+        let at = place.pictures.get(block)?.get(index)?;
+        Some((place.file.clone(), at.clone()))
     }
 
     /// Reads what the record has now that it did not at the last read.
@@ -383,41 +397,45 @@ impl Tail {
         let mut new: Vec<ConversationBlock> = Vec::new();
         let mut changed: Vec<ConversationBlock> = Vec::new();
         let mut changes = Vec::new();
-        let (reader, window) = (&mut place.reader, &mut place.window);
-        let read = lines::for_each_line_from(
-            &place.file,
-            encoding_of(&place.file),
-            place.offset,
-            place.lines,
-            |at, line| {
-                reader.line(at, line, &mut changes);
-                for change in changes.drain(..) {
-                    match change {
-                        BlockChange::New(block) => {
-                            if !afresh {
-                                new.push(block.clone());
-                            }
-                            window.push(block);
+        let Place {
+            file,
+            next,
+            reader,
+            window,
+            pictures,
+            ..
+        } = &mut place;
+        let read = lines::for_each_line_from(file, encoding_of(file), *next, |at, line| {
+            reader.line(at, line, &mut changes);
+            for change in changes.drain(..) {
+                match change {
+                    BlockChange::New(block) => {
+                        if !afresh {
+                            new.push(block.clone());
                         }
-                        BlockChange::Changed(block) => {
-                            window.change(&block);
-                            if afresh {
-                                continue;
-                            }
-                            match new.iter_mut().rev().find(|given| given.id == block.id) {
-                                Some(given) => *given = block,
-                                None => changed.push(block),
-                            }
+                        window.push(block);
+                    }
+                    BlockChange::Changed(block) => {
+                        window.change(&block);
+                        if afresh {
+                            continue;
+                        }
+                        match new.iter_mut().rev().find(|given| given.id == block.id) {
+                            Some(given) => *given = block,
+                            None => changed.push(block),
                         }
                     }
+                    BlockChange::Pictured { id, at } => {
+                        pictures.insert(id, at);
+                    }
                 }
-                ControlFlow::Continue(())
-            },
-        )
+            }
+            ControlFlow::Continue(())
+        })
         .map_err(failed(&place.file))?;
-        place.offset += read.bytes;
-        place.lines += read.lines;
-        place.mark = mark_before(&place.file, place.offset).map_err(failed(&place.file))?;
+        place.next.start += read.bytes;
+        place.next.number += read.lines;
+        place.mark = mark_before(&place.file, place.next.start).map_err(failed(&place.file))?;
         place.stamp = stamp;
         self.place = Some(place);
         Ok(if afresh {
@@ -453,7 +471,7 @@ pub fn page(
     let mut window = Window::new(limit.clamp(1, CONVERSATION_BLOCKS));
     let mut reached = false;
     let mut changes = Vec::new();
-    lines::for_each_line_from(file, encoding_of(file), 0, 0, |at, line| {
+    lines::for_each_line_from(file, encoding_of(file), LineAt::default(), |at, line| {
         reader.line(at, line, &mut changes);
         for change in changes.drain(..) {
             match change {
@@ -464,7 +482,7 @@ pub fn page(
                         window.push(block);
                     }
                 }
-                BlockChange::New(_) => {}
+                BlockChange::New(_) | BlockChange::Pictured { .. } => {}
                 BlockChange::Changed(block) => window.change(&block),
             }
         }
@@ -528,8 +546,8 @@ fn encoding_of(file: &Path) -> Encoding {
 /// with nothing but more after it.
 fn continues(place: &Place, len: u64) -> io::Result<bool> {
     Ok(encoding_of(&place.file) == Encoding::Plain
-        && len >= place.offset
-        && mark_before(&place.file, place.offset)? == place.mark)
+        && len >= place.next.start
+        && mark_before(&place.file, place.next.start)? == place.mark)
 }
 
 /// The bytes of `file` just before `offset`; none for a compressed one,

@@ -55,6 +55,7 @@ pub mod kept_version;
 pub mod launch_folder;
 pub mod live;
 pub mod lock_registry;
+pub mod pictures;
 mod plain;
 pub mod rules;
 pub mod transcript;
