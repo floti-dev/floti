@@ -1,12 +1,14 @@
-//! Nothing types into a session but a client's own keys and a parent's send to
-//! its own child.
+//! Nothing types into a session but a client's own keys, a client's answer to
+//! its prompt and a parent's send to its own child.
 //!
-//! A session's input has two doors: `Session::input`, which a client's
-//! terminal reaches through the connection, and `Session::type_for_parent`,
-//! which `agents_send` alone calls on a child its caller started. This test
-//! reads the host's sources and fails naming each place that reaches either
-//! door from anywhere else, or writes to a session's terminal some other way.
-//! A new way to type into a session is a decision to take in this test.
+//! A session's input has three doors: `Session::input`, which a client's
+//! terminal reaches through the connection; `Session::press_untouched`, the
+//! key of a client's answer to a permission prompt, which `children/prompts.rs`
+//! alone calls; and `Session::type_for_parent`, which `agents_send` alone calls
+//! on a child its caller started. This test reads the host's sources and fails
+//! naming each place that reaches a door from anywhere else, or writes to a
+//! session's terminal some other way. A new way to type into a session is a
+//! decision to take in this test.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -46,6 +48,11 @@ const DOORS: &[Door] = &[
         allowed: &["server/connection.rs", "keeper/serve.rs", "session/live.rs"],
     },
     Door {
+        what: "answers a session's prompt for a client (press_untouched)",
+        pattern: "press_untouched(",
+        allowed: &["session/live.rs", "server/hosted/children/prompts.rs"],
+    },
+    Door {
         what: "opens a session's terminal for writing (take_writer)",
         pattern: "take_writer(",
         allowed: &["session/live.rs"],
@@ -53,9 +60,14 @@ const DOORS: &[Door] = &[
 ];
 
 /// The functions of `session/live.rs` that may write to a session's terminal:
-/// a client's keys, a parent's send and the host's answer to the program's
-/// cursor request.
-const WRITERS: &[&str] = &["input", "type_for_parent", "opening_request"];
+/// a client's keys, a client's answer to a prompt, a parent's send and the
+/// host's answer to the program's cursor request.
+const WRITERS: &[&str] = &[
+    "input",
+    "press_untouched",
+    "type_for_parent",
+    "opening_request",
+];
 
 fn offenders(files: &[(String, String)]) -> Vec<Offender> {
     let mut found = Vec::new();
@@ -119,7 +131,7 @@ fn unlisted_writes(source: &str) -> Vec<Offender> {
             found.push(Offender {
                 file: "session/live.rs".to_owned(),
                 line: number,
-                what: "writes to a session's terminal outside its three doors",
+                what: "writes to a session's terminal outside its four writers",
             });
         }
     }
@@ -160,7 +172,7 @@ fn relative(root: &Path, path: &Path) -> String {
 }
 
 #[test]
-fn nothing_types_into_a_session_but_a_clients_keys_and_a_parents_send_to_its_own_child() {
+fn nothing_types_into_a_session_but_a_clients_keys_or_answer_and_a_parents_send_to_its_own_child() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let files = sources(&root);
     assert!(
@@ -173,7 +185,7 @@ fn nothing_types_into_a_session_but_a_clients_keys_and_a_parents_send_to_its_own
     let offenders = offenders(&files);
     assert!(
         offenders.is_empty(),
-        "these places type into a session, and only a client's keys and agents_send may:\n{}",
+        "these places type into a session, and only a client's keys, its answer to a prompt and agents_send may:\n{}",
         offenders
             .iter()
             .map(|offender| format!(
@@ -186,7 +198,7 @@ fn nothing_types_into_a_session_but_a_clients_keys_and_a_parents_send_to_its_own
 }
 
 #[test]
-fn the_scan_names_a_caller_of_either_door_and_a_write_outside_the_three() {
+fn the_scan_names_a_caller_of_each_door_and_a_write_outside_the_writers() {
     let files = vec![
         (
             "server/hosted/children/read.rs".to_owned(),
@@ -195,6 +207,16 @@ fn the_scan_names_a_caller_of_either_door_and_a_write_outside_the_three() {
         (
             "server/features/sessions.rs".to_owned(),
             "fn nudge(session: &Session) {\n    let _ = session.input(client, b\"\\r\");\n}\n"
+                .to_owned(),
+        ),
+        (
+            "server/features/conversations.rs".to_owned(),
+            "fn answer(session: &Session) {\n    let _ = session.press_untouched(b\"y\", 0);\n}\n"
+                .to_owned(),
+        ),
+        (
+            "server/hosted/children/prompts.rs".to_owned(),
+            "fn answer(session: &Session) {\n    let _ = session.press_untouched(b\"y\", 0);\n}\n"
                 .to_owned(),
         ),
         (
@@ -209,7 +231,7 @@ fn the_scan_names_a_caller_of_either_door_and_a_write_outside_the_three() {
         ),
         (
             "session/live.rs".to_owned(),
-            "fn input() {\n    pty.write(b);\n}\nfn sneak() {\n    pty.write(b);\n}\n".to_owned(),
+            "fn input() {\n    pty.write(b);\n}\nfn press_untouched() {\n    pty.write(b);\n}\nfn sneak() {\n    pty.write(b);\n}\n".to_owned(),
         ),
     ];
     assert_eq!(
@@ -226,9 +248,14 @@ fn the_scan_names_a_caller_of_either_door_and_a_write_outside_the_three() {
                 what: "types into a session as a client (Session::input)",
             },
             Offender {
+                file: "server/features/conversations.rs".to_owned(),
+                line: 2,
+                what: "answers a session's prompt for a client (press_untouched)",
+            },
+            Offender {
                 file: "session/live.rs".to_owned(),
-                line: 5,
-                what: "writes to a session's terminal outside its three doors",
+                line: 8,
+                what: "writes to a session's terminal outside its four writers",
             },
         ]
     );
