@@ -320,7 +320,11 @@ pub fn index_history<'s>(
                 }
             }
         };
-        index.index(&input)?
+        let summary = index.index(&input)?;
+        if index.took_prompts() {
+            store.took_prompts();
+        }
+        summary
     };
     for (session_id, file, bytes, messages) in &tails {
         if !keep_going() {

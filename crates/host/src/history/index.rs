@@ -20,6 +20,7 @@
 //! from what the row holds. The one row written every time is the pass's
 //! cursor, whose `indexed_at` is what [`HistoryIndex::last_record`] reads.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::time::Instant;
@@ -105,13 +106,24 @@ pub struct IndexInput<'a> {
 pub struct HistoryIndex<'a> {
     conn: &'a Connection,
     backend: &'a BackendId,
+    took_prompts: Cell<bool>,
 }
 
 impl<'a> HistoryIndex<'a> {
     /// The index in `conn`, where a pass writes the history `backend`
     /// records.
     pub fn new(conn: &'a Connection, backend: &'a BackendId) -> Self {
-        Self { conn, backend }
+        Self {
+            conn,
+            backend,
+            took_prompts: Cell::new(false),
+        }
+    }
+
+    /// Whether a pass through this took prompts out, rather than only
+    /// adding some.
+    pub fn took_prompts(&self) -> bool {
+        self.took_prompts.get()
     }
 
     /// Bytes of `record` already consumed, or 0 when it was never indexed.
@@ -152,9 +164,10 @@ impl<'a> HistoryIndex<'a> {
             .unchecked_transaction()
             .map_err(sql("start a history pass"))?;
         let fail = sql("index history");
-        let run = || -> rusqlite::Result<()> {
+        let run = || -> rusqlite::Result<bool> {
+            let mut cleared = 0;
             if input.reset {
-                tx.execute("DELETE FROM history_prompts WHERE backend = ?", [backend])?;
+                cleared = tx.execute("DELETE FROM history_prompts WHERE backend = ?", [backend])?;
                 tx.execute("DELETE FROM history_sessions WHERE backend = ?", [backend])?;
             }
             let (removed, lines) = drop_replaced(&tx, backend, input)?;
@@ -197,10 +210,13 @@ impl<'a> HistoryIndex<'a> {
                    indexed_at = excluded.indexed_at",
                 params![input.record, backend, to_i64(input.bytes)],
             )?;
-            Ok(())
+            Ok(cleared + removed > 0)
         };
-        run().map_err(fail)?;
+        let took = run().map_err(fail)?;
         tx.commit().map_err(sql("finish a history pass"))?;
+        if took {
+            self.took_prompts.set(true);
+        }
         let mut summary = self.summary(input.record)?;
         summary.error.clone_from(&input.error);
         Ok(summary)

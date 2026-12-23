@@ -4058,7 +4058,12 @@ export type SessionCommand = {
 /**
  * What is typed for it, without the slash.
  */
-name: string, description: string | null, 
+name: string, 
+/**
+ * Other names it is typed by, with the same effect. None is another
+ * command's name.
+ */
+aliases: Array<string>, description: string | null, 
 /**
  * Whether what it does is seen or answered only in the session's
  * terminal, such as a picker.

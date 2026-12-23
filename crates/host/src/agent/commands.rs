@@ -18,11 +18,12 @@ use crate::agent_config::{EffectiveInput, compare_names};
 pub struct BuiltIn {
     /// What is typed for it, without the slash.
     pub name: &'static str,
-    /// Other names it is typed by. Not listed, and counted as its use.
+    /// Other names it is typed by, counted as its use.
     pub aliases: &'static [&'static str],
     pub description: &'static str,
-    /// Whether what it does is seen or answered only in the agent's terminal:
-    /// a picker, a dialog or a page it draws there.
+    /// Whether it can stop on something seen or answered only in the agent's
+    /// terminal: a picker, a dialog or a page it draws there. One that does
+    /// so only at times, or only without an argument, counts.
     pub opens_screen: bool,
 }
 
@@ -90,7 +91,6 @@ pub trait AgentCommands: Send + Sync {
 pub struct Listed {
     pub command: SessionCommand,
     pub built_in: bool,
-    aliases: &'static [&'static str],
 }
 
 /// A file's frontmatter field `key` as the yes or no it says, or `None` where
@@ -107,7 +107,7 @@ pub(crate) fn flag(head: &str, key: &str) -> Option<bool> {
 
 /// Every command `commands` has with the files `view` lists, each name once.
 /// A file takes the place of a built-in command of its name, as it does in
-/// the agent.
+/// the agent, and of another's alias.
 pub fn listed(commands: &dyn AgentCommands, view: &EffectiveView) -> Vec<Listed> {
     let files = view
         .commands
@@ -120,41 +120,48 @@ pub fn listed(commands: &dyn AgentCommands, view: &EffectiveView) -> Vec<Listed>
             (!name.is_empty() && !name.contains(char::is_whitespace)).then(|| Listed {
                 command: SessionCommand {
                     name,
+                    aliases: Vec::new(),
                     description: entry.description.clone(),
                     opens_screen: false,
                 },
                 built_in: false,
-                aliases: &[],
             })
         });
     let built_in = commands.built_in().iter().map(|command| Listed {
         command: SessionCommand {
             name: command.name.to_owned(),
+            aliases: command
+                .aliases
+                .iter()
+                .map(|&alias| alias.to_owned())
+                .collect(),
             description: Some(command.description.to_owned()),
             opens_screen: command.opens_screen,
         },
         built_in: true,
-        aliases: command.aliases,
     });
     let mut seen = std::collections::HashSet::new();
-    files
+    let mut all: Vec<Listed> = files
         .chain(built_in)
         .filter(|one| seen.insert(one.command.name.clone()))
-        .collect()
+        .collect();
+    for one in &mut all {
+        one.command.aliases.retain(|alias| !seen.contains(alias));
+    }
+    all
 }
 
-/// Each name `listed` is typed by, with its place in the list. A command's
-/// own name wins over another's alias.
+/// Each name and alias `listed` is typed by, with its place in the list.
 pub fn names(listed: &[Listed]) -> HashMap<&str, usize> {
-    let aliases = listed
+    listed
         .iter()
         .enumerate()
-        .flat_map(|(at, one)| one.aliases.iter().map(move |alias| (*alias, at)));
-    let own = listed
-        .iter()
-        .enumerate()
-        .map(|(at, one)| (one.command.name.as_str(), at));
-    aliases.chain(own).collect()
+        .flat_map(|(at, Listed { command, .. })| {
+            std::iter::once(&command.name)
+                .chain(&command.aliases)
+                .map(move |name| (name.as_str(), at))
+        })
+        .collect()
 }
 
 /// `listed` as a person wants it: the most used first, by `used`, which gives
@@ -259,14 +266,24 @@ pub(crate) mod tests {
             for name in command.aliases.iter().chain([&command.name]) {
                 assert!(seen.insert(*name), "{name} is there twice");
                 assert!(
-                    name.bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                    name.bytes().all(|b| b.is_ascii_lowercase()
+                        || b.is_ascii_digit()
+                        || b"-:".contains(&b)),
                     "{name}"
                 );
             }
             let said = command.description;
             assert!((5..=70).contains(&said.len()), "{}: {said}", command.name);
         }
+    }
+
+    /// The names of those that open a screen, in the order they are declared.
+    pub(crate) fn opening(built_in: &[BuiltIn]) -> Vec<&'static str> {
+        built_in
+            .iter()
+            .filter(|command| command.opens_screen)
+            .map(|command| command.name)
+            .collect()
     }
 
     #[test]
@@ -281,6 +298,7 @@ pub(crate) mod tests {
         assert!(!all[1].built_in);
         assert_eq!(commands[1].description.as_deref(), Some("The file review"));
         assert!(commands[2].opens_screen && !commands[3].opens_screen);
+        assert_eq!(commands[3].aliases, ["new"], "a file has the other's name");
 
         let names = names(&all);
         assert_eq!((names["new"], names["clear"]), (3, 3));

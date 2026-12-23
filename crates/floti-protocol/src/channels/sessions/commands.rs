@@ -26,6 +26,9 @@ request_channel! {
 pub struct SessionCommand {
     /// What is typed for it, without the slash.
     pub name: String,
+    /// Other names it is typed by, with the same effect. None is another
+    /// command's name.
+    pub aliases: Vec<String>,
     pub description: Option<String>,
     /// Whether what it does is seen or answered only in the session's
     /// terminal, such as a picker.

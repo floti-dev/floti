@@ -702,12 +702,14 @@ fn session_requests_and_answers_round_trip_over_cbor() {
         },
         vec![
             SessionCommand {
-                name: "model".into(),
-                description: Some("Choose the model".into()),
+                name: "resume".into(),
+                aliases: vec!["continue".into()],
+                description: Some("Resume another conversation".into()),
                 opens_screen: true,
             },
             SessionCommand {
                 name: "ship".into(),
+                aliases: Vec::new(),
                 description: None,
                 opens_screen: false,
             },

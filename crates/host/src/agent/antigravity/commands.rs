@@ -3,8 +3,9 @@
 //! The built-in ones are those of agy's command reference
 //! (<https://antigravity.google/docs/cli/reference>), but the one it says was
 //! removed and those only paid plans have. One is said to open a screen where
-//! the reference gives it a panel, a picker, a viewer or an editor, or has it
-//! show or browse something.
+//! the reference, or the command's own page, gives it a panel, a picker, a
+//! viewer or an editor, or has it show or browse something, also where only one
+//! form of it does (`/swarm board`).
 
 use std::path::{Path, PathBuf};
 
@@ -34,7 +35,7 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn::opens("credits", "Show the AI credits left"),
     BuiltIn::acts("detach", "Detach from the shared server"),
     BuiltIn::opens("diff", "Review changes, turns and commits"),
-    BuiltIn::acts("effort", "Set the model's reasoning effort"),
+    BuiltIn::opens("effort", "Set the model's reasoning effort"),
     BuiltIn::acts("exit", "Exit Antigravity").or(&["quit"]),
     BuiltIn::opens("feedback", "Send feedback"),
     BuiltIn::acts("fork", "Branch into a new parallel session").or(&["branch"]),
@@ -63,7 +64,7 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn::acts("schedule", "Wake the agent later or on a schedule"),
     BuiltIn::opens("skills", "Browse the skills"),
     BuiltIn::opens("statusline", "Customize the status bar"),
-    BuiltIn::acts("swarm", "Run named workers and a verifier"),
+    BuiltIn::opens("swarm", "Run named workers and a verifier"),
     BuiltIn::opens("tasks", "View background tasks"),
     BuiltIn::opens("theme", "Choose the color scheme"),
     BuiltIn::acts("thinking", "Show or hide the model's thinking"),
@@ -92,12 +93,44 @@ impl AgentCommands for AntigravityBackend {
 mod tests {
     use super::*;
     use crate::agent::antigravity::AntigravitySettings;
-    use crate::agent::commands::tests::{assert_well_formed, entry};
+    use crate::agent::commands::tests::{assert_well_formed, entry, opening};
     use crate::testkit::TestDirs;
 
     #[test]
-    fn its_own_commands_are_well_formed() {
+    fn its_own_commands_are_well_formed_and_these_open_a_screen() {
         assert_well_formed(BUILT_IN);
+        assert_eq!(
+            opening(BUILT_IN),
+            [
+                "agents",
+                "artifact",
+                "btw",
+                "changelog",
+                "config",
+                "context",
+                "credentials",
+                "credits",
+                "diff",
+                "effort",
+                "feedback",
+                "help",
+                "hooks",
+                "keybindings",
+                "mcp",
+                "model",
+                "permissions",
+                "plugin",
+                "projects",
+                "resume",
+                "rewind",
+                "skills",
+                "statusline",
+                "swarm",
+                "tasks",
+                "theme",
+                "usage",
+            ]
+        );
     }
 
     #[test]

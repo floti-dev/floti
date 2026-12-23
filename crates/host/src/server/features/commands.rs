@@ -4,8 +4,8 @@
 //! and those of the files a launch in the session's profile, or its folder,
 //! would be given. A session's list is read once and kept until one of those
 //! files changes, which only a look at their folders' entries tells. The
-//! order is worked out for each answer from what the history index already
-//! holds ([`crate::history::command_use`]).
+//! order is worked out for each answer from the uses counted so far and those
+//! since ([`crate::history::command_use`]).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,14 +20,20 @@ use super::blocking::BlockingRoutes;
 use super::{Caller, Feature, FeatureContext};
 use crate::agent::commands::{AgentCommands, Listed, best_first, listed, names};
 use crate::agent_config::{ConfigReader, EffectiveInput, NO_AGENT_CONFIG};
-use crate::history::command_use;
+use crate::history::command_use::CommandUses;
 use crate::server::hosted::Hosted;
 use crate::session::epoch_ms;
 
 pub(crate) struct Commands {
     hosted: Arc<Hosted>,
     reader: Option<Arc<ConfigReader>>,
-    lists: Arc<Lists>,
+    kept: Arc<Kept>,
+}
+
+/// What is kept from one request to the next.
+struct Kept {
+    lists: Lists,
+    uses: CommandUses,
 }
 
 impl Commands {
@@ -35,10 +41,14 @@ impl Commands {
         let hosted = Arc::clone(&context.hosted);
         let reader =
             ConfigReader::of(hosted.backends(), hosted.ledger().shared_store()).map(Arc::new);
+        let kept = Kept {
+            lists: Lists::default(),
+            uses: CommandUses::of(&hosted.ledger().store()),
+        };
         Self {
             hosted,
             reader,
-            lists: Arc::default(),
+            kept: Arc::new(kept),
         }
     }
 }
@@ -48,10 +58,10 @@ impl Feature for Commands {
         router.handle_blocking::<SessionCommands, _>(move |session| {
             let hosted = Arc::clone(&self.hosted);
             let reader = self.reader.clone();
-            let lists = Arc::clone(&self.lists);
+            let kept = Arc::clone(&self.kept);
             move || {
                 let reader = reader.ok_or_else(|| NO_AGENT_CONFIG.to_owned())?;
-                commands_of(&hosted, &reader, &lists, session.host_session_id)
+                commands_of(&hosted, &reader, &kept, session.host_session_id)
             }
         });
     }
@@ -60,7 +70,7 @@ impl Feature for Commands {
 fn commands_of(
     hosted: &Hosted,
     reader: &ConfigReader,
-    lists: &Lists,
+    kept: &Kept,
     session: u64,
 ) -> Result<Vec<SessionCommand>, String> {
     let (record, agent) = hosted.known(session)?;
@@ -83,18 +93,19 @@ fn commands_of(
             .or_else(|_| reader.composition(&request(None))),
         None => reader.composition(&request(None)),
     }?;
-    let all = lists.of(session, commands, &input, || {
+    let all = kept.lists.of(session, commands, &input, || {
         reader.view(Some(&record.backend), &input)
     })?;
     let remembered = commands.remembered();
-    let used = command_use::used(
-        hosted.ledger().store().connection(),
-        &record.backend,
-        &names(&all),
-        remembered.as_ref(),
-        epoch_ms(),
-    )
-    .map_err(|err| err.to_string())?;
+    let used = kept
+        .uses
+        .used(
+            &record.backend,
+            &names(&all),
+            remembered.as_ref(),
+            epoch_ms(),
+        )
+        .map_err(|err| err.to_string())?;
     Ok(best_first(&all, &used))
 }
 
@@ -104,17 +115,20 @@ const MOST_KEPT: usize = 64;
 /// How deep a folder of commands or skills is looked into.
 const DEEPEST: usize = 8;
 
+/// Folders with no command or skill in them, and often a great deal else.
+const SKIPPED: [&str; 2] = ["node_modules", ".git"];
+
 /// A file as its folder's entry has it: a change to it changes one of these.
 type Entry = (PathBuf, u64, Option<SystemTime>);
 
-struct Kept {
+struct List {
     entries: Vec<Entry>,
     listed: Arc<Vec<Listed>>,
 }
 
 /// Each session's list, with the files it was read from.
 #[derive(Default)]
-struct Lists(Mutex<HashMap<u64, Kept>>);
+struct Lists(Mutex<HashMap<u64, List>>);
 
 impl Lists {
     /// `session`'s list, given by `read` when it has none yet or its files
@@ -139,7 +153,7 @@ impl Lists {
         }
         lists.insert(
             session,
-            Kept {
+            List {
                 entries,
                 listed: Arc::clone(&listed),
             },
@@ -168,7 +182,8 @@ fn look_in(folder: &Path, depth: usize, entries: &mut Vec<Entry>) {
             continue;
         };
         if kind.is_dir() {
-            if depth < DEEPEST {
+            let skipped = SKIPPED.iter().any(|name| item.file_name() == *name);
+            if depth < DEEPEST && !skipped {
                 look_in(&path, depth + 1, entries);
             }
         } else if kind.is_file() {
@@ -235,6 +250,10 @@ mod tests {
         };
         assert_eq!(names(1), ["ship-it"]);
         put(&input.cwd.join("notes.md"), "not a command");
+        put(
+            &skill.with_file_name("node_modules/some-package/README.md"),
+            "not a command",
+        );
         assert_eq!(names(1), ["ship-it"]);
         assert_eq!(reads.get(), 1);
 

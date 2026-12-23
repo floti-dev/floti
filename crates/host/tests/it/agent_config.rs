@@ -699,7 +699,7 @@ async fn a_client_reads_the_commands_a_session_takes_with_the_most_used_first() 
     db.execute(
         "INSERT INTO agent_messages (child_session_id, text, delivered_at) \
          VALUES (?1, '/someone-else:tidy the kitchen', strftime('%Y-%m-%dT%H:%M:%fZ','now')), \
-                (?1, '/model', strftime('%Y-%m-%dT%H:%M:%fZ','now', '-9 days'))",
+                (?1, '/continue', strftime('%Y-%m-%dT%H:%M:%fZ','now', '-9 days'))",
         [at_work],
     )
     .unwrap();
@@ -714,7 +714,8 @@ async fn a_client_reads_the_commands_a_session_takes_with_the_most_used_first() 
         .unwrap();
     assert_eq!(commands[0].name, "someone-else:tidy");
     assert_eq!(commands[0].description.as_deref(), Some("Tidies up."));
-    assert!(commands[1].name == "model" && commands[1].opens_screen);
+    assert!(commands[1].name == "resume" && commands[1].opens_screen);
+    assert_eq!(commands[1].aliases, ["continue"], "and was typed by it");
     assert_eq!(commands[2].name, "add-dir", "then the built-in ones");
     assert!(commands.iter().all(|one| !one.name.contains("quiet-facts")));
 
@@ -723,7 +724,7 @@ async fn a_client_reads_the_commands_a_session_takes_with_the_most_used_first() 
         .request::<SessionCommands>(&key(orphaned))
         .await
         .unwrap();
-    assert_eq!(commands[0].name, "model");
+    assert_eq!(commands[0].name, "resume");
 
     for (id, why) in [(shell, "no commands"), (9_999, "No session 9999")] {
         let refused = client

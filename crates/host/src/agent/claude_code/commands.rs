@@ -4,7 +4,10 @@
 //! reference (<https://code.claude.com/docs/en/commands>) that every tested
 //! version has for every user: one that a plan, a platform or a later version
 //! brings is left out, as are those it hides or has removed. One is said to
-//! open a screen where the reference gives it a menu, a dialog or a view.
+//! open a screen where the reference, or the page on what it does, gives it a
+//! menu, a dialog or a view, also one it shows only at times: `/add-dir` and
+//! `/cd` ask to trust a folder, `/background` and `/exit` ask what becomes of
+//! running work, and `/remote-control` asks once and then has a status panel.
 
 use std::path::{Path, PathBuf};
 
@@ -16,22 +19,23 @@ use crate::agent::config_listing::read_head;
 use crate::agent_config::EffectiveInput;
 
 const BUILT_IN: &[BuiltIn] = &[
-    BuiltIn::acts("add-dir", "Add a working directory"),
+    BuiltIn::opens("add-dir", "Add a working directory"),
     BuiltIn::acts("agents", "Say how to manage subagents"),
     BuiltIn::opens(
         "autocompact",
         "Set how full the context gets before compacting",
     ),
-    BuiltIn::acts("background", "Detach the session to run in the background").or(&["bg"]),
+    BuiltIn::opens("background", "Detach the session to run in the background").or(&["bg"]),
     BuiltIn::acts("batch", "Split a large change into parallel units"),
     BuiltIn::acts("branch", "Branch the conversation to try another direction"),
     BuiltIn::opens("btw", "Ask a side question outside the conversation"),
     BuiltIn::opens("bug", "Report a bug or share the conversation").or(&["share"]),
-    BuiltIn::acts("cd", "Move the session to another directory"),
+    BuiltIn::opens("cd", "Move the session to another directory"),
     BuiltIn::opens("chrome", "Configure Claude in Chrome"),
     BuiltIn::acts("claude-api", "Load the Claude API reference"),
     BuiltIn::acts("clear", "Start a new conversation with empty context").or(&["reset", "new"]),
-    BuiltIn::acts("code-review", "Review a diff for correctness bugs").or(&["review"]),
+    BuiltIn::acts("code-review", "Review a diff for correctness bugs")
+        .or(&["review", "ship:review"]),
     BuiltIn::acts("color", "Set the prompt bar's color"),
     BuiltIn::acts("compact", "Summarize the conversation to free context"),
     BuiltIn::opens("config", "Open settings").or(&["settings"]),
@@ -45,10 +49,10 @@ const BUILT_IN: &[BuiltIn] = &[
     ),
     BuiltIn::opens("diff", "Review the working tree's changes"),
     BuiltIn::acts("doctor", "Check the setup and propose fixes").or(&["checkup"]),
-    BuiltIn::acts("effort", "Set the effort level"),
-    BuiltIn::acts("exit", "Exit Claude Code").or(&["quit"]),
+    BuiltIn::opens("effort", "Set the effort level"),
+    BuiltIn::opens("exit", "Exit Claude Code").or(&["quit"]),
     BuiltIn::opens("export", "Export the conversation as text"),
-    BuiltIn::acts("fast", "Turn fast mode on or off"),
+    BuiltIn::opens("fast", "Turn fast mode on or off"),
     BuiltIn::opens("feedback", "Send feedback about Claude Code"),
     BuiltIn::acts(
         "fewer-permission-prompts",
@@ -83,7 +87,7 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn::opens("release-notes", "Read what each version changed"),
     BuiltIn::acts("reload-plugins", "Reload the plugins"),
     BuiltIn::acts("reload-skills", "Look for new skills and commands"),
-    BuiltIn::acts("remote-control", "Reach the session from claude.ai").or(&["rc"]),
+    BuiltIn::opens("remote-control", "Reach the session from claude.ai").or(&["rc"]),
     BuiltIn::opens("remote-env", "Choose the environment of cloud sessions"),
     BuiltIn::acts("rename", "Rename the session"),
     BuiltIn::opens("resume", "Resume another conversation").or(&["continue"]),
@@ -101,7 +105,7 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn::opens("skills", "List the skills"),
     BuiltIn::opens("status", "Show the version, model and account"),
     BuiltIn::acts("statusline", "Set up the status line"),
-    BuiltIn::acts("steward", "Watch an open pull request and push fixes"),
+    BuiltIn::acts("steward", "Watch an open pull request and push fixes").or(&["ship:steward"]),
     BuiltIn::acts("stop", "Stop the background session"),
     BuiltIn::acts("subtask", "Start a background subagent that reports here"),
     BuiltIn::opens("tasks", "View and manage background work").or(&["bashes"]),
@@ -151,25 +155,60 @@ impl AgentCommands for ClaudeCodeBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::commands::tests::{assert_well_formed, entry};
+    use crate::agent::commands::tests::{assert_well_formed, entry, opening};
     use crate::testkit::TestDirs;
 
     #[test]
-    fn its_own_commands_are_well_formed_and_say_which_open_a_screen() {
+    fn its_own_commands_are_well_formed_and_these_open_a_screen() {
         assert_well_formed(BUILT_IN);
-        let opens = |name: &str| {
-            BUILT_IN
-                .iter()
-                .find(|command| command.name == name)
-                .unwrap_or_else(|| panic!("/{name} is listed"))
-                .opens_screen
-        };
-        for name in ["model", "resume", "usage", "config"] {
-            assert!(opens(name), "{name}");
-        }
-        for name in ["clear", "compact", "init"] {
-            assert!(!opens(name), "{name}");
-        }
+        assert_eq!(
+            opening(BUILT_IN),
+            [
+                "add-dir",
+                "autocompact",
+                "background",
+                "btw",
+                "bug",
+                "cd",
+                "chrome",
+                "config",
+                "context",
+                "copy",
+                "diff",
+                "effort",
+                "exit",
+                "export",
+                "fast",
+                "feedback",
+                "help",
+                "hooks",
+                "ide",
+                "import",
+                "install-github-app",
+                "keybindings",
+                "login",
+                "mcp",
+                "memory",
+                "mobile",
+                "model",
+                "output-style",
+                "permissions",
+                "plugin",
+                "powerup",
+                "release-notes",
+                "remote-control",
+                "remote-env",
+                "resume",
+                "rewind",
+                "sandbox",
+                "skills",
+                "status",
+                "tasks",
+                "theme",
+                "usage",
+                "workflows",
+            ]
+        );
     }
 
     #[test]

@@ -6,14 +6,18 @@
 //! knows.** What else a prompt says is dropped where it is read: it is in no
 //! answer, error or log.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use floti_protocol::BackendId;
-use rusqlite::{Connection, Params};
+use rusqlite::{Connection, params};
 
 use super::sql;
 use crate::Result;
 use crate::agent::commands::Remembered;
+use crate::store::{Store, reader};
 
 /// After how long a use counts for half of one made now, in milliseconds.
 const HALF_AS_MUCH: f64 = 30.0 * 24.0 * 60.0 * 60.0 * 1000.0;
@@ -24,87 +28,209 @@ const SAME_USE_MS: u64 = 60 * 1000;
 /// The most of a prompt that is read for its command's name.
 const NAME_CHARS: u32 = 128;
 
-/// When each of `names` was typed to `backend`'s sessions, as a number that
-/// is larger the more often and the more lately it was, by the place `names`
-/// gives it. One never typed has none.
-pub fn used(
-    conn: &Connection,
-    backend: &BackendId,
-    names: &HashMap<&str, usize>,
-    remembered: Option<&Remembered>,
-    now_ms: u64,
-) -> Result<HashMap<usize, f64>> {
-    let mut typed = uses(
-        conn,
-        &format!(
-            "SELECT substr(text, 2, {NAME_CHARS}), at FROM history_prompts \
-             WHERE backend = ?1 AND substr(text, 1, 1) = '/'"
-        ),
-        [backend.as_str()],
-        names,
-    )?;
-    // A row with no backend is Claude Code's, as the ledger reads it.
-    let sent = uses(
-        conn,
-        &format!(
-            "SELECT substr(message.text, 2, {NAME_CHARS}), \
-                    CAST(round((julianday(message.delivered_at) - 2440587.5) * 86400000) AS INTEGER) \
-             FROM agent_messages AS message \
-             JOIN sessions ON sessions.id = message.child_session_id \
-             WHERE message.parent_session_id IS NULL AND message.delivered_at IS NOT NULL \
-               AND substr(message.text, 1, 1) = '/' \
-               AND coalesce(nullif(trim(sessions.backend), ''), ?2) = ?1"
-        ),
-        [backend.as_str(), BackendId::claude_code().as_str()],
-        names,
-    )?;
-    for (place, times) in sent {
-        let recorded = typed.entry(place).or_default();
-        let own = recorded.clone();
-        recorded.extend(
-            times
-                .into_iter()
-                .filter(|at| !own.iter().any(|own| own.abs_diff(*at) <= SAME_USE_MS)),
-        );
-    }
-    let mut used: HashMap<usize, f64> = typed
-        .into_iter()
-        .map(|(place, times)| (place, worth(&times, now_ms)))
-        .collect();
-    for (place, times) in remembered
-        .map(|kept| in_turn(kept, names))
-        .into_iter()
-        .flatten()
-    {
-        // What was sent may be remembered too, so the two are not added up.
-        let known = used.entry(place).or_default();
-        *known = known.max(worth(&times, now_ms));
-    }
-    Ok(used)
+const READING: &str = "count the commands used";
+
+/// Each backend's uses, counted once: what is read again is only what has been
+/// added since, on a connection of its own, so nothing waits on it for the
+/// store.
+pub struct CommandUses {
+    file: PathBuf,
+    prompts_taken: Arc<AtomicU64>,
+    counted: Mutex<HashMap<BackendId, Counted>>,
 }
 
-/// The times `query` gives of each command, by its place in `names`.
-fn uses(
-    conn: &Connection,
-    query: &str,
-    params: impl Params,
-    names: &HashMap<&str, usize>,
-) -> Result<HashMap<usize, Vec<u64>>> {
-    const READING: &str = "count the commands used";
-    let mut statement = conn.prepare(query).map_err(sql(READING))?;
-    let mut rows = statement.query(params).map_err(sql(READING))?;
-    let mut uses: HashMap<usize, Vec<u64>> = HashMap::new();
-    while let Some(row) = rows.next().map_err(sql(READING))? {
-        let start: String = row.get(0).map_err(sql(READING))?;
-        let at: i64 = row.get(1).map_err(sql(READING))?;
-        let name = start.split(char::is_whitespace).next().unwrap_or_default();
-        if let Some(place) = names.get(name) {
-            uses.entry(*place)
-                .or_default()
-                .push(u64::try_from(at).unwrap_or(0));
+impl CommandUses {
+    /// The uses in `store`, none of them read yet.
+    pub fn of(store: &Store) -> Self {
+        Self {
+            file: store.file().to_owned(),
+            prompts_taken: store.prompts_taken(),
+            counted: Mutex::default(),
         }
     }
-    Ok(uses)
+
+    /// How much each of `names` was typed to `backend`'s sessions, as a number
+    /// that is larger the more often and the more lately it was, by the place
+    /// `names` gives it. One never typed has none.
+    pub fn used(
+        &self,
+        backend: &BackendId,
+        names: &HashMap<&str, usize>,
+        remembered: Option<&Remembered>,
+        now_ms: u64,
+    ) -> Result<HashMap<usize, f64>> {
+        let mut all = self.counted.lock().unwrap_or_else(PoisonError::into_inner);
+        // Before the rows are read: prompts taken out meanwhile are counted anew next time.
+        let taken = self.prompts_taken.load(Ordering::SeqCst);
+        // Out of the map until it is whole, so one that failed is begun again.
+        let mut counted = match all.remove(backend) {
+            Some(kept)
+                if kept.taken == taken && names.keys().all(|name| kept.names.contains(*name)) =>
+            {
+                kept
+            }
+            before => {
+                let mut asked = before.map(|kept| kept.names).unwrap_or_default();
+                asked.extend(names.keys().map(|&name| name.to_owned()));
+                Counted::new(taken, asked)
+            }
+        };
+        counted.read_on(&mut reader(&self.file)?, backend)?;
+        let used = counted.used(names, remembered, now_ms);
+        all.insert(backend.clone(), counted);
+        Ok(used)
+    }
+}
+
+/// When a backend's commands were typed, by the name typed.
+type Uses = HashMap<String, Vec<u64>>;
+
+/// One backend's uses up to the rows read so far.
+struct Counted {
+    /// The names looked for. No other is kept, and one asked for later is
+    /// looked for from the start.
+    names: HashSet<String>,
+    /// How many times prompts had been taken out of the index.
+    taken: u64,
+    /// The last row read of each table.
+    prompts_to: i64,
+    messages_to: i64,
+    /// In the agent's own history.
+    typed: Uses,
+    /// Sent through Floti and delivered.
+    sent: Uses,
+    /// The messages read before they were delivered.
+    waiting: Vec<i64>,
+}
+
+impl Counted {
+    fn new(taken: u64, names: HashSet<String>) -> Self {
+        Self {
+            names,
+            taken,
+            prompts_to: -1,
+            messages_to: -1,
+            typed: Uses::new(),
+            sent: Uses::new(),
+            waiting: Vec::new(),
+        }
+    }
+
+    /// Reads the rows added since the last time, and the messages that waited.
+    fn read_on(&mut self, conn: &mut Connection, backend: &BackendId) -> Result<()> {
+        // One view of both tables.
+        let tx = conn.transaction().map_err(sql(READING))?;
+        self.read_rows(&tx, backend).map_err(sql(READING))
+    }
+
+    fn read_rows(&mut self, conn: &Connection, backend: &BackendId) -> rusqlite::Result<()> {
+        let last = |query: &str| conn.query_row(query, [], |row| row.get::<_, i64>(0));
+        let prompts_to = last("SELECT coalesce(max(seq), -1) FROM history_prompts")?;
+        let messages_to = last("SELECT coalesce(max(id), -1) FROM agent_messages")?;
+
+        let mut prompts = conn.prepare(&format!(
+            "SELECT substr(text, 2, {NAME_CHARS}), at FROM history_prompts \
+             WHERE seq > ?1 AND backend = ?2 AND substr(text, 1, 1) = '/'"
+        ))?;
+        let mut rows = prompts.query(params![self.prompts_to, backend.as_str()])?;
+        while let Some(row) = rows.next()? {
+            keep(
+                &self.names,
+                &mut self.typed,
+                &row.get::<_, String>(0)?,
+                row.get(1)?,
+            );
+        }
+
+        // A session's row with no backend is Claude Code's, as the ledger reads it.
+        let mut messages = conn.prepare(&format!(
+            "SELECT message.id, substr(message.text, 2, {NAME_CHARS}), \
+                    CAST(round((julianday(message.delivered_at) - 2440587.5) * 86400000) AS INTEGER), \
+                    coalesce(message.dropped_at, message.cancelled_at) IS NOT NULL \
+             FROM agent_messages AS message \
+             JOIN sessions ON sessions.id = message.child_session_id \
+             WHERE message.id BETWEEN ?1 AND ?2 AND message.parent_session_id IS NULL \
+               AND substr(message.text, 1, 1) = '/' \
+               AND coalesce(nullif(trim(sessions.backend), ''), ?4) = ?3"
+        ))?;
+        let waited = std::mem::take(&mut self.waiting);
+        let ranges = waited
+            .into_iter()
+            .map(|id| (id, id))
+            .chain([(self.messages_to + 1, messages_to)]);
+        for (from, to) in ranges {
+            let mut rows = messages.query(params![
+                from,
+                to,
+                backend.as_str(),
+                BackendId::claude_code().as_str()
+            ])?;
+            while let Some(row) = rows.next()? {
+                match row.get::<_, Option<i64>>(2)? {
+                    Some(at) => keep(&self.names, &mut self.sent, &row.get::<_, String>(1)?, at),
+                    None if row.get(3)? => {}
+                    None => self.waiting.push(row.get(0)?),
+                }
+            }
+        }
+        self.prompts_to = prompts_to;
+        self.messages_to = messages_to;
+        Ok(())
+    }
+
+    fn used(
+        &self,
+        names: &HashMap<&str, usize>,
+        remembered: Option<&Remembered>,
+        now_ms: u64,
+    ) -> HashMap<usize, f64> {
+        let mut typed = by_place(&self.typed, names);
+        for (place, times) in by_place(&self.sent, names) {
+            let recorded = typed.entry(place).or_default();
+            let own = recorded.clone();
+            recorded.extend(
+                times
+                    .into_iter()
+                    .filter(|at| !own.iter().any(|own| own.abs_diff(*at) <= SAME_USE_MS)),
+            );
+        }
+        let mut used: HashMap<usize, f64> = typed
+            .into_iter()
+            .map(|(place, times)| (place, worth(&times, now_ms)))
+            .collect();
+        for (place, times) in remembered
+            .map(|kept| in_turn(kept, names))
+            .into_iter()
+            .flatten()
+        {
+            // What was sent may be remembered too, so the two are not added up.
+            let known = used.entry(place).or_default();
+            *known = known.max(worth(&times, now_ms));
+        }
+        used
+    }
+}
+
+/// Keeps a use at `at` of the command that `start`, a prompt's, names, if it is
+/// one of `names`.
+fn keep(names: &HashSet<String>, uses: &mut Uses, start: &str, at: i64) {
+    let name = start.split(char::is_whitespace).next().unwrap_or_default();
+    if names.contains(name) {
+        uses.entry(name.to_owned())
+            .or_default()
+            .push(u64::try_from(at).unwrap_or(0));
+    }
+}
+
+/// `uses` by the place `names` gives each, a command's aliases with it.
+fn by_place(uses: &Uses, names: &HashMap<&str, usize>) -> HashMap<usize, Vec<u64>> {
+    let mut placed: HashMap<usize, Vec<u64>> = HashMap::new();
+    for (&name, &place) in names {
+        if let Some(times) = uses.get(name) {
+            placed.entry(place).or_default().extend(times);
+        }
+    }
+    placed
 }
 
 /// What an agent remembers with no times, as if each use were a minute after
@@ -131,7 +257,6 @@ fn worth(times: &[u64], now_ms: u64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::Store;
     use crate::testkit::TestDirs;
 
     const DAY: u64 = 24 * 60 * 60 * 1000;
@@ -139,6 +264,7 @@ mod tests {
     const NOW: u64 = 1_780_315_200_000;
 
     struct World {
+        uses: CommandUses,
         store: Store,
         /// Last: fields drop in order, and the folder goes only once nothing in it is open.
         _dirs: TestDirs,
@@ -148,7 +274,11 @@ mod tests {
         fn new() -> Self {
             let dirs = TestDirs::new();
             let store = Store::open(&dirs.data).expect("open the store");
-            Self { store, _dirs: dirs }
+            Self {
+                uses: CommandUses::of(&store),
+                store,
+                _dirs: dirs,
+            }
         }
 
         fn prompt(&self, backend: &str, at: u64, text: &str) {
@@ -190,14 +320,13 @@ mod tests {
 
         fn used(&self, backend: &str, remembered: Option<&Remembered>) -> HashMap<usize, f64> {
             let names = HashMap::from([("clear", 0), ("new", 0), ("model", 1), ("ship", 2)]);
-            used(
-                self.store.connection(),
-                &BackendId::new(backend),
-                &names,
-                remembered,
-                NOW,
-            )
-            .unwrap()
+            self.uses
+                .used(&BackendId::new(backend), &names, remembered, NOW)
+                .unwrap()
+        }
+
+        fn run(&self, statement: &str) {
+            self.store.connection().execute(statement, []).unwrap();
         }
     }
 
@@ -248,6 +377,60 @@ mod tests {
         near(&used, 0, 2.0);
         assert_eq!(used.len(), 1);
         near(&world.used("codex", None), 2, 1.0);
+    }
+
+    #[test]
+    fn a_second_opening_reads_only_what_came_since() {
+        let world = World::new();
+        world.prompt("claude-code", NOW, "/clear");
+        near(&world.used("claude-code", None), 0, 1.0);
+
+        // Changed where it was read: read again, it would be another's use.
+        world.run("UPDATE history_prompts SET text = '/ship'");
+        world.prompt("claude-code", NOW, "/model");
+        let used = world.used("claude-code", None);
+        near(&used, 0, 1.0);
+        near(&used, 1, 1.0);
+        assert_eq!(used.len(), 2);
+
+        // Once prompts were taken out, all there are now count.
+        world.store.took_prompts();
+        let used = world.used("claude-code", None);
+        near(&used, 1, 1.0);
+        near(&used, 2, 1.0);
+        assert_eq!(used.len(), 2);
+    }
+
+    #[test]
+    fn a_message_counts_once_it_is_delivered_and_a_name_asked_for_later_from_the_start() {
+        let world = World::new();
+        let session = world.session(None);
+        world.sent(session, None, None, "/model");
+        world.sent(session, None, None, "/ship");
+        assert!(world.used("claude-code", None).is_empty());
+        world.run("UPDATE agent_messages SET cancelled_at = 'then' WHERE text = '/ship'");
+        world.run(
+            "UPDATE agent_messages SET delivered_at = '2026-06-01T12:00:00.000Z' \
+             WHERE text = '/model'",
+        );
+        for _ in 0..2 {
+            let used = world.used("claude-code", None);
+            near(&used, 1, 1.0);
+            assert_eq!(used.len(), 1);
+        }
+
+        world.prompt("claude-code", NOW, "/brand-new");
+        world.used("claude-code", None);
+        let later = world
+            .uses
+            .used(
+                &BackendId::claude_code(),
+                &HashMap::from([("brand-new", 0)]),
+                None,
+                NOW,
+            )
+            .unwrap();
+        near(&later, 0, 1.0);
     }
 
     #[test]

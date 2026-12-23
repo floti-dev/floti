@@ -10677,6 +10677,13 @@
     "SessionCommand": {
       "description": "A command or a skill of a session.",
       "properties": {
+        "aliases": {
+          "description": "Other names it is typed by, with the same effect. None is another\ncommand's name.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "description": {
           "type": [
             "string",
@@ -10694,6 +10701,7 @@
       },
       "required": [
         "name",
+        "aliases",
         "opensScreen"
       ],
       "type": "object"

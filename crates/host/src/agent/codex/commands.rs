@@ -3,10 +3,11 @@
 //! The built-in ones are those of its own list
 //! (`codex-rs/tui/src/slash_command.rs`) in the first and the last version
 //! Floti was tested with, but its debugging commands, those its own menu hides
-//! and those only some platforms, builds or accounts have. Its documentation
-//! (<https://learn.chatgpt.com/docs/developer-commands?surface=cli>) says which
-//! open a picker or a screen. What only prints into the terminal (`/status`)
-//! counts as one, as Codex records none of it.
+//! and those only some platforms, builds or accounts have. What it does with
+//! each (`chatwidget/slash_dispatch.rs`) says which open a picker, a prompt or
+//! a screen, also those that do only at times: `/new` and `/fork` ask for a
+//! checkout where Codex can make a worktree. What only prints into the terminal
+//! (`/status`) counts as one, as Codex records none of it.
 //!
 //! A prompt file is typed `/prompts:<name>`. A skill is not a command: it is
 //! mentioned as `$<name>`, or picked in `/skills`, so none is listed.
@@ -33,7 +34,7 @@ const MAX_USAGE: u64 = 1024 * 1024;
 
 const BUILT_IN: &[BuiltIn] = &[
     BuiltIn::opens("agents", "Open the agent command center"),
-    BuiltIn::acts("archive", "Archive this session"),
+    BuiltIn::opens("archive", "Archive this session"),
     BuiltIn::opens("btw", "Start a side conversation").or(&["side"]),
     BuiltIn::acts("cd", "Change the current working directory"),
     BuiltIn::acts("clear", "Clear the terminal and start a new chat"),
@@ -41,14 +42,14 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn::opens("config", "Configure Codex preferences"),
     BuiltIn::opens("copy", "Copy the last response or part of it"),
     BuiltIn::opens("daemon", "Manage the local background server"),
-    BuiltIn::acts("delete", "Permanently delete this session"),
+    BuiltIn::opens("delete", "Permanently delete this session"),
     BuiltIn::opens("diff", "Show the git diff, untracked files included"),
     BuiltIn::acts("exit", "Exit Codex").or(&["quit"]),
     BuiltIn::opens("experimental", "Toggle experimental features"),
     BuiltIn::opens("export", "Export the conversation as markdown"),
     BuiltIn::opens("feedback", "Send logs to maintainers"),
-    BuiltIn::acts("fork", "Fork the current chat"),
-    BuiltIn::acts("goal", "Set or view the goal for a long-running task"),
+    BuiltIn::opens("fork", "Fork the current chat"),
+    BuiltIn::opens("goal", "Set or view the goal for a long-running task"),
     BuiltIn::opens("hooks", "View and manage lifecycle hooks"),
     BuiltIn::acts("ide", "Include context from your IDE"),
     BuiltIn::opens("import", "Import setup and chats from Claude Code"),
@@ -59,7 +60,7 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn::opens("memories", "Configure memory use and generation"),
     BuiltIn::opens("mention", "Mention a file"),
     BuiltIn::opens("model", "Choose the model and reasoning effort"),
-    BuiltIn::acts("new", "Start a new chat"),
+    BuiltIn::opens("new", "Start a new chat"),
     BuiltIn::opens("permissions", "Choose what Codex is allowed to do"),
     BuiltIn::acts("plan", "Switch to Plan mode"),
     BuiltIn::opens("plugins", "Browse plugins"),
@@ -68,10 +69,10 @@ const BUILT_IN: &[BuiltIn] = &[
     BuiltIn::opens("pwd", "Show the current working directory").or(&["cwd"]),
     BuiltIn::acts("raw", "Toggle raw scrollback for copying"),
     BuiltIn::opens("rc", "Manage remote control").or(&["remote"]),
-    BuiltIn::acts("recap", "Summarize the conversation now"),
-    BuiltIn::acts("rename", "Rename the current thread"),
+    BuiltIn::opens("recap", "Summarize the conversation now"),
+    BuiltIn::opens("rename", "Rename the current thread"),
     BuiltIn::opens("resume", "Resume a saved chat"),
-    BuiltIn::acts("review", "Review my current changes and find issues"),
+    BuiltIn::opens("review", "Review my current changes and find issues"),
     BuiltIn::opens("skills", "Browse and use skills"),
     BuiltIn::opens("status", "Show the configuration and token usage"),
     BuiltIn::opens("statusline", "Configure the status line"),
@@ -126,12 +127,57 @@ fn remembered(file: &Path) -> Option<Remembered> {
 mod tests {
     use super::*;
     use crate::agent::codex::CodexSettings;
-    use crate::agent::commands::tests::{assert_well_formed, entry};
+    use crate::agent::commands::tests::{assert_well_formed, entry, opening};
     use crate::testkit::TestDirs;
 
     #[test]
-    fn its_own_commands_are_well_formed() {
+    fn its_own_commands_are_well_formed_and_these_open_a_screen() {
         assert_well_formed(BUILT_IN);
+        assert_eq!(
+            opening(BUILT_IN),
+            [
+                "agents",
+                "archive",
+                "btw",
+                "config",
+                "copy",
+                "daemon",
+                "delete",
+                "diff",
+                "experimental",
+                "export",
+                "feedback",
+                "fork",
+                "goal",
+                "hooks",
+                "import",
+                "keymap",
+                "mcp",
+                "memories",
+                "mention",
+                "model",
+                "new",
+                "permissions",
+                "plugins",
+                "presets",
+                "ps",
+                "pwd",
+                "rc",
+                "recap",
+                "rename",
+                "resume",
+                "review",
+                "skills",
+                "status",
+                "statusline",
+                "subagents",
+                "theme",
+                "title",
+                "tui",
+                "usage",
+                "warnings",
+            ]
+        );
     }
 
     #[test]

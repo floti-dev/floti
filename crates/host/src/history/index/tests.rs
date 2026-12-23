@@ -108,6 +108,33 @@ impl Indexed {
         }
     }
 
+    /// Whether a pass of `lines`, all of session `a`, took prompts out.
+    fn takes(&self, reset: bool, replaced: bool, lines: &[&str]) -> bool {
+        let lines: Vec<PromptLine> = lines
+            .iter()
+            .map(|text| PromptLine {
+                session_id: "a".into(),
+                project: self.alpha.clone(),
+                at: self.clock,
+                text: (*text).to_owned(),
+            })
+            .collect();
+        let index = self.index();
+        index
+            .index(&IndexInput {
+                record: RECORD,
+                bytes: 100,
+                reset,
+                replaced: &replaced.then(|| "a".to_owned()).into_iter().collect(),
+                lines: &lines,
+                transcripts: &BTreeMap::new(),
+                directory_exists: &|_| true,
+                error: None,
+            })
+            .expect("index a pass");
+        index.took_prompts()
+    }
+
     fn index(&self) -> HistoryIndex<'_> {
         HistoryIndex::new(self.store.connection(), &self.backend)
     }
@@ -260,6 +287,19 @@ fn an_appended_pass_merges_into_the_sessions_already_indexed() {
     // The opening prompt is the opening prompt, not the most recent one.
     assert_eq!(a.first_prompt, "first");
     assert!(a.last_at > a.first_at);
+}
+
+#[test]
+fn a_pass_says_whether_it_took_prompts_out() {
+    let indexed = Indexed::new();
+    assert!(!indexed.takes(true, false, &["one"]), "none were there");
+    assert!(!indexed.takes(false, false, &["two"]));
+    assert!(
+        !indexed.takes(false, true, &["one", "two", "three"]),
+        "grew"
+    );
+    assert!(indexed.takes(false, true, &["one", "other"]));
+    assert!(indexed.takes(true, false, &["one"]));
 }
 
 #[test]

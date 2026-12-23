@@ -11732,6 +11732,12 @@
     },
     "SessionCommand": {
       "properties": {
+        "aliases": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "description": {
           "type": [
             "string",
@@ -11747,6 +11753,7 @@
       },
       "required": [
         "name",
+        "aliases",
         "opensScreen"
       ],
       "type": "object"

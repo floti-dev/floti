@@ -604,9 +604,12 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   backend declares its CLI's own commands and which open a screen in the
   terminal (`agent/<backend>/commands.rs`), taken from the CLI's reference for
   the versions Floti is tested with; its files add theirs, less a skill marked
-  as not for the user. Uses are counted from the history index and the texts
-  sent through Floti (`history/command_use.rs`), which gives out only the names
-  of commands it was asked about.
+  as not for the user. A command's aliases are answered with it, and a use by
+  one is its own. Uses are counted from the history index and the texts sent
+  through Floti (`history/command_use.rs`), which keeps and gives out only the
+  names of commands it was asked about. The counts are kept, and a request reads
+  only the rows added since, on a connection of its own; they are begun again
+  once a history pass has taken prompts out.
 - A session has one size, which its clients share (`session/sizes.rs`): the one
   a client last asked for with `session:takeSize`, else that of the last to
   type of the clients attached, else that of the last whose terminal reported

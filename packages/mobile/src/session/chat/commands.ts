@@ -18,24 +18,28 @@ export function commandTyped(draft: string): string | null {
   return /^\/(\S*)$/.exec(draft)?.[1] ?? null
 }
 
-/** Those `typed` could become: the names that begin with it, then those that have it, each in the order they came. */
+const namesOf = ({ name, aliases }: Command) => [name, ...aliases]
+
+/** Those `typed` could become: the ones with a name or an alias that begins with it, then those with one that has it, each in the order they came. */
 export function matching(commands: readonly Command[], typed: string): readonly Command[] {
   const wanted = typed.toLowerCase()
-  const at = (command: Command) => command.name.toLowerCase().indexOf(wanted)
-  return [...commands.filter((command) => at(command) === 0), ...commands.filter((command) => at(command) > 0)]
+  const some = (test: (name: string) => boolean) => (command: Command) => namesOf(command).some((name) => test(name.toLowerCase()))
+  const begins = some((name) => name.startsWith(wanted))
+  const has = some((name) => name.includes(wanted))
+  return [...commands.filter(begins), ...commands.filter((command) => has(command) && !begins(command))]
 }
 
-/** The command `text` gives the session, with or without more after its name, or null. */
+/** The command `text` gives the session by its name or an alias, with or without more after it, or null. */
 export function commandIn(commands: readonly Command[], text: string): Command | null {
   const name = /^\s*\/(\S+)/.exec(text)?.[1]
-  return commands.find((command) => command.name === name) ?? null
+  return name === undefined ? null : (commands.find((command) => namesOf(command).includes(name)) ?? null)
 }
 
 /** What a view lists, A to Z. */
 export function commandsOf({ commands, skills }: Pick<EffectiveView, 'commands' | 'skills'>): readonly Command[] {
   const byName = new Map<string, Command>()
   for (const { invocation, description } of [...commands, ...skills]) {
-    if (!byName.has(invocation)) byName.set(invocation, { name: invocation, description, opensScreen: false })
+    if (!byName.has(invocation)) byName.set(invocation, { name: invocation, aliases: [], description, opensScreen: false })
   }
   return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
 }
