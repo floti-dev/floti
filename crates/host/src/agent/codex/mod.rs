@@ -94,9 +94,9 @@ use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Delivery,
     EventFormat, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
-    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, PromptKeys,
-    Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions,
-    ToolRule, Transcript, Version, VersionCheck,
+    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PictureInput, PortableDelivery,
+    PromptKeys, Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin,
+    TestedVersions, ToolRule, Transcript, Version, VersionCheck,
 };
 use crate::agent::ask;
 use crate::agent::live::{LiveConversations, RecordReader};
@@ -742,7 +742,9 @@ impl AgentBackend for CodexBackend {
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
-                .taking_pictures(PICTURE_PAUSE)
+                .taking_pictures(PictureInput::Pasted {
+                    pause: PICTURE_PAUSE,
+                })
                 .answering(Some(&PROMPT_KEYS)),
         )
     }

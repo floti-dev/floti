@@ -475,9 +475,11 @@ conversation or terminal output is written to the phone.
   in the session's launch folder under names it makes
   (`server/hosted/children/pictures.rs`), so they go with the session; those of
   a message taken back go at once, and what a crashed host had not sent goes at
-  the next start. A backend that takes pictures (`AgentInput::picture_pause`)
-  gets each as a paste of its path alone, which its agent attaches, then the
-  text and one submit key. Before each of these the gates are looked at again:
+  the next start. A backend says how its agent is given pictures
+  (`AgentInput::pictures`): each as a paste of its path alone, which Claude Code
+  and Codex attach, before the text's paste; or for Antigravity, which attaches
+  no pasted path, as `@<path>` lines before the text in one paste. One submit
+  key follows. After the first paste the gates are looked at again before each:
   once a person types or a prompt opens, nothing more is typed, and the message
   is told as one that may not have been sent (`unsure`). So is one a host ended
   in: its row says that its typing began, and the next host never types it

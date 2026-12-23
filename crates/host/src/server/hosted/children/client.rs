@@ -284,7 +284,7 @@ fn push(store: &Store, id: SessionId, text: &str, pictures: &[Sent]) -> Result<i
 fn takes_pictures(input: Option<&AgentInput>) -> Result<(), String> {
     match input {
         None => Err(NOT_AN_AGENT.to_owned()),
-        Some(input) if input.picture_pause.is_none() => Err(TAKES_NO_PICTURES.to_owned()),
+        Some(input) if input.pictures.is_none() => Err(TAKES_NO_PICTURES.to_owned()),
         Some(_) => Ok(()),
     }
 }
@@ -337,6 +337,7 @@ fn told(message: FromClient, held: Option<Hold>) -> ClientMessage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::PictureInput;
     use crate::testkit::TestDirs;
 
     #[test]
@@ -382,7 +383,7 @@ mod tests {
         let words = AgentInput::from_words(Some("enter"), None).unwrap();
         let takes = words
             .clone()
-            .map(|input| input.taking_pictures(std::time::Duration::ZERO));
+            .map(|input| input.taking_pictures(PictureInput::Mentioned));
         assert_eq!(takes_pictures(takes.as_ref()), Ok(()));
         for input in [None, words] {
             assert!(takes_pictures(input.as_ref()).is_err());

@@ -11,9 +11,8 @@
 //! schedule in that pause still reads them together, so the host presses the
 //! key once more when no turn shows within [`AgentInput::turn_shows_within`].
 //!
-//! An agent that takes pictures attaches one when a paste holds nothing but its
-//! path, so a backend says how long it is given to read each
-//! ([`AgentInput::picture_pause`]).
+//! A backend also says how its agent is given a picture ([`PictureInput`]), and
+//! [`AgentInput::pastes`] is what a message with pictures is typed as.
 //!
 //! A backend also says which keys answer its permission prompt for a client,
 //! and for which tools ([`PromptKeys`]).
@@ -25,6 +24,7 @@
 //!
 //! [`AgentBackend::input`]: super::AgentBackend::input
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use floti_protocol::channels::sessions::PromptAnswer;
@@ -58,13 +58,25 @@ pub struct AgentInput {
     /// whose signals are not known to show each turn (a plain command line):
     /// it gets neither the second key nor the wait.
     pub turn_shows_within: Option<Duration>,
-    /// How long the agent is given to read a picture after the paste of its
-    /// path and before what is typed next, or `None` for an agent that is not
-    /// known to take a picture so: it is sent none.
-    pub picture_pause: Option<Duration>,
+    /// How the agent is given a picture, or `None` for an agent that is not
+    /// known to take one: it is sent none.
+    pub pictures: Option<PictureInput>,
     /// The keys that answer the agent's own permission prompt for a client,
     /// or none for an agent whose prompts are answered in its terminal only.
     pub prompts: Option<&'static PromptKeys>,
+}
+
+/// How an agent is given a picture that is a file on its computer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureInput {
+    /// It attaches a picture when a paste holds nothing but its path, and is
+    /// given `pause` to read it before what is typed next.
+    Pasted { pause: Duration },
+    /// It attaches none, and opens the file a prompt mentions as `@<path>`:
+    /// each picture is a line of its own before the words, in their paste.
+    /// The line break after a path also closes the agent's file completion
+    /// menu, where the submit key would pick an entry and send nothing.
+    Mentioned,
 }
 
 /// The keys an agent's permission prompt takes, and the tools whose prompt
@@ -122,15 +134,15 @@ impl AgentInput {
             stop: stop.map(<[u8]>::to_vec),
             pause,
             turn_shows_within: Some(turn_shows_within),
-            picture_pause: None,
+            pictures: None,
             prompts: None,
         }
     }
 
-    /// With pictures taken as pasted paths, `pause` after each.
-    pub fn taking_pictures(self, pause: Duration) -> Self {
+    /// With pictures given as `pictures` says.
+    pub fn taking_pictures(self, pictures: PictureInput) -> Self {
         Self {
-            picture_pause: Some(pause),
+            pictures: Some(pictures),
             ..self
         }
     }
@@ -164,9 +176,33 @@ impl AgentInput {
             stop,
             pause: PLAIN_PAUSE,
             turn_shows_within: None,
-            picture_pause: None,
+            pictures: None,
             prompts: None,
         }))
+    }
+
+    /// The texts a message of the files `pictures` and then `text` is pasted
+    /// as, in order, each with the pause after it, or `None` for an agent that
+    /// takes no pictures. A `text` of blanks alone is left out.
+    pub fn pastes(
+        &self,
+        pictures: &[PathBuf],
+        text: &str,
+        style: PathStyle,
+    ) -> Option<Vec<(String, Duration)>> {
+        let paths = pictures.iter().map(|path| path.to_string_lossy());
+        let text = if text.trim().is_empty() { "" } else { text };
+        Some(match self.pictures? {
+            PictureInput::Pasted { pause } => paths
+                .map(|path| (dropped_path(&path, style), pause))
+                .chain((!text.is_empty()).then(|| (text.to_owned(), self.pause)))
+                .collect(),
+            PictureInput::Mentioned => {
+                let mut whole: String = paths.map(|path| format!("@{path}\n")).collect();
+                whole.push_str(text);
+                vec![(whole, self.pause)]
+            }
+        })
     }
 
     /// `text` as one bracketed paste: the open marker, the text and the close
@@ -202,7 +238,7 @@ impl AgentInput {
 /// is how an agent knows a pasted path: in double quotes on Windows where it
 /// has a space, and with a backslash before each character a shell would not
 /// take as it is elsewhere.
-pub fn dropped_path(path: &str, style: PathStyle) -> String {
+fn dropped_path(path: &str, style: PathStyle) -> String {
     match style {
         PathStyle::Windows if path.contains(' ') => format!("\"{path}\""),
         PathStyle::Windows => path.to_owned(),
@@ -313,6 +349,34 @@ mod tests {
     }
 
     #[test]
+    fn pictures_are_pastes_of_their_own_or_lines_before_the_words() {
+        let pause = Duration::from_secs(1);
+        let pictures = [PathBuf::from("/some one/a.png"), PathBuf::from("/b.png")];
+        let pastes = |how, text| {
+            let input = bracketed().taking_pictures(how);
+            input.pastes(&pictures, text, PathStyle::Posix).unwrap()
+        };
+        let after = bracketed().pause;
+        let pasted = [
+            (r"/some\ one/a.png".to_owned(), pause),
+            ("/b.png".to_owned(), pause),
+            ("look\nhere".to_owned(), after),
+        ];
+        let how = PictureInput::Pasted { pause };
+        assert_eq!(pastes(how, "look\nhere"), pasted);
+        assert_eq!(pastes(how, " "), pasted[..2]);
+
+        // Each path as it is, and a line break after the last one too.
+        let how = PictureInput::Mentioned;
+        let mentioned = "@/some one/a.png\n@/b.png\n";
+        assert_eq!(
+            pastes(how, "look\nhere"),
+            [(format!("{mentioned}look\nhere"), after)]
+        );
+        assert_eq!(pastes(how, " "), [(mentioned.to_owned(), after)]);
+    }
+
+    #[test]
     fn a_path_is_written_as_a_terminal_writes_a_dropped_file() {
         for (style, path, written) in [
             (PathStyle::Windows, r"C:\one\a.png", r"C:\one\a.png"),
@@ -382,8 +446,9 @@ mod tests {
         // No bound: its submit word is never pressed a second time, and an
         // interrupt does not wait for its signals.
         assert_eq!(input.turn_shows_within, None);
-        // Nothing says that it takes a pasted path as a picture.
-        assert_eq!(input.picture_pause, None);
+        // Nothing says that it takes a picture.
+        assert_eq!(input.pictures, None);
+        assert_eq!(input.pastes(&[], "look", PathStyle::Posix), None);
     }
 
     #[test]

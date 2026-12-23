@@ -12,9 +12,10 @@
 //! calls. An edit's are the text it replaces and the new one, with no line
 //! numbers.
 //!
-//! **No picture's bytes are in a transcript**, only paths: the pictures a
-//! person attached are files agy keeps with the conversation and names after
-//! the request, and one the agent read is the file its call was given.
+//! **No picture's bytes are in a transcript**, only paths: a prompt's
+//! are the files its first lines mention and those agy keeps with the
+//! conversation and names after the request ([`super::history::prompt`]), and
+//! one the agent read is the file its call was given.
 
 use std::collections::VecDeque;
 
@@ -23,7 +24,7 @@ use floti_protocol::channels::sessions::{
 };
 use serde_json::Value;
 
-use super::history::{asked, attached, tool_name};
+use super::history::{self, tool_name};
 use crate::agent::edits;
 use crate::agent::live::{
     BlockChange, LineAt, RecordReader, block, parse_line, prompt, tell, todo_list, tool_call,
@@ -92,11 +93,10 @@ impl RecordReader for Reader {
         match field("type") {
             Some("USER_INPUT") => {
                 self.give_up(changes);
-                let text = asked(content);
-                let pictures: Vec<Picture> =
-                    attached(content).filter_map(pictures::named).collect();
-                if !text.is_empty() || !pictures.is_empty() {
-                    tell(BlockChange::New, prompt(id, when, text), pictures, changes);
+                let history::Prompt { words, pictures } = history::prompt(content);
+                if !words.is_empty() || !pictures.is_empty() {
+                    let block = prompt(id, when, words);
+                    tell(BlockChange::New, block, pictures, changes);
                 }
             }
             Some("PLANNER_RESPONSE") => {
@@ -377,7 +377,7 @@ mod tests {
         let ask = "- mine.png\nThe user has uploaded 1 image(s):\n- not/one.png";
         let changes = read(&[
             asking(ask),
-            asking(""),
+            asking(&format!("@{two}\n@{one}")),
             looking("read_file", &one),
             step("GENERIC", json!({ "content": "" })),
             looking("read_file", &one),
@@ -414,7 +414,7 @@ mod tests {
             at,
             [
                 ("c:0".to_owned(), files(&[&one, &two])),
-                ("c:1".to_owned(), files(&[&one, &two])),
+                ("c:1".to_owned(), files(&[&two, &one, &one, &two])),
                 ("c:2.0".to_owned(), files(&[&one])),
             ]
         );
@@ -423,7 +423,10 @@ mod tests {
             shown,
             [
                 (ask.to_owned(), vec![png.clone(), jpeg.clone()]),
-                (String::new(), vec![png.clone(), jpeg]),
+                (
+                    String::new(),
+                    vec![jpeg.clone(), png.clone(), png.clone(), jpeg]
+                ),
                 ("c:2.0".to_owned(), vec![png]),
             ]
         );
