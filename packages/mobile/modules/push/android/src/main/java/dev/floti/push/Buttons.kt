@@ -25,7 +25,7 @@ internal class Buttons : BroadcastReceiver() {
     Answers.work.execute {
       runCatching {
           when (intent.action) {
-            TIDY -> Push.shown.tidy(intent.data?.lastPathSegment.orEmpty())
+            TIDY -> intent.data?.path?.removePrefix("/")?.let(Push.shown::dismissed)
             else -> answered(context, intent, text)
           }
         }
@@ -45,7 +45,7 @@ internal class Buttons : BroadcastReceiver() {
     // From Android 12 the system asks for the unlock itself.
     val locked = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && locked && intent.action != DENY) {
-      Push.shown.post(note, Said(said, "Not sent", "Unlock the phone first."), alert = false)
+      Push.shown.post(note, Said(said, "Not sent. Unlock the phone first.", How.FAILED), alert = false)
       return
     }
     Answers.given(note, intent.action == REPLY, said, promptId = intent.data?.lastPathSegment.orEmpty())
@@ -69,8 +69,9 @@ internal class Buttons : BroadcastReceiver() {
       return PendingIntent.getBroadcast(app, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutable)
     }
 
-    fun tidy(app: Context, host: String): PendingIntent {
-      val intent = Intent(TIDY, Uri.parse("floti://answer/$host"), app, Buttons::class.java)
+    /** Hears that the person swiped away one of the session `tag` names. */
+    fun tidy(app: Context, tag: String): PendingIntent {
+      val intent = Intent(TIDY, Uri.parse("floti://answer/$tag"), app, Buttons::class.java)
       return PendingIntent.getBroadcast(app, 0, intent, PendingIntent.FLAG_IMMUTABLE)
     }
   }

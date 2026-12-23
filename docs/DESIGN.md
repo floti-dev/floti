@@ -1693,10 +1693,10 @@ hand and a small screen need:
   Reply. Needs you has Allow and Deny where the prompt takes those answers, and
   Open terminal where it does not. A text that was cut ends in "…", and one that
   asks then says "Too long to show in full." and has no Allow. The user's answer
-  goes in it as theirs, with "Sending", "Sent", "Allowed", "Denied" or "Not sent"
-  beside the app's name, and Floti says below it why it did not get there. A
-  session has one at most, and a computer's are one group; its name is beside the
-  app's where the phone has more than one.
+  goes in it as theirs, and below it Floti says "Sending", "Sent", "Allowed",
+  "Denied" or "Not sent." and why. A session has one at most, and a computer's are
+  one group; its name is beside the agent's where the phone has more than one,
+  "Claude Code · studio".
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
   (.2, .8, .2, 1), in transform and opacity only, and none for a user who
   asked the phone for less.

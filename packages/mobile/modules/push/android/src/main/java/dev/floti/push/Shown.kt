@@ -47,12 +47,17 @@ private const val MARK_DP = 44
 internal class Said(
   /** In their words, or the button's. */
   val text: String,
-  val status: String,
-  /** Why it did not get there, or null. */
-  val trouble: String? = null,
-  /** It got there. */
-  val done: Boolean = false,
+  /** What Floti says of it. */
+  val went: String,
+  val how: How,
 )
+
+internal enum class How {
+  GOING,
+  DONE,
+  /** It did not get there, or may not have. */
+  FAILED,
+}
 
 /** An agent program Floti has a mark of, by the host's backend id. */
 private enum class Agent(val id: String, val title: String, val mark: Int) {
@@ -102,8 +107,8 @@ internal class Shown(private val app: Context) {
   fun answered(note: JSONObject, said: Said, isReply: Boolean) {
     val there = active(tagOf(note))?.extras?.getString(NOTE)?.let(::JSONObject)
     when {
-      there?.getLong("atMs") == note.getLong("atMs") -> post(note, said, alert = said.trouble != null)
-      said.trouble != null && isReply -> post(note, said, alert = true, id = UNSENT_ID)
+      there?.getLong("atMs") == note.getLong("atMs") -> post(note, said, alert = said.how == How.FAILED)
+      said.how == How.FAILED && isReply -> post(note, said, alert = true, id = UNSENT_ID)
     }
   }
 
@@ -113,14 +118,12 @@ internal class Shown(private val app: Context) {
     val tag = tagOf(note)
     val host = note.getString("host")
     val name = note.getString("name").ifBlank { "Session ${note.getLong("session")}" }
-    val computer = note.getString("computer").takeIf { note.getBoolean("several") }
-    val agent = agentOf(note.getString("agent"))
+    val agent = agentOf(note)
     val opens = opens(host, note.getLong("session"))
     val builder =
       NotificationCompat.Builder(app, if (note.needsYou) NEEDS_YOU else FINISHED)
         .setSmallIcon(R.drawable.floti_mark)
         .setStyle(conversation(note, name, agent, said))
-        .setSubText(listOfNotNull(computer, said?.status).joinToString(" · ").ifEmpty { null })
         .setWhen(note.getLong("atMs"))
         .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -128,7 +131,7 @@ internal class Shown(private val app: Context) {
         .setOnlyAlertOnce(!alert)
         .setAutoCancel(true)
         .setContentIntent(activity(opens))
-        .setDeleteIntent(Buttons.tidy(app, host))
+        .setDeleteIntent(Buttons.tidy(app, tag))
         .setGroup(groupOf(host))
         .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
         .addExtras(
@@ -141,13 +144,13 @@ internal class Shown(private val app: Context) {
       publish(tag, name, agent, opens)
       builder.setShortcutId(tag)
       actionsOf(note, said).forEach { builder.addAction(it) }
-      if (said?.done == true) builder.setTimeoutAfter(ANSWERED_MS)
+      if (said?.how == How.DONE) builder.setTimeoutAfter(ANSWERED_MS)
     }
     manager.notify(tag, id, builder.build())
     manager.notify(host, ALL_ID, all(host, note.getString("computer")))
   }
 
-  /** What the agent said or asks, then what the person answered and what went wrong with it. */
+  /** What the agent said or asks, then what the person answered and how that went. */
   private fun conversation(note: JSONObject, name: String, agent: Person, said: Said?): NotificationCompat.Style {
     val now = System.currentTimeMillis()
     // As a group's, whose title is the session's name and not the agent's.
@@ -156,10 +159,10 @@ internal class Shown(private val app: Context) {
         .setConversationTitle(name)
         .setGroupConversation(true)
         .addMessage(textOf(note), note.getLong("atMs"), agent)
-    if (said != null) style.addMessage(said.text, now, null as Person?)
-    if (said?.trouble != null) {
+    if (said != null) {
+      style.addMessage(said.text, now, null as Person?)
       val floti = Person.Builder().setName("Floti").setIcon(icon(R.drawable.floti_mark)).build()
-      style.addMessage(said.trouble, now, floti)
+      style.addMessage(said.went, now, floti)
     }
     return style
   }
@@ -172,8 +175,8 @@ internal class Shown(private val app: Context) {
   }
 
   private fun actionsOf(note: JSONObject, said: Said?): List<NotificationCompat.Action> {
-    // On its way, or answered.
-    if (said != null && said.trouble == null && !(said.done && !note.needsYou)) return emptyList()
+    // There is more to say to a session, and a prompt takes one answer.
+    if (said?.how == How.GOING || said?.how == How.DONE && note.needsYou) return emptyList()
     fun action(label: String, what: String, ask: String) =
       NotificationCompat.Action.Builder(0, label, Buttons.answer(app, note, what, ask))
     if (!note.needsYou) {
@@ -243,8 +246,14 @@ internal class Shown(private val app: Context) {
     tidy(host) { it.tag == tag && it.id == id }
   }
 
+  /** The person swiped away one of the session `tag` names. */
+  fun dismissed(tag: String) {
+    if (active(tag) == null) ShortcutManagerCompat.removeLongLivedShortcuts(app, listOf(tag))
+    tidy(tag.substringBefore('/'))
+  }
+
   /** Takes down what stands for a computer's once there is none. */
-  fun tidy(host: String, but: (StatusBarNotification) -> Boolean = { false }) {
+  private fun tidy(host: String, but: (StatusBarNotification) -> Boolean = { false }) {
     val left = manager.activeNotifications.any { it.id != ALL_ID && it.tag?.substringBefore('/') == host && !but(it) }
     if (!left) manager.cancel(host, ALL_ID)
   }
@@ -281,11 +290,14 @@ internal class Shown(private val app: Context) {
     ShortcutManagerCompat.pushDynamicShortcut(app, shortcut)
   }
 
-  private fun agentOf(id: String): Person {
+  /** The agent, and its computer where there are several: a conversation shows no other line of the app's. */
+  private fun agentOf(note: JSONObject): Person {
+    val id = note.getString("agent")
     val known = Agent.entries.find { it.id == id }
+    val computer = note.getString("computer").takeIf { note.getBoolean("several") }
     return Person.Builder()
-      .setKey(id)
-      .setName(known?.title ?: id.ifBlank { "Agent" })
+      .setKey("${note.getString("host")}/$id")
+      .setName(listOfNotNull(known?.title ?: id.ifBlank { "Agent" }, computer).joinToString(" · "))
       .setIcon(known?.let { icon(it.mark) })
       .build()
   }

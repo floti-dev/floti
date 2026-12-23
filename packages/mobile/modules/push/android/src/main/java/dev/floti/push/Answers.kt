@@ -53,7 +53,7 @@ internal object Answers {
     val id = random.nextInt(Int.MAX_VALUE)
     val answer = JSONObject().put("note", note).put("ask", ask).put("said", said)
     change { it.part(GOING).put(id.toString(), answer) }
-    Push.shown.post(note, Said(said, "Sending"), alert = false)
+    Push.shown.post(note, Said(said, "Sending", How.GOING), alert = false)
     if (!schedule(id, null)) settle(id, outcome("notSent", "Android did not let it be sent."))
   }
 
@@ -107,14 +107,19 @@ internal object Answers {
         unsent.put(session, listOf(unsent.optString(session), said).filter(String::isNotEmpty).joinToString("\n\n"))
       }
     }
-    val status =
+    val went =
       when {
-        !done -> if (how == "unknown") "May not have been sent" else "Not sent"
-        isReply -> "Sent"
-        else -> if (said == "Allow") "Allowed" else "Denied"
+        done && isReply -> "Sent"
+        done -> if (said == "Allow") "Allowed" else "Denied"
+        else ->
+          listOfNotNull(
+              "Not sent.".takeIf { how != "unknown" },
+              outcome.getString("reason"),
+              "Your reply is kept in the session.".takeIf { isReply },
+            )
+            .joinToString(" ")
       }
-    val trouble = if (done) null else outcome.getString("reason") + if (isReply) " Your reply is kept in the session." else ""
-    Push.shown.answered(note, Said(said, status, trouble, done), isReply)
+    Push.shown.answered(note, Said(said, went, if (done) How.DONE else How.FAILED), isReply)
     if (isReply && !done) Push.changed()
   }
 
