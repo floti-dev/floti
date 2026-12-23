@@ -54,6 +54,16 @@ describe('answering a prompt', () => {
     expect(sent()).toEqual(['p allowOnce', 'q deny'])
   })
 
+  it('keeps a tap on what was there before from the card that takes its place', async () => {
+    const { clock, answering, sent } = open()
+    answering.came()
+    answering.give(prompt('p'), 'deny')
+    expect(sent()).toEqual([])
+    await clock.step(QUICK_MS)
+    answering.give(prompt('p'), 'allowOnce')
+    expect(sent()).toEqual(['p allowOnce'])
+  })
+
   it('says why the host refused, for good, and never looks answered', async () => {
     const { clock, asked, answered, answering, state, sent } = open()
     answering.give(prompt('p'), 'deny')

@@ -30,6 +30,6 @@ it('heads a card with who asks and for what', () => {
 
 it('says what was answered', () => {
   expect(answeredWhat(prompt({}))).toEqual({ text: 'pnpm test --run', mono: true })
-  expect(answeredWhat(edit)).toEqual({ text: 'Edit src/pages/checkout.ts', mono: false })
+  expect(answeredWhat(edit)).toEqual({ text: 'Edit checkout.ts', mono: false })
   expect(answeredWhat({ ...fetch, text: '' })).toEqual({ text: 'WebFetch', mono: false })
 })

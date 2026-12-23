@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Keyboard, Pressable, ScrollView, TextInput, type TextInputInstance, View } from 'react-native'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { Easing, FadeInDown, FadeOutDown, useAnimatedStyle } from 'react-native-reanimated'
@@ -52,6 +52,10 @@ export function Composer({ host, sessionId, session, agent, outbox, live, onTerm
   const waiting = session?.state === 'waiting' ? session : null
   const prompt = waiting?.prompt
   const asked = prompt && stateOf(lastAnswered, prompt.id)
+  const promptId = prompt?.id
+  useLayoutEffect(() => {
+    if (promptId !== undefined) answering.came()
+  }, [answering, promptId])
   const startTyping = () => {
     // One that kept the focus as the keyboard was put away would not bring it back.
     if (!Keyboard.isVisible()) input.current?.blur()

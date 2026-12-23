@@ -131,7 +131,7 @@ function Well({ highest, style, children }: WellProps) {
   const [height, setHeight] = useState(0)
   const [content, setContent] = useState(0)
   const [offset, setOffset] = useState(0)
-  const more = height > 0 && content - height - offset > 4
+  const more = height > 0 && content - height - offset > space.sm + 1
   return (
     <View style={styles.well}>
       <ScrollView

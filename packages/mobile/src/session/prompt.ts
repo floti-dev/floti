@@ -7,7 +7,7 @@ export function wantsLine({ action, text, edits }: SessionPrompt): string | null
     case 'run':
       return `Wants to run ${text.trim().replaceAll(/\s+/g, ' ')}`
     case 'edit':
-      return `Wants to edit ${edits && edits.length > 1 ? `${edits.length} files` : folderName(text)}`
+      return `Wants to edit ${fileOr(edits, text)}`
     case 'other':
       return null
   }
@@ -21,6 +21,11 @@ export function headingOf({ action, tool, answers }: SessionPrompt, agent: strin
 
 /** What was allowed or denied, and whether it is machine data. */
 export function answeredWhat({ action, tool, text, edits }: SessionPrompt): { text: string; mono: boolean } {
-  if (action === 'edit') return { text: `Edit ${edits && edits.length > 1 ? `${edits.length} files` : text}`, mono: false }
+  if (action === 'edit') return { text: `Edit ${fileOr(edits, text)}`, mono: false }
   return text === '' ? { text: tool, mono: false } : { text: text.trim().replaceAll(/\s+/g, ' '), mono: true }
+}
+
+/** The name of the one file an edit is of, whose path a line has no room for, or how many there are. */
+function fileOr(edits: SessionPrompt['edits'], path: string): string {
+  return edits && edits.length > 1 ? `${edits.length} files` : folderName(path)
 }

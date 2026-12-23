@@ -6,7 +6,10 @@ import type { Clock } from '../../runtime/ports'
 import { Cell } from '../../runtime/store'
 import { RequestFailed, type Store } from '../../runtime/types'
 
-/** How long after one answer the next is taken, in ms: the second of two quick taps is not for the prompt that came between. */
+/**
+ * How long after one answer, and after a prompt's card comes, a tap is taken, in ms: one made sooner was
+ * meant for what was there before.
+ */
 export const QUICK_MS = 500
 
 /**
@@ -44,6 +47,11 @@ export class Answering {
 
   get last(): Store<PromptState | null> {
     return this.#last
+  }
+
+  /** A prompt's card has come, where something else was until now. */
+  came(): void {
+    this.#at = this.#clock.now()
   }
 
   give(prompt: SessionPrompt, answer: PromptAnswer): void {
