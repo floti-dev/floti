@@ -1,8 +1,10 @@
 import type { ClientMessage } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { sameAddress } from '../../hosts/address'
+import { isLive } from '../../hosts/home'
 import { type Attachment, MOST_PICTURES } from '../../pictures/attachment'
 import { isOnline, upload } from '../../pictures/upload'
 import { Cell } from '../../runtime/store'
-import { type ChannelListener, type HostRuntime, RequestFailed, type Store } from '../../runtime/types'
+import { type ChannelListener, type Host, type HostRuntime, RequestFailed, type Store } from '../../runtime/types'
 import type { Row } from './rows'
 
 /**
@@ -51,6 +53,8 @@ export interface OutboxView {
   readonly sends: number
 }
 
+type OutboxHost = Pick<HostRuntime, 'host' | 'request' | 'subscribe' | 'state' | 'sessions'>
+
 /** A message sent from here. */
 interface Mine {
   readonly key: string
@@ -58,6 +62,8 @@ interface Mine {
   pictures: readonly Attachment[]
   /** What the host knows each of its pictures by. */
   readonly uploadIds: readonly string[]
+  /** The computer it was written to. */
+  readonly to: Host['address']
   /** Aborted to stop its pictures. */
   readonly stop: AbortController
   /** The newest message the host had when it was sent, or null when that was not known. */
@@ -75,7 +81,7 @@ interface Mine {
  * looked for in the host's own list, and is sent again only by the user.
  */
 export class Outbox implements ChannelListener<'session:messages'> {
-  readonly #host: Pick<HostRuntime, 'request' | 'subscribe' | 'state'>
+  readonly #host: OutboxHost
   readonly #session: number
   readonly #view = new Cell<OutboxView>({
     draft: '',
@@ -87,9 +93,12 @@ export class Outbox implements ChannelListener<'session:messages'> {
   #draft = ''
   #pictures: readonly Attachment[] = []
   #trouble: string | null = null
+  /** Why what is in the box came back to it, until it is sent or the box is emptied. */
+  #returned: string | null = null
   /** The last message that waits for pictures, until it is asked for. */
   #uploading: Promise<void> | null = null
   #sends = 0
+  #kept = 0
   #mine: Mine[] = []
   /** The host's list, or null until it has given one on this connection. */
   #listed: readonly ClientMessage[] | null = null
@@ -102,7 +111,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
   readonly #after = new Map<number, string | null>()
   #last: () => string | null = () => null
 
-  constructor(host: Pick<HostRuntime, 'request' | 'subscribe' | 'state'>, session: number) {
+  constructor(host: OutboxHost, session: number) {
     this.#host = host
     this.#session = session
   }
@@ -115,8 +124,11 @@ export class Outbox implements ChannelListener<'session:messages'> {
   follow(last: () => string | null): () => void {
     this.#last = last
     const following = this.#host.subscribe('session:messages', { hostSessionId: this.#session }, this)
+    const stop = this.#host.sessions.subscribe(() => this.#keepReturned())
+    this.#keepReturned()
     return () => {
       following.unsubscribe()
+      stop()
       this.#listed = null
       this.#last = () => null
     }
@@ -125,6 +137,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
   write(draft: string): void {
     this.#draft = draft
     this.#trouble = null
+    if (this.#isEmpty()) this.#returned = null
     this.#publish()
   }
 
@@ -136,7 +149,9 @@ export class Outbox implements ChannelListener<'session:messages'> {
   /** Adds the pictures at `addresses` to the draft, as many as it takes. */
   attach(addresses: readonly string[], make: (address: string) => Attachment): void {
     if (addresses.length === 0) return
-    const added = addresses.slice(0, this.room).map(make)
+    const made = addresses.map(make)
+    const added = made.slice(0, this.room)
+    for (const picture of made.slice(added.length)) picture.drop()
     this.#trouble = added.length < addresses.length ? FULL : null
     this.#pictures = [...this.#pictures, ...added]
     this.#publish()
@@ -164,7 +179,9 @@ export class Outbox implements ChannelListener<'session:messages'> {
   }
 
   #without(picture: Attachment, trouble: string | null): void {
+    picture.drop()
     this.#pictures = this.#pictures.filter((each) => each !== picture)
+    if (this.#isEmpty()) this.#returned = null
     this.#say(trouble)
   }
 
@@ -181,6 +198,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
     this.#draft = ''
     this.#pictures = []
     this.#trouble = null
+    this.#returned = null
     this.#ask(text, pictures)
     return true
   }
@@ -199,6 +217,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
   dismiss(key: string): void {
     const id = this.#idOf(key)
     if (id !== null) this.#done.add(id)
+    for (const picture of this.#mine.find((each) => each.key === key)?.pictures ?? []) picture.drop()
     this.#mine = this.#mine.filter((each) => each.key !== key)
     this.#publish()
   }
@@ -246,24 +265,61 @@ export class Outbox implements ChannelListener<'session:messages'> {
     return this.#host.state.get().state === 'online'
   }
 
+  #isEmpty(): boolean {
+    return this.#draft.trim() === '' && this.#pictures.length === 0
+  }
+
+  /** The session runs no more, as far as its host has said. */
+  #hasEnded(): boolean {
+    const sessions = this.#host.sessions.get()
+    return isLive({ state: this.#host.state.get(), sessions }) && !sessions.list.some(({ id }) => id === this.#session)
+  }
+
+  /** Shows what came back to the box as a message that was not sent once the session has ended, as its box goes then. */
+  #keepReturned(): void {
+    const reason = this.#returned
+    if (reason === null || !this.#hasEnded()) return
+    this.#mine.push({ ...this.#made(`kept ${++this.#kept}`, this.#draft.trim(), this.#pictures), fate: 'failed', reason })
+    this.#draft = ''
+    this.#pictures = []
+    this.#trouble = null
+    this.#returned = null
+    this.#publish()
+  }
+
   #idOf(key: string): number | null {
     const mine = this.#mine.find((each) => each.key === key)
     if (mine) return mine.id
     return this.#listed?.find(({ id }) => keyOf(id) === key)?.id ?? null
   }
 
-  #ask(text: string, pictures: readonly Attachment[]): void {
-    const mine: Mine = {
-      key: `sent ${++this.#sends}`,
+  #made(key: string, text: string, pictures: readonly Attachment[]): Mine {
+    return {
+      key,
       text,
       pictures,
       uploadIds: pictures.map(newUploadId),
+      to: this.#host.host.get().address,
       stop: new AbortController(),
       newest: null,
       id: null,
       fate: 'uploading',
       reason: null
     }
+  }
+
+  /** The host, for as long as it is the computer `mine` was written to. */
+  #hostOf({ to }: Mine): Pick<HostRuntime, 'request' | 'state'> {
+    const host = this.#host
+    return {
+      state: host.state,
+      request: (channel, payload) =>
+        sameAddress(to, host.host.get().address) ? host.request(channel, payload) : Promise.reject(new Moved())
+    }
+  }
+
+  #ask(text: string, pictures: readonly Attachment[]): void {
+    const mine = this.#made(`sent ${++this.#sends}`, text, pictures)
     this.#mine.push(mine)
     const before = this.#uploading
     if (pictures.length === 0 && before === null) {
@@ -285,8 +341,13 @@ export class Outbox implements ChannelListener<'session:messages'> {
       for (const [index, picture] of mine.pictures.entries()) {
         const body = await picture.ready
         if (signal.aborted) return
-        if (body === null) return this.#notBrought(mine, UNREADABLE, picture)
-        if (!(await upload(this.#host, this.#session, mine.uploadIds[index] as string, body, signal))) return
+        if (body === null) {
+          const read = await Promise.all(mine.pictures.map(({ ready }) => ready))
+          if (signal.aborted) return
+          const unreadable = mine.pictures.filter((_, each) => read[each] === null)
+          return this.#notBrought(mine, UNREADABLE, unreadable)
+        }
+        if (!(await upload(this.#hostOf(mine), this.#session, mine.uploadIds[index] as string, body, signal))) return
       }
       if (!(await isOnline(this.#host, signal))) return
     } catch (error) {
@@ -296,14 +357,16 @@ export class Outbox implements ChannelListener<'session:messages'> {
     await this.#enqueue(mine)
   }
 
-  /** Puts a message whose pictures the host does not have back in the box, unless another is being written there. */
-  #notBrought(mine: Mine, reason: string, unreadable?: Attachment): void {
-    mine.pictures = mine.pictures.filter((each) => each !== unreadable)
-    if (this.#draft.trim() === '' && this.#pictures.length === 0) {
+  /** Puts a message with pictures that was not sent back in the box, unless another is being written there or the box is gone. */
+  #notBrought(mine: Mine, reason: string, unreadable: readonly Attachment[] = []): void {
+    for (const picture of unreadable) picture.drop()
+    mine.pictures = mine.pictures.filter((each) => !unreadable.includes(each))
+    if (this.#isEmpty() && !this.#hasEnded()) {
       this.#mine = this.#mine.filter((each) => each !== mine)
       this.#draft = mine.text
       this.#pictures = mine.pictures
       this.#trouble = reason
+      this.#returned = this.#isEmpty() ? null : reason
     } else {
       mine.fate = 'failed'
       mine.reason = reason
@@ -317,7 +380,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
     mine.fate = 'asked'
     this.#publish()
     try {
-      const { messageId } = await this.#host.request('session:enqueue', {
+      const { messageId } = await this.#hostOf(mine).request('session:enqueue', {
         hostSessionId: this.#session,
         text,
         ...(uploadIds.length > 0 ? { pictures: [...uploadIds] } : {})
@@ -336,15 +399,20 @@ export class Outbox implements ChannelListener<'session:messages'> {
     this.#publish()
   }
 
-  /** Finds the messages whose answer has not come in the host's list: newer than what it had, and the same. */
+  /**
+   * Finds the messages whose answer has not come in the host's list: the same,
+   * and newer than what it had. One with pictures is known by them alone, as no
+   * other has their ids.
+   */
   #claim(): void {
     const taken = new Set(this.#mine.map(({ id }) => id))
     for (const mine of this.#mine) {
       const { newest, uploadIds } = mine
-      if (mine.id !== null || mine.fate === 'failed' || mine.fate === 'uploading' || newest === null) continue
+      if (mine.id !== null || mine.fate === 'failed' || mine.fate === 'uploading') continue
+      if (uploadIds.length === 0 && newest === null) continue
       const found = this.#listed?.find(
         ({ id, text, pictures = [] }) =>
-          id > newest && text === mine.text && !taken.has(id) && pictures.join('\n') === uploadIds.join('\n')
+          (uploadIds.length > 0 || id > (newest ?? 0)) && text === mine.text && !taken.has(id) && pictures.join('\n') === uploadIds.join('\n')
       )
       if (!found) continue
       mine.id = found.id
@@ -367,6 +435,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
     for (const message of listed) {
       const own = mine.get(message.id)
       if (message.state === 'queued' || own) this.#shown.add(message.id)
+      // Until then it may be dropped, and sent again from here.
+      if (message.state === 'sent') for (const picture of own?.pictures ?? []) picture.drop()
       if (message.state === 'cancelled' || this.#done.has(message.id) || !this.#shown.has(message.id)) continue
       if (message.state === 'sent' && !this.#after.has(message.id)) this.#after.set(message.id, this.#last())
       items.push({
@@ -388,7 +458,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
     for (const { key, text, pictures, id, fate, reason } of this.#mine) {
       if (id !== null && byId.has(id)) continue
       const standing = fate === 'asked' || fate === 'taken' ? 'sending' : fate
-      const again = fate === 'unknown' || fate === 'failed'
+      const again = (fate === 'unknown' || fate === 'failed') && (text !== '' || pictures.length > 0)
       const more = { pictures, pictureCount: pictures.length, unsure: false, again }
       items.push({ key, text, ...more, standing, behindTyping: false, cancelling: false, reason, at: null, after: null })
     }
@@ -408,8 +478,12 @@ const NOT_SENT = 'The pictures could not be sent.'
 
 const newUploadId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
 
-/** Why the host refused, in its words, or null when it did not. */
+/** The host's entry is for another computer than the message was written to. */
+class Moved extends Error {}
+
+/** Why it was not sent, in the host's words where it refused, or null when that is not known. */
 function reasonOf(error: unknown): string | null {
+  if (error instanceof Moved) return 'Not sent: this computer’s address was changed.'
   return error instanceof RequestFailed && error.kind === 'refused' ? error.message : null
 }
 

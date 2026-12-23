@@ -56,6 +56,8 @@ class PicturesModule : Module() {
       mapOf("body" to body, "type" to type)
     }
 
+    AsyncFunction("discard") { address: String -> camera.discard(Uri.parse(address)) }
+
     AsyncFunction("choose") Coroutine { most: Int -> photos.launch(most).map(Uri::toString) }
 
     AsyncFunction("take") Coroutine { ->

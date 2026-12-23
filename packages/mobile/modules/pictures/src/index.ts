@@ -18,6 +18,8 @@ interface Pictures {
    * written anew as a PNG or a JPEG with nothing in it but its pixels. One the camera took is deleted then.
    */
   prepare(address: string, longest: number): Promise<{ readonly body: Uint8Array; readonly type: string }>
+  /** Deletes the picture at `address`, where it is one the camera took. */
+  discard(address: string): Promise<void>
   /** Has the user choose photos in the system's own picker. Answers where each is, for as long as the app runs. */
   choose(most: number): Promise<string[]>
   /** Has the user take a picture in the camera's app. Null when they did not. */

@@ -1632,13 +1632,15 @@ hand and a small screen need:
   so, and only the user sends it again. While the agent asks, a raised banner over
   the box says what and opens the terminal, or a prompt's card is there. While it
   works, Stop stands at Send's left, its glyph in danger in a plain ring. Send
-  never moves.
+  never moves. `/` is there only while the box is empty, as a command starts a
+  message.
 - **Pictures that go with a message** come from a third ring beside `/`, there
   only where the session takes them, whose sheet has Photos, Camera and, while
   the clipboard has one, Paste. They stand over the box as 72 tiles, each with a
   24 round to take it out, and go with the text or without. On their way the
   bubble's pictures stand under it with Sending and Cancel. One that was not sent
-  puts them and the text back in the box, under a line in danger that says why.
+  puts them and the text back in the box, under a line in danger that says why,
+  or stays in the chat under that line where the session has ended.
 - **Pictures in the chat** stand under what they came with, whether that is open
   or not: thumbnails 132 high in the picture's own shape, 56 to 240 wide, in a
   row that scrolls sideways. The sunken box is there before the picture, so

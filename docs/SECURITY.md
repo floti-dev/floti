@@ -157,8 +157,8 @@ together. The agent tools listener's token and origin rules are in
   with what it was taken never leaves. One that cannot be read is not sent.
 - The app has no permission to the photo library or the camera: the system's
   picker hands over what the user chose, and the camera's own app takes the
-  picture, to a file that is deleted as soon as it is read, and when the app
-  starts.
+  picture, to a file that is deleted as soon as it is read or given up, and
+  when the app starts.
 - Pictures are held in memory alone, up to a limit, and are never logged.
 
 ## The release signing key

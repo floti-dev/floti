@@ -72,18 +72,23 @@ export class Loader<P extends Drawn> {
   })
   readonly #bytes = new Limited<Uint8Array>(KEPT_BYTES)
   #loading = 0
-  #online: boolean
+  /** What the host said as the connection there is, or the last one, was made. */
+  #welcome: unknown
 
   constructor(ports: LoaderPorts<P>) {
     this.#ports = ports
-    this.#online = ports.state.get().state === 'online'
+    const welcomed = () => {
+      const now = ports.state.get()
+      return now.state === 'online' ? now.welcome : this.#welcome
+    }
+    this.#welcome = welcomed()
     ports.state.subscribe(() => {
-      const online = ports.state.get().state === 'online'
-      const back = online && !this.#online
-      this.#online = online
+      const welcome = welcomed()
+      const reconnected = welcome !== this.#welcome
+      this.#welcome = welcome
       // The host may have by now what it had not.
-      for (const { wanted, shown } of back ? this.#entries.values() : []) {
-        if (wanted === 0 && shown.get().state === 'refused') shown.set(WAITING)
+      for (const { shown } of reconnected ? this.#entries.values() : []) {
+        if (shown.get().state === 'refused') shown.set(WAITING)
       }
       this.#pump()
     })
@@ -129,8 +134,8 @@ export class Loader<P extends Drawn> {
   }
 
   #pump(): void {
-    if (!this.#online) return
     const now = this.#ports.state.get()
+    if (now.state !== 'online') return
     const waiting = [...this.#entries.values()].filter(
       ({ wanted, loading, shown, cutOff }) =>
         wanted > 0 && !loading && cutOff !== now && shown.get().state === 'waiting'

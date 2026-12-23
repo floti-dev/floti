@@ -6,13 +6,14 @@ import type {
   SessionPictureRequest
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Cell } from '../runtime/store'
-import { settle } from '../runtime/testkit'
+import { FakeClock, settle } from '../runtime/testkit'
 import { type HostRuntime, type HostState, RequestFailed } from '../runtime/types'
 import { rowsOf } from '../session/chat/rows'
 import { boxOf, fitted, inSight, THUMB, thumbMost } from './box'
 import { Limited } from './limited'
 import { type Drawn, Loader } from './loader'
 import { picturesOf } from './of'
+import { PREPARE_LIMIT, Preparing } from './preparing'
 import { hostTakesPictures, sessionTakesPictures } from './takes'
 import { upload } from './upload'
 import { held, toggled, WHOLE, zoomed } from './zoom'
@@ -196,6 +197,24 @@ describe('a picture of the chat', () => {
     expect(shown(1)).toEqual({ state: 'refused', reason: 'The picture could not be shown.' })
   })
 
+  it('is asked for once more after a reconnect when it was refused', async () => {
+    const { state, asked, want, shown, fail } = loading()
+    const welcomed = () => ({ state: 'online', welcome: {} }) as HostState
+    const first = welcomed()
+    state.set(first)
+    want(0)
+    await fail(0, refused('The picture is no longer there.'))
+    // The same connection, which was only asked whether it still answers.
+    state.set(AWAY)
+    state.set({ ...first })
+    expect(asked).toHaveLength(1)
+    state.set(welcomed())
+    expect(asked).toHaveLength(2)
+    await fail(1, refused('The picture is no longer there.'))
+    expect(asked).toHaveLength(2)
+    expect(shown(0).state).toBe('refused')
+  })
+
   it('is given up when its pieces do not fit together, or never end', async () => {
     const { want, shown, piece } = loading()
     want(0)
@@ -295,6 +314,69 @@ describe('a picture on its way to the host', () => {
     stop.abort()
     expect(await done).toBe(false)
     expect(asked).toHaveLength(1)
+  })
+})
+
+describe('a picture that is made ready', () => {
+  function preparing() {
+    const clock = new FakeClock()
+    const asked: { address: string; answer: (body: Uint8Array) => void }[] = []
+    const discard = vi.fn()
+    const made = new Preparing({
+      prepare: (address) => new Promise((answer) => asked.push({ address, answer })),
+      discard,
+      clock
+    })
+    return { clock, discard, asked: () => asked.map(({ address }) => address), answers: asked, begin: (address: string) => made.begin(address) }
+  }
+
+  it('has its turn after the one before it', async () => {
+    const { begin, asked, answers } = preparing()
+    const [one, two] = [begin('a'), begin('b')]
+    await settle()
+    expect(asked()).toEqual(['a'])
+    answers[0]?.answer(new Uint8Array(3))
+    expect((await one.ready)?.length).toBe(3)
+    await settle()
+    expect(asked()).toEqual(['a', 'b'])
+    answers[1]?.answer(new Uint8Array(4))
+    expect((await two.ready)?.length).toBe(4)
+  })
+
+  it('has a time limit, after which the next has its turn', async () => {
+    const { clock, begin, asked } = preparing()
+    const one = begin('a')
+    begin('b')
+    await settle()
+    await clock.step(PREPARE_LIMIT - 1)
+    expect(asked()).toEqual(['a'])
+    await clock.step(1)
+    expect(await one.ready).toBeNull()
+    await settle()
+    expect(asked()).toEqual(['a', 'b'])
+  })
+
+  it('is waited for no more once it is dropped, and its file is deleted at once', async () => {
+    const { begin, asked, discard } = preparing()
+    const [one, two] = [begin('a'), begin('b')]
+    await settle()
+    const waited = one.ready
+    one.drop()
+    two.drop()
+    two.drop()
+    expect(await waited).toBeNull()
+    expect(discard.mock.calls).toEqual([['a'], ['b']])
+    expect(asked()).toEqual(['a'])
+  })
+
+  it('lets go of its bytes when it is dropped', async () => {
+    const { begin, answers } = preparing()
+    const one = begin('a')
+    await settle()
+    answers[0]?.answer(new Uint8Array(3))
+    expect(await one.ready).not.toBeNull()
+    one.drop()
+    expect(await one.ready).toBeNull()
   })
 })
 

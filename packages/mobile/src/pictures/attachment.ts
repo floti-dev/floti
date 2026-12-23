@@ -11,4 +11,9 @@ export interface Attachment {
   readonly thumb: Store<Drawn | null>
   /** What is sent of it, once it is made ready, or null when it could not be read. */
   readonly ready: Promise<Uint8Array | null>
+  /**
+   * Nothing of it is to be sent any more: `ready` is null at once, and its bytes
+   * and what the camera wrote are let go. What is shown of it stays.
+   */
+  drop(): void
 }

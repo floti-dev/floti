@@ -54,7 +54,13 @@ function Local({ thumb, size, label }: { thumb: Attachment['thumb']; size: Size 
   const picture = useStore(thumb) as Picture | null
   return (
     <View accessible accessibilityRole="image" accessibilityLabel={label} style={[styles.box, size ?? boxOf(picture ?? {})]}>
-      {picture ? <PictureView picture={picture} fills style={styles.fill} /> : <Spinner />}
+      {picture ? (
+        <PictureView picture={picture} fills style={styles.fill} />
+      ) : (
+        <View style={styles.waiting}>
+          <Spinner />
+        </View>
+      )}
     </View>
   )
 }
@@ -74,6 +80,7 @@ const useStyles = makeStyles(({ colors }) => ({
     overflow: 'hidden'
   },
   fill: { flex: 1 },
+  waiting: { alignSelf: 'center' },
   remove: {
     position: 'absolute',
     top: 4,

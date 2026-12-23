@@ -96,21 +96,24 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
         )}
         {pictures.length > 0 && <Attached pictures={pictures} onRemove={(key) => outbox.detach(key)} />}
         <View style={styles.bar}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Commands and skills"
-            disabled={!live}
-            hitSlop={ROUND_SLOP}
-            onPress={() => {
-              if (draft === '') outbox.write('/')
-              startTyping()
-            }}
-            style={({ pressed }) => [styles.round, pressed && styles.pressed, (!live || draft !== '') && styles.off]}
-          >
-            <Text mono tone="fgMuted" style={styles.slash}>
-              /
-            </Text>
-          </Pressable>
+          {draft === '' && (
+            // A command only starts a message, and the text needs the room.
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Commands and skills"
+              disabled={!live}
+              hitSlop={ROUND_SLOP}
+              onPress={() => {
+                outbox.write('/')
+                startTyping()
+              }}
+              style={({ pressed }) => [styles.round, pressed && styles.pressed, !live && styles.off]}
+            >
+              <Text mono tone="fgMuted" style={styles.slash}>
+                /
+              </Text>
+            </Pressable>
+          )}
           {takesPictures && (
             <Pressable
               accessibilityRole="button"

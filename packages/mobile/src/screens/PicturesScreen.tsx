@@ -102,23 +102,39 @@ function Pager({ host, sessionId, pictures, index, onIndex }: PagerProps) {
     }
   })
   const gesture = useSimultaneousGestures(pan, pinch, twice)
+  // With TalkBack no finger swipes or pinches here: it has the two ways as actions, on a view that stays.
+  const now = usePicture(host, sessionId, pictures[index] as PictureOf, 'page', true)
+  const turn = (by: number) => {
+    const to = index + by
+    if (to < 0 || to > last) return
+    place.set(WHOLE)
+    slide.set(withTiming(-to * page.width, TIMING))
+    onIndex(to)
+  }
   const slid = useAnimatedStyle(() => ({ transform: [{ translateX: slide.get() }] }))
   return (
     <GestureDetector gesture={gesture}>
       <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={`Picture ${index + 1} of ${pictures.length}${now.state === 'refused' ? `. ${now.reason}` : ''}`}
+        accessibilityActions={[
+          ...(index < last ? [{ name: 'next', label: 'Next picture' }] : []),
+          ...(index > 0 ? [{ name: 'previous', label: 'Previous picture' }] : [])
+        ]}
+        onAccessibilityAction={({ nativeEvent }) => turn(nativeEvent.actionName === 'next' ? 1 : -1)}
         style={styles.pager}
         onLayout={({ nativeEvent: { layout } }) => setPage({ width: layout.width, height: layout.height })}
       >
-        <Animated.View style={[styles.pages, slid]}>
+        <Animated.View style={[styles.pages, slid]} importantForAccessibility="no-hide-descendants">
           {pictures.map((picture, each) =>
             // The next one either way is read before it is swiped to.
             Math.abs(each - index) > 1 ? null : (
-              <View key={each} style={[styles.page, page, { left: each * page.width }]} accessibilityElementsHidden={each !== index}>
+              <View key={each} style={[styles.page, page, { left: each * page.width }]}>
                 <Page
                   host={host}
                   sessionId={sessionId}
                   picture={picture}
-                  label={`Picture ${each + 1} of ${pictures.length}`}
                   page={page}
                   size={sizes[each]}
                   onSize={(size) => setSizes((now) => ({ ...now, [each]: size }))}
@@ -137,7 +153,6 @@ interface PictureProps {
   host: HostRuntime
   sessionId: number
   picture: PictureOf
-  label: string
   page: Size
   size: Size | undefined
   onSize: (size: Size) => void
@@ -145,7 +160,7 @@ interface PictureProps {
   place: SharedValue<Place> | null
 }
 
-function Page({ host, sessionId, picture, label, page, size, onSize, place }: PictureProps) {
+function Page({ host, sessionId, picture, page, size, onSize, place }: PictureProps) {
   const whole = usePicture(host, sessionId, picture, 'page', true)
   const thumb = usePicture(host, sessionId, picture, 'thumb', false)
   const online = useHostState(host)?.state === 'online'
@@ -169,7 +184,7 @@ function Page({ host, sessionId, picture, label, page, size, onSize, place }: Pi
   const drawn = now ?? (thumb.state === 'shown' ? thumb.picture : null)
   if (!drawn) return online ? <Spinner /> : null
   return (
-    <Animated.View accessible accessibilityRole="image" accessibilityLabel={label} style={[shownOf(size ?? picture, page), placed]}>
+    <Animated.View style={[shownOf(size ?? picture, page), placed]}>
       <PictureView picture={drawn} style={{ flex: 1 }} />
     </Animated.View>
   )

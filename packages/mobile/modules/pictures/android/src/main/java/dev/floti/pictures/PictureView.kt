@@ -11,6 +11,9 @@ import expo.modules.kotlin.views.ExpoView
 class Picture(bitmap: Bitmap, appContext: AppContext) : SharedRef<Bitmap>(bitmap, appContext) {
   override val nativeRefType = "image"
 
+  /** A view may still be about to draw it: it is let go once the views have what took its place. */
+  override val releasesAfterPendingViewUpdates = true
+
   /** So that what holds it is cleared away as soon as what it holds would ask for. */
   override fun getAdditionalMemoryPressure() = ref.allocationByteCount
 }
