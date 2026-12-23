@@ -99,6 +99,18 @@ impl World {
             .expect("change the settings");
     }
 
+    /// Has the host send what is for a phone's notifications to `relay`.
+    pub async fn push_through(&self, relay: &str) {
+        self.client()
+            .await
+            .request::<WriteSettings>(&HostSettingsPatch {
+                push_relay: Some(relay.to_owned()),
+                ..HostSettingsPatch::default()
+            })
+            .await
+            .expect("change the settings");
+    }
+
     pub fn ssh(&self) -> &SshServer {
         &self.ssh
     }

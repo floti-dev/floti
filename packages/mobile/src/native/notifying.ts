@@ -22,13 +22,15 @@ export const notifying = new Notifying({
 // Its address comes on its own, and a reply is found not to have got there.
 push?.addListener('changed', () => notifying.told())
 
-/** What the hosts are told of it. */
-export const pushSide: PushSide | null = push && {
+const sideOf = (from: NonNullable<typeof push>): PushSide => ({
   async registration() {
-    const registration = await push.registration()
+    const registration = await from.registration()
     if (!registration) return null
     const { kind, value, key } = registration
     return { address: { kind, value }, key }
   },
-  subscribe: (changed) => void push.addListener('changed', changed)
-}
+  subscribe: (changed) => void from.addListener('changed', changed)
+})
+
+/** What the hosts are told of it. */
+export const pushSide: PushSide | null = push && sideOf(push)
