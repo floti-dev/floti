@@ -5668,6 +5668,7 @@ export const CLIENT_ONLY: readonly OutsideEntry[] = [
   { channels: "theme:*", reason: "the theme of the client's window" },
   { channels: "themes:*", reason: "theme files the client's window draws with" },
   { channels: "power:resumed", reason: "the client's own computer woke or unlocked its screen, and its window draws its terminals again" },
+  { channels: "window:used", reason: "the client's main process telling its window that the user is at it; the window tells each host on client:used" },
   { channels: "plugins:theme", reason: "the theme plugin pages see is the theme of the window framing them" },
   { channels: "files:editor", reason: "names the editor installed on the client's machine" },
   { channels: "files:openInEditor", reason: "opens a file in the editor on the client's machine" },

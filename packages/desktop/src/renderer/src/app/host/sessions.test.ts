@@ -484,6 +484,20 @@ describe('sessions over the window’s own connection', () => {
     ])
   })
 
+  it('tells a host from 4.21 that Floti is used here, and one before it nothing', async () => {
+    for (const [minor, told] of [
+      [21, [null]],
+      [20, []]
+    ] as const) {
+      const { adapters, connection, bridge } = world({
+        connection: new FakeConnection(['terminal', 'desktop'], { major: 4, minor })
+      })
+      await ask(adapters, 'session:list')
+      bridge.push('window:used', null)
+      expect(connection.payloads('client:used')).toEqual(told)
+    }
+  })
+
   it('tells the host what is on screen only while the window is in front, and hands main the host’s word on an exit nobody saw', async () => {
     const { adapters, connection, setFront, bridge } = world({ listed: [row()] })
     const exits = hear(adapters, 'session:exit')

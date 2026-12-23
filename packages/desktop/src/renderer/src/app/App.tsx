@@ -5654,6 +5654,10 @@ export function App(): JSX.Element {
         onNotifyDefaultChange={(notifyDefault) =>
           writeHostSettings({ notifyDefault })
         }
+        notifyFromComputer={kept.notifyFromComputer}
+        onNotifyFromComputerChange={(notifyFromComputer) =>
+          writeHostSettings({ notifyFromComputer })
+        }
         onShowChildrenInParentTabChange={(showChildrenInParentTab) =>
           writeSettings({ showChildrenInParentTab })
         }

@@ -356,7 +356,8 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     reachSshPort: host.reachSshPort,
     reachRelay: host.reachRelay,
     pushRelay: host.pushRelay,
-    notifyDefault: host.notifyDefault
+    notifyDefault: host.notifyDefault,
+    notifyFromComputer: host.notifyFromComputer
   }
 }
 
@@ -437,6 +438,7 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.reachRelay !== undefined) kept.reachRelay = patch.reachRelay
   if (patch.pushRelay !== undefined) kept.pushRelay = patch.pushRelay
   if (patch.notifyDefault !== undefined) kept.notifyDefault = patch.notifyDefault
+  if (patch.notifyFromComputer !== undefined) kept.notifyFromComputer = patch.notifyFromComputer
   for (const key of HOST_WORKSPACE_KEYS) delete own[key]
   return { host: kept, own }
 }

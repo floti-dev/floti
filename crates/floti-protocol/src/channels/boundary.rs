@@ -55,6 +55,10 @@ pub const CLIENT_ONLY: &[Outside] = &[
         "the client's own computer woke or unlocked its screen, and its window draws its terminals again",
     ),
     outside(
+        "window:used",
+        "the client's main process telling its window that the user is at it; the window tells each host on client:used",
+    ),
+    outside(
         "plugins:theme",
         "the theme plugin pages see is the theme of the window framing them",
     ),

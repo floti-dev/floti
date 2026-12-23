@@ -1,5 +1,6 @@
-//! `push:register` and `push:unregister`: the phones that are told of their
-//! sessions while they are not connected.
+//! `push:register` and `push:unregister`, the phones that are told of their
+//! sessions while they are not connected, and `client:used`, the device the
+//! user is at.
 //!
 //! The work is [`Push`]'s. This gives it the settings' relay, which session is
 //! which, how much of it is told and who is looking at it, and turns an
@@ -9,7 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use floti_protocol::channel::Router;
-use floti_protocol::channels::push::{PushRegister, PushUnregister};
+use floti_protocol::channels::push::{ClientUsed, PushRegister, PushUnregister};
 use floti_protocol::channels::sessions::{SessionActivity, SessionActivityState, SessionsOverview};
 
 use super::blocking::{BlockingRoutes, Ordered};
@@ -25,7 +26,7 @@ use crate::server::hosted::{ConversationSource, Hosted, session_id};
 pub(super) struct PushChannels {
     push: Push,
     hosted: Arc<Hosted>,
-    /// The registrations, in the order they were routed.
+    /// The registrations and the devices used, in the order they were routed.
     changes: Ordered,
 }
 
@@ -48,13 +49,13 @@ impl PushChannels {
         let settings = &context.workspace.settings;
         let now = settings.read().ok();
         if let Some(now) = &now {
-            push.follow(&now.push_relay);
+            push.follow(&now.push_relay, now.notify_from_computer);
         }
         let following = push.clone();
         let hosted = Arc::downgrade(&context.hosted);
         let default = Mutex::new(now.map(|now| now.notify_default));
         settings.on_change(move |settings| {
-            following.follow(&settings.push_relay);
+            following.follow(&settings.push_relay, settings.notify_from_computer);
             let mut default = default.lock().unwrap_or_else(PoisonError::into_inner);
             if default.replace(settings.notify_default) != Some(settings.notify_default) {
                 following.levels_changed();
@@ -90,6 +91,10 @@ impl Feature for PushChannels {
             .handle_ordered::<PushUnregister, _>(&self.changes, move |()| {
                 let (push, device) = (self.push.clone(), device());
                 move || push.unregister(&device?)
+            })
+            .handle_ordered::<ClientUsed, _>(&self.changes, move |()| {
+                let (push, device) = (self.push.clone(), device());
+                move || push.used(device?)
             });
     }
 }
@@ -158,9 +163,8 @@ pub(super) fn sessions_now(
     let now = |state: &SessionActivityState| Now {
         id: state.id,
         doing: state.activity.as_ref().map(|activity| match activity {
-            // One that handed back with work of its own still running has not
-            // ended its turn.
-            SessionActivity::Busy | SessionActivity::Shell => Doing::Working,
+            SessionActivity::Busy => Doing::Working,
+            SessionActivity::Shell => Doing::Behind,
             SessionActivity::Waiting => Doing::Waiting,
             SessionActivity::Idle => Doing::Idle,
             SessionActivity::Error => Doing::Failing,

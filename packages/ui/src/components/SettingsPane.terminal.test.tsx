@@ -110,6 +110,8 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
     onDefaultBackendChange: vi.fn(),
     notifyDefault: 'every',
     onNotifyDefaultChange: vi.fn(),
+    notifyFromComputer: false,
+    onNotifyFromComputerChange: vi.fn(),
     restoreWithoutAsking: false,
     onRestoreWithoutAskingChange: vi.fn(),
     quitSessions: 'end',

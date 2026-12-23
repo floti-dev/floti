@@ -508,6 +508,8 @@ export interface BrowserHostOptions {
    * (`menuLayer.ts`).
    */
   onPagePress?: () => void
+  /** A person's input of type `type` reached a page; never an agent's (`lastUse.ts`). */
+  onPageInput?: (type: string) => void
 }
 
 // ---------------------------------------------------------------------------
@@ -1507,6 +1509,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
      * page's; a held key repeats only where repeating means something.
      */
     wc.on('before-input-event', (event, input) => {
+      if (entry.agentInput === 0) options.onPageInput?.(input.type)
       if (input.type !== 'keyDown' || entry.agentInput > 0) return
       const command = browserKeyCommand(input, platform)
       if (command === null) return
@@ -1525,7 +1528,9 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
     // A person's press in the page; an agent's click (`agentInput`) is not one.
     wc.on('before-mouse-event', (_event, mouse) => {
-      if (mouse.type === 'mouseDown' && entry.agentInput === 0) options.onPagePress?.()
+      if (entry.agentInput > 0) return
+      options.onPageInput?.(mouse.type)
+      if (mouse.type === 'mouseDown') options.onPagePress?.()
     })
 
     wc.on('enter-html-full-screen', () => enterFullscreen(entry))
@@ -2450,7 +2455,9 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     async hover(id, x, y) {
       const live = liveFor(id)
       if (live === null) return
-      live.wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y) })
+      asAgent(live.entry, () => {
+        live.wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y) })
+      })
       await settle()
     },
 
@@ -2460,18 +2467,20 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       const at = { x: Math.round(x), y: Math.round(y) }
       const wc = live.wc
       // The pointer goes there first: a wheel scrolls what is under it.
-      wc.sendInputEvent({ type: 'mouseMove', ...at })
-      wc.sendInputEvent({
-        type: 'mouseWheel',
-        ...at,
-        // A wheel's delta is the wheel's direction, the opposite of the
-        // page's: a positive delta scrolls up and left. Precise, as a
-        // touchpad reports, so the page moves by exactly this much at once
-        // rather than easing through an animation the next read would race.
-        deltaX: -Math.round(dx),
-        deltaY: -Math.round(dy),
-        hasPreciseScrollingDeltas: true,
-        canScroll: true
+      asAgent(live.entry, () => {
+        wc.sendInputEvent({ type: 'mouseMove', ...at })
+        wc.sendInputEvent({
+          type: 'mouseWheel',
+          ...at,
+          // A wheel's delta is the wheel's direction, the opposite of the
+          // page's: a positive delta scrolls up and left. Precise, as a
+          // touchpad reports, so the page moves by exactly this much at once
+          // rather than easing through an animation the next read would race.
+          deltaX: -Math.round(dx),
+          deltaY: -Math.round(dy),
+          hasPreciseScrollingDeltas: true,
+          canScroll: true
+        })
       })
       await settle()
     },

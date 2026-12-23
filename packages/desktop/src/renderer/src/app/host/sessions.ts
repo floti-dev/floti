@@ -76,6 +76,10 @@ import { createTerminalsAdapter, type ShellShelf } from './terminals'
 export const saysWhetherInFront = (protocol: P.ProtocolVersion): boolean =>
   protocol.major > 4 || (protocol.major === 4 && protocol.minor >= 3)
 
+/** Whether a host on `protocol` is told where Floti is used (`client:used`): from 4.21. */
+const hearsOfUse = (protocol: P.ProtocolVersion): boolean =>
+  protocol.major > 4 || (protocol.major === 4 && protocol.minor >= 21)
+
 /** Whether the window is in front, and word when that changes. */
 export interface WindowFront {
   focused(): boolean
@@ -334,6 +338,15 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
     })
   }
   deps.front.onChange(sendFocus)
+
+  // Whether its user's phones are told of sessions turns on where Floti was last used.
+  own.on('window:used', () => {
+    const connection = current
+    if (connection === null || !hearsOfUse(connection.welcome.protocol)) return
+    connection.request('client:used', null).catch((error: unknown) => {
+      log(`host: client:used was not taken (${(error as Error).message})`)
+    })
+  })
 
   // Questions asked in the window, each answered once, by the id it was asked
   // with. `keep` is the quit question's Quit and keep sessions running.

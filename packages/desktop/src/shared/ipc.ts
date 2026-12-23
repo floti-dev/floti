@@ -2217,6 +2217,11 @@ export interface IpcEvents {
    */
   'power:resumed': null
   /**
+   * Somebody is using Floti in this window: a key, a press or the wheel, while it is in front. At most once a minute,
+   * and at once when it came to the front (`main/lastUse.ts`). The window tells every host it is connected to.
+   */
+  'window:used': null
+  /**
    * The session index moved. Pushed rather than polled: the file is shared
    * with every `claude` on the machine, so the change that matters most is the
    * one the desktop did not cause.
@@ -2644,6 +2649,7 @@ export const EVENT_CHANNELS = Object.keys({
   'theme:changed': true,
   'themes:changed': true,
   'power:resumed': true,
+  'window:used': true,
   'history:changed': true,
   'archive:changed': true,
   'route:state': true,

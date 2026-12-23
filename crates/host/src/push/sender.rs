@@ -114,6 +114,13 @@ impl Queue {
         true
     }
 
+    /// Drops the news of sessions that waits: the user is at a computer. What
+    /// takes news away stays, and so does what an agent wrote.
+    pub fn drop_news(&mut self) {
+        let news = |kind| matches!(kind, PushKind::NeedsYou | PushKind::Finished);
+        self.0.retain(|waiting| !news(waiting.message.kind));
+    }
+
     /// Drops what waits for `to`.
     pub fn forget(&mut self, to: &PublicKey) {
         self.0.retain(|waiting| waiting.to != *to);
@@ -284,6 +291,27 @@ mod tests {
 
         queue.push(phone(1), message(1, 5), 0);
         queue.forget(&phone(1));
+        assert_eq!(queue.next(0), Next::Nothing);
+    }
+
+    #[test]
+    fn news_that_waits_is_dropped_and_the_rest_is_not() {
+        let mut queue = Queue::default();
+        let of = |session, kind| PushMessage {
+            kind,
+            ..message(session, 1)
+        };
+        for (session, kind) in [
+            (1, PushKind::NeedsYou),
+            (2, PushKind::Finished),
+            (3, PushKind::Gone),
+            (4, PushKind::Message),
+        ] {
+            queue.push(phone(1), of(session, kind), 0);
+        }
+        queue.drop_news();
+        assert_eq!(sent(&mut queue, 0).message, of(3, PushKind::Gone));
+        assert_eq!(sent(&mut queue, 0).message, of(4, PushKind::Message));
         assert_eq!(queue.next(0), Next::Nothing);
     }
 

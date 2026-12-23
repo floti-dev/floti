@@ -44,6 +44,9 @@ pub type Phones = BTreeSet<PublicKey>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Doing {
     Working,
+    /// At its prompt with work of its own still running. It has not finished,
+    /// and works again only in a new turn.
+    Behind,
     Waiting,
     Idle,
     Failing,
@@ -93,15 +96,27 @@ pub enum Unsent {
     /// The user has notifications off for it.
     Off,
     NoPhone,
+    /// Its user is at a computer, and did not ask to be told of this.
+    AtComputer,
     /// It has written too many: not before this many milliseconds from now.
     TooMany(u64),
+}
+
+/// Whether the registered `phones` are told of sessions while `last` is the
+/// device Floti was last used on: when it is one of them, or nobody has used
+/// Floti on any yet. While it is a computer, only `from_computer`, which is
+/// the user's setting.
+pub fn reaches(last: Option<&PublicKey>, phones: &Phones, from_computer: bool) -> bool {
+    from_computer || last.is_none_or(|device| phones.contains(device))
 }
 
 /// What the rules ask as they tell something.
 pub trait Look {
     /// The phones to tell of `session`: every registered one that does not
-    /// have it open on its screen.
+    /// have it open on its screen, and none while [`reaches`] says so.
     fn phones(&self, session: u64) -> Phones;
+    /// What [`reaches`] says now.
+    fn reaches(&self) -> bool;
     /// Which session it is; `None` for what nobody is told of, such as a
     /// command an agent runs.
     fn who(&self, session: u64) -> Option<Who>;
@@ -158,7 +173,7 @@ struct Mark {
     now: Now,
     /// It ran when the host started, and what it did then was not known yet.
     unseen: bool,
-    /// When it last stopped being idle.
+    /// When the turn it is in began, or the last one it was in.
     began: u64,
     /// When what it does now began, by the messages' clock: each change has a
     /// higher one than the one before.
@@ -232,7 +247,9 @@ impl Rules {
             let news = match doing {
                 Doing::Waiting if !already => Some(PushKind::NeedsYou),
                 // From waiting to idle, the person who was asked broke it off.
-                Doing::Idle if was == Some(Doing::Working) => Some(PushKind::Finished),
+                Doing::Idle if matches!(was, Some(Doing::Working | Doing::Behind)) => {
+                    Some(PushKind::Finished)
+                }
                 _ => None,
             };
             mark.now = now;
@@ -269,7 +286,8 @@ impl Rules {
     }
 
     /// `session`'s agent writes `text` to its user, on all of `to`: a phone
-    /// that has the session open knows to show nothing.
+    /// that has the session open knows to show nothing. What the user `asked`
+    /// to be told of goes there wherever they are.
     ///
     /// # Errors
     ///
@@ -278,6 +296,7 @@ impl Rules {
         &mut self,
         session: u64,
         text: String,
+        asked: bool,
         to: Phones,
         at: u64,
         look: &dyn Look,
@@ -288,6 +307,9 @@ impl Rules {
         }
         if to.is_empty() {
             return Err(Unsent::NoPhone);
+        }
+        if !asked && !look.reaches() {
+            return Err(Unsent::AtComputer);
         }
         let written = self.written.entry(session).or_default();
         let again = WRITES.into_iter().filter_map(|(most, within)| {
@@ -528,13 +550,20 @@ mod tests {
         rules: Rules,
         at: u64,
         phones: Phones,
+        /// Floti was last used on a computer.
+        away: bool,
         who: Option<Who>,
         asked: RefCell<usize>,
     }
 
     impl Look for World {
         fn phones(&self, _session: u64) -> Phones {
-            self.phones.clone()
+            let phones = self.phones.clone();
+            if self.away { Phones::new() } else { phones }
+        }
+
+        fn reaches(&self) -> bool {
+            !self.away
         }
 
         fn who(&self, _session: u64) -> Option<Who> {
@@ -550,6 +579,7 @@ mod tests {
                 rules: Rules::default(),
                 at: 10_000,
                 phones: Phones::from([phone(1), phone(2)]),
+                away: false,
                 who: Some(Who {
                     name: "checkout".to_owned(),
                     agent: BackendId::claude_code(),
@@ -597,9 +627,14 @@ mod tests {
 
         /// The session's agent writes to the user.
         fn writes(&mut self, text: &str) -> Result<Vec<Said>, Unsent> {
+            self.writes_as(false, text)
+        }
+
+        /// It does, as its user `asked` it to or not.
+        fn writes_as(&mut self, asked: bool, text: &str) -> Result<Vec<Said>, Unsent> {
             let mut unsent = None;
             let said = self.step(|rules, at, look| {
-                let sent = rules.write(ID, text.to_owned(), look.phones.clone(), at, look);
+                let sent = rules.write(ID, text.to_owned(), asked, look.phones.clone(), at, look);
                 sent.unwrap_or_else(|why| {
                     unsent = Some(why);
                     Vec::new()
@@ -859,6 +894,64 @@ mod tests {
         assert_eq!(world.writes("Quick."), Ok(message("Quick.")));
         world.sees(does(Doing::Working, since));
         assert!(world.sees(does(Doing::Idle, since + 1)).is_empty());
+    }
+
+    #[test]
+    fn phones_are_told_while_one_was_used_last_or_the_user_wants_it_anyway() {
+        let phones = Phones::from([phone(1), phone(2)]);
+        for (last, from_computer, told) in [
+            (None, false, true),
+            (Some(phone(2)), false, true),
+            (Some(phone(3)), false, false),
+            (Some(phone(3)), true, true),
+        ] {
+            assert_eq!(reaches(last.as_ref(), &phones, from_computer), told);
+        }
+    }
+
+    #[test]
+    fn at_a_computer_only_what_was_told_ends_and_what_the_user_asked_for_is_sent() {
+        let mut world = World::new(Some(Doing::Working));
+        assert_eq!(world.sees(asks("a", 2)), needs_you("Wants to run do a"));
+        world.away = true;
+        assert_eq!(world.sees(does(Doing::Working, 3)), gone());
+        assert!(world.sees(asks("b", 4)).is_empty());
+        assert!(world.sees(does(Doing::Working, 5)).is_empty());
+        assert!(world.sees(does(Doing::Idle, 6)).is_empty());
+        assert_eq!(world.rules.due(), None, "nothing is held for later");
+        assert_eq!(world.writes("Look."), Err(Unsent::AtComputer));
+        assert_eq!(world.writes_as(true, "Look."), Ok(message("Look.")));
+        world.level(NotifyLevel::Off);
+        assert_eq!(world.writes_as(true, "Look."), Err(Unsent::Off));
+        world.level(NotifyLevel::Every);
+
+        // Back at the phone, it is told of what comes next.
+        world.sees(asks("c", 7));
+        world.away = false;
+        assert!(world.sees(asks("c", 7)).is_empty());
+        world.sees(does(Doing::Working, 8));
+        assert_eq!(world.sees(asks("d", 9)), needs_you("Wants to run do d"));
+    }
+
+    #[test]
+    fn a_turn_begun_with_work_still_running_is_a_new_one() {
+        let mut world = World::new(Some(Doing::Idle));
+        world.sees(does(Doing::Working, 10_500));
+        assert_eq!(world.writes("Look."), Ok(message("Look.")));
+        // Handed back, its command goes on and ends: the same turn, told of.
+        assert!(world.sees(does(Doing::Behind, 12_500)).is_empty());
+        assert!(world.sees(does(Doing::Idle, 13_500)).is_empty());
+
+        world.sees(does(Doing::Working, 14_500));
+        assert_eq!(world.writes("Look."), Ok(message("Look.")));
+        world.sees(does(Doing::Behind, 16_500));
+        // The user gives it another, which ends with nothing written.
+        assert!(world.sees(does(Doing::Working, 17_500)).is_empty());
+        let read = world.sees(does(Doing::Idle, 18_500));
+        assert!(
+            matches!(read[..], [Said::Read { from: 17_500, .. }]),
+            "it is read from where it began"
+        );
     }
 
     #[test]

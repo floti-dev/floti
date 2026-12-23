@@ -785,7 +785,8 @@ impl ActivityState {
         if (self.last.states != next.states
             || self.last.reports != next.reports
             || self.last.titles != next.titles
-            || self.last.kept != next.kept)
+            || self.last.kept != next.kept
+            || self.last.notify != next.notify)
             && let Err(err) = events.set_state::<SessionActivityChanged, _>(&next.states)
         {
             log_line!("floti host: {err}");

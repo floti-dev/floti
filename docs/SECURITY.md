@@ -257,7 +257,9 @@ together. The agent tools listener's token and origin rules are in
   twice. A phone knows one it has had by its id.
 - The registrations are in one owner-only file (`push.phones`). A thief of it
   learns the phones' push addresses and public keys, and can read nothing sent
-  to them. With the host's own key (`host.key`) as well, a thief could send them
+  to them. It also learns which device Floti was last used on, by its key: no
+  time and no history of use is kept or logged. With the host's own key
+  (`host.key`) as well, a thief could send them
   messages as this host.
 - A registration goes when the phone turns notifications off, when the push
   service says the address is gone, and after 60 days without the phone

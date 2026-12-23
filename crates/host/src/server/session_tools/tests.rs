@@ -19,7 +19,7 @@ struct World {
     outside: Vec<LiveSession>,
     titles: Mutex<Vec<(u64, String)>>,
     sent: Mutex<Vec<(u64, SendPeer)>>,
-    notified: Mutex<Vec<(u64, String)>>,
+    notified: Mutex<Vec<(u64, String, bool)>>,
     /// Why a notification is not sent, if it is not.
     unsent: Mutex<Option<Unsent>>,
 }
@@ -129,11 +129,11 @@ impl SessionsWorld for World {
         })
     }
 
-    fn notify(&self, sender: u64, text: String) -> Result<(), Unsent> {
+    fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent> {
         if let Some(why) = *lock(&self.unsent) {
             return Err(why);
         }
-        lock(&self.notified).push((sender, text));
+        lock(&self.notified).push((sender, text, asked));
         Ok(())
     }
 
@@ -590,8 +590,8 @@ async fn notify_user_sends_the_callers_text_or_says_why_not_and_what_to_do() {
     assert!(!failed, "{text}");
     assert_eq!(text, "Sent to the user's phone.");
     let longest = "é".repeat(NOTIFY_MAX);
-    assert!(!notify(json!({ "text": longest })).await.0);
-    let sent = [(7, "All done.".to_owned()), (7, longest)];
+    assert!(!notify(json!({ "text": longest, "asked": true })).await.0);
+    let sent = [(7, "All done.".to_owned(), false), (7, longest, true)];
     assert_eq!(*lock(&world.notified), sent);
 
     for (arguments, says) in [
@@ -606,6 +606,7 @@ async fn notify_user_sends_the_callers_text_or_says_why_not_and_what_to_do() {
         (Unsent::NoSession, NO_LIVE_SESSION),
         (Unsent::Off, "notifications off for this session"),
         (Unsent::NoPhone, "no phone is set up"),
+        (Unsent::AtComputer, "send it again with asked"),
         (Unsent::TooMany(59_001), "Try again in 60 seconds"),
         (Unsent::TooMany(3_540_001), "Try again in 60 minutes"),
     ] {

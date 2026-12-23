@@ -280,7 +280,6 @@ export interface DiscoveryResult {
  */
 export type SessionStatus = 'running' | 'exited' | 'lost'
 
-/** One hosted `claude` process, from spawn to exit. */
 /** How much of a session the user's phones are told, most first. */
 export const NOTIFY_LEVELS = ['every', 'needsMe', 'off'] as const
 export type NotifyLevel = (typeof NOTIFY_LEVELS)[number]
@@ -301,6 +300,7 @@ export interface SessionNotifyLevel {
   defaultLevel: NotifyLevel
 }
 
+/** One hosted `claude` process, from spawn to exit. */
 export interface SessionRecord {
   id: number
   /** The `-n` name handed to the CLI, so the session is identifiable in
@@ -1997,6 +1997,8 @@ export interface AppSettings {
   pushRelay: string
   /** What the user's phones are told of a session nobody chose a level for. */
   notifyDefault: NotifyLevel
+  /** Whether the user's phones are told of sessions also while Floti was last used on a computer. */
+  notifyFromComputer: boolean
 
   /**
    * How far the browser pane may reach: anywhere, or this machine only.
@@ -2320,7 +2322,8 @@ export const HOST_SETTING_KEYS = [
   'reachSshPort',
   'reachRelay',
   'pushRelay',
-  'notifyDefault'
+  'notifyDefault',
+  'notifyFromComputer'
 ] as const satisfies ReadonlyArray<keyof AppSettings>
 
 export type HostSettingKey = (typeof HOST_SETTING_KEYS)[number]
@@ -2391,6 +2394,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',
   notifyDefault: 'every',
+  notifyFromComputer: false,
   // `web` rather than `local`, and it is a decision. The pane is framed as a
   // dev-server viewport, but a dev server that pulls an API, a font or a docs
   // page is the ordinary case, and a viewport that could not follow it is one
