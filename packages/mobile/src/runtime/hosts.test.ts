@@ -223,6 +223,36 @@ test('a connection whose path died before the first list is made again within 10
   expect(host.tried.get()).toMatchObject({ connected: false, times: { list: 9_000 } })
 })
 
+test('a way too slow for the first limit has twice as long each time, then all it needs', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await world.clock.step(9_000)
+  // This list takes 15 s.
+  await world.link.succeed()
+  await world.clock.step(15_000)
+  await say(world.link, [record(1)])
+  expect(world.links).toHaveLength(2)
+  expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 1 }] })
+
+  // Once one has answered it starts over, and the fourth in a row is not cut.
+  await world.link.lose()
+  for (const limit of [9_000, 18_000, 36_000]) {
+    const { link } = world
+    await link.succeed()
+    await world.clock.step(limit - 1)
+    expect(link.closed).toBe(false)
+    await world.clock.step(1)
+    expect(link.closed).toBe(true)
+    // The wait before the next one.
+    await world.clock.step(30_000)
+  }
+  await world.link.succeed()
+  await world.clock.step(600_000)
+  expect(world.link.closed).toBe(false)
+})
+
 test('the time for the first answers does not run while the app is behind', async () => {
   const world = new World()
   saved(world)

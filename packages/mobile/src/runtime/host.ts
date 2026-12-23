@@ -35,6 +35,8 @@ import {
 
 /** How long a connection has to give what the list is made of. One whose path died is so made again within 10 s. */
 const FIRST_ANSWERS = 9_000
+/** It doubles for each connection in a row it ended, as the way there may only be slow. After this many it is not limited. */
+const MOST_CUT = 3
 
 const NO_SESSIONS: HostSessions = { list: [], asOf: null }
 
@@ -57,6 +59,8 @@ export class OneHost implements HostRuntime {
   /** The connection whose first answers have not all come. */
   #opening: { link: Link; steps: StepTimes; since: number; listed: number | null } | null = null
   #callOffLimit = () => {}
+  /** How many connections in a row were ended for being silent too long. */
+  #cut = 0
   #inFront: boolean
   /** A list is being asked for, and whether another is wanted after it. */
   #listing: 'no' | 'once' | 'again' = 'no'
@@ -246,8 +250,11 @@ export class OneHost implements HostRuntime {
     this.#callOffLimit()
     this.#callOffLimit = () => {}
     const opening = this.#opening
-    if (!opening || !this.#inFront) return
-    this.#callOffLimit = this.#ports.clock.after(FIRST_ANSWERS, () => this.#connector.unanswered(opening.link))
+    if (!opening || !this.#inFront || this.#cut >= MOST_CUT) return
+    this.#callOffLimit = this.#ports.clock.after(FIRST_ANSWERS * 2 ** this.#cut, () => {
+      this.#cut += 1
+      this.#connector.unanswered(opening.link)
+    })
   }
 
   /** One of the first answers came. */
@@ -255,6 +262,7 @@ export class OneHost implements HostRuntime {
     const opening = this.#opening
     if (!opening || opening.listed === null || !this.#activity || !this.#live) return
     this.#opening = null
+    this.#cut = 0
     this.#callOffLimit()
     this.#say({ connected: true, times: { ...opening.steps, list: opening.listed - opening.since } })
   }
