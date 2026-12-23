@@ -1,11 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-  <!-- In a debug build alone: a stand-in for Google, so notifications can be worked on without it. -->
+  <!-- In a debug build alone: messages without Google, so notifications can be worked on. -->
   <application>
-    <provider
-      android:name=".PretendSetup"
-      android:authorities="${applicationId}.pretendpush"
-      android:exported="false" />
-
     <!-- adb shell am broadcast -n dev.floti.mobile/dev.floti.push.PretendMessage -e m MESSAGE -->
     <receiver
       android:name=".PretendMessage"

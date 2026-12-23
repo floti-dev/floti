@@ -30,9 +30,6 @@ private const val BASE64 = Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRA
  * messages come to.
  */
 internal object Push {
-  /** The push service, but for a debug build's stand-in. */
-  var service: (Context) -> PushService = { Google(it) }
-
   /** Told that `state`, the registration or an unsent text may have changed. */
   @Volatile var changed: () -> Unit = {}
 
@@ -40,7 +37,7 @@ internal object Push {
   private lateinit var switch: SharedPreferences
   private lateinit var sealed: Sealed
   private lateinit var marks: File
-  private lateinit var through: PushService
+  private lateinit var through: Google
   lateinit var shown: Shown
     private set
 
@@ -55,14 +52,14 @@ internal object Push {
     switch = app.getSharedPreferences("floti-push", Context.MODE_PRIVATE)
     sealed = Sealed(app, "push.sealed")
     marks = File(app.noBackupFilesDir, "push-told.json")
-    through = service(app)
+    through = Google(app)
     shown = Shown(app)
     takeOver()
     if (on) through.begin()
     Answers.begin(app)
   }
 
-  /** The switch as it was with version 0.1's service, whose files go. */
+  /** Version 0.1 kept the switch elsewhere, with files that go. */
   private fun takeOver() {
     val before = app.getSharedPreferences("floti-watch", Context.MODE_PRIVATE)
     if (before.all.isEmpty()) return

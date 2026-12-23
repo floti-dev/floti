@@ -7,7 +7,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationChannelCompat
@@ -139,11 +138,8 @@ internal class Shown(private val app: Context) {
           }
         )
     if (id == SESSION_ID) {
-      // Only what the launcher can be kept out of: a session's name is not for a home screen.
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        publish(tag, name, agent, opens)
-        builder.setShortcutId(tag)
-      }
+      publish(tag, name, agent, opens)
+      builder.setShortcutId(tag)
       actionsOf(note, said).forEach { builder.addAction(it) }
       if (said?.done == true) builder.setTimeoutAfter(ANSWERED_MS)
     }
@@ -242,9 +238,7 @@ internal class Shown(private val app: Context) {
 
   private fun cancel(host: String, tag: String, id: Int) {
     manager.cancel(tag, id)
-    if (id == SESSION_ID && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      ShortcutManagerCompat.removeLongLivedShortcuts(app, listOf(tag))
-    }
+    if (id == SESSION_ID) ShortcutManagerCompat.removeLongLivedShortcuts(app, listOf(tag))
     // It may still be listed for a moment.
     tidy(host) { it.tag == tag && it.id == id }
   }
@@ -271,7 +265,10 @@ internal class Shown(private val app: Context) {
   private fun active(tag: String): Notification? =
     manager.activeNotifications.find { it.id == SESSION_ID && it.tag == tag }?.notification
 
-  /** Makes the session a conversation to the system, which it takes from a shortcut. */
+  /**
+   * Makes the session a conversation to the system, which it takes from a
+   * shortcut. That goes with the notification, and is on the app's icon until then.
+   */
   private fun publish(tag: String, name: String, agent: Person, opens: Intent) {
     val shortcut =
       ShortcutInfoCompat.Builder(app, tag)
@@ -280,7 +277,6 @@ internal class Shown(private val app: Context) {
         .apply { agent.icon?.let { setIcon(it) } }
         .setIntent(opens)
         .setLongLived(true)
-        .setExcludedFromSurfaces(ShortcutInfoCompat.SURFACE_LAUNCHER)
         .build()
     ShortcutManagerCompat.pushDynamicShortcut(app, shortcut)
   }
