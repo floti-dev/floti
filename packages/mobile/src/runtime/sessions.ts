@@ -61,6 +61,7 @@ export function sessionsOf(
       outlives: record.outlive === true,
       command: record.command ?? null,
       state: doing ? STATES[doing] : 'unknown',
+      ...(doing === 'shell' && { behind: true }),
       since: sinceMs === null ? null : sinceMs + ahead,
       detail: (doing === 'waiting' ? now?.waitingFor : doing === 'error' ? now?.message : null) ?? null,
       prompt: doing === 'waiting' ? now?.prompt : undefined,
