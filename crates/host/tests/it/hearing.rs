@@ -39,9 +39,10 @@ use floti_protocol::channel::{EventChannel, from_payload};
 use floti_protocol::channels::common::{EndedBy, SessionRecord};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
-    CloseSessionRequest, HistoryRefresh, HistoryResume, NoticeCause, NoticeKind,
-    ResumeSessionRequest, SessionActivity, SessionActivityState, SessionClose, SessionExit,
-    SessionList, SessionNotify, SessionStart, StandingNotice, StartSessionRequest,
+    ClientMessage, ClientMessageState, CloseSessionRequest, EnqueueMessageRequest, HistoryRefresh,
+    HistoryResume, HostSessionKey, NoticeCause, NoticeKind, ResumeSessionRequest, SessionActivity,
+    SessionActivityState, SessionClose, SessionEnqueue, SessionExit, SessionList, SessionMessages,
+    SessionNotify, SessionStart, StandingNotice, StartSessionRequest,
 };
 use floti_protocol::{BackendId, Knowable, Message};
 use serde_json::{Value, json};
@@ -4011,6 +4012,61 @@ async fn a_message_queued_while_a_person_types_half_a_line_comes_only_after_the_
     assert!(theirs < ours, "{:?}", run.received);
     assert_eq!(world.delivered(&parent, 1).await, ["the parent's text"]);
     drop(client);
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// The user types a turn at the computer, the session hands back with a
+/// background task running, and they go on from their phone.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_from_a_client_is_typed_once_into_a_session_with_a_background_task_running() {
+    let world = World::new();
+    let host = world.host().await;
+    let folder = world.project("send-background");
+    let session = world.session(CLAUDE, &folder, "lead").await;
+    let mut watch = Watch::open(&world).await;
+    watch.until(&session, SessionActivity::Idle).await;
+    world.type_line(&session, "/behind").await;
+    watch.until(&session, SessionActivity::Shell).await;
+
+    let mut phone = world.client().await;
+    let key = HostSessionKey {
+        host_session_id: session.id(),
+    };
+    phone.subscribe_keyed::<SessionMessages>(9, &key).await;
+    // The second is sent after a line that begins no turn, whose keys nothing
+    // spends.
+    for (n, text) in ["from the phone", "and once more"].iter().enumerate() {
+        let id = phone
+            .request::<SessionEnqueue>(&EnqueueMessageRequest {
+                host_session_id: session.id(),
+                text: (*text).to_owned(),
+                pictures: Vec::new(),
+                once: None,
+            })
+            .await
+            .expect("the message is queued")
+            .message_id;
+        phone
+            .event_on::<Vec<ClientMessage>>(9, "the message sent", |messages| {
+                messages
+                    .iter()
+                    .any(|each| each.id == id && each.state == ClientMessageState::Sent)
+            })
+            .await;
+        world.took(&session, text).await;
+        if n == 0 {
+            world.type_line(&session, "/idle").await;
+        }
+    }
+    let received = world.reread(&session).received;
+    for text in ["from the phone", "and once more"] {
+        let times = received.iter().filter(|line| is_line(line, text)).count();
+        assert_eq!(times, 1, "{text}: {received:?}");
+    }
+    assert!(
+        !received.iter().any(String::is_empty),
+        "a submit key pressed twice: {received:?}"
+    );
     host.stop(HostStopReason::Stop).await;
 }
 

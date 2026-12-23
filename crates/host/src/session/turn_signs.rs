@@ -12,14 +12,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use floti_protocol::channels::sessions::SessionActivity;
 use tokio::sync::watch;
 
+/// Whether a session doing `activity` is at its own prompt, with no turn in
+/// progress: idle, or handed back with a background task still running. What
+/// is typed there is its next turn.
+pub fn at_rest(activity: SessionActivity) -> bool {
+    matches!(activity, SessionActivity::Idle | SessionActivity::Shell)
+}
+
 /// A session's turns as the passes have seen them. Times are milliseconds
 /// since the epoch, 0 for never.
 #[derive(Debug)]
 pub struct TurnSigns {
     /// When a turn last showed: the time of a pass that found the session at
-    /// work or waiting on a person, or the moment an idle a pass found began.
+    /// work or waiting on a person, or the moment a rest a pass found began.
     shown: AtomicU64,
-    /// When the last idle a pass found began.
+    /// When the last rest a pass found began.
     rested: AtomicU64,
     /// Whether a turn has been seen to end: a pass found a rest that began
     /// after an earlier sign, so the session's first turn, the opening task
@@ -41,15 +48,17 @@ impl Default for TurnSigns {
 }
 
 impl TurnSigns {
-    /// A pass at `now_ms` found the session doing `activity`, idle since
-    /// `since_ms` when it is idle and its signals say since when. A pass that
-    /// could not tell (`None`) moves nothing.
+    /// A pass at `now_ms` found the session doing `activity`, since `since_ms`
+    /// where its signals say since when. A session [at rest](at_rest) shows a
+    /// turn only by the moment its rest began: one that was there before a key
+    /// was pressed is no answer to it. A pass that could not tell (`None`)
+    /// moves nothing.
     pub fn saw(&self, activity: Option<SessionActivity>, since_ms: Option<u64>, now_ms: u64) {
         let Some(activity) = activity else {
             return;
         };
         let mut moved = false;
-        if activity == SessionActivity::Idle {
+        if at_rest(activity) {
             if let Some(since) = since_ms {
                 moved |= self.rested.fetch_max(since, Ordering::SeqCst) < since;
                 let before = self.shown.fetch_max(since, Ordering::SeqCst);
@@ -69,7 +78,7 @@ impl TurnSigns {
     }
 
     /// Whether a turn has shown since `at`: a pass after it found the session
-    /// at work, or an idle began after it, which a turn too short for any pass
+    /// at work, or a rest began after it, which a turn too short for any pass
     /// to see at work leaves behind.
     pub fn shown_after(&self, at: u64) -> bool {
         self.shown.load(Ordering::SeqCst) > at
@@ -133,6 +142,21 @@ mod tests {
         // The next pass finds it idle again, since a later moment.
         signs.saw(Some(SessionActivity::Idle), Some(30), 40);
         assert!(signs.shown_after(10));
+    }
+
+    #[test]
+    fn a_session_with_a_background_task_running_shows_a_turn_by_the_moment_it_handed_back() {
+        let signs = TurnSigns::default();
+        signs.saw(Some(SessionActivity::Shell), Some(10), 20);
+        // Pass after pass finds it there, and none of them is a turn.
+        signs.saw(Some(SessionActivity::Shell), Some(10), 60);
+        assert!(!signs.shown_after(10));
+        assert!(signs.resting_since_before(50));
+        // One too short for any pass to see at work leaves a later rest.
+        signs.saw(Some(SessionActivity::Shell), Some(70), 80);
+        assert!(signs.shown_after(50));
+        assert!(signs.rested_after(50));
+        assert!(signs.ended_a_turn());
     }
 
     #[test]

@@ -12,10 +12,12 @@
 //! ([`super::queue`]) and answers at once. The queue is delivered in order,
 //! one message at a time, at the first moment the child can take one with
 //! nothing typed over a person ([`super::queue::hold`]): its turn has ended
-//! (and the turn the last message gave it too), no person has typed into its
-//! terminal since (their keys come first, and may be half a line in the
-//! prompt), and no dialog is open (Floti answers none). An interrupt does not
-//! wait for the turn to end, and still waits for the rest.
+//! (and the turn the last message gave it too), whether or not a background
+//! task of its still runs; no person has typed into its terminal since (their
+//! keys come first, and may be half a line in the prompt), where the user's
+//! own message from a client waits only for keys typed after it was sent
+//! ([`Queued::typed_until`]); and no dialog is open (Floti answers none). An interrupt
+//! does not wait for the turn to end, and still waits for the rest.
 //!
 //! **A session that is starting is not typed into.** An agent may open on a
 //! menu of its own, where the submit key would choose. One that reports its
@@ -53,7 +55,7 @@
 //! a turn-end hook that has already told its status, reads both together all
 //! the same. So once the key is pressed the host waits up to the adapter's
 //! [`AgentInput::turn_shows_within`] for the agent's own signals to show the
-//! turn it began (a pass finding it at work, or an idle begun after the key)
+//! turn it began (a pass finding it at work, or a rest begun after the key)
 //! and, with none, presses the submit key once more: once, never again, and
 //! only through the gates a message passes, but the turn it gave
 //! ([`queue::may_submit_again`]): never at a prompt or dialog, never after a
@@ -150,13 +152,13 @@ pub(super) trait Child {
     /// A sentence when the terminal takes no more.
     fn press(&self, bytes: &[u8]) -> Result<(), String>;
 
-    /// Presses `bytes` unless a person has typed since its last turn. Whether
-    /// it did.
+    /// Presses `bytes` unless a person has typed since its last turn and after
+    /// `typed_until` ([`Queued::typed_until`]). Whether it did.
     ///
     /// # Errors
     ///
     /// A sentence when the terminal takes no more.
-    fn press_over_nobody(&self, bytes: &[u8]) -> Result<bool, String>;
+    fn press_over_nobody(&self, bytes: &[u8], typed_until: u64) -> Result<bool, String>;
 
     /// Now, on the clock its signs are timed by.
     fn now(&self) -> u64;
@@ -182,8 +184,8 @@ impl Child for Session {
             .map_err(|err| err.to_string())
     }
 
-    fn press_over_nobody(&self, bytes: &[u8]) -> Result<bool, String> {
-        self.type_for_parent(bytes, Over::Nobody)
+    fn press_over_nobody(&self, bytes: &[u8], typed_until: u64) -> Result<bool, String> {
+        self.type_for_parent(bytes, Over::NobodyAfter(typed_until))
             .map_err(|err| err.to_string())
     }
 
@@ -256,8 +258,8 @@ pub(super) enum Typed {
 
 /// Types one turn of `parts`, each a paste with its pause after it, then the
 /// submit key. Before each but the first, `may_go_on` says whether it may
-/// follow; and nothing is typed once a person has. A terminal that takes no more after the
-/// first part leaves it typed in part.
+/// follow; and nothing is typed once a person has, after `typed_until`. A
+/// terminal that takes no more after the first part leaves it typed in part.
 ///
 /// # Errors
 ///
@@ -266,6 +268,7 @@ async fn type_parts<F>(
     child: &impl Child,
     input: &AgentInput,
     parts: &[(String, Duration)],
+    typed_until: u64,
     may_go_on: impl Fn() -> F,
 ) -> Result<Typed, String>
 where
@@ -275,7 +278,7 @@ where
         if n > 0 && !may_go_on().await {
             return Ok(Typed::InPart);
         }
-        match child.press_over_nobody(&input.paste(part)) {
+        match child.press_over_nobody(&input.paste(part), typed_until) {
             Ok(true) => {}
             Ok(false) if n == 0 => return Ok(Typed::NotBegun),
             Err(err) if n == 0 => return Err(err),
@@ -287,7 +290,7 @@ where
         return Ok(Typed::InPart);
     }
     let given = child.give_a_turn();
-    if child.press_over_nobody(&input.submit) != Ok(true) {
+    if child.press_over_nobody(&input.submit, typed_until) != Ok(true) {
         child.gave_no_turn(given);
         return Ok(Typed::InPart);
     }
@@ -617,7 +620,7 @@ impl Hosted {
             match typed {
                 Ok(Typed::Whole(given)) => {
                     self.lapse_after_grace(&recipient.session, given);
-                    self.confirm_after_submit(child, &recipient, given);
+                    self.confirm_after_submit(child, &recipient, given, message.typed_until);
                 }
                 // The next look finds the person who typed.
                 Ok(Typed::NotBegun) => continue,
@@ -698,11 +701,12 @@ impl Hosted {
         if !mark(queue::begin_typing).await? {
             return Ok(Typed::InPart);
         }
-        let typed = type_parts(session, input, &parts, || async move {
+        let until = message.typed_until;
+        let typed = type_parts(session, input, &parts, until, || async move {
             // A prompt that opened since the last pass is seen too.
             self.read_activity_now().await;
             let typed = *session.typing().borrow() != typing;
-            queue::may_go_on(&self.moment_of(child, recipient), typed)
+            queue::may_go_on(&self.moment_of(child, recipient, until), typed)
         })
         .await;
         if typed == Ok(Typed::NotBegun) {
@@ -761,9 +765,17 @@ impl Hosted {
     }
 
     /// Watches for the turn marked `given` to show in `recipient`'s signals,
-    /// and presses its submit key once more if none does in time. A child is
-    /// not watched where [`confirm_within`] gives no bound.
-    fn confirm_after_submit(self: &Arc<Self>, child: SessionId, recipient: &Recipient, given: u64) {
+    /// and presses its submit key once more if none does in time. What a person
+    /// typed up to `typed_until` does not hold that back, as it did not hold
+    /// the message. A child is not watched where [`confirm_within`] gives no
+    /// bound.
+    fn confirm_after_submit(
+        self: &Arc<Self>,
+        child: SessionId,
+        recipient: &Recipient,
+        given: u64,
+        typed_until: u64,
+    ) {
         let Some(within) = confirm_within(&recipient.input, recipient.signals, recipient.hook)
         else {
             return;
@@ -783,7 +795,9 @@ impl Hosted {
                         signals,
                         hook,
                     };
-                    hosted.submit_again(child, &recipient, given).await;
+                    hosted
+                        .submit_again(child, &recipient, given, typed_until)
+                        .await;
                 }
             })
             .await;
@@ -793,7 +807,13 @@ impl Hosted {
     /// Presses child `child`'s submit key once more for the turn marked
     /// `given`, which has not shown, where a second look after a fresh read of
     /// the records says so ([`second_look_due`]).
-    async fn submit_again(self: &Arc<Self>, child: SessionId, recipient: &Recipient, given: u64) {
+    async fn submit_again(
+        self: &Arc<Self>,
+        child: SessionId,
+        recipient: &Recipient,
+        given: u64,
+        typed_until: u64,
+    ) {
         let turn = self.children.typing_lock(child);
         let _one_at_a_time = turn.lock().await;
         let session = &recipient.session;
@@ -804,14 +824,14 @@ impl Hosted {
                 ended: session.exit().is_some(),
                 given_mark: session.given_mark(),
                 shown: session.turn_signs().shown_after(given),
-                moment: self.moment_of(child, recipient),
+                moment: self.moment_of(child, recipient, typed_until),
             },
         )
         .await;
         if !due {
             return;
         }
-        match session.type_for_parent(&recipient.input.submit, Over::Nobody) {
+        match session.type_for_parent(&recipient.input.submit, Over::NobodyAfter(typed_until)) {
             Ok(false) => {}
             Ok(true) => log_line!(
                 "floti host: no turn showed for a message typed into session {}; \
@@ -848,7 +868,7 @@ impl Hosted {
         let Some(stop) = &recipient.input.stop else {
             return Err(NO_STOP_KEY.to_owned());
         };
-        if !queue::may_stop(&self.moment_of(id, &recipient)) {
+        if !queue::may_stop(&self.moment_of(id, &recipient, 0)) {
             return Ok(false);
         }
         press_stop(recipient.session, stop, recipient.input.clone(), turn)?;
@@ -877,7 +897,7 @@ impl Hosted {
             return Next::Gone;
         };
         drop(store);
-        let moment = self.moment_of(child, &recipient);
+        let moment = self.moment_of(child, &recipient, first.typed_until);
         match queue::hold(&moment, first.interrupt) {
             Some(hold) => Next::Held(hold),
             None => Next::Deliver(Box::new(recipient), first),
@@ -907,8 +927,14 @@ impl Hosted {
         })
     }
 
-    /// Where child `child` stands now, for the queue's gates.
-    pub(super) fn moment_of(&self, child: SessionId, recipient: &Recipient) -> Moment {
+    /// Where child `child` stands now, for the queue's gates on a message that
+    /// what a person typed up to `typed_until` does not hold.
+    pub(super) fn moment_of(
+        &self,
+        child: SessionId,
+        recipient: &Recipient,
+        typed_until: u64,
+    ) -> Moment {
         let session = &recipient.session;
         let reported = session.reported_status();
         // A backend's records are read by the pass, and win over a report, as
@@ -920,7 +946,7 @@ impl Hosted {
         }
         .or_else(|| self.children.news.activity_of(child));
         Moment {
-            person_typed: session.person_typed(),
+            person_typed: session.person_typed_after(typed_until),
             at_a_prompt: matches!(
                 &reported,
                 Some(status) if status.report.state == ReportState::Blocked
@@ -1093,7 +1119,8 @@ mod tests {
         clock: std::sync::atomic::AtomicU64,
         in_hand: std::sync::atomic::AtomicBool,
         gave_none: std::sync::atomic::AtomicBool,
-        person_typed: std::sync::atomic::AtomicBool,
+        /// When a person last typed, or 0.
+        person_typed: std::sync::atomic::AtomicU64,
         /// How many parts its terminal takes before it takes no more; none
         /// for one that takes all.
         takes: Option<usize>,
@@ -1130,8 +1157,8 @@ mod tests {
             Ok(())
         }
 
-        fn press_over_nobody(&self, bytes: &[u8]) -> Result<bool, String> {
-            if self.person_typed.load(Ordering::SeqCst) {
+        fn press_over_nobody(&self, bytes: &[u8], typed_until: u64) -> Result<bool, String> {
+            if self.person_typed.load(Ordering::SeqCst) > typed_until {
                 return Ok(false);
             }
             if self.takes == Some(self.sent().len()) {
@@ -1186,12 +1213,15 @@ mod tests {
         ]
     }
 
+    /// When the message with [`parts`] was sent.
+    const SENT: u64 = 100;
+
     /// Types [`parts`], with `may_go_on` asked before each but the first.
     async fn with_pictures<F: Future<Output = bool>>(
         child: &Fake,
         may_go_on: impl Fn() -> F,
     ) -> Typed {
-        type_parts(child, &input(), &parts(), may_go_on)
+        type_parts(child, &input(), &parts(), SENT, may_go_on)
             .await
             .unwrap()
     }
@@ -1227,9 +1257,9 @@ mod tests {
                     let here = asked.fetch_add(1, Ordering::SeqCst) + 1 == before;
                     // Their key lands after the look and before the bytes; a
                     // prompt is what the look finds.
-                    child
-                        .person_typed
-                        .fetch_or(here && person, Ordering::SeqCst);
+                    if here && person {
+                        child.person_typed.store(SENT + 1, Ordering::SeqCst);
+                    }
                     person || !here
                 })
                 .await;
@@ -1242,9 +1272,14 @@ mod tests {
             }
         }
         let child = Fake::default();
-        child.person_typed.store(true, Ordering::SeqCst);
+        child.person_typed.store(SENT + 1, Ordering::SeqCst);
         let typed = with_pictures(&child, || async { true }).await;
         assert_eq!((typed, child.sent().len()), (Typed::NotBegun, 0));
+        // What they typed before they sent the message holds none of it.
+        let child = Fake::default();
+        child.person_typed.store(SENT, Ordering::SeqCst);
+        let typed = with_pictures(&child, || async { true }).await;
+        assert!(matches!(typed, Typed::Whole(_)));
     }
 
     #[tokio::test(start_paused = true)]
@@ -1254,7 +1289,7 @@ mod tests {
                 takes: Some(takes),
                 ..Fake::default()
             };
-            let typed = type_parts(&child, &input(), &parts(), || async { true }).await;
+            let typed = type_parts(&child, &input(), &parts(), SENT, || async { true }).await;
             assert_eq!(typed.ok(), (takes > 0).then_some(Typed::InPart), "{takes}");
             assert_eq!(child.sent().len(), takes);
             assert_eq!(child.gave_none.load(Ordering::SeqCst), takes == 3);

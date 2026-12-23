@@ -9,8 +9,13 @@
 //! user's own words, so it is typed as written, with no line over it, and it
 //! reaches any session that takes typed turns.
 //!
-//! **It is not a person's typing.** Keys in a terminal hold every queued
-//! message until the turn they give ends; a queued text holds none, and it
+//! **It comes after the keys typed before it.** Keys in a terminal hold an
+//! agent's message until the turn they give ends. They hold the user's own
+//! only when typed after it was sent ([`Queued::typed_until`]): the keys
+//! before it are the same person's, who has moved on to this client, and may
+//! have begun no turn.
+//!
+//! **It is not a person's typing.** A queued text holds no other, and it
 //! gives its client no say in the terminal's size.
 //!
 //! **Pictures go with it.** They were sent before it ([`super::pictures`]),
@@ -36,7 +41,7 @@ use floti_protocol::channels::sessions::{
 use tokio::sync::watch;
 
 use super::pictures::{self, Sent};
-use super::queue::{self, FromClient, Hold, Outcome};
+use super::queue::{self, FromClient, Hold, Outcome, Queued};
 use super::send::NO_STOP_KEY;
 use crate::agent::transcript::parse_instant;
 use crate::agent::{AgentBackend, AgentInput, hex};
@@ -276,10 +281,16 @@ impl Hosted {
         self.children.news.messages_settled()
     }
 
-    /// Why a message for session `id` cannot be typed now, if it cannot.
+    /// Why the first message that waits for session `id` cannot be typed now,
+    /// if it cannot: those behind it wait for that too.
     fn held_now(&self, id: SessionId) -> Option<Hold> {
-        let recipient = self.recipient_of(&self.ledger.store(), id)?;
-        queue::hold(&self.moment_of(id, &recipient), false)
+        let (recipient, first): (_, Queued) = {
+            let store = self.ledger.store();
+            let first = queue::waiting(&store, id).ok()?.into_iter().next()?;
+            (self.recipient_of(&store, id)?, first)
+        };
+        let moment = self.moment_of(id, &recipient, first.typed_until);
+        queue::hold(&moment, first.interrupt)
     }
 }
 

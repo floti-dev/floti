@@ -21,7 +21,8 @@ use rusqlite::types::Type;
 use rusqlite::{OptionalExtension, Row, params};
 
 use super::pictures::Sent;
-use crate::session::SessionId;
+use crate::agent::transcript::parse_instant;
+use crate::session::{SessionId, at_rest};
 use crate::store::Store;
 use crate::{Error, Result};
 
@@ -37,6 +38,12 @@ pub(super) struct Queued {
     pub from_parent: bool,
     /// The pictures typed before its text.
     pub pictures: Vec<Sent>,
+    /// The moment, in milliseconds since the epoch, up to which what a person
+    /// typed in the terminal does not hold it. For the user's own from a
+    /// client that is when they sent it: the same person typed those keys, and
+    /// has moved on from them. For an agent's it is 0, and all they typed
+    /// since the last turn holds it.
+    pub typed_until: u64,
 }
 
 /// Who sent a message: the recipient's parent, giving its child a turn, a
@@ -180,7 +187,8 @@ pub(super) fn waiting(store: &Store, child: SessionId) -> Result<Vec<Queued>> {
     let mut select = store
         .connection()
         .prepare(&format!(
-            "SELECT id, text, interrupt, parent_session_id IS NOT NULL AND NOT peer, pictures \
+            "SELECT id, text, interrupt, parent_session_id IS NOT NULL AND NOT peer, pictures, \
+             CASE WHEN parent_session_id IS NULL AND NOT peer THEN at END \
              FROM agent_messages WHERE child_session_id = ?1 AND {WAITS} ORDER BY id"
         ))
         .map_err(sql("read an agent's queued messages"))?;
@@ -192,6 +200,10 @@ pub(super) fn waiting(store: &Store, child: SessionId) -> Result<Vec<Queued>> {
                 interrupt: row.get(2)?,
                 from_parent: row.get(3)?,
                 pictures: pictures_at(row, 4)?,
+                typed_until: row
+                    .get::<_, Option<String>>(5)?
+                    .and_then(|at| parse_instant(&at))
+                    .unwrap_or_default(),
             })
         })
         .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
@@ -418,7 +430,8 @@ pub(super) fn waiting_from_clients(store: &Store, child: SessionId) -> Result<(i
 /// What the host knows of a child at the moment a message could be typed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Moment {
-    /// A person has typed into its terminal since its last turn ended.
+    /// A person has typed into its terminal since its last turn ended, and
+    /// after the message's [`Queued::typed_until`].
     pub person_typed: bool,
     /// It waits on a permission prompt or any other dialog: its backend's
     /// records say so, or its program reported `blocked`.
@@ -478,11 +491,12 @@ impl Hold {
 ///
 /// A person's keys and a dialog hold every message, an interrupt too: nothing
 /// is typed over a person or into a prompt. A child whose turns something
-/// tells takes a message once it has begun and is at rest: idle, or stopped
-/// on an error its program reported, and not still in the turn the last
-/// message gave it. An interrupt does not wait for the turn to end, since
-/// stopping it is what it asks. A child that nothing tells the turns of takes
-/// each message as soon as no person has typed.
+/// tells takes a message once it has begun and is at rest: idle, handed back
+/// with a background task still running, or stopped on an error its program
+/// reported, and not still in the turn the last message gave it. An interrupt does
+/// not wait for the turn to end, since stopping it is what it asks. A child
+/// that nothing tells the turns of takes each message as soon as no person has
+/// typed.
 pub(super) fn hold(moment: &Moment, interrupt: bool) -> Option<Hold> {
     if moment.person_typed {
         return Some(Hold::Person);
@@ -503,7 +517,8 @@ pub(super) fn hold(moment: &Moment, interrupt: bool) -> Option<Hold> {
         return Some(Hold::Working);
     }
     match moment.activity {
-        Some(SessionActivity::Idle | SessionActivity::Error) => None,
+        Some(SessionActivity::Error) => None,
+        Some(activity) if at_rest(activity) => None,
         _ => Some(Hold::Working),
     }
 }
@@ -775,7 +790,7 @@ mod tests {
         assert_eq!(waiting(&store, CHILD).unwrap()[0].text, "across a restart");
     }
 
-    fn at_rest() -> Moment {
+    fn resting() -> Moment {
         Moment {
             person_typed: false,
             at_a_prompt: false,
@@ -791,7 +806,7 @@ mod tests {
         // The turn the message gave is in hand: that is what the key is for.
         let given = Moment {
             given_a_turn: true,
-            ..at_rest()
+            ..resting()
         };
         assert!(may_submit_again(&given));
         assert!(may_go_on(&given, false));
@@ -806,7 +821,7 @@ mod tests {
     fn the_submit_key_is_never_pressed_again_at_a_prompt_after_a_persons_keys_or_with_no_signals() {
         let given = Moment {
             given_a_turn: true,
-            ..at_rest()
+            ..resting()
         };
         // Blocked on a permission prompt or any dialog: Enter would answer it,
         // whether its records or its own report say so.
@@ -831,13 +846,36 @@ mod tests {
 
     #[test]
     fn a_child_at_rest_that_nobody_typed_into_takes_a_message() {
-        assert_eq!(hold(&at_rest(), false), None);
-        assert_eq!(hold(&at_rest(), true), None);
-        let errored = Moment {
-            activity: Some(SessionActivity::Error),
-            ..at_rest()
-        };
-        assert_eq!(hold(&errored, false), None);
+        for activity in [
+            SessionActivity::Idle,
+            SessionActivity::Shell,
+            SessionActivity::Error,
+        ] {
+            let resting = Moment {
+                activity: Some(activity),
+                ..resting()
+            };
+            assert_eq!(hold(&resting, false), None, "{activity:?}");
+            assert_eq!(hold(&resting, true), None, "{activity:?}");
+            // Not while the turn the last message gave it is in hand.
+            let given = Moment {
+                given_a_turn: true,
+                ..resting
+            };
+            assert_eq!(hold(&given, false), Some(Hold::Working), "{activity:?}");
+        }
+    }
+
+    #[test]
+    fn what_a_person_typed_before_a_message_was_sent_holds_an_agents_and_not_the_users_own() {
+        let (_dirs, store) = store();
+        push(&store, CHILD, PARENT, "a parent's", false).unwrap();
+        push(&store, CHILD, Sender::Peer(SessionId(9)), "a peer's", false).unwrap();
+        push(&store, CHILD, Sender::Client, "the user's", false).unwrap();
+        let waits = waiting(&store, CHILD).unwrap();
+        let until: Vec<u64> = waits.iter().map(|queued| queued.typed_until).collect();
+        let sent = parse_instant(&from_clients(&store, CHILD).unwrap()[0].at).unwrap();
+        assert_eq!(until, [0, 0, sent]);
     }
 
     #[test]
@@ -846,7 +884,7 @@ mod tests {
             let busy = Moment {
                 person_typed,
                 activity: Some(SessionActivity::Busy),
-                ..at_rest()
+                ..resting()
             };
             assert!(may_stop(&busy));
             assert!(!may_stop(&Moment {
@@ -865,7 +903,7 @@ mod tests {
                 !may_stop(&Moment {
                     activity,
                     given_a_turn: true,
-                    ..at_rest()
+                    ..resting()
                 }),
                 "{activity:?}"
             );
@@ -877,17 +915,17 @@ mod tests {
         for interrupt in [false, true] {
             let typed = Moment {
                 person_typed: true,
-                ..at_rest()
+                ..resting()
             };
             assert_eq!(hold(&typed, interrupt), Some(Hold::Person));
             let blocked = Moment {
                 at_a_prompt: true,
-                ..at_rest()
+                ..resting()
             };
             assert_eq!(hold(&blocked, interrupt), Some(Hold::Prompt));
             let waiting = Moment {
                 activity: Some(SessionActivity::Waiting),
-                ..at_rest()
+                ..resting()
             };
             assert_eq!(hold(&waiting, interrupt), Some(Hold::Prompt));
             // A person's keys come first even for a child nothing tells the
@@ -896,7 +934,7 @@ mod tests {
                 person_typed: true,
                 signals: false,
                 activity: None,
-                ..at_rest()
+                ..resting()
             };
             assert_eq!(hold(&silent, interrupt), Some(Hold::Person));
         }
@@ -904,18 +942,16 @@ mod tests {
 
     #[test]
     fn a_working_child_takes_a_message_when_its_turn_ends_and_an_interrupt_at_once() {
-        for activity in [SessionActivity::Busy, SessionActivity::Shell] {
-            let working = Moment {
-                activity: Some(activity),
-                ..at_rest()
-            };
-            assert_eq!(hold(&working, false), Some(Hold::Working));
-            assert_eq!(hold(&working, true), None);
-        }
+        let working = Moment {
+            activity: Some(SessionActivity::Busy),
+            ..resting()
+        };
+        assert_eq!(hold(&working, false), Some(Hold::Working));
+        assert_eq!(hold(&working, true), None);
         // Idle again, but the turn the last message gave it has not ended.
         let given = Moment {
             given_a_turn: true,
-            ..at_rest()
+            ..resting()
         };
         assert_eq!(hold(&given, false), Some(Hold::Working));
         assert_eq!(hold(&given, true), None);
@@ -926,7 +962,7 @@ mod tests {
         let unstarted = Moment {
             activity: None,
             begun: false,
-            ..at_rest()
+            ..resting()
         };
         assert_eq!(hold(&unstarted, false), Some(Hold::NotStarted));
         assert_eq!(hold(&unstarted, true), Some(Hold::NotStarted));
@@ -934,7 +970,7 @@ mod tests {
         // begun: a message waits for its turn, and an interrupt does not.
         let untold = Moment {
             activity: None,
-            ..at_rest()
+            ..resting()
         };
         assert_eq!(hold(&untold, false), Some(Hold::Working));
         assert_eq!(hold(&untold, true), None);
@@ -942,7 +978,7 @@ mod tests {
             activity: None,
             signals: false,
             given_a_turn: true,
-            ..at_rest()
+            ..resting()
         };
         assert_eq!(hold(&silent, false), None);
     }

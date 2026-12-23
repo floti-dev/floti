@@ -283,10 +283,11 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   session number, through the same queue, under a line naming the sender as
   another agent session, never as the user; it refuses an ended or unknown
   number (never redirecting it), the caller's own children and its parent.
-  Nothing is typed into a parent, into a session waiting on a permission
-  prompt or into a terminal a person has typed in since its last turn, no
-  tool interrupts or stops a session it did not start, and no tool returns a
-  transcript, argv or conversation id.
+  Nothing an agent sends is typed into a parent, into a session waiting on a
+  permission prompt or into a terminal a person has typed in since its last
+  turn, and the user's own message from a client waits for a prompt and for
+  keys typed after it was sent. No tool interrupts or stops a session it did
+  not start, and no tool returns a transcript, argv or conversation id.
 - What the user said about when to notify them comes before any rule in
   `notify_user`'s description. No tool reads or sets a session's notification
   level, and none says which phone was told or whether it was read.

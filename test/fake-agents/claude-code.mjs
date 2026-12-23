@@ -177,6 +177,9 @@
 //                session is idle at once, and its output is taken as a new
 //                turn when it finishes, as the real CLI wakes a session. Each
 //                is logged in `background`.
+//   /behind      hand back with a background task that runs for as long as the
+//                session does: from then on its status at rest is `shell`,
+//                where it would be `idle`
 //   /clear       move to a new conversation id under the same process, and
 //                register under it, as the real CLI does
 //   /links       ask for mouse and focus reports, as the real CLI's fullscreen
@@ -1022,8 +1025,12 @@ function findTranscript(id) {
   return null
 }
 
+/** Whether a background task runs, which the real CLI's status at rest says. */
+let taskBehind = false
+
 /** The registry record. The first one carries no status, as the real CLI's does. */
-function setStatus(status, waitingFor) {
+function setStatus(asked, waitingFor) {
+  const status = asked === 'idle' && taskBehind ? 'shell' : asked
   const record = {
     pid: process.pid,
     sessionId,
@@ -1036,7 +1043,7 @@ function setStatus(status, waitingFor) {
     ...(waitingFor !== undefined ? { waitingFor } : {})
   }
   writeJsonAtomically(registryFile, record)
-  if (status === 'idle' && log.listening) holdWhile(join(configDir, 'fake-hold-reading'))
+  if (asked === 'idle' && log.listening) holdWhile(join(configDir, 'fake-hold-reading'))
 }
 
 /** The peer credential the real CLI keeps beside its record. Nothing may open it. */
@@ -1602,6 +1609,12 @@ function run(line) {
     const typed = line.trim().slice('/bg'.length).trim()
     if (typed === '') return answer('usage: /bg <command>')
     return backgroundCommand(typed)
+  }
+  if (command === '/behind') {
+    setStatus('busy')
+    taskBehind = true
+    setStatus('idle')
+    return answer('a task runs in the background')
   }
   if (command === '/links') {
     // The real CLI's rule, from `supports-hyperlinks`: a non-empty value other

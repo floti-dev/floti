@@ -43,7 +43,7 @@ use super::startup::{NOT_STARTED, NOT_STARTED_NOTICE, Startups};
 use super::{notices, rows};
 use crate::server::hosted::{Hosted, session_id};
 use crate::server::records;
-use crate::session::{HostedView, ReportState, ReportedStatus, SessionId, epoch_ms};
+use crate::session::{HostedView, ReportState, ReportedStatus, SessionId, at_rest, epoch_ms};
 
 /// What a pass saw of one child.
 pub(super) struct Observed<'a> {
@@ -68,9 +68,10 @@ pub(super) struct Seen {
     /// before it is no longer its latest. False when the child already
     /// reported in the turn this pass saw begin: that report is this turn's own.
     pub turn_started: bool,
-    /// The child's turn ended in this pass (it went idle after working or
+    /// The child's turn ended in this pass (it went idle after being busy or
     /// after a dialog), with a report or without: what a person typed before
-    /// it is spent.
+    /// it is spent. One that goes idle once its background task is done was
+    /// at rest already, and ends no turn.
     pub turn_ended: bool,
     /// The child reports working or idle again after its program reported
     /// an error: the error is behind it.
@@ -146,7 +147,10 @@ impl Tracker {
         if now.activity != self.activity {
             let before = std::mem::replace(&mut self.activity, now.activity);
             seen.turn_ended = now.activity == Some(SessionActivity::Idle)
-                && (working(before) || before == Some(SessionActivity::Waiting));
+                && matches!(
+                    before,
+                    Some(SessionActivity::Busy | SessionActivity::Waiting)
+                );
             seen.recovered = before == Some(SessionActivity::Error)
                 && (working(now.activity) || now.activity == Some(SessionActivity::Idle));
             match now.activity {
@@ -266,7 +270,7 @@ impl Watched {
 }
 
 /// What a pass saw of the turns of a session that is nobody's child, for the
-/// typing of a peer's message: its signs, and an idle that spends what a
+/// typing of a queued message: its signs, and a rest that spends what a
 /// person typed or the turn the last message gave. A child's are taken the
 /// same way, beside its news.
 fn plain_signs(
@@ -274,15 +278,17 @@ fn plain_signs(
     id: SessionId,
     activity: Option<SessionActivity>,
     signs: &mut Vec<(SessionId, Option<SessionActivity>, Option<u64>)>,
-    idle_since: &mut Vec<(SessionId, u64)>,
+    rested: &mut Vec<(SessionId, u64)>,
 ) {
     let since = listed.and_then(|listed| listed.status_since_ms);
     signs.push((id, activity, since));
-    if activity == Some(SessionActivity::Idle)
-        && let Some(since) = since
-    {
-        idle_since.push((id, since));
-    }
+    rested.extend(rest_since(activity, since).map(|since| (id, since)));
+}
+
+/// Since when a session doing `activity` since `since` has been at rest, where
+/// it is and that is known.
+fn rest_since(activity: Option<SessionActivity>, since: Option<u64>) -> Option<u64> {
+    since.filter(|_| activity.is_some_and(at_rest))
 }
 
 /// The children the host watches, and the signal waits sleep on.
@@ -467,7 +473,7 @@ impl Hosted {
         let mut noticed = false;
         let mut turns_ended: Vec<SessionId> = Vec::new();
         let mut recovered: Vec<SessionId> = Vec::new();
-        let mut idle_since: Vec<(SessionId, u64)> = Vec::new();
+        let mut rested: Vec<(SessionId, u64)> = Vec::new();
         let mut signs: Vec<(SessionId, Option<SessionActivity>, Option<u64>)> = Vec::new();
         {
             let mut watched = desk.watched();
@@ -487,7 +493,7 @@ impl Hosted {
                     if watched.observe_plain(id, state.activity) {
                         moved = true;
                     }
-                    plain_signs(listed, id, state.activity, &mut signs, &mut idle_since);
+                    plain_signs(listed, id, state.activity, &mut signs, &mut rested);
                     continue;
                 }
                 let reports_by_tool = self
@@ -515,7 +521,7 @@ impl Hosted {
                             if watched.observe_plain(id, state.activity) {
                                 moved = true;
                             }
-                            plain_signs(listed, id, state.activity, &mut signs, &mut idle_since);
+                            plain_signs(listed, id, state.activity, &mut signs, &mut rested);
                             continue;
                         }
                         Err(err) => {
@@ -578,10 +584,9 @@ impl Hosted {
                 }
                 if seen.turn_ended {
                     turns_ended.push(id);
-                } else if state.activity == Some(SessionActivity::Idle)
-                    && let Some(since) = listed.and_then(|listed| listed.status_since_ms)
-                {
-                    idle_since.push((id, since));
+                } else {
+                    let since = listed.and_then(|listed| listed.status_since_ms);
+                    rested.extend(rest_since(state.activity, since).map(|since| (id, since)));
                 }
                 if seen.turn_started && watched.last_report.remove(&id).is_some() {
                     watched.report_revision += 1;
@@ -613,7 +618,7 @@ impl Hosted {
                 session.turn_signs().saw(activity, since, now);
             }
         }
-        // A turn that ended, or an idle that spent what a person typed or the
+        // A turn that ended, or a rest that spent what a person typed or the
         // turn a message gave, is a moment a queued message may be taken.
         let mut spent = false;
         for session in turns_ended
@@ -623,11 +628,11 @@ impl Hosted {
             session.turn_ended();
             spent = true;
         }
-        for (session, since) in idle_since
+        for (session, since) in rested
             .into_iter()
             .filter_map(|(id, since)| self.sessions.get(id).map(|session| (session, since)))
         {
-            spent |= session.idle_since(since);
+            spent |= session.rested_since(since);
         }
         for child in recovered {
             self.notices_of_recovered(child);
@@ -1059,6 +1064,30 @@ mod tests {
         assert!(tracker.observe(&at(Some(Idle))).turn_ended);
         // Passes that change nothing end nothing.
         assert!(!tracker.observe(&at(Some(Idle))).turn_ended);
+        // Nor does a background task that is done: the turn ended when the
+        // child handed back.
+        tracker.observe(&at(Some(Busy)));
+        assert!(!tracker.observe(&at(Some(Shell))).turn_ended);
+        assert!(!tracker.observe(&at(Some(Idle))).turn_ended);
+    }
+
+    #[test]
+    fn a_session_is_at_rest_idle_or_with_a_background_task_running_since_its_status_began() {
+        for (activity, rests) in [
+            (Some(Idle), true),
+            (Some(Shell), true),
+            (Some(Busy), false),
+            (Some(Waiting), false),
+            (Some(SessionActivity::Error), false),
+            (None, false),
+        ] {
+            assert_eq!(
+                rest_since(activity, Some(7)),
+                rests.then_some(7),
+                "{activity:?}"
+            );
+            assert_eq!(rest_since(activity, None), None);
+        }
     }
 
     #[test]

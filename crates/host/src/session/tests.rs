@@ -916,16 +916,16 @@ fn only_a_clients_keys_mark_a_person_typed_and_a_parents_text_and_a_terminals_re
     let size = TermSize::new(80, 24);
     let session = fx.start(&folder, &[], size);
     let _a = Watcher::attach(&session, A, size);
-    assert!(!session.person_typed());
+    assert!(!session.person_typed_after(0));
 
     // A parent's text is not a person typing.
     session
-        .type_for_parent(b"from the parent\r", Over::Nobody)
+        .type_for_parent(b"from the parent\r", Over::NobodyAfter(0))
         .unwrap();
-    assert!(!session.person_typed());
+    assert!(!session.person_typed_after(0));
     // Nor is what a client's terminal answers its program with.
     session.input(A, b"\x1b[12;40R\x1b[?62;4c\x1b[I").unwrap();
-    assert!(!session.person_typed());
+    assert!(!session.person_typed_after(0));
     // Nor is the key that answers its prompt for a client.
     let before = session.touched();
     assert_eq!((before.count, before.at_ms), (0, None));
@@ -936,19 +936,19 @@ fn only_a_clients_keys_mark_a_person_typed_and_a_parents_text_and_a_terminals_re
     assert!(pressed.input_at_ms >= before.input_at_ms);
     // The mouse is no typing, and holds back an answer meant for before it.
     session.input(A, b"\x1b[<0;10;5M").unwrap();
-    assert!(!session.person_typed());
+    assert!(!session.person_typed_after(0));
     let clicked = session.touched();
     assert_eq!(clicked.count, 1);
     assert!(clicked.at_ms.is_some());
     assert!(!session.press_untouched(b"y", before.count).unwrap());
     // A key is, until the session's turn ends.
     session.input(A, b"x").unwrap();
-    assert!(session.person_typed());
+    assert!(session.person_typed_after(0));
     // What a parent types over nobody is held back from then on.
-    assert!(!session.type_for_parent(b"y", Over::Nobody).unwrap());
+    assert!(!session.type_for_parent(b"y", Over::NobodyAfter(0)).unwrap());
     assert!(session.type_for_parent(b"y", Over::Anybody).unwrap());
     session.turn_ended();
-    assert!(!session.person_typed());
+    assert!(!session.person_typed_after(0));
     // It holds back an answer meant for what was there before it, even then.
     assert_eq!(session.touched().count, 2);
     assert!(!session.press_untouched(b"y", clicked.count).unwrap());
@@ -1003,15 +1003,28 @@ fn a_person_typed_mark_is_spent_by_an_idle_that_began_after_the_key_however_brie
 
     // Idle since before the key: the key has not been answered.
     session.input(A, b"x").unwrap();
-    session.idle_since(1);
-    assert!(session.person_typed());
+    session.rested_since(1);
+    assert!(session.person_typed_after(0));
     // Idle since after it: a turn began and ended since, though no pass saw
     // the session working.
-    session.idle_since(u64::MAX);
-    assert!(!session.person_typed());
+    session.rested_since(u64::MAX);
+    assert!(!session.person_typed_after(0));
     // Nothing typed, nothing to spend.
-    assert!(!session.idle_since(u64::MAX));
-    assert!(!session.person_typed());
+    assert!(!session.rested_since(u64::MAX));
+    assert!(!session.person_typed_after(0));
+
+    // What was typed is nothing to a message sent after it, and holds back
+    // one sent before.
+    session.input(A, b"x").unwrap();
+    assert!(session.person_typed_after(1));
+    assert!(!session.type_for_parent(b"y", Over::NobodyAfter(1)).unwrap());
+    assert!(!session.person_typed_after(u64::MAX));
+    assert!(
+        session
+            .type_for_parent(b"y", Over::NobodyAfter(u64::MAX))
+            .unwrap()
+    );
+    assert!(session.person_typed_after(0), "it is not spent by that");
 
     session.end_now().unwrap();
     assert!(session.wait_exit(PATIENCE).is_some());
@@ -1027,10 +1040,10 @@ fn the_turn_a_parents_message_gave_is_spent_by_its_end_or_by_an_idle_that_began_
 
     // An idle that began before the message: its turn has not ended.
     session.give_a_turn();
-    assert!(!session.idle_since(1));
+    assert!(!session.rested_since(1));
     assert!(session.given_a_turn());
     // One that began after it has, though no pass saw the session working.
-    assert!(session.idle_since(u64::MAX));
+    assert!(session.rested_since(u64::MAX));
     assert!(!session.given_a_turn());
     // A turn seen to end spends it too, and says so once.
     session.give_a_turn();
@@ -1038,7 +1051,7 @@ fn the_turn_a_parents_message_gave_is_spent_by_its_end_or_by_an_idle_that_began_
     assert!(!session.given_a_turn());
     assert!(!session.turn_ended());
     // Neither is a person typing.
-    assert!(!session.person_typed());
+    assert!(!session.person_typed_after(0));
     // A lapse takes it as over, once, and never a later message's.
     let first = session.give_a_turn();
     assert!(session.lapse_given_turn(first));
