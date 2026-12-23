@@ -40,7 +40,10 @@
 //!    ([`Installs::carried_floti`]), so the Node beside floti is the new
 //!    app's. While the app
 //!    runs it says it is waiting for it to quit, and looks again every
-//!    second.
+//!    second. An app that quit for it is updated in view where the OS's
+//!    install takes a while ([`Installs::updates_in_view`]): a small window
+//!    stands in for the app from then on, and the installer opens the app
+//!    itself, so nothing here does.
 //!
 //! Any failed check stops the update with one line on standard error that
 //! names the file and what failed, and nothing is replaced; what was
@@ -69,7 +72,9 @@
 //! on the old floti refuses a newer protocol's hello. The app that quit for
 //! it is then opened again ([`Installs::opener`]), replaced or, when that
 //! failed, as it was, with the display and session-bus variables it ran
-//! with ([`Installs::display_env`]).
+//! with ([`Installs::display_env`]). Updated in view, the installer opens it,
+//! so the host is asked as soon as the app has quit, and the new app finds it
+//! on the new floti.
 //!
 //! `floti update --desktop-to-floti` is what a host runs for a desktop it
 //! refused as too old for its protocol: `--from-desktop` for the app alone,
@@ -494,17 +499,50 @@ impl Updater<'_> {
         // before the app's floti runs install-self, whose setup waits for the
         // host to welcome it: one still on the old floti refuses a newer
         // protocol's hello. Then the app that quit for it opens again.
-        let relaunch_after_app = self.from_desktop.is_some() && new_binary.is_some();
+        // An app updated in view is opened by its installer, so there the host
+        // is asked as soon as the app has quit.
+        let mut relaunch_after_app = self.from_desktop.is_some() && new_binary.is_some();
         let updated_desktop = match desktop {
             Some((app, entry)) => {
                 let mut waited = None;
-                let result = self.install_desktop(
-                    &app,
-                    &staging.join(&entry.file),
-                    &version,
-                    new_binary.is_some(),
-                    &mut waited,
-                );
+                let mut in_view = false;
+                let mut result = self.wait_for_quit(&app, &mut waited);
+                if result.is_ok() {
+                    in_view = waited.is_some() && self.installs.updates_in_view(&self.env);
+                    let downloaded = staging.join(&entry.file);
+                    let installed = if in_view {
+                        // Said also so that the run file no longer has the app
+                        // quit, which the new one would.
+                        self.say(&format!("Installing {} {version}.", app.name));
+                        if std::mem::take(&mut relaunch_after_app) {
+                            self.relaunch_host(&version);
+                        }
+                        self.installs.update_in_view(&app, &downloaded)
+                    } else {
+                        self.installs.install_desktop(&app, &downloaded)
+                    };
+                    result = installed.map_err(|err| err.to_string());
+                }
+                let result = result.map_err(|reason| {
+                    let (version, app) = (version.to_string(), app.name.to_owned());
+                    if new_binary.is_some() {
+                        UpdateError::Desktop {
+                            version,
+                            app,
+                            reason,
+                        }
+                    } else {
+                        UpdateError::DesktopAlone {
+                            version,
+                            app,
+                            reason,
+                        }
+                    }
+                });
+                if result.is_ok() {
+                    self.say(&format!("{} is updated to {version}.", app.name));
+                }
+                let opened = in_view && result.is_ok();
                 let _ = clear(&staging);
                 if relaunch_after_app {
                     self.relaunch_host(&version);
@@ -515,7 +553,7 @@ impl Updater<'_> {
                 if result.is_ok() && !self.release_of_running {
                     self.carried_install_self(&app);
                 }
-                if let Some(display) = waited {
+                if let Some(display) = waited.filter(|_| !opened) {
                     self.open_desktop(&app, &display);
                 }
                 result?;
@@ -766,47 +804,26 @@ impl Updater<'_> {
         Ok(())
     }
 
-    /// Waits until `app` has quit, then installs `downloaded` over it.
-    /// `waited` is set once it has found the app running and waited for it,
-    /// to the display and session-bus variables the app ran with.
-    fn install_desktop(
+    /// Waits until `app` has quit. `waited` is set once it has found the app
+    /// running and waited for it, to the display and session-bus variables the
+    /// app ran with.
+    fn wait_for_quit(
         &mut self,
         app: &Desktop,
-        downloaded: &Path,
-        version: &Version,
-        floti_updated: bool,
         waited: &mut Option<Vec<(String, String)>>,
-    ) -> Result<(), UpdateError> {
-        let failed = |reason: String| {
-            let (version, app) = (version.to_string(), app.name.to_owned());
-            if floti_updated {
-                UpdateError::Desktop {
-                    version,
-                    app,
-                    reason,
-                }
-            } else {
-                UpdateError::DesktopAlone {
-                    version,
-                    app,
-                    reason,
-                }
-            }
-        };
-        let mut said = false;
+    ) -> Result<(), String> {
         loop {
-            let rows = self.processes.processes().map_err(|err| {
-                failed(format!(
-                    "floti could not tell whether it is running ({err})"
-                ))
-            })?;
+            let rows = self
+                .processes
+                .processes()
+                .map_err(|err| format!("floti could not tell whether it is running ({err})"))?;
             let Some(running) = rows
                 .iter()
                 .find(|row| self.installs.is_desktop_process(app, row))
             else {
-                break;
+                return Ok(());
             };
-            if !said {
+            if waited.is_none() {
                 self.report(
                     &format!(
                         "Waiting for {} to quit; it is updated once it has.",
@@ -814,16 +831,10 @@ impl Updater<'_> {
                     ),
                     true,
                 );
-                said = true;
                 *waited = Some(self.installs.display_env(running.pid));
             }
             (self.pause)(APP_POLL);
         }
-        self.installs
-            .install_desktop(app, downloaded)
-            .map_err(|err| failed(err.to_string()))?;
-        self.say(&format!("{} is updated to {version}.", app.name));
-        Ok(())
     }
 
     /// Runs `floti install-self` from the floti the just installed `app`
