@@ -166,7 +166,7 @@ function Secret(props: AskedProps<'secret'>) {
     })
   }
   const problem =
-    refusal ?? failure ?? (state?.available === false ? `${host.name} can’t encrypt, so Floti can’t save secrets there.` : null)
+    refusal ?? failure ?? (state?.available === false ? `${host.name} cannot encrypt, so Floti stores no secrets there.` : null)
   return (
     <Sheet title={`${name} needs a secret`} mark={<PluginIcon icon={plugin?.icon ?? null} />}>
       <Island>
@@ -185,7 +185,7 @@ function Secret(props: AskedProps<'secret'>) {
         onSubmit={save}
       />
       <Text size="small" tone="fgMuted">
-        {`Floti stores it encrypted on ${host.name}. ${name} can use it in requests to these addresses and in programs it runs. Its pages can’t read it.`}
+        {`Stored encrypted on ${host.name}. ${name} can use it in requests to these addresses and in programs it runs.`}
       </Text>
       {problem !== null && (
         <Text size="secondary" tone="danger" accessibilityLiveRegion="polite" selectable>

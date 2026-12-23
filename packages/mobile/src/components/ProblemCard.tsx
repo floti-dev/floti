@@ -44,7 +44,7 @@ export function ProblemCard({ problem, host, retries, children }: ProblemCardPro
       ))}
       <View style={styles.actions}>
         {children}
-        {needsKey && <Button small icon="key" label="Show the key" onPress={() => navigation.navigate('Key')} />}
+        {needsKey && <Button small icon="key" label="Show key" onPress={() => navigation.navigate('Key')} />}
         {offersCode && retries !== false && <ScanCode />}
         {reason !== undefined && <Details>{reason}</Details>}
       </View>
@@ -53,7 +53,7 @@ export function ProblemCard({ problem, host, retries, children }: ProblemCardPro
 }
 
 /** Something the page is about to say once, over what it is about. */
-export function Notice({ title, children }: { title: string; children: ReactNode }) {
+export function Notice({ title, children }: { title: string; children?: ReactNode }) {
   const styles = useStyles()
   return (
     <View style={styles.card} accessibilityLiveRegion="polite">
@@ -61,9 +61,11 @@ export function Notice({ title, children }: { title: string; children: ReactNode
         <Icon name="offline" tone="warn" />
         <View style={styles.text}>
           <Text size="strong">{title}</Text>
-          <Text size="small" tone="fgMuted">
-            {children}
-          </Text>
+          {children !== undefined && (
+            <Text size="small" tone="fgMuted">
+              {children}
+            </Text>
+          )}
         </View>
       </View>
     </View>

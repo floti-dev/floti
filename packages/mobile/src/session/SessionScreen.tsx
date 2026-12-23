@@ -220,14 +220,12 @@ function NoConversation({ phase, online, live, ended, session, onTerminal }: NoC
       action={
         online && (
           <>
-            <Button small icon="terminal" label="Open the terminal" onPress={onTerminal} />
+            <Button small icon="terminal" label="Open terminal" onPress={onTerminal} />
             {live && session && <StatusLine session={session} />}
           </>
         )
       }
-    >
-      You can still use the terminal.
-    </Empty>
+    />
   )
 }
 

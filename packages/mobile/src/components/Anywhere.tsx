@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 import { useStore } from '../hosts'
-import { anywhereOf } from '../hosts/anywhere'
+import { anywhereOf, turnOff } from '../hosts/anywhere'
 import { useAppNavigation } from '../navigation/types'
 import type { HostRuntime } from '../runtime/types'
 import { makeStyles, space } from '../theme'
@@ -22,15 +22,10 @@ export function Anywhere({ host }: { host: HostRuntime }) {
   const [failure, setFailure] = useState<string | null>(null)
   if (!route) return null
   const { on, line, trouble } = anywhereOf(route)
-  const change = (reachAnywhere: boolean) => {
-    if (!reachAnywhere && (byDoor || host.relayed())) {
-      navigation.navigate('ChangeRoute', { hostId: host.id, change: 'off' })
-      return
-    }
+  const ask = (change: () => Promise<unknown>) => {
     setAsking(true)
     setFailure(null)
-    host
-      .request('settings:write', { reachAnywhere })
+    change()
       .catch((error: unknown) => setFailure(error instanceof Error ? error.message : String(error)))
       .finally(() => setAsking(false))
   }
@@ -41,7 +36,11 @@ export function Anywhere({ host }: { host: HostRuntime }) {
           label="Reach this computer from anywhere"
           on={on}
           disabled={!online || asking}
-          onChange={change}
+          onChange={(reachAnywhere) => {
+            // It is the only way there for a phone added by a code, which could not turn it on again.
+            if (!reachAnywhere && byDoor) navigation.navigate('RouteOff', { hostId: host.id })
+            else ask(() => (reachAnywhere ? host.request('settings:write', { reachAnywhere }) : turnOff(host)))
+          }}
         />
         {line !== null && (
           <Text size="small" tone={trouble ? 'warn' : 'fgSubtle'} style={styles.line}>
@@ -63,7 +62,7 @@ export function Anywhere({ host }: { host: HostRuntime }) {
             small
             label="New address"
             disabled={!online || asking}
-            onPress={() => navigation.navigate('ChangeRoute', { hostId: host.id, change: 'newAddress' })}
+            onPress={() => ask(() => host.request('route:newAddress', null))}
           />
         </View>
       )}

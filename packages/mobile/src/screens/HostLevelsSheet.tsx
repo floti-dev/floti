@@ -46,11 +46,11 @@ export function HostLevelsSheet({ navigation, route }: PageProps<'HostLevels'>) 
         onChoose={(notifyDefault) => notifyDefault !== null && notifyDefault !== levels?.level && write({ notifyDefault })}
       />
       <Text size="small" tone="fgSubtle">
-        A session started by another tells you it finished only if you give it Every response.
+        Agents tell you when they finish only if set to Every response.
       </Text>
       <Island>
         <Toggle
-          label="Also notify my phone when I last used Floti on a computer"
+          label="Notify my phone while I use a computer"
           on={levels?.fromComputer ?? false}
           disabled={off}
           onChange={(notifyFromComputer) => write({ notifyFromComputer })}

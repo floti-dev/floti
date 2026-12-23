@@ -64,9 +64,7 @@ export function SessionsScreen() {
     >
       {home.noNetwork && (
         <Notice title="No network">
-          {home.asOf === null
-            ? 'Floti connects when it’s back.'
-            : `Last updated ${clockTime(home.asOf, now)}.`}
+          {home.asOf === null ? undefined : `Last updated ${clockTime(home.asOf, now)}.`}
         </Notice>
       )}
       {home.needsYou.length > 0 && (

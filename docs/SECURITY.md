@@ -161,9 +161,10 @@ together. The agent tools listener's token and origin rules are in
   (`packages/mobile/modules/pictures`): what a photo says of where, when and
   with what it was taken never leaves. One that cannot be read is not sent.
 - The app has no permission to the photo library: the system's picker hands over
-  what the user chose. On Android the camera's own app takes the picture, and the
-  app has no permission to the camera; on an iPhone the system's camera opens
-  within the app, which asks for the camera the first time. What was chosen or
+  what the user chose. The app asks for the camera the first time it scans a code
+  or takes a picture. A code is read on the phone, and no frame of the camera is
+  kept or sent. A picture is taken by the camera's own app on Android and by the
+  system's camera within the app on an iPhone. What was chosen or
   taken is in a file that is deleted as soon as it is read or given up, and when
   the app starts.
 - Pictures are held in memory alone, up to a limit, and are never logged.

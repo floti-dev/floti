@@ -9,7 +9,6 @@ import { readLink } from '../plugins/address'
 import { pageKey } from '../plugins/open'
 import { AddPicturesSheet } from '../screens/AddPicturesSheet'
 import { AddHostScreen } from '../screens/AddHostScreen'
-import { ChangeRouteSheet } from '../screens/ChangeRouteSheet'
 import { ConnectingScreen } from '../screens/ConnectingScreen'
 import { AddHostByAddressScreen, EditHostScreen } from '../screens/HostFormScreens'
 import { HostLevelsSheet } from '../screens/HostLevelsSheet'
@@ -19,6 +18,7 @@ import { PicturesScreen } from '../screens/PicturesScreen'
 import { PluginAskSheet } from '../screens/PluginAskSheet'
 import { PluginMenuSheet, PluginScreen } from '../screens/PluginScreens'
 import { PluginsScreen } from '../screens/PluginsScreen'
+import { RouteOffSheet } from '../screens/RouteOffSheet'
 import { SessionMenuSheet } from '../screens/SessionMenuSheet'
 import { SessionsScreen } from '../screens/SessionsScreen'
 import { SettingsScreen } from '../screens/SettingsScreen'
@@ -86,7 +86,7 @@ export function Navigation() {
         <Stack.Screen name="Key" component={KeyScreen} />
         <Stack.Screen name="HostLevels" component={HostLevelsSheet} options={sheet} />
         <Stack.Screen name="RemoveHost" component={RemoveHostSheet} options={sheet} />
-        <Stack.Screen name="ChangeRoute" component={ChangeRouteSheet} options={sheet} />
+        <Stack.Screen name="RouteOff" component={RouteOffSheet} options={sheet} />
         <Stack.Screen name="NewSession" component={NewSessionSheet} options={sheet} />
         <Stack.Screen name="SessionMenu" component={SessionMenuSheet} options={sheet} />
         <Stack.Screen name="AddPictures" component={AddPicturesSheet} options={sheet} />
