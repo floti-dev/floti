@@ -38,6 +38,8 @@
 pub mod add_key;
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "ios")]
+mod apple;
 pub mod authorized_keys;
 pub mod connection;
 pub mod error;

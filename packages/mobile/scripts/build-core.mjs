@@ -13,9 +13,13 @@
  * - iOS: `modules/mobile-core/ios/floti_mobile_core.xcframework`, for
  *   CocoaPods. It needs a Mac with Xcode, and rustup's `aarch64-apple-ios` and
  *   `aarch64-apple-ios-sim` targets.
+ *
+ * For iOS it also builds `crates/push-open` by itself, which the notification
+ * extension links (`plugins/with-notifications.mjs`), and copies the C headers
+ * of both to the push module.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -64,7 +68,32 @@ function ios() {
   )
   ubrn(module, 'build', 'jsi2', 'ios', '--config', 'ios/ubrn.config.yaml', '--release')
   const target = resolve(root, process.env.CARGO_TARGET_DIR ?? 'target')
+  opener(target, deploymentTarget)
   return join(target, 'aarch64-apple-ios-sim', 'release', `lib${LIBRARY}.dylib`)
+}
+
+/** Builds what an iPhone's notification extension opens messages with, by Xcode's names for the platforms. */
+function opener(target, deploymentTarget) {
+  const env = { ...process.env, IPHONEOS_DEPLOYMENT_TARGET: deploymentTarget }
+  for (const [platform, triple] of [
+    ['iphoneos', 'aarch64-apple-ios'],
+    ['iphonesimulator', 'aarch64-apple-ios-sim']
+  ]) {
+    const kind = ['--features', 'c', '--crate-type', 'staticlib', '--release', '--locked', '--target', triple]
+    const { status } = spawnSync('cargo', ['rustc', '-p', 'floti-push-open', ...kind], { cwd: root, env, stdio: 'inherit' })
+    if (status !== 0) process.exit(status ?? 1)
+    const folder = join(app, 'targets', 'notifications', 'lib', platform)
+    mkdirSync(folder, { recursive: true })
+    copyFileSync(join(target, triple, 'release', 'libfloti_push_open.a'), join(folder, 'libfloti_push_open.a'))
+  }
+  const headers = join(app, 'modules', 'push', 'ios', 'core')
+  mkdirSync(headers, { recursive: true })
+  for (const [crate, name] of [
+    ['push-open', 'floti_push_open.h'],
+    ['mobile-core', 'floti_push_core.h']
+  ]) {
+    copyFileSync(join(root, 'crates', crate, 'include', name), join(headers, name))
+  }
 }
 
 /** Runs ubrn in `cwd`. It reads the module's package.json from the folder it runs in. */
