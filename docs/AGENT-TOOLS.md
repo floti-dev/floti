@@ -496,7 +496,13 @@ The queue below also carries the peer messages of `sessions_send`
   one: no person has typed into its terminal since its last turn ended (their
   keys come first, and may be half a line in its prompt), no permission
   prompt or other dialog is open, and its turn has ended, the turn the last
-  message gave it included. `interrupt` presses the stop key and does not
+  message gave it included. A child that handed back with a background task
+  still running (Claude Code's `shell` status) is at its own prompt, so its
+  turn has ended for the queue; a wait, the news and the notices still count
+  it as working. The user's own message from a client
+  (`session:enqueue`) is held only by keys typed after it was sent: those
+  before it are the same person's, who has moved to that client, and half a
+  line they left in the prompt goes with it. `interrupt` presses the stop key and does not
   wait for the turn to end, and still waits for the rest. A backend with no
   signal of its turns takes a message as soon as no person has typed. An
   agent that reports its own status from its start (Codex, Antigravity) takes
@@ -519,11 +525,12 @@ The queue below also carries the peer messages of `sessions_send`
   is pressed, the host waits up to the adapter's `turn_shows_within` (2
   seconds for Claude Code) for the child's own signals (records, hook or
   OSC 7501) to show a turn begun after the key: a pass finding it at work or
-  waiting on a person, or an idle that began after the key. With none, it
+  waiting on a person, or a rest that began after the key. With none, it
   presses the submit key once more, and never again. It does so only while
   that message's turn is still the one in hand, never while the child is
   blocked on a permission prompt or other dialog (the key would answer it),
-  never after a person has typed in its terminal, and never into a session
+  never after a person has typed in its terminal (for a client's message,
+  after it was sent), and never into a session
   that reports no status. A plain command line (an agent defined by its
   submit and stop words) declares no bound, so it gets no confirm and never
   gets its submit word twice, whatever its program reports. Nothing is read

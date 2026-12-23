@@ -611,7 +611,7 @@ impl Drop for TiedTree {
 
 /// What was sent into a session for as long as it has run in this host: by a
 /// person from any client, keys and the mouse alike, and by anyone. Unlike
-/// [`Session::person_typed`], nothing spends it.
+/// [`Session::person_typed_after`], nothing spends it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Touched {
     /// How many times a person did.
@@ -622,12 +622,14 @@ pub struct Touched {
     pub input_at_ms: Option<u64>,
 }
 
-/// Whether what a parent types may follow what a person has typed since the
-/// session's last turn.
+/// Whether what the host types for a queued message may follow what a person
+/// has typed since the session's last turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Over {
     Anybody,
-    Nobody,
+    /// Not what they typed after this moment, in milliseconds since the epoch
+    /// ([`Session::person_typed_after`]).
+    NobodyAfter(u64),
 }
 
 /// One running session.
@@ -650,7 +652,7 @@ pub struct Session {
     touched: Mutex<Touched>,
     /// When a client last typed into it since its last turn ended, in
     /// milliseconds since the epoch, or 0 when none has
-    /// ([`Session::person_typed`]). Only [`Session::input`] sets it.
+    /// ([`Session::person_typed_after`]). Only [`Session::input`] sets it.
     person_typed: AtomicU64,
     /// When the host began typing a parent's message into it, in milliseconds
     /// since the epoch, until the turn that message gave it has ended; 0 when
@@ -951,9 +953,9 @@ impl Session {
     /// messages and the stop key a client asks for
     /// (`server/hosted/children/send.rs`) call it.
     ///
-    /// Whether it was sent: with [`Over::Nobody`] it is not once a person has
-    /// typed ([`Session::person_typed`]), and nothing of theirs comes between
-    /// that look and the bytes.
+    /// Whether it was sent: with [`Over::NobodyAfter`] it is not once a person
+    /// has typed after its moment, and nothing of theirs comes between that
+    /// look and the bytes.
     pub fn type_for_parent(&self, bytes: &[u8], over: Over) -> Result<bool> {
         if lock(&self.state).exit.is_some() {
             return Err(self.has_ended());
@@ -961,7 +963,9 @@ impl Session {
         let mut pty = lock(&self.pty);
         let pty = pty.as_mut().ok_or_else(|| self.has_ended())?;
         // `input` marks a person's keys before it waits for the pty.
-        if over == Over::Nobody && self.person_typed() {
+        if let Over::NobodyAfter(at) = over
+            && self.person_typed_after(at)
+        {
             return Ok(false);
         }
         let written = pty.write(bytes);
@@ -970,13 +974,15 @@ impl Session {
         Ok(true)
     }
 
-    /// Whether a client has typed into the session since its last turn ended
-    /// ([`Session::turn_ended`]): what a client's terminal answers its program
-    /// with is not typing. A parent's message waits in its queue while this
-    /// holds, because a person's keys come first and may be half a line in
-    /// the prompt. It is set here, for the bytes a client sent, and nowhere else.
-    pub fn person_typed(&self) -> bool {
-        self.person_typed.load(Ordering::SeqCst) != 0
+    /// Whether a person has typed into the session after `at_ms` (milliseconds
+    /// since the epoch, 0 for ever) and since its last turn ended
+    /// ([`Session::turn_ended`], [`Session::rested_since`]): what a client's
+    /// terminal answers its program with is not typing. A queued message waits
+    /// while this holds, because a person's keys come first and may be half a
+    /// line in the prompt. It is set by [`Session::input`], for the bytes a
+    /// client sent, and nowhere else.
+    pub fn person_typed_after(&self, at_ms: u64) -> bool {
+        self.person_typed.load(Ordering::SeqCst) > at_ms
     }
 
     /// What a person has sent into the session, keys and the mouse alike, and
@@ -1052,27 +1058,28 @@ impl Session {
         typed != 0 || given != 0
     }
 
-    /// The session has been idle since `idle_since_ms` (milliseconds since the
-    /// epoch). When that is after the last time a person typed, a turn began
-    /// and ended since, however briefly: what they typed is spent. A pass that
-    /// never saw the session working still learns this from the time its
-    /// status began. A key typed after `idle_since_ms` is not spent; one in
+    /// The session has been at rest at its own prompt since `since_ms`
+    /// (milliseconds since the epoch): idle, or handed back with a background
+    /// task still running. When that is after the last time a person
+    /// typed, a turn began and ended since, however briefly: what they typed
+    /// is spent. A pass that never saw the session working still learns this
+    /// from the time its status began. A key typed after `since_ms` is not spent; one in
     /// the same millisecond is, since the program cannot have answered it
-    /// sooner than it began its idle. The turn a parent's message gave is
-    /// spent by an idle that began after the message was begun, and not by
+    /// sooner than it began its rest. The turn a parent's message gave is
+    /// spent by a rest that began after the message was begun, and not by
     /// one in the same millisecond, which the message cannot have started.
     /// Whether either was spent.
-    pub fn idle_since(&self, idle_since_ms: u64) -> bool {
+    pub fn rested_since(&self, since_ms: u64) -> bool {
         let spend = |mark: &AtomicU64, spent: fn(u64, u64) -> bool| {
             let at = mark.load(Ordering::SeqCst);
             at != 0
-                && spent(idle_since_ms, at)
+                && spent(since_ms, at)
                 && mark
                     .compare_exchange(at, 0, Ordering::SeqCst, Ordering::SeqCst)
                     .is_ok()
         };
-        let typed = spend(&self.person_typed, |idle, at| idle >= at);
-        let given = spend(&self.given_turn, |idle, at| idle > at);
+        let typed = spend(&self.person_typed, |rest, at| rest >= at);
+        let given = spend(&self.given_turn, |rest, at| rest > at);
         typed || given
     }
 

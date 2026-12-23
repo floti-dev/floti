@@ -62,4 +62,4 @@ pub use screen::{SCROLLBACK_LINES, Screen, TermSize};
 pub use shells::{check_shell, detect_shells, find_shell, shell_args};
 pub use terminals::{TerminalExit, Terminals};
 pub use title::{TITLE_MAX, session_title};
-pub use turn_signs::{TurnSigns, epoch_ms};
+pub use turn_signs::{TurnSigns, at_rest, epoch_ms};

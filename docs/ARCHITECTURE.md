@@ -577,7 +577,8 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   tool reads any of it.
 - A client gives a session a turn without its terminal on `session:enqueue`:
   the text waits in the same queue as what agents send, in the order sent and
-  under the same gates (at most 1 MB of clients' texts a session), and `session:messages` says where each stands. It is
+  under the same gates, but for keys typed in the terminal before it was sent,
+  which do not hold it (at most 1 MB of clients' texts a session), and `session:messages` says where each stands. It is
   not a person's typing, so it holds no other message and does not move the
   terminal's size; `session:cancelQueued` takes it back while it waits.
   Its pictures come before it on `session:picture`, in pieces: PNG, JPEG, GIF
