@@ -349,7 +349,10 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     agentDepth: host.agentDepth,
     agentStartsPerParent: host.agentStartsPerParent,
     agentCommandsPerParent: host.agentCommandsPerParent,
-    defaultBackend: host.defaultBackend
+    defaultBackend: host.defaultBackend,
+    reachAnywhere: host.reachAnywhere,
+    reachSshPort: host.reachSshPort,
+    reachRelay: host.reachRelay
   }
 }
 
@@ -425,6 +428,9 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.agentStartsPerParent !== undefined) kept.agentStartsPerParent = patch.agentStartsPerParent
   if (patch.agentCommandsPerParent !== undefined) kept.agentCommandsPerParent = patch.agentCommandsPerParent
   if (patch.defaultBackend !== undefined) kept.defaultBackend = patch.defaultBackend
+  if (patch.reachAnywhere !== undefined) kept.reachAnywhere = patch.reachAnywhere
+  if (patch.reachSshPort !== undefined) kept.reachSshPort = patch.reachSshPort
+  if (patch.reachRelay !== undefined) kept.reachRelay = patch.reachRelay
   for (const key of HOST_WORKSPACE_KEYS) delete own[key]
   return { host: kept, own }
 }

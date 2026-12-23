@@ -131,6 +131,7 @@ class CoreLink implements Link {
             flotiHostKey: this.known?.flotiHostKey
           },
           flotiPath: this.known?.flotiPath ?? undefined,
+          route: this.known?.route ?? undefined,
           hostId: this.host.id
         },
         signer,
@@ -199,6 +200,10 @@ class CoreLink implements Link {
     } catch (error) {
       throw requestFailed(error)
     }
+  }
+
+  relayed(): boolean {
+    return this.#connection?.isRelayed() ?? false
   }
 
   async probe(ms: number): Promise<boolean> {

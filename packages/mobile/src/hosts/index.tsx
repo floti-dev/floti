@@ -39,6 +39,22 @@ export function useHostState(host: HostRuntime | null): HostState | null {
   return useStore<HostState | null>(host?.state ?? NO_HOST)
 }
 
+/** How often a shown page asks which way a host is connected: nothing tells. */
+const LOOK_EVERY = 2_000
+
+/** Whether a relay passes a host's connection on now. */
+export function useRelayed(host: HostRuntime): boolean {
+  const state = useStore(host.state)
+  const [relayed, setRelayed] = useState(() => host.relayed())
+  useEffect(() => {
+    const look = () => setRelayed(host.relayed())
+    look()
+    const timer = setInterval(look, LOOK_EVERY)
+    return () => clearInterval(timer)
+  }, [host, state])
+  return relayed
+}
+
 /** One session of a host, or null once it has ended. */
 export function useHostSession(host: HostRuntime | null, sessionId: number): HostSession | null {
   const sessions = useStore<HostSessions | null>(host?.sessions ?? NO_HOST)

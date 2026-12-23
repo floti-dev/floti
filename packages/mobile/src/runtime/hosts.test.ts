@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import type { SessionPrompt, SessionRecord } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { RouteState, SessionPrompt, SessionRecord } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Hosts } from './hosts'
 import { calledOf } from '../hosts/home'
 import { type FakeLink, HOST, KNOWN, live, LOST, record, settle, START, UNREACHABLE, World } from './testkit'
@@ -409,4 +409,43 @@ test('a removed host is closed and forgotten', async () => {
   expect(world.link.closed).toBe(true)
   expect(hosts.hosts.get()).toEqual([])
   expect([world.book.size, world.cache.size]).toEqual([0, 0])
+})
+
+test('a host says where it is from anywhere, and that is kept for the next connection until it says otherwise', async () => {
+  const world = new World()
+  saved(world)
+  const { hosts, host } = await open(world)
+  await world.link.succeed()
+  const address = { key: 'aa', secret: 'bb', relays: ['https://relay.example'] }
+  const say = async (state: RouteState) => {
+    world.link.subscriber('route:state').event(state)
+    await settle()
+  }
+  const kept = () => world.book.get(HOST.id)?.known?.route ?? null
+  world.link.subscriber('route:state').snapshot({ address: null, joined: false, problem: null })
+  expect(kept()).toBeNull()
+  await say({ address, joined: false, problem: null })
+  expect(kept()).toEqual(address)
+  expect(host.route.get()?.joined).toBe(false)
+
+  // What the next connection learns of the host leaves the address.
+  await world.link.lose()
+  await world.clock.step(1_000)
+  expect(world.link.known?.route).toEqual(address)
+  await world.link.succeed()
+  expect(kept()).toEqual(address)
+  world.link.throughRelay = true
+  expect(host.relayed()).toBe(true)
+
+  // Trouble is not the end of it. Turned off, it is, and so is another computer in its place.
+  await say({ address: null, joined: false, problem: 'The key cannot be read.' })
+  expect(kept()).toEqual(address)
+  await say({ address: null, joined: false, problem: null })
+  expect(kept()).toBeNull()
+  await say({ address, joined: true, problem: null })
+  await hosts.change(HOST.id, HOST.name, HOST.address)
+  expect(kept()).toEqual(address)
+  await hosts.change(HOST.id, HOST.name, { ...HOST.address, host: 'other.example' })
+  expect(kept()).toBeNull()
+  expect(world.logged).toEqual([])
 })

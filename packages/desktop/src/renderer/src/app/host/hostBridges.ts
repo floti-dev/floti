@@ -7,6 +7,7 @@ import { createHistoryAdapter } from './history'
 import { WINDOW_CAPABILITIES, createPageLink, type PageLink } from './link'
 import { createPluginsAdapter } from './plugins'
 import { createProfilesAdapter } from './profiles'
+import { createRouteAdapter } from './route'
 import type { RemoteHostsStore } from './remoteHosts'
 import { createRouter, type HostAdapter } from './router'
 import { createNoticesAdapter, type NoticesStore } from './notices'
@@ -159,6 +160,7 @@ export function createHostBridge(
     createFilesAdapter(link, deps.log),
     createWorktreesAdapter(link),
     createAgentsAdapter(link, deps.log),
+    createRouteAdapter(link, deps.log),
     notices,
     ...sessions,
     // A session a plugin asked for, started after the user's yes, opens as one of the window's tabs.

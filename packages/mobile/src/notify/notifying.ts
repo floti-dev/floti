@@ -97,6 +97,6 @@ export class Notifying {
 function hostOf({ host, known }: SavedHost) {
   if (!known) return []
   const { id, name, address } = host
-  const { sshHostKey, flotiHostKey, flotiPath } = known
-  return [{ id, name, ...address, sshHostKey, flotiHostKey, flotiPath }]
+  const { sshHostKey, flotiHostKey, flotiPath, route = null } = known
+  return [{ id, name, ...address, sshHostKey, flotiHostKey, flotiPath, route }]
 }

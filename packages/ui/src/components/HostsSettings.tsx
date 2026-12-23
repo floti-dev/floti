@@ -24,6 +24,7 @@ import {
 } from '@floti/core/types'
 import { Chip, type ChipTone } from './Chip'
 import { PlusIcon } from './icons'
+import { HostReachSettings, type HostReach } from './HostReach'
 import { Action, Divider, Group, Select } from './SettingsKit'
 
 /**
@@ -39,7 +40,7 @@ import { Action, Divider, Group, Select } from './SettingsKit'
  * naming it, until it is removed and added again; Remove forgets the host and
  * the key pinned for it.
  *
- * Everything here is kept on this device (`hosts` and `quitSessions`) and
+ * Everything else here is kept on this device (`hosts` and `quitSessions`) and
  * written through `settings:write`. Removing a host forgets it here and ends
  * nothing on it. Where each link stands is the desktop's to say
  * (`connection`); null while it has said nothing.
@@ -55,6 +56,9 @@ import { Action, Divider, Group, Select } from './SettingsKit'
  * says first what it does and where, and how many sessions it ends, and is
  * done only after the user's yes. A link that cannot connect says why the way the dialog does
  * (`classifyHostFailure`), with the last line written there, unedited.
+ *
+ * This PC comes first, and each host that says how its computer is reached
+ * from anywhere has the switch for it (`HostReachSettings`), kept on that host.
  *
  * Above them, while this PC's host and this desktop are on different floti
  * versions, a notice says which is behind, naming both. An older host, one on
@@ -82,6 +86,8 @@ export interface SettingsHost {
   quit: QuitSessions
   /** Where this device's link to it stands, or null while nothing has been heard. */
   connection: RemoteHostConnection | null
+  /** How its computer is reached from anywhere; null or absent for one that does not say. */
+  reach?: HostReach | null | undefined
 }
 
 export interface HostsSettingsProps {
@@ -100,6 +106,8 @@ export interface HostsSettingsProps {
   onReconnect?: ((id: string) => void) | undefined
   /** This PC's host, while it and this desktop are on different versions; null or absent otherwise. */
   localHost?: { versions: LocalHostVersions; onRestart: () => void } | null | undefined
+  /** How this PC is reached from anywhere; null or absent while its host does not say. */
+  localReach?: HostReach | null | undefined
 }
 
 const CONNECTION_CHIP: Record<RemoteHostConnection['state'], { tone: ChipTone; label: string }> = {
@@ -125,7 +133,8 @@ export function HostsSettings({
   onInstalled,
   updateRequest = null,
   onReconnect,
-  localHost = null
+  localHost = null,
+  localReach = null
 }: HostsSettingsProps): JSX.Element {
   return (
     <Group
@@ -136,6 +145,15 @@ export function HostsSettings({
       {localHost !== null && (
         <>
           <LocalHostNotice versions={localHost.versions} onRestart={localHost.onRestart} />
+          <Divider />
+        </>
+      )}
+      {localReach !== null && (
+        <>
+          <div data-settings-local-reach aria-label="Reaching This PC" role="group" className="py-2">
+            <span className="text-[12.5px] text-fg">This PC</span>
+            <HostReachSettings name="This PC" reach={localReach} />
+          </div>
           <Divider />
         </>
       )}
@@ -193,7 +211,7 @@ function HostRow({
   updateRequest: number | null
   onReconnect: ((id: string) => void) | undefined
 }): JSX.Element {
-  const { host, quit, connection } = entry
+  const { host, quit, connection, reach = null } = entry
   const older = connection?.state === 'connected' && connection.olderThan !== undefined
   const chip =
     connection === null
@@ -278,6 +296,7 @@ function HostRow({
           Remove
         </Action>
       </div>
+      {reach !== null && <HostReachSettings name={host.name} reach={reach} />}
     </div>
   )
 }

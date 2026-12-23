@@ -60,7 +60,8 @@ test('turned on, it hands over the hosts and then asks for what is missing', asy
           user: 'dev',
           sshHostKey: KNOWN.sshHostKey,
           flotiHostKey: KNOWN.flotiHostKey,
-          flotiPath: null
+          flotiPath: null,
+          route: null
         }
       ]
     }

@@ -39,6 +39,8 @@ import {
   THEME_ID_MAX_LENGTH,
   THEME_ID_PATTERN,
   THEME_PREFERENCES,
+  isRelay,
+  REACH_SSH_PORT,
   TRANSCRIPT_ARCHIVE_BYTES,
   WORKSPACE_TABS_MAX,
   HOST_SETTING_KEYS,
@@ -620,6 +622,11 @@ export const SETTING_VALIDATORS: SettingValidators = {
   transcriptArchiveMaxBytes: boundedInteger(TRANSCRIPT_ARCHIVE_BYTES),
 
   updateCheck: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
+
+  reachAnywhere: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
+  reachSshPort: boundedInteger(REACH_SSH_PORT),
+  // What was typed is not repeated: an address may hold a password.
+  reachRelay: (value) => (typeof value === 'string' && isRelay(value) ? null : 'expected a relay’s https:// address or nothing'),
 
   browserReach: oneOf(BROWSER_REACH_MODES),
   browserSearch: oneOf(BROWSER_SEARCH_ENGINES),

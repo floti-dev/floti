@@ -1,5 +1,6 @@
 import type {
   LiveSession,
+  RouteState,
   SessionActivityState,
   SessionRecord,
   SessionsOverview
@@ -47,6 +48,7 @@ export class OneHost implements HostRuntime {
   readonly facts: Cell<HostFacts | null>
   readonly sessions: Cell<HostSessions>
   readonly tried = new Cell<Tried | null>(null)
+  readonly route = new Cell<RouteState | null>(null)
   readonly #ports: Ports
   readonly #channels = new Channels()
   readonly #connector: Connector
@@ -99,7 +101,8 @@ export class OneHost implements HostRuntime {
       target: () => ({ host: this.host.get(), known: this.#known }),
       trial: owner.isTrial,
       learned: (known) => {
-        this.#known = known
+        // The host says its address anew on each connection, which may end first.
+        this.#known = { ...known, route: this.#known?.route ?? null }
         this.facts.set(known.facts)
         this.owner.learned(this.saved)
       },
@@ -116,6 +119,7 @@ export class OneHost implements HostRuntime {
         this.#opening = { link, steps: link.steps(), since: ports.clock.now(), listed: null }
         this.#limit()
         this.#followSessions()
+        this.#followRoute()
         this.#list()
       }
     })
@@ -154,7 +158,10 @@ export class OneHost implements HostRuntime {
     this.host.set(host)
     const { address } = host
     const moved = before.host !== address.host || before.port !== address.port || before.user !== address.user
-    if (moved) this.#connector.startOver()
+    if (!moved) return
+    // It may be another computer's by now, and this would lead to the old one.
+    if (this.#known) this.#known = { ...this.#known, route: null }
+    this.#connector.startOver()
   }
 
   /** Ends it for good, and writes nothing more of it. */
@@ -170,6 +177,10 @@ export class OneHost implements HostRuntime {
     const { link } = this.#connector
     if (!link) throw new RequestFailed('offline', null, 'the host is not connected')
     return (await link.request(channel, payload)) as ResponseOf<C>
+  }
+
+  relayed(): boolean {
+    return this.#connector.link?.relayed() ?? false
   }
 
   async rename(sessionId: number, name: string): Promise<void> {
@@ -220,6 +231,22 @@ export class OneHost implements HostRuntime {
       }),
       this.subscribe('session:exit', null, { event: () => this.#list(), missed: () => this.#list() })
     ]
+  }
+
+  /** Follows how the host is reached from anywhere, and keeps its address. */
+  #followRoute(): void {
+    const told = (route: RouteState) => {
+      this.route.set(route)
+      const known = this.#known
+      // One that cannot do it for now is still there afterwards.
+      if (!known || (route.address === null && route.problem !== null)) return
+      if (JSON.stringify(known.route ?? null) === JSON.stringify(route.address)) return
+      this.#known = { ...known, route: route.address }
+      this.owner.learned(this.saved)
+    }
+    this.#followed.push(
+      this.subscribe('route:state', null, { snapshot: told, event: told, refused: () => this.route.set(null) })
+    )
   }
 
   /** Asks for the list, once more after the answer when it is wanted meanwhile. */

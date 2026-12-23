@@ -1,5 +1,5 @@
 /** What the runtime is given: the core, the clock, the phone and its storage. */
-import type { Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { RouteAddress, Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { StepTimes } from './steps'
 import type { Host, HostFacts, HostId, HostProblem, HostSessions, KeyFailure } from './types'
 
@@ -16,6 +16,8 @@ export interface KnownHost {
   readonly flotiHostKey: string
   readonly flotiPath: string | null
   readonly facts: HostFacts
+  /** Its address from anywhere, as the host last said it. A secret, never logged. */
+  readonly route?: RouteAddress | null
 }
 
 /** A connection was not made. */
@@ -55,6 +57,8 @@ export interface Link {
   /** Answers how to end it. */
   subscribe(channel: string, key: unknown, subscriber: LinkSubscriber): () => void
   openStream(channel: string, params: unknown, reader: LinkReader): LinkStream
+  /** Whether a relay passes it on now, which changes under it. */
+  relayed(): boolean
   /** Whether the host still answers, within `ms`. */
   probe(ms: number): Promise<boolean>
   /** Ends it. It is always called: dropping a link tells its listeners nothing. */

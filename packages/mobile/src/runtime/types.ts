@@ -7,6 +7,7 @@ import type {
   BackendId,
   EventChannels,
   RequestChannels,
+  RouteState,
   SessionPrompt,
   StreamChannels,
   Welcome
@@ -214,6 +215,10 @@ export interface HostRuntime {
   readonly sessions: Store<HostSessions>
   /** How the last connection went, or null until one was made or failed. */
   readonly tried: Store<Tried | null>
+  /** Whether the host is reached from anywhere, as it last said; null for one that did not. */
+  readonly route: Store<RouteState | null>
+  /** Whether a relay passes the connection on now. It changes without being told. */
+  relayed(): boolean
   /** Tries now, whatever it is waiting for. */
   retry(): void
   /** Gives a session the name `name`, or its own title back for an empty one. Rejects with `RequestFailed`. */

@@ -911,6 +911,15 @@ export type ProfileFileChosen =
   | { cancelled: false; fileName: string; yaml: string }
   | { cancelled: false; error: string }
 
+/** How a host stands with being reached from anywhere. The address itself is a secret and is not here. */
+export interface RouteStatus {
+  on: boolean
+  /** Whether it is joined to its relay now. */
+  joined: boolean
+  /** Why it cannot be reached, or null. */
+  problem: string | null
+}
+
 // ---------------------------------------------------------------------------
 // Renderer -> main, with a response
 // ---------------------------------------------------------------------------
@@ -1252,7 +1261,10 @@ export interface IpcRequests {
    * now and Update ask the host to check or to update, the browser pane
    * fetches the page you navigate to, a plugin you added reaches the hosts
    * its manifest names, and a host you added on another computer is reached
-   * through your own ssh, or the command you gave.**
+   * through your own ssh, or the command you gave. With Reach this computer
+   * from anywhere on, which it is not until you turn it on, the host stays
+   * connected to a relay, a public one or your own, which passes your phone's
+   * traffic on and cannot read it.**
    *
    * **Floti listens only on this machine.** Its windows reach the local host
    * over the host's local socket, which only your OS account can open. The
@@ -1260,7 +1272,10 @@ export interface IpcRequests {
    * token minted for each session and revoked when it ends, and holds no port
    * while no tool family is on. Floti's own process listens on `127.0.0.1` only
    * for a port you forwarded from a session on another computer, and closes it
-   * when that session ends.
+   * when that session ends. With Reach this computer from anywhere on, the
+   * host also has a UDP port other computers can send to, so that your phone
+   * can connect directly: it leads to this computer's own SSH server and to
+   * nothing else, and only for a phone that has the address the host gave it.
    *
    * That is the whole network posture, and it is written identically here, in
    * the README, in docs/PACKAGING.md and in SPEC 5. If it moves again, all four
@@ -1295,6 +1310,11 @@ export interface IpcRequests {
    * are requests to that host (`update:check`, `update:install`), which
    * contacts the release. A dev or check run's host checks nothing and says
    * so there.
+   *
+   * The relay is the host's too (`crates/host/src/route`): while its
+   * `reachAnywhere` setting is on it looks up and joins one of iroh's public
+   * relays, or the one in `reachRelay`, and measures which is nearest. Off,
+   * there is no socket and no lookup.
    *
    * Check now keeps no throttle. It is a person pressing something, and a
    * deliberate act that silently did nothing would be worse than no button.
@@ -1531,6 +1551,9 @@ export interface IpcRequests {
   }
   /** Sessions, messages and bytes against the ceiling. What Settings states. */
   'archive:stats': { request: void; response: ArchiveStats }
+
+  /** Gives the host another address to be reached by from anywhere; the one before ends for every phone. */
+  'route:newAddress': { request: void; response: void }
 
   /**
    * A draft, tokenised for an editor's underlay.
@@ -2186,6 +2209,9 @@ export interface IpcEvents {
    */
   'archive:changed': ArchiveStats
 
+  /** How the host stands with being reached from anywhere, told at once and on every change; null while it does not say. */
+  'route:state': RouteStatus | null
+
   /**
    * "This session is still running" - asked by main, answered by the renderer
    * on `session:confirmed`.
@@ -2477,6 +2503,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'history:resume': true,
   'archive:conversation': true,
   'archive:stats': true,
+  'route:newAddress': true,
   'editor:highlight': true,
   'config:scopes': true,
   'config:tree': true,
@@ -2596,6 +2623,7 @@ export const EVENT_CHANNELS = Object.keys({
   'power:resumed': true,
   'history:changed': true,
   'archive:changed': true,
+  'route:state': true,
   'content:artifactConsole': true,
   'term:create': true,
   'term:write': true,
