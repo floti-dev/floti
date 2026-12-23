@@ -90,7 +90,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
     Keyboard.dismiss()
     setChosen(at)
   }
-  const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' Â· ')
+  const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
   return (
     <FolderContext value={session?.folder ?? null}>
       <PageHeader title={session ? calledOf(session) : 'Session'} detail={<Place session={live ? now : null}>{place}</Place>}>
@@ -205,7 +205,7 @@ function NoConversation({ phase, online, live, ended, session, onTerminal }: NoC
   }
   return (
     <Empty
-      title="Canâ€™t show this conversation"
+      title="Can’t show this conversation"
       action={
         online && (
           <>

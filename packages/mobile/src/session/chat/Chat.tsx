@@ -252,7 +252,7 @@ export function Chat({ conversation, foot, bottom, sends }: ChatProps) {
                 {earlier === 'failed' && (
                   <>
                     <Text size="small" tone="fgMuted">
-                      Couldnâ€™t load earlier messages
+                      Couldn’t load earlier messages
                     </Text>
                     <Button small label="Try again" onPress={() => conversation.showEarlier()} />
                   </>
@@ -280,7 +280,7 @@ export function Chat({ conversation, foot, bottom, sends }: ChatProps) {
                 <Icon name="down" size={15} />
                 <Text size="small">
                   Jump to latest
-                  {unseen > 0 && <Text size="small" tone="accentText">{` Â· ${unseen} new`}</Text>}
+                  {unseen > 0 && <Text size="small" tone="accentText">{` · ${unseen} new`}</Text>}
                 </Text>
               </Pressable>
             </Animated.View>

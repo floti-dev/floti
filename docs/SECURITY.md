@@ -150,6 +150,17 @@ together. The agent tools listener's token and origin rules are in
   after the user closes that sheet the plugin asks again only for a new tap. A
   secret typed on the phone goes to the host's secret store and nowhere else.
 
+## Pictures on a phone
+
+- A picture that is sent is written anew from its pixels on the phone
+  (`packages/mobile/modules/pictures`): what a photo says of where, when and
+  with what it was taken never leaves. One that cannot be read is not sent.
+- The app has no permission to the photo library or the camera: the system's
+  picker hands over what the user chose, and the camera's own app takes the
+  picture, to a file that is deleted as soon as it is read, and when the app
+  starts.
+- Pictures are held in memory alone, up to a limit, and are never logged.
+
 ## The release signing key
 
 - Every file a release carries is signed with the project's minisign key
