@@ -12,11 +12,10 @@ const account = {
   client_email: 'relay@test-project.example.com'
 }
 
-// The Worker runs in the Workers runtime with its own cloudflare.config.ts. A test
-// stands in for Google by replacing `fetch` (test/google.ts); a request that
-// gets past that is refused here and never reaches the network. The run warns
-// that the required secret is missing: it looks for a real one, and the
-// binding below takes its place.
+// The Worker runs in the Workers runtime with its own cloudflare.config.ts. A
+// test stands in for Google by replacing `fetch` (test/google.ts); a request
+// that gets past that is refused here and never reaches the network. The
+// binding below takes the place of the secret the config requires.
 export default defineConfig({
   plugins: [
     cloudflareTest({
