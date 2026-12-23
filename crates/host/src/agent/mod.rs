@@ -47,6 +47,7 @@ pub mod catalogs;
 pub mod claude_code;
 pub mod codex;
 pub(crate) mod config_listing;
+pub mod edits;
 pub mod guidance;
 pub mod hook;
 pub mod input;

@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 17 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 18 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -516,6 +516,17 @@ from: number,
  * The running session that holds its conversation.
  */
 session: SessionRecord, };
+
+export type AnswerPromptRequest = { hostSessionId: number, 
+/**
+ * The [`SessionPrompt::id`] of the prompt the person answered.
+ */
+promptId: string, answer: PromptAnswer, };
+
+/**
+ * The answer was given: its key was pressed.
+ */
+export type AnsweredPrompt = Record<string, never>;
 
 /**
  * The host's identity.
@@ -1399,7 +1410,17 @@ summary: string, state: ToolState,
  * What it answered, or null while it runs or when it answered
  * nothing to read.
  */
-output: ToolOutput | null, });
+output: ToolOutput | null, 
+/**
+ * The files it changed, one entry a file, where the agent's record
+ * holds the change. Left out when there is none. Added in 4.18.
+ */
+edits?: Array<FileEdit>, 
+/**
+ * The agent's whole to-do list as it stands after this call, for a
+ * call that wrote it. Left out for any other call. Added in 4.18.
+ */
+todos?: Array<TodoItem>, });
 
 /**
  * What changed in a session's conversation.
@@ -1522,6 +1543,26 @@ id: number,
  */
 name: string, };
 
+/**
+ * One run of lines of a [`FileEdit`].
+ */
+export type DiffHunk = { 
+/**
+ * The first line's number in the file before the change. Absent where
+ * the agent recorded no line numbers.
+ */
+oldStart?: number, 
+/**
+ * The first line's number in the file after the change. Absent where
+ * the agent recorded no line numbers.
+ */
+newStart?: number, 
+/**
+ * Each line led by a space where it stayed, `+` where it was added and
+ * `-` where it was removed.
+ */
+lines: Array<string>, };
+
 export type DisconnectDevice = { 
 /**
  * The device's key's fingerprint, as `devices:attached` gives it.
@@ -1548,6 +1589,11 @@ export type DismissNoticeRequest = {
  * The notice's `id`.
  */
 id: string, };
+
+/**
+ * What became of an edited file.
+ */
+export type EditChange = "added" | "changed" | "deleted" | "moved";
 
 /**
  * A draft, tokenised per line for an editor's underlay.
@@ -1719,6 +1765,36 @@ export type ExecutableSource = "setting" | "discovered";
  * look" are different answers.
  */
 export type FileChangeState = { "kind": "tracked", lines: LineChanges, } | { "kind": "new" } | { "kind": "ignored" } | { "kind": "outside" } | { "kind": "unknown", reason: string, };
+
+/**
+ * What a tool call did, or would do, to one file. Added in 4.18.
+ */
+export type FileEdit = { 
+/**
+ * The file, as the agent named it.
+ */
+path: string, change: EditChange, 
+/**
+ * Where a moved file went.
+ */
+movedTo?: string, 
+/**
+ * How many lines the whole change adds, those cut from `hunks` too.
+ */
+added: number, 
+/**
+ * How many lines the whole change removes, those cut from `hunks` too.
+ */
+removed: number, 
+/**
+ * The changed lines with the lines around them, in the file's order. A
+ * block carries at most 32 KB of lines, a prompt 4 KB.
+ */
+hunks: Array<DiffHunk>, 
+/**
+ * Whether the change has more lines than `hunks` hold.
+ */
+truncated: boolean, };
 
 /**
  * Where a file list came from.
@@ -3255,6 +3331,16 @@ workspacePath: string | null, hasClaudeDir: boolean, inventory: ClaudeInventory,
 export type ProjectKind = "workspace" | "repo" | "folder";
 
 /**
+ * What a prompt asks to do.
+ */
+export type PromptAction = "run" | "edit" | "other";
+
+/**
+ * An answer to a prompt.
+ */
+export type PromptAnswer = "allowOnce" | "deny";
+
+/**
  * A protocol version: `major.minor`.
  */
 export type ProtocolVersion = { major: number, minor: number, };
@@ -3707,7 +3793,12 @@ message: string | null,
  * The conversation id the agent reports now. Not necessarily the
  * record's: a cleared conversation gets a new one in the same process.
  */
-conversationId: string | null, };
+conversationId: string | null, 
+/**
+ * The permission prompt a `waiting` session has open, where the host
+ * knows what it asks. Absent otherwise. Added in 4.18.
+ */
+prompt?: SessionPrompt, };
 
 export type SessionConfirmAnswer = { 
 /**
@@ -3848,6 +3939,36 @@ depth: number,
  * run. Never merged with `[]`.
  */
 ports: Array<number> | null, };
+
+/**
+ * A permission prompt an agent has open. Added in 4.18.
+ */
+export type SessionPrompt = { 
+/**
+ * The host's own id for it, which `session:answerPrompt` names.
+ */
+id: string, action: PromptAction, 
+/**
+ * The tool the agent asks to use, by the agent's name for it.
+ */
+tool: string, 
+/**
+ * The command, the path, or the tool's one-line summary: at most 2 KB.
+ */
+text: string, 
+/**
+ * What the agent says the call is for, where it says.
+ */
+description?: string, 
+/**
+ * What an `edit` would change, where the agent says.
+ */
+edits?: Array<FileEdit>, 
+/**
+ * The answers a client may give. Empty for a prompt that is answered in
+ * the session's terminal only.
+ */
+answers: Array<PromptAnswer>, };
 
 /**
  * One hosted agent process, from spawn to exit.
@@ -4413,6 +4534,20 @@ problems: Array<string>, };
 export type TestedRange = { min: string, max: string, };
 
 /**
+ * One entry of an agent's to-do list. Added in 4.18.
+ */
+export type TodoItem = { 
+/**
+ * On one line, at most 200 characters.
+ */
+text: string, state: TodoState, };
+
+/**
+ * Where a to-do stands.
+ */
+export type TodoState = "pending" | "now" | "done";
+
+/**
  * What a tool answered.
  */
 export type ToolOutput = { 
@@ -4920,6 +5055,7 @@ export interface RequestChannels {
   "secrets:list": { request: null; response: SecretsState; capability: null };
   "secrets:remove": { request: SecretRemoveRequest; response: SecretsState; capability: null };
   "secrets:save": { request: SecretInput; response: SecretsState; capability: null };
+  "session:answerPrompt": { request: AnswerPromptRequest; response: AnsweredPrompt; capability: "terminal" };
   "session:cancelQueued": { request: CancelQueuedRequest; response: CancelledMessage; capability: "terminal" };
   "session:close": { request: CloseSessionRequest; response: CloseSessionResult; capability: null };
   "session:confirmed": { request: SessionConfirmAnswer; response: null; capability: null };
@@ -5124,6 +5260,7 @@ export const CHANNELS = [
   { name: "secrets:save", kind: "request", capability: null },
   { name: "session:activate", kind: "event", capability: null },
   { name: "session:activity", kind: "event", capability: null },
+  { name: "session:answerPrompt", kind: "request", capability: "terminal" },
   { name: "session:cancelQueued", kind: "request", capability: "terminal" },
   { name: "session:close", kind: "request", capability: null },
   { name: "session:confirm", kind: "event", capability: null },

@@ -185,6 +185,8 @@ mod tests {
                 text: text.to_owned(),
                 truncated: false,
             }),
+            edits: Vec::new(),
+            todos: Vec::new(),
         }
     }
 

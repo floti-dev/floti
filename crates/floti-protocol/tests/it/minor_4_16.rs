@@ -167,6 +167,8 @@ fn a_block_carries_its_kind_beside_its_id() {
                     text: "fn main() {}".to_owned(),
                     truncated: false,
                 }),
+                edits: Vec::new(),
+                todos: Vec::new(),
             },
         },
     };

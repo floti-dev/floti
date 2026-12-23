@@ -301,6 +301,7 @@ impl ActivityTracker {
                     waiting_for: status.waiting_for.clone(),
                     message: status.message.clone(),
                     conversation_id: hooked.clone(),
+                    prompt: None,
                 });
                 listed.push(LiveSession {
                     host_session_id: Some(session.id),
@@ -347,6 +348,7 @@ impl ActivityTracker {
                 waiting_for: status.waiting_for.clone(),
                 message: status.message.clone(),
                 conversation_id: found.conversation_id.clone(),
+                prompt: None,
             });
             listed.push(LiveSession {
                 host_session_id: Some(session.id),
@@ -1001,6 +1003,7 @@ mod tests {
                 waiting_for: None,
                 message: None,
                 conversation_id: Some("c-1".into()),
+                prompt: None,
             }]
         );
         let overview = pass.overview;
