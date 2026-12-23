@@ -3,9 +3,9 @@ import { vi } from 'vitest'
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 export const SEND_URL = 'https://fcm.googleapis.com/v1/projects/test-project/messages:send'
 
-type Answer = () => Response | Promise<Response>
+export type Answer = () => Response | Promise<Response>
 
-interface Call {
+export interface Call {
   url: string
   method: string
   headers: Headers

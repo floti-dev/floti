@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use jni::errors::{Result as JniResult, ThrowRuntimeExAndDefault};
 use jni::objects::{JByteArray, JClass, JObject, JString};
@@ -17,8 +18,12 @@ use serde::de::DeserializeOwned;
 
 use crate::connection::RUNTIME;
 use crate::error::SignError;
-use crate::push::{self, Ask, Kept};
+use crate::push::{self, Ask, Kept, Keys};
 use crate::ssh::SshSigner;
+
+/// How long carrying an answer may take. The work has about a minute, and its
+/// notification is to say how it went before that ends.
+const PATIENCE: Duration = Duration::from_secs(45);
 
 /// The phone's keystore (`Signer` in Kotlin), asked with no JavaScript between.
 struct Keystore(Arc<Global<JObject<'static>>>);
@@ -99,8 +104,8 @@ pub fn open<'local>(
         let marks = PathBuf::from(marks.try_to_string(env)?);
         let page = page.try_to_string(env)?;
         let front = front.then_some(page.as_str());
-        let told = read::<Kept>(env, &kept)?
-            .and_then(|kept| push::open(&sealed, &kept, &marks, front).ok()?)
+        let told = read::<Keys>(env, &kept)?
+            .and_then(|keys| push::open(&sealed, &keys, &marks, front).ok()?)
             .and_then(|told| serde_json::to_vec(&told).ok());
         match told {
             Some(told) => env.byte_array_from_slice(&told),
@@ -128,7 +133,7 @@ pub fn send<'local>(
         };
         let keystore = Keystore(Arc::new(env.new_global_ref(&signer)?));
         let keystore: Arc<dyn SshSigner> = Arc::new(keystore);
-        let outcome = RUNTIME.block_on(push::send(&kept, &host, &ask, &keystore));
+        let outcome = RUNTIME.block_on(push::send(&kept, &host, &ask, &keystore, PATIENCE));
         let outcome = serde_json::to_vec(&outcome).unwrap_or_default();
         env.byte_array_from_slice(&outcome)
     })

@@ -1,6 +1,9 @@
 /** The longest a push service is asked to hold a message: FCM's four weeks. */
 const MAX_TTL_SECONDS = 2_419_200
 
+/** The wait when a push service names none: the least Google asks for after a 429. */
+const DEFAULT_RETRY_SECONDS = 60
+
 /** Base64url without padding. */
 const BASE64URL = /^[A-Za-z0-9_-]+$/
 
@@ -10,6 +13,7 @@ export interface Push {
   address: string
   /** The sealed message, base64url. */
   message: string
+  /** False for one that only takes back what another said, and shows nothing. */
   urgent: boolean
   ttl: number
 }
@@ -24,6 +28,8 @@ export type Outcome =
   /** The push service asks to wait. */
   | { is: 'busy'; retryAfter: number }
   | { is: 'too-large' }
+  /** The relay has no key for this push service yet. */
+  | { is: 'not-available' }
   | { is: 'failed' }
 
 /** Hands a message to one push service. It logs nothing. */
@@ -39,6 +45,14 @@ export function readPush(json: unknown): { kind: string; push: Push } | null {
   if (typeof urgent !== 'boolean') return null
   if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 0 || ttl > MAX_TTL_SECONDS) return null
   return { kind, push: { address: value, message, urgent, ttl } }
+}
+
+/** A push service's `Retry-After`, seconds or a date, in whole seconds. */
+export function retryAfter(answer: Response): number {
+  const value = answer.headers.get('Retry-After') ?? ''
+  if (/^\d{1,9}$/.test(value)) return Number(value)
+  const seconds = Math.ceil((Date.parse(value) - Date.now()) / 1000)
+  return seconds > 0 ? seconds : DEFAULT_RETRY_SECONDS
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {

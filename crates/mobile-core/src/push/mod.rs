@@ -4,27 +4,24 @@
 //! may be running.
 //!
 //! - [`open`] opens a message and says what becomes of its session's
-//!   notification. `marks` remembers what was told, so nothing is told twice
-//!   or over something newer.
+//!   notification. It is `floti-push-open`'s, which an iPhone's extension
+//!   links without the rest of this crate.
 //! - [`send`] carries an answer to the host, over the app's connection where
 //!   it has one and otherwise over one of its own, which starts no host.
 //!
 //! Nothing here logs: a message and an answer are the person's, and an address
 //! is a secret.
 
-mod marks;
-mod opening;
 mod sending;
 
 use floti_protocol::channels::push::PushAddress;
-use floti_protocol::noise::{KEY_LEN, KeyPair, NoiseError, PrivateKey};
+use floti_protocol::noise::{KeyPair, NoiseError};
 use serde::Deserialize;
-use zeroize::Zeroizing;
 
 use crate::connection::{ConnectOptions, Pins};
 use crate::route::Route;
 
-pub use opening::{Note, Told, open};
+pub use floti_push_open::{Keys, Note, Told, open};
 pub use sending::{Ask, Outcome, send};
 
 /// What the phone keeps for its notifications while the switch is on: what the
@@ -62,9 +59,7 @@ pub struct Host {
 
 impl Kept {
     fn message_pair(&self) -> Result<KeyPair, NoiseError> {
-        let key = <[u8; KEY_LEN]>::try_from(self.message_key.as_slice())
-            .map_err(|_| NoiseError::InvalidKey)?;
-        KeyPair::from_private(PrivateKey::from_bytes(*Zeroizing::new(key)))
+        floti_push_open::message_pair(&self.message_key)
     }
 
     /// What connects to `host`, kept from the app: it is over with the answer.
@@ -97,12 +92,13 @@ pub fn new_key() -> Result<Vec<u8>, NoiseError> {
 
 #[cfg(test)]
 mod tests {
+    use floti_protocol::noise::KEY_LEN;
     use serde_json::{Value, json};
 
     use super::*;
 
     /// What a phone with these hosts keeps, by their keys.
-    pub(super) fn kept(message_key: &[u8], hosts: &[(&str, &str)]) -> Kept {
+    fn kept(message_key: &[u8], hosts: &[(&str, &str)]) -> Kept {
         let hosts: Vec<Value> = hosts.iter().map(|(id, key)| host(id, key)).collect();
         serde_json::from_value(json!({
             "sshPublicPoint": [4], "deviceKey": [7], "capabilities": ["terminal"],
@@ -126,6 +122,22 @@ mod tests {
         let routes = kept.hosts.iter().map(|host| kept.options(host).route);
         let routes: Vec<_> = routes.collect();
         assert_eq!(routes, [serde_json::from_value(route).unwrap(), None]);
+    }
+
+    #[test]
+    fn what_opens_a_message_is_read_out_of_what_is_kept() {
+        let kept = json!({
+            "sshPublicPoint": [4], "deviceKey": [7], "capabilities": ["terminal"],
+            "hosts": [host("studio", "k")], "messageKey": [1, 2],
+        });
+        let keys: Keys = serde_json::from_value(kept).unwrap();
+        assert_eq!(keys.message_key, [1, 2]);
+        let studio = floti_push_open::Host {
+            id: "studio".to_owned(),
+            name: "studio's name".to_owned(),
+            floti_host_key: "k".to_owned(),
+        };
+        assert_eq!(keys.hosts, [studio]);
     }
 
     #[test]

@@ -1728,8 +1728,9 @@ all of iroh's public relays to find the nearest and stays connected to that
 one, or uses only your own relay if you set one. A relay passes your phone's
 traffic on and cannot read it. While a phone of yours has notifications on,
 the host sends each one to Floti's push relay, or to the one you set, which
-hands it to Google's push service for that phone. Both see that a message
-was sent and when, and only the phone can read it.**
+hands it to that phone's push service, Google's or Apple's. Both the relay
+and the push service see that a message was sent and when, and only the
+phone can read it.**
 
 There is no telemetry, no crash reporting, no fonts and no CDN. With
 `updateCheck` and `reachAnywhere` off and no phone's notifications on, nothing

@@ -22,10 +22,6 @@ use crate::error::{ConnectError, RequestError};
 use crate::registry::OPEN;
 use crate::ssh::SshSigner;
 
-/// How long carrying an answer may take in all. Android gives the work about
-/// a minute, and its notification is to say how it went before that ends.
-const PATIENCE: Duration = Duration::from_secs(45);
-
 /// How long after a try that did not get through the next begins, and how many
 /// there are.
 const AGAIN: Duration = Duration::from_secs(2);
@@ -92,7 +88,18 @@ enum Tried {
 
 /// Carries `ask` to the host the app knows as `host`, and says how it went.
 /// `signer` is the phone's keystore.
-pub async fn send(kept: &Kept, host: &str, ask: &Ask, signer: &Arc<dyn SshSigner>) -> Outcome {
+///
+/// `patience` is how long it may take in all, connecting included: less than the
+/// phone gives the work, so that there is time left to say how it went. Android
+/// gives about a minute and is asked 45 seconds, and an iPhone gives 30 and is
+/// asked 25.
+pub async fn send(
+    kept: &Kept,
+    host: &str,
+    ask: &Ask,
+    signer: &Arc<dyn SshSigner>,
+    patience: Duration,
+) -> Outcome {
     let Some(to) = kept.hosts.iter().find(|each| each.id == host) else {
         return Outcome::NotSent {
             reason: "That computer is no longer in Floti.".to_owned(),
@@ -103,7 +110,7 @@ pub async fn send(kept: &Kept, host: &str, ask: &Ask, signer: &Arc<dyn SshSigner
     // open, which would read as if it had not.
     let repeats = !matches!(ask, Ask::Prompt { .. });
     let is_answer = *ask != Ask::Register;
-    persist(name, repeats, async |sent| {
+    persist(name, repeats, patience, async |sent| {
         if let Some(apps) = OPEN.open(host)
             && apps.probe(PROBE_MS).await
         {
@@ -217,9 +224,10 @@ async fn asked<C: RequestChannel>(connection: &Connection, request: &C::Request)
 async fn persist(
     name: &str,
     repeats: bool,
+    patience: Duration,
     mut attempt: impl AsyncFnMut(&AtomicBool) -> Tried,
 ) -> Outcome {
-    let deadline = Instant::now() + PATIENCE;
+    let deadline = Instant::now() + patience;
     let sent = AtomicBool::new(false);
     let mut last = None;
     for number in 1..=TRIES {
@@ -284,6 +292,8 @@ mod tests {
 
     use super::*;
 
+    const PATIENCE: Duration = Duration::from_secs(45);
+
     fn at() -> String {
         "studio.example".to_owned()
     }
@@ -299,7 +309,7 @@ mod tests {
     async fn goes(repeats: bool, tries: impl IntoIterator<Item = Tried>) -> (Outcome, usize) {
         let mut tries: VecDeque<_> = tries.into_iter().collect();
         let all = tries.len();
-        let outcome = persist("studio", repeats, async |sent| {
+        let outcome = persist("studio", repeats, PATIENCE, async |sent| {
             let tried = tries.pop_front().expect("no further try");
             if !matches!(tried, Tried::NotConnected(_)) {
                 sent.store(true, Ordering::Relaxed);
@@ -351,14 +361,15 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_try_that_does_not_end_is_given_up_in_time_to_say_so() {
-        for went_out in [false, true] {
+        for (secs, went_out) in [(45, false), (45, true), (25, false), (25, true)] {
+            let patience = Duration::from_secs(secs);
             let start = Instant::now();
-            let outcome = persist("studio", true, async |sent| {
+            let outcome = persist("studio", true, patience, async |sent| {
                 sent.store(went_out, Ordering::Relaxed);
                 std::future::pending().await
             })
             .await;
-            assert_eq!(start.elapsed(), PATIENCE);
+            assert_eq!(start.elapsed(), patience);
             // It may have arrived once it went out.
             let unknown = matches!(outcome, Outcome::Unknown { .. });
             let not_sent = matches!(outcome, Outcome::NotSent { .. });

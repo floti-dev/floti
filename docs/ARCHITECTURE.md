@@ -352,6 +352,10 @@ host up:
 - `crates/mobile-core` is its SSH client and its half of the protocol. It makes
   one connection, once, and never tries again by itself, but to carry an answer
   given in a notification (`push::sending`).
+- `crates/push-open` opens a notification's sealed message. It is apart from the
+  core for an iPhone's notification extension, a process with 24 MB for all it
+  does, which links it alone and calls its one C function
+  (`include/floti_push_open.h`).
 - `src/runtime` is plain TypeScript with no React, React Native or core in it;
   the core, the clock, the phone's network and its storage are passed in
   (`ports.ts`), so its rules are tested by stepping a clock. One `HostRuntime`
@@ -377,8 +381,12 @@ it and a public key made for messages alone (`push:register`), and with it off,
 that there is none. The host seals each message for that key and sends it
 through the relay. Google's `FirebaseMessagingService` starts the process, if
 none runs, and hands the bytes to the core over a few JNI functions, with no
-JavaScript: `push::opening` finds the host that sealed them by its pinned key and
-drops what was seen before (`push::marks`), and `Shown.kt` posts what is left.
+JavaScript: `floti_push_open::open` finds the host that sealed them by its pinned
+key and drops what was seen before (`marks.rs`), and `Shown.kt` posts what is
+left. An iPhone shows something for every message that wakes its extension, so
+there `open_or_newest` answers one seen before with the newest in its place,
+marked silent. The app and the extension are two processes with one file of
+marks, under a lock held only while it is read and written.
 With the app in front nothing is posted but what an agent wrote to its user
 (`PushKind::Message`), and that not on its session's own page. It has a place of
 its own beside the session's other notification, which `gone` leaves. A host that ran anew does not take back
