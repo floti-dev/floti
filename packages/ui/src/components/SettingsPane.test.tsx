@@ -163,7 +163,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     hostInstall: { check: vi.fn(async () => ({ kind: 'ready' as const, found: { version: '1.2.0', protocol: '1.0' }, system: { os: 'linux' as const, cpu: 'x64', label: 'Linux · x86_64' } })), install: vi.fn(), cancel: vi.fn() },
     onHostInstalled: vi.fn(),
     onReconnectHost: vi.fn(),
-    devices: { hosts: [], onDisconnect: vi.fn() },
+    devices: { hosts: [], onDisconnect: vi.fn(), onRemovePhone: vi.fn(), renderAddPhone: () => null },
     ...overrides
   }
   const view = render(<SettingsPane {...props} />)

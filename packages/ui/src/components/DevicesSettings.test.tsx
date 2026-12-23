@@ -28,6 +28,7 @@ const THIS_PC: SettingsDevicesHost = {
   thisComputer: true,
   thisDevice: ME.fingerprint,
   attached: [ME, LAPTOP],
+  phones: null,
   error: null
 }
 const BUILD: SettingsDevicesHost = {
@@ -36,6 +37,7 @@ const BUILD: SettingsDevicesHost = {
   thisComputer: false,
   thisDevice: 'SHA256:me-there',
   attached: [BOX_SHELL, { ...ME, fingerprint: 'SHA256:me-there', away: true }],
+  phones: null,
   error: null
 }
 
@@ -43,6 +45,8 @@ function renderDevices(overrides: Partial<DevicesSettingsProps> = {}) {
   const props: DevicesSettingsProps = {
     hosts: [THIS_PC, BUILD],
     onDisconnect: vi.fn(() => Promise.resolve(null)),
+    onRemovePhone: vi.fn(() => Promise.resolve(null)),
+    renderAddPhone: () => null,
     ...overrides
   }
   const view = render(<DevicesSettings {...props} />)
@@ -127,6 +131,41 @@ describe('Settings > Devices', () => {
         'build-box is not connected.'
       )
     )
+  })
+
+  it('lists a phone added by a code once, away or attached, and Remove asks its host', async () => {
+    const pixel = { id: 'SHA256:pixel', name: 'Pixel', lastSeen: '2026-11-02T08:00:00Z' }
+    const here = { id: LAPTOP.fingerprint, name: LAPTOP.name, lastSeen: LAPTOP.since }
+    const { props } = renderDevices({
+      hosts: [{ ...THIS_PC, phones: [pixel, here] }],
+      onRemovePhone: vi.fn(() => Promise.resolve('The disk is full.'))
+    })
+    expect(within(hostSection('local')).getAllByRole('listitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'my-desktop',
+      'laptop',
+      'Pixel'
+    ])
+    const attached = within(row('local', here.id)!)
+    expect(attached.getByText(/^Since /)).toBeTruthy()
+    expect(attached.getByRole('button', { name: 'Disconnect' })).toBeTruthy()
+    expect(attached.getByRole('button', { name: 'Remove' })).toBeTruthy()
+    const away = within(row('local', pixel.id)!)
+    expect(away.getByText(/^Last seen /)).toBeTruthy()
+    expect(away.queryByRole('button', { name: 'Disconnect' })).toBeNull()
+    await userEvent.click(away.getByRole('button', { name: 'Remove' }))
+    expect(props.onRemovePhone).toHaveBeenCalledWith('local', pixel.id)
+    expect((await away.findByRole('alert')).textContent).toBe('The disk is full.')
+  })
+
+  it('opens Add a phone for the host it is beside, and offers it on no host that does not know it', async () => {
+    renderDevices({
+      hosts: [THIS_PC, { ...BUILD, phones: [] }],
+      renderAddPhone: (host, onClose) => <button onClick={onClose}>{`adding to ${host}`}</button>
+    })
+    expect(within(hostSection('local')).queryByRole('button', { name: 'Add a phone' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Add a phone' }))
+    await userEvent.click(screen.getByRole('button', { name: 'adding to h-build' }))
+    expect(screen.queryByText('adding to h-build')).toBeNull()
   })
 
   it('says why a host’s attached devices cannot be shown, and Looking… until it has said', () => {

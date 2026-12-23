@@ -1,4 +1,5 @@
 import type { JSX } from 'react'
+import { settingEntry } from '@floti/core/types'
 import { COPY_REFUSED, useCopyFeedback } from '../lib/copyFeedback'
 import { DialogFooter, DialogHeader, DialogProblem, primaryButton, secondaryButton } from './DialogParts'
 import { CheckIcon, PhoneIcon } from './icons'
@@ -58,7 +59,7 @@ export function AddPhoneDialog({
             )}
             {turnsOnReach && (
               <p data-add-phone-turns-on className="mt-3 text-[12px] leading-[1.5] text-fg-muted">
-                Adding a phone turns on Reach this computer from anywhere.
+                Adding a phone turns on {settingEntry('reachAnywhere').label}.
               </p>
             )}
             {problem !== null && <DialogProblem>{problem}</DialogProblem>}

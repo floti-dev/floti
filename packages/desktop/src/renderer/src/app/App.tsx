@@ -304,6 +304,7 @@ import {
   reconnectLocalHost,
   remoteHosts as remoteHostLinks,
   updates,
+  phones,
 } from "./bridge";
 import { useDevicesSettings } from "./useDevicesSettings";
 import { useLocalHostStep } from "./host/localHostStep";
@@ -651,9 +652,12 @@ const folderName = (path: string): string =>
     .filter((part) => part !== "")
     .at(-1) ?? path;
 
-/** Settings > Devices' reach: the devices store and the window's own connection to each host. */
+/** Settings > Devices' reach: the devices and phones stores and the window's own connection to each host. */
 const DEVICES_DEPS = {
   devices,
+  phones,
+  copy: async (text: string) =>
+    (await desktop.invoke("clipboard:write", text)).outcome !== "refused",
   localConnection: localHostConnection,
   remoteConnection: (id: string) => remoteHostLinks.connection(id),
 };

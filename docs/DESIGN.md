@@ -401,9 +401,10 @@ screen. What agents read is written for them and is not held to this.
   sessions…", "Reconnecting to build-box…".
 - **What will happen anyway is not said.** "Version 2.9 cannot keep these
   sessions running." ends there, without what Floti offers afterwards.
-- **What an action does to something else is said once, in its confirmation
-  dialog**, not on the page: Stop host's dialog says it ends sessions started
-  from any device. An action with no dialog that loses nothing says nothing.
+- **What an action does to something else is not said on the page.** Where the
+  action already has a confirmation dialog, it may be said there: Stop host's
+  says it ends sessions started from any device. A dialog is never added to
+  hold a text.
 - **A full sentence stays where a wrong choice loses work, ends sessions or
   widens what agents or others can reach**: "Programs run with your account’s
   permissions on this PC."
