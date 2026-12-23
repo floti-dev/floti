@@ -16,9 +16,10 @@ use floti_host::agent::AgentBackend;
 use floti_host::client::ClientKeys;
 use floti_host::fake_agent;
 use floti_host::platform::folders::RUNTIME_DIR_VAR;
-use floti_host::route::UNPROVEN_MAX;
+use floti_host::route::{Arrival, Door, Route, Serving, UNPROVEN_MAX};
 use floti_host::server::{HostConfig, host_public_key, local_endpoint};
 use floti_host::testkit::{FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs};
+use floti_host::workspace::settings::defaults;
 use floti_protocol::Message;
 use floti_protocol::channel::{EventChannel, from_payload};
 use floti_protocol::channels::host::HostStopReason;
@@ -26,13 +27,13 @@ use floti_protocol::channels::route::{
     RouteAddress, RouteNewAddress, RouteState, RouteStateChanged, RouteWire,
 };
 use floti_protocol::channels::sessions::SessionList;
-use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
+use floti_protocol::channels::workspace::{HostSettings, HostSettingsPatch, WriteSettings};
 use floti_protocol::message::ClientKind;
 use floti_route::testkit::{Relay, Strangers};
-use floti_route::{DialError, RouteStream, dial};
-use tokio::io::AsyncReadExt;
+use floti_route::{DialError, RouteStream, dial, dial_host};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 /// The subscription each client follows the route on.
@@ -331,4 +332,62 @@ async fn a_new_address_and_turning_it_off_end_what_was_carried_and_a_restart_kee
     let refused = world.dial(&next).await.map(drop);
     assert_eq!(refused, Err(DialError::NoSsh));
     world.host.stop(HostStopReason::Stop).await;
+}
+
+/// Lets everybody in, says goodbye and is done, all in one go.
+struct Goodbye;
+
+impl Door for Goodbye {
+    fn serve(&self, arrival: Arrival) -> Serving {
+        Box::pin(async move {
+            let Arrival {
+                mut stream,
+                mut entrance,
+                ..
+            } = arrival;
+            let room = entrance.room().expect("room for one");
+            let (_stays, removed) = oneshot::channel();
+            entrance.open(room, removed);
+            stream.write_all(b"bye").await.unwrap();
+        })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn who_is_gone_as_they_are_let_in_is_still_told_all_and_a_closed_door_takes_nobody() {
+    let dirs = TestDirs::new();
+    let relay = Relay::start().await;
+    let (tell, mut told) = watch::channel(false);
+    let route = Route::new(
+        dirs.data.join("route.key"),
+        Box::new(move |state| {
+            tell.send_replace(state.joined);
+        }),
+    );
+    route.open_door(Arc::new(Goodbye));
+    route.follow(&HostSettings {
+        reach_anywhere: true,
+        reach_relay: relay.url().to_owned(),
+        ..defaults()
+    });
+    let joined = tokio::time::timeout(PATIENCE, told.wait_for(|joined| *joined));
+    joined.await.expect("it joins its relay").unwrap();
+    let (endpoint, relays) = route.way_to_door().unwrap();
+    let heard = async || {
+        let mut heard = Vec::new();
+        let coming = async {
+            if let Ok(mut stream) = dial_host(&endpoint, &relays, None).await {
+                // It ends by the stream's end or its connection's.
+                let _ = stream.read_to_end(&mut heard).await;
+            }
+        };
+        tokio::time::timeout(PATIENCE, coming)
+            .await
+            .expect("it ends");
+        heard
+    };
+    assert_eq!(heard().await, b"bye");
+    route.close_door();
+    assert_eq!(heard().await, b"");
+    route.stop().await;
 }

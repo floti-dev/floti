@@ -756,6 +756,7 @@ impl Host {
             }
         };
         self.accepting.abort();
+        self.features.route().close_door();
         let _ = (&mut self.accepting).await;
         // Before the sessions end: no session's tools answer once the host
         // is going, and none is answered while its session is being ended.

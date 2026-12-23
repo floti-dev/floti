@@ -6,6 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -51,6 +52,10 @@ struct FakeInstalls {
     running_binary: PathBuf,
     /// Whether installing the app fails.
     install_fails: bool,
+    /// Whether the installer shows a window and opens the app itself.
+    in_view: bool,
+    /// What it did in view, in the world's own list.
+    done: Rc<RefCell<Vec<String>>>,
     /// The variables the running app's process has, as `display_env` reads them.
     display: Vec<(String, String)>,
 }
@@ -74,6 +79,11 @@ impl FakeInstalls {
 
     fn failing_to_install(mut self) -> Self {
         self.install_fails = true;
+        self
+    }
+
+    fn in_view(mut self) -> Self {
+        self.in_view = true;
         self
     }
 
@@ -186,6 +196,17 @@ impl Installs for FakeInstalls {
             .push(std::fs::read(release).unwrap());
         Ok(())
     }
+
+    fn updates_in_view(&self, _env: &UserEnv) -> bool {
+        self.in_view
+    }
+
+    fn update_in_view(&self, desktop: &Desktop, release: &Path) -> Result<()> {
+        self.done
+            .borrow_mut()
+            .push(format!("install and open {}", desktop.name));
+        self.install_desktop(desktop, release)
+    }
 }
 
 /// A process table on which the app runs for the first `looks` reads. Each
@@ -288,7 +309,7 @@ struct World {
     desktop_to_floti: Cell<bool>,
     /// What the update did to the host and the app, in order: `relaunch`,
     /// and `open <path>` for each time it opened the app.
-    done: RefCell<Vec<String>>,
+    done: Rc<RefCell<Vec<String>>>,
     dirs: TestDirs,
 }
 
@@ -308,7 +329,7 @@ impl World {
             alive: RefCell::default(),
             from_desktop: Cell::new(false),
             desktop_to_floti: Cell::new(false),
-            done: RefCell::default(),
+            done: Rc::default(),
             dirs,
         }
     }
@@ -382,6 +403,8 @@ impl World {
             binary_replaced_first: Mutex::new(false),
             running_binary: self.running_binary.clone(),
             install_fails: false,
+            in_view: false,
+            done: Rc::clone(&self.done),
             display: Vec::new(),
         }
     }
@@ -1608,6 +1631,54 @@ fn from_the_desktop_the_host_relaunches_once_the_app_is_replaced_and_before_it_o
     let updated = run.out.find("Floti is updated to 2.1.0.").unwrap();
     let opening = run.out.find("Opening Floti again.").unwrap();
     assert!(updated < opening, "{}", run.out);
+}
+
+#[test]
+fn an_app_updated_in_view_is_opened_by_its_installer_alone_and_finds_the_new_host() {
+    for from_desktop in [true, false] {
+        let world = World::new();
+        world.from_desktop.set(from_desktop);
+        let release = Published::new("2.1.0").with_desktop();
+        world.publish(&[("stable", &release)]);
+        let run = world.update(&world.installs(true).in_view(), 1, None);
+        assert!(run.result.is_ok(), "{}", run.out);
+        assert_eq!(*world.done.borrow(), ["relaunch", "install and open Floti"]);
+        // The run file's word to quit is gone before the new app reads it.
+        let waiting = run.out.find(WAITING).unwrap();
+        let installing = run.out.find("Installing Floti 2.1.0.").unwrap();
+        assert!(waiting < installing, "{}", run.out);
+    }
+}
+
+#[test]
+fn an_app_that_failed_to_update_in_view_opens_again_as_it_was() {
+    let world = World::new();
+    world.from_desktop.set(true);
+    let release = Published::new("2.1.0").with_desktop();
+    world.publish(&[("stable", &release)]);
+    let installs = world.installs(true).in_view().failing_to_install();
+    let run = world.update(&installs, 1, None);
+    assert!(
+        matches!(run.result, Err(UpdateError::Desktop { .. })),
+        "{}",
+        run.out
+    );
+    let app = world.dirs.folder("apps").join(APP).join("Floti.exe");
+    let open = format!("open {}", app.display());
+    assert_eq!(
+        *world.done.borrow(),
+        ["relaunch", "install and open Floti", &open]
+    );
+}
+
+#[test]
+fn an_app_that_was_not_running_is_updated_out_of_view() {
+    let world = World::new();
+    let release = Published::new("2.1.0").with_desktop();
+    world.publish(&[("stable", &release)]);
+    let run = world.update(&world.installs(true).in_view(), 0, None);
+    assert!(run.result.is_ok(), "{}", run.out);
+    assert_eq!(*world.done.borrow(), ["relaunch"]);
 }
 
 #[test]

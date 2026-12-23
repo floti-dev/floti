@@ -6,7 +6,9 @@
 //! somebody there must say first `src/route/gate.rs`'s. No test reaches a
 //! public relay.
 
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Instant;
@@ -19,18 +21,20 @@ use floti_host::phones::PHONES_FILE;
 use floti_host::push::PUSH_PHONES_FILE;
 use floti_host::route::UNPROVEN_MAX;
 use floti_host::server::{HostConfig, Occupancy, local_endpoint};
-use floti_host::session::LAUNCH_DIR_ENV;
+use floti_host::session::{LAUNCH_DIR_ENV, SESSION_ENV};
 use floti_host::testkit::{
     FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs, eventually, run_floti,
 };
-use floti_protocol::channel::{EventChannel, from_payload};
+use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::phones::{
     AddedPhone, PhonesChanged, PhonesCode, PhonesRemove, RemovePhone,
 };
 use floti_protocol::channels::push::{PushAddress, PushRegister, PushRegistration};
 use floti_protocol::channels::route::{HostWire, RouteNewAddress, RouteState, RouteStateChanged};
-use floti_protocol::channels::sessions::SessionList;
+use floti_protocol::channels::sessions::{
+    PtermOpen, PtermOpenRequest, PtermStreamOpen, SessionList,
+};
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::noise::KeyPair;
 use floti_protocol::phone_code::PhoneCode;
@@ -120,7 +124,7 @@ impl World {
             folders: dirs.folders(),
             endpoint: endpoint.clone(),
             backends: vec![Arc::new(agent.backend(Vec::<&str>::new())) as Arc<dyn AgentBackend>],
-            inherited_env: std::env::vars_os().collect(),
+            inherited_env: inherited_env(&dirs),
         };
         let (host, occupancy) = RunningHost::start_with(config, |host| host.occupancy());
         let mut client = TestClient::connect(&endpoint, &[]).await;
@@ -317,10 +321,68 @@ async fn an_added_phone_gets_in_after_off_and_on_and_after_a_new_address() {
     world.host.stop(HostStopReason::Stop).await;
 }
 
+/// What the host's sessions and terminals inherit: this test's own folders,
+/// `floti` on `PATH`, and the mark of a session the host was started in.
+fn inherited_env(dirs: &TestDirs) -> Vec<(OsString, OsString)> {
+    let floti = Path::new(env!("CARGO_BIN_EXE_floti"));
+    let own = dirs.floti_command(floti);
+    let mut env: Vec<(OsString, OsString)> = (own.get_envs())
+        .filter_map(|(name, value)| Some((name.to_owned(), value?.to_owned())))
+        .map(|(name, value)| {
+            if name != "PATH" {
+                return (name, value);
+            }
+            let first = floti.parent().unwrap().to_owned();
+            let all = std::iter::once(first).chain(std::env::split_paths(&value));
+            (name, std::env::join_paths(all).unwrap())
+        })
+        .collect();
+    let set = |name: &OsString| env.iter().any(|(own, _)| own.eq_ignore_ascii_case(name));
+    let rest: Vec<_> = std::env::vars_os().filter(|(name, _)| !set(name)).collect();
+    env.extend(rest);
+    env.push((SESSION_ENV.into(), "outside".into()));
+    env
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plain_terminal_may_run_floti_phone() {
+    let world = World::start().await;
+    let endpoint = local_endpoint(&world.dirs.folders());
+    let mut client = TestClient::connect(&endpoint, &["terminal"]).await;
+    let opened = client
+        .request::<PtermOpen>(&PtermOpenRequest {
+            path: world.dirs.folder("a project").display().to_string(),
+            cols: 120,
+            rows: 24,
+            shell: None,
+            separate: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(opened.problem, None);
+    let stream = to_payload(&PtermStreamOpen { id: opened.id }).unwrap();
+    client.open_on(11, "pterm:data", stream).await;
+    client.type_into(11, b"floti phone remove nobody\r").await;
+    client
+        .read_stream_until(11, |bytes| {
+            let said = String::from_utf8_lossy(bytes);
+            assert!(!said.contains("agent's session"), "{said}");
+            said.contains("no phone is called nobody")
+        })
+        .await;
+    world.host.stop(HostStopReason::Stop).await;
+}
+
 /// `floti phone` with `args`, in a terminal of the user's own.
 fn floti_phone(dirs: &TestDirs, args: &[&str]) -> Command {
     let mut command = dirs.floti_command(env!("CARGO_BIN_EXE_floti"));
-    for name in [LAUNCH_DIR_ENV, TOKEN_VAR, URL_VAR, SESSIONS_URL_VAR] {
+    for name in [
+        SESSION_ENV,
+        LAUNCH_DIR_ENV,
+        TOKEN_VAR,
+        URL_VAR,
+        SESSIONS_URL_VAR,
+    ] {
         command.env_remove(name);
     }
     command.arg("phone").args(args);
@@ -331,7 +393,7 @@ fn floti_phone(dirs: &TestDirs, args: &[&str]) -> Command {
 async fn floti_phone_adds_lists_and_removes_a_phone_and_not_from_an_agents_session() {
     let mut world = World::start().await;
     let mut inside = floti_phone(&world.dirs, &["add"]);
-    inside.env(TOKEN_VAR, "one");
+    inside.env(SESSION_ENV, "1");
     let refused = run_floti(inside).await;
     assert_eq!(refused.status.code(), Some(1));
     assert!(refused.stdout.is_empty());

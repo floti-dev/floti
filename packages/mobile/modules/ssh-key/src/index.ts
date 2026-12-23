@@ -1,7 +1,7 @@
 import { requireNativeModule } from 'expo'
 
-/** Where the key lives. Only the first two are hardware of the phone's. */
-export type KeyProtection = 'strongbox' | 'tee' | 'software' | 'unknown'
+/** Where the key lives. Only the first three are hardware of the phone's, the last of them an iPhone's. */
+export type KeyProtection = 'strongbox' | 'tee' | 'enclave' | 'software' | 'unknown'
 
 /**
  * The phone's SSH key, held by the OS keystore: ECDSA on P-256, made the

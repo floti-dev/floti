@@ -8,11 +8,13 @@ afterEach(() => {
 })
 
 describe('ptyEnv', () => {
-  it("passes on neither a launch folder nor the drive window's second backend", () => {
+  it("passes on no launch folder, no session's mark and no drive window's second backend", () => {
     vi.stubEnv('FLOTI_LAUNCH_DIR', "a parent session's launch folder")
+    vi.stubEnv('FLOTI_SESSION', '1')
     vi.stubEnv('FLOTI_DRIVE_OTHER_AGENT', "the fake's folder")
     const env = ptyEnv()
     expect(env.FLOTI_LAUNCH_DIR).toBeUndefined()
+    expect(env.FLOTI_SESSION).toBeUndefined()
     expect(env.FLOTI_DRIVE_OTHER_AGENT).toBeUndefined()
   })
 

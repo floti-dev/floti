@@ -1236,7 +1236,11 @@ about the user's own `gh`: Floti no longer runs it.
   for each session and revoked when it ends, and holds no port while no tool
   family is on. Floti's own process listens on `127.0.0.1` only for a port you
   forwarded from a session on another computer, and closes it when that session
-  ends.
+  ends. With Reach this computer from anywhere on, the host also has a UDP port
+  other computers can send to, so that your phone can connect directly: it leads
+  to this computer's own SSH server, only for a phone that has the address the
+  host gave it, and to the host itself, only for a phone you added with a code
+  the host showed.
   A Claude session the host runs can drive the browser pane - open a page,
   read it, screenshot it, click, type and evaluate - and can ask what the
   other Claude Code sessions on this machine are doing, and can start and

@@ -46,7 +46,7 @@ mod turn_signs;
 pub(crate) mod tests;
 
 pub use activity::{ActivityPass, ActivityTracker, HostedView, activity_of_report};
-pub use env::{LAUNCH_DIR_ENV, STRIPPED_ENV, TERMINAL_ENV, session_env};
+pub use env::{LAUNCH_DIR_ENV, SESSION_ENV, STRIPPED_ENV, TERMINAL_ENV, session_env};
 pub use ledger::{
     NewSessionRow, ParentLink, SessionId, SessionLedger, SessionOrigin, allow_starts, extra_starts,
     remote_control_name,

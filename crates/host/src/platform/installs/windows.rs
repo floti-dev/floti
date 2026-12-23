@@ -1,6 +1,7 @@
 //! Windows: the desktop app is the per-user NSIS install, installed or
-//! updated by the release's own installer run silently. floti itself is put
-//! in place by `platform::standalone`.
+//! updated by the release's own installer, run silently, or with its small
+//! window for an app that quit for its update. floti itself is put in place
+//! by `platform::standalone`.
 //!
 //! The installer is started out of any job the caller is in
 //! (`CREATE_BREAKAWAY_FROM_JOB`), so it finishes even when what ran
@@ -43,7 +44,35 @@ pub struct UninstallEntry {
     pub display_version: String,
 }
 
+/// Installs and shows nothing.
+const SILENTLY: &str = "/S";
+
+/// Installs with the installer's window, asks nothing, and opens the app
+/// (`build/installer.nsh`).
+const IN_VIEW: &str = "--updated";
+
 impl Native {
+    /// Runs the installer `release` of `desktop` and waits for it.
+    fn run_installer(desktop: &Desktop, release: &Path, how: &str) -> Result<()> {
+        let status = system::run_out_of_job(
+            Command::new(release)
+                .arg(how)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null()),
+        )
+        .map_err(|source| Error::path("run", release, source))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(Error::Refused(format!(
+                "The {} installer {} ended with {status}.",
+                desktop.name,
+                file_name(release)
+            )))
+        }
+    }
+
     fn program(desktop: &Desktop) -> PathBuf {
         windows_path::join(&desktop.path, &[&Self::program_name(desktop)])
     }
@@ -189,23 +218,15 @@ impl Installs for Native {
     }
 
     fn install_desktop(&self, desktop: &Desktop, release: &Path) -> Result<()> {
-        let status = system::run_out_of_job(
-            Command::new(release)
-                .arg("/S")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null()),
-        )
-        .map_err(|source| Error::path("run", release, source))?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(Error::Refused(format!(
-                "The {} installer {} ended with {status}.",
-                desktop.name,
-                file_name(release)
-            )))
-        }
+        Self::run_installer(desktop, release, SILENTLY)
+    }
+
+    fn updates_in_view(&self, env: &UserEnv) -> bool {
+        self.no_display(env).is_none()
+    }
+
+    fn update_in_view(&self, desktop: &Desktop, release: &Path) -> Result<()> {
+        Self::run_installer(desktop, release, IN_VIEW)
     }
 }
 
@@ -393,7 +414,7 @@ impl super::FakeDesktop for Native {
         };
         text.lines().any(|line| {
             serde_json::from_str::<serde_json::Value>(line)
-                .is_ok_and(|run| run["args"] == serde_json::json!(["/S"]))
+                .is_ok_and(|run| run["args"] == serde_json::json!([SILENTLY]))
         })
     }
 }

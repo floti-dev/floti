@@ -30,13 +30,15 @@ export async function build() {
   const wrapper = await script(new URL('entry.ts', import.meta.url))
   if (/<\/script|<!--/i.test(wrapper)) throw new Error('The wrapper would end its own element')
   const hash = createHash('sha256').update(wrapper).digest('base64')
+  const head = [
+    '<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">',
+    '<style>html,body{height:100%;margin:0;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style>'
+  ].join('')
   const html = [
     '<!doctype html><html><head><meta charset="utf-8">',
     // Which origin it may frame is a header, which the app sets for each page.
     `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; frame-src https:; base-uri 'none'; form-action 'none'">`,
-    '<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">',
-    '<style>html,body{height:100%;margin:0;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style>',
-    `</head><body><script>${wrapper}</script></body></html>`
+    `${head}</head><body><script>${wrapper}</script></body></html>`
   ].join('')
   const css = readFileSync(new URL('floti.css', DESKTOP), 'utf8').replaceAll('\r\n', '\n')
   const bridge = await script(new URL('bridge-entry.ts', DESKTOP))
@@ -44,6 +46,9 @@ export async function build() {
   return [
     '// Made by `wrapper/build.mjs`. Not edited by hand.',
     `export const WRAPPER = ${text(html)}`,
+    // An iPhone runs the wrapper beside the page, not in it (`modules/plugin-page/ios`).
+    `export const WRAPPER_PAGE = ${text(`<!doctype html><html><head><meta charset="utf-8">${head}</head><body></body></html>`)}`,
+    `export const WRAPPER_SCRIPT = ${text(wrapper)}`,
     `export const BRIDGE = ${text(bridge)}`,
     `export const PRIMITIVES = ${text(css)}`,
     ''
