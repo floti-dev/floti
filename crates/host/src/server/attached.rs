@@ -13,7 +13,8 @@
 //!
 //! Disconnecting a device closes each of its connections at once and takes
 //! it off the list; its sessions keep running and nothing is remembered, so
-//! it may connect again. Keeping it out is its login's job.
+//! it may connect again. Keeping it out is its login's job, or, for a phone
+//! added by a code, removing it ([`crate::phones`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

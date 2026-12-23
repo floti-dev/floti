@@ -1289,8 +1289,9 @@ export interface IpcRequests {
    * for a port you forwarded from a session on another computer, and closes it
    * when that session ends. With Reach this computer from anywhere on, the
    * host also has a UDP port other computers can send to, so that your phone
-   * can connect directly: it leads to this computer's own SSH server and to
-   * nothing else, and only for a phone that has the address the host gave it.
+   * can connect directly: it leads to this computer's own SSH server, only for
+   * a phone that has the address the host gave it, and to the host itself, only
+   * for a phone you added with a code the host showed.
    *
    * That is the whole network posture, and it is written identically here, in
    * the README, in docs/PACKAGING.md and in SPEC 5. If it moves again, all four
@@ -1329,7 +1330,8 @@ export interface IpcRequests {
    * The relay is the host's too (`crates/host/src/route`): while its
    * `reachAnywhere` setting is on it contacts all of iroh's public relays to
    * find the nearest and joins that one, or only the one in `reachRelay`. Off,
-   * there is no socket and no lookup.
+   * there is no socket and no lookup. Asking for a code that adds a phone
+   * (`phones:code`) turns it on.
    *
    * Phones' notifications are the host's as well (`crates/host/src/push`):
    * while a phone is registered over `push:register`, each is posted to the

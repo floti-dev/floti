@@ -3,7 +3,7 @@
 
 use std::net::Ipv4Addr;
 
-use floti_protocol::channels::route::{RouteAddress, RouteWire};
+use floti_protocol::channels::route::RouteAddress;
 use iroh::endpoint::Connection;
 use iroh::{Endpoint, EndpointAddr, TransportAddr};
 use iroh_relay::server::{RelayConfig, Server, ServerConfig};
@@ -42,8 +42,9 @@ pub struct Strangers {
 }
 
 impl Strangers {
-    /// `count` of them, connected to the host at `address` one after another.
-    pub async fn come(address: &RouteAddress, count: usize) -> Self {
+    /// `count` of them, connected to the host at `address` one after another,
+    /// for what `protocol` names.
+    pub async fn come(address: &RouteAddress, protocol: &[u8], count: usize) -> Self {
         let relays = relay_urls(&address.relays).expect("relays");
         let endpoint = builder(relays.clone(), transport())
             .bind()
@@ -55,7 +56,7 @@ impl Strangers {
         );
         let mut connections = Vec::with_capacity(count);
         for _ in 0..count {
-            let connection = endpoint.connect(host.clone(), RouteWire::PROTOCOL);
+            let connection = endpoint.connect(host.clone(), protocol);
             connections.push(connection.await.expect("a stranger connects"));
         }
         Self {

@@ -1745,8 +1745,9 @@ family is on. Floti's own process listens on `127.0.0.1` only for a port you
 forwarded from a session on another computer, and closes it when that session
 ends. With Reach this computer from anywhere on, the host also has a UDP port
 other computers can send to, so that your phone can connect directly: it leads
-to this computer's own SSH server and to nothing else, and only for a phone
-that has the address the host gave it.
+to this computer's own SSH server, only for a phone that has the address the
+host gave it, and to the host itself, only for a phone you added with a code
+the host showed.
 
 The tools are the browser pane's (`floti-browser`), the session-awareness tools
 (`floti-sessions`), the child-session tools (`floti-agents`) and each

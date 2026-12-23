@@ -5,7 +5,8 @@
 //! computer or through the user's own login running `floti connect`, prove
 //! their device key in a Noise handshake with the host key they pinned, and
 //! speak `floti-protocol` inside that session. The login is the access:
-//! whatever completes the handshake is served in full. Sessions run in ptys, each screen kept off-screen so a
+//! whatever completes the handshake is served in full. A phone the user added
+//! by a code needs no login: it is let in by its key ([`phones`]). Sessions run in ptys, each screen kept off-screen so a
 //! client that attaches late draws it as it is, and they outlive their
 //! clients: closing every client ends nothing. They outlive the host too:
 //! their ptys and process trees are the session keeper's ([`keeper`]), a
@@ -47,7 +48,12 @@
 //! - [`server`]: the local socket's clients, the Noise session each one
 //!   opens with, and the protocol they speak inside it.
 //! - [`route`]: how the host is reached from anywhere, through a relay, by
-//!   who holds its address, as far as the computer's own SSH server.
+//!   who holds its address, as far as the computer's own SSH server or the
+//!   host's own door.
+//! - [`phones`]: the phones added by a code, which the host lets in by the
+//!   key they prove, on a door of its own at that relay.
+//! - [`phone_cli`]: `floti phone`, which adds, lists and removes them from a
+//!   terminal.
 //! - [`keys`]: the key pairs Floti keeps on disk, the host's and a
 //!   client's, each in an owner-only file; never printed, logged or sent.
 //! - [`client`]: a client's side, for the clients that link this crate: its
@@ -66,6 +72,7 @@
 //! - [`update`]: `floti update`, which replaces floti, then the desktop app,
 //!   with its channel's newest release once every download has passed its
 //!   signature and SHA-256 checks.
+//! - [`qr`]: the modules of a QR code, and one drawn in a terminal.
 //! - [`sha256`]: SHA-256, for config writes and update downloads.
 
 /// Writes a line to standard error, as `eprintln!` does, then rotates the
@@ -100,9 +107,12 @@ pub mod install_self;
 pub mod keep_awake;
 pub mod keeper;
 pub mod keys;
+pub mod phone_cli;
+pub mod phones;
 pub mod platform;
 pub mod plugins;
 pub mod push;
+pub mod qr;
 pub mod resources;
 pub mod route;
 pub mod server;
