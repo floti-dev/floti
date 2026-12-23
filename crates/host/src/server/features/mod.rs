@@ -43,6 +43,8 @@
 //!   inside it has sessions (`wsl:keepAwake`).
 //! - [`update`]: the host's own updates (`update:state`, `update:check`,
 //!   `update:install`).
+//! - [`route`]: how the host is reached from anywhere (`route:state`,
+//!   `route:newAddress`).
 
 mod agent_browser;
 mod agent_desktop;
@@ -61,6 +63,7 @@ mod notices;
 mod plugins;
 mod profiles;
 mod resources;
+mod route;
 mod sessions;
 mod templates;
 mod update;
@@ -87,6 +90,7 @@ use super::events::Events;
 use super::hosted::Hosted;
 use super::plugin_tools::HostPluginTools;
 use crate::platform::folders::Folders;
+use crate::route::Route;
 use crate::session::{ClientId, Session, SessionOutput};
 pub(crate) use agent_browser::BrowserRelay;
 pub(crate) use agent_desktop::{DesktopCaller, DesktopRelay};
@@ -269,6 +273,7 @@ pub(crate) struct Features {
     roots: Arc<KnownRoots>,
     host_plugin_tools: Arc<HostPluginTools>,
     updates: Updates,
+    route: Route,
     /// The plugin registry the plugins feature keeps: the host waits on its
     /// shutdown before it lets go of the store.
     plugins: crate::plugins::Registry,
@@ -283,6 +288,7 @@ impl Features {
     /// a backend runs.
     pub fn new(hosted: Arc<Hosted>, folders: Folders, run: HostRun) -> crate::Result<Self> {
         let wsl_program = run.wsl.clone();
+        let data = folders.data.clone();
         let events = Arc::new(Events::new());
         let updates = Updates::new(
             Arc::clone(&events),
@@ -353,6 +359,8 @@ impl Features {
         features.push(Box::new(agent_plugin));
         features.push(Box::new(wsl::Wsl::new(&context, wsl_program)));
         features.push(Box::new(updates.clone()));
+        let route = route::serve(&context, &data)?;
+        features.push(Box::new(route.clone()));
         Ok(Self {
             features,
             events: context.events,
@@ -365,6 +373,7 @@ impl Features {
             roots: Arc::clone(&context.workspace.roots),
             host_plugin_tools,
             updates,
+            route,
             plugins: plugin_registry,
         })
     }
@@ -420,6 +429,12 @@ impl Features {
     /// and for a desktop refused as older to have its app updated.
     pub fn updates(&self) -> &Updates {
         &self.updates
+    }
+
+    /// How the host is reached from anywhere, for it to be closed as the host
+    /// stops.
+    pub fn route(&self) -> &Route {
+        &self.route
     }
 
     /// The processes-and-ports pass, for what inside the host asks for it.

@@ -13,6 +13,9 @@
 //! third argument is `keys`: then it takes keys alone. Every argument after
 //! that is the folder of a plugin for the host to run.
 //!
+//! With "Reach this computer from anywhere" turned on from the phone it joins
+//! a public relay, and is reached through that at the same SSH server.
+//!
 //! The Android emulator reaches it at 10.0.2.2. Every line on standard input
 //! is an `authorized_keys` line to let in, which is how the phone's key gets
 //! there, unless it is one of these. It stops, leaving nothing behind, when
@@ -22,7 +25,10 @@
 //! - `say <session> <text>`, said to a session by its number, as a person at
 //!   the computer would, for what a phone in a pocket is to notice.
 //! - `key <session> <keys>`, pressed in its terminal, as `y` to a prompt.
-//! - `host stop`: the host ends, and its computer still answers.
+//! - `host stop` and `host start`: the host ends, and its computer still
+//!   answers; and it runs again.
+//! - `new address`, for the way to it from anywhere, as another phone or the
+//!   computer would ask for one.
 
 #[allow(dead_code, reason = "the tests use more of it")]
 #[path = "../tests/support/mod.rs"]
@@ -79,6 +85,8 @@ async fn main() {
         .nth(1)
         .map_or(0, |port| port.parse().expect("a port number"));
     let mut world = World::start(port).await;
+    // For the phone to turn on: nothing is contacted before that.
+    world.be_reached(None).await;
     match std::env::args().nth(2).as_deref() {
         Some("none") => {}
         Some("many") => start_many(&world).await,
@@ -117,9 +125,20 @@ async fn main() {
             world.remove_plugin(Path::new(folder)).await;
             continue;
         }
-        if line == "host stop" {
-            world.stop_host().await;
-            continue;
+        match line.as_str() {
+            "host stop" => {
+                world.stop_host().await;
+                continue;
+            }
+            "host start" => {
+                world.start_host();
+                continue;
+            }
+            "new address" => {
+                world.new_address().await;
+                continue;
+            }
+            _ => {}
         }
         if let Some((session, text)) = line
             .strip_prefix("say ")

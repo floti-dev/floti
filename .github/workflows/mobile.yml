@@ -15,6 +15,7 @@ on:
     paths:
       - "crates/mobile-core/**"
       - "crates/floti-protocol/**"
+      - "crates/route/**"
       - "packages/mobile/**"
       - "packages/core/src/attention/**"
       - "packages/core/src/theme/**"
@@ -28,6 +29,7 @@ on:
     paths:
       - "crates/mobile-core/**"
       - "crates/floti-protocol/**"
+      - "crates/route/**"
       - "packages/mobile/**"
       - "packages/core/src/attention/**"
       - "packages/core/src/theme/**"

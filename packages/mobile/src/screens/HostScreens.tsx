@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { Anywhere } from '../components/Anywhere'
 import { Button } from '../components/Button'
 import { CopyButton } from '../components/CopyBlock'
 import { Details } from '../components/Details'
@@ -13,7 +14,7 @@ import { PageHeader } from '../components/PageHeader'
 import { ProblemCard } from '../components/ProblemCard'
 import { Text } from '../components/Text'
 import { TryAgain } from '../components/TryAgain'
-import { useHost, useHostDetails, useHosts, useStore } from '../hosts'
+import { useHost, useHostDetails, useHosts, useRelayed, useStore } from '../hosts'
 import { targetOf } from '../hosts/address'
 import { awayOf, isLive } from '../hosts/home'
 import type { InstallWay } from '../hosts/install'
@@ -32,6 +33,7 @@ export function HostScreen({ navigation, route }: PageProps<'Host'>) {
       <PageHeader title={details.name} detail={targetOf(details.address)} />
       <PageBody>
         <Standing host={host} />
+        <Anywhere host={host} />
         <HostFacts host={host} />
         <View style={{ gap: 10 }}>
           <Button icon="pencil" label="Edit host" onPress={() => navigation.navigate('EditHost', { hostId })} />
@@ -47,6 +49,7 @@ function Standing({ host }: { host: HostRuntime }) {
   const state = useStore(host.state)
   const details = useStore(host.host)
   const sessions = useStore(host.sessions)
+  const relayed = useRelayed(host)
   const away = awayOf(state)
   if (away) {
     return (
@@ -73,6 +76,11 @@ function Standing({ host }: { host: HostRuntime }) {
             </Text>
           )}
         </View>
+        {state.state === 'online' && (
+          <Text size="small" tone="fgSubtle">
+            {relayed ? 'Through a relay' : 'Direct'}
+          </Text>
+        )}
       </View>
     </Island>
   )

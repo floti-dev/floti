@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 19 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 20 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -2394,7 +2394,23 @@ updateCheck: boolean,
  * protocol 4.8 sends none, which reads as the backend such a host
  * started a launch naming none on: its first.
  */
-defaultBackend: BackendId, };
+defaultBackend: BackendId, 
+/**
+ * Whether the host can be reached from anywhere, through a relay
+ * (`route:state`). A host before protocol 4.20 sends none, which reads
+ * as off.
+ */
+reachAnywhere: boolean, 
+/**
+ * The port of the computer's own SSH server, which is where that route
+ * ends.
+ */
+reachSshPort: number, 
+/**
+ * The URL of a relay of the user's own to be reached through, or empty
+ * for the public ones.
+ */
+reachRelay: string, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2404,7 +2420,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -3818,6 +3834,44 @@ alreadyRunning?: boolean, };
  */
 export type RootPath = { path: string, };
 
+/**
+ * What a phone reaches a host by. Never logged or shown: its `Debug` says
+ * nothing of it.
+ */
+export type RouteAddress = { 
+/**
+ * The public key the host's end proves, as 64 hex digits.
+ */
+key: string, 
+/**
+ * What each stream must open with, as 64 hex digits.
+ */
+secret: string, 
+/**
+ * The URLs of every relay the host may be joined to.
+ */
+relays: Array<string>, };
+
+/**
+ * Whether a host can be reached from anywhere.
+ */
+export type RouteState = { 
+/**
+ * What reaches it, or null with the setting off. It stays the same until
+ * `route:newAddress` or another relay, however often the host is
+ * restarted or the setting turned off and on.
+ */
+address: RouteAddress | null, 
+/**
+ * Whether the host is joined to a relay now. One that is not joins again
+ * by itself.
+ */
+joined: boolean, 
+/**
+ * Why the host cannot do it, as one sentence, or null.
+ */
+problem: string | null, };
+
 export type SaveFolderAsTemplateRequest = { dir: string, kind: FolderTemplateKind, name: string, label: string, description: string, 
 /**
  * The top-level entries to copy.
@@ -5221,6 +5275,7 @@ export interface RequestChannels {
   "roots:accept": { request: RootPath; response: Array<string>; capability: null };
   "roots:remove": { request: RootPath; response: Array<string>; capability: null };
   "roots:suggest": { request: null; response: Array<string>; capability: null };
+  "route:newAddress": { request: null; response: RouteState; capability: null };
   "secrets:list": { request: null; response: SecretsState; capability: null };
   "secrets:remove": { request: SecretRemoveRequest; response: SecretsState; capability: null };
   "secrets:save": { request: SecretInput; response: SecretsState; capability: null };
@@ -5292,6 +5347,7 @@ export interface EventChannels {
   "plugins:ui": { event: PluginUiRequest; snapshot: null; capability: "pluginPages" };
   "profiles:changed": { event: Array<Profile>; snapshot: Array<Profile>; capability: null };
   "pterm:exit": { event: PtermExited; snapshot: null; capability: "terminal" };
+  "route:state": { event: RouteState; snapshot: RouteState; capability: null };
   "scan:status": { event: ScanStatus; snapshot: ScanStatus; capability: null };
   "secrets:changed": { event: SecretsState; snapshot: SecretsState; capability: null };
   "session:activate": { event: SessionActivation; snapshot: null; capability: null };
@@ -5425,6 +5481,8 @@ export const CHANNELS = [
   { name: "roots:accept", kind: "request", capability: null },
   { name: "roots:remove", kind: "request", capability: null },
   { name: "roots:suggest", kind: "request", capability: null },
+  { name: "route:newAddress", kind: "request", capability: null },
+  { name: "route:state", kind: "event", capability: null },
   { name: "scan:status", kind: "event", capability: null },
   { name: "secrets:changed", kind: "event", capability: null },
   { name: "secrets:list", kind: "request", capability: null },

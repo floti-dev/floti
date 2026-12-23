@@ -1557,6 +1557,9 @@ export type RailDestination = (typeof RAIL_DESTINATIONS)[number]
 /** Anything `railHidden` may name: one of Floti's destinations, or a plugin's rail icon. */
 export type RailItemId = RailDestination | PluginRailId
 
+/** The port of the SSH server a phone from anywhere is passed on to. */
+export const REACH_SSH_PORT = { min: 1, max: 65_535, default: 22 } as const
+
 /**
  * How much of `desktop.db` the transcript archive may take, in bytes.
  *
@@ -1956,6 +1959,17 @@ export interface AppSettings {
   updateCheck: boolean
 
   /**
+   * Whether a phone can reach this host's computer from anywhere, through a
+   * relay (`crates/host/src/route`). Off, the host opens and contacts nothing
+   * for it. The host keeps it, as it does the two below.
+   */
+  reachAnywhere: boolean
+  /** The port of that computer's own SSH server, the one place such a connection ends. */
+  reachSshPort: number
+  /** The URL of the user's own relay, or empty for the public ones. */
+  reachRelay: string
+
+  /**
    * How far the browser pane may reach: anywhere, or this machine only.
    *
    * A **posture**, and the widest of the two reach controls: it governs the
@@ -2272,7 +2286,10 @@ export const HOST_SETTING_KEYS = [
   'agentDepth',
   'agentStartsPerParent',
   'agentCommandsPerParent',
-  'defaultBackend'
+  'defaultBackend',
+  'reachAnywhere',
+  'reachSshPort',
+  'reachRelay'
 ] as const satisfies ReadonlyArray<keyof AppSettings>
 
 export type HostSettingKey = (typeof HOST_SETTING_KEYS)[number]
@@ -2338,6 +2355,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   railHidden: [],
   transcriptArchiveMaxBytes: TRANSCRIPT_ARCHIVE_BYTES.default,
   updateCheck: true,
+  reachAnywhere: false,
+  reachSshPort: REACH_SSH_PORT.default,
+  reachRelay: '',
   // `web` rather than `local`, and it is a decision. The pane is framed as a
   // dev-server viewport, but a dev server that pulls an API, a font or a docs
   // page is the ordinary case, and a viewport that could not follow it is one

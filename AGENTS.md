@@ -41,6 +41,7 @@ packages/
 └── plugin-sdk/ # manifest validator, bridge types, floti-plugin CLI, authoring guide
 examples/sample-plugin/  # every plugin surface; the plugin the E2E tests drive
 crates/
+├── route/           # the way to a computer from anywhere, over iroh: both ends of it, used by the host and the phone app
 ├── mobile-core/     # the phone app's SSH and protocol client, exposed to React Native through uniffi
 ├── floti-protocol/  # the host-client protocol; generates JSON Schema and TypeScript into generated/
 └── host/            # floti-host: the `floti` binary (`floti host`); per-OS code only in src/platform/*/{windows,macos,linux}.rs
@@ -226,6 +227,13 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   network posture comment in `shared/ipc.ts` and SPEC 5; change all four
   together. The host's update check is the only request Floti makes on its own
   initiative; the app itself contacts nothing.
+- Reaching a computer from anywhere (`crates/host/src/route`, `crates/route`)
+  is off until the user turns it on, and off means no endpoint, socket or
+  lookup. Whoever connects proves the address's secret before anything else is
+  read or dialled, and is passed on to `127.0.0.1` at the host's own
+  `reachSshPort`, never to a port or place they name. The address is a secret:
+  never logged, shown or printed by `Debug`, and sent only over the protocol.
+  SSH and the pinned host key decide who gets in, as on any other way there.
 
 ## Browser pane
 

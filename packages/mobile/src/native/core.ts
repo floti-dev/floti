@@ -27,6 +27,8 @@ import { type Host, type HostProblem, RequestFailed } from '../runtime/types'
 import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
 import { buffer, pack, unpack } from '../runtime/packed'
 
+export { networkChanged } from '../../modules/mobile-core/src'
+
 /** What the app draws, by the protocol's names. */
 export const CAPABILITIES = ['terminal', 'pluginPages']
 
@@ -131,6 +133,7 @@ class CoreLink implements Link {
             flotiHostKey: this.known?.flotiHostKey
           },
           flotiPath: this.known?.flotiPath ?? undefined,
+          route: this.known?.route ?? undefined,
           hostId: this.host.id
         },
         signer,
@@ -201,6 +204,10 @@ class CoreLink implements Link {
     }
   }
 
+  relayed(): boolean {
+    return this.#connection?.isRelayed() ?? false
+  }
+
   async probe(ms: number): Promise<boolean> {
     return (await this.#connection?.probe(ms)) ?? false
   }
@@ -243,6 +250,8 @@ function problemOf(error: ConnectError): HostProblem {
       return { kind: 'sshKeyRefused', hostKey: error.inner.hostKey, fingerprint: error.inner.fingerprint }
     case ConnectError_Tags.SshHostKeyChanged:
       return { kind: 'sshHostKeyChanged', pinned: error.inner.pinned, offered: error.inner.offered }
+    case ConnectError_Tags.RouteElsewhere:
+      return { kind: 'routeElsewhere' }
     case ConnectError_Tags.FlotiNotFound:
       return { kind: 'flotiNotFound' }
     case ConnectError_Tags.NoHostRunning:

@@ -140,6 +140,8 @@ pub(crate) struct Hosted {
     devices: Mutex<Devices>,
     /// How many WSL distros the host holds awake now.
     held_distros: AtomicUsize,
+    /// Whether it is to be reached from anywhere.
+    reachable: AtomicBool,
     occupancy: watch::Sender<Occupancy>,
     /// How many times an agent has titled its session. A record's title is
     /// listed with its row, so a title moves the activity a client re-lists
@@ -166,6 +168,9 @@ pub struct Occupancy {
     /// The WSL distros it holds awake (`wsl:keepAwake`): each keeps a
     /// host inside one running, which a window closing must not end.
     pub distros: usize,
+    /// Whether it is to be reached from anywhere (`reachAnywhere`): nobody
+    /// could, once it has ended.
+    pub reachable: bool,
 }
 
 impl Occupancy {
@@ -280,6 +285,7 @@ impl Hosted {
             children,
             devices: Mutex::new(devices),
             held_distros: AtomicUsize::new(0),
+            reachable: AtomicBool::new(false),
             title_revision: AtomicU64::new(0),
             kept_revision: AtomicU64::new(0),
             reopening: Mutex::new(()),
@@ -315,6 +321,13 @@ impl Hosted {
         self.settle();
     }
 
+    /// Whether the host is to be reached from anywhere, which keeps it
+    /// running.
+    pub fn hold_reachable(&self, reachable: bool) {
+        self.reachable.store(reachable, Ordering::SeqCst);
+        self.settle();
+    }
+
     /// How busy the host is, now and as it changes.
     pub fn occupancy(&self) -> watch::Receiver<Occupancy> {
         self.occupancy.subscribe()
@@ -341,6 +354,7 @@ impl Hosted {
             terminals: terminals.len(),
             clients,
             distros: self.held_distros.load(Ordering::SeqCst),
+            reachable: self.reachable.load(Ordering::SeqCst),
         };
         self.occupancy.send_if_modified(|occupancy| {
             let moved = *occupancy != now;

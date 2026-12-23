@@ -101,6 +101,14 @@ test.each(FOR_THE_USER)('$kind waits for the user, whatever the phone does', asy
   expect(world.links).toHaveLength(2)
 })
 
+test('a route that leads to another server does not stop the tries', async () => {
+  const { world, clock, state } = begin()
+  await world.link.fail({ kind: 'routeElsewhere' })
+  expect(state()).toMatchObject({ state: 'offline', retries: true })
+  await clock.step(1_000)
+  expect(world.links).toHaveLength(2)
+})
+
 test('a host being added is tried once', async () => {
   const { world, clock, state } = begin({ trial: true })
   await world.link.fail(UNREACHABLE)

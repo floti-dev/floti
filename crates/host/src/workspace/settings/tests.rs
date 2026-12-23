@@ -365,6 +365,51 @@ fn the_default_agent_cli_is_claude_code_until_set_and_takes_any_agent_id_but_the
 }
 
 #[test]
+fn being_reached_from_anywhere_is_off_until_turned_on_and_keeps_its_port_and_relay() {
+    let world = World::new();
+    let settings = world.stored();
+    assert!(!settings.reach_anywhere);
+    assert_eq!(
+        (settings.reach_ssh_port, settings.reach_relay.as_str()),
+        (22, "")
+    );
+
+    let written = world
+        .service
+        .write(&HostSettingsPatch {
+            reach_anywhere: Some(true),
+            reach_ssh_port: Some(2222),
+            reach_relay: Some("https://relay.example".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert!(written.reach_anywhere);
+    assert_eq!(world.stored(), written, "a later read finds what was kept");
+    world.told();
+
+    let refused = world.refusal(HostSettingsPatch {
+        reach_ssh_port: Some(0),
+        reach_relay: Some("https://me:hunter2@relay.example".into()),
+        ..Default::default()
+    });
+    assert_eq!(
+        refused,
+        "settings rejected: reachSshPort: expected 1 to 65535, got 0; \
+         reachRelay: expected a relay's https:// address"
+    );
+
+    // What another build wrote and this one cannot use reads as not set.
+    for (key, value) in [
+        ("reachAnywhere", "\"yes\""),
+        ("reachSshPort", "0"),
+        ("reachRelay", "\"relay.example\""),
+    ] {
+        world.raw(key, value);
+    }
+    assert_eq!(world.stored(), defaults());
+}
+
+#[test]
 fn the_command_children_limit_defaults_to_4_and_is_kept_apart_from_the_agent_limits() {
     let world = World::new();
     assert_eq!(world.stored().agent_commands_per_parent, 4);

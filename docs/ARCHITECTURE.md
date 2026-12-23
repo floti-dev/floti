@@ -113,7 +113,8 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   protocol, whose keeper carries the sessions over: its deliberate quit sends `host:quit`
   and lets go, only Settings' Stop host (after saying how many sessions it
   ends) sends `host:stop`, and a host Floti started (`floti host --desktop`)
-  exits by itself once it runs nothing and no client is attached. Installing
+  exits by itself once it runs nothing, no client is attached and it is not to
+  be reached from anywhere (`reachAnywhere`). Installing
   the desktop app stops no host: the installed app runs floti from the user's
   own folder, outside its install (`floti install-self`, PACKAGING.md's
   "floti in your own folder"), and a running copy there is renamed aside, so
@@ -385,6 +386,16 @@ end, is `watch::rules`; when a host is tried again is `watch::pace`. With the
 switch off none of this happens: a connection the app has open is left as it is
 when the app goes behind.
 
+A computer has up to two ways to it (`ways` in the core): the address the user
+gave, and, where its host says one on `route:state`, the address it is reached
+by from anywhere. The first has a second to itself; then the other is tried
+beside it, and whichever comes first to the SSH server with the pinned key is
+the connection. Where neither gets there, what the user's address came to is
+what is said. Nothing above that knows which it was, but for the computer's
+page, which says Direct or Through a relay. The app learns the address on any
+connection, keeps it with the pinned keys, and forgets it when the host says it
+is off or the user gives the computer another address.
+
 What is followed is subscribed again on each new connection, from a fresh
 snapshot, and an open stream is opened again. A request is sent once and never
 again. A host's sessions are live only once the connection there is has given
@@ -396,6 +407,30 @@ storage, and the SSH key is in its keystore. Each host's last session list is a
 file only the app can read, without what a session was waiting on, and what the
 user started last there is another, which fills in the next start. No
 conversation or terminal output is written to the phone.
+
+## Reaching a computer from anywhere
+
+`crates/route` holds both ends, on iroh, with system DNS and no address
+publishing, port mapping or metrics. `crates/host/src/route` is the host's:
+
+- With the host's `reachAnywhere` on it opens one endpoint, with a key it keeps,
+  and joins a relay: the nearest of iroh's public ones, all of which it contacts
+  to find that out, or the user's own (`reachRelay`). An
+  address names every relay the host may use, so a host that moves to another is
+  still found. The two ends meet at the relay and go on directly where a way is
+  found, without the connection noticing.
+- A connection carries one stream: the address's secret, then SSH. The host
+  answers the secret once this computer's SSH server has taken the connection
+  at `reachSshPort`. What must hold is in SECURITY.md.
+- A lost relay, another network and a computer that slept are iroh's to recover
+  from; an endpoint that could not be opened is tried again every 15 s.
+- An end that falls silent is let go after 30 s by the other. On a phone whose
+  processor sleeps longer than that, the watch's next wake finds the connection
+  dead and makes another, as for any lost one. Nothing is kept awake for the
+  heartbeat iroh sends every 5 s on an open connection.
+- A host the app started stays while it is on, with nobody attached. On Windows
+  nothing starts a host at sign-in, so after a restart the computer is reached
+  again once Floti was opened there.
 
 ## Tabs, panes and families
 

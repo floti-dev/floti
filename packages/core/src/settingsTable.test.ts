@@ -48,6 +48,11 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
       }
     case 'backend':
       return { good: ['claude-code', 'codex', 'other.agent_2'], bad: [...common, '', '-codex', 'two words', 'shell', 'x'.repeat(65), null, 4] }
+    case 'relay':
+      return {
+        good: ['', 'https://relay.example', 'http://10.0.0.4:3340/'],
+        bad: [...common, 'relay.example', 'ftp://relay.example', 'https://me:pw@relay.example', 'https://relay.example/?a=1', null, 4]
+      }
     case 'folders': {
       const twice = [ABSOLUTE, ABSOLUTE.toUpperCase()]
       return {
@@ -133,6 +138,7 @@ describe('the settings table', () => {
         'browserSearch',
         'desktopMcp',
         'quitSessions',
+        'reachAnywhere',
         'restoreWithoutAsking',
         'scanRoots',
         'sessionAgents',
@@ -162,6 +168,8 @@ describe('the settings table', () => {
     // What Floti or its sessions do on their own goes only toward doing less.
     expect(narrows('updateCheck', true, false)).toBe(true)
     expect(narrows('updateCheck', false, true)).toBe(false)
+    expect(narrows('reachAnywhere', true, false)).toBe(true)
+    expect(narrows('reachAnywhere', false, true)).toBe(false)
     expect(narrows('browserSearch', 'google', 'off')).toBe(true)
     expect(narrows('browserSearch', 'off', 'google')).toBe(false)
     expect(narrows('browserSearch', 'google', 'bing')).toBe(false)

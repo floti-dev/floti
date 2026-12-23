@@ -147,6 +147,19 @@ pub struct HostSettings {
     /// started a launch naming none on: its first.
     #[serde(default = "default_backend")]
     pub default_backend: BackendId,
+    /// Whether the host can be reached from anywhere, through a relay
+    /// (`route:state`). A host before protocol 4.20 sends none, which reads
+    /// as off.
+    #[serde(default)]
+    pub reach_anywhere: bool,
+    /// The port of the computer's own SSH server, which is where that route
+    /// ends.
+    #[serde(default = "default_reach_ssh_port")]
+    pub reach_ssh_port: u16,
+    /// The URL of a relay of the user's own to be reached through, or empty
+    /// for the public ones.
+    #[serde(default)]
+    pub reach_relay: String,
 }
 
 /// What an agents setting reads as when nobody has set it, and when a host
@@ -161,6 +174,8 @@ pub const DEFAULT_AGENT_COMMANDS_PER_PARENT: u32 = 4;
 pub const DEFAULT_UPDATE_CHECK: bool = true;
 /// Whether the host serves floti-desktop when nobody has said.
 pub const DEFAULT_DESKTOP_MCP: bool = true;
+/// Where the computer's SSH server listens when nobody has said.
+pub const DEFAULT_REACH_SSH_PORT: u16 = 22;
 
 fn default_session_agents() -> bool {
     DEFAULT_SESSION_AGENTS
@@ -196,6 +211,10 @@ fn default_backend() -> BackendId {
 
 fn default_desktop_mcp() -> bool {
     DEFAULT_DESKTOP_MCP
+}
+
+fn default_reach_ssh_port() -> u16 {
+    DEFAULT_REACH_SSH_PORT
 }
 
 /// A change to some settings. A field left out is unchanged; a nullable
@@ -271,6 +290,15 @@ pub struct HostSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub default_backend: Option<BackendId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reach_anywhere: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reach_ssh_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub reach_relay: Option<String>,
 }
 
 /// What setup found for each agent backend the host can run.

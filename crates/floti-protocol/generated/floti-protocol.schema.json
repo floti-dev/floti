@@ -5831,6 +5831,24 @@
           },
           "type": "array"
         },
+        "reachAnywhere": {
+          "default": false,
+          "description": "Whether the host can be reached from anywhere, through a relay\n(`route:state`). A host before protocol 4.20 sends none, which reads\nas off.",
+          "type": "boolean"
+        },
+        "reachRelay": {
+          "default": "",
+          "description": "The URL of a relay of the user's own to be reached through, or empty\nfor the public ones.",
+          "type": "string"
+        },
+        "reachSshPort": {
+          "default": 22,
+          "description": "The port of the computer's own SSH server, which is where that route\nends.",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
         "restoreWithoutAsking": {
           "description": "Reopen the sessions a crash took without asking first.",
           "type": "boolean"
@@ -5975,6 +5993,27 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "reachAnywhere": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "reachRelay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reachSshPort": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
             "null"
           ]
         },
@@ -10108,6 +10147,63 @@
       },
       "required": [
         "path"
+      ],
+      "type": "object"
+    },
+    "RouteAddress": {
+      "description": "What a phone reaches a host by. Never logged or shown: its `Debug` says\nnothing of it.",
+      "properties": {
+        "key": {
+          "description": "The public key the host's end proves, as 64 hex digits.",
+          "type": "string"
+        },
+        "relays": {
+          "description": "The URLs of every relay the host may be joined to.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "secret": {
+          "description": "What each stream must open with, as 64 hex digits.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "secret",
+        "relays"
+      ],
+      "type": "object"
+    },
+    "RouteState": {
+      "description": "Whether a host can be reached from anywhere.",
+      "properties": {
+        "address": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RouteAddress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What reaches it, or null with the setting off. It stays the same until\n`route:newAddress` or another relay, however often the host is\nrestarted or the setting turned off and on."
+        },
+        "joined": {
+          "description": "Whether the host is joined to a relay now. One that is not joins again\nby itself.",
+          "type": "boolean"
+        },
+        "problem": {
+          "description": "Why the host cannot do it, as one sentence, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "joined"
       ],
       "type": "object"
     },
@@ -14430,6 +14526,28 @@
     },
     {
       "capability": null,
+      "kind": "request",
+      "name": "route:newAddress",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "$ref": "#/$defs/RouteState"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
+        "$ref": "#/$defs/RouteState"
+      },
+      "kind": "event",
+      "name": "route:state",
+      "snapshot": {
+        "$ref": "#/$defs/RouteState"
+      }
+    },
+    {
+      "capability": null,
       "event": {
         "$ref": "#/$defs/ScanStatus"
       },
@@ -15192,5 +15310,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.19"
+  "x-protocolVersion": "4.20"
 }

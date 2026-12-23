@@ -10,18 +10,22 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
+use floti_protocol::channels::route::RouteAddress;
+use floti_route::{DialError, Way};
 use russh::client::{self, AuthResult, Handle, KeyboardInteractiveAuthResponse};
 use russh::keys::agent::AgentIdentity;
 use russh::keys::ssh_key::Signature;
 use russh::keys::{Algorithm, EcdsaCurve, HashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{ChannelMsg, ChannelReadHalf, ChannelWriteHalf, MethodKind, Preferred};
+use tokio::time::Instant;
 use zeroize::Zeroizing;
 
 use crate::error::{AddKeyError, ConnectError, SignError};
 use crate::reach::reach;
 use crate::signature::ssh_blob;
 use crate::steps::{Step, Steps};
-use crate::stream::{HeldStream, Hold};
+use crate::stream::{HeldStream, Hold, Line};
+use crate::ways::{NotThrough, first};
 
 /// How long saying goodbye to the server may take. One whose network has gone
 /// cannot be told.
@@ -48,6 +52,8 @@ pub struct SshTarget {
     pub host: String,
     pub port: u16,
     pub user: String,
+    /// Its host's address from anywhere, where the phone was told one.
+    pub route: Option<RouteAddress>,
 }
 
 impl SshTarget {
@@ -67,40 +73,125 @@ impl Password {
     }
 }
 
+/// Why the route did not lead to the pinned server.
+enum Astray {
+    /// It broke off, or nothing answered.
+    OnTheWay,
+    /// The host does not take the address.
+    Refused,
+    /// The port the host passes it on to is another SSH server's.
+    Elsewhere,
+}
+
+impl From<Astray> for NotThrough {
+    fn from(astray: Astray) -> Self {
+        match astray {
+            Astray::OnTheWay => Self::Again,
+            Astray::Refused | Astray::Elsewhere => Self::Never,
+        }
+    }
+}
+
 /// A server that proved the key it is held to, and has let nobody in yet.
 struct Reached {
     handle: Handle<ServerCheck>,
     server_key: PublicKey,
     at: String,
     hold: Hold,
+    way: Option<Way>,
 }
 
 impl Reached {
-    /// Reaches `target`. A server that proves another key than `pinned` is
-    /// refused here, before anything is authenticated to it. It goes on trying
-    /// until it is dropped.
+    /// Reaches `target`, by whichever of its ways gets there first. A server
+    /// that proves another key than `pinned` is refused here, before anything
+    /// is authenticated to it. It goes on trying until it is dropped.
     async fn new(
         target: &SshTarget,
         pinned: Option<PublicKey>,
         steps: &Steps,
     ) -> Result<Self, ConnectError> {
-        let at = target.at().to_owned();
+        let plain = Self::plainly(target, pinned.clone(), steps);
+        let Some(route) = &target.route else {
+            return plain.await;
+        };
+        // The route's steps are its own until it wins, and then the
+        // connection's, from its start.
+        let (whole, begun) = (steps, Instant::now());
+        let (reached, routed) = first(
+            async { plain.await.map(|reached| (reached, None)) },
+            || async {
+                let steps = Steps::begun(Step::Tcp, begun);
+                let through = Self::through(target, route, pinned.clone(), &steps).await;
+                if let Err(Astray::Elsewhere) = through {
+                    whole.led_elsewhere();
+                }
+                Ok((through?, Some(steps)))
+            },
+        )
+        .await
+        .map_err(|error| whole.or_elsewhere(error))?;
+        if let Some(routed) = routed {
+            steps.go_on_from(routed);
+        }
+        Ok(reached)
+    }
+
+    /// Reaches `target` at the address the user gave.
+    async fn plainly(
+        target: &SshTarget,
+        pinned: Option<PublicKey>,
+        steps: &Steps,
+    ) -> Result<Self, ConnectError> {
+        let unreachable = |err: std::io::Error| ConnectError::Unreachable {
+            at: target.at().to_owned(),
+            reason: err.to_string(),
+        };
+        let stream = reach(&target.host, target.port, steps)
+            .await
+            .map_err(unreachable)?;
+        // Keystrokes are small and must not wait for one another.
+        stream.set_nodelay(true).map_err(unreachable)?;
+        Self::on(Line::Tcp(stream), target.at(), pinned, steps).await
+    }
+
+    /// Reaches `target` by `route`.
+    async fn through(
+        target: &SshTarget,
+        route: &RouteAddress,
+        pinned: Option<PublicKey>,
+        steps: &Steps,
+    ) -> Result<Self, Astray> {
+        let stream = floti_route::dial(route).await.map_err(|err| match err {
+            DialError::BadAddress(_) | DialError::Refused => Astray::Refused,
+            DialError::NoSsh | DialError::NotReached => Astray::OnTheWay,
+        })?;
+        let line = Line::Route(Box::new(stream));
+        Self::on(line, target.at(), pinned, steps)
+            .await
+            .map_err(|err| match err {
+                ConnectError::Unreachable { .. } | ConnectError::Failed { .. } => Astray::OnTheWay,
+                // It proved another key, or has none of the pinned one's kind.
+                _ => Astray::Elsewhere,
+            })
+    }
+
+    /// The key exchange with the server at the end of `line`.
+    async fn on(
+        line: Line,
+        at: &str,
+        pinned: Option<PublicKey>,
+        steps: &Steps,
+    ) -> Result<Self, ConnectError> {
+        let at = at.to_owned();
         let unreachable = |reason: String| ConnectError::Unreachable {
             at: at.clone(),
             reason,
         };
-        let stream = reach(&target.host, target.port, steps)
-            .await
-            .map_err(|err| unreachable(err.to_string()))?;
         let failed = |reason: String| ConnectError::Failed {
             at: at.clone(),
             reason,
         };
-        // Keystrokes are small and must not wait for one another.
-        stream
-            .set_nodelay(true)
-            .map_err(|err| unreachable(err.to_string()))?;
-
+        let way = line.way();
         steps.begin(Step::KeyExchange);
         let offered = Arc::new(Mutex::new(None));
         let check = ServerCheck {
@@ -108,7 +199,7 @@ impl Reached {
             offered: Arc::clone(&offered),
         };
         // Dropped with this attempt, it ends what russh was given.
-        let (stream, hold) = HeldStream::new(stream);
+        let (stream, hold) = HeldStream::new(line);
         let connected =
             client::connect_stream(Arc::new(config(pinned.as_ref())), stream, check).await;
         let offered = offered
@@ -139,6 +230,7 @@ impl Reached {
             server_key,
             at,
             hold,
+            way,
         })
     }
 
@@ -148,6 +240,7 @@ impl Reached {
             server_key: self.server_key,
             at: self.at,
             _hold: self.hold,
+            way: self.way,
         }
     }
 }
@@ -158,6 +251,7 @@ pub struct SshSession {
     server_key: PublicKey,
     at: String,
     _hold: Hold,
+    way: Option<Way>,
 }
 
 impl SshSession {
@@ -218,6 +312,11 @@ impl SshSession {
     /// The key the server proved.
     pub fn server_key(&self) -> &PublicKey {
         &self.server_key
+    }
+
+    /// Which way it goes, for one that may go through a relay.
+    pub fn way(&self) -> Option<Way> {
+        self.way.clone()
     }
 
     /// Runs `line` in the login's shell there.

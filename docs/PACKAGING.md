@@ -1722,10 +1722,14 @@ Everything else on the network happens because you asked for it: Check
 now and Update ask the host to check or to update, the browser pane
 fetches the page you navigate to, a plugin you added reaches the hosts
 its manifest names, and a host you added on another computer is reached
-through your own ssh, or the command you gave.**
+through your own ssh, or the command you gave. With Reach this computer
+from anywhere on, which it is not until you turn it on, the host contacts
+all of iroh's public relays to find the nearest and stays connected to that
+one, or uses only your own relay if you set one. A relay passes your phone's
+traffic on and cannot read it.**
 
 There is no telemetry, no crash reporting, no fonts and no CDN. With
-`updateCheck` off, nothing asks anything by itself; the one remaining route is
+`updateCheck` and `reachAnywhere` off, nothing asks anything by itself; the one remaining route is
 a person pressing Check now or Update, or running `floti update` or
 `floti add desktop`, so nothing leaves the machine unasked for.
 
@@ -1735,7 +1739,10 @@ listens on `127.0.0.1` for its sessions' agent tools, behind a token minted
 for each session and revoked when it ends, and holds no port while no tool
 family is on. Floti's own process listens on `127.0.0.1` only for a port you
 forwarded from a session on another computer, and closes it when that session
-ends.
+ends. With Reach this computer from anywhere on, the host also has a UDP port
+other computers can send to, so that your phone can connect directly: it leads
+to this computer's own SSH server and to nothing else, and only for a phone
+that has the address the host gave it.
 
 The tools are the browser pane's (`floti-browser`), the session-awareness tools
 (`floti-sessions`), the child-session tools (`floti-agents`) and each

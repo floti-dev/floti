@@ -147,6 +147,7 @@ export {
   type HostsSettingsProps,
   type SettingsHost
 } from './components/HostsSettings'
+export type { HostReach } from './components/HostReach'
 export {
   DevicesSettings,
   type DevicesSettingsProps,

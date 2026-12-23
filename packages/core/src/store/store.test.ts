@@ -282,6 +282,9 @@ describe('settings', () => {
       railHidden: ['files', 'browser'],
       transcriptArchiveMaxBytes: 256 * 1024 * 1024,
       updateCheck: false,
+      reachAnywhere: true,
+      reachSshPort: 2222,
+      reachRelay: 'https://relay.example',
       browserReach: 'local',
       browserSearch: 'duckduckgo',
       browserMcp: false,
@@ -1064,6 +1067,21 @@ describe('settings validation', () => {
       bad: [1023, 0, -1, 64 * 1024 ** 3 + 1, 1024.5, '1073741824', null, {}]
     },
     {
+      key: 'reachAnywhere',
+      good: [true, false],
+      bad: ['true', 1, null, {}]
+    },
+    {
+      key: 'reachSshPort',
+      good: [1, 22, 65_535],
+      bad: [0, 65_536, 22.5, '22', null, {}]
+    },
+    {
+      key: 'reachRelay',
+      good: ['', 'https://relay.example', 'http://10.0.0.4:3340'],
+      bad: ['relay.example', 'ftp://relay.example', 'https://me:pw@relay.example', ' ', null, 4]
+    },
+    {
       key: 'updateCheck',
       good: [true, false],
       bad: ['true', 'false', 1, 0, null, {}, []]
@@ -1352,6 +1370,9 @@ describe('settings validation', () => {
       railHidden: ['browser'],
       transcriptArchiveMaxBytes: 512 * 1024 * 1024,
       updateCheck: true,
+      reachAnywhere: true,
+      reachSshPort: 2222,
+      reachRelay: 'https://relay.example',
       browserReach: 'local',
       browserSearch: 'duckduckgo',
       browserMcp: false,
@@ -1409,6 +1430,9 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   railHidden: ['browser'],
   transcriptArchiveMaxBytes: 512 * 1024 * 1024,
   updateCheck: true,
+  reachAnywhere: true,
+  reachSshPort: 2222,
+  reachRelay: 'https://relay.example',
   browserReach: 'local',
   browserSearch: 'duckduckgo',
   browserMcp: false,

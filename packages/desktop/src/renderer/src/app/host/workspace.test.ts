@@ -41,6 +41,9 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   agentCommandsPerParent: 4,
   defaultBackend: 'claude-code',
   updateCheck: true,
+  reachAnywhere: false,
+  reachSshPort: 22,
+  reachRelay: '',
   restoreWithoutAsking: false,
   ...patch
 })

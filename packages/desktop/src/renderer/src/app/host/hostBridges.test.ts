@@ -36,6 +36,9 @@ const HOST_SETTINGS: P.HostSettings = {
   agentCommandsPerParent: 4,
   defaultBackend: 'claude-code',
   updateCheck: true,
+  reachAnywhere: false,
+  reachSshPort: 22,
+  reachRelay: '',
 };
 
 /** A host that answers the few requests these tests make, and records every one. */

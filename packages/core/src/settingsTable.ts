@@ -14,6 +14,7 @@ import {
   PLAIN_BACKEND,
   PINNED_PROJECTS_MAX,
   PROJECT_SHELL_HEIGHT_PCT,
+  REACH_SSH_PORT,
   quitChoice,
   TERMINAL_FONT_SIZE,
   TERMINAL_SCROLLBACK,
@@ -51,6 +52,7 @@ export type SettingSection =
   | 'sessions'
   | 'files'
   | 'browser'
+  | 'hosts'
   | 'programs'
   | 'tools'
   | 'agents'
@@ -83,6 +85,8 @@ export type SettingValues =
   | { kind: 'programs' }
   /** An agent backend's id, such as `claude-code` or `codex`; never the plain backend's. */
   | { kind: 'backend' }
+  /** Empty for the public relays, or one relay's `https://` address. */
+  | { kind: 'relay' }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
 
@@ -570,6 +574,38 @@ function build(): readonly SettingEntry[] {
     }),
 
     plain({
+      key: 'reachAnywhere',
+      label: 'Reach this computer from anywhere',
+      description:
+        'Your phone can reach this computer from any network while Floti runs on it. A relay passes the traffic on and cannot read it.',
+      section: 'hosts',
+      values: { kind: 'boolean' },
+      scope: 'host',
+      // On, the host keeps a connection to a relay by itself.
+      narrows: offOnly
+    }),
+    plain({
+      key: 'reachRelay',
+      label: 'Your own relay',
+      description: 'The https:// address of a relay you run. Leave it empty to use the public ones.',
+      section: 'hosts',
+      values: { kind: 'relay' },
+      scope: 'host',
+      session: 'nothing',
+      why: 'it names the server this computer stays connected to'
+    }),
+    plain({
+      key: 'reachSshPort',
+      label: 'SSH port',
+      description: 'The port of the SSH server on this computer. A phone reaches nothing else.',
+      section: 'hosts',
+      values: integer(REACH_SSH_PORT),
+      scope: 'host',
+      session: 'nothing',
+      why: 'it names what can be reached on this computer from outside'
+    }),
+
+    plain({
       key: 'transcriptArchiveMaxBytes',
       label: 'Archive size limit',
       description: 'Floti removes the oldest archived conversations first. Lowering this limit can delete saved copies immediately.',
@@ -627,6 +663,15 @@ export function settingHint(key: SettingKey, value?: unknown): string | undefine
 /** A path absolute on Windows or on macOS and Linux: the host it is kept on may be either. */
 const ABSOLUTE = /^(?:[a-zA-Z]:[\\/]|[\\/])/
 
+/** Whether `value` is empty or a relay's address: one bare http or https URL, as the host checks it. */
+export function isRelay(value: string): boolean {
+  if (value === '') return true
+  if (value !== value.trim() || !URL.canParse(value)) return false
+  const url = new URL(value)
+  const bare = url.username === '' && url.password === '' && url.search === '' && url.hash === ''
+  return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname !== '' && bare
+}
+
 const ACCENT_HEX = /^#[0-9a-f]{6}$/
 
 /** Characters a font family may not hold: they would end the inline style it goes into. */
@@ -653,6 +698,8 @@ export function describeSettingValues(values: SettingValues): string {
       return 'each program’s command by its id, such as claude-code, as an absolute path; a program left out is found by Floti'
     case 'backend':
       return 'a program’s id, such as claude-code or codex'
+    case 'relay':
+      return 'a relay’s https:// address, or empty for the public ones'
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
   }
@@ -696,6 +743,8 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
         )
       case 'backend':
         return typeof value === 'string' && BACKEND_ID_PATTERN.test(value) && value !== PLAIN_BACKEND
+      case 'relay':
+        return typeof value === 'string' && isRelay(value)
       case 'folders': {
         if (!Array.isArray(value)) return false
         if (values.most !== null && value.length > values.most) return false
@@ -718,6 +767,7 @@ export function settingValueWords(values: SettingValues, value: unknown): string
   if (values.kind === 'choice') {
     return values.options.find((option) => option.value === value)?.label ?? String(value)
   }
+  if (values.kind === 'relay' && value === '') return 'the public relays'
   if (values.kind === 'backend' && typeof value === 'string') return backendName(value)
   if (value === null) {
     if (values.kind === 'accent') return 'the theme’s own'

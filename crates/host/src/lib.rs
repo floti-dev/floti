@@ -46,6 +46,8 @@
 //!   sealed secret store behind it.
 //! - [`server`]: the local socket's clients, the Noise session each one
 //!   opens with, and the protocol they speak inside it.
+//! - [`route`]: how the host is reached from anywhere, through a relay, by
+//!   who holds its address, as far as the computer's own SSH server.
 //! - [`keys`]: the key pairs Floti keeps on disk, the host's and a
 //!   client's, each in an owner-only file; never printed, logged or sent.
 //! - [`client`]: a client's side, for the clients that link this crate: its
@@ -101,6 +103,7 @@ pub mod keys;
 pub mod platform;
 pub mod plugins;
 pub mod resources;
+pub mod route;
 pub mod server;
 pub mod session;
 pub mod setup;

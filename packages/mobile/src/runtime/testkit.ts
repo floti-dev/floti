@@ -79,7 +79,8 @@ export const KNOWN: KnownHost = {
   sshHostKey: 'ssh-ed25519 AAAA',
   flotiHostKey: 'ab'.repeat(32),
   flotiPath: null,
-  facts: { sshHostKey: 'SHA256:ssh', flotiHostKey: 'abababab', version: '1.2.3' }
+  facts: { sshHostKey: 'SHA256:ssh', flotiHostKey: 'abababab', version: '1.2.3' },
+  route: null
 }
 
 export const LOST: HostProblem = { kind: 'lost', reason: 'it went quiet' }
@@ -88,6 +89,7 @@ export const UNREACHABLE: HostProblem = { kind: 'unreachable', reason: 'timed ou
 /** One connection, whose every answer the test gives. */
 export class FakeLink implements Link {
   closed = false
+  throughRelay = false
   times: StepTimes = { lookup: 0, tcp: 800, keyExchange: 100, signIn: 200, floti: 150, welcome: 50 }
   readonly followed: { channel: string; key: unknown; subscriber: LinkSubscriber; stopped: boolean }[] = []
   readonly streams: { params: unknown; reader: LinkReader; written: number[]; closed: boolean }[] = []
@@ -149,6 +151,10 @@ export class FakeLink implements Link {
         stream.closed = true
       }
     }
+  }
+
+  relayed(): boolean {
+    return this.throughRelay
   }
 
   probe(): Promise<boolean> {

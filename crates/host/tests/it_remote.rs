@@ -15,6 +15,8 @@ mod bridge;
 mod install_self;
 #[path = "it/remote.rs"]
 mod remote;
+#[path = "it/route.rs"]
+mod route;
 #[path = "it/setup.rs"]
 mod setup;
 #[path = "it/uninstall.rs"]

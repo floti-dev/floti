@@ -12,7 +12,8 @@ use crate::error::ConnectError;
 pub enum Step {
     /// Looking the host's name up.
     Lookup,
-    /// Reaching the address over TCP.
+    /// Reaching the address over TCP, or by the route, from when connecting
+    /// began.
     Tcp,
     /// SSH's version and key exchange, and the server's key checked.
     KeyExchange,
@@ -44,9 +45,24 @@ pub struct Steps(Mutex<Walked>);
 struct Walked {
     begun: Vec<(Step, Instant)>,
     ended: Option<Instant>,
+    /// The route led to another SSH server than the pinned one.
+    elsewhere: bool,
 }
 
 impl Steps {
+    /// Those of a connection whose `step` began at `at`.
+    pub fn begun(step: Step, at: Instant) -> Self {
+        Self(Mutex::new(Walked {
+            begun: vec![(step, at)],
+            ..Walked::default()
+        }))
+    }
+
+    /// The connection is the one `other` are the steps of.
+    pub fn go_on_from(&self, other: Self) {
+        *self.lock() = other.0.into_inner().unwrap_or_else(PoisonError::into_inner);
+    }
+
     /// The step before is done, and `step` begins.
     pub fn begin(&self, step: Step) {
         self.lock().begun.push((step, Instant::now()));
@@ -77,19 +93,37 @@ impl Steps {
         times
     }
 
+    /// The route led to another SSH server than the pinned one. The address
+    /// the user gave may still lead to the right one.
+    pub fn led_elsewhere(&self) {
+        self.lock().elsewhere = true;
+    }
+
+    /// Why nothing was reached: `error`, unless that is only that nothing
+    /// answered and the route did lead somewhere.
+    pub fn or_elsewhere(&self, error: ConnectError) -> ConnectError {
+        match error {
+            ConnectError::Unreachable { at, .. } if self.lock().elsewhere => {
+                ConnectError::RouteElsewhere { at }
+            }
+            error => error,
+        }
+    }
+
     /// Why a connection whose time is up was not made: nothing answered where
     /// it is, or `reason` once something had.
     pub fn out_of_time(&self, at: String, reason: &str) -> ConnectError {
-        match self.lock().begun.last() {
-            Some((step, _)) if *step > Step::Tcp => ConnectError::Failed {
+        let last = self.lock().begun.last().map(|(step, _)| *step);
+        if last > Some(Step::Tcp) {
+            return ConnectError::Failed {
                 at,
                 reason: reason.to_owned(),
-            },
-            _ => ConnectError::Unreachable {
-                at,
-                reason: "nothing answered in time".to_owned(),
-            },
+            };
         }
+        self.or_elsewhere(ConnectError::Unreachable {
+            at,
+            reason: "nothing answered in time".to_owned(),
+        })
     }
 
     fn lock(&self) -> MutexGuard<'_, Walked> {
@@ -102,6 +136,34 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn a_route_that_led_elsewhere_is_told_only_where_nothing_else_answered() {
+        let at = || "studio".to_owned();
+        let unreachable = || ConnectError::Unreachable {
+            at: at(),
+            reason: "refused".to_owned(),
+        };
+        let changed = || ConnectError::SshHostKeyChanged {
+            at: at(),
+            pinned: "a".to_owned(),
+            offered: "b".to_owned(),
+        };
+        let steps = Steps::default();
+        steps.begin(Step::Tcp);
+        assert_eq!(steps.or_elsewhere(unreachable()), unreachable());
+
+        steps.led_elsewhere();
+        let elsewhere = ConnectError::RouteElsewhere { at: at() };
+        assert_eq!(steps.or_elsewhere(unreachable()), elsewhere);
+        assert_eq!(steps.out_of_time(at(), "slow"), elsewhere);
+        assert_eq!(steps.or_elsewhere(changed()), changed());
+        steps.begin(Step::KeyExchange);
+        assert!(matches!(
+            steps.out_of_time(at(), "slow"),
+            ConnectError::Failed { .. }
+        ));
+    }
 
     #[tokio::test(start_paused = true)]
     async fn each_step_lasts_until_the_next_and_the_last_until_the_end() {

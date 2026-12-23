@@ -11,10 +11,11 @@ use std::sync::Arc;
 use floti_host::testkit::PATIENCE;
 use floti_mobile_core::{
     BytesAt, CloseReason, ConnectError, ConnectOptions, Connected, Connection, ConnectionListener,
-    ConnectionState, ListenerError, Packed, Pins, RequestError, SignError, SshSigner, StepTimes,
-    StreamEnd, StreamListener, SubscriptionEnd, SubscriptionListener, authorized_key,
+    ConnectionState, ListenerError, Packed, Pins, RequestError, Route, SignError, SshSigner,
+    StepTimes, StreamEnd, StreamListener, SubscriptionEnd, SubscriptionListener, authorized_key,
     new_device_key,
 };
+use floti_route::testkit::Relay;
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{DerSignature, SigningKey};
 use russh::keys::HashAlg;
@@ -199,6 +200,7 @@ impl Phone {
             capabilities: vec!["terminal".to_owned()],
             pins,
             floti_path: None,
+            route: None,
             host_id: None,
         }
     }
@@ -514,6 +516,72 @@ async fn sessions_are_followed_until_the_host_stops() {
         )
         .await;
     assert_eq!(refused, Err(RequestError::Closed));
+    world.stop().await;
+}
+
+/// A phone told where the host is from anywhere, on the connection it made at
+/// the address the user gave, comes back by that when the address no longer
+/// answers: to the same host, held to the same keys.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_comes_back_through_a_relay_by_the_address_the_host_told_it() {
+    let relay = Relay::start().await;
+    let world = World::start(0).await;
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    let (plain, connected) = phone.connect(&world, Pins::default()).await.unwrap();
+    assert!(!plain.is_relayed());
+    let (listener, mut told) = Tells::new();
+    plain
+        .subscribe("route:state".to_owned(), None, listener)
+        .unwrap();
+    world.be_reached(Some(relay.url())).await;
+    let address = told
+        .until(|told| match told {
+            Followed::Event(state) if state["joined"] == true => Some(state["address"].clone()),
+            _ => None,
+        })
+        .await;
+    let route: Route = serde_json::from_value(address).unwrap();
+    plain.close().await;
+
+    let nothing_there = {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let away = |route: Route, pins: Pins| ConnectOptions {
+        route: Some(route),
+        ..phone.options(nothing_there, pins)
+    };
+    let (back, _) = phone.connection_with(away(route.clone(), connected.pins.clone()));
+    let again = back.connect().await.unwrap();
+    assert_eq!(again.pins, connected.pins);
+    assert!(back.probe(20_000).await);
+    floti_mobile_core::network_changed();
+    assert!(back.probe(20_000).await);
+    back.close().await;
+
+    // The key is checked on this way as on any other, and another one there
+    // says nothing of the server at the user's own address.
+    let mut pins = connected.pins.clone();
+    pins.ssh_host_key = Some(authorized_key(&Phone::new(2).public_point(), "").unwrap());
+    let (other, _) = phone.connection_with(away(route.clone(), pins));
+    let refused = other.connect().await;
+    assert!(
+        matches!(refused, Err(ConnectError::RouteElsewhere { .. })),
+        "{refused:?}"
+    );
+
+    // An address that is no longer the host's leaves the user's own.
+    let old = Route {
+        secret: "0".repeat(64),
+        ..route
+    };
+    let (lost, _) = phone.connection_with(away(old, connected.pins));
+    let refused = lost.connect().await;
+    assert!(
+        matches!(refused, Err(ConnectError::Unreachable { .. })),
+        "{refused:?}"
+    );
     world.stop().await;
 }
 

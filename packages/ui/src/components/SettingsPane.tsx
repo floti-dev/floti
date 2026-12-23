@@ -336,6 +336,8 @@ export interface SettingsPaneProps {
   onReconnectHost?: ((id: string) => void) | undefined
   /** This PC's host, while it and this desktop are on different versions (`HostsSettings`' notice). */
   localHost?: HostsSettingsProps['localHost']
+  /** How this PC is reached from anywhere (`HostsSettings`). */
+  localReach?: HostsSettingsProps['localReach']
   /** Settings > Devices: the devices attached to each connected host, and Disconnect. */
   devices: DevicesSettingsProps
 }
@@ -499,6 +501,7 @@ export function SettingsPane({
   hostUpdateRequest = null,
   onReconnectHost,
   localHost = null,
+  localReach,
   devices
 }: SettingsPaneProps): JSX.Element {
   const meta = SETTINGS_SECTIONS.find((entry) => entry.id === section) ?? SETTINGS_SECTIONS[0]!
@@ -668,6 +671,7 @@ export function SettingsPane({
           updateRequest={hostUpdateRequest}
           onReconnect={onReconnectHost}
           localHost={localHost}
+          localReach={localReach}
         />
       )}
 

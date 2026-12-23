@@ -93,6 +93,7 @@ impl Watched {
                 ssh_host_key: self.pins.ssh_host_key.clone().unwrap(),
                 floti_host_key: self.pins.floti_host_key.clone().unwrap(),
                 floti_path: None,
+                route: None,
             }],
         }));
     }

@@ -21,7 +21,7 @@ export function Toggle({ label, on, disabled = false, onChange }: ToggleProps) {
       onPress={() => onChange(!on)}
       style={[styles.row, disabled && styles.off]}
     >
-      <Text size="secondary" tone={on ? 'fg' : 'fgMuted'}>
+      <Text size="secondary" tone={on ? 'fg' : 'fgMuted'} style={styles.label}>
         {label}
       </Text>
       <View style={[styles.track, on && styles.on]}>
@@ -40,6 +40,7 @@ const useStyles = makeStyles(({ colors }) => ({
     gap: space.md,
     paddingHorizontal: space.lg
   },
+  label: { flexShrink: 1 },
   off: { opacity: 0.4 },
   track: {
     width: 40,

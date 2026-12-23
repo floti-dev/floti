@@ -37,6 +37,15 @@ pub enum ConnectError {
         offered: String,
     },
 
+    /// Nothing answered at the address the user gave, and the way there from
+    /// anywhere leads to another SSH server than the pinned one: the port the
+    /// host passes it on to is not that server's. Nothing was authenticated
+    /// to it.
+    #[error(
+        "{at} could not be reached, and the SSH port in Floti's settings there leads to another server"
+    )]
+    RouteElsewhere { at: String },
+
     /// That computer has no `floti` on the login's PATH, nor where the install
     /// scripts put it.
     #[error("floti was not found on {at}")]

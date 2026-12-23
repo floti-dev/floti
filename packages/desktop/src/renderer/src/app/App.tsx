@@ -383,6 +383,7 @@ import { addHostActions, hostInstall } from "./hostActions";
 import { ShellWalkthrough } from "./setup/ShellWalkthrough";
 import { useWalkthroughHome } from "./setup/useWalkthroughHome";
 import { useWalkthroughReveal } from "./setup/useWalkthroughReveal";
+import { useHostReach } from "./useHostReach";
 import { useHostWorkspaces } from "./useHostWorkspaces";
 import { treeHostPhase } from "./treeHostPhase";
 import { HostProfiles } from "./HostProfiles";
@@ -660,6 +661,7 @@ const UPDATE_DEPS = { updates };
 
 /** No remote hosts, as one value so a hook's input does not change every render. */
 const NO_HOSTS: readonly RemoteHost[] = [];
+const NO_HOST_IDS: readonly string[] = [];
 
 export function App(): JSX.Element {
   const launcher = useLauncher();
@@ -4482,6 +4484,16 @@ export function App(): JSX.Element {
   const settingsShells = useShells(
     settingsHostLocal || settingsHostReached ? settingsHost : null,
   );
+  /** Settings > Hosts: how each host's computer is reached from anywhere, followed while it is on screen. */
+  const hostReach = useHostReach(
+    settingsOnScreen && settingsSection === "hosts"
+      ? [LOCAL_HOST_KEY, ...connectedHostIds]
+      : NO_HOST_IDS,
+    (host) =>
+      host === LOCAL_HOST_KEY
+        ? settings
+        : (hostWork.byHost.get(host)?.settings ?? null),
+  );
   /** Settings > Archive: what the archive on the host Settings shows holds. */
   const settingsArchiveStats = useArchiveStats(settingsHost);
   /**
@@ -5647,7 +5659,9 @@ export function App(): JSX.Element {
           host,
           quit: quitChoice(currentSettings, host.id),
           connection: remoteView[host.id]?.connection ?? null,
+          reach: hostReach.get(host.id) ?? null,
         }))}
+        localReach={hostReach.get(LOCAL_HOST_KEY) ?? null}
         onAddHost={() => setAddingHost(true)}
         // Forgets it on this device with its quit choice; nothing on it ends.
         onRemoveHost={(id) =>

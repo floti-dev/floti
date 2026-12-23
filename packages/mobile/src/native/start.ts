@@ -1,8 +1,8 @@
 import type { Phone } from '../runtime/connection'
 import { Hosts } from '../runtime/hosts'
-import type { Ports } from '../runtime/ports'
+import type { Network, Ports } from '../runtime/ports'
 import type { HostsRuntime } from '../runtime/types'
-import { addKey, dial, held } from './core'
+import { addKey, dial, held, networkChanged } from './core'
 import { notifying } from './notifying'
 import { followPhone } from './phone'
 import { hostBook, lastStarts, sessionsCache } from './storage'
@@ -46,10 +46,15 @@ const ports: Ports = {
 export async function startHosts(): Promise<HostsRuntime> {
   let hosts: Hosts | null = null
   let missed: Phone | null = null
+  let on: Network | null = null
   const phone = await followPhone((now) => {
+    // Before the hosts are asked over what they have: that finds its way anew.
+    if (on && now.network.connected && on !== now.network) networkChanged()
+    on = now.network
     if (hosts) hosts.phoneChanged(now)
     else missed = now
   })
+  on ??= phone.network
   hosts = await Hosts.open(ports, phone)
   if (missed) hosts.phoneChanged(missed)
   // What notifies keeps a copy, which an earlier version of the app may have written.
