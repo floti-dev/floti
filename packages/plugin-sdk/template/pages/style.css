@@ -1,14 +1,17 @@
 /*
  * Layout only. Colours, type, buttons and rows are Floti's: its primitives
  * stylesheet is on the page before this one, and the theme is on <html> as
- * --floti-* variables that Floti keeps current.
+ * --floti-* variables that Floti keeps current. It holds from 360px wide, a
+ * phone's width: what is long wraps, and nothing has a width of its own.
  */
 
 .page {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
   padding: 12px;
+  overflow-wrap: anywhere;
 }
 
 p,
@@ -24,7 +27,7 @@ h1 {
 
 dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
+  grid-template-columns: max-content minmax(0, 1fr);
   gap: 6px 12px;
   align-items: baseline;
 }

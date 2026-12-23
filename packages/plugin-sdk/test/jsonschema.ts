@@ -31,6 +31,7 @@ const KNOWN = new Set([
   'propertyNames',
   'maxProperties',
   'oneOf',
+  'not',
   'allOf',
   'if',
   'then'
@@ -114,6 +115,12 @@ function check(root: Schema, schema: Schema, value: unknown, at: string, errors:
 
   if (Array.isArray(schema['allOf'])) {
     for (const option of schema['allOf'] as Schema[]) check(root, option, value, at, errors)
+  }
+
+  if (typeof schema['not'] === 'object' && schema['not'] !== null) {
+    const inner: string[] = []
+    check(root, schema['not'] as Schema, value, at, inner)
+    if (inner.length === 0) errors.push(`${at}: matches what it must not`)
   }
 
   if (typeof schema['if'] === 'object' && schema['if'] !== null) {

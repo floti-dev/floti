@@ -52,6 +52,11 @@ pub enum Relevant {
 }
 
 impl Relevant {
+    /// The manifest alone, which says what else counts.
+    pub fn manifest() -> Self {
+        Self::Roots(BTreeSet::from([MANIFEST_FILE.to_owned()]))
+    }
+
     /// What counts in the folder of a plugin that loaded.
     pub fn of(manifest: &Manifest) -> Self {
         let node_service = manifest
@@ -156,6 +161,38 @@ fn visit(
     lines.len() <= FINGERPRINT_FILES_MAX
 }
 
+/// What a read of a folder is about to read, fingerprinted just before it
+/// does. The folder's watch starts once the read is over, and holds the files
+/// against this, so a file written meanwhile is a change to it.
+#[derive(Debug, Default)]
+pub struct Seen(Vec<(Relevant, Option<String>)>);
+
+impl Seen {
+    /// Fingerprints what `relevant` counts in `dir`, which is read next.
+    pub fn take(&mut self, dir: &Path, relevant: Relevant) {
+        let files = fingerprint(dir, &relevant);
+        self.0.push((relevant, files));
+    }
+
+    /// The first file, by its path under `dir`, that came, went or changed
+    /// since it was seen. Too many files to tell, then and now, is no change.
+    pub fn moved(&self, dir: &Path) -> Option<String> {
+        self.0.iter().find_map(|(relevant, before)| {
+            let now = fingerprint(dir, relevant);
+            if now == *before {
+                return None;
+            }
+            let (Some(before), Some(now)) = (before, &now) else {
+                return Some("a page file".to_owned());
+            };
+            let before: BTreeSet<&str> = before.lines().collect();
+            let now: BTreeSet<&str> = now.lines().collect();
+            let line = before.symmetric_difference(&now).next()?;
+            line.split('\t').next().map(str::to_owned)
+        })
+    }
+}
+
 /// Told the path (`/`-separated, under the folder) whose change read the
 /// folder again.
 pub type OnChange = Arc<dyn Fn(String) + Send + Sync>;
@@ -176,20 +213,22 @@ impl Drop for FolderWatch {
 
 impl FolderWatch {
     /// Watches `dir` for changes `relevant` counts, on `runtime`, and tells
-    /// `on_change` once a burst of them settled into a change. `None` when
+    /// `on_change` once a burst of them settled into a change. A file that
+    /// moved since the read `seen` was taken at is one. `None` when
     /// the folder cannot be watched: the plugin still works, it just is not
     /// read again by itself.
     pub fn start(
         dir: &Path,
         relevant: Relevant,
+        seen: &Seen,
         runtime: &tokio::runtime::Handle,
         on_change: OnChange,
     ) -> Option<Self> {
         if !dir.is_dir() {
             return None;
         }
-        let baseline = fingerprint(dir, &relevant);
         let (events, received) = mpsc::unbounded_channel::<String>();
+        let missed = events.clone();
         // The folder as the OS may spell it in its events: macOS reports a
         // temporary folder under /private/var, which is /var as written.
         let spellings: Vec<PathBuf> = std::iter::once(dir.to_path_buf())
@@ -213,6 +252,15 @@ impl FolderWatch {
         })
         .ok()?;
         watcher.watch(dir, RecursiveMode::Recursive).ok()?;
+        // Both once the OS's watch runs, the baseline first: a write before
+        // the baseline is one `seen` finds, and a later one has its event.
+        let mut baseline = fingerprint(dir, &relevant);
+        if let Some(path) = seen.moved(dir) {
+            // No baseline: the burst this begins is a change whatever it finds.
+            baseline = None;
+            let _ = missed.send(path);
+        }
+        drop(missed);
         let folder = dir.to_path_buf();
         let task = runtime.spawn(settle(
             received,
@@ -279,7 +327,9 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+    use crate::plugins::loader::{LoadResult, load_folder};
     use crate::plugins::manifest::{Reading, read};
+    use crate::testkit::PATIENCE;
 
     fn manifest(text: &str) -> Manifest {
         match read(text).unwrap() {
@@ -340,6 +390,36 @@ mod tests {
         assert_eq!(fingerprint(&dir, &relevant).unwrap(), before);
         std::fs::write(dir.join("panel").join("index.html"), "two!").unwrap();
         assert_ne!(fingerprint(&dir, &relevant).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn a_page_file_written_between_the_read_and_the_watch_reads_the_folder_again() {
+        let dirs = crate::testkit::TestDirs::new();
+        let folder = dirs.plugin_folder(
+            "written meanwhile",
+            r#"{ "apiVersion": 2, "id": "w", "name": "W",
+                "panels": { "main": { "title": "Main", "entry": "panel/index.html" } } }"#,
+            &[("panel/index.html", "one"), ("panel/app.js", "two")],
+        );
+        let (LoadResult::Loaded(plugin), seen) = load_folder(folder.to_str().unwrap()) else {
+            panic!("refused");
+        };
+        assert_eq!(seen.moved(&plugin.dir), None);
+
+        std::fs::write(folder.join("panel").join("app.js"), "changed").unwrap();
+        assert_eq!(seen.moved(&plugin.dir).as_deref(), Some("panel/app.js"));
+
+        let (told, mut heard) = mpsc::unbounded_channel();
+        let _watch = FolderWatch::start(
+            &plugin.dir,
+            Relevant::of(&plugin.manifest),
+            &seen,
+            &tokio::runtime::Handle::current(),
+            Arc::new(move |path| told.send(path).unwrap()),
+        )
+        .expect("the folder is watched");
+        let changed = tokio::time::timeout(PATIENCE, heard.recv()).await;
+        assert_eq!(changed.expect("a change").as_deref(), Some("panel/app.js"));
     }
 
     /// A settling watch fed by hand, with what it told and what the files

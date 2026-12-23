@@ -1567,6 +1567,16 @@ are how it looks like Floti without trying, and every rule in this file -
 no solid accent fills, no shadows, no weight past 500, mono for machine data -
 is already in them.
 
+**On a phone** the page's `<html>` has `data-touch`, and the same classes take
+a finger's sizes, through variables: controls, rows and a select's options are
+48px high (`--floti-control`, `--floti-row-min`), a field's text is 16px, body
+and control text 15px, small text 13px, caps 11px, and a glyph in a button
+20px. The density setting has no effect. A bar wraps, a button's long label
+takes a second line, and a pressed chip or tag keeps its look inside a 48px
+target. The body keeps clear of the screen's safe area. A press shows `active`
+while it lasts, and every hover rule is under `(hover: hover)`. Without the
+attribute nothing in a page differs.
+
 **Keys.** A Floti shortcut pressed inside a plugin page is forwarded to Floti if
 the page did not handle it: Ctrl, Alt or Meta with a key, except the editing
 keys (copy, paste, select all, undo) and AltGr. Ctrl+N and Ctrl+Shift+P work

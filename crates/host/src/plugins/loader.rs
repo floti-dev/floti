@@ -12,6 +12,7 @@ use base64::engine::general_purpose::STANDARD;
 
 use super::manifest::{self, MANIFEST_FILE, Manifest, Reading};
 use super::page_files::{self, PageFiles};
+use super::watch::{Relevant, Seen};
 
 /// A manifest is a page of JSON. Past this it is something else.
 const MANIFEST_MAX_BYTES: u64 = 256 * 1024;
@@ -52,8 +53,15 @@ pub enum LoadResult {
     Failed(LoadFailure),
 }
 
-/// Reads the folder at `path`.
-pub fn load_folder(path: &str) -> LoadResult {
+/// Reads the folder at `path`, and answers what it read as it was just
+/// before, for the folder's watch to go on from.
+pub fn load_folder(path: &str) -> (LoadResult, Seen) {
+    let mut seen = Seen::default();
+    let load = load(path, &mut seen);
+    (load, seen)
+}
+
+fn load(path: &str, seen: &mut Seen) -> LoadResult {
     let failed = |error: String| {
         LoadResult::Failed(LoadFailure {
             error,
@@ -68,6 +76,7 @@ pub fn load_folder(path: &str) -> LoadResult {
     if !dir.is_dir() {
         return failed("this is not a folder".into());
     }
+    seen.take(&dir, Relevant::manifest());
     let file = dir.join(MANIFEST_FILE);
     let text = match std::fs::metadata(&file) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -116,6 +125,7 @@ pub fn load_folder(path: &str) -> LoadResult {
             name: Some(manifest.name.clone()),
         })
     };
+    seen.take(&dir, Relevant::of(&manifest));
     for named in &files {
         if let Some(problem) = file_problem(&dir, &named.path) {
             return refuse(format!("{}: {problem}", named.field), warnings, &manifest);
