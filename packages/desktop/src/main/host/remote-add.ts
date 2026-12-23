@@ -147,7 +147,7 @@ export function createRemoteHostAdder(deps: RemoteHostAdderDeps): RemoteHostAdde
       const leaveNothing = async (connected: LocalHost | null): Promise<void> => {
         await connected?.close()
         await deps.forget(host).catch((error: unknown) => {
-          deps.log(`host: the folder of ${host.name}, not added, was not removed (${(error as Error).message})`)
+          deps.log(`host: the folder of a host not added was not removed (${(error as Error).message})`)
         })
       }
       try {
@@ -172,7 +172,7 @@ export function createRemoteHostAdder(deps: RemoteHostAdderDeps): RemoteHostAdde
           return { kind: 'cancelled' }
         }
         keep(host, connected)
-        deps.log(`host: added ${host.name}, floti ${version}, its key pinned`)
+        deps.log(`host: added a remote host, floti ${version}, its key pinned`)
         return { kind: 'added', host, version, agents, ...(agentsError !== undefined ? { agentsError } : {}) }
       } finally {
         end(request.attempt, controller)

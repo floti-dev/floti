@@ -110,6 +110,78 @@ describe('the link to the local host', () => {
     expect(attempts).toBe(4)
   })
 
+  /** A link whose every start hangs until the test settles it or its signal ends it, as a bridge's does. */
+  function hangingWorld() {
+    const timers = steppedTimers()
+    const starts: Array<{ signal: AbortSignal; resolve: (local: LocalHost) => void; reject: (error: Error) => void }> = []
+    const failures: string[] = []
+    const link = createHostLink({
+      start: ({ signal }) =>
+        new Promise<LocalHost>((resolve, reject) => {
+          starts.push({ signal, resolve, reject })
+          signal.addEventListener('abort', () => reject(new LocalHostError('Stopped before it connected.')))
+        }),
+      onAttemptFailed: (error) => failures.push(error.message),
+      log: () => undefined,
+      ...timers
+    })
+    const settle = async (): Promise<void> => {
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+    }
+    return { timers, starts, failures, link, settle }
+  }
+
+  it('tryNow ends a try that hangs and makes it again at once: whoever waited has the new one, and no failure is heard', async () => {
+    const w = hangingWorld()
+    const waiting = w.link.connection()
+    w.link.tryNow()
+    await w.settle()
+    expect(w.starts).toHaveLength(2)
+    expect(w.starts[0]?.signal.aborted).toBe(true)
+    expect(w.starts[1]?.signal.aborted).toBe(false)
+    expect(w.failures).toEqual([])
+    expect(w.timers.pending()).toEqual([])
+
+    const connection = new FakeConnection()
+    w.starts[1]?.resolve(fakeLocalHost(connection))
+    await expect(waiting).resolves.toBe(connection.asConnection())
+    // Connected: there is nothing to try.
+    w.link.tryNow()
+    await w.settle()
+    expect(w.starts).toHaveLength(2)
+  })
+
+  it('tryNow from a wait tries at once, and a wait after it starts from the first again', async () => {
+    const w = hangingWorld()
+    w.link.keepConnected()
+    for (let tries = 0; tries < 3; tries++) {
+      w.starts.at(-1)?.reject(new LocalHostError('No route to host'))
+      await w.settle()
+      w.timers.fireAll()
+    }
+    w.starts.at(-1)?.reject(new LocalHostError('No route to host'))
+    await w.settle()
+    expect(w.timers.pending()).toEqual([HOST_RETRY_MS * 8])
+    w.link.tryNow()
+    expect(w.starts).toHaveLength(5)
+    expect(w.timers.pending()).toEqual([])
+    w.starts.at(-1)?.reject(new LocalHostError('No route to host'))
+    await w.settle()
+    expect(w.timers.pending()).toEqual([HOST_RETRY_MS])
+  })
+
+  it('letting go ends the try in flight, and no try or failure follows', async () => {
+    const w = hangingWorld()
+    w.link.keepConnected()
+    await w.link.release()
+    expect(w.starts[0]?.signal.aborted).toBe(true)
+    w.link.tryNow()
+    await w.settle()
+    expect(w.starts).toHaveLength(1)
+    expect(w.failures).toEqual([])
+    expect(w.timers.pending()).toEqual([])
+  })
+
   it('tells the host a deliberate quit ends what this device started, never stops it, lets go and connects no more', async () => {
     const connection = new FakeConnection()
     const local = fakeLocalHost(connection, true)
@@ -350,7 +422,7 @@ describe('the link to the local host', () => {
       return { timers, link, starts, connected, firstConnection, outcomes }
     }
 
-    it('starts a new host when a desktop started the one that died, after waits that double up to two minutes, and runs every listener again', async () => {
+    it('starts a new host when a desktop started the one that died, after waits that double up to 15 seconds, and runs every listener again', async () => {
       const w = crashWorld({ startedHost: true })
       await w.link.connection()
       expect(w.starts).toEqual([true])
@@ -362,7 +434,7 @@ describe('the link to the local host', () => {
       expect(w.link.endedOnPurpose()).toBe(false)
       expect(w.link.restartsHost()).toBe(true)
 
-      // Each try that fails waits twice as long before the next, never past two minutes.
+      // Each try that fails waits twice as long before the next, never past 15 seconds.
       const waits: number[] = []
       for (let tries = 0; tries < 12; tries++) {
         expect(w.timers.pending()).toHaveLength(1)
@@ -377,9 +449,9 @@ describe('the link to the local host', () => {
         HOST_RETRY_MS * 8,
         HOST_RETRY_MS * 16,
         HOST_RETRY_MS * 32,
-        HOST_RETRY_MS * 64,
-        HOST_RETRY_MS * 128,
-        HOST_RETRY_MS * 256,
+        RECONNECT_MOST_MS,
+        RECONNECT_MOST_MS,
+        RECONNECT_MOST_MS,
         RECONNECT_MOST_MS,
         RECONNECT_MOST_MS,
         RECONNECT_MOST_MS

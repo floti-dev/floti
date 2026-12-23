@@ -72,6 +72,18 @@ export class RemoteHostError extends Error {
   }
 }
 
+/** The file in a client folder that holds the key pinned for its host (`PINNED_HOST_FILE` in the host's `client.rs`). */
+const PINNED_HOST_FILE = 'host.pub'
+
+/**
+ * Whether this device has pinned a host's key in its client folder `folder`.
+ * Until it has, a bridge learns the key and pins it, so no other may run
+ * beside that one.
+ */
+export function hostKeyPinned(folder: string, deps: Pick<RemoteLauncherDeps, 'platform' | 'exists'>): boolean {
+  return deps.exists(pathsFor(deps.platform).join(folder, PINNED_HOST_FILE))
+}
+
 /** Said for a host that proved another key than the one pinned, when the bridge wrote nothing itself. */
 export const KEY_CHANGED_LINE =
   'The host proved another key than the one this PC pinned for it, so Floti did not connect.'
@@ -169,18 +181,30 @@ export type RemoteLauncherDeps = Pick<LauncherDeps, 'platform' | 'env' | 'exists
 }
 
 /**
- * Ends a bridge and everything it started on this computer: its ssh or
+ * What ends a bridge and everything it started on this computer: its ssh or
  * command, and a ProxyCommand under that ssh. They are this device's own
  * processes; the host is on the other end of the transport and is not one.
+ * Once the bridge has exited it does nothing: its process id may be another's.
  */
-function endBridgeTree(deps: Pick<RemoteLauncherDeps, 'treeKill'>, child: HostChild): void {
-  closeInput(child)
-  if (child.pid === undefined) {
-    child.kill()
-    return
+function bridgeTreeEnder(
+  deps: Pick<RemoteLauncherDeps, 'treeKill'>,
+  child: HostChild,
+  exited: Promise<Exit>
+): () => void {
+  let gone = false
+  void exited.then(() => {
+    gone = true
+  })
+  return () => {
+    closeInput(child)
+    if (gone) return
+    if (child.pid === undefined) {
+      child.kill()
+      return
+    }
+    const kill = deps.treeKill ?? ((pid: number) => treeKill(pid, false))
+    kill(child.pid)
   }
-  const kill = deps.treeKill ?? ((pid: number) => treeKill(pid, false))
-  kill(child.pid)
 }
 
 export interface RemoteTarget {
@@ -277,12 +301,17 @@ export const STOPPED_LINE = 'Stopped before it connected.'
  * a `RemoteHostError` whose line is the one to show.
  *
  * `signal` stops a connection that has not connected yet: the bridge this
- * started ends, and it rejects. Once connected, the signal stops nothing.
+ * started ends, with its ssh or command, and it rejects. Once connected, the
+ * signal stops nothing. `started` is told once that bridge is running.
  */
 export async function startRemoteHost(
   places: HostPlaces,
   deps: RemoteLauncherDeps,
-  target: RemoteTarget & { deviceName: string; signal?: AbortSignal | undefined }
+  target: RemoteTarget & {
+    deviceName: string
+    signal?: AbortSignal | undefined
+    started?: (() => void) | undefined
+  }
 ): Promise<LocalHost> {
   const stopped = (): boolean => target.signal?.aborted === true
   if (stopped()) throw new RemoteHostError(STOPPED_LINE)
@@ -291,14 +320,12 @@ export async function startRemoteHost(
   const { binary, child } = spawned
   const exited = exitOf(child)
   const said = readStandardError(child)
-  // The bridge this started, by its own process: nothing else is stopped.
-  const stop = (): void => {
-    closeInput(child)
-    child.kill()
-  }
+  // The bridge this started and what it runs, by its own process: nothing else is stopped.
+  const stop = bridgeTreeEnder(deps, child, exited)
   target.signal?.addEventListener('abort', stop, { once: true })
+  target.started?.()
   try {
-    return await connectRemote(deps, target, child, exited, said, binary)
+    return await connectRemote(deps, target, child, exited, said, binary, stop)
   } catch (error) {
     if (stopped()) throw new RemoteHostError(STOPPED_LINE)
     throw error
@@ -313,7 +340,8 @@ async function connectRemote(
   child: HostChild,
   exited: Promise<Exit>,
   said: StandardError,
-  binary: string
+  binary: string,
+  endTree: () => void
 ): Promise<LocalHost> {
   const failed = async (): Promise<never> => {
     closeInput(child)
@@ -363,7 +391,7 @@ async function connectRemote(
     },
     kill: () => {
       connection.close()
-      endBridgeTree(deps, child)
+      endTree()
     }
   }
 }
@@ -413,7 +441,7 @@ export async function askRemoteHostRestart(
 }
 
 /**
- * A window's own connection to a remote host main is connected to: a bridge
+ * A window's own connection to a remote host whose key main's link pinned: a bridge
  * of its own through the same transport and the same client folder, so it
  * holds the host to the key main's link pinned, whose frames main pipes to
  * the page unread.
@@ -447,7 +475,7 @@ export function openRemotePageBridge(
       if (open()) stdin?.write(bytes)
     },
     end: () => closeInput(child),
-    kill: () => endBridgeTree(deps, child),
+    kill: bridgeTreeEnder(deps, child, exited),
     ended: exited.then(async (exit) => {
       if (exit.error === undefined && exit.code === BRIDGE_EXIT.closed) return null
       await said.ended

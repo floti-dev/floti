@@ -51,6 +51,8 @@ function world() {
       new Promise<LocalHost>((resolve) => {
         starts.set(host.id, [...(starts.get(host.id) ?? []), resolve])
       }),
+    pinned: () => false,
+    now: () => 0,
     openBridge: () => {
       throw new Error('no page bridge in these tests')
     },

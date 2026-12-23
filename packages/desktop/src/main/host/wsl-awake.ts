@@ -53,7 +53,7 @@ export function createWslKeepAwake(deps: WslKeepAwakeDeps): WslKeepAwake {
   const running = new Map<string, Running>()
 
   const ask = (entry: Running): void => {
-    const { transport, floti, name } = entry.host
+    const { transport, floti } = entry.host
     const through = transport.through
     const windows = through === undefined ? deps.local() : deps.reachedWithSsh(through)
     // Asked once that link connects.
@@ -64,7 +64,8 @@ export function createWslKeepAwake(deps: WslKeepAwakeDeps): WslKeepAwake {
         ...(floti !== undefined ? { floti } : {})
       })
       .catch((error: unknown) => {
-        deps.log(`host: ${through ?? 'this PC'} was not asked to keep ${name} running (${(error as Error).message})`)
+        const pc = through === undefined ? 'this PC' : 'a remote PC'
+        deps.log(`host: ${pc} was not asked to keep a WSL distro running (${(error as Error).message})`)
       })
   }
 

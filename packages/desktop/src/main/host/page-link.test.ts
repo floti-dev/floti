@@ -3,7 +3,7 @@ import type { EventPayload } from '../../shared/ipc'
 import { FakeConnection, fakeLocalHost } from '../../../test/host-connection'
 import { HOST_RETRY_MS, LocalHostRefusedError, type PageBridge } from './launcher'
 import { createHostLink } from './link'
-import { FOREIGN_PAGE, createPageLinks, type FlotiPage, type PageLinksDeps } from './page-link'
+import { FOREIGN_PAGE, PREPARED_ANSWER_MS, PREPARED_KEEP_MS, createPageLinks, type FlotiPage, type PageLinksDeps } from './page-link'
 
 class FakeBridge implements PageBridge {
   readonly written: Uint8Array[] = []
@@ -234,6 +234,141 @@ describe('page opens while this PC’s host cannot be used', () => {
     expect(starts).toBe(2)
     // The window's first open was ended by its second; the others each have a bridge.
     expect(answers.map((answer) => 'connection' in answer)).toEqual([false, true, true])
+    expect(w.bridges).toHaveLength(2)
+  })
+})
+
+describe('a bridge started before a page asks', () => {
+  /** A remote host's bridge, whose processes can be ended at once. */
+  class RemoteBridge extends FakeBridge {
+    killed = false
+    kill(): void {
+      this.killed = true
+      this.end()
+    }
+  }
+
+  function aheadWorld(ready: () => Promise<unknown> = () => Promise.resolve()) {
+    const bridges: RemoteBridge[] = []
+    const timers = new Map<number, { run: () => void; ms: number }>()
+    let next = 1
+    const links = createPageLinks({
+      appVersion: '2.9.0',
+      isFlotiPage: () => true,
+      ready,
+      howEnded: () => ({ planned: false, restarts: false }),
+      openBridge: (data) => {
+        const bridge = new RemoteBridge(data)
+        bridges.push(bridge)
+        return bridge
+      },
+      log: () => undefined,
+      setTimeout: (run, ms) => {
+        timers.set(next, { run, ms })
+        return next++
+      },
+      clearTimeout: (timer) => void timers.delete(timer as number)
+    })
+    return {
+      links,
+      bridges,
+      waits: () => [...timers.values()].map((timer) => timer.ms),
+      fire() {
+        const due = [...timers.values()]
+        timers.clear()
+        for (const timer of due) timer.run()
+      }
+    }
+  }
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve()
+  }
+  const hello = Uint8Array.of(1, 2)
+  const welcome = Uint8Array.of(3, 4)
+
+  it('is the next page’s: its bytes pass as over any other, and the page after it has one of its own', async () => {
+    const w = aheadWorld()
+    w.links.prepare()
+    w.links.prepared()
+    expect(w.waits()).toEqual([PREPARED_KEEP_MS])
+    const page = new FakePage(WINDOW)
+    await w.links.open(page)
+    expect(w.bridges).toHaveLength(1)
+    w.links.send(WINDOW, 1, hello)
+    w.bridges[0]?.data(welcome)
+    expect(w.bridges[0]?.written).toEqual([hello])
+    expect(page.sent).toEqual([{ channel: 'hostLink:data', payload: { connection: 1, bytes: welcome } }])
+    expect(w.waits()).toEqual([])
+    await w.links.open(new FakePage(BACKGROUND))
+    expect(w.bridges).toHaveLength(2)
+  })
+
+  it('that ends or speaks before a page has it is not given to one, and no page hears of it', async () => {
+    for (const spoil of [
+      (bridge: RemoteBridge) => bridge.exit('Connection closed.'),
+      (bridge: RemoteBridge) => bridge.data(welcome)
+    ]) {
+      const w = aheadWorld()
+      w.links.prepare()
+      spoil(w.bridges[0]!)
+      await settle()
+      const page = new FakePage(WINDOW)
+      await w.links.open(page)
+      expect(w.bridges).toHaveLength(2)
+      expect(w.bridges[1]?.killed).toBe(false)
+      expect(page.sent).toEqual([])
+    }
+  })
+
+  it.each([
+    ['ends', (w: ReturnType<typeof aheadWorld>) => w.bridges[0]?.exit('Connection closed.')],
+    ['says nothing for too long', (w: ReturnType<typeof aheadWorld>) => w.fire()]
+  ])('that %s once a page has it is replaced by a new one, given what the page sent, without the page hearing', async (_how, fails) => {
+    const w = aheadWorld()
+    w.links.prepare()
+    const page = new FakePage(WINDOW)
+    await w.links.open(page)
+    expect(w.waits()).toEqual([PREPARED_ANSWER_MS])
+    w.links.send(WINDOW, 1, hello)
+    fails(w)
+    await settle()
+    expect(w.bridges).toHaveLength(2)
+    expect(w.bridges[0]?.killed).toBe(true)
+    expect(w.bridges[1]?.written).toEqual([hello])
+    w.bridges[1]?.data(welcome)
+    expect(page.sent).toEqual([{ channel: 'hostLink:data', payload: { connection: 1, bytes: welcome } }])
+    // Only once: the new one's own end is the page's to hear.
+    w.bridges[1]?.exit('Connection closed.')
+    await settle()
+    expect(w.bridges).toHaveLength(2)
+    expect(page.sent.at(-1)).toMatchObject({ channel: 'hostLink:ended', payload: { why: 'Connection closed.' } })
+  })
+
+  it('that ends once main’s link has gone too is not replaced: the page hears it ended', async () => {
+    let connected = true
+    const w = aheadWorld(() => (connected ? Promise.resolve() : Promise.reject(new Error('not connected'))))
+    w.links.prepare()
+    const page = new FakePage(WINDOW)
+    await w.links.open(page)
+    connected = false
+    w.bridges[0]?.exit('Connection closed.')
+    await settle()
+    expect(w.bridges).toHaveLength(1)
+    expect(page.sent).toMatchObject([{ channel: 'hostLink:ended', payload: { connection: 1, why: 'Connection closed.' } }])
+  })
+
+  it('leaves no process: a page that goes, and a stop, end one still logging in with all it started', async () => {
+    const w = aheadWorld()
+    w.links.prepare()
+    const page = new FakePage(WINDOW)
+    await w.links.open(page)
+    page.leave()
+    expect(w.bridges[0]?.killed).toBe(true)
+    w.links.prepare()
+    await w.links.stop()
+    expect(w.bridges[1]?.killed).toBe(true)
+    // Nothing starts after a stop.
+    w.links.prepare()
     expect(w.bridges).toHaveLength(2)
   })
 })

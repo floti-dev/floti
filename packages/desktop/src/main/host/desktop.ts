@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, existsSync } from 'node:fs'
 import { readFile, rm, writeFile } from 'node:fs/promises'
-import { homedir, hostname, tmpdir } from 'node:os'
+import { homedir, hostname, networkInterfaces, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import {
   finishHostSettingsCarry,
@@ -58,7 +58,15 @@ import { createPageLinks, type PageLinks } from './page-link'
 import { doctorHosts, recordDoctorHosts } from './doctor-hosts'
 import type { PortForwards } from './forwards'
 import { createRemoteHostLinks, type RemoteHostLinks } from './remote'
-import { askRemoteHostRestart, openRemotePageBridge, remoteClientFolder, startRemoteHost, systemWsl } from './remote-launcher'
+import {
+  askRemoteHostRestart,
+  hostKeyPinned,
+  openRemotePageBridge,
+  remoteClientFolder,
+  startRemoteHost,
+  systemWsl
+} from './remote-launcher'
+import { networkAddresses, watchNetwork } from './network-watch'
 import { createRemoteInstaller, spawnTransportRun, type RemoteInstaller } from './remote-install'
 import { createWslKeepAwake } from './wsl-awake'
 import { listWslDistros } from './wsl-distros'
@@ -336,8 +344,9 @@ export function createDesktopRemoteHosts(options: {
   options.localLink.onConnected(() => wsl.localConnected())
   links = createRemoteHostLinks({
     wsl,
-    // A page bridge opens only once this link is connected, so after it too.
-    start: (host) =>
+    // A page bridge opens only once this link's own has started, so after it too.
+    pinned: (host) => hostKeyPinned(folderOf(host.id), programs),
+    start: (host, { signal, started }) =>
       localFloti.after(() =>
         startRemoteHost(
         places(),
@@ -346,7 +355,9 @@ export function createDesktopRemoteHosts(options: {
           folder: folderOf(host.id),
           transport: host.transport,
           floti: host.floti,
-          deviceName: hostname()
+          deviceName: hostname(),
+          signal,
+          started
         }
       )
       ),
@@ -381,6 +392,16 @@ export function createDesktopRemoteHosts(options: {
       powerMonitor.on('resume', listener)
       powerMonitor.on('unlock-screen', listener)
     },
+    onNetworkChange: (listener) => {
+      const stop = watchNetwork({
+        addresses: () => networkAddresses(networkInterfaces()),
+        changed: listener,
+        setInterval: (run, ms) => setInterval(run, ms),
+        clearInterval: (timer) => clearInterval(timer as NodeJS.Timeout)
+      })
+      app.once('will-quit', stop)
+    },
+    now: () => performance.now(),
     isFlotiPage: options.isFlotiPage,
     appVersion: app.getVersion(),
     deviceName: hostname(),
