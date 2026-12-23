@@ -448,7 +448,10 @@ folder (design I12, `src/main/dataFolder.ts`), so its Chromium profile and
   host yet (status 4) or a host it cannot talk to. Then electron-builder's
   own check runs, which the macro still inserts, with the `getProcessInfo.nsh`
   include and `Var pid` that defining the macro drops. A silent install
-  (`/S`) answers OK, as that check does. The uninstaller runs the default
+  (`/S`) answers OK, as that check does, and so does an update that shows the
+  installer's window (`--updated`). Every run but a silent one shows that
+  window, opens Floti at the end and closes once Floti's window is on screen.
+  The uninstaller runs the default
   check alone. The decision is tested in `crates/host` (`update_stop.rs` and
   `tests/it/update_stop.rs`), `install-self` in `tests/it/install_self.rs`;
   nothing in the suite runs an installer. The release's dry run runs it for
@@ -1422,7 +1425,13 @@ the host on this computer, where one runs, is asked as the host itself to
 start the new floti in its place (`host:stop` with reason `relaunch`); `floti
 update` says it is, or why it could not ask. Then the app: while it runs,
 `floti update` says it is waiting for it to quit and looks again each
-second. Then, on macOS, it runs `floti install-self` from
+second. On Windows an app that quit for it is updated in view: the installer
+shows a small dark window with Floti's icon, the step it is at and its own
+progress bar, until the new Floti's window is on screen, which it opens
+itself and brings to the front. So there the host is asked to relaunch as soon
+as the app has quit. `floti update` opens the app itself on macOS and Linux,
+which run no installer, and on Windows when the install failed. Then, on
+macOS, it runs `floti install-self` from
 the new app's floti (`Contents/Resources/floti`), so the Node beside floti
 installed on its own is the new app's; the Windows installer runs it
 itself, and the AppImage's floti is inside its image, so its app runs it
@@ -1437,7 +1446,7 @@ the process that left them is known to have ended.
 
 | | floti | the desktop app | its version |
 |---|---|---|---|
-| Windows | The running `floti.exe` is renamed aside (`floti.old-<pid>-<n>.exe`) and the new one moved into its name, as `install.ps1` and `floti install-self` do (`platform/standalone`); the old copy is removed at once when nothing runs it, else by the next update or install. | The per-user NSIS install, `%LOCALAPPDATA%\Programs\Floti\desktop` (`Floti.exe` beside `Uninstall Floti.exe`), updated by running the release's setup.exe with `/S`. | `DisplayVersion` of the per-user uninstall entry whose `UninstallString` is that install's uninstaller. |
+| Windows | The running `floti.exe` is renamed aside (`floti.old-<pid>-<n>.exe`) and the new one moved into its name, as `install.ps1` and `floti install-self` do (`platform/standalone`); the old copy is removed at once when nothing runs it, else by the next update or install. | The per-user NSIS install, `%LOCALAPPDATA%\Programs\Floti\desktop` (`Floti.exe` beside `Uninstall Floti.exe`), updated by running the release's setup.exe: with `--updated` when the app quit for the update, else with `/S`. | `DisplayVersion` of the per-user uninstall entry whose `UninstallString` is that install's uninstaller. |
 | macOS | Written beside, made executable, stripped of any quarantine flag, renamed over. | `Floti.app` in `~/Applications`, else `/Applications`: the release's zip is unpacked beside it with `ditto -x -k --noqtn` and swapped in by rename. | `CFBundleShortVersionString` in its `Info.plist`. |
 | Linux | Written beside, made executable, renamed over. | The AppImage at `~/Applications/Floti.AppImage` (AppImage's own tools look there, and it is outside the data folder `floti uninstall` keeps), where `floti add desktop` puts it: written beside, made executable, renamed over. | Unknown, so it is always updated. |
 
@@ -1695,7 +1704,8 @@ release from this PC's host, over the window's own connection
   update asks the host to relaunch only once the app is replaced, then runs
   `floti install-self` from the new app's floti (its setup waits for the
   host to welcome it, which a host still on the old floti would refuse when
-  the protocol moved more than a minor), then opens the app again (replaced, or as it was when replacing it failed); on Linux
+  the protocol moved more than a minor), then opens the app again (replaced, or as it was when replacing it failed; on
+  Windows the installer opens it, and the host is asked before it runs); on Linux
   with the display and session-bus variables the app ran with, read from its
   own process, since a host started by the systemd user unit has none. An
   update that fails says its last line in Settings → Updates until the next
