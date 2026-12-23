@@ -352,7 +352,8 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     defaultBackend: host.defaultBackend,
     reachAnywhere: host.reachAnywhere,
     reachSshPort: host.reachSshPort,
-    reachRelay: host.reachRelay
+    reachRelay: host.reachRelay,
+    pushRelay: host.pushRelay
   }
 }
 
@@ -431,6 +432,7 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.reachAnywhere !== undefined) kept.reachAnywhere = patch.reachAnywhere
   if (patch.reachSshPort !== undefined) kept.reachSshPort = patch.reachSshPort
   if (patch.reachRelay !== undefined) kept.reachRelay = patch.reachRelay
+  if (patch.pushRelay !== undefined) kept.pushRelay = patch.pushRelay
   for (const key of HOST_WORKSPACE_KEYS) delete own[key]
   return { host: kept, own }
 }

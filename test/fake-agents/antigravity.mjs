@@ -952,7 +952,7 @@ function drainQueue() {
 function submit(line, key) {
   log.received.push(line)
   log.submitKeys.push(key)
-  if (busy() && line.trim() !== '/idle') {
+  if (busy() && !/^\/idle\b/.test(line.trim())) {
     queuedLines.push(line)
     log.queued.push(line)
     saveLog()
@@ -1150,7 +1150,7 @@ function run(line) {
   if (command === '/idle') {
     const running = runningTurns.find((candidate) => candidate.held)
     if (running === undefined) return answer('no turn is held')
-    return endTurn(running, 'Done.')
+    return endTurn(running, rest || 'Done.')
   }
   if (command === '/wait') {
     toolTurn = true

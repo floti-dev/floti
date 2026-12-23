@@ -227,6 +227,10 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   network posture comment in `shared/ipc.ts` and SPEC 5; change all four
   together. The host's update check is the only request Floti makes on its own
   initiative; the app itself contacts nothing.
+- The push relay (`crates/host/src/push`) is contacted only while a phone is
+  registered for notifications, and gets only the phone's push address and a
+  message sealed for that phone (`floti_protocol::push`). No push address,
+  message text or prompt is logged, put in an error or printed by `Debug`.
 - Reaching a computer from anywhere (`crates/host/src/route`, `crates/route`)
   is off until the user turns it on, and off means no endpoint, socket or
   lookup. Whoever connects proves the address's secret before anything else is

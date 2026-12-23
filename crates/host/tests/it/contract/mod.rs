@@ -6,7 +6,8 @@
 //! real agent, and asserts in Floti's terms what the contract says every
 //! backend does: rules in each of the five modes, status through a blocked
 //! prompt, the conversation id and a resume, a conversation followed and
-//! written to by a client that draws no terminal, each of Floti's tool families
+//! written to by a client that draws no terminal, a phone told of it through
+//! the push relay, each of Floti's tool families
 //! called, a child given a task and stopped, a child started on it from an
 //! agent file by a session on Claude Code, a model and an effort from each
 //! place a launch takes them, a version outside its tested range, a
@@ -72,6 +73,11 @@ macro_rules! contract_suite {
             #[tokio::test(flavor = "multi_thread")]
             async fn a_client_answers_a_prompt_once_and_only_the_one_that_is_open() {
                 scenarios::prompt_answered_by_a_client::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
+            async fn a_phone_that_is_not_looking_is_told_what_the_session_said_and_what_it_asks() {
+                scenarios::told_on_a_phone::<$subject>().await;
             }
 
             #[tokio::test(flavor = "multi_thread")]

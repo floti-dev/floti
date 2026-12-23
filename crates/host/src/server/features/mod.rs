@@ -45,6 +45,8 @@
 //!   `update:install`).
 //! - [`route`]: how the host is reached from anywhere (`route:state`,
 //!   `route:newAddress`).
+//! - [`push`]: the phones told of their sessions while they are not connected
+//!   (`push:register`, `push:unregister`).
 
 mod agent_browser;
 mod agent_desktop;
@@ -62,6 +64,7 @@ mod history;
 mod notices;
 mod plugins;
 mod profiles;
+mod push;
 mod resources;
 mod route;
 mod sessions;
@@ -77,7 +80,7 @@ mod tests;
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use floti_protocol::channel::{Router, StreamChannel, from_payload};
 use floti_protocol::{ClientChannels, PROTOCOL_VERSION, Payload, ProtocolVersion};
@@ -304,21 +307,19 @@ impl Features {
         };
         let resources = resources::Resources::new(&context)?;
         let handle = resources.handle();
-        let sessions = sessions::Sessions::new(&context)?;
+        let focus = Arc::new(Mutex::new(sessions::Focus::default()));
+        let push = push::PushChannels::new(&context, &data, Arc::clone(&focus))?;
+        let sessions = sessions::Sessions::new(&context, Arc::clone(&focus), push.push().clone())?;
         let activity = sessions.activity();
         let browser = Arc::new(BrowserRelay::new(&context.events));
         // Weakly: the host's sessions hold the agent tools, which hold this.
         let devices = Arc::downgrade(&context.hosted);
-        let desktop = Arc::new(DesktopRelay::new(
-            &context.events,
-            sessions.focus(),
-            move |client| {
-                devices
-                    .upgrade()?
-                    .device_of(client)
-                    .map(|device| device.fingerprint())
-            },
-        ));
+        let desktop = Arc::new(DesktopRelay::new(&context.events, focus, move |client| {
+            devices
+                .upgrade()?
+                .device_of(client)
+                .map(|device| device.fingerprint())
+        }));
         let plugin_sessions = Arc::new(plugins::PluginSessions::new(&context.hosted));
         let agent_plugin = agent_plugin::AgentPluginChannels::new(&context.events);
         let host_plugin_tools = Arc::new(HostPluginTools::new(plugins::tool_caller(
@@ -361,6 +362,7 @@ impl Features {
         features.push(Box::new(updates.clone()));
         let route = route::serve(&context, &data)?;
         features.push(Box::new(route.clone()));
+        features.push(Box::new(push));
         Ok(Self {
             features,
             events: context.events,

@@ -71,7 +71,8 @@ use floti_protocol::channels::sessions::{
 use tokio::sync::broadcast::{self, error::RecvError};
 
 use super::blocking::{BlockingRoutes, Keyed, Ordered, earlier_here};
-use super::{Caller, Feature, FeatureContext, Streams, TerminalAttachment};
+use super::{Caller, Feature, FeatureContext, Streams, TerminalAttachment, push};
+use crate::push::Push;
 use crate::server::events::Events;
 use crate::server::hosted::{Closing, Hosted, label_of, session_id};
 use crate::server::records::ExitNotice;
@@ -201,14 +202,30 @@ impl Focus {
     /// is watching nothing. A session a client closed is worth a
     /// notification for nobody.
     pub fn worth_notifying(&self, client: ClientId, id: u64) -> bool {
-        let watched = !self.behind.contains(&client)
-            && self.seen.get(&client).is_some_and(|ids| ids.contains(&id));
-        !self.closed.contains(&id) && !watched
+        !self.closed.contains(&id) && !self.watches(client, id)
+    }
+
+    /// The clients whose user can see session `id`.
+    pub fn watching(&self, id: u64) -> Vec<ClientId> {
+        let clients = self.seen.keys().copied();
+        clients.filter(|client| self.watches(*client, id)).collect()
+    }
+
+    /// Whether `client` has session `id` on screen, its window in front.
+    fn watches(&self, client: ClientId, id: u64) -> bool {
+        !self.behind.contains(&client)
+            && self.seen.get(&client).is_some_and(|ids| ids.contains(&id))
     }
 }
 
 impl Sessions {
-    pub fn new(context: &FeatureContext) -> crate::Result<Self> {
+    /// Keeps what each client has on screen in `focus`, and gives `push` what
+    /// each activity pass finds.
+    pub fn new(
+        context: &FeatureContext,
+        focus: Arc<Mutex<Focus>>,
+        push: Push,
+    ) -> crate::Result<Self> {
         let hosted = Arc::clone(&context.hosted);
         let events = Arc::clone(&context.events);
         events.serve_events::<SessionExit>();
@@ -218,7 +235,7 @@ impl Sessions {
         events.serve_events::<PtermExit>();
 
         let mut tracker = ActivityTracker::default();
-        let first = read_activity(&hosted, &mut tracker);
+        let first = read_activity(&hosted, &mut tracker, &push);
         events.serve_state::<SessionActivityChanged, _>(&first.states)?;
         events.serve_state::<SessionsOverviewChanged, _>(&first.overview)?;
 
@@ -229,7 +246,6 @@ impl Sessions {
             // A reader that has stopped is a host that is stopping.
             let _ = reported.send(());
         });
-        let focus = Arc::new(Mutex::new(Focus::default()));
         tokio::spawn(publish_exits(
             hosted.ledger().exits(),
             Arc::downgrade(&hosted),
@@ -244,6 +260,7 @@ impl Sessions {
         let reader = Arc::new(ActivityReader {
             hosted: Arc::downgrade(&hosted),
             events: Arc::clone(&events),
+            push,
             state: Mutex::new(ActivityState {
                 tracker,
                 last: first,
@@ -273,12 +290,6 @@ impl Sessions {
     /// The activity pass, for what inside the host reads the listing.
     pub fn activity(&self) -> ActivityHandle {
         self.activity.clone()
-    }
-
-    /// What each client has on screen and which was in front last, for the
-    /// floti-desktop relay to choose a window by.
-    pub fn focus(&self) -> Arc<Mutex<Focus>> {
-        Arc::clone(&self.changing.focus)
     }
 
     fn attach_session(
@@ -659,7 +670,7 @@ impl Activity {
     }
 }
 
-fn read_activity(hosted: &Hosted, tracker: &mut ActivityTracker) -> Activity {
+fn read_activity(hosted: &Hosted, tracker: &mut ActivityTracker, push: &Push) -> Activity {
     let views = hosted.views();
     let registries = hosted.registries();
     let mut pass = tracker.pass(&views, &registries, now_ms());
@@ -671,6 +682,8 @@ fn read_activity(hosted: &Hosted, tracker: &mut ActivityTracker) -> Activity {
     hosted.show_prompts(&mut pass.states, &pass.overview);
     // What each agent's child is doing is news for its parent.
     hosted.observe_activity(&views, &pass.states, &pass.overview);
+    // And of any session, for the phones that are not here to see it.
+    push.observe(push::sessions_now(&pass.states, &pass.overview));
     Activity {
         states: pass.states,
         overview: pass.overview,
@@ -687,6 +700,7 @@ fn read_activity(hosted: &Hosted, tracker: &mut ActivityTracker) -> Activity {
 struct ActivityReader {
     hosted: Weak<Hosted>,
     events: Arc<Events>,
+    push: Push,
     /// The joins kept from pass to pass and the last read, behind one lock,
     /// so two reads never interleave.
     state: Mutex<ActivityState>,
@@ -717,7 +731,7 @@ impl ActivityReader {
     fn read_now(&self) -> Option<SessionsOverview> {
         let hosted = self.hosted.upgrade()?;
         let mut state = lock(&self.state);
-        let next = read_activity(&hosted, &mut state.tracker);
+        let next = read_activity(&hosted, &mut state.tracker, &self.push);
         drop(hosted);
         let overview = next.overview.clone();
         state.publish(next, &self.events);
@@ -940,6 +954,7 @@ mod tests {
 
         focus.set(A, [7, 9], None);
         focus.set(B, [9], None);
+        assert_eq!(focus.watching(7), [A]);
         assert!(!focus.worth_notifying(A, 7), "on A's screen");
         assert!(focus.worth_notifying(B, 7), "in a tab B's user cannot see");
         assert!(!focus.worth_notifying(B, 9));
@@ -976,6 +991,7 @@ mod tests {
         assert!(focus.shows_any(A, &[3, 7]));
         assert!(!focus.shows_any(A, &[9]));
         assert!(focus.worth_notifying(A, 7));
+        assert!(focus.watching(7).is_empty());
         // Going behind is no moment in front.
         assert!(focus.fronted(B) > focus.fronted(A));
 

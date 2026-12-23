@@ -468,9 +468,17 @@ export const agentMessages = sqliteTable(
      * When its typing was broken off: a person typed, a prompt opened, or the
      * session or the host ended between two of its parts. It is dropped too.
      */
-    brokenOffAt: text('broken_off_at')
+    brokenOffAt: text('broken_off_at'),
+    /**
+     * What a client that may send one message twice made for it: 32 hex digits.
+     * A session is queued one message for each. Null when it sent none.
+     */
+    once: text('once')
   },
-  (t) => [index('agent_messages_child_idx').on(t.childSessionId, t.deliveredAt, t.droppedAt)]
+  (t) => [
+    index('agent_messages_child_idx').on(t.childSessionId, t.deliveredAt, t.droppedAt),
+    uniqueIndex('agent_messages_once_idx').on(t.childSessionId, t.once)
+  ]
 )
 
 /**

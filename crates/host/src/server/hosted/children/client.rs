@@ -17,15 +17,21 @@
 //! and it is queued with all of them or not at all. An agent that is not known
 //! to take pictures is sent none.
 //!
+//! **Sent once.** A client that may send one text twice, such as an answer
+//! given from a notification while the connection was lost, names it (`once`).
+//! The session it was sent to is never given it again, whatever became of the
+//! first, whose id is the answer.
+//!
 //! **Taken back only while it waits.** A cancel takes its turn with the
 //! typing of the recipient's messages, so a text is either never typed or
 //! was typed whole. The pictures of one taken back are removed.
 
 use std::sync::Arc;
 
+use floti_protocol::Bytes;
 use floti_protocol::channels::common::SessionStatus;
 use floti_protocol::channels::sessions::{
-    ClientMessage, ClientMessageState, MessageWait, SessionPictureRequest,
+    ClientMessage, ClientMessageState, ENQUEUE_ONCE_LEN, MessageWait, SessionPictureRequest,
 };
 use tokio::sync::watch;
 
@@ -33,7 +39,7 @@ use super::pictures::{self, Sent};
 use super::queue::{self, FromClient, Hold, Outcome};
 use super::send::NO_STOP_KEY;
 use crate::agent::transcript::parse_instant;
-use crate::agent::{AgentBackend, AgentInput};
+use crate::agent::{AgentBackend, AgentInput, hex};
 use crate::server::hosted::{Hosted, session_id};
 use crate::server::records;
 use crate::session::SessionId;
@@ -102,25 +108,41 @@ impl Hosted {
 
     /// Queues `text` with the pictures `with`, named by their upload ids, as
     /// session `session`'s next turn and has its queue delivered as far as it
-    /// can be. The message's id. Call it from a blocking thread of a Tokio
-    /// runtime.
+    /// can be. The message's id, or that of the one the session was sent under
+    /// the same `once` before, with nothing queued. Call it from a blocking
+    /// thread of a Tokio runtime.
     ///
     /// # Errors
     ///
     /// A sentence when there is neither text nor a picture, the text is past
     /// [`TEXT_BYTES`], it would take what waits past [`WAITING_BYTES`] or
     /// [`WAITING_PICTURES`], a picture is not here whole, or the session is
-    /// unknown, has ended, or takes no typed turns or no pictures.
+    /// unknown, has ended, or takes no typed turns or no pictures, or when
+    /// `once` is not [`ENQUEUE_ONCE_LEN`] bytes.
     pub(crate) fn enqueue_from_client(
         self: &Arc<Self>,
         session: u64,
         text: &str,
         with: &[String],
+        once: Option<&Bytes>,
     ) -> Result<u64, String> {
         if text.trim().is_empty() && with.is_empty() {
             return Err("There is no text to send.".to_owned());
         }
+        if once.is_some_and(|once| once.0.len() != ENQUEUE_ONCE_LEN) {
+            return Err(format!(
+                "What names a message once is {ENQUEUE_ONCE_LEN} bytes."
+            ));
+        }
+        let once = once.map(|once| hex(&once.0));
         let id = session_id(session).ok_or_else(|| unknown(session))?;
+        // Before anything that may have changed since it was sent first.
+        if let Some(once) = &once
+            && let Some(first) =
+                queue::sent_once(&self.ledger.store(), id, once).map_err(|err| err.to_string())?
+        {
+            return u64::try_from(first).map_err(|err| err.to_string());
+        }
         let queue = |pictures: &[Sent]| {
             let store = self.ledger.store();
             let input = self.running_input(&store, session, id)?;
@@ -129,7 +151,7 @@ impl Hosted {
             } else if input.is_none() {
                 return Err(NOT_AN_AGENT.to_owned());
             }
-            push(&store, id, text, pictures)
+            push(&store, id, text, pictures, once.as_deref())
         };
         let message = if with.is_empty() {
             queue(&[])?
@@ -254,7 +276,13 @@ impl Hosted {
 
 /// Queues a client's `text` with `pictures` for session `id`, where it is not
 /// too long and there is room for it.
-fn push(store: &Store, id: SessionId, text: &str, pictures: &[Sent]) -> Result<i64, String> {
+fn push(
+    store: &Store,
+    id: SessionId,
+    text: &str,
+    pictures: &[Sent],
+    once: Option<&str>,
+) -> Result<i64, String> {
     if text.len() > TEXT_BYTES {
         return Err(format!(
             "The message is too long: at most {} KB is sent at once.",
@@ -276,7 +304,7 @@ fn push(store: &Store, id: SessionId, text: &str, pictures: &[Sent]) -> Result<i
              once. Take a message back, or send this when some have been sent."
         ));
     }
-    queue::push_from_client(store, id, text, pictures).map_err(|err| err.to_string())
+    queue::push_from_client(store, id, text, pictures, once).map_err(|err| err.to_string())
 }
 
 /// Refuses, with a sentence, pictures for a session that takes a turn as
@@ -347,16 +375,16 @@ mod tests {
         let id = SessionId(5);
         // Two bytes a character: bytes are what a frame holds.
         let longest = "é".repeat(TEXT_BYTES / 2);
-        let refused = push(&store, id, &format!("{longest}x"), &[]).unwrap_err();
+        let refused = push(&store, id, &format!("{longest}x"), &[], None).unwrap_err();
         assert!(refused.contains("too long"), "{refused}");
         let queued: Vec<i64> = (0..WAITING_BYTES / TEXT_BYTES)
-            .map(|_| push(&store, id, &longest, &[]).unwrap())
+            .map(|_| push(&store, id, &longest, &[], None).unwrap())
             .collect();
-        let refused = push(&store, id, "x", &[]).unwrap_err();
+        let refused = push(&store, id, "x", &[], None).unwrap_err();
         assert!(refused.contains("Too much is waiting"), "{refused}");
-        push(&store, SessionId(6), "x", &[]).expect("another session has its own room");
+        push(&store, SessionId(6), "x", &[], None).expect("another session has its own room");
         queue::delivered(&store, queued[0]).unwrap();
-        push(&store, id, "x", &[]).expect("one sent makes room");
+        push(&store, id, "x", &[], None).expect("one sent makes room");
     }
 
     #[test]
@@ -371,11 +399,11 @@ mod tests {
             })
             .collect();
         for _ in 0..WAITING_PICTURES / 10 {
-            push(&store, id, "", &ten).unwrap();
+            push(&store, id, "", &ten, None).unwrap();
         }
-        let refused = push(&store, id, "one more", &ten[..1]).unwrap_err();
+        let refused = push(&store, id, "one more", &ten[..1], None).unwrap_err();
         assert!(refused.contains("Too many pictures"), "{refused}");
-        push(&store, id, "words alone", &[]).expect("a text has room");
+        push(&store, id, "words alone", &[], None).expect("a text has room");
     }
 
     #[test]

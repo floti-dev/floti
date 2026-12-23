@@ -1,0 +1,737 @@
+//! What phones are told of the sessions, and once: a pure state machine over
+//! what each session was last known to do and what it does now. Time comes in
+//! as a number, so a test steps it.
+//!
+//! - *Needs you*, for every session, when it starts to wait. It waits
+//!   [`PROMPT_WAIT_MS`] for the prompt it waits on, then goes without; a
+//!   prompt that comes after that is told as more of the same.
+//! - *Finished*, for a session no other session started, when it goes from
+//!   working to idle. It waits [`TEXT_WAIT_MS`] for the turn's last text to be
+//!   in its agent's record, then goes without.
+//! - *Gone*, to the phones that were told, when it does something else or
+//!   ends.
+//!
+//! What was already so when the host started is not told. Which phones there
+//! are to tell is asked at the moment of telling ([`Look`]).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use floti_protocol::channels::sessions::SessionPrompt;
+use floti_protocol::noise::PublicKey;
+use floti_protocol::push::{PUSH_VERSION, PushKind, PushMessage, PushPrompt};
+use floti_protocol::{BackendId, Bytes};
+
+use super::words;
+
+/// How long a wait is held back for the prompt it is about.
+pub const PROMPT_WAIT_MS: u64 = 1_500;
+/// How long the end of a turn is held back for its last text.
+pub const TEXT_WAIT_MS: u64 = 2_000;
+
+/// Phones, by the keys their devices proved.
+pub type Phones = BTreeSet<PublicKey>;
+
+/// What a session does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Doing {
+    Working,
+    Waiting,
+    Idle,
+    Failing,
+}
+
+/// One running session as a pass found it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Now {
+    pub id: u64,
+    /// `None` when that is not known.
+    pub doing: Option<Doing>,
+    /// Since when, in epoch milliseconds.
+    pub since: Option<u64>,
+    pub prompt: Option<SessionPrompt>,
+    /// What it waits on, in its agent's words.
+    pub waiting_for: Option<String>,
+}
+
+/// Which session it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Who {
+    pub name: String,
+    pub agent: BackendId,
+    /// The last name of its folder's path.
+    pub folder: String,
+    /// No other session started it.
+    pub own: bool,
+    /// Its agent's record of what is said can be read.
+    pub read: bool,
+}
+
+/// What the rules ask as they tell something.
+pub trait Look {
+    /// The phones to tell of `session`: every registered one that does not
+    /// have it open on its screen.
+    fn phones(&self, session: u64) -> Phones;
+    /// Which session it is; `None` for what nobody is told of, such as a
+    /// command an agent runs.
+    fn who(&self, session: u64) -> Option<Who>;
+}
+
+/// What is to be done.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Order {
+    Tell {
+        to: Phones,
+        message: Say,
+    },
+    /// Find the last text of a turn that began at `from` and give it to
+    /// [`Rules::text`] with `turn`, by `until`.
+    Read {
+        session: u64,
+        turn: u64,
+        from: u64,
+        until: u64,
+    },
+}
+
+/// A message before it is given its id.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Say {
+    pub session: u64,
+    pub who: Who,
+    pub kind: PushKind,
+    pub at_ms: u64,
+    pub text: Option<String>,
+    pub prompt: Option<PushPrompt>,
+}
+
+impl Say {
+    pub fn message(self, id: Bytes) -> PushMessage {
+        PushMessage {
+            v: PUSH_VERSION,
+            id,
+            at_ms: self.at_ms,
+            session: self.session,
+            name: self.who.name,
+            agent: self.who.agent,
+            folder: self.who.folder,
+            kind: self.kind,
+            text: self.text,
+            cut: false,
+            prompt: self.prompt,
+        }
+    }
+}
+
+/// What a session was last known to do, and what was told of it.
+struct Mark {
+    now: Now,
+    /// It ran when the host started, and what it did then was not known yet.
+    unseen: bool,
+    /// When it last stopped being idle.
+    began: u64,
+    /// When what it does now began, by the messages' clock: each change has a
+    /// higher one than the one before.
+    at: u64,
+    /// Counts what it did, so a text that comes late finds the turn it ended.
+    turn: u64,
+    /// What is held back, and until when.
+    held: Option<(PushKind, u64)>,
+    told: Option<Told>,
+}
+
+struct Told {
+    who: Who,
+    to: Phones,
+}
+
+/// Every running session the host knows.
+#[derive(Default)]
+pub struct Rules {
+    /// When the first pass was.
+    started: Option<u64>,
+    /// When the last pass was.
+    looked: u64,
+    marks: BTreeMap<u64, Mark>,
+}
+
+impl Rules {
+    /// Takes in all running sessions as they are at `at`.
+    pub fn observe(&mut self, sessions: Vec<Now>, at: u64, look: &dyn Look) -> Vec<Order> {
+        let mut orders = Vec::new();
+        let first = self.started.is_none();
+        let started = *self.started.get_or_insert(at);
+        let running: BTreeSet<u64> = sessions.iter().map(|now| now.id).collect();
+        self.marks.retain(|id, mark| {
+            let runs = running.contains(id);
+            if !runs {
+                mark.stamp(at);
+                mark.over(&mut orders);
+            }
+            runs
+        });
+        for now in sessions {
+            let Some(mark) = self.marks.get_mut(&now.id) else {
+                let mut mark = Mark::new(now, self.looked, at);
+                mark.unseen = first && mark.now.doing.is_none();
+                if !first && mark.now.doing == Some(Doing::Waiting) {
+                    mark.news(PushKind::NeedsYou, at, look, &mut orders);
+                }
+                self.marks.insert(mark.now.id, mark);
+                continue;
+            };
+            // One nothing is known of for now is as it was last known.
+            let Some(doing) = now.doing else {
+                continue;
+            };
+            if goes_on(&mark.now, &now) {
+                mark.go_on(now, look, &mut orders);
+                continue;
+            }
+            let was = mark.now.doing;
+            if doing != Doing::Idle && !matches!(was, Some(Doing::Working | Doing::Waiting)) {
+                mark.began = now.since.unwrap_or(self.looked);
+            }
+            let already =
+                std::mem::take(&mut mark.unseen) && now.since.is_none_or(|since| since < started);
+            let news = match doing {
+                Doing::Waiting if !already => Some(PushKind::NeedsYou),
+                // From waiting to idle, the person who was asked broke it off.
+                Doing::Idle if was == Some(Doing::Working) => Some(PushKind::Finished),
+                _ => None,
+            };
+            mark.now = now;
+            mark.turn += 1;
+            mark.held = None;
+            mark.stamp(at);
+            match news {
+                Some(kind) => mark.news(kind, at, look, &mut orders),
+                None => mark.over(&mut orders),
+            }
+        }
+        self.looked = at;
+        orders
+    }
+
+    /// When something held back goes as it is, if anything is.
+    pub fn due(&self) -> Option<u64> {
+        self.marks
+            .values()
+            .filter_map(|mark| mark.held.map(|(_, until)| until))
+            .min()
+    }
+
+    /// Lets go what was held back until `at` or before.
+    pub fn tick(&mut self, at: u64, look: &dyn Look) -> Vec<Order> {
+        let mut orders = Vec::new();
+        for mark in self.marks.values_mut() {
+            if let Some((kind, until)) = mark.held
+                && until <= at
+            {
+                mark.tell(kind, None, look, &mut orders);
+            }
+        }
+        orders
+    }
+
+    /// The last text of the turn an [`Order::Read`] named.
+    pub fn text(&mut self, session: u64, turn: u64, text: String, look: &dyn Look) -> Vec<Order> {
+        let mut orders = Vec::new();
+        if let Some(mark) = self.marks.get_mut(&session)
+            && mark.turn == turn
+            && matches!(mark.held, Some((PushKind::Finished, _)))
+        {
+            mark.tell(PushKind::Finished, Some(text), look, &mut orders);
+        }
+        orders
+    }
+}
+
+impl Mark {
+    fn new(now: Now, looked: u64, at: u64) -> Self {
+        Self {
+            unseen: false,
+            began: now.since.unwrap_or(looked),
+            at,
+            turn: 0,
+            held: None,
+            told: None,
+            now,
+        }
+    }
+
+    /// It does something else from `at` on.
+    fn stamp(&mut self, at: u64) {
+        self.at = at.max(self.at + 1);
+    }
+
+    /// `now` is more of what it did before.
+    fn go_on(&mut self, now: Now, look: &dyn Look, orders: &mut Vec<Order>) {
+        let since = now.since.or(self.now.since);
+        let more = self.now.prompt.is_none() && now.prompt.is_some();
+        // A prompt that is not shown for a moment is the same one after.
+        let prompt = now.prompt.clone().or_else(|| self.now.prompt.take());
+        self.now = Now {
+            since,
+            prompt,
+            ..now
+        };
+        if !more {
+            return;
+        }
+        if self.held.is_some() {
+            self.tell(PushKind::NeedsYou, None, look, orders);
+        } else if let Some(told) = &self.told {
+            // At the same time as what it adds to, which it takes the place of.
+            let to: Phones = told
+                .to
+                .intersection(&look.phones(self.now.id))
+                .copied()
+                .collect();
+            if !to.is_empty() {
+                let message = self.say(PushKind::NeedsYou, told.who.clone(), None);
+                orders.push(Order::Tell { to, message });
+            }
+        }
+    }
+
+    /// There is `kind` to tell, now or once it is whole.
+    fn news(&mut self, kind: PushKind, at: u64, look: &dyn Look, orders: &mut Vec<Order>) {
+        let id = self.now.id;
+        // With nobody to tell, nothing is waited for or read.
+        let who = (!look.phones(id).is_empty())
+            .then(|| look.who(id))
+            .flatten();
+        let until = match (kind, &who) {
+            (PushKind::NeedsYou, Some(_)) if self.now.prompt.is_none() => at + PROMPT_WAIT_MS,
+            (PushKind::Finished, Some(who)) if who.own && who.read => {
+                let until = at + TEXT_WAIT_MS;
+                orders.push(Order::Read {
+                    session: id,
+                    turn: self.turn,
+                    from: self.began,
+                    until,
+                });
+                until
+            }
+            _ => return self.tell(kind, None, look, orders),
+        };
+        self.held = Some((kind, until));
+    }
+
+    /// Tells `kind` now, in the place of whatever was told before.
+    fn tell(
+        &mut self,
+        kind: PushKind,
+        text: Option<String>,
+        look: &dyn Look,
+        orders: &mut Vec<Order>,
+    ) {
+        self.held = None;
+        let to = look.phones(self.now.id);
+        let who = (!to.is_empty())
+            .then(|| look.who(self.now.id))
+            .flatten()
+            .filter(|who| who.own || kind == PushKind::NeedsYou);
+        let Some(who) = who else {
+            return self.over(orders);
+        };
+        if let Some(told) = &mut self.told {
+            told.to = &told.to - &to;
+        }
+        self.over(orders);
+        let message = self.say(kind, who.clone(), text);
+        self.told = Some(Told {
+            who,
+            to: to.clone(),
+        });
+        orders.push(Order::Tell { to, message });
+    }
+
+    /// What was told of it is over.
+    fn over(&mut self, orders: &mut Vec<Order>) {
+        if let Some(Told { who, to }) = self.told.take()
+            && !to.is_empty()
+        {
+            let message = self.say(PushKind::Gone, who, None);
+            orders.push(Order::Tell { to, message });
+        }
+    }
+
+    fn say(&self, kind: PushKind, who: Who, text: Option<String>) -> Say {
+        let prompt = (self.now.prompt.as_ref()).filter(|_| kind == PushKind::NeedsYou);
+        let text = match kind {
+            PushKind::NeedsYou => Some(prompt.map_or_else(
+                || words::waits_on(self.now.waiting_for.as_deref()),
+                words::asks,
+            )),
+            PushKind::Finished => text,
+            PushKind::Gone => None,
+        };
+        Say {
+            session: self.now.id,
+            who,
+            kind,
+            at_ms: self.at,
+            text,
+            prompt: prompt.map(|prompt| PushPrompt {
+                id: prompt.id.clone(),
+                action: prompt.action,
+                answers: prompt.answers.clone(),
+            }),
+        }
+    }
+}
+
+/// Whether `now` is the same turn, wait or rest as `before`, and not another
+/// of its kind.
+fn goes_on(before: &Now, now: &Now) -> bool {
+    let same_time = match (before.since, now.since) {
+        (Some(before), Some(now)) => before == now,
+        _ => true,
+    };
+    before.doing == now.doing
+        && match (now.doing, &before.prompt, &now.prompt) {
+            (Some(Doing::Waiting), Some(before), Some(now)) => before.id == now.id,
+            (Some(Doing::Waiting), _, _) => same_time,
+            _ => true,
+        }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use floti_protocol::channels::sessions::{PromptAction, PromptAnswer};
+
+    use super::*;
+
+    const ID: u64 = 1;
+
+    fn phone(number: u8) -> PublicKey {
+        PublicKey::from_bytes([number; 32])
+    }
+
+    /// The phones there are, and what the session is.
+    struct World {
+        rules: Rules,
+        at: u64,
+        phones: Phones,
+        who: Option<Who>,
+        asked: RefCell<usize>,
+    }
+
+    impl Look for World {
+        fn phones(&self, _session: u64) -> Phones {
+            self.phones.clone()
+        }
+
+        fn who(&self, _session: u64) -> Option<Who> {
+            *self.asked.borrow_mut() += 1;
+            self.who.clone()
+        }
+    }
+
+    impl World {
+        /// One session, doing `doing` as the host starts, and two phones.
+        fn new(doing: Option<Doing>) -> Self {
+            let mut world = Self {
+                rules: Rules::default(),
+                at: 10_000,
+                phones: Phones::from([phone(1), phone(2)]),
+                who: Some(Who {
+                    name: "checkout".to_owned(),
+                    agent: BackendId::claude_code(),
+                    folder: "shop".to_owned(),
+                    own: true,
+                    read: true,
+                }),
+                asked: RefCell::default(),
+            };
+            assert!(world.sees(now(doing, 1)).is_empty(), "told at the start");
+            world
+        }
+
+        fn step(&mut self, orders: impl FnOnce(&mut Rules, u64, &Self) -> Vec<Order>) -> Vec<Said> {
+            let mut rules = std::mem::take(&mut self.rules);
+            let orders = orders(&mut rules, self.at, self);
+            self.rules = rules;
+            orders.into_iter().map(Said::from).collect()
+        }
+
+        /// A pass, a second after the last.
+        fn passes(&mut self, sessions: Vec<Now>) -> Vec<Said> {
+            self.at += 1_000;
+            self.step(|rules, at, look| rules.observe(sessions, at, look))
+        }
+
+        fn sees(&mut self, now: Now) -> Vec<Said> {
+            self.passes(vec![now])
+        }
+
+        /// The clock stands where what is held back is due.
+        fn waits(&mut self) -> Vec<Said> {
+            let due = self.rules.due().expect("something is held back");
+            self.at = due - 1;
+            assert!(self.step(|rules, at, look| rules.tick(at, look)).is_empty());
+            self.at = due;
+            self.step(|rules, at, look| rules.tick(at, look))
+        }
+
+        fn text(&mut self, turn: u64, text: &str) -> Vec<Said> {
+            self.step(|rules, _, look| rules.text(ID, turn, text.to_owned(), look))
+        }
+    }
+
+    /// An order, as short as a test reads it.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Said {
+        Tell(Vec<u8>, PushKind, Option<String>),
+        Read { turn: u64, from: u64 },
+    }
+
+    impl From<Order> for Said {
+        fn from(order: Order) -> Self {
+            match order {
+                Order::Tell { to, message } => Self::Tell(
+                    to.iter().map(|phone| phone.as_bytes()[0]).collect(),
+                    message.kind,
+                    message.text,
+                ),
+                Order::Read { turn, from, .. } => Self::Read { turn, from },
+            }
+        }
+    }
+
+    fn told(to: &[u8], kind: PushKind, text: Option<&str>) -> Vec<Said> {
+        vec![Said::Tell(to.to_vec(), kind, text.map(str::to_owned))]
+    }
+
+    fn needs_you(text: &str) -> Vec<Said> {
+        told(&[1, 2], PushKind::NeedsYou, Some(text))
+    }
+
+    fn gone() -> Vec<Said> {
+        told(&[1, 2], PushKind::Gone, None)
+    }
+
+    fn now(doing: Option<Doing>, since: u64) -> Now {
+        Now {
+            id: ID,
+            doing,
+            since: Some(since),
+            prompt: None,
+            waiting_for: (doing == Some(Doing::Waiting)).then(|| "question".to_owned()),
+        }
+    }
+
+    fn does(doing: Doing, since: u64) -> Now {
+        now(Some(doing), since)
+    }
+
+    fn asks(prompt: &str, since: u64) -> Now {
+        Now {
+            prompt: Some(SessionPrompt {
+                id: prompt.to_owned(),
+                action: PromptAction::Run,
+                tool: "Bash".to_owned(),
+                text: format!("do {prompt}"),
+                description: None,
+                edits: None,
+                answers: vec![PromptAnswer::AllowOnce, PromptAnswer::Deny],
+            }),
+            ..does(Doing::Waiting, since)
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_turn_is_told_once_with_its_last_text_and_goes_as_work_goes_on() {
+        let mut world = World::new(Some(Doing::Idle));
+        assert!(world.sees(does(Doing::Working, 500)).is_empty());
+        let read = world.sees(does(Doing::Idle, 900));
+        assert_eq!(read, [Said::Read { turn: 2, from: 500 }]);
+        assert!(world.text(1, "of another turn").is_empty());
+        let finished = told(&[1, 2], PushKind::Finished, Some("All green."));
+        assert_eq!(world.text(2, "All green."), finished);
+        assert!(world.text(2, "All green.").is_empty());
+        assert_eq!(world.rules.due(), None);
+        assert!(world.sees(does(Doing::Idle, 900)).is_empty());
+        assert_eq!(world.sees(does(Doing::Working, 950)), gone());
+        assert!(world.sees(does(Doing::Working, 950)).is_empty());
+    }
+
+    #[test]
+    fn a_text_that_does_not_come_is_not_waited_for_and_one_that_cannot_is_not_asked_for() {
+        let mut world = World::new(Some(Doing::Working));
+        world.sees(does(Doing::Idle, 2));
+        assert_eq!(world.rules.due(), Some(world.at + TEXT_WAIT_MS));
+        assert_eq!(world.waits(), told(&[1, 2], PushKind::Finished, None));
+        assert!(world.text(1, "too late").is_empty());
+
+        let mut world = World::new(Some(Doing::Working));
+        world.who.as_mut().unwrap().read = false;
+        let finished = told(&[1, 2], PushKind::Finished, None);
+        assert_eq!(world.sees(does(Doing::Idle, 2)), finished);
+    }
+
+    #[test]
+    fn a_turn_that_asked_on_its_way_is_read_from_where_it_began() {
+        let mut world = World::new(Some(Doing::Idle));
+        world.sees(does(Doing::Working, 100));
+        world.sees(asks("a", 200));
+        world.sees(does(Doing::Working, 300));
+        let read = world.sees(does(Doing::Idle, 400));
+        assert_eq!(read, [Said::Read { turn: 4, from: 100 }]);
+    }
+
+    #[test]
+    fn a_wait_is_told_with_its_prompt_at_once_or_held_for_it() {
+        let mut world = World::new(Some(Doing::Working));
+        assert_eq!(world.sees(asks("a", 2)), needs_you("Wants to run do a"));
+        assert!(world.sees(asks("a", 2)).is_empty());
+
+        let mut world = World::new(Some(Doing::Working));
+        assert!(world.sees(does(Doing::Waiting, 2)).is_empty());
+        assert_eq!(world.rules.due(), Some(world.at + PROMPT_WAIT_MS));
+        assert_eq!(world.sees(asks("a", 2)), needs_you("Wants to run do a"));
+        assert_eq!(world.rules.due(), None);
+    }
+
+    #[test]
+    fn a_prompt_that_comes_late_is_told_as_more_of_the_same() {
+        let mut world = World::new(Some(Doing::Working));
+        world.sees(does(Doing::Waiting, 2));
+        let times = RefCell::new(Vec::new());
+        let time = |world: &mut World, now: Option<Now>| {
+            let at = world.rules.due().unwrap_or(world.at + 1_000);
+            let mut rules = std::mem::take(&mut world.rules);
+            let orders = match now {
+                Some(now) => rules.observe(vec![now], at, world),
+                None => rules.tick(at, world),
+            };
+            world.rules = rules;
+            world.at = at;
+            for order in &orders {
+                if let Order::Tell { message, .. } = order {
+                    times.borrow_mut().push(message.at_ms);
+                }
+            }
+            orders.into_iter().map(Said::from).collect::<Vec<_>>()
+        };
+        assert_eq!(time(&mut world, None), needs_you("Waiting on a question"));
+        let more = time(&mut world, Some(asks("a", 2)));
+        assert_eq!(more, needs_you("Wants to run do a"));
+        // Not shown for a moment, and then the same.
+        assert!(time(&mut world, Some(does(Doing::Waiting, 2))).is_empty());
+        assert!(time(&mut world, Some(asks("a", 2))).is_empty());
+        // Another one takes its place.
+        let next = time(&mut world, Some(asks("b", 2)));
+        assert_eq!(next, needs_you("Wants to run do b"));
+        assert_eq!(time(&mut world, Some(does(Doing::Idle, 3))), gone());
+        let times = times.into_inner();
+        assert_eq!(times[0], times[1], "one wait");
+        assert!(times[1] < times[2] && times[2] < times[3], "{times:?}");
+    }
+
+    #[test]
+    fn what_is_dealt_with_while_it_is_held_back_is_never_told() {
+        let mut world = World::new(Some(Doing::Working));
+        assert!(world.sees(does(Doing::Waiting, 2)).is_empty());
+        assert!(world.sees(does(Doing::Working, 3)).is_empty());
+        assert_eq!(world.sees(does(Doing::Idle, 4)).len(), 1, "a read");
+        assert!(world.sees(does(Doing::Working, 5)).is_empty());
+        assert_eq!(world.rules.due(), None);
+        // What was told before a wait that was held back goes with it.
+        world.sees(asks("a", 6));
+        assert!(world.sees(does(Doing::Waiting, 7)).is_empty());
+        assert_eq!(world.sees(does(Doing::Working, 8)), gone());
+    }
+
+    #[test]
+    fn a_prompt_that_is_broken_off_and_a_turn_that_fails_have_finished_nothing() {
+        let mut world = World::new(Some(Doing::Working));
+        world.sees(asks("a", 2));
+        assert_eq!(world.sees(does(Doing::Idle, 3)), gone());
+        world.sees(does(Doing::Working, 4));
+        assert!(world.sees(does(Doing::Failing, 5)).is_empty());
+        assert!(world.sees(does(Doing::Idle, 6)).is_empty());
+    }
+
+    #[test]
+    fn a_session_another_started_is_told_of_only_when_it_needs_a_person() {
+        let mut world = World::new(Some(Doing::Working));
+        world.who.as_mut().unwrap().own = false;
+        assert!(world.sees(does(Doing::Idle, 2)).is_empty());
+        assert!(world.sees(does(Doing::Working, 3)).is_empty());
+        assert_eq!(world.sees(asks("a", 4)), needs_you("Wants to run do a"));
+        // And of a command nothing is told.
+        world.sees(does(Doing::Working, 5));
+        world.who = None;
+        assert!(world.sees(asks("b", 6)).is_empty());
+    }
+
+    #[test]
+    fn what_was_so_when_the_host_started_is_not_told_though_it_is_learned_late() {
+        let mut world = World::new(Some(Doing::Waiting));
+        assert!(world.sees(does(Doing::Waiting, 1)).is_empty());
+
+        // It waited before the host started, and it did not.
+        let mut world = World::new(None);
+        assert!(world.sees(asks("a", 1)).is_empty());
+        let mut world = World::new(None);
+        let since = world.at + 1;
+        assert_eq!(world.sees(asks("a", since)).len(), 1);
+    }
+
+    #[test]
+    fn a_session_that_began_since_is_told_of_when_it_asks_and_when_it_ends() {
+        let mut world = World::new(Some(Doing::Idle));
+        world.passes(Vec::new());
+        assert_eq!(world.sees(asks("a", 2)), needs_you("Wants to run do a"));
+        assert_eq!(world.passes(Vec::new()), gone());
+        assert!(world.sees(now(None, 3)).is_empty());
+        assert_eq!(world.sees(asks("b", 4)), needs_you("Wants to run do b"));
+        // Not known for a moment is as it was.
+        assert!(world.sees(now(None, 5)).is_empty());
+        assert!(world.sees(asks("b", 4)).is_empty());
+    }
+
+    #[test]
+    fn a_phone_with_the_session_open_is_not_told_and_what_it_was_told_before_goes() {
+        let mut world = World::new(Some(Doing::Working));
+        world.phones.remove(&phone(1));
+        let one = told(&[2], PushKind::NeedsYou, Some("Wants to run do a"));
+        assert_eq!(world.sees(asks("a", 2)), one);
+        // Closed later, the same wait is not news to it.
+        world.phones.insert(phone(1));
+        assert!(world.sees(asks("a", 2)).is_empty());
+        assert_eq!(
+            world.sees(does(Doing::Working, 3)),
+            told(&[2], PushKind::Gone, None)
+        );
+
+        assert_eq!(world.sees(asks("b", 4)), needs_you("Wants to run do b"));
+        world.phones.remove(&phone(2));
+        let mut both = told(&[2], PushKind::Gone, None);
+        both.extend(told(&[1], PushKind::NeedsYou, Some("Wants to run do c")));
+        assert_eq!(world.sees(asks("c", 5)), both);
+    }
+
+    #[test]
+    fn with_no_phone_to_tell_nothing_is_held_back_read_or_asked() {
+        let mut world = World::new(Some(Doing::Working));
+        let phones = std::mem::take(&mut world.phones);
+        for now in [
+            does(Doing::Idle, 2),
+            does(Doing::Working, 3),
+            does(Doing::Waiting, 4),
+        ] {
+            assert!(world.sees(now).is_empty());
+            assert_eq!(world.rules.due(), None);
+        }
+        assert_eq!(*world.asked.borrow(), 0);
+        // One that registers now is not told of what was so before it did.
+        world.phones = phones;
+        assert!(world.sees(does(Doing::Waiting, 4)).is_empty());
+        assert!(world.sees(does(Doing::Working, 5)).is_empty());
+    }
+}

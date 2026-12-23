@@ -110,7 +110,10 @@ through your own ssh, or the command you gave. With Reach this computer
 from anywhere on, which it is not until you turn it on, the host contacts
 all of iroh's public relays to find the nearest and stays connected to that
 one, or uses only your own relay if you set one. A relay passes your phone's
-traffic on and cannot read it.**
+traffic on and cannot read it. While a phone of yours has notifications on,
+the host sends each one to Floti's push relay, or to the one you set, which
+hands it to Google's push service for that phone. Both see that a message
+was sent and when, and only the phone can read it.**
 
 **Floti listens only on this machine.** Its windows reach the local host over
 the host's local socket, which only your OS account can open. The local host
