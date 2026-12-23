@@ -10,11 +10,12 @@
     "main": {
       "title": "My plugin",
       "entry": "pages/panel.html",
+      "mobile": true,
       "actions": [{ "id": "open", "title": "Open a tab", "icon": "plus" }]
     }
   },
   "tabs": {
-    "page": { "title": "Page", "entry": "pages/tab.html" }
+    "page": { "title": "Page", "entry": "pages/tab.html", "mobile": true }
   },
   "background": "background/main.js",
   "commands": [{ "id": "open", "title": "Open a tab", "tab": "page" }]

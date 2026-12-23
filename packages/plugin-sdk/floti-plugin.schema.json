@@ -49,6 +49,11 @@
     "rail": {
       "type": "object",
       "description": "A rail icon that opens one of the panels in the sidebar.",
+      "not": {
+        "required": [
+          "mobile"
+        ]
+      },
       "required": [
         "title",
         "panel"
@@ -101,6 +106,11 @@
                 "title",
                 "icon"
               ],
+              "not": {
+                "required": [
+                  "mobile"
+                ]
+              },
               "properties": {
                 "id": {
                   "$ref": "#/$defs/name"
@@ -129,6 +139,11 @@
                 }
               }
             }
+          },
+          "mobile": {
+            "type": "boolean",
+            "default": false,
+            "description": "The page works on a phone, so Floti's phone app shows it. It is drawn there with data-touch on <html>."
           }
         }
       }
@@ -155,6 +170,11 @@
           },
           "entry": {
             "$ref": "#/$defs/htmlEntry"
+          },
+          "mobile": {
+            "type": "boolean",
+            "default": false,
+            "description": "The page works on a phone, so Floti's phone app shows it. It is drawn there with data-touch on <html>."
           }
         }
       }
@@ -174,6 +194,11 @@
       "description": "Entries in the command palette (Ctrl+Shift+P, or Cmd+Shift+P on macOS).",
       "items": {
         "type": "object",
+        "not": {
+          "required": [
+            "mobile"
+          ]
+        },
         "required": [
           "id",
           "title"

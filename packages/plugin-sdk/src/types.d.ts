@@ -93,6 +93,11 @@ export interface PanelSpec {
   entry: string
   /** Icon buttons in the sidebar header. A press arrives as the `action` event. */
   actions?: PanelActionSpec[]
+  /**
+   * The page works on a phone, so Floti's phone app shows it. False when left
+   * out. It is drawn there with `data-touch` on `<html>`.
+   */
+  mobile?: boolean
 }
 
 /** The icons a panel action may use: Floti's own, so the header looks like every other header. */
@@ -120,6 +125,11 @@ export interface TabSpec {
   /** The tab's title until the page sets its own with `floti.surface.setTitle`. */
   title: string
   entry: string
+  /**
+   * The page works on a phone, so Floti's phone app shows it. False when left
+   * out. It is drawn there with `data-touch` on `<html>`.
+   */
+  mobile?: boolean
 }
 
 export interface CommandSpec {

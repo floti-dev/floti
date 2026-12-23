@@ -18,6 +18,11 @@
  *   padding. Naming Tailwind's layers here is what places `floti` between them;
  *   the plugin's own `@layer` statement later cannot reorder layers already
  *   declared. On a page without Tailwind the four names are empty layers.
+ *
+ * Sizes are variables, and a client drawn on a phone sets `data-touch` on
+ * `<html>`, which gives them their sizes for a finger. Without the attribute
+ * nothing here differs. A rule for the pointer resting on something is under
+ * `(hover: hover)`: a touch screen would keep it on after a tap.
  */
 @layer theme, base, floti, components, utilities;
 
@@ -31,12 +36,48 @@
     /* Density: how tightly repeated rows pack. Text and controls never move. */
     --floti-row-y: 6px;
     --floti-line: 26px;
+    /* Text, by what it is for. */
+    --floti-text-body: 13px;
+    --floti-text-control: 12px;
+    --floti-text-field: 12px;
+    --floti-text-hint: 12px;
+    --floti-text-small: 11px;
+    --floti-text-caps: 10px;
+    --floti-text-mono: 11.5px;
+    /* The heights of what is pressed, and the glyphs in it. */
+    --floti-control: 28px;
+    --floti-icon-control: 24px;
+    --floti-glyph: 14px;
+    --floti-row-min: auto;
+    /* What the screen's rounded corners and system bars cover. */
+    --floti-safe-top: env(safe-area-inset-top, 0px);
+    --floti-safe-right: env(safe-area-inset-right, 0px);
+    --floti-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --floti-safe-left: env(safe-area-inset-left, 0px);
     accent-color: var(--floti-accent);
   }
 
   :root[data-density='compact'] {
     --floti-row-y: 3px;
     --floti-line: 22px;
+  }
+
+  /* After the density, which a finger has no use for. A field's text is 16px,
+   * under which iOS zooms the page into it. */
+  :root[data-touch] {
+    --floti-row-y: 10px;
+    --floti-line: 48px;
+    --floti-text-body: 15px;
+    --floti-text-control: 15px;
+    --floti-text-field: 16px;
+    --floti-text-hint: 14px;
+    --floti-text-small: 13px;
+    --floti-text-caps: 11px;
+    --floti-text-mono: 13px;
+    --floti-control: 48px;
+    --floti-icon-control: 48px;
+    --floti-glyph: 20px;
+    --floti-row-min: 48px;
   }
 
   :where(html, body) {
@@ -50,7 +91,7 @@
     background: var(--floti-surface);
     color: var(--floti-fg);
     font-family: var(--floti-font-sans);
-    font-size: 13px;
+    font-size: var(--floti-text-body);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -90,62 +131,74 @@
     scrollbar-color: var(--floti-border-strong) transparent;
   }
 
-  /* Every select opens its list as Floti's menus do (DESIGN.md "Select"):
-   * `base-select` hands the list to CSS and keeps the keyboard native. */
-  :where(select),
-  ::picker(select) {
-    appearance: base-select;
-  }
+  @supports (appearance: base-select) {
+    /* Every select opens its list as Floti's menus do (DESIGN.md "Select"):
+     * `base-select` hands the list to CSS and keeps the keyboard native. */
+    :where(select),
+    ::picker(select) {
+      appearance: base-select;
+    }
 
-  :where(select) {
-    align-items: center;
-  }
+    :where(select) {
+      align-items: center;
+    }
 
-  :where(select)::picker-icon {
-    color: var(--floti-fg-subtle);
-  }
+    :where(select)::picker-icon {
+      color: var(--floti-fg-subtle);
+    }
 
-  ::picker(select) {
-    margin-block: 4px;
-    padding: 4px;
-    border: 1px solid var(--floti-border-strong);
-    border-radius: var(--floti-radius-well);
-    background: var(--floti-surface-raised);
-    color: var(--floti-fg);
-    box-shadow: none;
-    max-block-size: min(360px, 60vh);
-  }
+    ::picker(select) {
+      margin-block: 4px;
+      padding: 4px;
+      border: 1px solid var(--floti-border-strong);
+      border-radius: var(--floti-radius-well);
+      background: var(--floti-surface-raised);
+      color: var(--floti-fg);
+      box-shadow: none;
+      max-block-size: min(360px, 60vh);
+    }
 
-  :where(select) option {
-    min-block-size: 28px;
-    padding: 0 8px;
-    border-radius: var(--floti-radius);
-    background: transparent;
-    color: var(--floti-fg);
-    font-size: 12px;
-  }
+    :where(select) option {
+      min-block-size: var(--floti-control);
+      padding: 0 8px;
+      border-radius: var(--floti-radius);
+      background: transparent;
+      color: var(--floti-fg);
+      font-size: var(--floti-text-control);
+    }
 
-  :where(select) option:hover,
-  :where(select) option:focus-visible {
-    background: var(--floti-hover);
-    outline: none;
-  }
+    :where(select) option:focus-visible {
+      background: var(--floti-hover);
+      outline: none;
+    }
 
-  :where(select) option:checked {
-    background: var(--floti-accent-soft);
-  }
+    @media (hover: hover) {
+      :where(select) option:hover {
+        background: var(--floti-hover);
+      }
+    }
 
-  :where(select) option:checked:hover,
-  :where(select) option:checked:focus-visible {
-    background: var(--floti-accent-soft-hover);
-  }
+    :where(select) option:checked {
+      background: var(--floti-accent-soft);
+    }
 
-  :where(select) option::checkmark {
-    display: none;
-  }
+    :where(select) option:checked:focus-visible {
+      background: var(--floti-accent-soft-hover);
+    }
 
-  :where(select) option:disabled {
-    color: var(--floti-fg-subtle);
+    @media (hover: hover) {
+      :where(select) option:checked:hover {
+        background: var(--floti-accent-soft-hover);
+      }
+    }
+
+    :where(select) option::checkmark {
+      display: none;
+    }
+
+    :where(select) option:disabled {
+      color: var(--floti-fg-subtle);
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -157,21 +210,23 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    height: 28px;
+    height: var(--floti-control);
     padding: 0 10px;
     border: 1px solid var(--floti-border-strong);
     border-radius: var(--floti-radius-well);
     background: transparent;
     color: var(--floti-fg);
     font: inherit;
-    font-size: 12px;
+    font-size: var(--floti-text-control);
     line-height: 1;
     white-space: nowrap;
     transition: background-color 120ms, color 120ms, border-color 120ms;
   }
 
-  .floti-button:hover:not(:disabled) {
-    background: var(--floti-hover);
+  @media (hover: hover) {
+    .floti-button:hover:not(:disabled) {
+      background: var(--floti-hover);
+    }
   }
 
   .floti-button[data-variant='primary'] {
@@ -179,8 +234,10 @@
     color: var(--floti-accent-text);
   }
 
-  .floti-button[data-variant='primary']:hover:not(:disabled) {
-    background: var(--floti-accent-soft);
+  @media (hover: hover) {
+    .floti-button[data-variant='primary']:hover:not(:disabled) {
+      background: var(--floti-accent-soft);
+    }
   }
 
   .floti-button[data-variant='ghost'] {
@@ -188,8 +245,10 @@
     color: var(--floti-fg-muted);
   }
 
-  .floti-button[data-variant='ghost']:hover:not(:disabled) {
-    color: var(--floti-fg);
+  @media (hover: hover) {
+    .floti-button[data-variant='ghost']:hover:not(:disabled) {
+      color: var(--floti-fg);
+    }
   }
 
   .floti-button[data-variant='danger'] {
@@ -197,8 +256,10 @@
     color: var(--floti-danger);
   }
 
-  .floti-button[data-variant='danger']:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--floti-danger) 10%, transparent);
+  @media (hover: hover) {
+    .floti-button[data-variant='danger']:hover:not(:disabled) {
+      background: color-mix(in srgb, var(--floti-danger) 10%, transparent);
+    }
   }
 
   /* Disabled keeps its outline at reduced opacity; it never swaps to a grey fill. */
@@ -209,8 +270,8 @@
 
   .floti-button svg,
   .floti-icon-button svg {
-    width: 14px;
-    height: 14px;
+    width: var(--floti-glyph);
+    height: var(--floti-glyph);
     flex-shrink: 0;
   }
 
@@ -218,8 +279,8 @@
     display: inline-grid;
     flex-shrink: 0;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: var(--floti-icon-control);
+    height: var(--floti-icon-control);
     padding: 0;
     border: 0;
     border-radius: var(--floti-radius-well);
@@ -228,9 +289,11 @@
     transition: background-color 120ms, color 120ms;
   }
 
-  .floti-icon-button:hover:not(:disabled) {
-    background: var(--floti-hover);
-    color: var(--floti-fg);
+  @media (hover: hover) {
+    .floti-icon-button:hover:not(:disabled) {
+      background: var(--floti-hover);
+      color: var(--floti-fg);
+    }
   }
 
   .floti-icon-button[aria-pressed='true'] {
@@ -251,13 +314,13 @@
     background: var(--floti-surface-sunken);
     color: var(--floti-fg);
     font: inherit;
-    font-size: 12px;
+    font-size: var(--floti-text-field);
     transition: border-color 120ms;
   }
 
   .floti-input,
   .floti-select {
-    height: 28px;
+    height: var(--floti-control);
     padding: 0 8px;
   }
 
@@ -274,10 +337,12 @@
     color: var(--floti-fg-subtle);
   }
 
-  .floti-input:hover:not(:disabled, :focus-visible),
-  .floti-select:hover:not(:disabled, :focus-visible),
-  .floti-textarea:hover:not(:disabled, :focus-visible) {
-    border-color: var(--floti-border-strong);
+  @media (hover: hover) {
+    .floti-input:hover:not(:disabled, :focus-visible),
+    .floti-select:hover:not(:disabled, :focus-visible),
+    .floti-textarea:hover:not(:disabled, :focus-visible) {
+      border-color: var(--floti-border-strong);
+    }
   }
 
   .floti-input:disabled,
@@ -294,6 +359,22 @@
 
   .floti-select {
     padding-right: 4px;
+  }
+
+  /* An engine without `base-select` draws a select's list itself, and the
+   * field keeps Floti's well with a mark at its end. */
+  @supports not (appearance: base-select) {
+    .floti-select {
+      appearance: none;
+      padding-right: 28px;
+      background-image: linear-gradient(45deg, transparent 50%, var(--floti-fg-subtle) 50%),
+        linear-gradient(-45deg, transparent 50%, var(--floti-fg-subtle) 50%);
+      background-position:
+        right 15px center,
+        right 10px center;
+      background-size: 5px 5px;
+      background-repeat: no-repeat;
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -315,6 +396,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+    min-height: var(--floti-row-min);
     padding: var(--floti-row-y) 8px;
     border: 0;
     border-radius: var(--floti-radius-well);
@@ -329,16 +411,20 @@
     width: 100%;
   }
 
-  .floti-row:is(button, a, [role='option'], [role='button'], [tabindex]):hover {
-    background: var(--floti-hover);
+  @media (hover: hover) {
+    .floti-row:is(button, a, [role='option'], [role='button'], [tabindex]):hover {
+      background: var(--floti-hover);
+    }
   }
 
   .floti-row:is([aria-selected='true'], [aria-current]:not([aria-current='false'])) {
     background: var(--floti-accent-soft);
   }
 
-  .floti-row:is([aria-selected='true'], [aria-current]:not([aria-current='false'])):hover {
-    background: var(--floti-accent-soft-hover);
+  @media (hover: hover) {
+    .floti-row:is([aria-selected='true'], [aria-current]:not([aria-current='false'])):hover {
+      background: var(--floti-accent-soft-hover);
+    }
   }
 
   .floti-row:is([aria-selected='true'], [aria-current]:not([aria-current='false']))::before {
@@ -363,7 +449,7 @@
     flex-shrink: 0;
     align-items: center;
     gap: 4px;
-    font-size: 11px;
+    font-size: var(--floti-text-small);
     line-height: 15px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -426,7 +512,7 @@
     border: 1px solid var(--floti-border-strong);
     border-radius: 9999px;
     color: var(--floti-fg-muted);
-    font-size: 11px;
+    font-size: var(--floti-text-small);
     line-height: 15px;
     white-space: nowrap;
   }
@@ -529,7 +615,7 @@
   /* The caps label over a section. The one place weight goes past 500. */
   .floti-caps {
     color: var(--floti-fg-subtle);
-    font-size: 10px;
+    font-size: var(--floti-text-caps);
     font-weight: 600;
     letter-spacing: 0.07em;
     line-height: 1.4;
@@ -539,13 +625,13 @@
   /* A row's second line, a hint, a timestamp. */
   .floti-meta {
     color: var(--floti-fg-muted);
-    font-size: 11px;
+    font-size: var(--floti-text-small);
   }
 
   /* Machine data: a path, a hash, a size, a command. */
   .floti-mono {
     font-family: var(--floti-font-mono);
-    font-size: 11.5px;
+    font-size: var(--floti-text-mono);
     font-variant-numeric: tabular-nums;
   }
 
@@ -581,14 +667,14 @@
   .floti-empty > .floti-empty-title {
     margin: 0;
     color: var(--floti-fg);
-    font-size: 13px;
+    font-size: var(--floti-text-body);
     font-weight: 500;
   }
 
   .floti-empty > .floti-empty-text {
     margin: 4px 0 0;
     color: var(--floti-fg-subtle);
-    font-size: 12px;
+    font-size: var(--floti-text-hint);
     line-height: 1.6;
   }
 
@@ -598,6 +684,75 @@
     justify-content: center;
     gap: 8px;
     margin-top: 16px;
+  }
+
+  /* ------------------------------------------------------------------------
+   * For a finger (`data-touch`): what the variables cannot say.
+   * ---------------------------------------------------------------------- */
+  :root[data-touch] {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  :root[data-touch] :where(body) {
+    padding: var(--floti-safe-top) var(--floti-safe-right) var(--floti-safe-bottom) var(--floti-safe-left);
+  }
+
+  /* A label too long for the screen takes a second line. */
+  :root[data-touch] .floti-button {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--floti-control);
+    padding-block: 6px;
+    line-height: 1.3;
+    white-space: normal;
+  }
+
+  :root[data-touch] .floti-textarea {
+    min-height: 96px;
+  }
+
+  :root[data-touch] .floti-bar {
+    flex-wrap: wrap;
+    min-height: 60px;
+  }
+
+  :root[data-touch] :is(.floti-chip, .floti-state, .floti-tag) {
+    line-height: 18px;
+  }
+
+  /* A mark that is pressed keeps its look, in a target of a finger's height. */
+  :root[data-touch] :is(button, a, [role='button']):is(.floti-chip, .floti-state, .floti-tag) {
+    position: relative;
+  }
+
+  :root[data-touch] :is(button, a, [role='button']):is(.floti-chip, .floti-state, .floti-tag)::after {
+    content: '';
+    position: absolute;
+    inset: 50% 0 auto;
+    height: var(--floti-control);
+    transform: translateY(-50%);
+  }
+
+  /* A checkbox is as large as the label it sits in. */
+  :root[data-touch] :where(input[type='checkbox'], input[type='radio']) {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+  }
+
+  :root[data-touch] :where(label:has(> input[type='checkbox'], > input[type='radio'])) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: var(--floti-control);
+  }
+
+  /* Nothing rests on a touch screen, so a press shows while it lasts. */
+  :root[data-touch] :is(.floti-button, .floti-icon-button):active:not(:disabled),
+  :root[data-touch] .floti-row:is(button, a, [role='option'], [role='button'], [tabindex]):active {
+    background: var(--floti-active);
   }
 }
 
@@ -623,6 +778,8 @@
   background-clip: content-box;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background-color: var(--floti-fg-subtle);
+@media (hover: hover) {
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--floti-fg-subtle);
+  }
 }

@@ -64,7 +64,7 @@ use super::pages;
 use super::secrets::SecretsAccess;
 use super::settings;
 use super::store::{self, PluginFolder};
-use super::watch::{FolderWatch, Relevant};
+use super::watch::{FolderWatch, Relevant, Seen};
 use crate::store::Store;
 
 const STATUS_TEXT_MAX: usize = 80;
@@ -1066,8 +1066,9 @@ impl Inner {
         });
     }
 
-    /// Watches the entry's folder, when folders are watched and it is on.
-    fn watch(&self, entry: &Entry) -> Option<FolderWatch> {
+    /// Watches the entry's folder, when folders are watched and it is on,
+    /// from what its read had `seen`.
+    fn watch(&self, entry: &Entry, seen: &Seen) -> Option<FolderWatch> {
         let runtime = self.watching.get()?;
         if !entry.folder.enabled {
             return None;
@@ -1083,6 +1084,7 @@ impl Inner {
         FolderWatch::start(
             &dir,
             relevant,
+            seen,
             runtime,
             Arc::new(move |changed: String| {
                 let myself = myself.clone();
@@ -1202,7 +1204,8 @@ impl Inner {
         let mut effects = self.stop_runtime(&mut state.entries[at]);
         state.revisions += 1;
         let revision = state.revisions;
-        let load = match loader::load_folder(&state.entries[at].folder.path) {
+        let (read, seen) = loader::load_folder(&state.entries[at].folder.path);
+        let load = match read {
             LoadResult::Failed(failure) => Load::Failed(failure),
             LoadResult::Loaded(plugin) => {
                 let taken = state.entries.iter().enumerate().find(|(index, other)| {
@@ -1231,11 +1234,17 @@ impl Inner {
         entry.runtime = CancelToken::new();
         entry.background_error = None;
         entry.background = PluginBackgroundState::Stopped;
-        if let Load::Failed(failure) = &entry.load {
-            let error = format!("not loaded: {}", failure.error);
-            self.note(entry, error);
+        let note =
+            match &entry.load {
+                Load::Failed(failure) => Some(format!("not loaded: {}", failure.error)),
+                Load::Loaded(plugin) => plugin.page_files.as_ref().err().map(|why| {
+                    format!("a phone does not keep this plugin's pages for offline: {why}")
+                }),
+            };
+        if let Some(note) = note {
+            self.note(entry, note);
         }
-        entry.watch = self.watch(entry);
+        entry.watch = self.watch(entry, &seen);
         if let Some(plugin) = entry.live().cloned()
             && let Some(module) = plugin.manifest.host_background().map(str::to_owned)
         {

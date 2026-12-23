@@ -188,3 +188,18 @@ describe('the template background module', () => {
     expect(calls).toEqual(['status My plugin', 'badge 1', 'badge 2'])
   })
 })
+
+describe('the template on a phone', () => {
+  it('marks its panel and its tab as working there, and lays each out at the screen’s width', () => {
+    const manifest = JSON.parse(readFileSync(join(SDK_DIR, 'template', 'floti-plugin.json'), 'utf8')) as Record<
+      'panels' | 'tabs',
+      Record<string, { entry: string; mobile?: boolean }>
+    >
+    const pages = [...Object.values(manifest.panels), ...Object.values(manifest.tabs)]
+    expect(pages).toHaveLength(2)
+    for (const { entry, mobile } of pages) {
+      expect([entry, mobile]).toEqual([entry, true])
+      expect(readFileSync(join(SDK_DIR, 'template', entry), 'utf8')).toContain('<meta name="viewport" content="width=device-width,')
+    }
+  })
+})

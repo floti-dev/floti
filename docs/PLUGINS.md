@@ -53,6 +53,13 @@ folder: run through npx, that folder is a cache.
 - Frames live outside React (`app/pluginFrames.ts`) and move between slots
   with `moveBefore`; `appendChild` would reload them. One relay
   (`renderer/src/plugins/relay.ts`) per page owns every frame's port.
+- A panel or a tab whose manifest says `mobile` is one a phone lists; the host
+  passes it on in `plugins:list`. A client that keeps pages keeps them for the
+  plugin's `contentHash`, which outlives the host and moves when a read of the
+  folder finds a page file changed; `plugins:files` names those files
+  (`plugins/page_files.rs`).
+- A phone sets `data-touch` on a page's `<html>`, and `floti.css` sizes the
+  primitives for a finger under it.
 - A plugin's failure shows in its own surface (`PluginFrame`), never in Floti's
   chrome, and never takes Floti down.
 - A plugin with `pageStrip` has one `plugin-pages` tab whose ref holds its

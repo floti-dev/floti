@@ -49,3 +49,51 @@ describe('floti.css: a tag, chip or dot marked with a palette hue by name', () =
     expect(weight(':root.dark')).toBe(HUE_TINT_ALPHA.dark)
   })
 })
+
+describe('floti.css: a page on a phone, where <html> has data-touch', () => {
+  /** What a `:root` rule sets a variable to. */
+  function size(selector: string, name: string): string | undefined {
+    return new RegExp(`${name}:\\s*([^;]+);`).exec(rule(selector))?.[1]
+  }
+
+  it.each(['--floti-control', '--floti-icon-control', '--floti-row-min', '--floti-line'])('%s is a finger’s 48px', (name) => {
+    expect(size(':root[data-touch]', name)).toBe('48px')
+  })
+
+  it('sizes every control, row and option by those variables', () => {
+    expect(rule('.floti-button')).toMatch(/[^-]height:\s*var\(--floti-control\);/)
+    expect(rule(':root[data-touch] .floti-button')).toMatch(/min-height:\s*var\(--floti-control\);/)
+    expect(rule('.floti-icon-button')).toMatch(/[^-]height:\s*var\(--floti-icon-control\);/)
+    expect(rule('.floti-row')).toMatch(/min-height:\s*var\(--floti-row-min\);/)
+    expect(css).toMatch(/\.floti-input,\s*\.floti-select \{\s*height:\s*var\(--floti-control\);/)
+    expect(rule(':where(select) option')).toMatch(/min-block-size:\s*var\(--floti-control\);/)
+  })
+
+  it('writes a field at 16px, under which iOS zooms the page into it, and the body at 15px', () => {
+    expect(size(':root[data-touch]', '--floti-text-field')).toBe('16px')
+    expect(size(':root[data-touch]', '--floti-text-body')).toBe('15px')
+  })
+
+  it('keeps the desktop’s sizes without it', () => {
+    const desktop = {
+      '--floti-control': '28px',
+      '--floti-icon-control': '24px',
+      '--floti-glyph': '14px',
+      '--floti-row-min': 'auto',
+      '--floti-text-body': '13px',
+      '--floti-text-control': '12px',
+      '--floti-text-field': '12px',
+      '--floti-text-hint': '12px',
+      '--floti-text-small': '11px',
+      '--floti-text-caps': '10px',
+      '--floti-text-mono': '11.5px'
+    }
+    for (const [name, value] of Object.entries(desktop)) expect([name, size(':root', name)]).toEqual([name, value])
+  })
+
+  it('has no hover rule a tap would leave on', () => {
+    const withoutHoverBlocks = css.replace(/@media \(hover: hover\) \{(?:[^{}]*\{[^}]*\})*\s*\}/g, '')
+    expect(withoutHoverBlocks).not.toBe(css)
+    expect(withoutHoverBlocks).not.toContain(':hover')
+  })
+})
