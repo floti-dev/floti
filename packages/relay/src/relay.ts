@@ -4,7 +4,7 @@ import { readPush, type Outcome, type Push, type Sender } from './push'
 /** The largest request read, in bytes. */
 const MAX_REQUEST_BYTES = 8 * 1024
 
-/** The rate limit's period in wrangler.jsonc: after it, an address starts anew. */
+/** The rate limit's period in cloudflare.config.ts: after it, an address starts anew. */
 const LIMIT_PERIOD_SECONDS = 60
 
 type ErrorCode =

@@ -50,29 +50,42 @@ address's kind in `src/relay.ts`.
 
 ## Deploying
 
-By hand, from this folder, signed in with `pnpm wrangler login` to the account
-that has the `floti.dev` zone.
+By hand, from this folder, signed in with `pnpm cf auth login` to the account
+that has the `floti.dev` zone. `pnpm cf` is Cloudflare's CLI at the version
+`package.json` pins, with its usage data turned off (`cf.env`).
 
 The key is a service account's that may send messages: in the Firebase console,
 Project settings, Service accounts, make one and keep its file outside the
 repository. Delete the files below once they are used.
 
-- **The first deploy** brings the key along, because `wrangler.jsonc` requires
-  it and Wrangler refuses to make the Worker without it. Wrangler reads a file
-  of secrets by name, which the first half writes:
+- **The first deploy** brings the key along, because `cloudflare.config.ts`
+  requires it and `cf` refuses to make the Worker without it. `cf` reads a JSON
+  file of secrets by name, which the first command writes. In bash:
 
   ```bash
-  node -e "const fs=require('fs');fs.writeFileSync(process.argv[2],JSON.stringify({FCM_SERVICE_ACCOUNT:fs.readFileSync(process.argv[1],'utf8')}))" /path/to/key.json /path/to/secrets.json && pnpm wrangler deploy --secrets-file /path/to/secrets.json
+  node -e "const fs=require('fs');fs.writeFileSync(process.argv[2],JSON.stringify({FCM_SERVICE_ACCOUNT:fs.readFileSync(process.argv[1],'utf8')}))" /path/to/key.json /path/to/secrets.json
+  pnpm cf deploy --secrets-file /path/to/secrets.json
   ```
 
-- **Every later deploy** keeps the key: `pnpm wrangler deploy`.
-- **To change the key**, which takes effect at once:
+  In PowerShell:
+
+  ```powershell
+  node -e "const fs=require('fs');fs.writeFileSync(process.argv[2],JSON.stringify({FCM_SERVICE_ACCOUNT:fs.readFileSync(process.argv[1],'utf8')}))" C:\path\to\key.json C:\path\to\secrets.json
+  pnpm cf deploy --secrets-file C:\path\to\secrets.json
+  ```
+
+- **Every later deploy** keeps the key: `pnpm cf deploy`.
+- **To change the key**, which takes effect at once, in bash:
 
   ```bash
-  pnpm wrangler secret put FCM_SERVICE_ACCOUNT < /path/to/key.json
+  pnpm cf workers secrets update FCM_SERVICE_ACCOUNT --worker floti-push-relay --type secret_text < /path/to/key.json
   ```
 
-  In PowerShell: `Get-Content -Raw /path/to/key.json | pnpm wrangler secret put FCM_SERVICE_ACCOUNT`.
+  In PowerShell:
+
+  ```powershell
+  Get-Content -Raw C:\path\to\key.json | pnpm cf workers secrets update FCM_SERVICE_ACCOUNT --worker floti-push-relay --type secret_text
+  ```
 
 The free plan's 100,000 requests a day are shared by every Worker of the
 account, and refused requests count too, so put a WAF rate limiting rule by IP
