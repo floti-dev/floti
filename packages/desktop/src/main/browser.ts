@@ -1050,9 +1050,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
     const until = entry.retry?.until ?? now + RETRY_FOR_MS
     if (now >= until) {
       stopRetry(entry)
-      entry.problem = `Nothing is listening at ${url}. Floti retried for ${String(
-        RETRY_FOR_MS / 1000
-      )} seconds; press reload once the server is up.`
+      entry.problem = `Nothing is listening at ${url}. Reload once the server is up.`
       announce(entry)
       return
     }
@@ -1093,7 +1091,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       // anyway - what it may not do is fail silently, which is what the
       // swallowed `TypeError` here used to do.
       stopRetry(entry)
-      entry.problem = 'That page closed itself, so this tab has nothing left to load into.'
+      entry.problem = 'This page closed itself.'
       log(entry, { level: 'error', message: entry.problem, source: url, line: 0 })
       return announce(entry)
     }
@@ -1852,9 +1850,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
   /** The cap, said on the page that tried to open one more. */
   const refuseOverCap = (entry: View, url: string): WindowOpenHandlerResponse => {
-    entry.problem = `A page tried to open another tab and Floti is already holding ${String(
-      BROWSER_TABS_MAX
-    )} browser tabs. Close one, or open the address in your own browser.`
+    entry.problem = `A page tried to open a tab, but Floti holds at most ${String(BROWSER_TABS_MAX)} browser tabs. Close one first.`
     log(entry, {
       level: 'warning',
       message: `window.open(${url}) refused: ${String(BROWSER_TABS_MAX)} tabs is the cap`,
@@ -1989,9 +1985,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       }
 
       if (popupsOf(entry.id) >= BROWSER_POPUPS_MAX) {
-        entry.problem = `This page has ${String(
-          BROWSER_POPUPS_MAX
-        )} popup windows open already, which is the most Floti allows one tab. Close one, or open the address in your own browser.`
+        entry.problem = `This page already has ${String(BROWSER_POPUPS_MAX)} popup windows open, the most one tab can have. Close one first.`
         log(entry, {
           level: 'warning',
           message: `window.open(${url}) refused: ${String(BROWSER_POPUPS_MAX)} popups is the cap`,
@@ -2027,7 +2021,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
 
     noteDownload(url: string) {
       for (const entry of views.values()) {
-        entry.problem = `Floti's browser does not download files. ${url} was handed to your own browser instead.`
+        entry.problem = `Floti does not download files. ${url} opened in your own browser.`
         log(entry, {
           level: 'warning',
           message: `download refused and handed to the system browser: ${url}`,
@@ -2598,7 +2592,7 @@ function describeValue(value: unknown): string {
  */
 function certificateSentence(description: string, url: string): string {
   if (description.startsWith('ERR_CERT') || description.includes('CERT_')) {
-    return `${url} presented a certificate Floti will not accept (${description}). Self-signed certificates are accepted for localhost only, and there is no way past this - open the page in your own browser if you trust it.`
+    return `${url} has a certificate Floti does not accept (${description}). Open it in your own browser if you trust it.`
   }
   return `${url} could not be loaded: ${description}.`
 }

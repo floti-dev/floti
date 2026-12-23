@@ -15,7 +15,7 @@ export interface AwayRowView {
   /** The sentence saying more. */
   detail: string
   /** Peek and Open as tab for a child that needs you; Dismiss for a refused start or an error. */
-  actions: ReadonlyArray<{ label: 'Peek' | 'Open as tab' | 'Dismiss'; onPress: () => void }>
+  actions: ReadonlyArray<{ label: 'Preview' | 'Open as tab' | 'Dismiss'; onPress: () => void }>
 }
 
 export interface AwayListProps {

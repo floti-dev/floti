@@ -88,7 +88,7 @@ export const shelfKeyFor = (host: string): string =>
 
 /** The sentence a remote host's adapter is refused this PC's file picker with. */
 export const pickerOnThisPc = (host: string): string =>
-  `The file picker shows This PC’s folders; type the path on ${host} instead.`
+  `The file picker cannot browse ${host}. Type the path instead.`
 
 /**
  * The preload's bridge as a remote host's adapters see it: main's word that

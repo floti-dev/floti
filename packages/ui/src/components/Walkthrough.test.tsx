@@ -38,7 +38,7 @@ describe('Step 1, Welcome', () => {
     expect(screen.getByRole('heading', { name: 'Welcome to Floti' })).toBeTruthy()
     expect(screen.getByText('Step 1 of 5')).toBeTruthy()
     expect(progress()).toEqual(['done', 'todo', 'todo', 'todo', 'todo'])
-    expect(screen.getByText('Run coding sessions side by side on this computer or another one.')).toBeTruthy()
+    expect(screen.getByText('Run coding sessions side by side, on this PC or another.')).toBeTruthy()
     // Get started has the focus, so Enter moves on.
     expect(document.activeElement).toBe(button('Get started'))
     await userEvent.click(button('Skip setup'))
@@ -214,21 +214,18 @@ describe('Step 3, The host on this computer', () => {
 
   it('says the host is running, and that quitting ends this computer’s sessions unless set otherwise', async () => {
     const props = renderHost()
-    expect(screen.getByRole('heading', { name: 'The host on this computer' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'This PC’s host' })).toBeTruthy()
     expect(screen.getByText('Your sessions run in the background on this PC.')).toBeTruthy()
     const host = document.querySelector('[data-walkthrough-host="local"]') as HTMLElement
     expect(within(host).getByText('This PC')).toBeTruthy()
-    expect(within(host).getByText('floti 3.0.0')).toBeTruthy()
+    expect(within(host).getByText('Host 3.0.0')).toBeTruthy()
     expect(within(host).getByText('Running')).toBeTruthy()
 
     const quit = screen.getByRole('radiogroup', { name: 'When you quit Floti' })
-    const end = within(quit).getByRole('radio', { name: /End my sessions/ })
+    const end = within(quit).getByRole('radio', { name: /End sessions/ })
     expect(end.getAttribute('aria-checked')).toBe('true')
     expect(end.textContent).toContain('Default')
-    expect(end.textContent).toContain('Quitting Floti stops the sessions you started here.')
     const keep = within(quit).getByRole('radio', { name: /Keep sessions running/ })
-    expect(keep.textContent).toContain('Pick them up when you open Floti again.')
-    expect(screen.getByText('You can change this in Settings.')).toBeTruthy()
 
     await userEvent.click(keep)
     expect(props.onQuit).toHaveBeenCalledWith('keep')
@@ -236,7 +233,7 @@ describe('Step 3, The host on this computer', () => {
 
   it('offers Add a host…, and lists a host added beside this PC', async () => {
     const props = renderHost({ others: [{ id: 'h1', name: 'build-box', quit: 'keep' }] })
-    expect(screen.getByText('Optional: run sessions on a server or another PC.')).toBeTruthy()
+    expect(screen.getByText('Run sessions on a server or another PC.')).toBeTruthy()
     await userEvent.click(button('Add a host…'))
     expect(props.onAddHost).toHaveBeenCalledTimes(1)
     const added = document.querySelector('[data-walkthrough-other-host="h1"]') as HTMLElement
@@ -294,9 +291,9 @@ describe('Step 4, A workspace', () => {
     expect(screen.getByText('A folder for your repositories and the instructions your programs follow there.')).toBeTruthy()
     const choices = within(screen.getByRole('radiogroup', { name: 'A workspace' })).getAllByRole('radio')
     expect(choices.map((choice) => choice.textContent)).toEqual([
-      'Create a new oneA fresh folder, ready for your repositories.',
+      'Create a new oneA new folder for your repositories.',
       'Use a folder I haveNothing in it moves or changes.',
-      'Find the ones I havePoint Floti at where they are.'
+      'Find the ones I haveChoose the folders they are in.'
     ])
     expect(choices[0]?.getAttribute('aria-checked')).toBe('true')
     expect(screen.getByLabelText('Parent folder')).toHaveProperty('value', 'C:\\Users\\you\\Projects')

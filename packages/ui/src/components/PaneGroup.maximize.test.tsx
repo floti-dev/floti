@@ -24,11 +24,11 @@ function renderActions(maximized: boolean): { onMaximize: ReturnType<typeof vi.f
 describe('PaneActions maximize', () => {
   it('offers the whole window, then offers the panes back', async () => {
     const { onMaximize, rerender } = renderActions(false)
-    await userEvent.click(screen.getByRole('button', { name: 'Give this pane the whole window' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Maximize this pane' }))
     expect(onMaximize).toHaveBeenCalledTimes(1)
 
     rerender(true)
-    expect(screen.queryByRole('button', { name: 'Give this pane the whole window' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Maximize this pane' })).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Restore the panes' }))
     expect(onMaximize).toHaveBeenCalledTimes(2)
   })
@@ -45,6 +45,6 @@ describe('PaneActions maximize', () => {
         onClose={vi.fn()}
       />
     )
-    expect(screen.queryByRole('button', { name: 'Give this pane the whole window' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Maximize this pane' })).toBeNull()
   })
 })

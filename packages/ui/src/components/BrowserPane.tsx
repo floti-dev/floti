@@ -512,14 +512,13 @@ export function BrowserPane({
     {
       kind: 'item',
       id: 'clear-history',
-      label: 'Clear browsing history',
-      title: 'Clear the list of pages suggested in the address bar.'
+      label: 'Clear browsing history'
     },
     {
       kind: 'item',
       id: 'clear-storage',
       label: 'Clear cookies and site data',
-      title: 'Clearing site data signs you out of every site in Floti’s browser.'
+      title: 'Signs you out of every site in Floti’s browser.'
     }
   ]
 
@@ -555,7 +554,7 @@ export function BrowserPane({
                   id: 'share-none',
                   label: 'No sessions available to share with',
                   disabled: true,
-                  title: 'A session Floti started while its browser tools were on can be given this page.'
+                  title: 'Only sessions with the browser tools can be given a page.'
                 }
               ]
             : shareMenu.targets.map(
@@ -735,7 +734,7 @@ export function BrowserPane({
               type="button"
               data-browser="zoom-reset"
               data-browser-zoom={String(state.zoomLevel)}
-              title={`Zoomed - back to actual size (${shortcutLabel('0', { separator: ' ' })})`}
+              title={`Actual size (${shortcutLabel('0', { separator: ' ' })})`}
               aria-label={`Zoom ${zoomPercent(state.zoomLevel)}, back to actual size`}
               onClick={() => onZoom(0)}
               className="absolute top-1/2 right-1 -translate-y-1/2 rounded-raised px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted transition-colors hover:bg-hover hover:text-fg"

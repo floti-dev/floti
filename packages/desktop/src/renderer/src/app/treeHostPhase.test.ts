@@ -72,7 +72,7 @@ describe('treeHostPhase', () => {
       })
       expect(treeHostPhase(BUILD_BOX, { state: 'newer', host: '4.0', client: '3.2' }, listing)).toEqual({
         kind: 'unreachable',
-        failure: { reason: 'The Floti host on build-box speaks protocol 4.0, newer than this Floti desktop (3.2)', retrying: false }
+        failure: { reason: 'The Floti host on build-box is newer than this Floti desktop', retrying: false }
       })
     }
   })
@@ -80,7 +80,7 @@ describe('treeHostPhase', () => {
   it('is connecting, saying why, while the host waits for somebody to sign in there', () => {
     expect(treeHostPhase(BUILD_BOX, { state: 'startsAtSignIn' }, NEVER)).toEqual({
       kind: 'connecting',
-      note: 'Its floti starts when somebody next signs in there.'
+      note: 'Its host starts at the next sign-in there.'
     })
   })
 })

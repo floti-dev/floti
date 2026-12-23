@@ -57,15 +57,15 @@ export function unresumable(session: HistorySession): Unresumable | null {
 export function unresumableSentence(word: Unresumable, folder: string, agent: string): string {
   switch (word) {
     case 'folder unknown':
-      return `Floti does not know which folder this ${agent} conversation ran in, so it can’t be resumed.`
+      return `Floti does not know which folder it ran in, so it cannot be resumed.`
     case 'folder gone':
       return `The folder ${folder} is missing. Restore it to resume this session.`
     case 'archived':
-      return `${agent} deleted the transcript. You can still read the saved copy, but you can’t resume this session.`
+      return `${agent} deleted this conversation. You can read Floti’s copy, but not resume it.`
     case 'dropped':
-      return 'Floti removed the saved copy to stay within the archive limit in Settings › Archive. Your prompts are still available.'
+      return 'Deleted to stay under the limit in Settings › Archive. Only what you typed is left.'
     case 'prompts only':
-      return `${agent} deleted the transcript before Floti saved a copy. Your prompts are still available.`
+      return `${agent} deleted this conversation before Floti kept a copy. Only what you typed is left.`
   }
 }
 

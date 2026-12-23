@@ -429,7 +429,7 @@ describe('NewTabMenu: agent session', () => {
       'Runs claude in ~\\.harness\\dev\\repos\\floti as the research-lead role, and --model opus --effort xhigh --permission-mode plan and its tool rules. It can start agents of its own.'
     )
     expect(popover.querySelector('[data-agent-note]')?.textContent).toBe(
-      "Its model, effort and permissions are research-lead's; Ctrl+N changes them."
+      "Model, effort and permissions come from research-lead. Ctrl+N changes them."
     )
     await userEvent.click(within(popover).getByRole('button', { name: 'Start session' }))
     expect(props.onStart).toHaveBeenCalledWith({

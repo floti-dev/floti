@@ -218,7 +218,7 @@ describe('useTemplates', () => {
         { dir: PREVIEW.dir, kind: 'folder', name: 'kit', label: 'Kit', description: 'A kit.', include: ['.claude', 'notes'] }
       ])
       expect(result.current.selected).toBe('kit')
-      expect(result.current.notice).toBe('kit was written - 3 files.')
+      expect(result.current.notice).toBe('kit was created with 3 files.')
     })
 
     it('opens no dialog when the folder picker is cancelled', async () => {

@@ -97,7 +97,7 @@ describe('AgentPage', () => {
       'Researches a new project with you.'
     )
     expect((screen.getByRole('combobox', { name: 'Permissions' }) as HTMLSelectElement).value).toBe('plan')
-    expect(screen.getByText(/is a line Floti no longer uses/).textContent).toContain('class: light')
+    expect(screen.getByText(/^Floti no longer uses/).textContent).toContain('class: light')
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Effort for Claude Code' }), 'xhigh')
     expect(start.onDraftChange).toHaveBeenLastCalledWith(TEXT.replace('claude-code: high', 'claude-code: xhigh'))
@@ -177,12 +177,12 @@ describe('AgentPage', () => {
     const problems = [{ field: 'effort', line: 5, message: 'effort for claude-code must be low, medium, high, xhigh or max' }]
     const { unmount } = render(<AgentPage {...props({ savedName: null, name: 'triage', dirty: true, problems })} />)
     const strip = screen.getByRole('alert')
-    expect(strip.textContent).toContain('Couldn’t save. Nothing was written, and your edits are still here.')
+    expect(strip.textContent).toContain('Could not save.')
     expect(strip.textContent).not.toContain('The file on disk')
     unmount()
 
     render(<AgentPage {...props({ dirty: true, problems })} />)
-    expect(screen.getByRole('alert').textContent).toContain('Couldn’t save. Your edits are still here, and the file on disk hasn’t changed.')
+    expect(screen.getByRole('alert').textContent).toContain('Could not save.')
   })
 
   it('saves on Ctrl+S only while Save is on', async () => {
@@ -371,7 +371,7 @@ describe('AgentList', () => {
     expect(screen.getByText('deploy-check.md')).toBeTruthy()
     expect(screen.getByText('permission must be plan, not yolo')).toBeTruthy()
     expect(screen.getByText(/Files in/).textContent).toBe(
-      'Files in ~/.config/floti/agents on This PC, read afresh on every start.'
+      'Files in ~/.config/floti/agents on This PC.'
     )
     await userEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect(onAdd).toHaveBeenCalledWith('reviewer')
@@ -387,7 +387,7 @@ describe('AgentList', () => {
     )
     const empty = document.querySelector<HTMLElement>('[data-empty-state="agents"]')!
     expect(within(empty).getByText('No roles yet')).toBeTruthy()
-    expect(within(empty).getByText('A role with its own instructions, ready to start.')).toBeTruthy()
+    expect(within(empty).getByText('Instructions and permissions for a session.')).toBeTruthy()
     expect(screen.getByText('reviewer')).toBeTruthy()
     await userEvent.click(within(empty).getByRole('button', { name: 'New role' }))
     expect(onNew).toHaveBeenCalledOnce()

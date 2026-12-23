@@ -105,7 +105,7 @@ describe('SecretDialog', () => {
 
   it('says why it cannot save when this computer cannot encrypt, and does not let it', () => {
     const { onSave } = dialog({ available: false })
-    expect(screen.getByRole('alert').textContent).toContain('Encryption is unavailable')
+    expect(screen.getByRole('alert').textContent).toContain('This host cannot encrypt')
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: 's3cret' } })
     expect(save()).toHaveProperty('disabled', true)
     fireEvent.click(save())
@@ -114,9 +114,9 @@ describe('SecretDialog', () => {
 
   it('takes a typed host only when it is an origin, ticked, without its trailing slash', async () => {
     const { onSave } = dialog()
-    const host = screen.getByRole('textbox', { name: 'Another host' })
+    const host = screen.getByRole('textbox', { name: 'Another address' })
     fireEvent.change(host, { target: { value: 'api.example.com/path' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Add host' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add address' }))
     expect(screen.getByRole('alert').textContent).toContain('Enter an address with a scheme')
     fireEvent.change(host, { target: { value: 'https://*.example.com/' } })
     fireEvent.keyDown(host, { key: 'Enter' })
@@ -199,7 +199,7 @@ describe('SecretsPage', () => {
 
   it('says this computer cannot encrypt, and offers no add', () => {
     page({ available: false, secrets: [] })
-    expect(screen.getByText('This computer cannot encrypt, so Floti stores no secrets.')).toBeTruthy()
+    expect(screen.getByText('This host cannot encrypt, so Floti stores no secrets there.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Add secret' })).toHaveProperty('disabled', true)
   })
 
@@ -225,13 +225,12 @@ describe('SecretsPage', () => {
         onSave={vi.fn()}
         onRemove={vi.fn()}
         hostName="buildbox"
-        away={{ failedAt: '14:02' }}
+        away
         onShowHosts={onShowHosts}
       />
     )
     const notice = screen.getByRole('status')
     expect(notice.textContent).toContain('Can’t reach buildbox')
-    expect(notice.textContent).toContain('Its link failed at 14:02.')
     expect(within(screen.getByRole('region', { name: 'Secrets' })).getByText('Unknown')).toBeTruthy()
     expect(screen.queryByText('No secrets')).toBeNull()
     expect(screen.getByRole('button', { name: 'Add secret' })).toHaveProperty('disabled', true)

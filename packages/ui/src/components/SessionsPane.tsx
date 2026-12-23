@@ -384,7 +384,7 @@ export function SessionsPane({
             }
       }
     >
-      {`Floti could not list the sessions on this machine. ${listError ?? ""}`}
+      {`Floti could not list the sessions on this PC. ${listError ?? ""}`}
     </EmptyState>
   );
   const reading = (
@@ -418,9 +418,7 @@ export function SessionsPane({
                   onClick: onNewSession,
                 }
           }
-        >
-          Start a session in one of your workspaces.
-        </EmptyState>
+        />
       ) : (
         <>
           {notOpenHere.length > 0 && (
@@ -505,7 +503,7 @@ export function SessionsPane({
           )}
 
           {outside.length > 0 && (
-            <Section label="Elsewhere on this machine" count={outside.length}>
+            <Section label="Elsewhere on this PC" count={outside.length}>
               {outside.map((session) => (
                 <Row
                   key={liveSessionId(session)}
@@ -543,7 +541,7 @@ export function SessionsPane({
             : thisPcUnread === "reading"
               ? "Reading the sessions…"
               : sessions.length === 0
-            ? "No session is running on this machine"
+            ? "No session is running on this PC"
             : [
                 describeCount(hosted.length, "in Floti"),
                 ...(background.length === 0
@@ -728,11 +726,11 @@ function HostSection({
             className="shrink-0 text-[11px] text-warn"
           >
             {floti === null
-              ? "not connected, retrying"
+              ? "reconnecting"
               : floti.verdict === "tooOld"
                 ? "Host too old"
                 : floti.verdict === "older"
-                  ? "Host is older"
+                  ? "Update available"
                   : "Host is newer"}
           </span>
         )}
@@ -741,10 +739,10 @@ function HostSection({
         <div className="flex min-w-0 items-center gap-2 px-2.5 pb-1.5 pl-[22px]">
           <span className="min-w-0 flex-1 text-[11px] leading-[1.4] text-fg-muted">
             {floti.verdict === "tooOld"
-              ? `The host speaks protocol ${floti.host}; this Floti desktop speaks ${floti.client}.`
+              ? "The host is too old for this Floti desktop."
               : floti.verdict === "older"
                 ? `The host runs ${floti.host}; this app includes ${floti.client}.`
-                : `The host speaks protocol ${floti.host}; this Floti desktop speaks ${floti.client}. Update the desktop app on this computer.`}
+                : "The host is newer than this Floti desktop. Update Floti desktop."}
           </span>
           {floti.verdict !== "newer" && onUpdateFloti !== undefined && (
             <button
@@ -753,7 +751,7 @@ function HostSection({
               onClick={onUpdateFloti}
               className="shrink-0 rounded-well border border-accent px-2 py-0.5 text-[11px] text-accent-text transition-colors hover:bg-accent-soft"
             >
-              Update floti
+              Update host
             </button>
           )}
         </div>
@@ -973,7 +971,7 @@ function Row({
       data-session-state={state}
       data-session-hosted={session.hostSessionId !== null}
       onClick={() => onSelect(session)}
-      title={`${nameLine(name, title)} - ${SESSION_STATE_LABEL[state]}\n${session.cwd ?? (session.detailsPending ? "working directory recorded from its first message" : "working directory not recorded")}`}
+      title={`${nameLine(name, title)} - ${SESSION_STATE_LABEL[state]}\n${session.cwd ?? (session.detailsPending ? "folder recorded from its first message" : "folder not recorded")}`}
       className={cn(
         "relative flex w-full flex-col gap-0.5 rounded-raised px-2.5 py-row text-left transition-colors",
         selected ? ROW_SELECTED : "hover:bg-hover",
@@ -1034,7 +1032,7 @@ function Row({
           than starve the thing they sit beside. */}
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-[14px]">
         <span className="min-w-[8rem] flex-1 truncate font-mono text-[10.5px] text-fg-subtle">
-          {session.cwd ?? "(no working directory recorded)"}
+          {session.cwd ?? "(no folder recorded)"}
         </span>
         {crowded && (
           // The collision, said in the list. Two sessions in one working tree
@@ -1053,7 +1051,7 @@ function Row({
           <Chip
             tone="neutral"
             dense
-            title={`Floti started this session. Waiting for ${backend === undefined ? "the program" : agentCliName(backend)} to save its details.`}
+            title={`Waiting for ${backend === undefined ? "the program" : agentCliName(backend)} to record it`}
           >
             starting
           </Chip>
@@ -1151,8 +1149,8 @@ const BACKGROUND_LABEL = "Background";
 /** A background session's tooltip: what it is, and whether a terminal shows it now. */
 function backgroundHint(attached: boolean): string {
   return attached
-    ? "Runs in the background; a terminal is showing it now"
-    : "Runs in the background, with no terminal showing it";
+    ? "Runs in the background, shown in a terminal now"
+    : "Runs in the background";
 }
 
 /**
@@ -1242,8 +1240,8 @@ function NothingSelected({ count }: { count: number }): JSX.Element {
       title={count === 0 ? "No session running" : "Pick a session"}
     >
       {count === 0
-        ? "Nothing is running on this machine."
-        : "Select a session to see its folder. Sessions started in Floti also show their processes and ports."}
+        ? "Nothing is running on this PC."
+        : undefined}
     </EmptyState>
   );
 }
@@ -1360,7 +1358,7 @@ function Detail({
             </span>
           </Fact>
         )}
-        <Fact label="Working directory">
+        <Fact label="Folder">
           {cwd === null ? (
             <Unknown>
               {session.detailsPending
@@ -1392,7 +1390,7 @@ function Detail({
               ? `${String(session.pid)} (${agentCliName(session.backend)}'s shared server)`
               : session.registered
                 ? String(session.pid)
-                : `${String(session.pid)} (pty; no record yet)`}
+                : `${String(session.pid)} (no record yet)`}
           </span>
         </Fact>
         <Fact label="Started">
@@ -1445,12 +1443,10 @@ function Detail({
       )}
 
       {hostSessionId === null ? (
-        <Group label="What Floti knows">
+        <Group label="Note">
           <p className="text-[11.5px] leading-[1.6] text-fg-subtle">
-            {session.background === null
-              ? "This session started outside Floti, so Floti has no branch, profile, command line, processes or ports for it."
-              : "This session runs in the background, with no terminal of its own. Open shows it in a tab here; Stop ends it and keeps its conversation."}{" "}
-            Only the details the program recorded are available.
+            {session.background === null && "Started outside Floti. "}
+            Only what the program recorded is known.
           </p>
         </Group>
       ) : (
@@ -1552,7 +1548,7 @@ function LaunchedAsList({
     : new Date(startedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   const profileId = record.profileId ?? null;
   const profile =
-    profileId === null ? "none" : (profileNames?.get(profileId) ?? "a profile that is gone");
+    profileId === null ? "none" : (profileNames?.get(profileId) ?? "a deleted profile");
   const rules = [
     launched.tools.join(", "),
     launched.allowedTools.length > 0 ? `allowed ${launched.allowedTools.join(", ")}` : "",
@@ -1560,7 +1556,7 @@ function LaunchedAsList({
   ].filter((part) => part !== "");
   const rows: [string, ReactNode, boolean][] = [
     [
-      "Agent",
+      "Role",
       agent === undefined ? (
         "none"
       ) : (
@@ -1568,7 +1564,7 @@ function LaunchedAsList({
           {agent}
           {launched.agentFile !== null && (
             <>
-              , composed from <span className="font-mono">{launched.agentFile}</span>
+              , from <span className="font-mono">{launched.agentFile}</span>
               {at !== null && ` as it was at ${at}`}
             </>
           )}
@@ -1584,7 +1580,7 @@ function LaunchedAsList({
       false,
     ],
     ["Tools", rules.length === 0 ? "none" : rules.join(" · "), true],
-    ["Worktree", launched.worktree ? "a worktree Floti made for it" : "none, the folder itself", false],
+    ["Worktree", launched.worktree ? "a worktree Floti made for it" : "none", false],
   ];
   return (
     <dl data-launched-as className="grid grid-cols-[130px_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px]">
@@ -1660,7 +1656,7 @@ function describePort(port: SessionPort): string {
     port.addresses.length === 0
       ? "address not recorded"
       : port.addresses.join(", ");
-  return `${String(port.port)} - ${port.process} (pid ${String(port.pid)}) on ${where}`;
+  return `${String(port.port)} · ${port.process} (pid ${String(port.pid)}) on ${where}`;
 }
 
 /**
@@ -1692,8 +1688,7 @@ function Ports({
         // is listening on nothing" are different claims, and only one of them
         // is something to act on.
         <p data-ports-unknown className="text-[11.5px] text-fg-subtle">
-          <Unknown>Unknown</Unknown> - Floti could not read the machine&rsquo;s
-          listening sockets on the last pass.
+          <Unknown>Unknown</Unknown>. Floti could not read the listening ports.
         </p>
       ) : resources.ports.length === 0 ? (
         <p className="text-[11.5px] text-fg-subtle">
@@ -1749,9 +1744,7 @@ function Tree({
           data-tree-unknown
           className="text-[11.5px] leading-[1.6] text-fg-subtle"
         >
-          <Unknown>Unknown</Unknown> - Floti could not enumerate the
-          machine&rsquo;s processes on the last pass. This is not the same as
-          the session having no children.
+          <Unknown>Unknown</Unknown>. Floti could not read the processes.
         </p>
       </Group>
     );
@@ -1761,8 +1754,7 @@ function Tree({
     return (
       <Group label="Process tree">
         <p className="text-[11.5px] leading-[1.6] text-fg-subtle">
-          The session&rsquo;s process wasn&rsquo;t running at the last check, so it
-          has probably exited.
+          The session&rsquo;s process was not running at the last check.
         </p>
       </Group>
     );
@@ -1784,17 +1776,7 @@ function Tree({
         </ul>
       )}
       <p className="text-[10.5px] leading-[1.6] text-fg-subtle">
-        Sampled every {PASS_SECONDS}s while this pane is open, so a child that
-        started and finished between two passes was never here.
-        {resources.opaque > 0 && (
-          <>
-            {" "}
-            {resources.opaque} of {resources.processes.length}{" "}
-            {resources.opaque === 1 ? "process" : "processes"} would not give up
-            a command line; Floti assumes no elevation and reports that as
-            unknown rather than as nothing.
-          </>
-        )}
+        Checked every {PASS_SECONDS}s.
       </p>
     </Group>
   );
@@ -1809,10 +1791,7 @@ function TreeRow({ process }: { process: SessionProcess }): JSX.Element {
       // processes six deep in nested `<ul>`s spends most of its width on
       // structure that a 12px step already says.
       style={{ paddingLeft: `${String(6 + process.depth * 12)}px` }}
-      title={
-        process.commandLine ??
-        "The command line was not readable for this process."
-      }
+      title={process.commandLine ?? undefined}
     >
       <span className="shrink-0 font-mono text-[11px] text-fg">
         {process.name}

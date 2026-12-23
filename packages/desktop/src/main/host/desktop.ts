@@ -237,7 +237,7 @@ export async function askLocalHostRestart(log: (line: string) => void): Promise<
   await updatePlanOrThrow(log)
   if (fromBeforeRestart(localRefusal)) return oldHostOffer(localRefusal)
   const state = await localHostRestartFrame(places(), launcherDeps(log), false)
-  if (state === null) throw new Error('No local host answered on its socket, so there is nothing to restart.')
+  if (state === null) throw new Error('This PC’s host is not running.')
   return restartOffer(state)
 }
 

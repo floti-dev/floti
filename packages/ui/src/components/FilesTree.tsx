@@ -241,9 +241,7 @@ export function FilesEmpty({
       icon={<DocIcon width={18} height={18} />}
       title="No workspaces yet"
       action={{ label: 'New workspace', onClick: onNewWorkspace }}
-    >
-      Notes and docs from your workspaces show up here.
-    </EmptyState>
+    />
   )
 }
 
@@ -255,12 +253,12 @@ export function FilesEmpty({
 export function FilesStatusNote({ status }: { status: FilesStatus | null }): JSX.Element | null {
   if (status === null) return null
   if (status.repo === null) {
-    return <p className="px-2 py-1 text-[11px] text-fg-subtle">Not a git repository - no changes to mark</p>
+    return <p className="px-2 py-1 text-[11px] text-fg-subtle">Not a Git repository</p>
   }
   if (status.files === null) {
     return (
       <p role="status" title={status.error ?? undefined} className="truncate px-2 py-1 text-[11px] text-warn">
-        Could not read git status{status.error === null ? '' : `: ${status.error}`}
+        Could not read Git status
       </p>
     )
   }
@@ -342,8 +340,8 @@ function Row({
     entry.path,
     state === undefined ? null : GIT_STATE_LABEL[state],
     changedInside ? 'Holds changed files' : null,
-    entry.ignored ? 'Git ignores this file. Floti lists it without reading its contents.' : null,
-    entry.link ? 'Floti shows this link without opening its target.' : null
+    entry.ignored ? 'Ignored by Git' : null,
+    entry.link ? 'A link, not followed' : null
   ]
     .filter((line) => line !== null)
     .join('\n')

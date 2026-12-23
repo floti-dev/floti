@@ -85,9 +85,9 @@ export function describeFileChanges(state: FileChangeState): {
     case 'new':
       return { text: 'New file, not in the last commit', short: 'New file', marked: true }
     case 'ignored':
-      return { text: 'Ignored by git', short: 'Ignored', marked: false }
+      return { text: 'Ignored by Git', short: 'Ignored', marked: false }
     case 'outside':
-      return { text: 'Not in a git repository', short: 'Not in git', marked: false }
+      return { text: 'Not in a Git repository', short: 'Not in Git', marked: false }
     case 'unknown':
       return { text: 'Could not read what changed', short: 'Changes unknown', marked: false }
   }

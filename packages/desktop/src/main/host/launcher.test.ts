@@ -508,7 +508,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
   it('only connects when asked to, and starts no host when none answers', async () => {
     const world = new World({ bridges: [exits(3)], hosts: [] })
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps(), { startHost: false }))).toBe(
-      `No local host answered on its socket${END}`
+      `This PC’s host is not running${END}`
     )
     expect(world.programs()).toEqual([`bridge ${WIN_PLACES.dataDir}\\host-client`])
   })
@@ -582,14 +582,14 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
   it('says another host still had the folders when they were still held at the start deadline', async () => {
     const world = new World({ bridges: [exits(3)], hosts: [foldersHeld, stillHeld] })
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(
-      `Another local host still had Floti's host folders: the host had not let go of its data folder within 30s${END}`
+      `Another host on this PC is still using Floti’s folders: the host had not let go of its data folder within 30s${END}`
     )
     expect(world.programs()).toEqual([`bridge ${WIN_PLACES.dataDir}\\host-client`, HOST_PROGRAM, 'wait-host-exit'])
   })
 
   it('starts no third host when another took the folders while it waited', async () => {
     const world = new World({ bridges: [exits(3)], hosts: [foldersHeld, foldersFree, foldersHeld] })
-    expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(`Another local host is running on Floti's host folders${END}`)
+    expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(`Another host on this PC is using Floti’s folders${END}`)
     expect(world.programs().filter((program) => program === HOST_PROGRAM)).toHaveLength(2)
   })
 
@@ -607,7 +607,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
       world.timers[waited * 2 - 1]!()
     }
     expect(await starting).toBe(
-      `Another local host still had Floti's host folders after ${HOST_START_DEADLINE_MS / 1000} seconds${END}`
+      `Another host on this PC was still using Floti’s folders after ${HOST_START_DEADLINE_MS / 1000} seconds${END}`
     )
     expect(world.programs()).toHaveLength(2 + tries)
     expect(world.programs()[2]).toBe('wait-host-exit')
@@ -662,7 +662,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
       hosts: [foldersHeld]
     })
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(
-      `Floti has no key pinned for the local host, and no local host has started on this computer yet${END}`
+      `This PC’s host has not been started yet${END}`
     )
     expect(world.programs()).toEqual([`bridge ${WIN_PLACES.dataDir}\\host-client`, HOST_PROGRAM])
   })
@@ -670,15 +670,15 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
   it('says Floti has nothing pinned when the host it started still has no key to learn, and ends that host', async () => {
     const world = new World({ bridges: [exits(4), exits(4)] })
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(
-      `Floti has no key pinned for the local host, and no local host has started on this computer yet${END}`
+      `This PC’s host has not been started yet${END}`
     )
     expect(world.spawned[1]!.killed).toBe(true)
   })
 
   it.each([
-    [5, 'The local host did not prove the key Floti expected, so Floti did not connect to it'],
-    [6, 'The local host closed the connection'],
-    [1, 'The connection to the local host failed: floti bridge exited with status 1']
+    [5, 'This PC’s host has a different key than Floti expected, so Floti did not connect'],
+    [6, 'This PC’s host closed the connection'],
+    [1, 'The connection to this PC’s host failed (status 1)']
   ])(
     'refuses with one sentence of its own when the bridge exits with status %i, starting no host',
     async (code, sentence) => {
@@ -691,7 +691,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
   it('says the local host program could not be found, and runs nothing', async () => {
     const world = new World({}, false)
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(
-      `Floti could not find the local host program at C:\\src\\my floti\\target\\debug\\floti.exe${END}`
+      `Floti could not find C:\\src\\my floti\\target\\debug\\floti.exe${END}`
     )
     expect(world.spawned).toEqual([])
   })
@@ -708,14 +708,14 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
       ]
     })
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(
-      `Floti could not run the local host program at C:\\src\\my floti\\target\\debug\\floti.exe (EACCES)${END}`
+      `Floti could not run C:\\src\\my floti\\target\\debug\\floti.exe (EACCES)${END}`
     )
   })
 
   it('says the host it started did not answer, and stops it, when the bridge still finds no host', async () => {
     const world = new World({ bridges: [exits(3), exits(3)] })
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(
-      `The local host Floti started did not answer on its socket${END}`
+      `This PC’s host did not answer after Floti started it${END}`
     )
     expect(world.spawned[1]!.killed).toBe(true)
     expect(world.spawned[1]!.running).toBe(false)
@@ -727,7 +727,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
       hosts: [(child) => queueMicrotask(() => child.exit(1))]
     })
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(
-      `The local host stopped before it was ready, with status 1${END}`
+      `This PC’s host stopped before it was ready (status 1)${END}`
     )
     expect(world.programs()).toHaveLength(2)
   })
@@ -735,7 +735,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
   it('says the host’s own reason when the host it started did not start, even when the reason arrives after its exit', async () => {
     const world = new World({ bridges: [exits(3)], hosts: [saysWhyItDidNotStart(SOCKET_TOO_LONG)] })
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(
-      `The local host did not start: ${SOCKET_TOO_LONG}${END}`
+      `This PC’s host did not start: ${SOCKET_TOO_LONG}${END}`
     )
   })
 
@@ -745,7 +745,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
       hosts: [saysWhyItDidNotStart(FROM_SSH)]
     })
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(
-      `The local host did not start: ${FROM_SSH.replace(/\.$/, '')}${END}`
+      `This PC’s host did not start: ${FROM_SSH.replace(/\.$/, '')}${END}`
     )
     expect(world.programs()).toEqual([`bridge ${WIN_PLACES.dataDir}\\host-client`, HOST_PROGRAM])
   })
@@ -756,7 +756,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
       hosts: [(child) => queueMicrotask(() => child.exit(1))]
     })
     expect(await refusal(startLocalHost(WIN_PLACES, world.deps()))).toBe(
-      `The local host stopped before it was ready, with status 1${END}`
+      `This PC’s host stopped before it was ready (status 1)${END}`
     )
   })
 
@@ -766,7 +766,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
     await expect.poll(() => world.timers.length, { timeout: PATIENCE }).toBe(1)
     world.timers[0]!()
     expect(await starting).toBe(
-      `The local host did not say it was listening within ${HOST_START_DEADLINE_MS / 1000} seconds${END}`
+      `This PC’s host did not start within ${HOST_START_DEADLINE_MS / 1000} seconds${END}`
     )
     expect(world.spawned[1]!.killed).toBe(true)
   })
@@ -900,7 +900,7 @@ describe('the local host launcher', { timeout: PATIENCE }, () => {
       await expect.poll(() => world.timers.length, { timeout: PATIENCE }).toBe(1)
       world.timers[0]!()
       expect(await restarting).toContain(
-        'This PC’s host was asked to restart and did not let go of its folders: the host had not let go of its data folder within 30s.'
+        'This PC’s host was asked to restart, but its folders are still in use: the host had not let go of its data folder within 30s.'
       )
     })
 
@@ -1129,7 +1129,7 @@ describe('a local host older than this Floti, updated by itself', { timeout: PAT
       (caught: unknown) => caught
     )
     expect(error).toBeInstanceOf(NothingToRestart)
-    expect((error as Error).message).toContain('No local host answered on its socket, so there was nothing to restart')
+    expect((error as Error).message).toContain('This PC’s host is not running')
   })
 
   it('restarts nothing onto a floti that speaks the old protocol, and the refusal names that floti', async () => {
@@ -1149,7 +1149,7 @@ describe('a local host older than this Floti, updated by itself', { timeout: PAT
     const binary = flotiBinary(WIN_PLACES, world.deps())
     expect((error as Error).message).toContain('2.1 and the host speaks 2.0. Update the host.')
     expect((error as Error).message).toContain(
-      `Floti did not restart the host on this computer: the floti at ${binary} is 2.4.0 and speaks protocol 2.0, older than this Floti desktop (2.1)`
+      `Floti did not restart this PC’s host: ${binary} is 2.4.0, older than this Floti desktop. Update it there.`
     )
     expect(world.programs()).toEqual([`bridge ${folder}`])
     expect(heard.said).toEqual([JSON.stringify({ step: 'connecting' })])
@@ -1199,7 +1199,7 @@ describe('a local host older than this Floti, updated by itself', { timeout: PAT
     const error = await connecting
     expect(error).toBeInstanceOf(LocalHostRefusedError)
     expect((error as Error).message).toMatch(
-      /Floti restarted this PC’s host onto floti 2\.5\.0, and the host it started refused this Floti too\.$/
+      /Floti restarted this PC’s host as 2\.5\.0, and it refused too\.$/
     )
     // One restart frame, never a second.
     expect(world.programs()).toHaveLength(5)
@@ -1240,7 +1240,7 @@ describe('a local host older than this Floti, updated by itself', { timeout: PAT
     expect(later).toBeInstanceOf(LocalHostRefusedError)
     expect((later as LocalHostRefusedError).refused.update).toBe('host')
     expect((later as Error).message).toMatch(
-      /Update the host\. Floti restarted this PC’s host onto floti 2\.5\.0 once already, and the host it started refused this Floti too, so it was not restarted again\.$/
+      /Update the host\. Floti already restarted this PC’s host as 2\.5\.0, and it refused too\.$/
     )
     // The later connect only bridged: no restart frame, no host started, the keeper left where it is.
     expect(asked).toEqual(['restart'])

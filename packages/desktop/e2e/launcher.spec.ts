@@ -101,7 +101,7 @@ test('a conversation that ended reopens from the launcher, in the pane beside', 
   await expect(conversation).toBeVisible()
   await window.keyboard.press('ArrowDown')
   await expect(conversation).toHaveAttribute('aria-selected', 'true')
-  await expect(launcher.locator('[data-launch-sentence]')).toContainText('Reopens “sketch the migration” with claude --resume in')
+  await expect(launcher.locator('[data-launch-sentence]')).toContainText('Resumes “sketch the migration” with claude --resume in')
   await window.keyboard.press('ControlOrMeta+Enter')
 
   const second = window.getByRole('region', { name: 'Second pane' })

@@ -51,7 +51,7 @@ export const agentOutcomeIn =
         return
       case 'renamed': {
         const renamed = moveTo(outcome.name)
-        raise(`Renamed ${outcome.from} to ${outcome.name}`, 'Undo gives it its old name back.', undoRename(renamed, outcome.from))
+        raise(`Renamed ${outcome.from} to ${outcome.name}`, null, undoRename(renamed, outcome.from))
         return
       }
       case 'savedOver': {
@@ -62,20 +62,16 @@ export const agentOutcomeIn =
           moved !== null && outcome.moved && outcome.from !== null
             ? undoRename(moved, outcome.from)
             : restoreAgent(host, outcome.name)
-        raise(`Saved over the change made at ${outcome.at}`, 'Undo puts that change back.', undo)
+        raise(`Saved over the change made at ${outcome.at}`, null, undo)
         return
       }
       case 'deleted':
         leave(id)
         commit((current) => closeTab(current, id))
-        raise(
-          `Deleted ${outcome.name}`,
-          "Its file is kept in Floti's data folder, so Undo puts it back as it was.",
-          restoreAgent(host, outcome.name)
-        )
+        raise(`Deleted ${outcome.name}`, null, restoreAgent(host, outcome.name))
         return
       case 'reloaded':
-        raise(`Reloaded ${outcome.name}.md`, 'Undo brings your edit back.', () => {
+        raise(`Reloaded ${outcome.name}.md`, null, () => {
           outcome.undo()
           return Promise.resolve(null)
         })

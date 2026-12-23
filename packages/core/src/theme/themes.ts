@@ -399,7 +399,7 @@ export function parseThemeFile(fileName: string, text: string): ParsedTheme {
   const id = themeIdFromFileName(fileName)
   if (id === null) return { ok: false, message: 'the file name has no letters or digits to make an id from' }
   if (builtinById(id)) {
-    return { ok: false, message: `"${id}" is a built-in theme's name - rename the file` }
+    return { ok: false, message: `“${id}” is a built-in theme’s name. Rename the file.` }
   }
 
   let raw: unknown

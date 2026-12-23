@@ -160,7 +160,7 @@ describe('SettingsPane - transcript archive', () => {
     expect(within(archiveGroup()).getByText('3 conversations kept')).toBeTruthy()
     expect(fact('Kept')).toBe('3 sessions · 41 messages')
     expect(fact('Stored')).toBe('3.0 MB of 256.0 MB (1.2%)')
-    expect(fact('Removed from archive')).toBe('2 sessions')
+    expect(fact('Removed')).toBe('2 sessions')
     expect(ceiling().value).toBe(String(256 * MB))
     expect(ceiling().selectedOptions[0]?.textContent).toBe('256 MB')
   })
@@ -169,7 +169,7 @@ describe('SettingsPane - transcript archive', () => {
     renderPane({ archiveStats: stats({ sessions: 1, messages: 1, evictedSessions: 1 }) })
     expect(within(archiveGroup()).getByText('1 conversation kept')).toBeTruthy()
     expect(fact('Kept')).toBe('1 session · 1 message')
-    expect(fact('Removed from archive')).toBe('1 session')
+    expect(fact('Removed')).toBe('1 session')
     cleanup()
 
     renderPane({ archiveStats: stats({ sessions: 1200, messages: 45_000 }) })
@@ -215,11 +215,11 @@ describe('SettingsPane - transcript archive', () => {
   })
 
   it('S5: shows the archive of a host out of reach as Unknown, never what it last said, and writes nothing', () => {
-    renderPane({ host: { name: 'buildbox', remote: true, unknown: { kind: 'away', failedAt: '14:02' } } })
+    renderPane({ host: { name: 'buildbox', remote: true, unknown: { kind: 'away' } } })
     expect(within(archiveGroup()).getByText('Unknown', { selector: '[data-settings-verdict]' })).toBeTruthy()
     expect(fact('Kept')).toBe('-')
     expect(fact('Stored')).toBe('-')
     expect(within(archiveGroup()).queryByRole('combobox')).toBeNull()
-    expect(screen.getByRole('status').textContent).toContain('Its link failed at 14:02.')
+    expect(screen.getByRole('status').textContent).toContain('Can’t reach buildbox')
   })
 })

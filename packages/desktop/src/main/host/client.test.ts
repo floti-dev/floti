@@ -200,7 +200,7 @@ describe('the host client', { timeout: PATIENCE }, () => {
     await host.expect('hello')
     host.toClient.end()
     await expect(connecting).rejects.toThrow(HostConnectionEnded)
-    await expect(connecting).rejects.toThrow('The connection to the local host ended.')
+    await expect(connecting).rejects.toThrow('The connection to the host ended.')
   })
 
   it('answers each request with its own response, in whatever order the host answers', async () => {
@@ -549,12 +549,12 @@ describe('the host client', { timeout: PATIENCE }, () => {
     host.toClient.end()
 
     await expect(list).rejects.toThrow(
-      new HostConnectionEnded('The connection to the local host ended before the host answered session:list.')
+      new HostConnectionEnded('The connection to the host ended before the host answered session:list.')
     )
-    await expect(connection.ended).resolves.toBe('The connection to the local host ended.')
-    expect(errors.map((error) => error.message)).toEqual(['The connection to the local host ended.'])
-    expect(closes).toEqual(['The connection to the local host ended.'])
-    await expect(connection.request('session:list', null)).rejects.toThrow('The connection to the local host ended.')
+    await expect(connection.ended).resolves.toBe('The connection to the host ended.')
+    expect(errors.map((error) => error.message)).toEqual(['The connection to the host ended.'])
+    expect(closes).toEqual(['The connection to the host ended.'])
+    await expect(connection.request('session:list', null)).rejects.toThrow('The connection to the host ended.')
     await outputEnded(host)
   })
 
@@ -568,7 +568,7 @@ describe('the host client', { timeout: PATIENCE }, () => {
     const { host, connection } = await connected()
     host.toClient.write(Uint8Array.from([0xff, 0xff, 0xff, 0xff]))
     await expect(connection.ended).resolves.toMatch(
-      /^The local host sent a frame Floti cannot read: A frame of \d+ bytes is over the/
+      /^The host sent something Floti cannot read: A frame of \d+ bytes is over the/
     )
   })
 
@@ -579,8 +579,8 @@ describe('the host client', { timeout: PATIENCE }, () => {
     connection.close()
     await outputEnded(host)
     await expect(list).rejects.toThrow(
-      'The connection to the local host was closed before the host answered session:list.'
+      'The connection to the host was closed before the host answered session:list.'
     )
-    await expect(connection.ended).resolves.toBe('The connection to the local host was closed.')
+    await expect(connection.ended).resolves.toBe('The connection to the host was closed.')
   })
 })

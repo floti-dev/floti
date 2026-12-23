@@ -47,7 +47,7 @@ test('closing the window asks first; Cancel changes nothing, and Quit and keep s
   await expect(window.getByRole('contentinfo').locator('[data-status-host]')).toHaveText('This PC · quit ends sessions')
 
   // beta in a pane of its own, with the sessions pane beside it there; then beta's tab closed, kept running.
-  await window.getByRole('button', { name: /^Split: move this tab to a pane of its own/ }).click()
+  await window.getByRole('button', { name: /^Move this tab to its own pane/ }).click()
   await window.locator('[data-open-sessions]').click()
   const first = window.getByRole('region', { name: 'First pane' })
   const second = window.getByRole('region', { name: 'Second pane' })
@@ -223,7 +223,7 @@ test('when the host Floti started dies, Floti starts a new host and reconnects, 
     .toBe(true)
   await expect(window.locator('[data-host-notice="lost"]')).toHaveCount(0)
   expect(await window.evaluate(() => (window as unknown as { __hostStopped: string[] }).__hostStopped)).toEqual([
-    'This PC’s host stopped. Starting it again…'
+    'Starting this PC’s host…'
   ])
 
   // The session ran on in its keeper: its tab is the same session, running,
@@ -236,6 +236,6 @@ test('when the host Floti started dies, Floti starts a new host and reconnects, 
   await expect.poll(() => terminalText(window, id)).toContain('You said: carry on')
 
   // Nothing was lost, so nothing is offered back and nothing is resumed.
-  await expect(window.getByRole('tab', { name: 'Restore sessions' })).toHaveCount(0)
+  await expect(window.getByRole('tab', { name: 'Resume sessions' })).toHaveCount(0)
   expect(fakeClaudeLogs(world).filter((log) => log.resumed)).toEqual([])
 })

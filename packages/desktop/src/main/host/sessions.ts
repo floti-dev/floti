@@ -162,13 +162,11 @@ export function quitQuestion(live: readonly SessionRecord[], remote: readonly Ho
       where.length === 1
         ? `Quitting Floti ends ${sessionsWord(total)} on ${where[0]?.host ?? ''}.`
         : `Quitting Floti ends ${sessionsWord(total)}: ${listed(where.map((part) => `${String(part.count)} on ${part.host}`))}.`
-    const them = total === 1 ? 'it' : 'them'
     return {
       kind: 'quit',
       message,
       detail:
-        `Choose whether to end ${them} or leave ${them} running. This applies to this quit only. ` +
-        'Settings › Sessions and Settings › Hosts set what quitting does on each host.',
+        'This applies to this quit only.',
       confirmLabel: 'End sessions and quit',
       keepLabel: 'Quit and keep sessions running',
       sessions: [...live],
@@ -179,14 +177,7 @@ export function quitQuestion(live: readonly SessionRecord[], remote: readonly Ho
   return {
     kind: 'quit',
     message: `Quitting Floti ends ${String(count)} session${count === 1 ? '' : 's'} on this PC’s host.`,
-    detail:
-      'Choose whether to end ' +
-      (count === 1 ? 'it' : 'them') +
-      ' or leave ' +
-      (count === 1 ? 'it' : 'them') +
-      ' running in the host. Sessions left running come back in ' +
-      (count === 1 ? 'its tab' : 'their tabs') +
-      ' when Floti opens again. This applies to this quit only. Settings › Sessions sets what quitting does.',
+    detail: 'This applies to this quit only.',
     confirmLabel: 'End sessions and quit',
     keepLabel: 'Quit and keep sessions running',
     sessions: [...live]
@@ -506,7 +497,7 @@ export function createHostSessions(deps: HostSessionsDeps): HostSessions {
 
     rename(req) {
       const entry = records.get(req.id)
-      if (entry === undefined) throw new Error('That session is not running in the local host.')
+      if (entry === undefined) throw new Error('That session is not running.')
       const trimmed = req.label?.trim()
       // Answered at once, as the desktop's own rename is; the host's row follows.
       const renamed: SessionRecord = { ...entry, label: trimmed === undefined || trimmed === '' ? null : trimmed }

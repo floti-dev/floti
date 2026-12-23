@@ -4,7 +4,7 @@ import type { FolderTemplateKind, FolderTemplatePreview } from '@floti/core'
 import { cn } from '../lib/cn'
 import { formatBytes } from '../lib/time'
 import { Checkbox } from './Checkbox'
-import { CloseIcon, FolderIcon, SparkIcon } from './icons'
+import { CloseIcon, SparkIcon } from './icons'
 import { Overlay } from './Overlay'
 
 /**
@@ -132,9 +132,7 @@ export function SaveAsTemplateDialog({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
         <p className="text-[11px] leading-[1.55] text-fg-muted">
-          {kind === 'workspace'
-            ? 'Floti copies the layout into a new template. This workspace stays as it is, and editing the template later won’t change workspaces already made from it.'
-            : 'Floti copies the folder into a new template. The original stays as it is.'}
+          Copies what you tick into a new template.
         </p>
 
         <label className="mt-4 block">
@@ -259,7 +257,7 @@ export function SaveAsTemplateDialog({
                         </span>
                         {locked ? (
                           <span className="shrink-0 truncate text-[10px] text-fg-subtle">
-                            not copied - {entry.link ? 'a link' : entry.refused}
+                            not copied: {entry.link ? 'a link' : entry.refused}
                           </span>
                         ) : (
                           <span className="shrink-0 font-mono text-[10px] text-fg-subtle tabular-nums">
@@ -302,10 +300,7 @@ export function SaveAsTemplateDialog({
       </div>
 
       <footer className="mx-[22px] flex shrink-0 items-center gap-2 border-t border-border py-3.5">
-        <FolderIcon width={12} height={12} className="shrink-0 text-fg-subtle" />
-        <span className="min-w-0 flex-1 truncate text-[10.5px] text-fg-subtle">
-          Written into your templates folder.
-        </span>
+        <span className="flex-1" />
         <button
           type="button"
           onClick={onCancel}

@@ -102,8 +102,8 @@ export function PluginsPage({
         title="Plugins"
         hint={
           remoteHost === undefined
-            ? 'Choose a folder containing floti-plugin.json. The plugin runs in a separate process. Its manifest lists the addresses, programs and secrets it can use.'
-            : `Choose a folder on ${remoteHost} containing floti-plugin.json. The plugin runs there in a separate process. Its manifest lists the addresses, programs and secrets it can use.`
+            ? 'Choose a folder with a floti-plugin.json. It lists the addresses, programs and secrets the plugin can use.'
+            : `Choose a folder on ${remoteHost} with a floti-plugin.json. It lists the addresses, programs and secrets the plugin can use.`
         }
       >
         {remoteHost !== undefined && typing !== null && (
@@ -148,7 +148,7 @@ export function PluginsPage({
             size="list"
             name="plugins-unavailable"
             icon={<PlugIcon width={18} height={18} />}
-            title={remoteHost === undefined ? 'The local host could not be reached' : `Couldn’t load plugins from ${remoteHost}.`}
+            title={remoteHost === undefined ? 'Could not reach this PC’s host' : `Couldn’t load plugins from ${remoteHost}.`}
           >
             {unavailable}
           </EmptyState>
@@ -288,7 +288,7 @@ export function PluginPage({
       sole={false}
       aside={
         <>
-          <Action onClick={onReload} data-plugin-reload title="Reload the plugin folder and restart its pages">
+          <Action onClick={onReload} data-plugin-reload>
             <span className="flex items-center gap-1.5">
               <RefreshIcon width={11} height={11} />
               Reload
@@ -305,7 +305,7 @@ export function PluginPage({
           {plugin.error !== null ? (
             <Verdict tone="warn" text={`Not loaded: ${plugin.error}`} data-plugin-verdict="error" />
           ) : !plugin.enabled ? (
-            <Verdict tone="todo" text="Turned off. Its pages, programs and service are not running." data-plugin-verdict="off" />
+            <Verdict tone="todo" text="Off" data-plugin-verdict="off" />
           ) : (
             <Verdict tone="ok" text="On" data-plugin-verdict="on" />
           )}
@@ -364,7 +364,7 @@ export function PluginPage({
       )}
 
       {loaded && looseSecrets.length > 0 && (
-        <Group name="plugin-secrets" title="Secrets" hint="The plugin can use these secrets in requests and programs. Its pages can’t read the values.">
+        <Group name="plugin-secrets" title="Secrets" hint="The plugin uses these in requests and programs. Its pages cannot read them.">
           {looseSecrets.map((entry, index) => (
             <div key={entry.key}>
               {index > 0 && <Divider />}
@@ -383,10 +383,10 @@ export function PluginPage({
         <Group
           name="plugin-network"
           title="Network"
-          hint="The plugin can contact only these addresses, including after a redirect."
+          hint="The plugin can contact only these addresses."
         >
           {plugin.network.length === 0 ? (
-            <p className="text-[12px] text-fg-muted">None. It makes no requests.</p>
+            <p className="text-[12px] text-fg-muted">None</p>
           ) : (
             <ul className="flex flex-col gap-1" data-plugin-network>
               {plugin.network.map((origin) => (
@@ -402,7 +402,7 @@ export function PluginPage({
       {loaded && plugin.runsPrograms && (
         <Group name="plugin-programs" title="Programs">
           <div className="pb-2.5">
-            <Verdict tone="warn" text={`Programs run with your account’s permissions on ${hostName ?? 'this computer'}.`} data-plugin-runs-programs />
+            <Verdict tone="warn" text={`Programs run with your account’s permissions on ${hostName ?? 'this PC'}.`} data-plugin-runs-programs />
           </div>
           <ul className="flex flex-col gap-1.5 pl-6" data-plugin-exec>
             {plugin.exec.map((program) => (
@@ -441,7 +441,7 @@ export function PluginPage({
             {plugin.seesSessions && (
               <Verdict
                 tone="warn"
-                text="Can see the names, folders and status of sessions started in Floti. Conversation text stays private."
+                text="Can see the names, folders and status of sessions started in Floti."
                 data-plugin-sees-sessions
               />
             )}
@@ -457,15 +457,15 @@ export function PluginPage({
       )}
 
       {loaded && plugin.agent !== null && (
-        <SessionTools agent={plugin.agent} pluginOn={plugin.enabled} onSetTools={onSetTools} />
+        <SessionTools agent={plugin.agent} onSetTools={onSetTools} />
       )}
 
-      <Group name="plugin-log" title="Log" hint="The last 500 lines from the plugin’s programs, service and Floti’s log.">
+      <Group name="plugin-log" title="Log" hint="The last 500 lines.">
         <PluginLog log={log} />
       </Group>
 
       <Group name="plugin-remove" title="Remove">
-        <Row label="Remove this plugin" hint="Floti forgets the folder. Nothing in it is deleted.">
+        <Row label="Remove this plugin">
           <button type="button" data-plugin-remove onClick={openRemove} className={cn(secondaryButton, 'border-danger/45 text-danger hover:bg-danger/10')}>
             <span className="flex items-center gap-1.5">
               <TrashIcon width={11} height={11} />
@@ -502,37 +502,22 @@ export function PluginPage({
   )
 }
 
-/**
- * The tools the plugin offers the sessions Floti starts, and the switch for them.
- * Said with what follows from them: what the plugin answers is read by the
- * session, so it reaches the conversation the way anything the session reads
- * does.
- */
+/** The tools the plugin offers the sessions Floti starts, and the switch for them. */
 function SessionTools({
   agent,
-  pluginOn,
   onSetTools
 }: {
   agent: NonNullable<PluginInfo['agent']>
-  pluginOn: boolean
   onSetTools: (enabled: boolean) => void
 }): JSX.Element {
-  const state = !pluginOn
-    ? 'The plugin is turned off, so no session has them.'
-    : agent.enabled
-      ? `Sessions use these tools through ${agent.server}. Turning them off removes them from running sessions too.`
-      : 'No session gets them.'
   const hint = agent.tools.some((tool) => tool.readOnly)
-    ? "Sessions can call these. Its background answers, and the answer goes into the session's conversation. Read-only ones run without asking; the others ask first."
-    : "Sessions can call these. Its background answers, and the answer goes into the session's conversation."
+    ? 'Read-only tools run without asking. The others ask first.'
+    : undefined
   return (
     <Group name="plugin-tools" title="Tools for sessions" hint={hint}>
       <label className="flex items-center justify-between gap-4 py-1.5" data-plugin-tools-switch>
         <span className="min-w-[220px] flex-1">
           <span className="block text-[12.5px] text-fg">Allow sessions to use these tools</span>
-          <span className="mt-0.5 block text-[11px] leading-[1.5] text-fg-subtle" data-plugin-tools-state>
-            {state}
-          </span>
         </span>
         <Checkbox checked={agent.enabled} onChange={() => onSetTools(!agent.enabled)} label="Allow sessions to use these tools" />
       </label>
@@ -569,8 +554,8 @@ function backgroundSentence(background: NonNullable<PluginInfo['background']>): 
       return 'Its background is not running.'
     case 'crashed':
       return background.error === null
-        ? 'The background service stopped. Reload the plugin to restart it.'
-        : `The background service stopped: ${clause(background.error)}. Reload the plugin to restart it.`
+        ? 'Its background stopped. Reload the plugin to restart it.'
+        : `Its background stopped: ${clause(background.error)}. Reload the plugin to restart it.`
   }
 }
 
@@ -862,8 +847,7 @@ function RemovePluginDialog({
       <DialogHeader icon={<TrashIcon width={13} height={13} />} title={`Remove ${name}?`} onClose={onCancel} />
       <div className="px-[22px] pt-2 pb-1">
         <p className="text-[12px] leading-[1.55] text-fg-muted">
-          Floti closes the plugin&rsquo;s tabs. The folder stays on disk, so you can add it again.
-          {ownSecrets.length > 0 && ' Its secrets stay saved unless you delete them below.'}
+          Its tabs close. The folder stays on disk.
         </p>
         {ownSecrets.length > 0 && (
           <fieldset className="mt-4">

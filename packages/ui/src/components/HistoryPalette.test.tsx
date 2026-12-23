@@ -75,7 +75,7 @@ describe('History with nothing typed', () => {
     expect(options()[0]?.textContent).toContain('Session number 0')
     expect(options()[9]?.textContent).toContain('Session number 9')
     expect(selected().textContent).toContain('Session number 0')
-    expect(document.querySelector('[data-history-foot]')?.textContent).toBe('The 10 you worked in last. Type to search all 806.')
+    expect(document.querySelector('[data-history-foot]')?.textContent).toBe('The 10 most recent. Type to search all 806.')
   })
 
   it('says what Enter runs, and Enter resumes the highlighted session', () => {
@@ -163,7 +163,7 @@ describe('History with nothing typed', () => {
   it('reads a session that cannot be resumed, saying why', () => {
     const props = renderPalette({ recent: answer([historySession({ transcriptFile: null })]) })
     expect(options()[0]?.textContent).toContain('archived')
-    expect(preview()).toContain('Claude Code deleted the transcript')
+    expect(preview()).toContain('Claude Code deleted this conversation.')
     press('Enter')
     expect(props.onRead).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'a1' }), null)
   })
@@ -205,7 +205,7 @@ describe('a lead and its children', () => {
 
   it('counts its children, unfolds them under it on →, and folds them on ←', () => {
     const props = renderPalette({ recent: answer([lead]) })
-    expect(options()[0]?.textContent).toContain('2 children')
+    expect(options()[0]?.textContent).toContain('2 agents')
     press('ArrowRight')
     expect(props.onUnfold).toHaveBeenCalledWith(lead)
     ;(props as unknown as { rerender: (next: Partial<HistoryPaletteProps>) => void }).rerender({
@@ -282,7 +282,7 @@ describe('F2 renames in place', () => {
     const props = renderPalette({ recent: answer([historySession({ agentTitle: 'Rate limits' })]) })
     press('F2')
     const name = screen.getByRole('textbox', { name: 'Name' })
-    expect(preview()).toContain('Your name replaces “Rate limits”')
+    expect(preview()).toContain('Leave it empty to go back to its own title.')
     await userEvent.clear(name)
     await userEvent.type(name, 'Limits per key{Enter}')
     expect(props.onRename).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'a1' }), 'Limits per key')
@@ -328,7 +328,6 @@ describe('the states', () => {
     render(<HistoryPalette {...renderPropsOnly({ recent: answer([]), total: 0, onNewSession })} />)
     const empty = document.querySelector<HTMLElement>('[data-empty-state="history"]')!
     expect(within(empty).getByText('No history yet')).toBeTruthy()
-    expect(within(empty).getByText('Your past sessions show up here.')).toBeTruthy()
     await userEvent.click(within(empty).getByRole('button', { name: 'New session' }))
     expect(onNewSession).toHaveBeenCalledOnce()
   })
@@ -471,7 +470,7 @@ describe('F2 on the row it was pressed on', () => {
     press('F2')
     props.rerender({ recent: answer([RECENT[5]!, RECENT[0]!, RECENT[1]!], 806) })
     expect(selected().getAttribute('data-history-session')).toBe('s0')
-    expect(preview()).toContain('Your name replaces “Session number 0”')
+    expect(preview()).toContain('Leave it empty to go back to its own title.')
   })
 
   it('places the caret and selects a word in the field, and a double click there or on another row resumes nothing', () => {
@@ -508,7 +507,7 @@ describe('F2 on the row it was pressed on', () => {
     press('F2')
     const name = screen.getByRole('textbox', { name: 'Name' })
     expect((name as HTMLInputElement).value).toBe('add rate limits')
-    expect(preview()).toContain('Your name replaces “add rate limits”, the first line of its first prompt')
+    expect(preview()).toContain('Leave it empty to go back to its own title.')
     await userEvent.type(name, '{Enter}')
     expect(props.onRename).not.toHaveBeenCalled()
   })
@@ -516,7 +515,7 @@ describe('F2 on the row it was pressed on', () => {
   it('says a name given by hand is what it replaces, quoted once', () => {
     renderPalette({ recent: answer([historySession({ label: 'Mine' })]) })
     press('F2')
-    expect(preview()).toContain('Your name replaces “Mine”, here')
+    expect(preview()).toContain('Leave it empty to go back to its own title.')
     expect(preview()).not.toContain('““')
   })
 })

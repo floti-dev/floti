@@ -107,7 +107,7 @@ describe('what went wrong reaching a host, one row of the design’s table each'
       title: 'The Floti host 3.0.0 has no published build to download',
       saidBy: 'The install script said',
       line: 'could not download https://example.test/floti-3.0.0-linux-x64.',
-      fix: 'Update the Floti desktop app on this computer, then try again.'
+      fix: 'Update Floti desktop, then try again.'
     })
     expect(JSON.stringify(failure)).not.toMatch(/github|reaches/i)
   })
@@ -131,7 +131,7 @@ describe('what went wrong reaching a host, one row of the design’s table each'
     expect(failure).toMatchObject({
       title: 'The Floti host 3.0.0 has no published build to download',
       line,
-      fix: 'Update the Floti desktop app on this computer, then try again.'
+      fix: 'Update Floti desktop, then try again.'
     })
   })
 
@@ -140,7 +140,7 @@ describe('what went wrong reaching a host, one row of the design’s table each'
       cause: { kind: 'newer', host: '3.2.0', ours: '3.0.0', by: 'version' }
     })
     expect(failure).toMatchObject({ kind: 'newer', title: 'The Floti host on build-box is version 3.2.0, newer than this Floti desktop (3.0.0)' })
-    expect(failure.fix).toBe('Update the Floti desktop app on this computer to connect to build-box, then try again.')
+    expect(failure.fix).toBe('Update Floti desktop, then try again.')
   })
 
   it('S19: a connection that fails after the check shows floti’s line with its fix, never a pairing code', () => {

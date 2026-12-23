@@ -152,11 +152,11 @@ describe('ProfileEditor', () => {
     const props = renderEditor({ backends: [CLAUDE] })
 
     type('Profile name', '  hub dev ')
-    type('Starting folder', HUB)
+    type('Folder', HUB)
     tick('Include tools from tools')
     tick('Allow file access to docs')
     choose('Model', 'sonnet')
-    type('Opening prompt', '/recap')
+    type('First message', '/recap')
     fireEvent.click(screen.getByRole('button', { name: 'Save and start' }))
 
     expect(props.onSave).toHaveBeenCalledWith({
@@ -201,8 +201,7 @@ describe('ProfileEditor', () => {
 
     it('says what it covers, and that Settings can turn the tools off for every session', () => {
       renderEditor()
-      expect(screen.getByText(/Let these sessions start, list and stop other agents/)).toBeTruthy()
-      expect(screen.getByText(/must also allow this in Settings > Tools/)).toBeTruthy()
+    expect(screen.getByText('Only while it is on in Settings › Tools.')).toBeTruthy()
     })
   })
 
@@ -257,8 +256,8 @@ describe('ProfileEditor', () => {
     const props = renderEditor()
     await settle()
 
-    expect(screen.getByText('Choose a starting folder to see available servers.')).toBeTruthy()
-    expect(screen.getByText('Choose a starting folder to see available roles.')).toBeTruthy()
+    expect(screen.getByText('Choose a folder to see available servers.')).toBeTruthy()
+    expect(screen.getByText('Choose a folder to see available roles.')).toBeTruthy()
     expect(screen.queryAllByRole('checkbox', { name: /^MCP server/ })).toEqual([])
     expect(optionsOf('Role')).toEqual(['Default'])
     expect(props.predict).not.toHaveBeenCalled()
@@ -286,9 +285,9 @@ describe('ProfileEditor', () => {
     ])
     expect(screen.getAllByRole('textbox').map((box) => box.getAttribute('aria-label'))).toEqual([
       'Profile name',
-      'Starting folder',
+      'Folder',
       'Filter projects',
-      'Opening prompt'
+      'First message'
     ])
   })
 
@@ -321,13 +320,13 @@ describe('ProfileEditor', () => {
     await settle()
 
     expect((screen.getByRole('combobox', { name: 'Role' }) as HTMLSelectElement).value).toBe('ghost:helper')
-    expect(optionsOf('Role')).toContain('ghost:helper - unresolved')
-    expect(screen.getByText(/Nothing in this folder resolves/).textContent).toBe(
-      'Nothing in this folder resolves ghost:helper. It is still saved.'
+    expect(optionsOf('Role')).toContain('ghost:helper (not found)')
+    expect(screen.getByText(/This folder has no role called/).textContent).toBe(
+      'This folder has no role called ghost:helper.'
     )
     const gone = screen.getByRole('checkbox', { name: 'MCP server gone-server' })
     expect((gone as HTMLInputElement).checked).toBe(true)
-    expect(within(gone.closest('label') as HTMLElement).getByText('unresolved')).toBeTruthy()
+    expect(within(gone.closest('label') as HTMLElement).getByText('not found')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(props.onSave).toHaveBeenCalledWith(expect.objectContaining({ agent: 'ghost:helper', mcp: ['gone-server'] }))
@@ -349,7 +348,7 @@ describe('ProfileEditor', () => {
         expect(screen.queryByRole('combobox', { name: 'Program' })).toBeNull()
         expect(optionsOf('Model')).toEqual(['Default'])
         expect(optionsOf('Effort')).toEqual(['Default'])
-        expect(optionsOf('Permission mode')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass'])
+        expect(optionsOf('Permissions')).toEqual(['Default', 'Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions'])
         unmount()
       }
     })
@@ -375,7 +374,7 @@ describe('ProfileEditor', () => {
       renderEditor({ backends: [CLAUDE] })
       expect(screen.queryByRole('combobox', { name: 'Program' })).toBeNull()
       expect(optionsOf('Model')).toEqual(['Default', 'opus', 'sonnet', 'haiku', 'fable'])
-      expect(optionsOf('Permission mode')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass', 'Auto'])
+      expect(optionsOf('Permissions')).toEqual(['Default', 'Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions', 'Auto'])
     })
 
     it('offers the host’s backends in its order, and the backend chosen decides the other pickers’ lists', () => {
@@ -384,7 +383,7 @@ describe('ProfileEditor', () => {
       choose('Program', 'other-agent')
       expect(optionsOf('Model')).toEqual(['Default', 'small', 'large'])
       expect(optionsOf('Effort')).toEqual(['Default', 'low', 'medium', 'high'])
-      expect(optionsOf('Permission mode')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass'])
+      expect(optionsOf('Permissions')).toEqual(['Default', 'Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions'])
     })
 
     it('shows Role and MCP for Claude Code alone, and keeps their values while hidden', () => {
@@ -524,7 +523,7 @@ describe('ProfileEditor', () => {
       })
       expect(optionsOf('Program')).toEqual([
         'Default (Claude Code)',
-        'retired-agent - not installed',
+        'retired-agent (not installed)',
         'Claude Code',
         'Other Agent'
       ])

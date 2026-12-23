@@ -50,7 +50,7 @@ export function VersionBanner({
       <span className="min-w-0 flex-1 truncate">
         {kind === 'unanswered'
           ? (error ?? `${name} is installed, but its version is unknown.`)
-          : (error ?? `Floti couldn’t find ${name}. Install it, or set its location in Settings, to start sessions with it.`)}
+          : (error ?? `Floti could not find ${name}. Install it, or locate it.`)}
       </span>
       {kind === 'missing' && (
         <button

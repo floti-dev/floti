@@ -128,7 +128,7 @@ export function ProfileList({
             className={cn('size-1.5 shrink-0 rounded-full border-[1.5px]', host.connected ? 'border-success' : 'border-warn')}
           />
           <span className={cn('min-w-0 truncate', host.remote && 'font-mono text-[10.5px]')}>{host.name}</span>
-          {!host.connected && <span className="shrink-0 font-normal text-warn">retrying</span>}
+          {!host.connected && <span className="shrink-0 font-normal text-warn">reconnecting</span>}
           <span className="flex-1" />
           <button
             type="button"
@@ -309,8 +309,8 @@ export function ProfileList({
  */
 function summarise(profile: Profile): string {
   const parts: string[] = []
-  if (profile.overlays.length > 0) parts.push(`${String(profile.overlays.length)} composed`)
-  if (profile.access.length > 0) parts.push(`${String(profile.access.length)} access`)
+  if (profile.overlays.length > 0) parts.push(`tools from ${String(profile.overlays.length)}`)
+  if (profile.access.length > 0) parts.push(`files of ${String(profile.access.length)}`)
   return parts.length > 0 ? parts.join(' · ') : profile.root
 }
 
