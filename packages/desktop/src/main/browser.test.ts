@@ -56,6 +56,8 @@ interface Workspace {
   opened: BrowserOpened[]
   closed: number[]
   commands: BrowserCommandEvent[]
+  /** The type of every input the host read as a person's. */
+  inputs: string[]
   /** Every `browser:favicon` the host sent, in order. */
   favicons: BrowserFavicon[]
   /** The history the host records into, on a database in memory. */
@@ -85,6 +87,7 @@ function workspace(patch: Partial<AppSettings> = {}, platform: NodeJS.Platform =
   const closed: number[] = []
   const commands: BrowserCommandEvent[] = []
   const favicons: BrowserFavicon[] = []
+  const inputs: string[] = []
   const host = createBrowserHost({
     platform,
     window: () => window as unknown as BrowserWindow,
@@ -99,6 +102,7 @@ function workspace(patch: Partial<AppSettings> = {}, platform: NodeJS.Platform =
     onCommand: (command) => commands.push(command),
     onLogged: (_id: number, _entry: BrowserConsoleEntry) => undefined,
     onFavicon: (favicon) => favicons.push(favicon),
+    onPageInput: (type) => inputs.push(type),
     sessionOpener: (session) => SESSIONS.get(session) ?? null,
     shareTargets: () => [...SESSIONS].map(([session, opener]) => ({ session, name: opener.name }))
   })
@@ -112,6 +116,7 @@ function workspace(patch: Partial<AppSettings> = {}, platform: NodeJS.Platform =
     opened,
     closed,
     commands,
+    inputs,
     favicons,
     history,
     store
@@ -1142,6 +1147,32 @@ describe('browser host - the keyboard inside a page', () => {
     // And the next key the user presses is theirs again.
     expect(wc.press({ key: 'w', control: true })).toBe(true)
     expect(h.commands).toEqual([{ id, command: 'close-page' }])
+  })
+
+  it("reads a person's keys, presses and wheel in a page as use, and nothing an agent does there", async () => {
+    vi.useFakeTimers()
+    const h = workspace()
+    const { id, wc } = openTab(h, 'http://localhost:3000/')
+    const acts = [
+      () => h.host.press(id, 'a'),
+      () => h.host.typeInto(id, 'Hi'),
+      () => h.host.pointer(id, 5, 5),
+      () => h.host.hover(id, 5, 5),
+      () => h.host.scroll(id, 5, 5, 0, 100),
+      () => h.host.scroll(id, 5, 5, 0, 100)
+    ]
+    for (const act of acts) {
+      const done = act()
+      await vi.advanceTimersByTimeAsync(1000)
+      await done
+    }
+    expect(wc.inputs.filter((input) => input.type === 'mouseWheel')).toHaveLength(2)
+    expect(h.inputs).toEqual([])
+
+    wc.wheel()
+    wc.press({ key: 'a' })
+    wc.emit('before-mouse-event', {}, { type: 'mouseDown' })
+    expect(h.inputs).toEqual(['mouseWheel', 'keyDown', 'mouseDown'])
   })
 
   it("leaves an agent's Cmd+W to the page on macOS too", async () => {

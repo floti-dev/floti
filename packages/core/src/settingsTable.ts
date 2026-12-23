@@ -411,7 +411,7 @@ function build(): readonly SettingEntry[] {
       key: 'notifyFromComputer',
       label: 'Also notify my phone when I last used Floti on a computer',
       description:
-        'Off, your phone is notified only while it is where you last used Floti. A notification you asked an agent for is always sent.',
+        'Off, your phone is notified only while it is where you last used Floti. A notification you asked an agent for is sent either way, unless the session’s notifications are off.',
       section: 'sessions',
       values: { kind: 'boolean' },
       scope: 'host',

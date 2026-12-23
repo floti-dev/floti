@@ -448,9 +448,10 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   has Only when it needs me in place of Every response. A lower level takes away
   what it leaves out.
 - Each activity pass goes through `rules.rs`: a session that starts to wait
-  needs its user, and one that went from working to idle has finished, once the
-  work it left running has ended too. What was
-  already so when the host started is not told.
+  needs its user, and one whose turn ends has finished, also with work of its
+  own still running in the background. That work's end tells nothing more, and a
+  turn it wakes the agent for ends as any other. What was already so when the
+  host started is not told.
 - Phones are told only while Floti was last used on one of them, or on nothing
   yet. Each device says so on `client:used`: a phone when the app comes to the
   front, a computer with a key, a press or the wheel in Floti's window while it

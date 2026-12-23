@@ -492,10 +492,20 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
         }
         "send" => parse_peer_send(rest).map(SessionCommand::Send),
         "notify" => {
-            let (asked, rest) = match rest.split_first() {
+            // Before the text or after it; after `--` every word is the text.
+            let (first, rest) = match rest.split_first() {
                 Some((first, rest)) if first == "--asked" => (true, rest),
                 _ => (false, rest),
             };
+            let (last, rest) = match rest.split_last() {
+                Some((last, rest))
+                    if last == "--asked" && !rest.iter().any(|word| word == "--") =>
+                {
+                    (true, rest)
+                }
+                _ => (false, rest),
+            };
+            let asked = first || last;
             let text = words_of(rest);
             if text.trim().is_empty() {
                 return Err("Give the notification: what the user is to know.".to_owned());
@@ -1829,7 +1839,23 @@ pub(crate) mod tests {
                 asked: true
             })
         );
-        assert!(parse_session(&args(&["notify", " "])).is_err());
+        assert_eq!(
+            parse_session(&args(&["notify", "All", "done.", "--asked"])),
+            Ok(SessionCommand::Notify {
+                text: "All done.".to_owned(),
+                asked: true
+            })
+        );
+        assert_eq!(
+            parse_session(&args(&["notify", "--", "Pass", "--asked"])),
+            Ok(SessionCommand::Notify {
+                text: "Pass --asked".to_owned(),
+                asked: false
+            })
+        );
+        for refused in [&["notify", " "][..], &["notify", "--asked"]] {
+            assert!(parse_session(&args(refused)).is_err(), "{refused:?}");
+        }
         let sent = host(vec![
             rpc_result(json!({})),
             tool_answer(false, &["Sent to the user's phone."]),

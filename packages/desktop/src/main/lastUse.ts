@@ -10,8 +10,8 @@
  * (`browser.ts`).
  */
 
-/** How often it is said that somebody still is. */
-export const USED_EVERY_MS = 60_000
+import type { WebContents } from 'electron'
+import { USED_EVERY_MS } from '../shared/ipc'
 
 export interface LastUse {
   /** An input event of type `type` reached the window or a page in it. */
@@ -21,6 +21,19 @@ export interface LastUse {
 }
 
 const COUNTS: ReadonlySet<string> = new Set(['keyDown', 'rawKeyDown', 'mouseDown', 'mouseWheel'])
+
+/**
+ * Tells `input` the type of every input event a person gives `contents`, its
+ * frames included, before the page has it. The wheel comes only as an
+ * `input-event`: Electron raises `before-mouse-event` for the pointer alone.
+ */
+export function followInput(contents: Pick<WebContents, 'on'>, input: (type: string) => void): void {
+  contents.on('before-input-event', (_event, key) => input(key.type))
+  contents.on('before-mouse-event', (_event, mouse) => input(mouse.type))
+  contents.on('input-event', (_event, event) => {
+    if (event.type === 'mouseWheel') input(event.type)
+  })
+}
 
 export function createLastUse(deps: {
   now: () => number
