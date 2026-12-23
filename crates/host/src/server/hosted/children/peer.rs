@@ -226,7 +226,7 @@ impl Hosted {
             .await
         {
             Waited::Settled(Outcome::Delivered) => return Ok(sent(PeerState::Delivered)),
-            Waited::Settled(Outcome::Dropped | Outcome::Cancelled) => {
+            Waited::Settled(Outcome::Dropped | Outcome::BrokenOff | Outcome::Cancelled) => {
                 return Err(format!(
                     "{} (session {asked}) ended before it could take the message, so it was never delivered.",
                     peer.name
@@ -239,7 +239,7 @@ impl Hosted {
         let delivery = self.deliver_to(recipient, None).await;
         match self.outcome_of(id).await? {
             Outcome::Delivered => Ok(sent(PeerState::Delivered)),
-            Outcome::Dropped | Outcome::Cancelled => Err(format!(
+            Outcome::Dropped | Outcome::BrokenOff | Outcome::Cancelled => Err(format!(
                 "{} (session {asked}) ended before it could take the message, so it was never delivered.",
                 peer.name
             )),

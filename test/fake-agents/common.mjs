@@ -10,7 +10,7 @@
 
 import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 
 /**
  * The file that names the test process owning every fake started under the
@@ -272,6 +272,45 @@ export class InputReader {
         }
       }
     }
+  }
+}
+
+/** The first bytes of the pictures an agent takes, by media type. */
+const PICTURE_STARTS = [
+  ['image/png', Buffer.from('89504e470d0a1a0a', 'hex')],
+  ['image/jpeg', Buffer.from('ffd8ff', 'hex')],
+  ['image/gif', Buffer.from('GIF8')]
+]
+
+/**
+ * The pictures pasted into a prompt. An agent attaches one when a paste is
+ * nothing but the path of a picture, as a terminal writes a file dropped on
+ * it (in double quotes, or with a backslash before each special character off
+ * Windows), and puts a tag in the prompt where the path would be.
+ */
+export class PastedPictures {
+  constructor() {
+    this.taken = []
+  }
+
+  /** The tag for the picture the paste `text` is the path of, or null. */
+  take(text) {
+    const quoted = /^"([^"\n]+)"$/.exec(text)?.[1]
+    const path = quoted ?? (process.platform === 'win32' ? text : text.replace(/\\(.)/g, '$1'))
+    // Unquoted and not escaped, a space ends the path.
+    if (quoted === undefined && /(^|[^\\])\s/.test(text)) return null
+    if (path.includes('\n') || !isAbsolute(path) || !existsSync(path)) return null
+    const bytes = readFileSync(path)
+    const type = PICTURE_STARTS.find(([, start]) => bytes.subarray(0, start.length).equals(start))?.[0]
+    if (type === undefined) return null
+    const tag = `[Image #${String(this.taken.length + 1)}]`
+    this.taken.push({ tag, path, type, data: bytes.toString('base64') })
+    return tag
+  }
+
+  /** The pictures whose tags are in `line`, in order. */
+  in(line) {
+    return this.taken.filter(({ tag }) => line.includes(tag))
   }
 }
 

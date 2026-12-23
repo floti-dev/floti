@@ -4028,6 +4028,9 @@
         "text": {
           "type": "string"
         },
+        "unsure": {
+          "type": "boolean"
+        },
         "waitsFor": {
           "anyOf": [
             {

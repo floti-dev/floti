@@ -469,6 +469,16 @@ conversation or terminal output is written to the phone.
   under the same gates (at most 1 MB of clients' texts a session), and `session:messages` says where each stands. It is
   not a person's typing, so it holds no other message and does not move the
   terminal's size; `session:cancelQueued` takes it back while it waits.
+  Its pictures come before it on `session:picture`, in pieces: PNG, JPEG, GIF
+  or WebP by content, at most 10 MB each and 10 a message. The host keeps them
+  in the session's launch folder under names it makes
+  (`server/hosted/children/pictures.rs`), so they go with the session; those of
+  a message taken back go at once, and what a crashed host had not sent goes at
+  the next start. A backend that takes pictures (`AgentInput::picture_pause`)
+  gets each as a paste of its path alone, which its agent attaches, then the
+  text and one submit key. Before each of these the gates are looked at again:
+  once a person types or a prompt opens, nothing more is typed, and the message
+  is told as one that may not have been sent (`unsure`).
   `session:interrupt` stops the session's turn with the agent's own stop key,
   pressed only while the agent's signals have it in a turn with no prompt
   open.

@@ -122,6 +122,11 @@ pub const REPORT_ENV: [(&str, &str); 2] = [
 /// default, as the other backends' is.
 pub const INPUT_PAUSE: Duration = Duration::from_millis(250);
 
+/// How long agy is given to read a picture after the paste of its path: a
+/// chosen default, as Claude Code's is. That a pasted path attaches the picture
+/// is known from agy's own changelog (since 1.4.9).
+pub const PICTURE_PAUSE: Duration = Duration::from_secs(1);
+
 /// How long its reports may take to show the turn a submit key began: a
 /// chosen default.
 pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
@@ -624,6 +629,7 @@ impl AgentBackend for AntigravityBackend {
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .taking_pictures(PICTURE_PAUSE)
                 .answering(None),
         )
     }

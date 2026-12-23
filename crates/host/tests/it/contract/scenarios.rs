@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use floti_host::agent::rules::{Action, Decision, LaunchRules, RULES_FILE};
 use floti_host::platform::links::is_link;
+use floti_host::testkit::pictures::png;
 use floti_host::testkit::{PATIENCE, TestClient, eventually};
 use floti_protocol::Message;
 use floti_protocol::channel::{EventChannel, from_payload, to_payload};
@@ -25,15 +26,16 @@ use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
 use floti_protocol::channels::sessions::{
     AnswerPromptRequest, BlockBody, CancelQueuedRequest, ClientMessage, ClientMessageState,
     CloseSessionRequest, ConversationBefore, ConversationBeforeRequest, ConversationBlock,
-    ConversationEvent, ConversationSnapshot, ConversationState, EditChange, EffortLevel,
-    EnqueueMessageRequest, FileEdit, HostSessionKey, LaunchChoices, LaunchSessionRequest,
-    LaunchedSession, MessageWait, PromptAnswer, RenameSessionRequest, SessionActivity,
-    SessionActivityState, SessionAnswerPrompt, SessionCancelQueued, SessionClose,
-    SessionConversation, SessionEnqueue, SessionInterrupt, SessionInterruptRequest, SessionLaunch,
-    SessionList, SessionMessages, SessionRename, TodoItem, TodoState, ToolState,
+    ConversationEvent, ConversationPicture, ConversationPictureRequest, ConversationSnapshot,
+    ConversationState, EditChange, EffortLevel, EnqueueMessageRequest, FileEdit, HostSessionKey,
+    LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait, PromptAnswer,
+    RenameSessionRequest, SessionActivity, SessionActivityState, SessionAnswerPrompt,
+    SessionCancelQueued, SessionClose, SessionConversation, SessionEnqueue, SessionInterrupt,
+    SessionInterruptRequest, SessionLaunch, SessionList, SessionMessages, SessionPicture,
+    SessionPictureRequest, SessionRename, TodoItem, TodoState, ToolState,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
-use floti_protocol::{BackendFeature, BackendId, Payload};
+use floti_protocol::{BackendFeature, BackendId, Bytes, Payload};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -563,15 +565,42 @@ impl Reader {
 
     /// Queues `text`, and says the id it was given.
     async fn enqueue(&mut self, text: &str) -> u64 {
+        self.enqueue_with(text, &[])
+            .await
+            .expect("the message is queued")
+    }
+
+    /// Queues `text` with the pictures sent under the ids `pictures`.
+    async fn enqueue_with(&mut self, text: &str, pictures: &[&str]) -> Result<u64, String> {
         self.client
             .request::<SessionEnqueue>(&EnqueueMessageRequest {
                 host_session_id: self.session.host_session_id,
                 text: text.to_owned(),
-                pictures: Vec::new(),
+                pictures: pictures.iter().map(|&id| id.to_owned()).collect(),
             })
             .await
-            .expect("the message is queued")
-            .message_id
+            .map(|queued| queued.message_id)
+            .map_err(|refused| refused.message)
+    }
+
+    /// Sends `picture` under `id`, in two pieces.
+    async fn picture(&mut self, id: &str, picture: &[u8]) -> Result<(), String> {
+        let (first, rest) = picture.split_at(picture.len() / 2);
+        for (offset, body) in [(0, first), (first.len(), rest)] {
+            let received = self
+                .client
+                .request::<SessionPicture>(&SessionPictureRequest {
+                    host_session_id: self.session.host_session_id,
+                    upload_id: id.to_owned(),
+                    offset: offset as u64,
+                    total_bytes: picture.len() as u64,
+                    body: Bytes(body.to_vec()),
+                })
+                .await
+                .map_err(|refused| refused.message)?;
+            assert_eq!(received.received_bytes, (offset + body.len()) as u64);
+        }
+        Ok(())
     }
 
     async fn cancel(&mut self, message_id: u64) -> bool {
@@ -969,17 +998,16 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
         assert!(!page.has_earlier);
     }
 
-    // The host takes no pictures, and does not send the text without them.
-    let refused = reader
-        .client
-        .request::<SessionEnqueue>(&EnqueueMessageRequest {
-            host_session_id: session.id(),
-            text: "look at this".to_owned(),
-            pictures: vec!["one".to_owned()],
-        })
-        .await
-        .expect_err("a message with a picture");
-    assert!(refused.message.contains("pictures"), "{refused:?}");
+    let takes_pictures = world
+        .backend()
+        .input()
+        .is_some_and(|input| input.picture_pause.is_some());
+    if takes_pictures {
+        a_picture_is_sent(&mut reader).await;
+    } else {
+        let refused = reader.picture("one", &png(3, 2)).await.unwrap_err();
+        assert!(refused.contains("takes no pictures"), "{refused}");
+    }
 
     let turn = reader.enqueue("/busy hold").await;
     reader.stands(turn, ClientMessageState::Sent).await;
@@ -990,6 +1018,17 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
             reader.stands(id, ClientMessageState::Queued).await,
             Some(MessageWait::Working)
         );
+    }
+    if takes_pictures {
+        // Taken back, it takes its picture with it.
+        let folder = session.run.launch_dir.clone().expect("its launch folder");
+        let kept_there = || std::fs::read_dir(folder.join("pictures")).unwrap().count();
+        let sent = kept_there();
+        reader.picture("two", &png(2, 2)).await.unwrap();
+        let pictured = reader.enqueue_with("", &["two"]).await.unwrap();
+        assert_eq!(kept_there(), sent + 1);
+        assert!(reader.cancel(pictured).await);
+        assert_eq!(kept_there(), sent);
     }
     assert!(reader.cancel(taken).await);
     reader.stands(taken, ClientMessageState::Cancelled).await;
@@ -1030,7 +1069,7 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
         .expect_err("an ended session takes nothing");
     assert!(refused.message.contains("has ended"), "{refused:?}");
     let run = world.reread(&session);
-    for text in ["taken back", "never typed", "look at this"] {
+    for text in ["taken back", "never typed"] {
         assert!(
             !run.prompts.iter().any(|prompt| is_line(prompt, text)),
             "{text:?} was typed: {:?}",
@@ -1038,6 +1077,46 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
         );
     }
     host.stop(HostStopReason::Stop).await;
+}
+
+/// A picture is sent with a text as one turn: the conversation shows both,
+/// and never the path the picture was typed as.
+async fn a_picture_is_sent(reader: &mut Reader) {
+    let picture = png(3, 2);
+    let refused = reader.picture("page", b"<html></html>").await.unwrap_err();
+    assert!(refused.contains("not a PNG"), "{refused}");
+    let refused = reader.enqueue_with("look at this", &["one"]).await;
+    assert!(refused.unwrap_err().contains("Send it again"));
+
+    reader.picture("one", &picture).await.unwrap();
+    let sent = reader.enqueue_with("look at this", &["one"]).await.unwrap();
+    reader.stands(sent, ClientMessageState::Sent).await;
+    let listed = reader.messages.iter().find(|message| message.id == sent);
+    assert_eq!(listed.unwrap().pictures, ["one"]);
+    let block = reader
+        .until("the message with its picture", |reader| {
+            let mut blocks = reader.conversation.blocks.iter();
+            blocks.find(|block| !block.pictures.is_empty()).cloned()
+        })
+        .await;
+    let BlockBody::User { text } = &block.body else {
+        panic!("not the person's: {block:?}");
+    };
+    assert_eq!(text.trim(), "look at this");
+    assert_eq!(block.pictures.len(), 1);
+    assert_eq!(block.pictures[0].media_type, "image/png");
+    let shown = reader
+        .client
+        .request::<ConversationPicture>(&ConversationPictureRequest {
+            host_session_id: reader.session.host_session_id,
+            block_id: block.id,
+            index: 0,
+            offset: 0,
+        })
+        .await
+        .expect("the picture");
+    assert_eq!(shown.media_type, "image/png");
+    assert_eq!(shown.body.0, picture);
 }
 
 /// A session whose agent begins another conversation under the same process

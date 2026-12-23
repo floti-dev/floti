@@ -4,8 +4,7 @@
 //! `session:cancelQueued`, the texts clients queued for it, and
 //! `session:interrupt`, which stops its turn, and `session:answerPrompt`,
 //! which answers the prompt it waits on. `conversation:picture` answers a
-//! picture a block names. Sending one (`session:picture`, and a message with
-//! pictures) is refused with a sentence.
+//! picture a block names, and `session:picture` takes one for a text to come.
 //!
 //! **A conversation comes from the agent's own records**, read by
 //! [`crate::conversation`], and never from the session's screen. Which one a
@@ -33,9 +32,9 @@ use floti_protocol::channel::Router;
 use floti_protocol::channels::sessions::{
     AnsweredPrompt, CancelledMessage, ClientMessage, ConversationBefore, ConversationEvent,
     ConversationPicture, ConversationPictureRequest, ConversationSnapshot, ConversationState,
-    EnqueuedMessage, HostSessionKey, InterruptedSession, PicturePiece, SessionAnswerPrompt,
-    SessionCancelQueued, SessionConversation, SessionEnqueue, SessionInterrupt, SessionMessages,
-    SessionPicture,
+    EnqueuedMessage, HostSessionKey, InterruptedSession, PicturePiece, ReceivedPicture,
+    SessionAnswerPrompt, SessionCancelQueued, SessionConversation, SessionEnqueue,
+    SessionInterrupt, SessionMessages, SessionPicture,
 };
 use tokio::sync::Notify;
 
@@ -47,8 +46,6 @@ use crate::conversation::{self, Found, RecordWatch, Tail};
 use crate::server::hosted::{ConversationSource, Hosted};
 use crate::server::topics::{Followed, Topics};
 use crate::session::ClientId;
-
-const TAKES_NO_PICTURES: &str = "This host cannot send pictures to a session yet.";
 
 pub(crate) struct Conversations {
     hosted: Arc<Hosted>,
@@ -136,16 +133,24 @@ impl Feature for Conversations {
                     picture(source, &request, followed, &credentials)
                 }
             })
-            .handle_blocking::<SessionPicture, _>(|_| || Err(TAKES_NO_PICTURES.to_owned()))
+            // In turn with the message that names it.
+            .handle_keyed::<SessionPicture, _, _, _>(&self.queued, move |request| {
+                let hosted = hosted();
+                ([request.host_session_id], move || {
+                    hosted
+                        .picture_from_client(&request)
+                        .map(|received_bytes| ReceivedPicture { received_bytes })
+                })
+            })
             .handle_keyed::<SessionEnqueue, _, _, _>(&self.queued, move |request| {
                 let hosted = hosted();
                 ([request.host_session_id], move || {
-                    // Queued without them, the text would say something else.
-                    if !request.pictures.is_empty() {
-                        return Err(TAKES_NO_PICTURES.to_owned());
-                    }
                     hosted
-                        .enqueue_from_client(request.host_session_id, &request.text)
+                        .enqueue_from_client(
+                            request.host_session_id,
+                            &request.text,
+                            &request.pictures,
+                        )
                         .map(|message_id| EnqueuedMessage { message_id })
                 })
             })

@@ -617,6 +617,14 @@ pub struct Touched {
     pub input_at_ms: Option<u64>,
 }
 
+/// Whether what a parent types may follow what a person has typed since the
+/// session's last turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Over {
+    Anybody,
+    Nobody,
+}
+
 /// One running session.
 pub struct Session {
     id: SessionId,
@@ -937,15 +945,24 @@ impl Session {
     /// is not cut short by what its parent sent. Only the delivery of queued
     /// messages and the stop key a client asks for
     /// (`server/hosted/children/send.rs`) call it.
-    pub fn type_for_parent(&self, bytes: &[u8]) -> Result<()> {
+    ///
+    /// Whether it was sent: with [`Over::Nobody`] it is not once a person has
+    /// typed ([`Session::person_typed`]), and nothing of theirs comes between
+    /// that look and the bytes.
+    pub fn type_for_parent(&self, bytes: &[u8], over: Over) -> Result<bool> {
         if lock(&self.state).exit.is_some() {
             return Err(self.has_ended());
         }
         let mut pty = lock(&self.pty);
         let pty = pty.as_mut().ok_or_else(|| self.has_ended())?;
+        // `input` marks a person's keys before it waits for the pty.
+        if over == Over::Nobody && self.person_typed() {
+            return Ok(false);
+        }
         let written = pty.write(bytes);
         lock(&self.touched).input_at_ms = Some(now_ms());
-        written.map_err(|err| Error::io(format!("type into session {}", self.id), err))
+        written.map_err(|err| Error::io(format!("type into session {}", self.id), err))?;
+        Ok(true)
     }
 
     /// Whether a client has typed into the session since its last turn ended

@@ -2387,6 +2387,10 @@
         "text": {
           "type": "string"
         },
+        "unsure": {
+          "description": "It may not have been sent: a person typed in the session's terminal,\nor a prompt opened, after some of its pictures were typed and before\nthe rest. Nothing more of it was typed, and it was not submitted. Only\never true of one that is `dropped`, and left out when it is not. Added\nin 4.19.",
+          "type": "boolean"
+        },
         "waitsFor": {
           "anyOf": [
             {
@@ -2427,7 +2431,7 @@
         },
         {
           "const": "dropped",
-          "description": "The session ended before it could be typed.",
+          "description": "It will not be typed: the session ended first, or its typing was\nbroken off ([`ClientMessage::unsure`]).",
           "type": "string"
         }
       ]

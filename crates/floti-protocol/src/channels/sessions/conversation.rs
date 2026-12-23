@@ -76,8 +76,9 @@ request_channel! {
 request_channel! {
     /// Queues a text as a session's next turn. It is typed once the session
     /// can take a turn, behind whatever was queued before it, and never over
-    /// a person's typing or into a prompt. Fails with a sentence when the
-    /// text is empty or the session has ended or takes no typed turns.
+    /// a person's typing or into a prompt. Fails with a sentence when it has
+    /// neither text nor pictures, when one of its pictures is not here whole,
+    /// or when the session has ended or takes no typed turns.
     SessionEnqueue = "session:enqueue", EnqueueMessageRequest => EnqueuedMessage, needs Terminal
 }
 
@@ -447,6 +448,14 @@ pub struct ClientMessage {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub pictures: Vec<String>,
+    /// It may not have been sent: a person typed in the session's terminal,
+    /// or a prompt opened, after some of its pictures were typed and before
+    /// the rest. Nothing more of it was typed, and it was not submitted. Only
+    /// ever true of one that is `dropped`, and left out when it is not. Added
+    /// in 4.19.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub unsure: bool,
 }
 
 /// Where a client's message stands.
@@ -459,7 +468,8 @@ pub enum ClientMessageState {
     Sent,
     /// A client took it back before it was typed.
     Cancelled,
-    /// The session ended before it could be typed.
+    /// It will not be typed: the session ended first, or its typing was
+    /// broken off ([`ClientMessage::unsure`]).
     Dropped,
 }
 

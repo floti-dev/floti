@@ -135,6 +135,10 @@ const HOOK_TIMEOUT_SECS: i64 = 30;
 /// default, as Claude Code's is.
 pub const INPUT_PAUSE: Duration = Duration::from_millis(250);
 
+/// How long Codex is given to read a picture after the paste of its path: a
+/// chosen default, as Claude Code's is.
+pub const PICTURE_PAUSE: Duration = Duration::from_secs(1);
+
 /// How long its reports may take to show the turn a submit key began: a
 /// chosen default.
 pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
@@ -737,6 +741,7 @@ impl AgentBackend for CodexBackend {
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .taking_pictures(PICTURE_PAUSE)
                 .answering(Some(&PROMPT_KEYS)),
         )
     }

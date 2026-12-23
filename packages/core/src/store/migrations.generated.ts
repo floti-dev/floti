@@ -312,5 +312,12 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
       "ALTER TABLE `__new_agent_messages` RENAME TO `agent_messages`;",
       "CREATE INDEX `agent_messages_child_idx` ON `agent_messages` (`child_session_id`,`delivered_at`,`dropped_at`);"
     ]
+  },
+  {
+    "tag": "0040_message_pictures",
+    "statements": [
+      "ALTER TABLE `agent_messages` ADD `pictures` text;",
+      "ALTER TABLE `agent_messages` ADD `broken_off_at` text;"
+    ]
   }
 ]

@@ -52,8 +52,8 @@ pub use ledger::{
     remote_control_name,
 };
 pub use live::{
-    Attachment, ClientId, GRACE, LAST_LINES, Session, SessionExit, SessionHost, SessionOutput,
-    StartSession, Touched,
+    Attachment, ClientId, GRACE, LAST_LINES, Over, Session, SessionExit, SessionHost,
+    SessionOutput, StartSession, Touched,
 };
 pub use report::{
     BlockedKind, MAX_MESSAGE_CHARS, ProgramStatus, ReportState, ReportedStatus, StatusReport,

@@ -28,7 +28,7 @@ const BASE64: GeneralPurpose = GeneralPurpose::new(
 
 /// How many characters of a picture's base64 tell its format, and its size
 /// in every format but JPEG.
-const HEAD_CHARS: usize = 64;
+pub(crate) const HEAD_CHARS: usize = 64;
 
 /// How many characters of a JPEG's base64 reach its size in most.
 const JPEG_HEAD_CHARS: usize = 4096;
@@ -102,6 +102,16 @@ impl Format {
             Self::Jpeg => "image/jpeg",
             Self::Gif => "image/gif",
             Self::Webp => "image/webp",
+        }
+    }
+
+    /// What a file of it is called after its name's dot.
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Gif => "gif",
+            Self::Webp => "webp",
         }
     }
 

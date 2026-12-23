@@ -13,17 +13,24 @@
 //! message until the turn they give ends; a queued text holds none, and it
 //! gives its client no say in the terminal's size.
 //!
+//! **Pictures go with it.** They were sent before it ([`super::pictures`]),
+//! and it is queued with all of them or not at all. An agent that is not known
+//! to take pictures is sent none.
+//!
 //! **Taken back only while it waits.** A cancel takes its turn with the
 //! typing of the recipient's messages, so a text is either never typed or
-//! was typed whole.
+//! was typed whole. The pictures of one taken back are removed.
 
 use std::sync::Arc;
 
 use floti_protocol::channels::common::SessionStatus;
-use floti_protocol::channels::sessions::{ClientMessage, ClientMessageState, MessageWait};
+use floti_protocol::channels::sessions::{
+    ClientMessage, ClientMessageState, MessageWait, SessionPictureRequest,
+};
 use tokio::sync::watch;
 
-use super::queue::{self, FromClient, Hold, Outcome, Sender};
+use super::pictures::{self, Sent};
+use super::queue::{self, FromClient, Hold, Outcome};
 use super::send::NO_STOP_KEY;
 use crate::agent::transcript::parse_instant;
 use crate::agent::{AgentBackend, AgentInput};
@@ -38,6 +45,12 @@ const TEXT_BYTES: usize = 256 * 1024;
 /// The most text clients may have waiting for one session, in bytes. With
 /// [`TEXT_BYTES`] it keeps a session's list of messages within a frame.
 const WAITING_BYTES: usize = 1024 * 1024;
+
+/// The most pictures clients may have waiting for one session in its queue.
+const WAITING_PICTURES: i64 = 30;
+
+const NOT_AN_AGENT: &str = "The session takes no messages: it is not an agent.";
+const TAKES_NO_PICTURES: &str = "The session's agent takes no pictures from Floti.";
 
 /// Where a session's conversation is read.
 pub(crate) struct ConversationSource {
@@ -65,30 +78,63 @@ impl Hosted {
         })
     }
 
-    /// Queues `text` as session `session`'s next turn and has its queue
-    /// delivered as far as it can be. The message's id. Call it from a
-    /// blocking thread of a Tokio runtime.
+    /// Takes a piece of a picture for a message to come. How many of the
+    /// picture's bytes the host has. Call it from a blocking thread.
     ///
     /// # Errors
     ///
-    /// A sentence when the text is empty or past [`TEXT_BYTES`], would take
-    /// what waits past [`WAITING_BYTES`], or the session is unknown, has ended
-    /// or takes no typed turns.
+    /// A sentence when the session is unknown, has ended or takes no pictures,
+    /// or the piece is not taken ([`pictures::Pictures::take`]).
+    pub(crate) fn picture_from_client(&self, piece: &SessionPictureRequest) -> Result<u64, String> {
+        let session = piece.host_session_id;
+        let id = session_id(session).ok_or_else(|| unknown(session))?;
+        let input = self.running_input(&self.ledger.store(), session, id)?;
+        takes_pictures(input.as_ref())?;
+        let running = self.sessions.get(id);
+        let launch = running
+            .as_ref()
+            .and_then(|session| session.launch_folder())
+            .ok_or(TAKES_NO_PICTURES)?;
+        self.children
+            .pictures
+            .take(id, launch, piece, || self.sessions.get(id).is_some())
+    }
+
+    /// Queues `text` with the pictures `with`, named by their upload ids, as
+    /// session `session`'s next turn and has its queue delivered as far as it
+    /// can be. The message's id. Call it from a blocking thread of a Tokio
+    /// runtime.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when there is neither text nor a picture, the text is past
+    /// [`TEXT_BYTES`], it would take what waits past [`WAITING_BYTES`] or
+    /// [`WAITING_PICTURES`], a picture is not here whole, or the session is
+    /// unknown, has ended, or takes no typed turns or no pictures.
     pub(crate) fn enqueue_from_client(
         self: &Arc<Self>,
         session: u64,
         text: &str,
+        with: &[String],
     ) -> Result<u64, String> {
-        if text.trim().is_empty() {
+        if text.trim().is_empty() && with.is_empty() {
             return Err("There is no text to send.".to_owned());
         }
         let id = session_id(session).ok_or_else(|| unknown(session))?;
-        let message = {
+        let queue = |pictures: &[Sent]| {
             let store = self.ledger.store();
-            if self.running_input(&store, session, id)?.is_none() {
-                return Err("The session takes no messages: it is not an agent.".to_owned());
+            let input = self.running_input(&store, session, id)?;
+            if !pictures.is_empty() {
+                takes_pictures(input.as_ref())?;
+            } else if input.is_none() {
+                return Err(NOT_AN_AGENT.to_owned());
             }
-            push(&store, id, text)?
+            push(&store, id, text, pictures)
+        };
+        let message = if with.is_empty() {
+            queue(&[])?
+        } else {
+            self.children.pictures.send(id, with, queue)?
         };
         self.children.news.message_settled();
         let hosted = Arc::clone(self);
@@ -154,12 +200,18 @@ impl Hosted {
         let _one_at_a_time = turn.blocking_lock();
         let cancelled = queue::cancel_from_client(&self.ledger.store(), id, message)
             .map_err(|err| err.to_string())?;
-        if cancelled {
-            self.children.news.message_settled();
-            // The one behind it may be the next to go.
-            self.children.news.queue_moment();
+        let Some(sent) = cancelled else {
+            return Ok(false);
+        };
+        if let Some(session) = self.sessions.get(id)
+            && let Some(launch) = session.launch_folder()
+        {
+            pictures::remove_sent(launch, &sent);
         }
-        Ok(cancelled)
+        self.children.news.message_settled();
+        // The one behind it may be the next to go.
+        self.children.news.queue_moment();
+        Ok(true)
     }
 
     /// The texts clients queued for session `session`, oldest first: every
@@ -200,16 +252,17 @@ impl Hosted {
     }
 }
 
-/// Queues a client's `text` for session `id`, where it is not too long and
-/// there is room for it.
-fn push(store: &Store, id: SessionId, text: &str) -> Result<i64, String> {
+/// Queues a client's `text` with `pictures` for session `id`, where it is not
+/// too long and there is room for it.
+fn push(store: &Store, id: SessionId, text: &str, pictures: &[Sent]) -> Result<i64, String> {
     if text.len() > TEXT_BYTES {
         return Err(format!(
             "The message is too long: at most {} KB is sent at once.",
             TEXT_BYTES / 1024
         ));
     }
-    let waiting = queue::waiting_from_clients(store, id).map_err(|err| err.to_string())?;
+    let (waiting, waiting_pictures) =
+        queue::waiting_from_clients(store, id).map_err(|err| err.to_string())?;
     if usize::try_from(waiting).unwrap_or(usize::MAX) > WAITING_BYTES - text.len() {
         return Err(format!(
             "Too much is waiting for this session: at most {} KB of messages wait at once. \
@@ -217,7 +270,23 @@ fn push(store: &Store, id: SessionId, text: &str) -> Result<i64, String> {
             WAITING_BYTES / 1024
         ));
     }
-    queue::push(store, id, Sender::Client, text, false).map_err(|err| err.to_string())
+    if !pictures.is_empty() && waiting_pictures + pictures.len() as i64 > WAITING_PICTURES {
+        return Err(format!(
+            "Too many pictures are waiting for this session: at most {WAITING_PICTURES} wait at \
+             once. Take a message back, or send this when some have been sent."
+        ));
+    }
+    queue::push_from_client(store, id, text, pictures).map_err(|err| err.to_string())
+}
+
+/// Refuses, with a sentence, pictures for a session that takes a turn as
+/// `input` says.
+fn takes_pictures(input: Option<&AgentInput>) -> Result<(), String> {
+    match input {
+        None => Err(NOT_AN_AGENT.to_owned()),
+        Some(input) if input.picture_pause.is_none() => Err(TAKES_NO_PICTURES.to_owned()),
+        Some(_) => Ok(()),
+    }
 }
 
 /// Refuses, with a sentence, a stop of a session that runs a `command` or
@@ -243,7 +312,7 @@ fn told(message: FromClient, held: Option<Hold>) -> ClientMessage {
         Outcome::Waiting => ClientMessageState::Queued,
         Outcome::Delivered => ClientMessageState::Sent,
         Outcome::Cancelled => ClientMessageState::Cancelled,
-        Outcome::Dropped => ClientMessageState::Dropped,
+        Outcome::Dropped | Outcome::BrokenOff => ClientMessageState::Dropped,
     };
     ClientMessage {
         id: message.id.try_into().unwrap_or_default(),
@@ -256,7 +325,12 @@ fn told(message: FromClient, held: Option<Hold>) -> ClientMessage {
             Some(Hold::NotStarted) => MessageWait::NotStarted,
             Some(Hold::Working) | None => MessageWait::Working,
         }),
-        pictures: Vec::new(),
+        pictures: message
+            .pictures
+            .into_iter()
+            .map(|picture| picture.id)
+            .collect(),
+        unsure: message.outcome == Outcome::BrokenOff,
     }
 }
 
@@ -272,16 +346,47 @@ mod tests {
         let id = SessionId(5);
         // Two bytes a character: bytes are what a frame holds.
         let longest = "é".repeat(TEXT_BYTES / 2);
-        let refused = push(&store, id, &format!("{longest}x")).unwrap_err();
+        let refused = push(&store, id, &format!("{longest}x"), &[]).unwrap_err();
         assert!(refused.contains("too long"), "{refused}");
         let queued: Vec<i64> = (0..WAITING_BYTES / TEXT_BYTES)
-            .map(|_| push(&store, id, &longest).unwrap())
+            .map(|_| push(&store, id, &longest, &[]).unwrap())
             .collect();
-        let refused = push(&store, id, "x").unwrap_err();
+        let refused = push(&store, id, "x", &[]).unwrap_err();
         assert!(refused.contains("Too much is waiting"), "{refused}");
-        push(&store, SessionId(6), "x").expect("another session has its own room");
+        push(&store, SessionId(6), "x", &[]).expect("another session has its own room");
         queue::delivered(&store, queued[0]).unwrap();
-        push(&store, id, "x").expect("one sent makes room");
+        push(&store, id, "x", &[]).expect("one sent makes room");
+    }
+
+    #[test]
+    fn pictures_past_what_may_wait_for_a_session_are_refused() {
+        let dirs = TestDirs::new();
+        let store = Store::open(&dirs.data).unwrap();
+        let id = SessionId(5);
+        let ten: Vec<Sent> = (0..10)
+            .map(|n| Sent {
+                id: n.to_string(),
+                file: format!("{n}.png"),
+            })
+            .collect();
+        for _ in 0..WAITING_PICTURES / 10 {
+            push(&store, id, "", &ten).unwrap();
+        }
+        let refused = push(&store, id, "one more", &ten[..1]).unwrap_err();
+        assert!(refused.contains("Too many pictures"), "{refused}");
+        push(&store, id, "words alone", &[]).expect("a text has room");
+    }
+
+    #[test]
+    fn only_an_agent_known_to_take_pictures_is_sent_any() {
+        let words = AgentInput::from_words(Some("enter"), None).unwrap();
+        let takes = words
+            .clone()
+            .map(|input| input.taking_pictures(std::time::Duration::ZERO));
+        assert_eq!(takes_pictures(takes.as_ref()), Ok(()));
+        for input in [None, words] {
+            assert!(takes_pictures(input.as_ref()).is_err());
+        }
     }
 
     #[test]
@@ -307,10 +412,16 @@ mod tests {
                     text: "go on".to_owned(),
                     at: "2026-10-09T08:53:20.000Z".to_owned(),
                     outcome,
+                    pictures: vec![pictures::Sent {
+                        id: "one".to_owned(),
+                        file: "a1.png".to_owned(),
+                    }],
                 },
                 held,
             );
             assert_eq!((told.id, told.at), (7, 1_791_536_000_000));
+            assert_eq!(told.pictures, ["one"]);
+            assert_eq!(told.unsure, outcome == Outcome::BrokenOff);
             (told.state, told.waits_for)
         };
         use ClientMessageState::{Cancelled, Dropped, Queued, Sent};
@@ -327,6 +438,7 @@ mod tests {
             (Outcome::Delivered, Sent),
             (Outcome::Cancelled, Cancelled),
             (Outcome::Dropped, Dropped),
+            (Outcome::BrokenOff, Dropped),
         ] {
             assert_eq!(message(outcome, Some(Hold::Prompt)), (state, None));
         }

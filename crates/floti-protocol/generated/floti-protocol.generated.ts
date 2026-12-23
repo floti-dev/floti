@@ -1153,7 +1153,15 @@ waitsFor: MessageWait | null,
  * The `uploadId`s of the pictures that go with it. Left out when it has
  * none. Added in 4.19.
  */
-pictures?: Array<string>, };
+pictures?: Array<string>, 
+/**
+ * It may not have been sent: a person typed in the session's terminal,
+ * or a prompt opened, after some of its pictures were typed and before
+ * the rest. Nothing more of it was typed, and it was not submitted. Only
+ * ever true of one that is `dropped`, and left out when it is not. Added
+ * in 4.19.
+ */
+unsure?: boolean, };
 
 /**
  * Where a client's message stands.

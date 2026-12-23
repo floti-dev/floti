@@ -4,8 +4,8 @@
 //! A session's input has three doors: `Session::input`, which a client's
 //! terminal reaches through the connection; `Session::press_untouched`, the
 //! key of a client's answer to a permission prompt, which `children/prompts.rs`
-//! alone calls; and `Session::type_for_parent`, which `agents_send` alone calls
-//! on a child its caller started. This test reads the host's sources and fails
+//! alone calls; and `Session::type_for_parent`, which the delivery of queued
+//! messages (`children/send.rs`) alone calls. This test reads the host's sources and fails
 //! naming each place that reaches a door from anywhere else, or writes to a
 //! session's terminal some other way. A new way to type into a session is a
 //! decision to take in this test.

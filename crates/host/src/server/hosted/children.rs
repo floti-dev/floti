@@ -59,6 +59,7 @@ mod inbox;
 mod news;
 mod notices;
 mod peer;
+mod pictures;
 mod prompts;
 mod queue;
 mod read;
@@ -141,6 +142,8 @@ pub(super) struct Children {
     news: news::Desk,
     /// The permission prompts the sessions have open.
     prompts: Mutex<prompts::Prompts>,
+    /// The pictures clients have sent for messages to come.
+    pictures: pictures::Pictures,
 }
 
 impl Children {
@@ -175,6 +178,21 @@ impl Children {
             login_env: OnceLock::new(),
             starting: Mutex::new(()),
             typing: Mutex::new(HashMap::new()),
+            pictures: pictures::Pictures::default(),
+        }
+    }
+
+    /// Session `session`, whose launch folder is `launch`, was taken back from
+    /// the keeper: the pictures the last host had not sent it go.
+    pub(super) fn remove_unsent_pictures(
+        &self,
+        store: &crate::store::Store,
+        session: SessionId,
+        launch: &Path,
+    ) {
+        match queue::pictures_of(store, session) {
+            Ok(sent) => pictures::remove_all_but(launch, &sent),
+            Err(err) => log_line!("floti host: {err}"),
         }
     }
 
