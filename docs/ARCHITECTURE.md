@@ -349,7 +349,8 @@ means it is not showing.
 `packages/mobile` is a client like the desktop, for a phone. Its parts, from the
 host up:
 
-- `crates/mobile-core` is its SSH client and its half of the protocol. It makes
+- `crates/mobile-core` is its SSH client and its half of the protocol. It goes
+  to a host over SSH or, added by a code, by the host's own door, and makes
   one connection, once, and never tries again by itself, but to carry an answer
   given in a notification (`push::sending`).
 - `crates/push-open` opens a notification's sealed message. It is apart from the

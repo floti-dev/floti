@@ -22,6 +22,7 @@ use floti_host::testkit::{RunningHost, TestClient, TestDirs, node, path_without_
 use floti_mobile_core::floti::SYSTEM_LINE;
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
+use floti_protocol::channels::phones::{PhonesCode, PhonesRemove, RemovePhone};
 use floti_protocol::channels::plugins::{
     PluginAddRequest, PluginRemoveRequest, PluginsAdd, PluginsRemove,
 };
@@ -264,6 +265,26 @@ impl World {
         let mut client = self.client().await;
         let made = client.request::<RouteNewAddress>(&()).await;
         made.expect("make a new address");
+    }
+
+    /// A code that adds one phone, as text, and the client that asked for it:
+    /// it works only while that is connected.
+    #[allow(dead_code, reason = "the proof host has no use for it")]
+    pub async fn phone_code(&self) -> (TestClient, String) {
+        let mut client = self.client().await;
+        let shown = client.request::<PhonesCode>(&()).await;
+        let text = shown.expect("make a code").text;
+        (client, text)
+    }
+
+    /// Takes the phone with the device key `id` off the host's list.
+    #[allow(dead_code, reason = "the proof host has no use for it")]
+    pub async fn remove_phone(&self, id: &str) {
+        let mut client = self.client().await;
+        let removed = client
+            .request::<PhonesRemove>(&RemovePhone { id: id.to_owned() })
+            .await;
+        removed.expect("remove the phone");
     }
 
     pub async fn stop(mut self) {

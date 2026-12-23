@@ -74,6 +74,15 @@ pub enum ConnectError {
         update: OutOfDate,
     },
 
+    /// The host does not know the phone, or has removed it: it takes a new code
+    /// to be let in.
+    #[error("{at} does not let this phone in")]
+    NotLetIn { at: String },
+
+    /// The code was used by another phone, is too old or was ended.
+    #[error("the code was used or is too old")]
+    CodeSpent { at: String },
+
     /// The phone's keystore did not sign.
     #[error("the phone's SSH key could not sign: {reason}")]
     SigningFailed { reason: String },
@@ -89,6 +98,17 @@ pub enum ConnectError {
     /// Anything else.
     #[error("the connection to {at} failed: {reason}")]
     Failed { at: String, reason: String },
+}
+
+/// Why a text could not be read as a code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum CodeError {
+    #[error("this is not a Floti code")]
+    NotACode,
+
+    /// It was made by a Floti newer than the app.
+    #[error("this code is from a newer Floti")]
+    Newer,
 }
 
 /// Why the phone's key was not added to a computer. No variant says anything

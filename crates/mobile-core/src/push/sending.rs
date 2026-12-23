@@ -281,6 +281,8 @@ fn only_the_person_can_fix(error: &ConnectError) -> bool {
             | ConnectError::SshHostKeyChanged { .. }
             | ConnectError::FlotiNotFound { .. }
             | ConnectError::HostKeyChanged { .. }
+            | ConnectError::NotLetIn { .. }
+            | ConnectError::CodeSpent { .. }
             | ConnectError::VersionMismatch { .. }
             | ConnectError::InvalidOptions { .. }
     )
@@ -353,10 +355,15 @@ mod tests {
             [(); 3].map(|()| Tried::NotConnected(ConnectError::NoHostRunning { at: at() }));
         let (outcome, _) = goes(true, stopped).await;
         assert_eq!(outcome, not_sent("Floti is not running on studio."));
-        let missing = Tried::NotConnected(ConnectError::FlotiNotFound { at: at() });
-        let (outcome, tries) = goes(true, [missing, unreachable()]).await;
-        let expected = not_sent("Open Floti to see what is wrong with studio.");
-        assert_eq!((outcome, tries), (expected, 1));
+        for error in [
+            ConnectError::FlotiNotFound { at: at() },
+            ConnectError::NotLetIn { at: at() },
+            ConnectError::CodeSpent { at: at() },
+        ] {
+            let tries = [Tried::NotConnected(error), unreachable()];
+            let expected = not_sent("Open Floti to see what is wrong with studio.");
+            assert_eq!(goes(true, tries).await, (expected, 1));
+        }
     }
 
     #[tokio::test(start_paused = true)]

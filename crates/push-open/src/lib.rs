@@ -25,7 +25,8 @@ mod marks;
 mod opening;
 
 use floti_protocol::noise::{KEY_LEN, KeyPair, NoiseError, PrivateKey};
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
 use zeroize::Zeroizing;
 
 #[cfg(feature = "c")]
@@ -40,7 +41,25 @@ pub use opening::{Note, Told, open, open_or_newest};
 pub struct Keys {
     /// The private half of the pair made for messages alone.
     pub message_key: Vec<u8>,
+    #[serde(deserialize_with = "each_readable")]
     pub hosts: Vec<Host>,
+}
+
+/// Reads a list's items each by itself, and leaves out one that cannot be: a
+/// host the app writes in a way this does not know keeps no other from the
+/// phone.
+///
+/// # Errors
+///
+/// When it is no list.
+pub fn each_readable<'de, D, T>(from: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: DeserializeOwned,
+{
+    let items = Vec::<serde_json::Value>::deserialize(from)?;
+    let read = items.into_iter().map(serde_json::from_value);
+    Ok(read.filter_map(Result::ok).collect())
 }
 
 /// A host the app has connected to before, so its key is known.
