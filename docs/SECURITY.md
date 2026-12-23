@@ -172,25 +172,34 @@ together. The agent tools listener's token and origin rules are in
 
 - With **Notifications** off, as it is until the user turns it on, the phone has
   no push address, and Firebase is not started. Turning it off tells each host at
-  its next connection and deletes the address at Google and what the phone kept.
+  its next connection, deletes the address at Google or ends it at Apple, and
+  deletes what the phone kept.
 - A host seals each message for a key the phone made for that alone, and with its
-  own, so the relay and Google carry bytes they cannot read and the phone shows
+  own, so the relay and Google or Apple carry bytes they cannot read and the phone shows
   only what a host with a pinned key sealed. A message that no such host sealed is
-  dropped, as is one that came before. Google learns that a message came to the
-  phone, when and how large. Analytics and delivery metrics are off.
+  dropped, as is one that came before. Google or Apple learns that a message came to
+  the phone, when and how large. Analytics and delivery metrics are off.
 - Notifications work without JavaScript, so the phone keeps a copy of what a login
   takes and the messages' private key: the hosts with their pinned keys, and the
   phone's device key. It is sealed by a key of its own in the phone's keystore, in
   the app's folder that no backup takes. It is replaced when a host or its keys
   change, a removed host goes with it, and it is deleted when the switch goes off.
   The phone's SSH key stays in the keystore, which is asked to sign.
+- On an iPhone that copy is in the keychain, readable from the first unlock after
+  a start and never on another device. The extension that opens messages reads an
+  item of its own, in the group it shares with the app: the messages' key and the
+  hosts' names and pinned keys, and nothing a login takes.
+- An iPhone shows a message that cannot be opened as Apple passed it on, which
+  says only that a session has news. The app acts on a button only where it or its
+  extension opened the message, which each marks with a key made from the
+  messages' own, so nobody else can put other words over a prompt's buttons.
 - Beside it is a file of what was told, so nothing is told twice: ids and times,
   and no name and no word of a session. On an iPhone it also keeps the newest
   messages, sealed as they came, and what opens them there is given the messages'
   key and the hosts' names and pinned keys, never the phone's device key.
 - A notification shows the agent's last message, what it asks or what it wrote to
-  the user. It is private: a lock screen set to hide sensitive content shows only
-  that there is one. No message, name or address is logged.
+  the user. It is private: a lock screen set to hide sensitive content, or an iPhone
+  set to hide previews, shows only that there is one. No message, name or address is logged.
 - The app tells each host that it is in use when it comes to the front, and when a
   notification is answered: nothing of when, or of what the user does there.
 - **Reply** and **Allow** need the phone unlocked; **Deny** and **Only when it
