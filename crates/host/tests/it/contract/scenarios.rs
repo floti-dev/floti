@@ -1052,7 +1052,18 @@ pub async fn told_on_a_phone<S: Subject>() {
         state.activity == Some(SessionActivity::Idle)
     })
     .await;
-    turn(&world, &session, &mut watcher, "Nobody is told.").await;
+    // A turn nobody is told of. It asks, as no turn of the start does, so the
+    // rest after it is known to be its own.
+    world.type_line(&session, "/wait").await;
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Waiting)
+    })
+    .await;
+    world.press(&session, "y").await;
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Idle)
+    })
+    .await;
 
     let mut phones = [
         Phone::register(&world, "0").await,
