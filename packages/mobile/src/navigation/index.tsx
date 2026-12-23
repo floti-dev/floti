@@ -8,8 +8,10 @@ import { readSessionLink } from '../notify/link'
 import { readLink } from '../plugins/address'
 import { pageKey } from '../plugins/open'
 import { AddPicturesSheet } from '../screens/AddPicturesSheet'
+import { AddHostScreen } from '../screens/AddHostScreen'
+import { ChangeRouteSheet } from '../screens/ChangeRouteSheet'
 import { ConnectingScreen } from '../screens/ConnectingScreen'
-import { AddHostScreen, EditHostScreen } from '../screens/HostFormScreens'
+import { AddHostByAddressScreen, EditHostScreen } from '../screens/HostFormScreens'
 import { HostLevelsSheet } from '../screens/HostLevelsSheet'
 import { HostScreen, KeyScreen, RemoveHostSheet } from '../screens/HostScreens'
 import { NewSessionSheet } from '../screens/NewSessionSheet'
@@ -77,12 +79,14 @@ export function Navigation() {
         <Stack.Screen name="PluginMenu" component={PluginMenuSheet} options={sheet} />
         <Stack.Screen name="PluginAsk" component={PluginAskSheet} options={sheet} />
         <Stack.Screen name="AddHost" component={AddHostScreen} />
+        <Stack.Screen name="AddHostByAddress" component={AddHostByAddressScreen} />
         <Stack.Screen name="Connecting" component={ConnectingScreen} />
         <Stack.Screen name="Host" component={HostScreen} />
         <Stack.Screen name="EditHost" component={EditHostScreen} />
         <Stack.Screen name="Key" component={KeyScreen} />
         <Stack.Screen name="HostLevels" component={HostLevelsSheet} options={sheet} />
         <Stack.Screen name="RemoveHost" component={RemoveHostSheet} options={sheet} />
+        <Stack.Screen name="ChangeRoute" component={ChangeRouteSheet} options={sheet} />
         <Stack.Screen name="NewSession" component={NewSessionSheet} options={sheet} />
         <Stack.Screen name="SessionMenu" component={SessionMenuSheet} options={sheet} />
         <Stack.Screen name="AddPictures" component={AddPicturesSheet} options={sheet} />

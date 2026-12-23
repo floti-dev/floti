@@ -8,6 +8,7 @@ import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
 import { TryAgain } from '../components/TryAgain'
 import { awayOf, isLive } from '../hosts/home'
+import { needsNewCode } from '../runtime/retries'
 import { sameCase, shortPath } from '../launch/choices'
 import { choose, chooseOfProgram, type Draft, gridFor, MODE_NAMES, type Plan, requestOf } from '../launch/draft'
 import { Folders, type Option, Options } from '../launch/Options'
@@ -276,12 +277,13 @@ function FolderButton({ session: { choices, plan }, onPress }: { session: NewSes
 /** Why it cannot start, or did not. */
 function Problem({ session: { on }, away, problem }: { session: NewSession; away: boolean; problem: string }) {
   const styles = useStyles()
+  const why = on && awayOf(on.now.state)
   return (
     <View style={styles.problem} accessibilityLiveRegion="polite">
       <Text size="secondary" tone={away ? 'warn' : 'danger'} selectable>
         {problem}
       </Text>
-      {away && on && awayOf(on.now.state) && <TryAgain state={on.now.state} onPress={() => on.runtime.retry()} />}
+      {away && on && why && !needsNewCode(why) && <TryAgain state={on.now.state} onPress={() => on.runtime.retry()} />}
     </View>
   )
 }

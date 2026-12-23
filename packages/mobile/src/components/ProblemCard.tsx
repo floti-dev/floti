@@ -8,6 +8,7 @@ import { CopyBlock } from './CopyBlock'
 import { Details } from './Details'
 import { Key } from './HostFacts'
 import { Icon } from './Icon'
+import { ScanCode } from './ScanCode'
 import { Text } from './Text'
 import { useAppNavigation } from '../navigation/types'
 
@@ -23,7 +24,7 @@ interface ProblemCardProps {
 export function ProblemCard({ problem, host, retries, children }: ProblemCardProps) {
   const styles = useStyles()
   const navigation = useAppNavigation()
-  const { title, todo, command, keys, reason, needsKey } = explain(problem, host, retries)
+  const { title, todo, command, keys, reason, needsKey, offersCode } = explain(problem, host, retries)
   return (
     <View style={styles.card} accessibilityLiveRegion="polite">
       <View style={styles.head}>
@@ -44,6 +45,7 @@ export function ProblemCard({ problem, host, retries, children }: ProblemCardPro
       <View style={styles.actions}>
         {children}
         {needsKey && <Button small icon="key" label="Show the key" onPress={() => navigation.navigate('Key')} />}
+        {offersCode && retries !== false && <ScanCode />}
         {reason !== undefined && <Details>{reason}</Details>}
       </View>
     </View>

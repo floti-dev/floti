@@ -3,7 +3,8 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import type { PageAddress } from '../plugins/address'
 import type { Params } from '../plugins/calls'
 import type { PictureOf } from '../pictures/of'
-import type { HostAddress, HostId } from '../runtime/types'
+import type { RouteChange } from '../screens/ChangeRouteSheet'
+import type { HostAddress, HostCode, HostId } from '../runtime/types'
 
 export type TabParams = {
   Sessions: undefined
@@ -30,13 +31,18 @@ export type RootParams = {
   PluginMenu: PageAddress & { page: number; title: string; pinnable: boolean }
   /** What a plugin's page asks the user for, in a sheet over it. */
   PluginAsk: { hostId: HostId; requestId: string }
+  /** Adds a host by a code. */
   AddHost: undefined
+  /** Adds one by its SSH address. */
+  AddHostByAddress: undefined
   /** A host being added, tried for the first time. */
-  Connecting: { name: string; address: HostAddress }
+  Connecting: { name: string; address: HostAddress } | { code: HostCode }
   Host: { hostId: HostId }
   EditHost: { hostId: HostId }
   /** Asks before a host is removed, in a sheet. */
   RemoveHost: { hostId: HostId }
+  /** Asks before a host is reached from anywhere no more, or by another address, in a sheet. */
+  ChangeRoute: { hostId: HostId; change: RouteChange }
   /** What a host tells phones by default, in a sheet over the settings. */
   HostLevels: { hostId: HostId }
   Key: undefined

@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
-import type { HostSession, HostState } from '../runtime/types'
+import { CODE } from '../runtime/testkit'
+import type { HostRuntime, HostSession, HostState } from '../runtime/types'
 import { nameFrom, parseTarget, targetOf } from './address'
+import { whatToDo } from './code'
 import { ago, awayOf, homeOf } from './home'
 import { installWays } from './install'
 import { explain, explainKey } from './problems'
@@ -131,6 +133,27 @@ test('a wrong port at the end of the way from anywhere is said as that, never as
   expect(todo).toContain('the SSH port in Settings leads to another server')
   expect(todo).not.toContain('emove')
   expect(keys).toBeUndefined()
+})
+
+test('only a host by its own door offers a new code when it does not answer, as its relay may have changed', () => {
+  const problem = { kind: 'unreachable', reason: 'timed out' } as const
+  const laptop = { id: 'laptop', name: 'Laptop', door: CODE.door }
+  expect(explain(problem, laptop)).toMatchObject({ title: 'Laptop didn’t answer', offersCode: true })
+  expect(explain(problem, laptop).todo).not.toContain('SSH')
+  expect(explain(problem, host('studio')).offersCode).toBe(false)
+  expect(explain({ kind: 'notLetIn' }, laptop)).toEqual({ title: 'This phone was removed', offersCode: true })
+})
+
+test('a code adds a host, brings back one that was added by a code, and leaves one with an address', () => {
+  const there = (host: object | null) => ({
+    withKey: (key: string) =>
+      host && key === CODE.flotiHostKey ? ({ id: 'laptop', host: { get: () => host } } as unknown as HostRuntime) : undefined
+  })
+  expect(whatToDo(CODE, there(null))).toEqual({ add: CODE })
+  expect(whatToDo(CODE, there({ name: 'Laptop', door: CODE.door }))).toEqual({ renew: 'laptop', code: CODE })
+  expect(whatToDo(CODE, there(host('studio')))).toEqual({ says: 'studio is already added' })
+  expect(whatToDo('notACode', there(null))).toEqual({ says: 'This isn’t a Floti code' })
+  expect(whatToDo('newer', there(null))).toEqual({ says: 'This app needs an update' })
 })
 
 test('a password that did not add the key says which of the three it was', () => {
