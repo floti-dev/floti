@@ -224,6 +224,7 @@ fn settings() -> HostSettings {
         reach_anywhere: true,
         reach_ssh_port: 2222,
         reach_relay: "https://relay.example".into(),
+        push_relay: "https://push.example".into(),
     }
 }
 

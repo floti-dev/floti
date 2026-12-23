@@ -194,6 +194,7 @@ impl World {
                 host_session_id: session,
                 text: text.to_owned(),
                 pictures: Vec::new(),
+                once: None,
             })
             .await
             .expect("queue a message");

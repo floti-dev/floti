@@ -577,6 +577,7 @@ impl Reader {
                 host_session_id: self.session.host_session_id,
                 text: text.to_owned(),
                 pictures: pictures.iter().map(|&id| id.to_owned()).collect(),
+                once: None,
             })
             .await
             .map(|queued| queued.message_id)
@@ -1100,6 +1101,7 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
             host_session_id: session.id(),
             text: "too late".to_owned(),
             pictures: Vec::new(),
+            once: None,
         })
         .await
         .expect_err("an ended session takes nothing");

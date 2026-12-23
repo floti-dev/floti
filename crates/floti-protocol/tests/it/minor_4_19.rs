@@ -137,6 +137,7 @@ fn without_a_picture_or_the_phone_mark_what_is_sent_is_what_4_18_sent() {
             host_session_id: 4,
             text: "look".into(),
             pictures: Vec::new(),
+            once: None,
         }),
         json!({ "hostSessionId": 4, "text": "look" })
     );

@@ -23,6 +23,8 @@
 //! - [`channel`] and [`channels`]: every typed request, event and stream.
 //! - [`subscription`]: snapshots and numbered events.
 //! - [`flow`]: credit-based flow control for byte streams.
+//! - [`push`]: the sealed message a host sends a phone that is not connected.
+//!   Not in the generated schema either.
 //! - [`generate`]: the JSON Schema and TypeScript that clients build against.
 //!
 //! Changes follow one rule: additions in a minor version, removals only in a
@@ -42,6 +44,7 @@ pub mod generate;
 pub mod handshake;
 pub mod message;
 pub mod noise;
+pub mod push;
 pub mod record;
 pub mod subscription;
 pub mod version;

@@ -24,8 +24,8 @@ use floti_protocol::BackendId;
 use floti_protocol::channels::workspace::{
     DEFAULT_AGENT_CHILDREN_PER_PARENT, DEFAULT_AGENT_COMMANDS_PER_PARENT, DEFAULT_AGENT_DEPTH,
     DEFAULT_AGENT_SESSIONS_PER_HOST, DEFAULT_AGENT_STARTS_PER_PARENT, DEFAULT_DESKTOP_MCP,
-    DEFAULT_REACH_SSH_PORT, DEFAULT_SESSION_AGENTS, DEFAULT_UPDATE_CHECK, HostSettings,
-    HostSettingsPatch,
+    DEFAULT_PUSH_RELAY, DEFAULT_REACH_SSH_PORT, DEFAULT_SESSION_AGENTS, DEFAULT_UPDATE_CHECK,
+    HostSettings, HostSettingsPatch,
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -100,6 +100,7 @@ pub fn defaults() -> HostSettings {
         reach_anywhere: false,
         reach_ssh_port: DEFAULT_REACH_SSH_PORT,
         reach_relay: String::new(),
+        push_relay: DEFAULT_PUSH_RELAY.to_owned(),
     }
 }
 

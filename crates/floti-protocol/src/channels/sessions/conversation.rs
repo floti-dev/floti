@@ -43,6 +43,9 @@ pub const EDIT_LINES_BYTES: usize = 32 * 1024;
 /// `session:picture` request carries: 4 MiB, as a `plugins:file` answer does.
 pub const PICTURE_PIECE_LEN: u64 = 4 * 1024 * 1024;
 
+/// The length of `session:enqueue`'s `once`.
+pub const ENQUEUE_ONCE_LEN: usize = 16;
+
 event_channel! {
     /// One session's conversation as it is recorded: its latest blocks, then
     /// each new block and each change to one.
@@ -344,6 +347,13 @@ pub struct EnqueueMessageRequest {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub pictures: Vec<String>,
+    /// [`ENQUEUE_ONCE_LEN`] random bytes the client made for this text. A
+    /// second request with the same ones for the same session queues nothing
+    /// and answers the first one's `messageId`, so a client that never heard
+    /// the answer can send it again. Added in 4.21.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub once: Option<Bytes>,
 }
 
 /// Names a piece of one picture of a conversation. Added in 4.19.
