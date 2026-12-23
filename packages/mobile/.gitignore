@@ -15,3 +15,6 @@ expo-env.d.ts
 
 # CocoaPods, as scripts/ios-simulator.mjs installs it.
 /vendor/
+
+# SwiftPM's output for the pictures module's tests.
+/modules/*/ios/.build/
