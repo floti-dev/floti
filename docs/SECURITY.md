@@ -179,12 +179,14 @@ together. The agent tools listener's token and origin rules are in
   The phone's SSH key stays in the keystore, which is asked to sign.
 - Beside it is a file of what was told, so nothing is told twice: ids and times,
   and no name and no word of a session.
-- A notification shows the agent's last message or what it asks. It is private: a
-  lock screen set to hide sensitive content shows only that there is one. No
-  message, name or address is logged.
-- **Reply** and **Allow** need the phone unlocked; **Deny** does not. A button
-  answers the prompt it was shown for and no other. A prompt whose text was cut has
-  no Allow, as the user has not seen all of it.
+- A notification shows the agent's last message, what it asks or what it wrote to
+  the user. It is private: a lock screen set to hide sensitive content shows only
+  that there is one. No message, name or address is logged.
+- The app tells each host that it is in use when it comes to the front, and when a
+  notification is answered: nothing of when, or of what the user does there.
+- **Reply** and **Allow** need the phone unlocked; **Deny** and **Only when it
+  needs me** do not. A button answers the prompt it was shown for and no other. A
+  prompt whose text was cut has no Allow, as the user has not seen all of it.
 - An answer is sent over SSH to the host's pinned keys, as the app connects. It
   starts no host. It is kept sealed until it is known how it went, and a reply that
   did not get there until the user uses it.
