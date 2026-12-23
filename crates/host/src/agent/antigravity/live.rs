@@ -377,11 +377,10 @@ mod tests {
                 edits::of_content("a.rs", EditChange::Changed, "one"),
             ),
         ] {
-            for status in ["DONE", "ERROR"] {
-                let [called, answered] = carried_out(name, args.clone(), status);
-                assert_eq!(called.0, slice::from_ref(&edit));
-                assert_eq!(answered.0, slice::from_ref(&edit));
-            }
+            let [called, answered] = carried_out(name, args.clone(), "DONE");
+            assert_eq!(called.0, slice::from_ref(&edit));
+            assert_eq!(answered.0, slice::from_ref(&edit));
+            assert_eq!(carried_out(name, args, "ERROR")[1].0, []);
         }
     }
 

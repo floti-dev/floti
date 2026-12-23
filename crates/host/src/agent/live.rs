@@ -106,22 +106,31 @@ pub fn tool_result(mut call: ConversationBlock, failed: bool, output: &str) -> C
         ..
     } = &mut call.body
     {
-        *state = if failed {
-            ToolState::Failed
-        } else {
-            ToolState::Done
-        };
+        *state = ToolState::Done;
         *answered = (!output.trim().is_empty()).then(|| {
             let (text, truncated) = cut_to(output, TOOL_OUTPUT_BYTES);
             ToolOutput { text, truncated }
         });
     }
+    if failed { tool_failed(call) } else { call }
+}
+
+/// `call` as one that failed or was declined. It changed nothing, so it
+/// carries no edits.
+pub fn tool_failed(mut call: ConversationBlock) -> ConversationBlock {
+    if let BlockBody::Tool { state, edits, .. } = &mut call.body {
+        *state = ToolState::Failed;
+        edits.clear();
+    }
     call
 }
 
-/// `call` with what it changed in files, cut to what a block carries.
+/// `call` with what it changed in files, cut to what a block carries. One
+/// that failed stays without.
 pub fn with_edits(mut call: ConversationBlock, changed: Vec<FileEdit>) -> ConversationBlock {
-    if let BlockBody::Tool { edits, .. } = &mut call.body {
+    if let BlockBody::Tool { state, edits, .. } = &mut call.body
+        && *state != ToolState::Failed
+    {
         *edits = edits::cut(changed, EDIT_LINES_BYTES);
     }
     call
