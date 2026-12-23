@@ -2,7 +2,7 @@
 //!
 //! A backend says how to launch its agent, and each thing Floti can show for
 //! it beyond running is an optional part: resume, status, agent tools,
-//! history, config files and the sign-in check. What a backend
+//! history, config files, commands and the sign-in check. What a backend
 //! declares ([`AgentBackend::capabilities`]) is derived from which parts it
 //! has, so a declaration and an answer cannot disagree, and asking a backend
 //! for a part it lacks answers Unknown ([`BackendAnswers`]), never an empty
@@ -46,6 +46,7 @@ pub mod availability;
 pub mod catalogs;
 pub mod claude_code;
 pub mod codex;
+pub mod commands;
 pub(crate) mod config_listing;
 pub mod edits;
 pub mod guidance;
@@ -165,6 +166,12 @@ pub trait AgentBackend: Send + Sync {
     /// The agent's config files. A credential file among them is listed
     /// from its directory entry and never opened.
     fn config(&self) -> Option<&dyn ConfigSource> {
+        None
+    }
+
+    /// The commands the agent takes behind a `/`. `None`, the default, for
+    /// one that takes none Floti knows of.
+    fn commands(&self) -> Option<&dyn commands::AgentCommands> {
         None
     }
 

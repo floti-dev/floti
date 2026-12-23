@@ -50,6 +50,7 @@
 //! [`STATE_DIR_ENV`], a variable the real agy never reads; Floti never sets
 //! `USERPROFILE` for a launch.
 
+mod commands;
 pub mod config;
 pub mod history;
 pub mod hook;
@@ -82,6 +83,7 @@ use super::{
 };
 use super::{ConfigSource, LiveRecord};
 use crate::agent::ask;
+use crate::agent::commands::AgentCommands;
 use crate::agent::live::{LiveConversations, RecordReader};
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{CommandShell, Native as NativeShell, ShellFamily};
@@ -642,6 +644,10 @@ impl AgentBackend for AntigravityBackend {
     }
 
     fn config(&self) -> Option<&dyn ConfigSource> {
+        Some(self)
+    }
+
+    fn commands(&self) -> Option<&dyn AgentCommands> {
         Some(self)
     }
 }

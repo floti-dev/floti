@@ -4051,6 +4051,25 @@ conversationId: string | null,
  */
 prompt?: SessionPrompt, };
 
+/**
+ * A command or a skill of a session.
+ */
+export type SessionCommand = { 
+/**
+ * What is typed for it, without the slash.
+ */
+name: string, 
+/**
+ * Other names it is typed by, with the same effect. None is another
+ * command's name.
+ */
+aliases: Array<string>, description: string | null, 
+/**
+ * Whether what it does is seen or answered only in the session's
+ * terminal, such as a picker.
+ */
+opensScreen: boolean, };
+
 export type SessionConfirmAnswer = { 
 /**
  * The `id` of the `session:confirm` it answers.
@@ -5379,6 +5398,7 @@ export interface RequestChannels {
   "session:answerPrompt": { request: AnswerPromptRequest; response: AnsweredPrompt; capability: "terminal" };
   "session:cancelQueued": { request: CancelQueuedRequest; response: CancelledMessage; capability: "terminal" };
   "session:close": { request: CloseSessionRequest; response: CloseSessionResult; capability: null };
+  "session:commands": { request: HostSessionKey; response: Array<SessionCommand>; capability: null };
   "session:confirmed": { request: SessionConfirmAnswer; response: null; capability: null };
   "session:endings": { request: SessionEndingsRequest; response: Array<SessionEnding>; capability: null };
   "session:enqueue": { request: EnqueueMessageRequest; response: EnqueuedMessage; capability: "terminal" };
@@ -5594,6 +5614,7 @@ export const CHANNELS = [
   { name: "session:answerPrompt", kind: "request", capability: "terminal" },
   { name: "session:cancelQueued", kind: "request", capability: "terminal" },
   { name: "session:close", kind: "request", capability: null },
+  { name: "session:commands", kind: "request", capability: null },
   { name: "session:confirm", kind: "event", capability: null },
   { name: "session:confirmed", kind: "request", capability: null },
   { name: "session:conversation", kind: "event", capability: null },

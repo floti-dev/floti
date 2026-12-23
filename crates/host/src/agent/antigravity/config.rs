@@ -506,6 +506,15 @@ fn file_bytes(path: &Path) -> Option<u64> {
         .map(|meta| meta.len())
 }
 
+/// The folders [`effective_view`] finds `input`'s skills in, there or not.
+pub(super) fn skill_folders(input: &EffectiveInput) -> Vec<PathBuf> {
+    walk(&normalize(&input.cwd))
+        .into_iter()
+        .chain(input.overlays.iter().map(|path| normalize(path)))
+        .flat_map(|folder| AGENTS_FOLDERS.map(|name| folder.join(name).join("skills")))
+        .collect()
+}
+
 /// The skills a project folder holds, as its listing has them.
 fn skills_in(folder: &Path, credentials: &[PathBuf]) -> Vec<ConfigFile> {
     let mut listed = Vec::new();

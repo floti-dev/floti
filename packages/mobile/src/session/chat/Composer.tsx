@@ -20,7 +20,7 @@ import type { HostRuntime, HostSession } from '../../runtime/types'
 import { makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
 import { clock } from '../clock'
 import { Answering, stateOf } from './answering'
-import { type Command, commandTyped, matching, readCommands } from './commands'
+import { type Command, commandIn, commandTyped, matching, readCommands } from './commands'
 import type { Outbox } from './outbox'
 import { PromptCard } from './PromptCard'
 import { offersStop, Stop } from './stop'
@@ -48,7 +48,8 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
   const { draft, pictures, trouble } = useStore(outbox.view)
   const input = useRef<TextInputInstance>(null)
   const typed = commandTyped(draft)
-  const commands = useCommands(host, session, live && typed !== null)
+  // Any command, as what is sent decides whether its terminal is shown.
+  const commands = useCommands(host, session, live && draft.startsWith('/'))
   const found = typed === null ? [] : matching(commands, typed)
   const canSend = live && (draft.trim() !== '' || pictures.length > 0)
   const stop = useStop(host, sessionId, session)
@@ -71,6 +72,12 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
   const choose = (name: string) => {
     outbox.write(`/${name} `)
     startTyping()
+  }
+  const send = () => {
+    const command = commandIn(commands, draft)
+    // With pictures it is a message that names them first.
+    const opens = command?.opensScreen === true && pictures.length === 0
+    if (outbox.send() && opens) onTerminal()
   }
   return (
     <View style={styles.composer}>
@@ -161,7 +168,7 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
             accessibilityState={{ disabled: !canSend }}
             disabled={!canSend}
             hitSlop={ROUND_SLOP}
-            onPress={() => outbox.send()}
+            onPress={send}
             style={({ pressed }) => [styles.round, canSend && styles.ready, pressed && styles.pressed]}
           >
             <Icon name="send" size={18} tone={canSend ? 'accentText' : 'fgSubtle'} />
@@ -237,7 +244,7 @@ function Commands({ commands, onChoose }: { commands: readonly Command[]; onChoo
             {`/${name}`}
           </Text>
           {description !== null && (
-            <Text size="meta" tone="fgMuted" numberOfLines={2}>
+            <Text size="meta" tone="fgMuted" numberOfLines={1}>
               {description}
             </Text>
           )}
@@ -247,15 +254,12 @@ function Commands({ commands, onChoose }: { commands: readonly Command[]; onChoo
   )
 }
 
-const NONE: readonly Command[] = []
-
-/** What the session has, read once it is `wanted`, and again the next time when it could not be. */
+/** What the session takes, read each time it comes to be `wanted`: the last one read stands until then. */
 function useCommands(host: HostRuntime, session: HostSession | null, wanted: boolean): readonly Command[] {
-  const [commands, setCommands] = useState<readonly Command[] | null>(null)
+  const [commands, setCommands] = useState<readonly Command[]>([])
   const { id, folder, backend } = session ?? {}
-  const missing = commands === null
   useEffect(() => {
-    if (!wanted || !missing || id === undefined || folder === undefined || backend === undefined) return
+    if (!wanted || id === undefined || folder === undefined || backend === undefined) return
     let left = false
     readCommands(host, { id, folder, backend }).then(
       (read) => {
@@ -267,8 +271,8 @@ function useCommands(host: HostRuntime, session: HostSession | null, wanted: boo
     return () => {
       left = true
     }
-  }, [host, id, folder, backend, wanted, missing])
-  return commands ?? NONE
+  }, [host, id, folder, backend, wanted])
+  return commands
 }
 
 /** Drawn at 40, touched at 48. */
