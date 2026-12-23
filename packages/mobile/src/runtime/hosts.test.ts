@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import type { PushRegistration, RouteState, SessionPrompt, SessionRecord } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Hosts } from './hosts'
 import { calledOf } from '../hosts/home'
-import { type FakeLink, HOST, KNOWN, live, LOST, record, settle, START, UNREACHABLE, World } from './testkit'
+import { CODE, type FakeLink, HOST, KNOWN, KNOWN_BY_CODE, live, LOST, record, settle, START, UNREACHABLE, World } from './testkit'
 import { type HostSessions, RequestFailed } from './types'
 
 async function open(world: World) {
@@ -401,6 +401,92 @@ test('a host given up while it is added leaves nothing', async () => {
   expect(world.book.size).toBe(0)
 })
 
+test('a code adds a second host by its computer’s name, and the first stays as it is', async () => {
+  const world = new World()
+  saved(world)
+  const { hosts, host } = await open(world)
+  const [first] = world.links
+  await first?.succeed()
+  const trial = hosts.addByCode(CODE)
+  expect(world.link.host).toEqual({ id: trial.runtime.id, name: 'Computer', door: CODE.door })
+  expect(world.link.first.code).toBe(CODE)
+  // What did not get an answer is sent again, by the user's hand.
+  await world.link.fail(UNREACHABLE)
+  trial.runtime.retry()
+  expect(world.link.first.code).toBe(CODE)
+  await world.link.succeed('Laptop')
+  expect(hosts.hosts.get()).toEqual([host, trial.runtime])
+  expect(world.book.get(HOST.id)).toEqual({ host: HOST, known: KNOWN })
+  expect(first?.closed).toBe(false)
+  const kept = world.book.get(trial.runtime.id)
+  expect(kept).toMatchObject({ host: { name: 'Laptop', door: CODE.door }, known: { flotiHostKey: CODE.flotiHostKey } })
+  expect(JSON.stringify(kept)).not.toContain(CODE.secret)
+  expect(hosts.withKey(CODE.flotiHostKey)).toBe(trial.runtime)
+  expect(hosts.withKey('00')).toBeUndefined()
+
+  // Once it was let in, its key is enough.
+  await hosts.change(trial.runtime.id, 'Mine')
+  await world.link.lose()
+  await world.clock.step(1_000)
+  expect(world.link.first.code).toBeNull()
+  expect(world.link.known).toMatchObject({ flotiHostKey: CODE.flotiHostKey })
+  await world.link.succeed('Laptop')
+  expect(trial.runtime.host.get().name).toBe('Mine')
+})
+
+test('a computer that gives no name, or one that is taken, is told from the others', async () => {
+  const world = new World()
+  const hosts = await Hosts.open(world.ports, world.phone)
+  for (const [computer, name] of [
+    [undefined, 'Computer'],
+    [' ', 'Computer 2'],
+    ['Laptop', 'Laptop'],
+    ['Laptop', 'Laptop 2']
+  ] as const) {
+    const { runtime } = hosts.addByCode(CODE)
+    await world.link.succeed(computer)
+    expect(runtime.host.get().name).toBe(name)
+  }
+})
+
+const byCode = (world: World) =>
+  world.book.set('laptop', { host: { id: 'laptop', name: 'Laptop', door: CODE.door }, known: KNOWN_BY_CODE })
+
+test('a removed phone comes back to the same host with a new code', async () => {
+  const world = new World()
+  byCode(world)
+  const { hosts, host } = await open(world)
+  expect(world.link.first.code).toBeNull()
+  await world.link.fail({ kind: 'notLetIn' })
+  await world.clock.step(600_000)
+  expect(world.links).toHaveLength(1)
+  const code = { ...CODE, door: { ...CODE.door, relays: ['https://other.example'] }, secret: '77'.repeat(32) }
+  hosts.renew('laptop', code)
+  expect(world.link.first.code).toBe(code)
+  expect(world.link.host.door).toEqual(code.door)
+  await world.link.succeed('Another name')
+  expect(hosts.hosts.get()).toEqual([host])
+  expect(world.book.get('laptop')?.host).toEqual({ id: 'laptop', name: 'Laptop', door: code.door })
+})
+
+test('the way to a host’s own door is kept when the setting goes off, and follows its relays', async () => {
+  const world = new World()
+  byCode(world)
+  await open(world)
+  await world.link.succeed()
+  const say = (address: RouteState['address']) => {
+    world.link.subscriber('route:state').event({ address, joined: address !== null, problem: null })
+    return settle()
+  }
+  const kept = () => world.book.get('laptop')?.host.door
+  await say(null)
+  expect(kept()).toEqual(CODE.door)
+  await say({ key: CODE.door.endpoint, secret: 'bb', relays: ['https://other.example'] })
+  expect(kept()).toEqual({ endpoint: CODE.door.endpoint, relays: ['https://other.example'] })
+  expect(JSON.stringify(world.book.get('laptop'))).not.toContain('"bb"')
+  expect(world.links).toHaveLength(1)
+})
+
 test('a new name keeps the connection and a new address makes another, held to the same keys', async () => {
   const world = new World()
   saved(world)
@@ -410,7 +496,7 @@ test('a new name keeps the connection and a new address makes another, held to t
   expect(world.links).toHaveLength(1)
   await hosts.change(HOST.id, 'attic', { ...HOST.address, port: 2222 })
   expect(world.links[0]?.closed).toBe(true)
-  expect(world.link.host.address.port).toBe(2222)
+  expect(world.link.host.address?.port).toBe(2222)
   expect(world.link.known).toEqual(KNOWN)
   expect(host.host.get().name).toBe('attic')
   expect(world.book.get(HOST.id)?.host).toEqual(host.host.get())

@@ -122,6 +122,9 @@ impl HostWire {
     pub const CODE_SPENT: u32 = 2;
     /// The host has as many connections as it takes.
     pub const FULL: u32 = 3;
+    /// The host could not read the phone's first message, as when its key is
+    /// not the one the phone has pinned.
+    pub const OTHER_KEY: u32 = 4;
 }
 
 #[cfg(test)]

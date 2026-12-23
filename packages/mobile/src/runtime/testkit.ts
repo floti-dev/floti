@@ -9,6 +9,7 @@ import type { Phone } from './connection'
 import {
   type AddKey,
   type Clock,
+  type FirstTime,
   type HostBook,
   type KnownHost,
   type Link,
@@ -21,7 +22,7 @@ import {
   type SessionsCache
 } from './ports'
 import type { StepTimes } from './steps'
-import { type Host, type HostProblem, type HostSessions, type KeyFailure, RequestFailed } from './types'
+import { type Host, type HostCode, type HostProblem, type HostSessions, type KeyFailure, RequestFailed } from './types'
 
 export const START = 1_000_000
 
@@ -66,10 +67,17 @@ export class FakeClock implements Clock {
   }
 }
 
-export const HOST: Host = {
+export const HOST = {
   id: 'studio',
   name: 'studio',
   address: { host: 'studio.example', port: 22, user: 'dev' }
+} satisfies Host
+
+/** What a code of another computer says. */
+export const CODE: HostCode = {
+  door: { endpoint: 'ee'.repeat(32), relays: ['https://relay.example'] },
+  flotiHostKey: 'cd'.repeat(32),
+  secret: '5e'.repeat(32)
 }
 
 export const WELCOME = { hostVersion: '1.2.3', backends: [], capabilities: [] } as unknown as Welcome
@@ -80,6 +88,14 @@ export const KNOWN: KnownHost = {
   flotiPath: null,
   facts: { sshHostKey: 'SHA256:ssh', flotiHostKey: 'abababab', version: '1.2.3' },
   route: null
+}
+
+/** What the first connection by that code leaves. */
+export const KNOWN_BY_CODE: KnownHost = {
+  sshHostKey: null,
+  flotiHostKey: CODE.flotiHostKey,
+  flotiPath: null,
+  facts: { sshHostKey: null, flotiHostKey: 'cdcdcdcd', version: '1.2.3' }
 }
 
 export const LOST: HostProblem = { kind: 'lost', reason: 'it went quiet' }
@@ -100,15 +116,16 @@ export class FakeLink implements Link {
     readonly host: Host,
     readonly known: KnownHost | null,
     readonly events: LinkEvents,
-    readonly sshHostKey: string | null = null
+    readonly first: FirstTime
   ) {}
 
   connect(): Promise<{ welcome: Welcome; known: KnownHost }> {
     return this.#connected.promise
   }
 
-  async succeed(): Promise<void> {
-    this.#connected.resolve({ welcome: WELCOME, known: KNOWN })
+  async succeed(computer?: string): Promise<void> {
+    const welcome = computer === undefined ? WELCOME : { ...WELCOME, computer }
+    this.#connected.resolve({ welcome, known: this.host.door ? KNOWN_BY_CODE : KNOWN })
     await settle()
   }
 
@@ -208,8 +225,8 @@ export class World {
   readonly cache = new Map<string, HostSessions>()
   phone: Phone = { inFront: true, network: { connected: true, via: 'wifi' } }
 
-  readonly dial = (host: Host, known: KnownHost | null, events: LinkEvents, sshHostKey: string | null): FakeLink => {
-    const link = new FakeLink(host, known, events, sshHostKey)
+  readonly dial = (host: Host, known: KnownHost | null, events: LinkEvents, first: FirstTime): FakeLink => {
+    const link = new FakeLink(host, known, events, first)
     this.links.push(link)
     return link
   }
@@ -217,7 +234,7 @@ export class World {
   /** What a host is told of notifications. Null is a phone without. */
   push: Ports['push'] = null
 
-  readonly addKey: AddKey = (_host, sshHostKey, password, signal) => {
+  readonly addKey: AddKey = (_address, sshHostKey, password, signal) => {
     const { promise, resolve, reject } = Promise.withResolvers<KeyFailure | null>()
     this.logins.push({
       sshHostKey,

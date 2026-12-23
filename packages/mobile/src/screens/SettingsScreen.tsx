@@ -26,7 +26,7 @@ export function SettingsScreen() {
             <Row
               key={host.id}
               title={host.name}
-              detail={targetOf(host.address)}
+              {...(host.address && { detail: targetOf(host.address) })}
               onPress={() => navigation.navigate('Host', { hostId: host.id })}
             >
               <View style={styles.state}>

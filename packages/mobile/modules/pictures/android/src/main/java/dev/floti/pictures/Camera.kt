@@ -39,7 +39,7 @@ class Camera(private val context: Context) {
   }
 }
 
-/** The camera's own app, which writes one picture to the file it is given. It needs no permission of this one. */
+/** The camera's own app, which writes one picture to the file it is given. Android wants the camera permission of this one too, as the app declares it. */
 class TakePicture : AppContextActivityResultContract<String, Boolean> {
   override fun createIntent(context: Context, input: String): Intent =
     Intent(MediaStore.ACTION_IMAGE_CAPTURE)

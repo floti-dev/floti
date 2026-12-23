@@ -15,11 +15,18 @@ const FOR_THE_USER: ReadonlySet<HostProblem['kind']> = new Set([
   'sshHostKeyChanged',
   'hostKeyChanged',
   'flotiNotFound',
-  'versionMismatch'
+  'versionMismatch',
+  'notLetIn',
+  'codeSpent'
 ])
 
 export function onlyTheUserCanFix(problem: HostProblem): boolean {
   return FOR_THE_USER.has(problem.kind)
+}
+
+/** Whether the host lets the phone in only with a new code. */
+export function needsNewCode(problem: HostProblem): boolean {
+  return problem.kind === 'notLetIn' || problem.kind === 'codeSpent'
 }
 
 /** Whether the host is not the one that was pinned: going on takes removing and adding it. */

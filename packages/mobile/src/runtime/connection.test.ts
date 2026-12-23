@@ -16,7 +16,7 @@ function begin({ trial = false, phone }: { trial?: boolean; phone?: Phone } = {}
     dial: world.dial,
     addKey: world.addKey,
     phone: phone ?? world.phone,
-    target: () => ({ host: HOST, known: null }),
+    target: () => ({ host: HOST, known: null, code: null }),
     trial: () => trial,
     carry: (link) => carried.push(link as FakeLink | null),
     failed: () => {},
@@ -85,7 +85,9 @@ const FOR_THE_USER: HostProblem[] = [
   { kind: 'hostKeyChanged', pinned: 'a' },
   { kind: 'flotiNotFound' },
   { kind: 'versionMismatch', update: 'app' },
-  { kind: 'noCommonAlgorithm', reason: 'none' }
+  { kind: 'noCommonAlgorithm', reason: 'none' },
+  { kind: 'notLetIn' },
+  { kind: 'codeSpent' }
 ]
 test.each(FOR_THE_USER)('$kind waits for the user, whatever the phone does', async (problem) => {
   const { world, connector, clock, state } = begin()
@@ -100,9 +102,20 @@ test.each(FOR_THE_USER)('$kind waits for the user, whatever the phone does', asy
   expect(world.links).toHaveLength(2)
 })
 
-test('a route that leads to another server does not stop the tries', async () => {
+test('a phone that is removed while it is connected is not brought back by itself', async () => {
+  const { world, clock, state, carried, first } = await online()
+  await clock.step(10_000)
+  await first.lose({ kind: 'notLetIn' })
+  await clock.step(600_000)
+  expect(world.links).toHaveLength(1)
+  expect(carried.at(-1)).toBeNull()
+  expect(state()).toEqual({ state: 'offline', problem: { kind: 'notLetIn' }, retries: false })
+})
+
+const NOT_FOR_THE_USER: HostProblem[] = [{ kind: 'routeElsewhere' }, { kind: 'hostFull' }]
+test.each(NOT_FOR_THE_USER)('$kind does not stop the tries', async (problem) => {
   const { world, clock, state } = begin()
-  await world.link.fail({ kind: 'routeElsewhere' })
+  await world.link.fail(problem)
   expect(state()).toMatchObject({ state: 'offline', retries: true })
   await clock.step(1_000)
   expect(world.links).toHaveLength(2)
@@ -145,7 +158,7 @@ test('a password adds the key, and the login and the connection after it are hel
   expect([world.logins.length, world.links.length]).toEqual([1, 1])
   await login?.answer(null)
   expect(await added).toBeNull()
-  expect(world.links.map(({ sshHostKey }) => sshHostKey)).toEqual([null, 'ssh-ed25519 SEEN'])
+  expect(world.links.map(({ first }) => first.sshHostKey)).toEqual([null, 'ssh-ed25519 SEEN'])
   expect(state().state).toBe('connecting')
   await world.link.succeed()
   expect(state().state).toBe('online')

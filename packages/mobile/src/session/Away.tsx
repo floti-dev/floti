@@ -1,10 +1,12 @@
 import { View } from 'react-native'
 import { Button } from '../components/Button'
+import { ScanCode } from '../components/ScanCode'
 import { Spinner } from '../components/Spinner'
 import { Text } from '../components/Text'
 import { useRetrying } from '../components/TryAgain'
 import { clockTime } from '../hosts/home'
 import { explain } from '../hosts/problems'
+import { needsNewCode } from '../runtime/retries'
 import type { Host, HostState } from '../runtime/types'
 import { makeStyles, space } from '../theme'
 
@@ -22,7 +24,7 @@ interface AwayProps {
 export function Away({ host, state, asOf, note = null, onRetry }: AwayProps) {
   const styles = useStyles()
   const { trying, retry } = useRetrying(state, onRetry)
-  const title = trying || state.state !== 'offline' ? `Reconnecting to ${host.name}…` : explain(state.problem, host).title
+  const title = (trying && !(state.state === 'offline' && needsNewCode(state.problem))) || state.state !== 'offline' ? `Reconnecting to ${host.name}…` : explain(state.problem, host).title
   return (
     <View style={styles.banner} accessibilityLiveRegion="polite">
       <View style={styles.text}>
@@ -33,7 +35,9 @@ export function Away({ host, state, asOf, note = null, onRetry }: AwayProps) {
           </Text>
         )}
       </View>
-      {trying ? (
+      {state.state === 'offline' && needsNewCode(state.problem) ? (
+        <ScanCode />
+      ) : trying ? (
         <View style={styles.mark}>
           <Spinner />
         </View>

@@ -1,9 +1,12 @@
+import Constants from 'expo-constants'
 import type { Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import {
   AddKeyError,
   AddKeyError_Tags,
   addKey as addKeyThere,
   CloseReason_Tags,
+  CodeError,
+  CodeError_Tags,
   ConnectError,
   ConnectError_Tags,
   Connection,
@@ -11,7 +14,9 @@ import {
   type ConnectionListener,
   ConnectionState_Tags,
   OutOfDate,
+  type HostCode as CoreCode,
   Reach,
+  readCode as readThere,
   RequestError,
   RequestError_Tags,
   SignError,
@@ -20,9 +25,9 @@ import {
   SubscriptionEnd_Tags
 } from '../../modules/mobile-core/src'
 import { sshKey } from '../../modules/ssh-key/src'
-import { type AddKey, type Dial, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
+import { type AddKey, type Dial, type FirstTime, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
 import type { StepTimes } from '../runtime/steps'
-import { type Host, type HostProblem, RequestFailed } from '../runtime/types'
+import { type Host, type HostCode, type HostProblem, RequestFailed } from '../runtime/types'
 import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
 import { buffer, pack, unpack } from '../runtime/packed'
 
@@ -30,6 +35,16 @@ export { networkChanged } from '../../modules/mobile-core/src'
 
 /** What the app draws, by the protocol's names. */
 export const CAPABILITIES = ['terminal', 'pluginPages']
+
+/** What a scanned or pasted text says: a code, no code of Floti's, or one that only a newer app reads. */
+export function readCode(text: string): HostCode | 'notACode' | 'newer' {
+  try {
+    const code: CoreCode = readThere(text)
+    return code
+  } catch (error) {
+    return CodeError.instanceOf(error) && error.tag === CodeError_Tags.Newer ? 'newer' : 'notACode'
+  }
+}
 
 /** The keystore, as the core asks it to sign an SSH login. */
 const signer: SshSigner = {
@@ -43,11 +58,10 @@ const signer: SshSigner = {
 }
 
 /** The core's connections, as the runtime holds them. */
-export const dial: Dial = (host, known, events, sshHostKey) => new CoreLink(host, known, events, sshHostKey)
+export const dial: Dial = (host, known, events, first) => new CoreLink(host, known, events, first)
 
-export const addKey: AddKey = async ({ address }, sshHostKey, password, signal) => {
+export const addKey: AddKey = async ({ host, port, user }, sshHostKey, password, signal) => {
   try {
-    const { host, port, user } = address
     const sshPublicPoint = await publicPoint()
     await addKeyThere({ host, port, user, sshHostKey, sshPublicPoint, comment: KEY_COMMENT }, password, { signal })
     return null
@@ -73,7 +87,7 @@ function listenerOf(events: LinkEvents): ConnectionListener {
       if (state.tag !== ConnectionState_Tags.Closed) return
       const { reason } = state.inner
       if (reason.tag === CloseReason_Tags.HostClosed) events.closed({ kind: 'hostClosed' })
-      if (reason.tag === CloseReason_Tags.Removed) events.closed({ kind: 'lost', reason: 'this phone was removed there' })
+      if (reason.tag === CloseReason_Tags.Removed) events.closed({ kind: 'notLetIn' })
       if (reason.tag === CloseReason_Tags.Lost) events.closed({ kind: 'lost', reason: reason.inner.reason })
     }
   }
@@ -84,11 +98,11 @@ function madeOf({ pins, fingerprints, flotiPath, welcomeJson }: Connected): { we
   return {
     welcome,
     known: {
-      sshHostKey: pins.sshHostKey ?? '',
+      sshHostKey: pins.sshHostKey ?? null,
       flotiHostKey: pins.flotiHostKey ?? '',
       flotiPath: flotiPath ?? null,
       facts: {
-        sshHostKey: fingerprints.sshHostKey ?? '',
+        sshHostKey: fingerprints.sshHostKey ?? null,
         flotiHostKey: fingerprints.flotiHostKey,
         version: welcome.hostVersion
       }
@@ -104,30 +118,22 @@ class CoreLink implements Link {
     private readonly host: Host,
     private readonly known: KnownHost | null,
     private readonly events: LinkEvents,
-    private readonly sshHostKey: string | null
+    private readonly first: FirstTime
   ) {}
 
   async connect(): Promise<{ welcome: Welcome; known: KnownHost }> {
     try {
-      const [sshPublicPoint, device] = await Promise.all([publicPoint(), deviceKey()])
+      const [reach, device] = await Promise.all([this.#reach(), deviceKey()])
       if (this.#closed) throw new NotConnected({ kind: 'lost', reason: 'it was closed' })
-      const { address } = this.host
       const connection = new Connection(
         {
-          reach: new Reach.Ssh({
-            host: address.host,
-            port: address.port,
-            user: address.user,
-            publicPoint: sshPublicPoint,
-            flotiPath: this.known?.flotiPath ?? undefined,
-            route: this.known?.route ?? undefined
-          }),
+          reach,
           deviceKey: device,
-          deviceName: undefined,
+          deviceName: Constants.deviceName,
           capabilities: CAPABILITIES,
           pins: {
-            sshHostKey: this.known?.sshHostKey ?? this.sshHostKey ?? undefined,
-            flotiHostKey: this.known?.flotiHostKey
+            sshHostKey: this.known?.sshHostKey ?? this.first.sshHostKey ?? undefined,
+            flotiHostKey: this.known?.flotiHostKey ?? this.first.code?.flotiHostKey
           },
           hostId: this.host.id
         },
@@ -139,6 +145,17 @@ class CoreLink implements Link {
     } catch (error) {
       throw ConnectError.instanceOf(error) ? new NotConnected(problemOf(error)) : error
     }
+  }
+
+  async #reach(): Promise<Reach> {
+    const { address, door } = this.host
+    if (door) return new Reach.Door({ door: { ...door, relays: [...door.relays] }, secret: this.first.code?.secret })
+    return new Reach.Ssh({
+      ...address,
+      publicPoint: await publicPoint(),
+      flotiPath: this.known?.flotiPath ?? undefined,
+      route: this.known?.route ?? undefined
+    })
   }
 
   steps(): StepTimes {
@@ -254,9 +271,11 @@ function problemOf(error: ConnectError): HostProblem {
     case ConnectError_Tags.VersionMismatch:
       return { kind: 'versionMismatch', update: error.inner.update === OutOfDate.App ? 'app' : 'host' }
     case ConnectError_Tags.NotLetIn:
-      return { kind: 'failed', reason: 'the computer does not let this phone in' }
+      return { kind: 'notLetIn' }
     case ConnectError_Tags.CodeSpent:
-      return { kind: 'failed', reason: 'the code was used or is too old' }
+      return { kind: 'codeSpent' }
+    case ConnectError_Tags.HostFull:
+      return { kind: 'hostFull' }
     case ConnectError_Tags.SigningFailed:
       return { kind: 'signingFailed', reason: error.inner.reason }
     case ConnectError_Tags.Closed:

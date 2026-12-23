@@ -489,7 +489,7 @@ async fn admit(
             }
             Err(err) => {
                 if let Some((door, _)) = &door {
-                    door.entrance.refuse(HostWire::NOT_LET_IN);
+                    door.entrance.refuse(HostWire::OTHER_KEY);
                 }
                 return Err(Some(Refusal::Failed(err)));
             }

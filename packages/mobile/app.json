@@ -28,13 +28,21 @@
       "bundleIdentifier": "dev.floti.mobile",
       "deploymentTarget": "16.4",
       "infoPlist": {
-        "NSCameraUsageDescription": "To take a picture and send it to a session.",
+        "NSCameraUsageDescription": "To scan a code, or take a picture for a session.",
         "NSLocalNetworkUsageDescription": "To connect to your computers on this network."
       }
     },
     "plugins": [
       "./plugins/with-cmake.mjs",
       "./plugins/with-links.mjs",
+      "./plugins/with-scanner.mjs",
+      [
+        "expo-camera",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       [
         "expo-secure-store",
         {

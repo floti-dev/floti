@@ -31,7 +31,3 @@ export function nameFrom({ host }: HostAddress): string {
   const numbers = /^[\d.]+$/.test(host) || host.includes(':')
   return numbers ? host : (host.split('.')[0] ?? host)
 }
-
-export function sameAddress(one: HostAddress, other: HostAddress): boolean {
-  return one.user === other.user && one.port === other.port && one.host.toLowerCase() === other.host.toLowerCase()
-}

@@ -29,6 +29,11 @@
 //!   answers; and it runs again.
 //! - `relay <url>`: the host sends what is for a phone's notifications to
 //!   that, a stand-in for the relay on loopback.
+//! - `reach here`: it is reached from anywhere through a relay of its own on
+//!   loopback, whose address it prints, for a phone the port is passed on to.
+//! - `phone code`: a code that adds a phone, which it prints. It works until
+//!   the next one.
+//! - `phone remove`: every phone added by a code is removed.
 //! - `new address`, for the way to it from anywhere, as another phone or the
 //!   computer would ask for one.
 
@@ -39,6 +44,7 @@ mod support;
 use std::io::Write;
 use std::path::Path;
 
+use floti_route::testkit::Relay;
 use support::{PASSWORD, SignIn, World};
 use tokio::io::{AsyncBufReadExt, BufReader};
 
@@ -117,6 +123,8 @@ async fn main() {
             .to_openssh()
             .expect("the server's key as text")
     );
+    let mut near = None;
+    let mut shown = None;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if let Some(folder) = line.strip_prefix("plugin add ") {
@@ -138,6 +146,25 @@ async fn main() {
             }
             "host start" => {
                 world.start_host();
+                continue;
+            }
+            "reach here" => {
+                let relay = Relay::start().await;
+                world.be_reached(Some(relay.url())).await;
+                println!("reached through {}", relay.url());
+                near = Some(relay);
+                continue;
+            }
+            "phone code" => {
+                let (asked_by, code) = world.phone_code().await;
+                println!("{code}");
+                shown = Some(asked_by);
+                continue;
+            }
+            "phone remove" => {
+                for phone in world.phones().await {
+                    world.remove_phone(&phone).await;
+                }
                 continue;
             }
             "new address" => {
@@ -174,5 +201,7 @@ async fn main() {
         writeln!(keys, "{line}").expect("add an authorized key");
         println!("let in {}", line.split_whitespace().last().unwrap_or(""));
     }
+    drop(shown);
     world.stop().await;
+    drop(near);
 }

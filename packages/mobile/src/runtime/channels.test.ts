@@ -3,7 +3,7 @@ import { Channels } from './channels'
 import { FakeLink, HOST } from './testkit'
 import type { ChannelListener, EventChannel } from './types'
 
-const link = () => new FakeLink(HOST, null, { loggedIn() {}, closed() {} })
+const link = () => new FakeLink(HOST, null, { loggedIn() {}, closed() {} }, { sshHostKey: null, code: null })
 
 function listener() {
   const told: unknown[] = []

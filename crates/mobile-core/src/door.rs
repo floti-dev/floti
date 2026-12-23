@@ -181,17 +181,15 @@ impl DoorOutput {
         self.finished && self.closing.refusal().is_none()
     }
 
+    /// Whether the host ended it because it could not read the first message:
+    /// it holds another key than the one the message was made for.
+    pub fn holds_another_key(&self) -> bool {
+        self.closing.refusal() == Some(DoorRefusal::OtherKey)
+    }
+
     /// What the host has against the phone, once it has ended.
     pub fn refusal(&self) -> Option<ConnectError> {
-        let at = AT.to_owned();
-        Some(match self.closing.refusal()? {
-            DoorRefusal::NotLetIn => ConnectError::NotLetIn { at },
-            DoorRefusal::CodeSpent => ConnectError::CodeSpent { at },
-            full @ DoorRefusal::Full => ConnectError::Failed {
-                at,
-                reason: full.to_string(),
-            },
-        })
+        refused(self.closing.refusal()?)
     }
 
     /// Why it ended before the host had answered.
@@ -213,6 +211,17 @@ impl DoorOutput {
             (None, None) if self.finished => CloseReason::HostClosed,
             (None, None) => lost("the connection ended".to_owned()),
         }
+    }
+}
+
+/// `None` for what says nothing of the phone.
+fn refused(refusal: DoorRefusal) -> Option<ConnectError> {
+    let at = AT.to_owned();
+    match refusal {
+        DoorRefusal::NotLetIn => Some(ConnectError::NotLetIn { at }),
+        DoorRefusal::CodeSpent => Some(ConnectError::CodeSpent { at }),
+        DoorRefusal::Full => Some(ConnectError::HostFull { at }),
+        DoorRefusal::OtherKey => None,
     }
 }
 
@@ -271,6 +280,14 @@ mod tests {
 
         assert_eq!(read_code("https://floti.dev"), Err(CodeError::NotACode));
         assert_eq!(read_code("floti:2:AAAA"), Err(CodeError::Newer));
+    }
+
+    #[test]
+    fn a_full_host_is_told_apart_from_one_that_does_not_let_the_phone_in() {
+        let at = AT.to_owned();
+        let full = Some(ConnectError::HostFull { at });
+        assert_eq!(refused(DoorRefusal::Full), full);
+        assert_eq!(refused(DoorRefusal::OtherKey), None);
     }
 
     #[test]
