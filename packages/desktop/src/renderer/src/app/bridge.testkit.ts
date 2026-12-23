@@ -3,6 +3,7 @@ import type { ConnectedHosts } from './host/hostBridges'
 import type { HostState, HostStateStore } from './host/hostState'
 import type { SeenHostVersionStore } from './host/hostVersions'
 import type { Devices } from './host/devices'
+import type { Phones } from './host/phones'
 import type { Updates } from './host/updates'
 import type { RemoteHostsStore } from './host/remoteHosts'
 import type {
@@ -239,6 +240,13 @@ export const devices: Devices = {
     return () => undefined
   },
   disconnect: () => Promise.resolve({ ok: true })
+}
+
+/** Hosts that know no phones added by a code, unless a test says otherwise (Settings > Devices). */
+export const phones: Phones = {
+  watch: () => () => undefined,
+  add: () => ({ retry: () => undefined, close: () => undefined }),
+  remove: () => Promise.resolve({ ok: true })
 }
 
 /** No host to hear about updates from, unless a test says otherwise (Settings > Updates). */

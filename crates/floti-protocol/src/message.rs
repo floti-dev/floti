@@ -147,6 +147,10 @@ pub struct Welcome {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub device: Option<String>,
+    /// The name the user knows the host's computer by, such as "Build box".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub computer: Option<String>,
 }
 
 impl Welcome {
