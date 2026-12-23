@@ -128,8 +128,7 @@ async fn with_sessions_running_it_says_how_many_end_and_its_stop_ends_them_for_a
     assert_eq!(asked.status.code(), Some(0), "{}", said(&asked));
     assert_eq!(
         printed(&asked),
-        "Installing this update stops the local host on this PC, ending 2 sessions. \
-         Floti offers them back when it next starts."
+        "Installing this update stops this PC's host, ending 2 sessions."
     );
     // Asking ends nothing: an installer that is declined leaves every session
     // running.

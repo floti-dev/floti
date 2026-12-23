@@ -46,8 +46,7 @@ use crate::workspace::render::render_markdown;
 
 /// What a host whose agents come from no folder says: only a test's host is
 /// one.
-const NO_FOLDER: &str =
-    "This host reads its roles from no folder, so it has none to list or change.";
+const NO_FOLDER: &str = "This host has no agents folder.";
 
 /// Who listens on `agents:changed`, and the watch kept while anyone does.
 type Watching = Listening<ClientId, AgentsWatch>;

@@ -45,7 +45,7 @@ test('two sessions side by side, and the one waiting on an answer is marked', as
   await startSession(window, 'alpha')
   await startSession(window, 'beta')
 
-  await window.getByRole('button', { name: /^Split: move this tab to a pane of its own/ }).click()
+  await window.getByRole('button', { name: /^Move this tab to its own pane/ }).click()
   const first = window.getByRole('region', { name: 'First pane' })
   const second = window.getByRole('region', { name: 'Second pane' })
   await expect(first.getByRole('tab')).toHaveText(['alpha'])

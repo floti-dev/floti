@@ -1,18 +1,24 @@
 //! How the host is reached from anywhere, while its `reachAnywhere` setting is
 //! on: an iroh endpoint of its own, joined to a relay, that passes a phone on
-//! to this computer's SSH server and to nothing else.
+//! to this computer's SSH server or to the host itself, and to nothing else.
+//! Which of the two a phone comes for is the protocol its connection names.
 //!
-//! - Whoever connects must open with the address's secret ([`gate`]). Until
-//!   then nothing they send is read past it, no connection is made for them,
-//!   and they are cut off after [`PROOF_WAIT`]. [`UNPROVEN_MAX`] may be at it
-//!   at once, and one more takes the place of the oldest ([`unproven`]).
-//! - They are then passed on to `127.0.0.1` at the host's own `reachSshPort`.
-//!   Nothing they send can name a port, or anything else to connect to.
-//! - SSH lets them in or does not, as on any other route. The host keeps no
-//!   list of them and approves nobody.
+//! - Whoever comes for SSH ([`RouteWire`]) must open with the address's secret
+//!   ([`gate`]). They are then passed on to `127.0.0.1` at the host's own
+//!   `reachSshPort`. Nothing they send can name a port, or anything else to
+//!   connect to. SSH lets them in or does not, as on any other route.
+//! - Whoever comes for the host ([`HostWire`]) must prove a key the host lets
+//!   in ([`Door`]): one of a phone added by a code, or one that has such a
+//!   code with it. The host answers nobody else's handshake.
+//! - Until they have done that nothing they send is read past it, nothing is
+//!   connected to for them, and they are cut off after [`PROOF_WAIT`].
+//!   [`UNPROVEN_MAX`] may be at it at once, and one more takes the place of the
+//!   oldest ([`unproven`]).
 //! - The key and the secret are in an owner-only file ([`kept`]), sent to
 //!   clients over the protocol and to nobody else, and never logged. They stay
-//!   through a restart and with the setting off; New address replaces both.
+//!   through a restart and with the setting off. New address replaces the
+//!   secret, which is SSH's alone: the phones added by a code know the host by
+//!   its key, and stay connected.
 //! - With the setting off there is no endpoint: no socket, no relay, no name
 //!   looked up.
 //!
@@ -22,6 +28,7 @@
 //! its connection to the SSH server, once it has been silent for iroh's 30
 //! seconds.
 
+mod door;
 mod gate;
 mod kept;
 #[cfg(test)]
@@ -34,7 +41,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use floti_protocol::channels::route::{RouteState, RouteWire};
+use floti_protocol::channels::route::{HostWire, RouteState, RouteWire};
 use floti_protocol::channels::workspace::{DEFAULT_REACH_SSH_PORT, HostSettings};
 use floti_route::{Connection, Host, Incoming, RecvStream, SendStream};
 use tokio::net::TcpStream;
@@ -42,6 +49,8 @@ use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
+pub use door::{Arrival, Door, Entrance, Serving};
+use gate::Caller;
 use kept::Kept;
 use unproven::{Place, Unproven};
 
@@ -67,10 +76,13 @@ const RETRY: Duration = Duration::from_secs(15);
 /// How long a host that stops waits for its phones to be told.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
+/// What is said when there is no address because none is wanted.
+const NOT_ON: &str = "This computer is not set to be reached from anywhere.";
+
 /// Closes a connection with nothing said of why: a phone may try again.
 const NO_REASON: u32 = 0;
 
-/// What SSH is carried on.
+/// What SSH, or the host's own protocol, is carried on.
 type Stream = tokio::io::Join<RecvStream, SendStream>;
 
 /// Tells clients the state, whole.
@@ -91,6 +103,14 @@ struct Address {
     relays: Vec<String>,
 }
 
+impl Address {
+    /// Whether the endpoint for this address is the one for `other` too: they
+    /// differ in the secret at most.
+    fn same_endpoint(&self, other: &Self) -> bool {
+        self.kept.key == other.kept.key && self.relays == other.relays
+    }
+}
+
 /// The host's way in from anywhere. A clone is the same one.
 #[derive(Clone)]
 pub struct Route {
@@ -103,6 +123,8 @@ struct Shared {
     want: watch::Sender<Want>,
     ssh_port: AtomicU16,
     tell: Tell,
+    /// Who lets a phone in that comes for the host itself.
+    door: Mutex<Option<Arc<dyn Door>>>,
     serving: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -127,9 +149,22 @@ impl Route {
                 want: watch::Sender::new(Want::Nothing),
                 ssh_port: AtomicU16::new(DEFAULT_REACH_SSH_PORT),
                 tell,
+                door: Mutex::default(),
                 serving: Mutex::new(None),
             }),
         }
+    }
+
+    /// Hands those who come for the host itself to `door` from now on. Until
+    /// then they are turned away, to try again.
+    pub fn open_door(&self, door: Arc<dyn Door>) {
+        *lock(&self.shared.door) = Some(door);
+    }
+
+    /// Turns those who come for the host itself away from now on. Those who
+    /// came before stay.
+    pub fn close_door(&self) {
+        *lock(&self.shared.door) = None;
     }
 
     /// Does as `settings` say from now on. Call it from inside a Tokio
@@ -159,15 +194,41 @@ impl Route {
         self.settle(&mut now, problem);
     }
 
-    /// Replaces the address, and answers the state with the new one.
+    /// What a phone reaches the host's door by: the public key the endpoint
+    /// proves, and the relays it may be joined to, with none for the public
+    /// ones.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when it cannot be reached from anywhere.
+    pub fn way_to_door(&self) -> std::result::Result<([u8; 32], Vec<String>), String> {
+        let now = lock(&self.shared.now);
+        match &now.kept {
+            Some(kept) if now.on => {
+                let public = now.relays == floti_route::public_relays();
+                let relays = if public {
+                    Vec::new()
+                } else {
+                    now.relays.clone()
+                };
+                Ok((Host::public_key(&kept.key), relays))
+            }
+            _ => Err((now.state.problem.clone()).unwrap_or_else(|| NOT_ON.to_owned())),
+        }
+    }
+
+    /// Replaces the address's secret, and answers the state with the new
+    /// address. Its key stays, unless the file it was in cannot be read.
     pub fn new_address(&self) -> Result<RouteState> {
         let mut now = lock(&self.shared.now);
         if !now.on {
-            return Err(Error::Refused(
-                "This computer is not set to be reached from anywhere.".to_owned(),
-            ));
+            return Err(Error::Refused(NOT_ON.to_owned()));
         }
-        now.kept = Some(Kept::replace(&self.shared.file)?);
+        let file = &self.shared.file;
+        now.kept = Some(match &now.kept {
+            Some(kept) => kept.with_new_secret(file)?,
+            None => Kept::replace(file)?,
+        });
         self.settle(&mut now, None);
         Ok(now.state.clone())
     }
@@ -179,6 +240,10 @@ impl Route {
             kept,
             relays: now.relays.clone(),
         });
+        // An endpoint that stays is as joined as it was.
+        let stays = address.as_ref().is_some_and(|address| {
+            matches!(&*shared.want.borrow(), Want::Address(was) if was.same_endpoint(address))
+        });
         let state = RouteState {
             address: address.as_ref().map(|address| {
                 Host::address(
@@ -187,7 +252,7 @@ impl Route {
                     address.relays.clone(),
                 )
             }),
-            joined: false,
+            joined: stays && now.state.joined,
             problem,
         };
         let want = address.map_or(Want::Nothing, Want::Address);
@@ -222,7 +287,8 @@ impl Route {
     /// by now.
     fn told(&self, address: &Address, joined: bool, problem: Option<String>) {
         let mut now = lock(&self.shared.now);
-        if !matches!(&*self.shared.want.borrow(), Want::Address(wanted) if wanted == address) {
+        let wanted = self.shared.want.borrow().clone();
+        if !matches!(wanted, Want::Address(wanted) if wanted.same_endpoint(address)) {
             return;
         }
         let state = RouteState {
@@ -240,6 +306,60 @@ impl Route {
         if let Some(serving) = serving {
             let _ = timeout(CLOSE_WAIT, serving).await;
         }
+    }
+}
+
+/// An address's secret for as long as it is the host's, and those who came by
+/// it: they are told to end by `ended`.
+struct Term {
+    kept: Kept,
+    ended: watch::Sender<bool>,
+}
+
+impl Term {
+    fn new(kept: Kept) -> Arc<Self> {
+        Arc::new(Self {
+            kept,
+            ended: watch::Sender::new(false),
+        })
+    }
+
+    /// Ends those who came by it, and waits until each has.
+    async fn end(&self) {
+        self.ended.send_replace(true);
+        let _ = timeout(CLOSE_WAIT, self.ended.closed()).await;
+    }
+}
+
+/// An endpoint that is open, and what those who come to it meet.
+struct Opened {
+    host: Host,
+    /// The secret now.
+    term: Mutex<Arc<Term>>,
+    /// Tells the phones that came for the host itself to end.
+    closing: watch::Sender<bool>,
+}
+
+impl Opened {
+    /// The secret is `kept`'s from now on. Whoever came by the one before is
+    /// carried until the phone that asked for this has been told.
+    fn renew(&self, kept: Kept) {
+        let before = std::mem::replace(&mut *lock(&self.term), Term::new(kept));
+        tokio::spawn(async move {
+            sleep(LEAVE_WAIT).await;
+            before.end().await;
+        });
+    }
+
+    /// Ends all it still carries, once whoever has to be told has been.
+    async fn leave(self: Arc<Self>) {
+        sleep(LEAVE_WAIT).await;
+        self.closing.send_replace(true);
+        // Each carried connection says why it ends before its endpoint goes.
+        let term = Arc::clone(&lock(&self.term));
+        let doors = timeout(CLOSE_WAIT, self.closing.closed());
+        let _ = tokio::join!(term.end(), doors);
+        self.host.close().await;
     }
 }
 
@@ -270,35 +390,41 @@ async fn serve(route: Route, mut wanted: watch::Receiver<Want>) {
             host = open(&route, &address) => host,
             _ = wanted.changed() => continue,
         };
-        let ended = watch::Sender::new(false);
+        let opened = Arc::new(Opened {
+            host,
+            term: Mutex::new(Term::new(address.kept.clone())),
+            closing: watch::Sender::new(false),
+        });
         let joined = |joined| route.told(&address, joined, None);
-        tokio::select! {
-            () = accept(&route, &host, &address.kept, &ended) => {
-                log_line!("floti host: the way to it from anywhere closed; it is opened again.");
-                route.told(&address, false, None);
-                sleep(RETRY).await;
-                continue;
-            }
-            () = host.follow_joined(joined) => {}
-            _ = wanted.changed() => {}
+        let closed = tokio::select! {
+            () = accept(&route, &opened) => true,
+            () = opened.host.follow_joined(joined) => false,
+            () = another(&mut wanted, &address, &opened) => false,
+        };
+        if closed {
+            log_line!("floti host: the way to it from anywhere closed; it is opened again.");
+            route.told(&address, false, None);
+            sleep(RETRY).await;
+            continue;
         }
         if *wanted.borrow() == Want::Stop {
-            host.close().await;
+            opened.host.close().await;
             return;
         }
-        host.stop_accepting();
-        let gone = tokio::spawn(leave(host, ended));
-        leaving = Some((address.kept, gone));
+        opened.host.stop_accepting();
+        leaving = Some((address.kept, tokio::spawn(opened.leave())));
     }
 }
 
-/// Ends what `host` still carries, once whoever has to be told has been.
-async fn leave(host: Host, ended: watch::Sender<bool>) {
-    sleep(LEAVE_WAIT).await;
-    ended.send_replace(true);
-    // Each carried connection says why it ends before its endpoint goes.
-    let _ = timeout(CLOSE_WAIT, ended.closed()).await;
-    host.close().await;
+/// Returns once something else is `wanted` than the endpoint for `address`,
+/// which is `opened`. A new secret alone changes that one.
+async fn another(wanted: &mut watch::Receiver<Want>, address: &Address, opened: &Opened) {
+    while wanted.changed().await.is_ok() {
+        match &*wanted.borrow_and_update() {
+            Want::Address(next) if next.same_endpoint(address) => opened.renew(next.kept.clone()),
+            _ => return,
+        }
+    }
 }
 
 /// The endpoint for `address`, tried until it opens.
@@ -320,28 +446,33 @@ async fn open(route: &Route, address: &Address) -> Host {
     }
 }
 
-/// Serves everybody who connects to `host`, for as long as it is open.
-async fn accept(route: &Route, host: &Host, kept: &Kept, ended: &watch::Sender<bool>) {
+/// Serves everybody who connects to `opened`, for as long as it is open.
+async fn accept(route: &Route, opened: &Opened) {
     let unproven = Arc::new(Unproven::default());
     let carried = Arc::new(Semaphore::new(CARRIED_MAX));
-    while let Some(incoming) = host.accept().await {
+    while let Some(incoming) = opened.host.accept().await {
         let place = unproven.enter();
-        let (kept, carried) = (kept.clone(), Arc::clone(&carried));
-        let port = route.shared.ssh_port.load(Ordering::SeqCst);
-        let ended = ended.subscribe();
-        tokio::spawn(serve_one(incoming, place, kept, port, carried, ended));
+        let carried = Arc::clone(&carried);
+        let ways = Ways {
+            term: Arc::clone(&lock(&opened.term)),
+            port: route.shared.ssh_port.load(Ordering::SeqCst),
+            door: lock(&route.shared.door).clone(),
+            closing: opened.closing.subscribe(),
+        };
+        tokio::spawn(serve_one(incoming, place, carried, ways));
     }
 }
 
-/// Serves whoever `incoming` is from until they, or `ended`, end it.
-async fn serve_one(
-    incoming: Incoming,
-    mut place: Place,
-    kept: Kept,
+/// Where a caller may be passed on to.
+struct Ways {
+    term: Arc<Term>,
     port: u16,
-    carried: Arc<Semaphore>,
-    mut ended: watch::Receiver<bool>,
-) {
+    door: Option<Arc<dyn Door>>,
+    closing: watch::Receiver<bool>,
+}
+
+/// Serves whoever `incoming` is from until they, or the host, end it.
+async fn serve_one(incoming: Incoming, mut place: Place, carried: Arc<Semaphore>, ways: Ways) {
     let deadline = Instant::now() + PROOF_WAIT;
     let arrived = tokio::select! {
         arrived = timeout_at(deadline, incoming) => arrived,
@@ -350,25 +481,49 @@ async fn serve_one(
     let Ok(Ok(connection)) = arrived else {
         return;
     };
+    let code = if connection.alpn() == HostWire::PROTOCOL {
+        let Some(door) = ways.door else {
+            return connection.close(NO_REASON.into(), b"");
+        };
+        let closing = ways.closing;
+        door::serve(&connection, place, &*door, carried, closing, deadline).await
+    } else {
+        let Ways { term, port, .. } = ways;
+        serve_ssh(&connection, place, &term, port, &carried, deadline).await
+    };
+    connection.close(code.into(), b"");
+}
+
+/// Passes whoever `connection` is from on to the SSH server at `port`, once
+/// they have proven themselves by `deadline`, until it or the end of `term`
+/// ends it. Answers what to close it with.
+async fn serve_ssh(
+    connection: &Connection,
+    mut place: Place,
+    term: &Term,
+    port: u16,
+    carried: &Arc<Semaphore>,
+    deadline: Instant,
+) -> u32 {
+    let mut ended = term.ended.subscribe();
     let serving = async {
         let proven = tokio::select! {
-            proven = prove(&connection, &kept, deadline) => proven,
+            proven = prove(connection, &term.kept, deadline) => proven,
             () = place.given_up() => return NO_REASON,
         };
         drop(place);
         match proven {
             Some(stream) => {
-                floti_route::trust(&connection);
-                carry(stream, port, &carried).await
+                floti_route::trust(connection);
+                carry(stream, port, carried).await
             }
             None => RouteWire::REFUSED,
         }
     };
-    let code = tokio::select! {
+    tokio::select! {
         code = serving => code,
         _ = ended.wait_for(|ended| *ended) => RouteWire::ENDED,
-    };
-    connection.close(code.into(), b"");
+    }
 }
 
 /// The stream that `connection` opens with the secret, by `deadline`.

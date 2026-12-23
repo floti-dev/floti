@@ -16,7 +16,6 @@ function deps(overrides: Partial<SettingsHostDeps> = {}): SettingsHostDeps {
     remote: (host) => (host === BOX ? BUILDBOX : null),
     writeLocal: vi.fn(),
     writeRemote: vi.fn(async () => null),
-    awaySince: undefined,
     log: vi.fn(),
     ...overrides
   }
@@ -55,16 +54,10 @@ describe('settingsHostFor', () => {
     expect(given.writeRemote).not.toHaveBeenCalled()
   })
 
-  it('reads null for a host out of reach, says when its link failed, and never shows what it last said', () => {
-    const at = new Date(2026, 10, 17, 14, 2).getTime()
-    const away = settingsHostFor(deps({ reached: false, awaySince: at }))
+  it('reads null for a host out of reach, and never shows what it last said', () => {
+    const away = settingsHostFor(deps({ reached: false }))
     expect(away.values).toBeNull()
-    expect(away.view).toEqual({
-      name: 'buildbox',
-      remote: true,
-      unknown: { kind: 'away', failedAt: new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
-    })
-    expect(settingsHostFor(deps({ reached: false })).view.unknown).toEqual({ kind: 'away', failedAt: null })
+    expect(away.view).toEqual({ name: 'buildbox', remote: true, unknown: { kind: 'away' } })
     expect(settingsHostFor(deps({ host: LOCAL_HOST_KEY, reached: false })).values).toBeNull()
   })
 

@@ -5,13 +5,14 @@ import { Island, Section } from '../components/Island'
 import { HostRing } from '../components/Marks'
 import { TabPage } from '../components/Page'
 import { Notice } from '../components/ProblemCard'
+import { ScanCode } from '../components/ScanCode'
 import { SessionRow } from '../components/SessionRow'
 import { Text } from '../components/Text'
 import { TryAgain } from '../components/TryAgain'
 import { useHosts, useHostsNow, useNow } from '../hosts'
 import { awayOf, clockTime, homeOf, isLive, type HomeRow, type HomeSection } from '../hosts/home'
 import { explain } from '../hosts/problems'
-import { onlyTheUserCanFix } from '../runtime/retries'
+import { needsNewCode, onlyTheUserCanFix } from '../runtime/retries'
 import type { HostState } from '../runtime/types'
 import { makeStyles, space, useTheme } from '../theme'
 import { useAppNavigation } from '../navigation/types'
@@ -130,7 +131,7 @@ function Away({ section: { now: host }, now }: { section: HomeSection; now: numb
       </Text>
       <View style={styles.actions}>
         <Button small label="Details" onPress={() => navigation.navigate('Host', { hostId: host.host.id })} />
-        <TryAgain state={state} onPress={() => runtime?.retry()} />
+        {needsNewCode(away) ? <ScanCode /> : <TryAgain state={state} onPress={() => runtime?.retry()} />}
       </View>
     </View>
   )

@@ -158,7 +158,7 @@ fn failed(created: Vec<String>, err: &io::Error) -> Seeded {
     Seeded {
         seeded: !created.is_empty(),
         created,
-        problem: Some(format!("the templates folder could not be seeded: {err}")),
+        problem: Some(format!("Floti could not make the templates folder: {err}")),
     }
 }
 

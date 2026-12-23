@@ -1,5 +1,38 @@
 {
   "$defs": {
+    "AddedPhone": {
+      "description": "A phone that was added by a code.",
+      "properties": {
+        "addedAt": {
+          "description": "When it was added, by the host's clock, as RFC 3339 text.",
+          "type": "string"
+        },
+        "connected": {
+          "description": "Whether it is connected by that door now.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Its device key's fingerprint, as `devices:attached` gives it.",
+          "type": "string"
+        },
+        "lastSeenAt": {
+          "description": "When it was last connected by the host's door, in the same form.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name it gave when it last connected.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "addedAt",
+        "lastSeenAt",
+        "connected"
+      ],
+      "type": "object"
+    },
     "AgentBrowserOutcome": {
       "description": "What a browser tool call came to.",
       "oneOf": [
@@ -9686,6 +9719,18 @@
       ],
       "type": "object"
     },
+    "RemovePhone": {
+      "properties": {
+        "id": {
+          "description": "The phone's id, as `phones:state` gives it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "RemoveSessionsRequest": {
       "description": "The stopped children a person removes, by row id.",
       "properties": {
@@ -11731,6 +11776,32 @@
       ],
       "type": "object"
     },
+    "ShownCode": {
+      "description": "A code as the host shows it. Never logged: its `Debug` says only when it\nends.",
+      "properties": {
+        "expiresAt": {
+          "description": "When it stops working, by the host's clock, as RFC 3339 text.",
+          "type": "string"
+        },
+        "rows": {
+          "description": "The same as a QR code: a row of modules each, from the top, `1` for a\ndark module and `0` for a light one. The light margin around it is not\nin them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "text": {
+          "description": "The code as text, for pasting.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "rows",
+        "expiresAt"
+      ],
+      "type": "object"
+    },
     "Snapshot": {
       "description": "The whole current state of a channel that carries state, sent first on\nevery subscription.",
       "properties": {
@@ -13006,6 +13077,13 @@
           },
           "type": "array"
         },
+        "computer": {
+          "description": "The name the user knows the host's computer by, such as \"Build box\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "device": {
           "description": "The fingerprint of the device this connection proved, as\n`devices:attached` names it, so a client can tell its own row.",
           "type": [
@@ -14255,6 +14333,56 @@
       },
       "response": {
         "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "phones:code",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "$ref": "#/$defs/ShownCode"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "phones:codeEnd",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "phones:remove",
+      "request": {
+        "$ref": "#/$defs/RemovePhone"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "event": {
+        "items": {
+          "$ref": "#/$defs/AddedPhone"
+        },
+        "type": "array"
+      },
+      "kind": "event",
+      "name": "phones:state",
+      "snapshot": {
+        "items": {
+          "$ref": "#/$defs/AddedPhone"
+        },
+        "type": "array"
       }
     },
     {
@@ -15563,5 +15691,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.21"
+  "x-protocolVersion": "4.22"
 }

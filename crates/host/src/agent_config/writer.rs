@@ -150,7 +150,7 @@ impl<'a> SnapshotWriter<'a> {
                 snapshot_id: None,
                 unchanged: false,
                 conflict: None,
-                error: Some("That version is no longer in the snapshot history.".to_owned()),
+                error: Some("That version is no longer kept.".to_owned()),
             });
         };
         let scope = Path::new(&snapshot.meta.scope_path);
@@ -171,7 +171,7 @@ impl<'a> SnapshotWriter<'a> {
             }
             if current.binary {
                 return Err(format!(
-                    "{} is not text now, so Floti cannot record it before removing it, and leaves it as it is.",
+                    "{} was not removed: it is no longer text, so Floti cannot keep a copy of it.",
                     absolute.display()
                 ));
             }

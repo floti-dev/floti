@@ -176,7 +176,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   The phone may add its own public key to the host over a sign-in with a
   password the user types for it, which is used once and never kept. It reaches
   the host as a computer does, `floti connect` over that SSH, and pins the
-  host key at the first connection, never skipping the check.
+  host key at the first connection, never skipping the check. A phone added by
+  a code uses no SSH: it comes to the host's own door on the route, and holds
+  the host to the key in the code.
 - Do not use `@anthropic-ai/claude-agent-sdk`.
 - Floti never renders a session's screen and adds no approval of its own.
   Its hook applies the launch's rules before the agent asks: it allows,
@@ -219,10 +221,19 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   Floti keeps a secret of the user's, and only one the user typed into it:
   sealed by this OS's store, refused when it cannot be, never sent to any
   client. Floti never puts a Claude or GitHub credential there.
-- The user's login is the access to Floti: it adds no approval, code, role or
-  prompt and keeps no list of allowed devices. A private key is never logged,
-  printed, sent to another client or put in a session's environment; logs
-  name a key by its fingerprint. Key files are owner-only
+- The user's login is the access to Floti: it adds no approval, role or prompt,
+  and a device that comes over the login is let in whatever its key. The one
+  other way in is the host's own door on the route, for a phone the user added
+  by a code (`crates/host/src/phones`): there a key is let in only when it is
+  on the kept list or comes with a live code, and before the host answers its
+  handshake. A code works once, for 10 minutes, and only while the connection
+  that asked for it is open. It is a secret: never logged, printed by `Debug`
+  or given to an agent, and shown only on the desktop's page and by `floti
+  phone add`. That and `floti phone remove` refuse wherever `FLOTI_SESSION` is
+  set, which the host sets for every session it starts, a command child's too,
+  and never for a plain terminal. A private key is never logged, printed, sent
+  to another client or put in a session's environment; logs name a key by its
+  fingerprint. Key files are owner-only
   (`platform/private_files`). Keys and Noise sessions come from snow, through
   `floti_protocol::noise`; never hand-rolled crypto.
 - The network posture is stated identically in README, docs/PACKAGING.md, the
@@ -235,11 +246,13 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   message text or prompt is logged, put in an error or printed by `Debug`.
 - Reaching a computer from anywhere (`crates/host/src/route`, `crates/route`)
   is off until the user turns it on, and off means no endpoint, socket or
-  lookup. Whoever connects proves the address's secret before anything else is
+  lookup. It leads to two places, and never to a port or place a caller names.
+  Whoever comes for SSH proves the address's secret before anything else is
   read or dialled, and is passed on to `127.0.0.1` at the host's own
-  `reachSshPort`, never to a port or place they name. The address is a secret:
-  never logged, shown or printed by `Debug`, and sent only over the protocol.
-  SSH and the pinned host key decide who gets in, as on any other way there.
+  `reachSshPort`, where SSH decides who gets in. Whoever comes for the host
+  itself is let in by the list of phones or a code, as above, and holds no more
+  than a stranger's limits until then. The address is a secret: never logged,
+  shown or printed by `Debug`, and sent only over the protocol.
 
 ## Browser pane
 

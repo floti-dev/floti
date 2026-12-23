@@ -46,7 +46,7 @@ pub(crate) fn run_git(cwd: &Path, args: &[&str], limit: Duration) -> Result<Stri
     launcher::Native.windowless(&mut command);
     let mut child = command
         .spawn()
-        .map_err(|err| format!("Floti could not run git: {err}"))?;
+        .map_err(|err| format!("Floti could not run Git: {err}"))?;
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
@@ -76,7 +76,7 @@ pub(crate) fn run_git(cwd: &Path, args: &[&str], limit: Duration) -> Result<Stri
                 let _ = child.kill();
                 let _ = child.wait();
                 break Err(format!(
-                    "git did not answer within {} seconds.",
+                    "Git did not answer within {} seconds.",
                     limit.as_secs()
                 ));
             }
@@ -101,8 +101,8 @@ pub(crate) fn run_git(cwd: &Path, args: &[&str], limit: Duration) -> Result<Stri
         .find(|line| !line.is_empty())
         .map_or_else(
             || match status.code() {
-                Some(code) => format!("git exited with code {code}."),
-                None => "git was stopped before it finished.".to_owned(),
+                Some(code) => format!("Git exited with code {code}."),
+                None => "Git was stopped before it finished.".to_owned(),
             },
             str::to_owned,
         ))

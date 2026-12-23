@@ -179,11 +179,11 @@ describe('TemplateManager', () => {
 
   it('copies in from the host’s config scopes, each agent CLI’s own folder by its name', async () => {
     const props = renderManager({ selected: 'client', detail: DETAIL })
-    expect(screen.getByText('Copy in from a program’s config')).toBeTruthy()
+    expect(screen.getByText('Copy from a program’s config')).toBeTruthy()
     const scope = screen.getByRole('combobox', { name: 'Where to copy from' })
     // USER names no backend, as a host before protocol 4.12 sends it: Claude Code's.
     expect(within(scope).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'Choose a scope…',
+      'Choose where…',
       'Claude Code · C:\\Users\\me\\.claude',
       'Codex · C:\\Users\\me\\.codex',
       'hub · C:\\work\\hub'

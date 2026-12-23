@@ -1,7 +1,17 @@
 /** What the runtime is given: the core, the clock, the phone and its storage. */
 import type { PushRegistration, RouteAddress, Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { StepTimes } from './steps'
-import type { Host, HostFacts, HostId, HostProblem, HostSession, HostSessions, KeyFailure } from './types'
+import type {
+  Host,
+  HostAddress,
+  HostCode,
+  HostFacts,
+  HostId,
+  HostProblem,
+  HostSession,
+  HostSessions,
+  KeyFailure
+} from './types'
 
 export interface Clock {
   /** Epoch ms. */
@@ -12,7 +22,8 @@ export interface Clock {
 
 /** What a connection leaves for the next one: its pins and what is shown of the host. */
 export interface KnownHost {
-  readonly sshHostKey: string
+  /** Null for a host by its own door. */
+  readonly sshHostKey: string | null
   readonly flotiHostKey: string
   readonly flotiPath: string | null
   readonly facts: HostFacts
@@ -71,16 +82,23 @@ export interface LinkEvents {
   closed(problem: HostProblem): void
 }
 
-/** `sshHostKey` is what a host not `known` yet is held to, once a login there has seen its key. */
-export type Dial = (host: Host, known: KnownHost | null, events: LinkEvents, sshHostKey: string | null) => Link
+/** What gets the phone in where it has not been let in. */
+export interface FirstTime {
+  /** What a host not `known` yet is held to, once a login there has seen its key. */
+  readonly sshHostKey: string | null
+  /** The code the user gave for a host by its own door. */
+  readonly code: HostCode | null
+}
+
+export type Dial = (host: Host, known: KnownHost | null, events: LinkEvents, first: FirstTime) => Link
 
 /**
- * Logs in to `host` with `password` and adds the phone's key. The password is
+ * Logs in at `address` with `password` and adds the phone's key. The password is
  * sent only to a computer that proves `sshHostKey`, and is kept nowhere.
  * Rejects with `NotConnected` when it came to no login.
  */
 export type AddKey = (
-  host: Host,
+  address: HostAddress,
   sshHostKey: string,
   password: string,
   signal: AbortSignal

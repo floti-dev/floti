@@ -4,10 +4,11 @@
 use std::io;
 
 use windows_sys::Win32::System::Console::{
-    CONSOLE_SCREEN_BUFFER_INFO, GetConsoleScreenBufferInfo, GetStdHandle, STD_OUTPUT_HANDLE,
+    CONSOLE_SCREEN_BUFFER_INFO, ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode,
+    GetConsoleScreenBufferInfo, GetStdHandle, STD_OUTPUT_HANDLE, SetConsoleMode,
 };
 
-use super::{Foreground, TerminalSize};
+use super::{Colors, Foreground, TerminalSize};
 
 /// The Windows implementation.
 #[derive(Debug, Clone, Copy, Default)]
@@ -28,6 +29,25 @@ impl TerminalSize for Native {
         let cols = u16::try_from(window.Right - window.Left + 1).map_err(io::Error::other)?;
         let rows = u16::try_from(window.Bottom - window.Top + 1).map_err(io::Error::other)?;
         Ok((cols, rows))
+    }
+}
+
+impl Colors for Native {
+    /// A console takes them once its mode says so.
+    fn take_colors(&self) -> io::Result<()> {
+        let mut mode = 0;
+        // SAFETY: plain calls on this process's standard output handle, the
+        // first of which writes into `mode`, alive for it.
+        let taken = unsafe {
+            let output = GetStdHandle(STD_OUTPUT_HANDLE);
+            GetConsoleMode(output, &mut mode) != 0
+                && SetConsoleMode(output, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0
+        };
+        if taken {
+            Ok(())
+        } else {
+            Err(io::Error::last_os_error())
+        }
     }
 }
 

@@ -252,6 +252,7 @@ fn host() -> HostIdentity {
         protocol: V4_4,
         host_version: "4.4.0".into(),
         backends: vec![claude_code()],
+        computer: None,
     }
 }
 

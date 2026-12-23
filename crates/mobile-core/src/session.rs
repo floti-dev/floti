@@ -1,5 +1,6 @@
-//! The protocol over a running `floti connect`: the Noise handshake as the
-//! initiator, holding the host to a key, then `hello` and the host's welcome.
+//! The protocol over a running `floti connect`, or by the host's own door: the
+//! Noise handshake as the initiator, holding the host to a key, then `hello`
+//! and the host's welcome.
 //! What `floti-host`'s own client does over a transport, without its files.
 
 use bytes::Bytes;
@@ -11,7 +12,9 @@ use floti_protocol::{FrameDecoder, Message, PROTOCOL_VERSION, UpdateSide, encode
 use russh::ChannelWriteHalf;
 use russh::client::Msg;
 
+use crate::door::{DoorInput, DoorOutput};
 use crate::error::{ConnectError, OutOfDate};
+use crate::listeners::CloseReason;
 use crate::ssh::{RemoteOutput, RemoteProgram};
 
 /// What the app calls itself in the host's list of attached devices when it
@@ -21,7 +24,7 @@ const CLIENT_NAME: &str = "Floti phone";
 /// How the host's key is known.
 #[derive(Debug, Clone, Copy)]
 pub enum HostKey {
-    /// Proven at an earlier connection.
+    /// Proven at an earlier connection, or named by a code.
     Pinned(PublicKey),
     /// Read from the host over this SSH login (`floti connect --host-key`),
     /// and not proven yet.
@@ -55,16 +58,100 @@ impl HostKey {
     }
 }
 
+/// What comes from the host.
+pub enum Output {
+    /// Through `floti connect`.
+    Program(RemoteOutput),
+    Door(DoorOutput),
+}
+
+impl Output {
+    /// The next bytes, or `None` once it has ended.
+    async fn next(&mut self) -> Option<Bytes> {
+        match self {
+            Self::Program(output) => output.next().await,
+            Self::Door(output) => output.next().await,
+        }
+    }
+
+    /// Whether the host closed the connection, which `floti connect` then ends
+    /// well for, rather than the connection breaking.
+    fn closed_by_host(&self) -> bool {
+        match self {
+            Self::Program(output) => output.status() == Some(0),
+            Self::Door(output) => output.closed_by_host(),
+        }
+    }
+
+    /// Whether the host says that it could not read the first message. Over SSH
+    /// it only closes.
+    fn holds_another_key(&self) -> bool {
+        match self {
+            Self::Program(_) => false,
+            Self::Door(output) => output.holds_another_key(),
+        }
+    }
+
+    /// Why it ended before the host had answered.
+    fn failure(&self, at: &str) -> ConnectError {
+        match self {
+            Self::Program(output) => output.failure(at),
+            Self::Door(output) => output.failure(),
+        }
+    }
+
+    /// What the host has against the phone, once it has ended. Over SSH, only
+    /// the server says who comes in.
+    fn refusal(&self) -> Option<ConnectError> {
+        match self {
+            Self::Program(_) => None,
+            Self::Door(output) => output.refusal(),
+        }
+    }
+}
+
+/// What goes to the host.
+pub enum Input {
+    Program(ChannelWriteHalf<Msg>),
+    Door(DoorInput),
+}
+
+impl Input {
+    /// False when the connection has ended.
+    async fn send(&mut self, data: Vec<u8>) -> bool {
+        match self {
+            Self::Program(input) => input.data_bytes(Bytes::from(data)).await.is_ok(),
+            Self::Door(input) => input.send(&data).await,
+        }
+    }
+
+    async fn finish(&mut self) {
+        match self {
+            // A connection already gone has no input to end.
+            Self::Program(input) => {
+                let _ = input.eof().await;
+            }
+            Self::Door(input) => input.finish().await,
+        }
+    }
+}
+
+impl From<RemoteProgram> for (Output, Input) {
+    fn from(RemoteProgram { output, input }: RemoteProgram) -> Self {
+        (Output::Program(output), Input::Program(input))
+    }
+}
+
 /// The reading half of a session.
 pub struct Incoming {
-    output: RemoteOutput,
+    output: Output,
     opener: Opener,
     decoder: FrameDecoder,
 }
 
 /// The writing half of a session.
 pub struct Outgoing {
-    input: ChannelWriteHalf<Msg>,
+    input: Input,
     sealer: Sealer,
 }
 
@@ -74,7 +161,8 @@ pub enum Unfinished {
     /// key does, since it cannot read the first message, and so does one that
     /// is stopping or restarting: only its key tells them apart.
     ClosedByHost,
-    /// Its answer was not one the key it is held to could make.
+    /// Its answer was not one the key it is held to could make, or it said that
+    /// it holds another.
     NotProven,
     Failed(ConnectError),
 }
@@ -85,28 +173,31 @@ impl From<ConnectError> for Unfinished {
     }
 }
 
-/// Runs the handshake over `program`, a `floti connect`, as `device`.
+/// Runs the handshake with the host at the other end of `through`, as
+/// `device`.
 pub async fn handshake(
-    program: RemoteProgram,
+    through: impl Into<(Output, Input)>,
     device: &KeyPair,
     host: &HostKey,
     at: &str,
 ) -> Result<(Incoming, Outgoing), Unfinished> {
-    let RemoteProgram { mut output, input } = program;
+    let (mut output, mut input) = through.into();
     let failed = |reason: String| ConnectError::Failed {
         at: at.to_owned(),
         reason,
     };
     let (mut initiator, first) =
         Initiator::start(device, &host.key()).map_err(|err| failed(err.to_string()))?;
-    // A program that has already ended reads nothing; how it ended says why.
-    let _ = input.data_bytes(first).await;
+    // One that has already ended takes nothing; how it ended says why.
+    let _ = input.send(first).await;
     loop {
         let Some(data) = output.next().await else {
-            // `floti connect` ends well when the host closes.
-            return Err(match output.status() {
-                Some(0) => Unfinished::ClosedByHost,
-                _ => output.failure(at).into(),
+            return Err(if output.closed_by_host() {
+                Unfinished::ClosedByHost
+            } else if output.holds_another_key() {
+                Unfinished::NotProven
+            } else {
+                output.failure(at).into()
             });
         };
         match initiator.push(&data) {
@@ -165,13 +256,13 @@ pub async fn say_hello(
         capabilities,
     });
     match outgoing.send(&hello).await {
-        // How the program ended says why.
+        // How it ended says why.
         Ok(()) | Err(SendError::Ended) => {}
         Err(SendError::NoFrame(reason)) => return Err(failed(reason)),
     }
-    match incoming.next(|| {}).await.map_err(failed)? {
-        Some(Message::Welcome(welcome)) => Ok(welcome),
-        Some(Message::Refused(refused)) => Err(ConnectError::VersionMismatch {
+    match incoming.next(|| {}).await {
+        Ok(Some(Message::Welcome(welcome))) => Ok(welcome),
+        Ok(Some(Message::Refused(refused))) => Err(ConnectError::VersionMismatch {
             at: at.to_owned(),
             reason: refused.message,
             update: match refused.update {
@@ -179,10 +270,12 @@ pub async fn say_hello(
                 UpdateSide::Host => OutOfDate::Host,
             },
         }),
-        Some(_) => Err(failed(
+        Ok(Some(_)) => Err(failed(
             "the host answered `hello` with something else".to_owned(),
         )),
-        None => Err(incoming.output.failure(at)),
+        Ok(None) => Err(incoming.output.failure(at)),
+        // One that puts the phone out may do so in the middle of a message.
+        Err(reason) => Err(incoming.output.refusal().unwrap_or_else(|| failed(reason))),
     }
 }
 
@@ -206,10 +299,23 @@ impl Incoming {
         }
     }
 
-    /// Whether the host closed the connection, which `floti connect` then
-    /// ends well for, rather than the connection breaking.
-    pub fn closed_by_host(&self) -> bool {
-        self.output.status() == Some(0)
+    /// Why the connection ended, once [`next`](Self::next) has answered that
+    /// it did. `reason` is its error, where it gave one.
+    pub fn close_reason(&self, reason: Option<String>) -> CloseReason {
+        match (&self.output, reason) {
+            (Output::Door(output), reason) => output.close_reason(reason),
+            (Output::Program(_), Some(reason)) => CloseReason::Lost { reason },
+            (output, None) if output.closed_by_host() => CloseReason::HostClosed,
+            (Output::Program(_), None) => CloseReason::Lost {
+                reason: "the SSH connection ended".to_owned(),
+            },
+        }
+    }
+
+    /// Reads on to the end, for nobody: the host ends its half once it has
+    /// read the other to its end.
+    pub async fn drain(&mut self) {
+        while self.output.next().await.is_some() {}
     }
 }
 
@@ -218,16 +324,16 @@ impl Outgoing {
     pub async fn send(&mut self, message: &Message) -> Result<(), SendError> {
         let frame = encode_frame(message).map_err(|err| SendError::NoFrame(err.to_string()))?;
         let sealed = self.sealer.seal(&frame).map_err(|_| SendError::Ended)?;
-        self.input
-            .data_bytes(Bytes::from(sealed))
-            .await
-            .map_err(|_| SendError::Ended)
+        if self.input.send(sealed).await {
+            Ok(())
+        } else {
+            Err(SendError::Ended)
+        }
     }
 
-    /// Ends the connection's input, which `floti connect` reads as the
-    /// client leaving.
-    pub async fn finish(&self) {
-        // A connection already gone has no input to end.
-        let _ = self.input.eof().await;
+    /// Ends the connection's input, which the host reads as the client
+    /// leaving.
+    pub async fn finish(&mut self) {
+        self.input.finish().await;
     }
 }

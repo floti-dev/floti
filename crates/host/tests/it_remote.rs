@@ -13,6 +13,8 @@ mod add;
 mod bridge;
 #[path = "it/install_self.rs"]
 mod install_self;
+#[path = "it/phones.rs"]
+mod phones;
 #[path = "it/remote.rs"]
 mod remote;
 #[path = "it/route.rs"]

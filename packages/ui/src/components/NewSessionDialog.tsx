@@ -29,7 +29,7 @@ import {
   agentOptions,
   agentValuesNote,
   sandboxNote,
-  plainTabNote,
+  PLAIN_TAB_NOTE,
   resolveLaunch,
   runnableAgent,
   worktreePlan,
@@ -496,7 +496,7 @@ export function NewSessionDialog({
         )}
         {matches.length > shown.length && (
           <p className="px-2.5 pt-1 pb-2 text-[11px] text-fg-subtle">
-            {matches.length - shown.length} more - keep typing to narrow them
+            {matches.length - shown.length} more
           </p>
         )}
       </div>
@@ -539,7 +539,7 @@ export function NewSessionDialog({
         </div>
         {dropped !== null && (
           <p data-agent-dropped className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-muted">
-            {hostName} has no role called {dropped}, so Role is back to No role.
+            {hostName} has no role called {dropped}.
           </p>
         )}
         {/* A row of its own, above the choices it decides: beside Agent and
@@ -560,7 +560,7 @@ export function NewSessionDialog({
         )}
         {plain ? (
           <p data-plain-tab className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-subtle">
-            {plainTabNote(agent?.name ?? 'It')}
+            {PLAIN_TAB_NOTE}
           </p>
         ) : (
         <div className="flex flex-wrap items-center gap-2">

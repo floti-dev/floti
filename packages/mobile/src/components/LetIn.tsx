@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import type { InstallWay } from '../hosts/install'
 import { explainKey } from '../hosts/problems'
-import type { Host, KeyFailure } from '../runtime/types'
+import type { HostAddress, KeyFailure } from '../runtime/types'
 import { makeStyles } from '../theme'
 import { Button } from './Button'
 import { Details } from './Details'
@@ -13,7 +13,7 @@ import { PasswordField } from './PasswordField'
 import { Text } from './Text'
 
 interface LetInProps {
-  host: Omit<Host, 'id'>
+  host: { readonly name: string; readonly address: HostAddress }
   /** The SSH key the computer proved, by its fingerprint. */
   fingerprint: string
   /** Why the last password did not add the phone's key. */

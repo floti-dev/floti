@@ -116,7 +116,7 @@ describe('useNewSession', () => {
       session,
       overlays: [],
       composedInstructions: false,
-      warnings: ['Overlay skipped - C:\\gone is not there any more.']
+      warnings: ['Project skipped: C:\\gone is not there any more.']
     }
     bridge.answer('session:launch', () => launched)
     const { result } = renderHook(() => useNewSession())
@@ -132,7 +132,7 @@ describe('useNewSession', () => {
     expect(bridge.invoked('session:launch')).toEqual([
       expect.objectContaining({ cwd: ALPHA, profileId: 3, permissionMode: 'plan', resume: null, cols: expect.any(Number) })
     ])
-    expect(result.current.warning).toBe('Overlay skipped - C:\\gone is not there any more.')
+    expect(result.current.warning).toBe('Project skipped: C:\\gone is not there any more.')
     expect(result.current.busy).toBe(false)
   })
 

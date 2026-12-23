@@ -58,9 +58,6 @@ export function HostReachSettings({ name, reach }: { name: string; reach: HostRe
                 tone={reach.problem !== null ? 'warn' : reach.joined ? 'ok' : 'todo'}
                 text={reach.problem ?? (reach.joined ? 'Connected to a relay' : 'Connecting to a relay…')}
               />
-              <p className="mt-1 text-[11px] leading-[1.5] text-fg-subtle">
-                A connected phone gets the address by itself. A new address ends the old one for every phone.
-              </p>
             </div>
             <Action data-settings-reach-new disabled={asking} onClick={() => ask(reach.onNewAddress())}>
               New address
@@ -86,7 +83,7 @@ export function HostReachSettings({ name, reach }: { name: string; reach: HostRe
       )}
       {refused !== null && (
         <p role="alert" data-settings-reach-refused className="py-1.5 text-[11.5px] leading-[1.5] text-danger">
-          The change was not kept: {refused}
+          The change was not saved: {refused}
         </p>
       )}
     </div>

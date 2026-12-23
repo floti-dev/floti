@@ -177,7 +177,7 @@ describe('NewSessionDialog', () => {
     expect(within(list()).getByRole('option', { name: 'Resume named breaks rollout' }).textContent).toContain(
       '4d'
     )
-    expect(sentence()).toMatch(/^Reopens “named breaks rollout” with claude --resume in ~\\\.harness/)
+    expect(sentence()).toMatch(/^Resumes “named breaks rollout” with claude --resume in ~\\\.harness/)
 
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}{ArrowUp}')
     expect(highlighted()).toBe('timepiece')
@@ -294,7 +294,7 @@ describe('NewSessionDialog', () => {
   it('says when nothing matches, and how many more there are past the first few', async () => {
     const many = Array.from({ length: 9 }, (_, i) => project(`repo-${String(i)}`))
     renderDialog({ projects: many })
-    expect(within(dialog()).getByText('3 more - keep typing to narrow them')).toBeTruthy()
+    expect(within(dialog()).getByText('3 more')).toBeTruthy()
     await userEvent.keyboard('zzz')
     expect(within(dialog()).getByText('No folders match “zzz”.')).toBeTruthy()
     expect(sentence()).toBe('')
@@ -433,10 +433,10 @@ describe('NewSessionDialog: the Agent picker', () => {
     expect(picker('Effort').value).toBe('xhigh')
     expect(picker('Permissions').value).toBe('plan')
     expect(dialog().querySelector('[data-agent-note]')?.textContent).toBe(
-      "Model, effort, permissions and profile are research-lead's. Change any of them before starting."
+      "Model, effort, permissions and profile come from research-lead."
     )
     expect(sentence()).toBe(
-      "Runs claude in ~\\.harness\\dev\\repos\\timepiece as the research-lead role with the dev profile, composing dev, and --model opus --effort xhigh --permission-mode plan and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
+      "Runs claude in ~\\.harness\\dev\\repos\\timepiece as the research-lead role with the dev profile, composing dev, and --model opus --effort xhigh --permission-mode plan and its tool rules. Its instructions go in after the project’s. It can start agents of its own."
     )
     await userEvent.keyboard('{Enter}')
     expect(props.onStart).toHaveBeenCalledWith({
@@ -458,7 +458,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     expect(picker('Effort').value).toBe('low')
     expect(picker('Permissions').value).toBe('plan')
     expect(dialog().querySelector('[data-agent-note]')?.textContent).toBe(
-      "Model, permissions and profile are research-lead's. Change any of them before starting."
+      "Model, permissions and profile come from research-lead."
     )
     await userEvent.selectOptions(picker('Permissions'), 'Default')
     await userEvent.selectOptions(picker('Role'), '')
@@ -550,7 +550,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     expect(within(dialog()).queryByLabelText('Program')).toBeNull()
     expect(picker('Model').value).toBe('')
     expect(Array.from(picker('Model').options).map((option) => option.value)).toEqual(['', 'gpt-6.3', 'gpt-6.3-mini'])
-    expect(sentence()).toMatch(/^Reopens “codex refactor” with codex resume in /)
+    expect(sentence()).toMatch(/^Resumes “codex refactor” with codex resume in /)
     expect(sentence()).not.toContain('opus')
     await userEvent.keyboard('{Enter}')
     expect(props.onStart).toHaveBeenLastCalledWith(
@@ -570,7 +570,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     const labels = (name: string): string[] => Array.from(picker(name).options).map((option) => option.textContent ?? '')
     expect(labels('Model')).toEqual(['Default', 'opus', 'sonnet', 'haiku', 'fable'])
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high', 'xhigh', 'max'])
-    expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass', 'Auto'])
+    expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions', 'Auto'])
 
     await userEvent.selectOptions(picker('Program'), 'Other Agent')
     // The folder's profile keeps opus for Claude Code alone: Other Agent
@@ -578,7 +578,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     expect(picker('Model').value).toBe('')
     expect(labels('Model')).toEqual(['Default', 'small', 'large'])
     expect(labels('Effort')).toEqual(['Default', 'low', 'medium', 'high'])
-    expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass'])
+    expect(labels('Permissions')).toEqual(['Default', 'Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions'])
     await userEvent.selectOptions(picker('Model'), 'large')
     await userEvent.click(within(dialog()).getByRole('button', { name: /Start$/ }))
     expect(props.onStart).toHaveBeenLastCalledWith(
@@ -634,10 +634,10 @@ describe('NewSessionDialog: the Agent picker', () => {
     }
     renderDialog({ agents: { ...AGENTS, backends: [CLAUDE_BACKEND, SANDBOXED] }, initialPath: timepiece.path })
     await userEvent.selectOptions(picker('Program'), 'Other Agent')
-    await userEvent.selectOptions(picker('Permissions'), 'Ask')
+    await userEvent.selectOptions(picker('Permissions'), 'Ask first')
     expect(dialog().textContent).not.toMatch(/will not take|starts without/)
     expect(dialog().querySelector('[data-sandbox-note]')?.textContent).toBe(
-      'In Ask, Other Agent runs commands and edits inside the workspace without asking; it asks before anything leaves it.'
+      'In Ask first, Other Agent runs commands and edits inside the workspace without asking; it asks before anything leaves it.'
     )
   })
 
@@ -646,7 +646,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     const props = renderDialog({ agents: { ...AGENTS, agents: [watcher] }, initialPath: timepiece.path })
     await userEvent.selectOptions(picker('Role'), 'watcher')
     expect(dialog().querySelector('[data-plain-tab]')?.textContent).toBe(
-      'watcher runs its command line as a plain tab: no tools, rules, history or workspace parts.'
+      'Runs as a plain tab, with no tools, rules or history.'
     )
     for (const name of ['Profile', 'Model', 'Effort', 'Permissions']) {
       expect(within(dialog()).queryByRole('combobox', { name })).toBeNull()
@@ -671,13 +671,13 @@ describe('NewSessionDialog: the Agent picker', () => {
     const props = renderDialog({ agents: AGENTS, projects: [repoFolder, floti], initialPath: repoFolder.path })
     await userEvent.selectOptions(picker('Role'), 'worker')
     expect(sentence()).toBe(
-      "Runs claude in a new worktree, ~\\.harness\\dev\\repos\\timepiece\\.floti\\worktrees\\timepiece on branch agent/timepiece cut from main, as the worker role with the Timepiece profile, composing dev and timepiece, and --model opus --permission-mode acceptEdits and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It gets no floti-agents tools."
+      "Runs claude in a new worktree, ~\\.harness\\dev\\repos\\timepiece\\.floti\\worktrees\\timepiece on branch agent/timepiece cut from main, as the worker role with the Timepiece profile, composing dev and timepiece, and --model opus --permission-mode acceptEdits and its tool rules. Its instructions go in after the project’s."
     )
 
     await userEvent.click(within(list()).getByRole('option', { name: 'floti' }))
     expect(dialog().querySelector('[data-launch-sentence]')).toBeNull()
     expect(dialog().querySelector('[data-launch-refused]')?.textContent).toBe(
-      'worker works in a worktree of its own, and ~\\.harness\\dev\\repos\\floti is not in a git repository. Pick a folder in one, or No role.'
+      'worker needs a Git repository, and ~\\.harness\\dev\\repos\\floti is not in one. Pick another folder, or No role.'
     )
     expect(within(dialog()).getByRole('button', { name: /Start$/ })).toHaveProperty('disabled', true)
     expect(within(dialog()).getByRole('button', { name: /Open in split view/ })).toHaveProperty('disabled', true)
@@ -699,7 +699,7 @@ describe('NewSessionDialog: the Agent picker', () => {
     )
     expect(picker('Role').value).toBe('')
     expect(dialog().querySelector('[data-agent-dropped]')?.textContent).toBe(
-      'buildbox has no role called research-lead, so Role is back to No role.'
+      'buildbox has no role called research-lead.'
     )
     // What the agent had set goes back to what it was before it.
     expect(picker('Effort').value).toBe('')

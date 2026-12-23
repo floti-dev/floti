@@ -19,6 +19,7 @@ import { targetOf } from '../hosts/address'
 import { awayOf, isLive } from '../hosts/home'
 import type { InstallWay } from '../hosts/install'
 import type { PageProps } from '../navigation/types'
+import { needsNewCode } from '../runtime/retries'
 import type { HostRuntime } from '../runtime/types'
 import { makeStyles, space } from '../theme'
 
@@ -30,7 +31,7 @@ export function HostScreen({ navigation, route }: PageProps<'Host'>) {
   if (!host || !details) return null
   return (
     <>
-      <PageHeader title={details.name} detail={targetOf(details.address)} />
+      <PageHeader title={details.name} detail={details.address && targetOf(details.address)} />
       <PageBody>
         <Standing host={host} />
         <Anywhere host={host} />
@@ -54,7 +55,7 @@ function Standing({ host }: { host: HostRuntime }) {
   if (away) {
     return (
       <ProblemCard problem={away} host={details}>
-        <TryAgain state={state} onPress={() => host.retry()} />
+        {!needsNewCode(away) && <TryAgain state={state} onPress={() => host.retry()} />}
       </ProblemCard>
     )
   }

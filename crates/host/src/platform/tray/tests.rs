@@ -67,7 +67,7 @@ fn a_host_kept_running_to_be_reached_from_anywhere_says_so_and_what_stopping_it_
     assert_eq!(
         stop_question(reachable(0)).text,
         "Nothing is running in this PC's host. Your phone cannot reach this PC until Floti is \
-         opened again. Stop it?"
+         opened again."
     );
 }
 
@@ -88,20 +88,20 @@ fn open_floti_opens_the_desktop_and_stop_host_asks_saying_how_many_sessions_it_e
         on_pick(TrayItem::StopHost, occupied(2, 0, 0)),
         Step::AskThenStop(Question {
             title: "Stop host".to_owned(),
-            text: "Stopping this PC's host ends the 2 sessions running in it. Stop it?".to_owned(),
+            text: "Stopping this PC's host ends the 2 sessions running in it.".to_owned(),
         })
     );
     assert_eq!(
         stop_question(occupied(1, 0, 0)).text,
-        "Stopping this PC's host ends the 1 session running in it. Stop it?"
+        "Stopping this PC's host ends the 1 session running in it."
     );
     assert_eq!(
         stop_question(occupied(1, 2, 0)).text,
-        "Stopping this PC's host ends the 1 session and 2 terminals running in it. Stop it?"
+        "Stopping this PC's host ends the 1 session and 2 terminals running in it."
     );
     assert_eq!(
         stop_question(occupied(0, 0, 0)).text,
-        "Nothing is running in this PC's host. Stop it?"
+        "Nothing is running in this PC's host."
     );
 }
 
@@ -285,7 +285,7 @@ async fn stop_host_asks_with_the_count_and_stops_only_on_agreement() {
     assert_eq!(
         tray.next().await,
         Call::Confirm(
-            "Stopping this PC's host ends the 2 sessions running in it. Stop it?".to_owned(),
+            "Stopping this PC's host ends the 2 sessions running in it.".to_owned(),
             0
         )
     );
@@ -301,7 +301,7 @@ async fn stop_host_asks_with_the_count_and_stops_only_on_agreement() {
     assert_eq!(
         tray.next().await,
         Call::Confirm(
-            "Stopping this PC's host ends the 1 session running in it. Stop it?".to_owned(),
+            "Stopping this PC's host ends the 1 session running in it.".to_owned(),
             0
         )
     );

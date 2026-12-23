@@ -4,10 +4,11 @@
 use std::sync::Arc;
 
 use floti_host::testkit::{PATIENCE, eventually};
-use floti_mobile_core::push::{Ask, Host, Kept, Outcome, send};
-use floti_mobile_core::{ConnectOptions, Pins, SshSigner};
+use floti_mobile_core::push::{Ask, Host, Kept, Outcome, Way, send};
+use floti_mobile_core::{ConnectOptions, HostCode, Pins, SshSigner, read_code};
 use floti_protocol::channels::common::NotifyLevel;
 use floti_protocol::channels::sessions::PromptAnswer;
+use floti_route::testkit::Relay;
 
 use super::support::World;
 use super::{Followed, Phone, Tells};
@@ -22,13 +23,15 @@ fn kept(phone: &Phone, world: &World, pins: &Pins) -> Kept {
         hosts: vec![Host {
             id: HOST.to_owned(),
             name: HOST.to_owned(),
-            host: "127.0.0.1".to_owned(),
-            port: world.ssh().port(),
-            user: "me".to_owned(),
-            ssh_host_key: pins.ssh_host_key.clone().unwrap(),
             floti_host_key: pins.floti_host_key.clone().unwrap(),
-            floti_path: None,
-            route: None,
+            way: Way::Ssh {
+                host: "127.0.0.1".to_owned(),
+                port: world.ssh().port(),
+                user: "me".to_owned(),
+                ssh_host_key: pins.ssh_host_key.clone().unwrap(),
+                floti_path: None,
+                route: None,
+            },
         }],
         message_key: Vec::new(),
         address: None,
@@ -138,4 +141,48 @@ async fn an_answer_starts_no_host_and_says_that_none_runs() {
     assert_eq!(sent, Outcome::NotSent { reason });
     assert_eq!(world.ssh().times_asked("connect"), logins);
     world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_from_a_closed_app_reaches_a_host_of_either_kind() {
+    let phone = Phone::new(1);
+    let studio = World::start(0).await;
+    phone.install_on(&studio);
+    let (app, connected) = phone.connect(&studio, Pins::default()).await.unwrap();
+    app.close().await;
+
+    let relay = Relay::start().await;
+    let den = World::start(0).await;
+    den.be_reached(Some(relay.url())).await;
+    let (asked_by, code) = den.phone_code().await;
+    let HostCode {
+        door,
+        floti_host_key,
+        secret,
+    } = read_code(&code).unwrap();
+    let options = phone.at_the_door(&door, &floti_host_key, Some(&secret));
+    let (app, _) = phone.connection_with(options);
+    app.connect().await.unwrap();
+    app.close().await;
+    drop(asked_by);
+
+    let mut kept = kept(&phone, &studio, &connected.pins);
+    kept.hosts.push(Host {
+        id: "den".to_owned(),
+        name: "den".to_owned(),
+        floti_host_key,
+        way: Way::Door { door },
+    });
+    let signer = Arc::clone(&phone.keystore) as Arc<dyn SshSigner>;
+    for (host, world) in [(HOST, &studio), ("den", &den)] {
+        let session = world.start_named("shop", None).await.id;
+        let level = NotifyLevel::NeedsMe;
+        let ask = Ask::Level { session, level };
+        let sent = send(&kept, host, &ask, &signer, PATIENCE).await;
+        assert_eq!(sent, Outcome::Done, "{host}");
+        let told = world.list().await[0].notify.map(|now| now.level);
+        assert_eq!(told, Some(level), "{host}");
+    }
+    studio.stop().await;
+    den.stop().await;
 }

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
 import type { Push, PushState, Registration } from '../../modules/push/src'
 import type { SavedHost } from '../runtime/ports'
-import { HOST, KNOWN, settle } from '../runtime/testkit'
+import { CODE, HOST, KNOWN, KNOWN_BY_CODE, settle } from '../runtime/testkit'
 import type { HostSession } from '../runtime/types'
 import { readSessionLink } from './link'
 import { missingFrom, Notifying, standing } from './notifying'
@@ -75,6 +75,16 @@ test('turned on, it hands over the hosts and then asks to notify', async () => {
   ])
   expect(push.asked).toEqual(['notify'])
   expect(notifying.state.get()).toEqual({ on: true, notifications: true, push: 'ready' })
+})
+
+test('a host by its own door is handed over with the door and its key alone', async () => {
+  const { push, hosts, notifying } = begin()
+  hosts.splice(0, 1, { host: { id: 'laptop', name: 'Laptop', door: CODE.door }, known: KNOWN_BY_CODE })
+  await notifying.turn(true)
+  expect(push.plans).toMatchObject([
+    { hosts: [{ id: 'laptop', name: 'Laptop', flotiHostKey: CODE.flotiHostKey, door: CODE.door }] }
+  ])
+  expect(Object.keys((push.plans[0] as { hosts: object[] }).hosts[0] ?? {})).toHaveLength(4)
 })
 
 test('refused, the switch stays on and a tap goes to what is missing', async () => {

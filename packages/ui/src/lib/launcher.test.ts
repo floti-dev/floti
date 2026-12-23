@@ -202,7 +202,7 @@ describe('launchSentence', () => {
     )
     expect(
       read(launchSentence({ cwd: repo('floti'), home, profile: null, permissionMode: 'dontAsk', resume: 'fix', backend: other }))
-    ).toBe('Reopens “fix” on Other agent in `~\\.harness\\dev\\repos\\floti` in Don’t ask mode.')
+    ).toBe('Resumes “fix” on Other agent in `~\\.harness\\dev\\repos\\floti` in Don’t ask mode.')
     // Claude Code's sentence is the same with its backend named as without.
     expect(
       read(
@@ -231,16 +231,16 @@ describe('launchSentence', () => {
           backend: CLAUDE_RESUMES
         })
       )
-    ).toBe('Reopens “payroll export fix” with `claude --resume` in `~\\.harness\\dev\\repos\\timepiece` with the dev profile, composing `dev`.')
+    ).toBe('Resumes “payroll export fix” with `claude --resume` in `~\\.harness\\dev\\repos\\timepiece` with the dev profile, composing `dev`.')
   })
 
   it('reopens with the command the conversation’s own backend names, and names the backend where it names none', () => {
     const codex = { id: 'codex', name: 'Codex', resumeCommand: 'codex resume' }
     expect(read(launchSentence({ cwd: repo('floti'), home, profile: null, permissionMode: null, resume: 'fix', backend: codex }))).toBe(
-      'Reopens “fix” with `codex resume` in `~\\.harness\\dev\\repos\\floti`.'
+      'Resumes “fix” with `codex resume` in `~\\.harness\\dev\\repos\\floti`.'
     )
     expect(read(launchSentence({ cwd: repo('floti'), home, profile: null, permissionMode: null, resume: 'fix' }))).toBe(
-      'Reopens “fix” on Claude Code in `~\\.harness\\dev\\repos\\floti`.'
+      'Resumes “fix” on Claude Code in `~\\.harness\\dev\\repos\\floti`.'
     )
   })
 })
@@ -270,7 +270,7 @@ describe('launchSentence for a session started as an agent', () => {
         })
       )
     ).toBe(
-      "Runs `claude` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead role with the studio-docs profile, composing `lumen-web`, and `--model opus --effort xhigh --permission-mode plan` and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
+      "Runs `claude` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead role with the studio-docs profile, composing `lumen-web`, and `--model opus --effort xhigh --permission-mode plan` and its tool rules. Its instructions go in after the project’s. It can start agents of its own."
     )
   })
 
@@ -294,7 +294,7 @@ describe('launchSentence for a session started as an agent', () => {
         })
       )
     ).toBe(
-      "Runs `claude` in a new worktree, `~\\.harness\\dev\\repos\\orbit-api\\.floti\\worktrees\\orbit-api` on branch `agent/orbit-api` cut from `main`, as the worker role, and `--permission-mode acceptEdits` and its tool rules. Its instructions go in after the project's; nothing is typed into the terminal. It gets no floti-agents tools."
+      "Runs `claude` in a new worktree, `~\\.harness\\dev\\repos\\orbit-api\\.floti\\worktrees\\orbit-api` on branch `agent/orbit-api` cut from `main`, as the worker role, and `--permission-mode acceptEdits` and its tool rules. Its instructions go in after the project’s."
     )
   })
 
@@ -334,7 +334,7 @@ describe('launchSentence for a session started as an agent', () => {
         })
       )
     ).toBe(
-      "Reopens “plan the export” with `claude --resume` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead role. Its instructions go in after the project's; nothing is typed into the terminal. It can start agents of its own."
+      "Resumes “plan the export” with `claude --resume` in `~\\.harness\\dev\\repos\\orbit-api` as the research-lead role. Its instructions go in after the project’s. It can start agents of its own."
     )
   })
 })

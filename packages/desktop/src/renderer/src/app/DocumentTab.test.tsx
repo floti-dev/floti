@@ -147,7 +147,7 @@ describe('DocumentModeSwitch', () => {
   })
 
   it('offers no Edit for a note the host says is read-only, says why, and shows Preview for Edit', () => {
-    const why = "It is Claude Code's own config, which Claude Code edits itself."
+    const why = "Claude Code edits its own config."
     render(<DocumentModeSwitch kind="markdown" mode="edit" readOnly={why} onChange={vi.fn()} />)
     expect(screen.getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['Preview', 'Source'])
     expect(screen.getByRole('radio', { name: 'Preview' }).getAttribute('aria-checked')).toBe('true')

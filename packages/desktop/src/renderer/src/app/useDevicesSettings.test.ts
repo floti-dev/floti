@@ -9,6 +9,7 @@ import {
   type DevicesSettingsDeps,
 } from "./useDevicesSettings";
 import type { AttachedUpdate, Devices, DevicesHostRef } from "./host/devices";
+import type { AddPhone, Phones } from "./host/phones";
 import type { RemoteHostView } from "./host/remoteHosts";
 
 const host = (id: string): RemoteHost => ({
@@ -90,9 +91,38 @@ describe("the hosts Settings > Devices lists", () => {
   });
 });
 
+/** Phones of one host, `lab`, whose list the test speaks into. */
+function fakePhones(): Phones & {
+  tell: (phones: readonly P.AddedPhone[]) => void;
+  removed: string[];
+} {
+  let hear: (phones: readonly P.AddedPhone[]) => void = () => undefined;
+  const removed: string[] = [];
+  return {
+    watch(ref, listener) {
+      if (ref.id === "lab") hear = listener;
+      else listener(null);
+      return () => undefined;
+    },
+    add: (): AddPhone => ({ retry: () => undefined, close: () => undefined }),
+    remove(ref, id) {
+      removed.push(`${ref.id} ${id}`);
+      return Promise.resolve({ ok: false, message: "The disk is full." });
+    },
+    tell: (phones) => hear(phones),
+    removed,
+  };
+}
+
 describe("Settings > Devices, wired", () => {
-  const deps = (devices: Devices): DevicesSettingsDeps => ({
+  const noPhones = fakePhones();
+  const deps = (
+    devices: Devices,
+    phones: Phones = noPhones,
+  ): DevicesSettingsDeps => ({
     devices,
+    phones,
+    copy: () => Promise.resolve(true),
     localConnection: never,
     remoteConnection: never,
   });
@@ -139,6 +169,7 @@ describe("Settings > Devices, wired", () => {
             since: "2026-11-03T09:00:00Z",
           },
         ],
+        phones: null,
         error: null,
       },
       {
@@ -160,6 +191,7 @@ describe("Settings > Devices, wired", () => {
             since: "2026-11-03T09:00:00Z",
           },
         ],
+        phones: null,
         error: null,
       },
     ]);
@@ -201,6 +233,35 @@ describe("Settings > Devices, wired", () => {
     expect(devices.watching()).toEqual(["local"]);
     rerender({ shown: false, views: { lab: view({ state: "retrying" }) } });
     expect(devices.watching()).toEqual([]);
+  });
+
+  it("lists the phones each host lets in, and Remove goes to that host", async () => {
+    const phones = fakePhones();
+    const hosts = [host("lab")];
+    const views = { lab: view({ state: "connected" }) };
+    const wired = deps(fakeDevices(), phones);
+    const { result } = renderHook(() =>
+      useDevicesSettings(wired, true, hosts, views),
+    );
+    act(() =>
+      phones.tell([
+        {
+          id: "f2",
+          name: "phone",
+          addedAt: "2026-11-01T09:00:00Z",
+          lastSeenAt: "2026-11-02T09:00:00Z",
+          connected: false,
+        },
+      ]),
+    );
+    expect(result.current.hosts.map((entry) => entry.phones)).toEqual([
+      null,
+      [{ id: "f2", name: "phone", lastSeen: "2026-11-02T09:00:00Z" }],
+    ]);
+    expect(await result.current.onRemovePhone("lab", "f2")).toBe(
+      "The disk is full.",
+    );
+    expect(phones.removed).toEqual(["lab f2"]);
   });
 
   it("S14: Disconnect goes to the host the row is under, naming the device", async () => {

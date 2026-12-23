@@ -16,6 +16,7 @@ fn host(minor: u16) -> HostIdentity {
         protocol: ProtocolVersion::new(1, minor),
         host_version: "0.1.0".into(),
         backends: Vec::new(),
+        computer: None,
     }
 }
 
@@ -70,6 +71,7 @@ fn a_host_on_2_3_welcomes_a_client_on_2_2_and_speaks_2_2_to_it() {
         protocol: ProtocolVersion::new(2, 3),
         host_version: "2.5.0".into(),
         backends: Vec::new(),
+        computer: None,
     };
     for client in [ProtocolVersion::new(2, 2), ProtocolVersion::new(2, 3)] {
         match answer(&host, &hello(client.major, client.minor)) {
@@ -237,8 +239,8 @@ fn the_restart_frames_encode_to_their_frozen_bytes_and_decode_back() {
 
 #[test]
 fn s1_this_release_speaks_protocol_4_21_and_refuses_a_client_on_3_1() {
-    assert_eq!(PROTOCOL_VERSION, ProtocolVersion::new(4, 21));
-    assert_eq!(PROTOCOL_VERSION.to_string(), "4.21");
+    assert_eq!(PROTOCOL_VERSION, ProtocolVersion::new(4, 22));
+    assert_eq!(PROTOCOL_VERSION.to_string(), "4.22");
     let refused = negotiate(PROTOCOL_VERSION, ProtocolVersion::new(3, 1)).unwrap_err();
     assert_eq!(refused.update, UpdateSide::Client);
 }

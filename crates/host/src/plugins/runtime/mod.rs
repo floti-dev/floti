@@ -465,7 +465,7 @@ impl Inner {
                 WorkerState::Running => {}
                 WorkerState::Crashed(error) => {
                     return Err(format!(
-                        "The plugin's background script stopped ({error}). Reloading the plugin in Settings > Plugins starts it again."
+                        "The plugin's background script stopped ({error}). Reload the plugin in Settings \u{203a} Plugins."
                     ));
                 }
                 WorkerState::Starting | WorkerState::Stopped => return Err(NOT_RUNNING.to_owned()),

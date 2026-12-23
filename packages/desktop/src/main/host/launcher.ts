@@ -240,7 +240,7 @@ export class LocalHostRefusedError extends LocalHostError {
 export class NothingToRestart extends LocalHostError {
   override name = 'NothingToRestart'
   constructor() {
-    super(unreachable('No local host answered on its socket, so there was nothing to restart'))
+    super(unreachable('This PC’s host is not running'))
   }
 }
 
@@ -493,27 +493,27 @@ function bridgeFailure(exit: Exit, binary: string, hostStarted: boolean): LocalH
     case BRIDGE_EXIT.unreachable:
       return failure(
         hostStarted
-          ? 'The local host Floti started did not answer on its socket'
-          : 'No local host answered on its socket'
+          ? 'This PC’s host did not answer after Floti started it'
+          : 'This PC’s host is not running'
       )
     case BRIDGE_EXIT.notPinned:
-      return failure('Floti has no key pinned for the local host, and no local host has started on this computer yet')
+      return failure('This PC’s host has not been started yet')
     case BRIDGE_EXIT.hostNotProven:
-      return failure('The local host did not prove the key Floti expected, so Floti did not connect to it')
+      return failure('This PC’s host has a different key than Floti expected, so Floti did not connect')
     case BRIDGE_EXIT.hostClosed:
-      return failure('The local host closed the connection')
+      return failure('This PC’s host closed the connection')
     default:
       return failure(
         exit.code === null
-          ? `The connection to the local host ended when floti bridge was stopped by ${exit.signal ?? 'a signal'}`
-          : `The connection to the local host failed: floti bridge exited with status ${exit.code}`
+          ? `The connection to this PC’s host ended (stopped by ${exit.signal ?? 'a signal'})`
+          : `The connection to this PC’s host failed (status ${exit.code})`
       )
   }
 }
 
 function couldNotRun(binary: string, error: Error): LocalHostError {
   const code = (error as NodeJS.ErrnoException).code
-  return failure(`Floti could not run the local host program at ${binary} (${code ?? error.message})`)
+  return failure(`Floti could not run ${binary} (${code ?? error.message})`)
 }
 
 /** Ends a sentence's full stop, so a clause can follow it. */
@@ -548,7 +548,7 @@ export async function startLocalHost(
 ): Promise<LocalHost> {
   const binary = flotiBinary(places, deps)
   if (!deps.exists(binary)) {
-    throw failure(`Floti could not find the local host program at ${binary}`)
+    throw failure(`Floti could not find ${binary}`)
   }
   const env = hostEnvironment(places, deps)
   const folder = clientFolder(places, deps.platform)
@@ -671,7 +671,7 @@ export async function localHostRestartFrame(
   signal?: AbortSignal
 ): Promise<RestartState | null> {
   const binary = flotiBinary(places, deps)
-  if (!deps.exists(binary)) throw failure(`Floti could not find the local host program at ${binary}`)
+  if (!deps.exists(binary)) throw failure(`Floti could not find ${binary}`)
   const child = deps.spawn(binary, ['bridge', clientFolder(places, deps.platform)], {
     env: hostEnvironment(places, deps),
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -755,7 +755,7 @@ export async function endOldLocalHost(
   deps: Omit<LauncherDeps, 'setTimeout' | 'clearTimeout'>
 ): Promise<void> {
   const binary = flotiBinary(places, deps)
-  if (!deps.exists(binary)) throw failure(`Floti could not find the local host program at ${binary}`)
+  if (!deps.exists(binary)) throw failure(`Floti could not find ${binary}`)
   deps.log('host: ending the local host on protocol 1.x for an update, leaving its session keeper running')
   // Its one line on standard error says why it ended nothing.
   const { exit, said } = await runToEnd(
@@ -863,13 +863,13 @@ export async function restartLocalHost(
   deps.log(`host: restarting the local host on floti ${state.hostVersion} for an update`)
   for (let waited = 0; ; waited += HOST_RETRY_MS) {
     if (waited >= HOST_START_DEADLINE_MS) {
-      throw failure('The local host was asked to restart and was still answering after 30 seconds')
+      throw failure('This PC’s host was still running 30 seconds after Floti asked it to restart')
     }
     await new Promise<void>((resolve) => deps.setTimeout(resolve, HOST_RETRY_MS))
     const still = await localHostRestartFrame(places, deps, false).catch(() => 'failed' as const)
     if (still === null) {
       // A floti that cannot wait leaves it to the start, which waits for the folders itself.
-      await waitForHostFolders(places, deps, 'This PC’s host was asked to restart and did not let go of its folders')
+      await waitForHostFolders(places, deps, 'This PC’s host was asked to restart, but its folders are still in use')
       return state
     }
   }
@@ -987,7 +987,7 @@ async function updateWelcomedLocalHost(
   } catch (error) {
     if (error instanceof NothingToRestart) {
       deps.log('host: the local host had gone before it could be restarted; starting the new one')
-      await waitForHostFolders(places, deps, 'This PC’s host stopped before it could be restarted and did not let go of its folders')
+      await waitForHostFolders(places, deps, 'This PC’s host stopped before it could be restarted, but its folders are still in use')
     } else {
       options.failedTargets.add(target)
       deps.log(`host: restarting the local host onto floti ${to} failed (${(error as Error).message}); connecting to the host that runs`)
@@ -1054,7 +1054,7 @@ export async function connectUpdatingLocalHost(
   if (plan.kind === 'restart' && options.failedTargets.has(target)) {
     deps.log(`host: the local host is older than this Floti; floti ${plan.to} did not take once in this run, so it is not restarted again`)
     throw new LocalHostRefusedError(
-      `${refusal.message} Floti restarted this PC’s host onto floti ${plan.to} once already, and the host it started refused this Floti too, so it was not restarted again.`,
+      `${refusal.message} Floti already restarted this PC’s host as ${plan.to}, and it refused too.`,
       refusal.refused
     )
   }
@@ -1073,7 +1073,7 @@ export async function connectUpdatingLocalHost(
     // nothing runs and no client is attached): the new one is started all
     // the same, once the old one has let go of its folders.
     deps.log('host: the local host had gone before it could be restarted; starting the new one')
-    await waitForHostFolders(places, deps, 'This PC’s host stopped before it could be restarted and did not let go of its folders')
+    await waitForHostFolders(places, deps, 'This PC’s host stopped before it could be restarted, but its folders are still in use')
   }
   try {
     return await startLocalHost(places, deps, { startHost: true, starting })
@@ -1081,7 +1081,7 @@ export async function connectUpdatingLocalHost(
     if (!(error instanceof LocalHostRefusedError)) throw error
     options.failedTargets.add(target)
     throw new LocalHostRefusedError(
-      `${error.message} Floti restarted this PC’s host onto floti ${plan.to}, and the host it started refused this Floti too.`,
+      `${error.message} Floti restarted this PC’s host as ${plan.to}, and it refused too.`,
       error.refused
     )
   }
@@ -1116,7 +1116,7 @@ export function openPageBridge(
 ): PageBridge {
   const binary = flotiBinary(places, deps)
   if (!deps.exists(binary)) {
-    const missing = failure(`Floti could not find the local host program at ${binary}`).message
+    const missing = failure(`Floti could not find ${binary}`).message
     return { write: () => undefined, end: () => undefined, ended: Promise.resolve(missing) }
   }
   const child = deps.spawn(binary, ['bridge', clientFolder(places, deps.platform)], {
@@ -1190,7 +1190,7 @@ async function startHost(
     if (!(error instanceof HostFoldersHeld) || !waitOut) throw error
   }
   deps.log('host: another host still has the folders; waiting for it to exit')
-  if (await waitForHostFolders(places, deps, "Another local host still had Floti's host folders")) return await once()
+  if (await waitForHostFolders(places, deps, 'Another host on this PC is still using Floti’s folders')) return await once()
   for (let tries = Math.ceil(HOST_START_DEADLINE_MS / HOST_RETRY_MS); tries > 0; tries -= 1) {
     await delay(deps, HOST_RETRY_MS)
     try {
@@ -1199,7 +1199,7 @@ async function startHost(
       if (!(error instanceof HostFoldersHeld)) throw error
     }
   }
-  throw failure(`Another local host still had Floti's host folders after ${HOST_START_DEADLINE_MS / 1000} seconds`)
+  throw failure(`Another host on this PC was still using Floti’s folders after ${HOST_START_DEADLINE_MS / 1000} seconds`)
 }
 
 /** Starts `floti host` once, and resolves once it says it is listening. */
@@ -1280,7 +1280,7 @@ async function startHostOnce(
   }
   if (outcome === 'late') {
     await abandon()
-    throw failure(`The local host did not say it was listening within ${HOST_START_DEADLINE_MS / 1000} seconds`)
+    throw failure(`This PC’s host did not start within ${HOST_START_DEADLINE_MS / 1000} seconds`)
   }
   // It has exited. Its reason is read once its output has ended, which a
   // program it left running could hold open: past the deadline, it has none.
@@ -1290,12 +1290,12 @@ async function startHostOnce(
   if (outcome.code === HOST_ALREADY_RUNNING_EXIT) throw new HostFoldersHeld()
   deps.log(`host: the local host Floti started stopped before it was ready (${describeExit(outcome)})`)
   const why = reason as string | null
-  if (why !== null) throw new HostEndedEarly(unreachable(`The local host did not start: ${clause(why)}`))
+  if (why !== null) throw new HostEndedEarly(unreachable(`This PC’s host did not start: ${clause(why)}`))
   throw new HostEndedEarly(
     unreachable(
       outcome.code === null
-        ? `The local host stopped before it was ready, stopped by ${outcome.signal ?? 'a signal'}`
-        : `The local host stopped before it was ready, with status ${outcome.code}`
+        ? `This PC’s host stopped before it was ready (stopped by ${outcome.signal ?? 'a signal'})`
+        : `This PC’s host stopped before it was ready (status ${outcome.code})`
     )
   )
 }
@@ -1337,6 +1337,6 @@ class HostEndedEarly extends LocalHostError {}
 /** A host the desktop started that found another host still holding its folders or socket. */
 class HostFoldersHeld extends HostEndedEarly {
   constructor() {
-    super("Another local host is running on Floti's host folders.")
+    super('Another host on this PC is using Floti’s folders.')
   }
 }

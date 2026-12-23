@@ -516,7 +516,7 @@ async fn an_import_of_a_file_the_scope_no_longer_lists_says_so_and_copies_nothin
     assert_eq!(
         result.problems,
         [format!(
-            "{} is not in User any more. Re-read the scope and try again.",
+            "{} is no longer in User. Choose the source again.",
             text(&gone)
         )]
     );
@@ -801,7 +801,7 @@ async fn antigravitys_own_settings_never_reach_a_template_and_its_credential_is_
         "{problems}"
     );
     assert!(
-        problems.contains("antigravity-oauth-token is not in"),
+        problems.contains("antigravity-oauth-token is no longer in"),
         "never listed, so it cannot be named: {problems}"
     );
     let mut pending = vec![world.templates()];
@@ -851,7 +851,7 @@ async fn a_credential_named_in_an_import_is_skipped_and_never_copied() {
     assert!(!claude_result.ok);
     assert_eq!(
         claude_result.problems,
-        [".credentials.json holds a credential, which Floti never opens, so it was skipped."]
+        [".credentials.json was skipped, because it holds a credential."]
     );
     // Codex's does not list one at all.
     let codex_result: TemplateImportResult = world

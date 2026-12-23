@@ -112,17 +112,17 @@ export interface HostsSettingsProps {
 
 const CONNECTION_CHIP: Record<RemoteHostConnection['state'], { tone: ChipTone; label: string }> = {
   connected: { tone: 'success', label: 'Connected' },
-  retrying: { tone: 'warn', label: 'Not connected, retrying' },
+  retrying: { tone: 'warn', label: 'Reconnecting' },
   keyChanged: { tone: 'danger', label: 'Key changed' },
   failed: { tone: 'danger', label: 'Cannot connect' },
-  missing: { tone: 'warn', label: 'floti not found' },
+  missing: { tone: 'warn', label: 'Host not installed' },
   tooOld: { tone: 'warn', label: 'Host too old' },
   newer: { tone: 'warn', label: 'Host is newer' },
   startsAtSignIn: { tone: 'neutral', label: 'Starts at next sign-in' }
 }
 
 /** A connected host whose floti is older than this desktop's. */
-const OLDER_CHIP: { tone: ChipTone; label: string } = { tone: 'warn', label: 'Older floti' }
+const OLDER_CHIP: { tone: ChipTone; label: string } = { tone: 'warn', label: 'Update available' }
 
 export function HostsSettings({
   hosts,
@@ -137,11 +137,7 @@ export function HostsSettings({
   localReach = null
 }: HostsSettingsProps): JSX.Element {
   return (
-    <Group
-      name="hosts"
-      title="Hosts"
-      hint="Connect to another computer over SSH or with a command you choose. Sessions run on that computer."
-    >
+    <Group name="hosts" title="Hosts">
       {localHost !== null && (
         <>
           <LocalHostNotice versions={localHost.versions} onRestart={localHost.onRestart} />
@@ -184,11 +180,6 @@ export function HostsSettings({
           />
         </div>
       ))}
-      {hosts.length > 0 && (
-        <p className="mt-3 text-[11px] leading-[1.5] text-fg-subtle">
-          Remove takes a computer off this list. Its sessions keep running and your SSH config doesn’t change.
-        </p>
-      )}
     </Group>
   )
 }
@@ -233,7 +224,7 @@ function HostRow({
   const version = connection?.state === 'connected' ? connection.version : undefined
   const reached = [
     describeTransport(host.transport),
-    ...(version === undefined ? [] : [`floti ${version}`]),
+    ...(version === undefined ? [] : [`Host ${version}`]),
     ...(host.system === undefined ? [] : [describeHostSystem(host.system)])
   ].join(' · ')
   const requested = useEffectEvent(startUpdate)
@@ -271,20 +262,20 @@ function HostRow({
       )}
       {flow.panel !== null && <div className="mt-2">{flow.panel}</div>}
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="text-[12px] text-fg-muted">When you quit</span>
+        <span className="text-[12px] text-fg-muted">When you quit Floti</span>
         <Select
           value={quit}
-          label={`When you quit, on ${host.name}`}
+          label={`When you quit Floti, on ${host.name}`}
           data-settings-host-quit={quit}
           onChange={(value) => onQuitChange(host.id, value === 'end' ? 'end' : 'keep')}
         >
-          <option value="end">End my sessions there</option>
+          <option value="end">End sessions started from this PC</option>
           <option value="keep">Keep sessions running</option>
         </Select>
         <span className="flex-1" />
         {offersUpdate && flow.panel === null && (
           <Action primary data-settings-host-update={host.id} onClick={startUpdate}>
-            {connection?.state === 'missing' ? 'Install floti' : 'Update floti'}
+            {connection?.state === 'missing' ? 'Install host' : 'Update host'}
           </Action>
         )}
         {offersReconnect && (
@@ -314,7 +305,7 @@ function LocalHostNotice({
     <div data-settings-local-host={versions.older} aria-label="This PC" role="group" className="py-2">
       <div className="flex min-w-0 items-center gap-2.5">
         <span className="min-w-0 truncate text-[12.5px] text-fg">This PC</span>
-        <Chip tone="warn">{versions.older === 'host' ? 'Older host' : 'Update Floti'}</Chip>
+        <Chip tone="warn">{versions.older === 'host' ? 'Update available' : 'Host is newer'}</Chip>
       </div>
       <p data-settings-local-host-versions className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
         {localHostVersionsSentence(versions)}
@@ -343,8 +334,8 @@ function ConnectionDetail({ connection, host }: { connection: RemoteHostConnecti
   if (connection.state === 'keyChanged') {
     return (
       <p data-settings-host-key-changed className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
-        {host.name}’s key changed: the host reached there proved another key than the one this PC pinned for it, so Floti
-        connects to nothing there. If floti was reinstalled there on purpose, remove {host.name} and add it again.
+        The host on {host.name} has a different key than before, so Floti does not connect. If you reinstalled it, remove{' '}
+        {host.name} and add it again.
       </p>
     )
   }
@@ -376,7 +367,7 @@ function ConnectionDetail({ connection, host }: { connection: RemoteHostConnecti
           {connection.lastLine}
         </p>
         <p className="mt-1">
-          {host.name}’s login has no floti to run. Install floti there, over the same login, with no admin rights.
+          The Floti host is not installed on {host.name}. Installing it needs no administrator access.
         </p>
         <TryByHand host={host} />
       </div>
@@ -385,25 +376,21 @@ function ConnectionDetail({ connection, host }: { connection: RemoteHostConnecti
   if (connection.state === 'tooOld') {
     return (
       <p data-settings-host-too-old className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
-        The Floti host on {host.name} is too old for this Floti desktop. Update it to connect. Host protocol{' '}
-        <span className="font-mono text-fg">{connection.host}</span> · Desktop protocol{' '}
-        <span className="font-mono text-fg">{connection.client}</span>.
+        The host on {host.name} is too old for this Floti desktop. Update it to connect.
       </p>
     )
   }
   if (connection.state === 'newer') {
     return (
       <p data-settings-host-newer className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
-        The Floti host on {host.name} is newer than this Floti desktop. Update the desktop app on this computer to connect. Host protocol{' '}
-        <span className="font-mono text-fg">{connection.host}</span> · Desktop protocol{' '}
-        <span className="font-mono text-fg">{connection.client}</span>.
+        The host on {host.name} is newer than this Floti desktop. Update Floti desktop to connect.
       </p>
     )
   }
   if (connection.state === 'startsAtSignIn') {
     return (
       <p data-settings-host-starts-at-sign-in className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
-        The Floti host is installed on {host.name}. It will start at the next sign-in there, and Floti will connect then.
+        The host starts at the next sign-in on {host.name}.
       </p>
     )
   }
@@ -501,16 +488,16 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
     } else if (check.kind === 'newer') {
       show({
         step: 'problem',
-        title: `${name}’s floti is newer than this Floti`,
-        line: `${name} runs floti ${check.found.version}, which speaks protocol ${check.found.protocol ?? 'unknown'}; this Floti speaks ${check.ours}.`,
-        fix: 'Update Floti on this PC, then try again. Nothing was added.'
+        title: `The host on ${name} is newer than this Floti desktop`,
+        line: `The host is ${check.found.version}.`,
+        fix: 'Update Floti desktop, then try again.'
       })
     } else if (check.kind === 'noBuild') {
       show({
         step: 'problem',
         title: `The Floti host isn’t available for ${name}`,
         line: check.reason,
-        fix: `Nothing was installed or added: Floti can’t run a host on ${check.system.label} yet.`
+        fix: `Floti can’t run a host on ${check.system.label} yet.`
       })
     } else {
       show({
@@ -579,7 +566,7 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
       (error: unknown) =>
         show({
           step: 'problem',
-          title: `Installing floti on ${hostName} failed`,
+          title: `Installing the host on ${hostName} failed`,
           line: (error as Error).message,
           fix: 'Try again.'
         })
@@ -590,9 +577,7 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
   if (stage?.step === 'checking') {
     panel = (
       <p data-settings-host-checking className="text-[11.5px] leading-[1.5] text-fg-muted">
-        Checking {name}: asking it through{' '}
-        <span className="font-mono">{stage.transport === null ? 'its login' : describeTransport(stage.transport)}</span>,
-        in batch mode, whether floti is there and which version. Nothing is changed there.
+        Checking {name}…
       </p>
     )
   } else if (stage?.step === 'offer') {
@@ -617,7 +602,7 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
   } else if (stage?.step === 'working') {
     panel = (
       <p data-settings-host-working className="text-[11.5px] leading-[1.5] text-fg-muted">
-        {stage.offer.action === 'install' ? 'Installing' : 'Updating'} floti {stage.offer.version} on {name}…
+        {stage.offer.action === 'install' ? 'Installing' : 'Updating'} host {stage.offer.version} on {name}…
       </p>
     )
   } else if (stage?.step === 'notice') {
@@ -644,7 +629,7 @@ function useInstallFlow(actions: HostInstallActions): InstallFlow {
               data-settings-host-install-instead
               onClick={() => start({ host: who.id, install: true }, who, done.current)}
             >
-              Update from this Floti’s floti
+              Install this app’s version
             </Action>
           )}
         </div>
@@ -682,13 +667,13 @@ export function installButtonLabel(name: string, offer: InstallOffer): string {
   const { action, sessions } = offer
   if (action === 'install') return `Install on ${name}`
   return sessions !== null && sessions > 0
-    ? `Update floti on ${name}, ending ${sessionsWord(sessions)}`
-    : `Update floti on ${name}`
+    ? `Update host on ${name}, ending ${sessionsWord(sessions)}`
+    : `Update host on ${name}`
 }
 
-/** The offer's question: `Install floti on build-box?`. */
+/** The offer's question: `Install the host on build-box?`. */
 export function installQuestion(name: string, offer: InstallOffer): string {
-  return offer.action === 'update' ? `Update floti on ${name}?` : `Install floti on ${name}?`
+  return offer.action === 'update' ? `Update the host on ${name}?` : `Install the host on ${name}?`
 }
 
 /**
@@ -700,61 +685,53 @@ export function OfferDetails({ name, offer }: { name: string; offer: InstallOffe
   const { system, found, action, how, version, folder, sessions } = offer
   const update = action === 'update'
   const behind = offer.talks
-    ? `${name} has host version ${found?.version ?? ''}. This app includes ${version}.`
-    : `Update the host on ${name} to connect. It’s running ${found?.version ?? ''}.`
-  const to =
-    offer.updatesTo !== undefined && offer.updatesTo !== null
-      ? `, which updates it to ${offer.updatesTo}, the newest floti on its channel`
-      : ', which updates it to the newest floti on its channel'
+    ? `${name} runs host ${found?.version ?? ''}.`
+    : `${name} runs host ${found?.version ?? ''}, which is too old to connect.`
+  const to = offer.updatesTo !== undefined && offer.updatesTo !== null ? ` to ${offer.updatesTo}` : ''
   return (
     <>
       <p className="text-[11.5px] leading-[1.5] text-fg-muted">
         {how === 'flotiUpdate'
-          ? `${behind} Floti can run floti update there now${to}, as you, with no admin rights.`
+          ? `${behind} Updating it${to} needs no administrator access.`
           : update
-            ? `${behind} Floti can update it to ${version} now, as you, with no admin rights.`
-            : `${name} answers, but floti is not installed there. Floti can install it now, as you, with no admin rights.`}
+            ? `${behind} Updating it to ${version} needs no administrator access.`
+            : `${name} has no Floti host. Installing it needs no administrator access.`}
       </p>
       <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] text-fg-muted">
         <span className="text-fg">{name}</span>
         <span data-settings-host-offer-system>{system.label}</span>
         <span data-settings-host-offer-found>
           {found === null
-            ? 'floti not found'
-            : `floti ${found.version}${found.protocol !== null ? ` · protocol ${found.protocol}` : ''}`}
+            ? 'Host not installed'
+            : `Host ${found.version}`}
         </span>
       </div>
       <p className="text-[11.5px] text-fg-muted">What it does on {name}</p>
       {how === 'flotiUpdate' ? (
-        <FlotiUpdateSteps name={name} via={offer.via ?? 'login'} updatesTo={offer.updatesTo ?? null} sessions={sessions} />
+        <FlotiUpdateSteps name={name} via={offer.via ?? 'login'} sessions={sessions} />
       ) : (
         <ul data-settings-host-offer-steps className="list-disc pl-4 text-[11.5px] leading-[1.5] text-fg">
           {update && (
             <li>
               {sessions === 0
-                ? 'Stops the floti host there for the update; no session is running there'
-                : `Stops the floti host there for the update, ending ${sessions === null ? 'the sessions it runs' : sessionsWord(sessions)}; they are offered back to resume when it starts again`}
+                ? 'Stops the host'
+                : `Stops the host and ends ${sessions === null ? 'the sessions it runs' : sessionsWord(sessions)}`}
             </li>
           )}
           <li>
             {how === 'copy'
-              ? `Copies this PC’s floti ${version} over the same login and checks its SHA-256 there`
-              : `Downloads floti ${version} for ${system.label} from its release and checks the SHA-256`}
+              ? `Copies host ${version} from this PC and checks its SHA-256`
+              : `Downloads host ${version} for ${system.label} and checks its SHA-256`}
           </li>
           <li>
             Puts it in <span className="font-mono">{folder}</span>
           </li>
           <li>
             {system.os === 'windows'
-              ? 'Runs floti setup. The host starts now and at each sign-in, and the folder is added to your Windows Path if needed'
-              : 'Runs floti setup. The host starts now and at each sign-in, and if needed a line that puts the folder on PATH is added to your shell’s startup file'}
+              ? 'Starts the host, and adds its folder to your Windows Path if needed'
+              : 'Starts the host now and at each sign-in, and adds its folder to PATH in your shell’s startup file if needed'}
           </li>
         </ul>
-      )}
-      {how === 'download' && (
-        <p className="text-[11px] leading-[1.5] text-fg-subtle">
-          The Floti host included with this app isn’t built for {system.label}, so {name} downloads its own. This app sends nothing to other computers.
-        </p>
       )}
     </>
   )
@@ -767,35 +744,31 @@ export function OfferDetails({ name, offer }: { name: string; offer: InstallOffe
 function FlotiUpdateSteps({
   name,
   via,
-  updatesTo,
   sessions
 }: {
   name: string
   via: 'connection' | 'login'
-  updatesTo: string | null
   sessions: number | null
 }): JSX.Element {
   return (
     <ul data-settings-host-offer-steps className="list-disc pl-4 text-[11.5px] leading-[1.5] text-fg">
       <li>
-        {via === 'connection'
-          ? `Asks the floti host on ${name} to run floti update`
-          : `Runs floti update on ${name} over the same login, for floti alone`}
+        Runs floti update on {name}
       </li>
       <li>
-        {`floti update downloads ${updatesTo === null ? 'the newest floti' : `floti ${updatesTo}`} there and checks its signature and SHA-256 before it replaces anything`}
+        Downloads the update and checks its signature and SHA-256
       </li>
       <li data-settings-host-offer-sessions>
         {sessions === null
-          ? 'The host restarts. Some sessions may end, and Floti will offer to resume those'
+          ? 'Restarts the host. Some sessions may end'
           : sessions === 0
-            ? 'The host restarts. All sessions keep running'
-            : `The host restarts and ends ${sessionsWord(sessions)}. Floti will offer to resume them afterward`}
+            ? 'Restarts the host'
+            : `Restarts the host and ends ${sessionsWord(sessions)}`}
       </li>
       <li data-settings-host-offer-app>
         {via === 'connection'
-          ? 'If the computer has an older desktop app, it is updated too. The app closes and reopens, and its sessions keep running'
-          : 'Leaves the desktop app there as it is: its own host offers it the update'}
+          ? 'Updates Floti desktop there too if it is older, which closes it'
+          : 'Does not update Floti desktop there'}
       </li>
     </ul>
   )

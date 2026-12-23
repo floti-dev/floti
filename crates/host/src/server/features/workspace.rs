@@ -157,7 +157,7 @@ impl Shared {
             .backends()
             .iter()
             .find(|backend| backend.id() == id)
-            .ok_or_else(|| format!("This Floti host has no program `{id}`."))
+            .ok_or_else(|| format!("This host has no program {id}."))
     }
 
     /// Keeps `request.path` as the backend's executable once it has answered

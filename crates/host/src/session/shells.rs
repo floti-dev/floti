@@ -188,9 +188,7 @@ fn shell_problem(path: &Path) -> Option<String> {
         return Some("Type the full path to a shell.".to_owned());
     }
     if !path.is_absolute() {
-        return Some(format!(
-            "{shown} is not a full path. Type the whole path to the shell."
-        ));
+        return Some(format!("{shown} is not a full path."));
     }
     match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => Some(format!("{shown} is a folder, not a program.")),
@@ -447,7 +445,7 @@ mod tests {
             ),
             (
                 "pwsh.exe".to_owned(),
-                "pwsh.exe is not a full path. Type the whole path to the shell.".to_owned(),
+                "pwsh.exe is not a full path.".to_owned(),
             ),
             ("  ".to_owned(), "Type the full path to a shell.".to_owned()),
         ];

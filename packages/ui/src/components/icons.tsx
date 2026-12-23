@@ -262,6 +262,16 @@ export function ServerIcon(props: IconProps): JSX.Element {
   )
 }
 
+/** A phone: Settings > Devices' Add a phone. */
+export function PhoneIcon(props: IconProps): JSX.Element {
+  return (
+    <Icon {...props}>
+      <rect x="4.5" y="1.5" width="7" height="13" rx="1.5" />
+      <path d="M7.25 12.25h1.5" />
+    </Icon>
+  )
+}
+
 /** A profile: stacked planes, because a profile is repos composed into one. */
 export function LayersIcon(props: IconProps): JSX.Element {
   return (

@@ -246,7 +246,7 @@ export function PaneCrumb({
               data-crumb-chip={chip.chipKey}
               aria-haspopup="dialog"
               aria-expanded={chip.open}
-              aria-label={`${chip.name}, ${chip.stateLabel}, peek`}
+              aria-label={`${chip.name}, ${chip.stateLabel}, preview`}
               onClick={chip.onPress}
               className={cn(
                 'inline-flex h-[18px] shrink-0 items-center gap-[5px] rounded-full border-0 bg-surface-raised px-[7px] font-sans text-[11px] whitespace-nowrap transition-colors focus-visible:outline-offset-[-1px]',
@@ -316,8 +316,8 @@ export function PaneActions({
         <PaneButton
           label={
             split === 'new'
-              ? `Split: move this tab to a pane of its own (${shortcutLabel('\\')})`
-              : `Move this tab to the pane beside it (${shortcutLabel('\\')})`
+              ? `Move this tab to its own pane (${shortcutLabel('\\')})`
+              : `Move this tab to the next pane (${shortcutLabel('\\')})`
           }
           onClick={onSplit}
           data-pane-split={split}
@@ -327,7 +327,7 @@ export function PaneActions({
       )}
       {canMaximize && (
         <PaneButton
-          label={maximized ? 'Restore the panes' : 'Give this pane the whole window'}
+          label={maximized ? 'Restore the panes' : 'Maximize this pane'}
           onClick={onMaximize}
           data-maximize={maximized ? 'restore' : 'pane'}
         >

@@ -213,7 +213,7 @@ export function describeAgents(backends: Readonly<Record<string, AgentStatus | u
         fix:
           login === undefined
             ? `${name} is not signed in there.`
-            : `Sign in by running ${login} there once, in a terminal. Floti never handles its sign-in.`
+            : `Run ${login} there once, in a terminal.`
       })
     } else {
       rows.push({ id, name, version, installed: true, signIn: 'signedIn', fix: null })

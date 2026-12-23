@@ -248,7 +248,7 @@ describe('sessions over the window’s own connection', () => {
       expect.objectContaining({
         kind: 'close-session',
         message: '“reviewer” is still running on this PC’s host.',
-        detail: 'Ending it stops the Claude Code session in /work dir/app. lead, which started it, will be notified.',
+        detail: 'Ending it stops the Claude Code session in /work dir/app.',
         folder: '/work dir/app'
       })
     ])
@@ -274,7 +274,7 @@ describe('sessions over the window’s own connection', () => {
     expect(questions).toEqual([
       expect.objectContaining({
         message: '“lint” is still running on this PC’s host.',
-        detail: 'Ending it stops the command running in /work dir/app. lead, which started it, will be notified.'
+        detail: 'Ending it stops the command running in /work dir/app.'
       })
     ])
   })
@@ -640,9 +640,9 @@ describe('sessions over the window’s own connection', () => {
     expect((await ask(adapters, 'session:list'))[0]?.notify).toEqual(notify)
 
     connection.answer('session:setNotify', () => {
-      throw new Error('That session is not in this database.')
+      throw new Error('This host does not know that session.')
     })
-    await expect(ask(adapters, 'session:setNotify', { session: 7, level: null })).rejects.toThrow('not in this database')
+    await expect(ask(adapters, 'session:setNotify', { session: 7, level: null })).rejects.toThrow('does not know that session')
   })
 
   it('keeps a stopped child kept while the host lists it so, and not once the host lists it no longer', async () => {
@@ -781,7 +781,7 @@ describe('sessions over the window’s own connection', () => {
     adapters.show([7])
     expect(first.streamsFor('session:data', 7)).toHaveLength(1)
     const second = new FakeConnection().answer('session:list', () => [row()])
-    first.streamsFor('session:data', 7)[0]?.end('The connection to the local host was closed.')
+    first.streamsFor('session:data', 7)[0]?.end('The connection to the host was closed.')
     await link.reconnect(second)
     await settle()
     expect(second.streamsFor('session:data', 7)).toHaveLength(1)
@@ -1471,7 +1471,7 @@ describe('plain terminals over the window’s own connection', () => {
       send(w.adapters, 'pterm:input', { id: 3, data: 'ls\r' })
       expect(three[0]!.text()).toBe('ls\r')
       // 4 is not on the new host: it refuses the stream, and the shell is lost.
-      four[0]!.end('Terminal 4 is not open on this Floti host.')
+      four[0]!.end('Terminal 4 is not open on this host.')
       expect(w.exits).toEqual([{ id: 4, exitCode: null, lost: true }])
       expect(JSON.parse(w.shelf.text ?? '{}')).toEqual({ version: 1, shells: [] })
 

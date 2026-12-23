@@ -4411,7 +4411,7 @@ async fn s19_the_hosts_close_question_names_who_ends_and_who_outlives_and_agreei
     assert!(
         question
             .detail
-            .contains("2 sessions it started, which end with it:"),
+            .contains("It also ends the 2 sessions it started:"),
         "{}",
         question.detail
     );
@@ -4801,7 +4801,8 @@ const option = (name, fallback) => {
 };
 const record = option('record', '');
 if (record) {
-  writeFileSync(record, JSON.stringify({ cwd: process.cwd(), pid: process.pid }));
+  const session = process.env.FLOTI_SESSION;
+  writeFileSync(record, JSON.stringify({ cwd: process.cwd(), pid: process.pid, session }));
 }
 for (let line = 1; line <= Number(option('count', '0')); line += 1) {
   console.log(`line ${line}`);
@@ -4961,6 +4962,19 @@ async fn a_command_child_runs_in_the_callers_folder_through_the_users_shell_with
             "{ran}"
         );
         assert!(alive(pid_of(&ran)));
+
+        // Marked as a session's, so it adds no phone and removes none.
+        assert_eq!(ran["session"], "1", "{ran}");
+        let floti = env!("CARGO_BIN_EXE_floti");
+        let run = format!("floti agent run --name phone -- \"{floti}\" phone remove nobody");
+        assert_eq!(world.shell(&parent, &run).await.code, Some(0));
+        let news = exit_news(&world, &parent, "phone").await;
+        assert_eq!(news["exitCode"], 1, "{news}");
+        let said = strings(&news["lastLines"]).join(" ");
+        assert!(
+            said.contains("does not run in an agent's session"),
+            "{said}"
+        );
 
         // No agent: no run of a fake, no token and no tools in its row.
         assert_eq!(world.run_count(), runs, "a command is not an agent");
@@ -6726,9 +6740,7 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     )
     .await;
     assert!(
-        refused
-            .refused()
-            .contains("not inside a folder Floti knows"),
+        refused.refused().contains("not in a folder Floti knows"),
         "{refused:?}"
     );
     let calling = tokio::spawn({
@@ -6782,7 +6794,7 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
         .await;
     assert_eq!(ran.code, Some(1), "{ran:?}");
     assert!(
-        ran.stderr.contains("not inside a folder Floti knows"),
+        ran.stderr.contains("not in a folder Floti knows"),
         "{ran:?}"
     );
     assert!(!ran.stderr.contains(&token), "{ran:?}");

@@ -1,6 +1,7 @@
 import { type ComponentRef, useRef, useState } from 'react'
 import type { TextInput } from 'react-native'
-import { nameFrom, parseTarget, sameAddress } from '../hosts/address'
+import { nameFrom, parseTarget } from '../hosts/address'
+import { sameAddress } from '../runtime/place'
 import type { Host, HostAddress } from '../runtime/types'
 import { Field } from './Field'
 
@@ -16,7 +17,7 @@ export function readDraft(
 ): { name: string; address: HostAddress } | { error: string } {
   const read = parseTarget(target)
   if ('error' in read) return read
-  const known = others.find(({ address }) => sameAddress(address, read.address))
+  const known = others.find(({ address }) => address && sameAddress(address, read.address))
   if (known) return { error: `${known.name} already has this SSH target.` }
   return { name: name.trim() || nameFrom(read.address), address: read.address }
 }

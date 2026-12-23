@@ -118,7 +118,7 @@ describe('the add-a-host dialog', () => {
     const w = world()
     const list = await within(w.dialog()).findByRole('radiogroup', { name: 'From your SSH config' })
     expect(within(list).getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['build-box', 'studio-mac', 'homelab'])
-    const name = within(w.dialog()).getByRole<HTMLInputElement>('textbox', { name: 'Name in Floti' })
+    const name = within(w.dialog()).getByRole<HTMLInputElement>('textbox', { name: 'Name' })
     const target = within(w.dialog()).getByRole<HTMLInputElement>('textbox', { name: 'ssh target' })
 
     await pick(w, 'studio-mac')
@@ -155,7 +155,7 @@ describe('the add-a-host dialog', () => {
     expect(link.getAttribute('aria-expanded')).toBe('true')
     const needs = w.dialog().querySelector('[data-add-host-needs]') as HTMLElement
     expect(needs.textContent).toBe(
-      'ssh build-box has to work in a terminal without a prompt (its host key accepted, a key sign-in).' +
+      'ssh build-box must work in a terminal without asking anything.' +
         'A Windows computer needs OpenSSH Server, with an administrator’s key in C:\\ProgramData\\ssh\\administrators_authorized_keys.'
     )
     expect(w.actions.check).not.toHaveBeenCalled()
@@ -165,11 +165,11 @@ describe('the add-a-host dialog', () => {
 
   it('S4: with no ssh config, or one naming only wildcard Hosts, the list says so and the typed target is the way in', async () => {
     const none = world({ config: { found: false, hosts: [] } })
-    expect((await within(none.dialog()).findByText(/couldn’t find an SSH config/)).textContent).toContain('Enter an SSH target')
+    expect((await within(none.dialog()).findByText(/^No SSH config found/)).textContent).toContain('Type a target below')
     cleanup()
     const wild = world({ config: { found: true, hosts: [] } })
     expect(
-      (await within(wild.dialog()).findByText(/only lists patterns/)).getAttribute('data-add-host-ssh-empty')
+      (await within(wild.dialog()).findByText(/names no computers/)).getAttribute('data-add-host-ssh-empty')
     ).toBe('wildcards')
   })
 
@@ -189,7 +189,7 @@ describe('the add-a-host dialog', () => {
     expect(steps()).toEqual({ check: 'now', install: 'wait', connect: 'wait', quit: 'wait' })
     expect(
       [...w.dialog().querySelectorAll('[data-add-host-step]')].map((each) => each.querySelector('span:last-child')?.textContent)
-    ).toEqual(['Looking for floti', 'Install it if needed', 'Connect to build-box', 'Choose what quitting does'])
+    ).toEqual(['Check for the Floti host', 'Install it if needed', 'Connect to build-box', 'Choose what quitting does'])
 
     w.checks[0]?.answer.resolve(READY)
     await vi.waitFor(() => expect(w.adds).toHaveLength(1))
@@ -204,7 +204,7 @@ describe('the add-a-host dialog', () => {
     w.adds[0]?.answer.resolve(added(w.adds[0].request))
     await vi.waitFor(() => expect(w.step()).toBe('added'))
     expect(within(w.dialog()).getByRole('heading').textContent).toBe('build-box is added')
-    expect(w.dialog().querySelector('[data-add-host-detail]')?.textContent).toBe('floti 3.0.0 · Linux x86_64')
+    expect(w.dialog().querySelector('[data-add-host-detail]')?.textContent).toBe('Host 3.0.0 · Linux x86_64')
     expect(w.dialog().textContent).toContain('Connected')
     // S22: its agents, read through the new link, with no credential read.
     const agent = w.dialog().querySelector('[data-add-host-agent="claude-code"]') as HTMLElement
@@ -218,7 +218,7 @@ describe('the add-a-host dialog', () => {
     const keep = within(w.dialog()).getByRole('radio', { name: /Keep sessions running/ })
     expect(keep.getAttribute('aria-checked')).toBe('true')
     expect(keep.textContent).toContain('Default')
-    await userEvent.click(within(w.dialog()).getByRole('radio', { name: /End my sessions there/ }))
+    await userEvent.click(within(w.dialog()).getByRole('radio', { name: /End sessions/ }))
     expect(w.onQuitChange).toHaveBeenCalledWith('h-new', 'end')
     await userEvent.click(w.button('Done'))
     expect(w.onClose).toHaveBeenCalledOnce()
@@ -244,7 +244,7 @@ describe('the add-a-host dialog', () => {
     await vi.waitFor(() => expect(w.step()).toBe('added'))
     await userEvent.click(w.button('Add another'))
     expect(w.step()).toBe('pick')
-    expect(within(w.dialog()).getByRole<HTMLInputElement>('textbox', { name: 'Name in Floti' }).value).toBe('')
+    expect(within(w.dialog()).getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('')
     expect(w.onClose).not.toHaveBeenCalled()
   })
 
@@ -254,10 +254,10 @@ describe('the add-a-host dialog', () => {
     await userEvent.click(w.button('Connect'))
     w.checks[0]?.answer.resolve({ kind: 'offer', id: 'offer-1', offer: OFFER })
     await vi.waitFor(() => expect(w.step()).toBe('install'))
-    expect(within(w.dialog()).getByRole('heading').textContent).toBe('Install floti on build-box?')
+    expect(within(w.dialog()).getByRole('heading').textContent).toBe('Install the host on build-box?')
     expect(w.dialog().querySelector('[data-settings-host-offer-system]')?.textContent).toBe('Linux · x86_64')
-    expect(w.dialog().querySelector('[data-settings-host-offer-found]')?.textContent).toBe('floti not found')
-    expect(w.dialog().textContent).toContain('The Floti host isn’t on build-box yet. Floti installs it in your user folder. No administrator access is needed.')
+    expect(w.dialog().querySelector('[data-settings-host-offer-found]')?.textContent).toBe('Host not installed')
+    expect(w.dialog().textContent).toContain('The Floti host is not on build-box yet. Floti installs it in your user folder, without administrator access.')
     expect(w.button('Back')).toBeTruthy()
     expect(w.actions.install).not.toHaveBeenCalled()
 
@@ -277,7 +277,7 @@ describe('the add-a-host dialog', () => {
     await userEvent.click(w.button('Back'))
     expect(w.actions.cancelInstall).toHaveBeenCalledWith('offer-1')
     expect(w.step()).toBe('pick')
-    expect(within(w.dialog()).getByRole<HTMLInputElement>('textbox', { name: 'Name in Floti' }).value).toBe('build-box')
+    expect(within(w.dialog()).getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('build-box')
 
     await userEvent.click(w.button('Connect'))
     w.checks[1]?.answer.resolve({ kind: 'offer', id: 'offer-2', offer: OFFER })
@@ -315,9 +315,9 @@ describe('the add-a-host dialog', () => {
 
   it('S9: a command goes through the same flow, and a failure shows the command’s own last line', async () => {
     const w = world()
-    await userEvent.click(w.button('Reach it with a command instead'))
+    await userEvent.click(w.button('Use a command instead'))
     await userEvent.type(within(w.dialog()).getByRole('textbox', { name: 'Command' }), 'wsl.exe -d Ubuntu --')
-    await userEvent.type(within(w.dialog()).getByRole('textbox', { name: 'Name in Floti' }), 'wsl')
+    await userEvent.type(within(w.dialog()).getByRole('textbox', { name: 'Name' }), 'wsl')
     await userEvent.click(w.button('Connect'))
     expect(w.checks[0]?.target).toEqual({
       transport: { kind: 'command', program: 'wsl.exe', args: ['-d', 'Ubuntu', '--'] },
@@ -354,7 +354,7 @@ describe('the add-a-host dialog', () => {
     await vi.waitFor(() => expect(w.step()).toBe('failed'))
     await userEvent.click(w.button('Back'))
     expect(w.step()).toBe('pick')
-    expect(within(w.dialog()).getByRole<HTMLInputElement>('textbox', { name: 'Name in Floti' }).value).toBe('build-box')
+    expect(within(w.dialog()).getByRole<HTMLInputElement>('textbox', { name: 'Name' }).value).toBe('build-box')
   })
 
   it('S19: a connection that fails shows floti’s last line and Try again reruns the connection, not the check', async () => {
@@ -379,7 +379,7 @@ describe('the add-a-host dialog', () => {
     ['S12', { kind: 'failed', lastLine: 'ssh: connect to host 10.0.0.7 port 22: Connection timed out' }, 'unreachable', 'Can’t reach build-box'],
     ['S14', { kind: 'failed', lastLine: 'Host key verification failed.', said: 'No ED25519 host key is known for build-box and you have requested strict checking.\nHost key verification failed.' }, 'unknownKey', 'ssh does not trust build-box yet'],
     ['S15', { kind: 'failed', lastLine: 'Welcome to build-box!', cause: 'loginOutput' }, 'loginOutput', 'build-box’s shell prints text at login'],
-    ['S16', { kind: 'noBuild', system: { os: null, cpu: 'arm64', label: 'FreeBSD · arm64' }, reason: 'There is no floti for FreeBSD · arm64 yet.' }, 'noBuild', 'The Floti host isn’t available for FreeBSD on arm64 yet'],
+    ['S16', { kind: 'noBuild', system: { os: null, cpu: 'arm64', label: 'FreeBSD · arm64' }, reason: 'The Floti host isn’t available for FreeBSD · arm64 yet.' }, 'noBuild', 'The Floti host isn’t available for FreeBSD on arm64 yet'],
     ['S18', { kind: 'newer', found: { version: '3.2.0', protocol: '2.0' }, ours: '1.0', desktop: '3.0.0' }, 'newer', 'The Floti host on build-box is version 3.2.0, newer than this Floti desktop (3.0.0)']
   ] as const)('%s: a check that fails as %s says what went wrong, with the line and the fix', async (_scenario, check, kind, title) => {
     const w = world()
@@ -426,7 +426,7 @@ describe('the add-a-host dialog', () => {
     await vi.waitFor(() => expect(w.step()).toBe('failed'))
     expect(within(w.dialog()).getByRole('heading').textContent).toBe('The Floti host 3.0.0 has no published build to download')
     expect(w.dialog().querySelector('[data-add-host-line]')?.textContent).toBe(lastLine)
-    expect(w.dialog().querySelector('[data-add-host-fix]')?.textContent).toBe('Update the Floti desktop app on this computer, then try again.')
+    expect(w.dialog().querySelector('[data-add-host-fix]')?.textContent).toBe('Update Floti desktop, then try again.')
     expect(w.dialog().textContent).not.toMatch(/github\.com|reaches/)
   })
 
@@ -443,9 +443,9 @@ describe('the add-a-host dialog', () => {
     }
     w.checks[0]?.answer.resolve({ kind: 'offer', id: 'offer-1', offer: old })
     await vi.waitFor(() => expect(w.step()).toBe('install'))
-    expect(within(w.dialog()).getByRole('heading').textContent).toBe('Update floti on build-box?')
-    expect(w.dialog().textContent).toContain('Update the host on build-box to connect. It’s running 2.9.0.')
-    expect(w.button('Update floti on build-box, ending 2 sessions')).toBeTruthy()
+    expect(within(w.dialog()).getByRole('heading').textContent).toBe('Update the host on build-box?')
+    expect(w.dialog().textContent).toContain('build-box runs host 2.9.0, which is too old to connect.')
+    expect(w.button('Update host on build-box, ending 2 sessions')).toBeTruthy()
   })
 
   it('the added screen is a title, one line and the choices, with no explaining paragraphs', async () => {
@@ -456,7 +456,6 @@ describe('the add-a-host dialog', () => {
     await vi.waitFor(() => expect(w.adds).toHaveLength(1))
     w.adds[0]?.answer.resolve(added(w.adds[0].request))
     await vi.waitFor(() => expect(w.step()).toBe('added'))
-    expect(w.dialog().textContent).toContain('It’s in the sidebar, next to this PC.')
     expect(w.dialog().textContent).toContain('When you quit Floti, on build-box')
     expect(w.dialog().textContent).not.toMatch(/pinned|lost connection|Sessions you start/)
   })
@@ -534,7 +533,7 @@ describe('the add-a-host dialog', () => {
     )
     await vi.waitFor(() => expect(w.step()).toBe('added'))
     expect(w.dialog().textContent).toContain('Not signed in')
-    expect(fix()).toContain('Sign in by running claude there once')
+    expect(fix()).toContain('Run claude there once')
     w.button('Add another').click()
 
     await vi.waitFor(() => expect(w.step()).toBe('pick'))
@@ -602,7 +601,7 @@ describe('the add-a-host dialog’s WSL distros', () => {
     await pick(w)
     expect(
       within(w.dialog()).getByRole<HTMLInputElement>('textbox', {
-        name: 'Name in Floti'
+        name: 'Name'
       }).value
     ).toBe('build-box')
   })
@@ -612,7 +611,7 @@ describe('the add-a-host dialog’s WSL distros', () => {
     await userEvent.click(await within(w.dialog()).findByRole('radio', { name: 'Debian' }))
     expect(
       within(w.dialog()).getByRole<HTMLInputElement>('textbox', {
-        name: 'Name in Floti'
+        name: 'Name'
       }).value
     ).toBe('Debian')
     await userEvent.click(w.button('Connect'))
@@ -633,7 +632,7 @@ describe('the add-a-host dialog’s WSL distros', () => {
     await userEvent.click(await within(w.dialog()).findByRole('radio', { name: 'Ubuntu' }))
     expect(
       within(w.dialog()).getByRole<HTMLInputElement>('textbox', {
-        name: 'Name in Floti'
+        name: 'Name'
       }).value
     ).toBe('Ubuntu on win-box')
     await userEvent.click(w.button('Connect'))

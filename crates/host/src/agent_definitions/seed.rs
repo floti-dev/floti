@@ -71,6 +71,8 @@ fn failed(created: Vec<String>, err: &io::Error) -> Seeded {
     Seeded {
         seeded: !created.is_empty(),
         created,
-        problem: Some(format!("the agents folder could not be seeded: {err}")),
+        problem: Some(format!(
+            "Floti could not add its own roles to the agents folder: {err}"
+        )),
     }
 }

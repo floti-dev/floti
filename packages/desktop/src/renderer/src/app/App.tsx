@@ -304,6 +304,7 @@ import {
   reconnectLocalHost,
   remoteHosts as remoteHostLinks,
   updates,
+  phones,
 } from "./bridge";
 import { useDevicesSettings } from "./useDevicesSettings";
 import { useLocalHostStep } from "./host/localHostStep";
@@ -360,7 +361,6 @@ import { useHistoryPalette } from "./useHistoryPalette";
 import { useStoppedGroup } from "./useStoppedGroup";
 import { useConversationResume } from "./useConversationResume";
 import { useArchiveStats } from "./useArchiveStats";
-import { useAwaySince } from "./useAwaySince";
 import { secretChoicesOn, settingsHostFor } from "./settingsHost";
 import { useAgentsOn } from "./useAgentsOn";
 import { ConversationPane } from "./ConversationPane";
@@ -603,7 +603,7 @@ function pluginTabKey(ref: Extract<PaneRef, { kind: "plugin" }>): string {
 
 /** What a page in a plugin's strip is called: the title it was given, or its tab's in the manifest. */
 /** The second line of a preview tab's hover text. */
-const PREVIEW_HINT = "Preview - double-click to keep it open";
+const PREVIEW_HINT = "Preview. Double-click to keep it open.";
 
 /** The strip previews with `plugin`'s set to `page`, or taken away (null). */
 function withPreview(
@@ -652,9 +652,12 @@ const folderName = (path: string): string =>
     .filter((part) => part !== "")
     .at(-1) ?? path;
 
-/** Settings > Devices' reach: the devices store and the window's own connection to each host. */
+/** Settings > Devices' reach: the devices and phones stores and the window's own connection to each host. */
 const DEVICES_DEPS = {
   devices,
+  phones,
+  copy: async (text: string) =>
+    (await desktop.invoke("clipboard:write", text)).outcome !== "refused",
   localConnection: localHostConnection,
   remoteConnection: (id: string) => remoteHostLinks.connection(id),
 };
@@ -994,10 +997,6 @@ export function App(): JSX.Element {
       })),
     ],
     [listedHosts, connectedHostIds, localReached],
-  );
-  /** When each host out of reach went out of reach, as the window saw it. */
-  const awaySince = useAwaySince(
-    choiceHosts.filter((each) => each.away).map((each) => each.id),
   );
   /**
    * A surface's host switch (`HostSwitch`: segmented, or a menu for many
@@ -2655,7 +2654,6 @@ export function App(): JSX.Element {
       });
       const result = await restoreLost(picks, {
         unasked,
-        lostWith: LOCAL_HOST_NAME,
       });
       if (result === null) return;
       for (const { launched } of result.restored)
@@ -4316,7 +4314,7 @@ export function App(): JSX.Element {
           name={toast.childName}
           detail={toastDetail(toast)}
           action={{
-            label: toast.action === "show" ? "Show" : "Peek",
+            label: toast.action === "show" ? "Show" : "Preview",
             onPress: () => {
               if (toast.action === "show") showChild(toast.host, toast.childId);
               else {
@@ -4439,13 +4437,13 @@ export function App(): JSX.Element {
   const sessionsSummaryLine = ((): string => {
     const all = machineSessions.sessions;
     if (machineSessions.readAtMs === null) return "Reading…";
-    if (all.length === 0) return "Nothing running on this machine";
+    if (all.length === 0) return "Nothing running on this PC";
     const foreign = all.filter((session) => session.hostSessionId === null);
     const background = foreign.filter(
       (session) => session.background !== null,
     ).length;
     const outside = foreign.length - background;
-    const count = `${String(all.length)} on this machine`;
+    const count = `${String(all.length)} on this PC`;
     if (foreign.length === 0) return `${count} · all in Floti`;
     return [
       count,
@@ -4493,7 +4491,6 @@ export function App(): JSX.Element {
     remote: (host) => hostWork.byHost.get(host)?.settings ?? null,
     writeLocal: writeSettings,
     writeRemote: writeSettingsOn,
-    awaySince: awaySince.get(settingsHost),
   });
   /** Settings > Programs on a host on another computer: its own agents and shells. */
   const settingsAgentsOn = useAgentsOn(
@@ -4815,7 +4812,7 @@ export function App(): JSX.Element {
           : [
               {
                 id: paneId(ref),
-                title: "Restore sessions",
+                title: "Resume sessions",
                 hint: `What ${LOCAL_HOST_NAME} was running when it stopped`,
                 icon: <HistoryIcon width={13} height={13} />,
               },
@@ -5167,7 +5164,7 @@ export function App(): JSX.Element {
             ? "No session is running in this PC’s host."
             : `Stopping this PC’s host ends ${String(stopHostAsk)} session${stopHostAsk === 1 ? "" : "s"}.`
         }
-        detail="This ends sessions started from any device, and Floti won’t offer to restore them. Floti starts the host again when it is needed."
+        detail="This ends sessions started from any device, and Floti won’t offer to resume them."
         confirmLabel="Stop host"
         sessionNames={[]}
         onConfirm={stopHost}
@@ -5366,11 +5363,8 @@ export function App(): JSX.Element {
               quitEnds: quitEndsSessions(currentSettings, host.id),
               retrying: remoteView[host.id]?.connection?.state !== "connected",
               roundTripMs: remoteView[host.id]?.roundTripMs ?? null,
-              // Its ssh or command could not get in: what it said, and the line to try by hand.
-              unreachable:
-                lastLine === null
-                  ? null
-                  : { lastLine, tryLine: lineToTryByHand(host) },
+              // Its ssh or command could not get in: what it said.
+              unreachable: lastLine === null ? null : { lastLine },
               onOpen: () => openSettings("hosts"),
             };
           }),
@@ -5427,11 +5421,7 @@ export function App(): JSX.Element {
           onSave={pluginSettings.saveSecret}
           onRemove={pluginSettings.removeSecret}
           hostName={hostName(settingsHost)}
-          away={
-            settingsHostView.unknown?.kind === "away"
-              ? { failedAt: settingsHostView.unknown.failedAt }
-              : null
-          }
+          away={settingsHostView.unknown?.kind === "away"}
           onShowHosts={() => setSettingsSection("hosts")}
         />
       );
@@ -6709,7 +6699,7 @@ export function App(): JSX.Element {
               type="button"
               data-open-sessions
               onClick={openSessions}
-              title="Every session running on this machine"
+              title="Every session running on this PC"
               aria-current={inFront("sessions") ? "true" : undefined}
               className={cn(
                 "flex h-7 w-full items-center gap-2 rounded-raised px-2 text-left text-[11.5px] transition-colors",

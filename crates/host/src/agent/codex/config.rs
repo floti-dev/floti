@@ -616,9 +616,7 @@ pub(super) fn effective_view(backend: &CodexBackend, input: &EffectiveInput) -> 
         let exists = path.is_dir();
         let mut count = 0;
         if !exists {
-            warnings.push(format!(
-                "{shown} is not on disk, so nothing would be composed from it."
-            ));
+            warnings.push(format!("{shown} is not on disk."));
         } else if !same_folder(path, &cwd) {
             let mut listed = Vec::new();
             list(path, PROJECT, &credentials, &mut listed);
@@ -745,10 +743,7 @@ pub(super) fn in_project(rel_path: &str) -> Option<String> {
 /// `config.toml` can hold tokens, environment, headers and the folders they
 /// trust, and a template seeds folders that get committed.
 pub(super) fn kept_out(rel_path: &str) -> Option<&'static str> {
-    (rel_path == CONFIG_FILE).then_some(
-        "config.toml was left out: a user's own Codex config can hold secrets \
-         (tokens, environment, headers), so Floti never copies it into a template.",
-    )
+    (rel_path == CONFIG_FILE).then_some("config.toml was left out, because it can hold secrets.")
 }
 
 #[cfg(test)]

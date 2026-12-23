@@ -10,7 +10,7 @@ import { NeedsYouToast, type NeedsYouToastProps } from './NeedsYouToast'
 function toast(overrides: Partial<NeedsYouToastProps> = {}): NeedsYouToastProps {
   return {
     name: 'worker-2',
-    detail: 'It is waiting on a permission prompt. Started by api-refactor, which has been told.',
+    detail: 'It is waiting on a permission prompt. Started by api-refactor.',
     action: { label: 'Show', onPress: vi.fn() },
     onOpen: vi.fn(),
     onClose: vi.fn(),
@@ -25,9 +25,9 @@ describe('the needs-you toast', () => {
     const status = screen.getByRole('status')
     expect(status.textContent).toContain('worker-2 needs you')
     expect(status.textContent).toContain(
-      'It is waiting on a permission prompt. Started by api-refactor, which has been told.'
+      'It is waiting on a permission prompt. Started by api-refactor.'
     )
-    expect(screen.queryByRole('button', { name: 'Peek' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull()
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Show' }))
     expect(props.action.onPress).toHaveBeenCalledTimes(1)
@@ -36,10 +36,10 @@ describe('the needs-you toast', () => {
   })
 
   it('S11: offers Peek in place of Show for a child with nowhere on screen', async () => {
-    const props = toast({ action: { label: 'Peek', onPress: vi.fn() } })
+    const props = toast({ action: { label: 'Preview', onPress: vi.fn() } })
     render(<NeedsYouToast {...props} />)
     expect(screen.queryByRole('button', { name: 'Show' })).toBeNull()
-    await userEvent.setup().click(screen.getByRole('button', { name: 'Peek' }))
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Preview' }))
     expect(props.action.onPress).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('button', { name: 'Open as tab' })).toBeTruthy()
   })
@@ -72,7 +72,7 @@ const rowsOf = (actions: typeof NO_ACTIONS): AwayRowView[] => [
     title: 'worker-2 needs you',
     detail: 'Waiting on a permission prompt since 03:12. Started by api-refactor, which was told.',
     actions: [
-      { label: 'Peek', onPress: actions.peek },
+      { label: 'Preview', onPress: actions.peek },
       { label: 'Open as tab', onPress: actions.open }
     ]
   },
@@ -102,7 +102,7 @@ describe('While you were away', () => {
     expect(rows.map((each) => each.getAttribute('data-away-row'))).toEqual(['a', 'b', 'c'])
     expect(rows[0]!.textContent).toContain('worker-2 needs you')
     expect(rows[0]!.textContent).toContain('since 03:12')
-    expect([...rows[0]!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Peek', 'Open as tab'])
+    expect([...rows[0]!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Preview', 'Open as tab'])
     expect([...rows[1]!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Dismiss'])
     expect([...rows[2]!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Dismiss'])
 

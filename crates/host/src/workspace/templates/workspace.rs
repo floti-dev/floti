@@ -83,7 +83,7 @@ pub fn workspace_name_problems(name: &str) -> Vec<String> {
         problems.push(format!("\"{trimmed}\" is not a folder name."));
     }
     if trimmed.contains(['<', '>', ':', '"', '/', '\\', '|', '?', '*']) {
-        problems.push("A name cannot contain \\ / : * ? \" < > | or a path separator.".to_owned());
+        problems.push("A name cannot contain \\ / : * ? \" < > or |.".to_owned());
     }
     if is_reserved(trimmed) {
         problems.push(format!(

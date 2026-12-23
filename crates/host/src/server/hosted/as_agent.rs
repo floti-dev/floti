@@ -44,8 +44,8 @@ impl Starting {
     /// The end of a refusal: what the person can do instead.
     pub(super) fn instead(self) -> &'static str {
         match self {
-            Self::Launch => "Start without the role, or pick another; nothing was started.",
-            Self::Resume => "Resume without the role; nothing was started.",
+            Self::Launch => "Pick another role, or No role.",
+            Self::Resume => "Resume it without the role.",
         }
     }
 }
@@ -187,7 +187,7 @@ impl Hosted {
         let nothing = |problem: String| format!("{problem} Nothing was started.");
         let Some(repository) = Repository::find(folder).map_err(nothing)? else {
             return Err(format!(
-                "{} works in a worktree of its own, and {} is not in a git repository. Pick a folder in one, or start without the role; nothing was started.",
+                "{} works in its own worktree, and {} is not in a Git repository. Pick another folder, or No role.",
                 agent.name,
                 folder.display()
             ));

@@ -3,13 +3,15 @@
 //! The app is React Native, on Android and iOS; this crate is everything it
 //! needs to talk to a host, so the protocol is never written a second time.
 //! It runs `floti connect` on the host's computer over SSH, as a computer
-//! does with the user's own `ssh`, and speaks `floti-protocol` through it.
+//! does with the user's own `ssh`, and speaks `floti-protocol` through it. Or,
+//! added by a code, it goes to the host by its own door, with no SSH between.
 //!
 //! - [`signature`]: a keystore's ECDSA signature as SSH writes it.
 //! - [`ssh`]: the SSH half: the server's key held to its pin, the user
 //!   authenticated through the keystore, and `floti connect` run.
 //! - `ways`: the user's address and the route through a relay, raced.
 //! - [`route`]: that route's address, as the app keeps it.
+//! - [`door`]: the host's own door, and the code that adds the phone there.
 //! - `reach`: the TCP connection made, by tries that overlap.
 //! - `stream`: the connection under it, which ends with whoever holds it.
 //! - [`floti`]: which floti is run there, on the login's PATH or not.
@@ -42,6 +44,7 @@ mod android;
 mod apple;
 pub mod authorized_keys;
 pub mod connection;
+pub mod door;
 pub mod error;
 pub mod floti;
 mod keys;
@@ -62,10 +65,12 @@ mod ways;
 
 pub use add_key::{AddKeyOptions, add_key};
 pub use connection::{
-    ConnectOptions, Connected, Connection, Fingerprints, Pins, Stream, Subscription,
+    ConnectOptions, Connected, Connection, Fingerprints, Pins, Reach, Stream, Subscription,
 };
+pub use door::{Door, HostCode, read_code};
 pub use error::{
-    AddKeyError, ConnectError, KeyError, ListenerError, OutOfDate, RequestError, SignError,
+    AddKeyError, CodeError, ConnectError, KeyError, ListenerError, OutOfDate, RequestError,
+    SignError,
 };
 pub use keys::{authorized_key, key_fingerprint, new_device_key};
 pub use listeners::{

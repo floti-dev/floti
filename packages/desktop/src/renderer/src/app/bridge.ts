@@ -2,6 +2,7 @@ import { LOCAL_HOST_KEY, LOCAL_HOST_LABEL, type AppSettings } from '@floti/core/
 import type { DesktopBridge } from '../../../shared/ipc'
 import { createDesktopTools, type DesktopTools } from './host/desktopTools'
 import { createDevices, type Devices } from './host/devices'
+import { createPhones, type Phones } from './host/phones'
 import { createUpdates, type Updates } from './host/updates'
 import {
   createConnectedHosts,
@@ -133,6 +134,9 @@ export const eachHostBridge = (listener: (host: string, bridge: DesktopBridge) =
  * Disconnect, over the window's own connection to it (`host/devices.ts`).
  */
 export const devices: Devices = createDevices({ log })
+
+/** Settings > Devices: the phones each host lets in by a code, and the code (`host/phones.ts`). */
+export const phones: Phones = createPhones({ log })
 
 /**
  * Settings > Updates and the status bar's offer: what this PC's host knows

@@ -117,7 +117,6 @@ pub fn stop_question(now: Occupancy) -> Question {
     if now.reachable {
         text.push_str(" Your phone cannot reach this PC until Floti is opened again.");
     }
-    text.push_str(" Stop it?");
     Question {
         title: "Stop host".to_owned(),
         text,

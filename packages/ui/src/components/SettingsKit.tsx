@@ -178,7 +178,7 @@ export function CheckRow({
   children
 }: {
   label: string
-  hint: string
+  hint: string | undefined
   /** The `Checkbox`, named by `label`. */
   children: ReactNode
 }): JSX.Element {
@@ -187,7 +187,9 @@ export function CheckRow({
       <span className="mt-0.5 grid">{children}</span>
       <span className="min-w-0">
         <span className="block text-[13px] text-fg">{label}</span>
-        <span className="block max-w-[68ch] text-[12px] leading-[1.5] text-fg-muted">{hint}</span>
+        {hint !== undefined && (
+          <span className="block max-w-[68ch] text-[12px] leading-[1.5] text-fg-muted">{hint}</span>
+        )}
       </span>
     </label>
   )
@@ -195,13 +197,12 @@ export function CheckRow({
 
 /**
  * A host section's line under its title: the host its values are kept on, in
- * mono, and that every window attached to that host shows the same ones.
+ * mono.
  */
 export function HostLine({ name }: { name: string }): JSX.Element {
   return (
     <p data-settings-host-line={name} className="mt-1 text-[11.5px] leading-[1.5] text-fg-muted">
-      On <span className="font-mono text-[11px] text-fg">{name}</span>. Every window attached to it shows the same
-      values.
+      On <span className="font-mono text-[11px] text-fg">{name}</span>.
     </p>
   )
 }
@@ -213,12 +214,9 @@ export function HostLine({ name }: { name: string }): JSX.Element {
  */
 export function ReachNotice({
   name,
-  failedAt,
   onShowHosts
 }: {
   name: string
-  /** When its link failed, as the window shows a time; null when the window has not seen it fail. */
-  failedAt: string | null
   /** Opens Settings > Hosts, which says more. */
   onShowHosts?: (() => void) | undefined
 }): JSX.Element {
@@ -232,16 +230,15 @@ export function ReachNotice({
       <div className="min-w-0">
         <p className="text-[12px] font-medium text-fg">Can’t reach {name}</p>
         <p className="text-[11px] leading-[1.5] text-fg-muted">
-          {failedAt === null ? '' : `Its link failed at ${failedAt}. `}Floti keeps trying, and {name}’s settings show
-          here when it is back.{' '}
+          See{' '}
           {onShowHosts === undefined ? (
-            'Settings › Hosts says more.'
+            'Settings › Hosts.'
           ) : (
             <>
               <button type="button" onClick={onShowHosts} className="text-accent-text hover:underline">
                 Settings › Hosts
-              </button>{' '}
-              says more.
+              </button>
+              .
             </>
           )}
         </p>
@@ -526,7 +523,7 @@ export function Action({
   onClick: () => void
   disabled?: boolean
   primary?: boolean
-  title?: string
+  title?: string | undefined
 } & Record<`data-${string}`, unknown>): JSX.Element {
   return (
     <button

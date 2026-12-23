@@ -117,19 +117,18 @@ describe('RestorePane', () => {
   it('names each session by what History calls it, and says Not now keeps them at the top of History', () => {
     renderPane({ offer: { ...OFFER, sessions: [session(4, 'tab baseline', { title: 'Tabs: keep the baseline' })] } })
     within(row(4)).getByRole('checkbox', { name: 'Tabs: keep the baseline' })
-    expect(document.body.textContent).toContain('Choose Not now to keep them at the top of History (Ctrl+H).')
+    expect(document.body.textContent).toContain('Not now keeps them at the top of History (Ctrl+H).')
   })
 
   it('says how many more are still running elsewhere, and reads one session in the singular', () => {
     renderPane({ offer: { ...OFFER, sessions: [OFFER.sessions[0]!], elsewhere: 2 } })
     screen.getByRole('heading', { name: '1 session was running when Floti closed' })
-    expect(document.body.textContent).toContain('2 more are still running somewhere else, and left alone.')
+    expect(document.body.textContent).toContain('2 more still running elsewhere.')
   })
 
   it('names the host that stopped when the sessions went with it, not Floti', () => {
     renderPane({ offer: { ...OFFER, sessions: [OFFER.sessions[0]!] }, lostWith: 'this PC’s host' })
     screen.getByRole('region', { name: '1 session was running when this PC’s host stopped' })
-    expect(document.body.textContent).toContain('This PC’s host didn’t shut down cleanly. Pick up where they left off.')
     expect(document.body.textContent).not.toContain('Floti')
   })
   it('offers a session whose agent cannot be composed again unticked but tickable, saying why, and restores it without its agent', async () => {
@@ -148,7 +147,7 @@ describe('RestorePane', () => {
     const box = within(row(5)).getByRole('checkbox', { name: 'research' })
     expect(box).toHaveProperty('checked', false)
     expect(box).toHaveProperty('disabled', false)
-    expect(text(5)).toContain(`${problem} You can reopen this session without its role.`)
+    expect(text(5)).toContain(`${problem} You can resume this session without its role.`)
     expect(text(5)).not.toContain('research · main')
 
     await userEvent.click(button('Resume 1 session'))
@@ -170,7 +169,7 @@ describe('RestorePane', () => {
     expect(box).toHaveProperty('checked', false)
     expect(box).toHaveProperty('disabled', false)
     expect(row(5).hasAttribute('data-restore-profile-problem')).toBe(true)
-    expect(text(5)).toContain(`${problem} You can reopen this session without its profile.`)
+    expect(text(5)).toContain(`${problem} You can resume this session without its profile.`)
     expect(text(5)).toContain('Profile unreadable')
 
     await userEvent.click(button('Resume 1 session'))
@@ -217,7 +216,7 @@ describe('when what was running could not be read', () => {
     const onNotNow = vi.fn()
     render(<RestoreWaitingPane hostName="this PC’s host" onNotNow={onNotNow} />)
     const pane = screen.getByRole('region', { name: 'Waiting for this PC’s host' })
-    expect(pane.textContent).toContain('Your sessions will appear here when')
+    expect(pane.textContent).toContain('Not now leaves them in History (Ctrl+H).')
     expect(pane.textContent).not.toMatch(/Could not|Try again|protocol/)
     await userEvent.click(button('Not now'))
     expect(onNotNow).toHaveBeenCalledTimes(1)

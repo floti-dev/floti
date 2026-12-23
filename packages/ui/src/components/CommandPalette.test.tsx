@@ -86,7 +86,7 @@ describe('CommandPalette', () => {
 
   it('says when no plugin has a command', () => {
     palette([])
-    expect(screen.getByText('No commands. Plugins add theirs to this list.')).toBeTruthy()
+    expect(screen.getByText('No commands. Plugins add them.')).toBeTruthy()
   })
 
   it('says what matched nothing, and Enter then runs nothing', () => {

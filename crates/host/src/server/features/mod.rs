@@ -46,6 +46,7 @@
 //!   `update:install`).
 //! - [`route`]: how the host is reached from anywhere (`route:state`,
 //!   `route:newAddress`).
+//! - [`phones`]: the phones added by a code (`phones:*`).
 //! - [`push`]: the phones told of their sessions while they are not connected
 //!   (`push:register`, `push:unregister`).
 
@@ -64,6 +65,7 @@ mod files;
 mod forwards;
 mod history;
 mod notices;
+mod phones;
 mod plugins;
 mod profiles;
 mod push;
@@ -94,6 +96,7 @@ use super::attached::Attached;
 use super::events::Events;
 use super::hosted::Hosted;
 use super::plugin_tools::HostPluginTools;
+use crate::phones::Phones;
 use crate::platform::folders::Folders;
 use crate::route::Route;
 use crate::session::{ClientId, Session, SessionOutput};
@@ -279,6 +282,7 @@ pub(crate) struct Features {
     host_plugin_tools: Arc<HostPluginTools>,
     updates: Updates,
     route: Route,
+    phones: Phones,
     /// The plugin registry the plugins feature keeps: the host waits on its
     /// shutdown before it lets go of the store.
     plugins: crate::plugins::Registry,
@@ -365,6 +369,9 @@ impl Features {
         features.push(Box::new(updates.clone()));
         let route = route::serve(&context, &data)?;
         features.push(Box::new(route.clone()));
+        let added = phones::PhonesFeature::new(&context, &data, route.clone(), push.forgets())?;
+        let phones = added.phones().clone();
+        features.push(Box::new(added));
         features.push(Box::new(push));
         Ok(Self {
             features,
@@ -379,6 +386,7 @@ impl Features {
             host_plugin_tools,
             updates,
             route,
+            phones,
             plugins: plugin_registry,
         })
     }
@@ -440,6 +448,11 @@ impl Features {
     /// stops.
     pub fn route(&self) -> &Route {
         &self.route
+    }
+
+    /// The phones added by a code, for the host's own door.
+    pub fn phones(&self) -> &Phones {
+        &self.phones
     }
 
     /// The processes-and-ports pass, for what inside the host asks for it.

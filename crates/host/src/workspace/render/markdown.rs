@@ -371,10 +371,7 @@ impl Linker<'_, '_> {
         attrs.push((
             "title",
             match &resolved {
-                None => format!(
-                    "No note called \u{201c}{}\u{201d} in this scope yet",
-                    link.target
-                ),
+                None => format!("No note called \u{201c}{}\u{201d} yet", link.target),
                 Some(path) => path.clone(),
             },
         ));

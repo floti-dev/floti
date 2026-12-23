@@ -66,7 +66,7 @@ async fn a_host_never_turned_on_makes_keeps_and_opens_nothing() {
 }
 
 #[tokio::test]
-async fn the_address_stays_through_off_and_on_and_a_restart_until_a_new_one_is_asked_for() {
+async fn the_address_stays_through_off_and_on_and_a_restart_and_a_new_one_keeps_the_key() {
     let world = World::new();
     let first = world.turn(true).unwrap();
     assert!(first.relays.len() > 1, "every relay it may be joined to");
@@ -86,9 +86,43 @@ async fn the_address_stays_through_off_and_on_and_a_restart_until_a_new_one_is_a
     let state = world.route.new_address().unwrap();
     assert_eq!(world.told(), vec![state.clone()]);
     let next = state.address.unwrap();
-    assert!(next.key != first.key && next.secret != first.secret);
+    assert!(next.key == first.key && next.secret != first.secret);
     assert_eq!(world.turn(false), None);
     assert_eq!(world.turn(true), Some(next));
+}
+
+#[tokio::test]
+async fn a_new_address_leaves_the_endpoint_as_joined_as_it_was() {
+    let world = World::new();
+    world.turn(true).unwrap();
+    let Want::Address(address) = world.route.shared.want.borrow().clone() else {
+        panic!("an address is wanted");
+    };
+    world.route.told(&address, true, None);
+    let state = world.route.new_address().unwrap();
+    assert!(state.joined);
+    // What the endpoint says of itself still counts.
+    world.route.told(&address, false, None);
+    let last = world.told().pop().unwrap();
+    assert!(!last.joined && last.address == state.address);
+}
+
+#[tokio::test]
+async fn the_way_to_the_door_is_there_while_it_is_on_and_names_no_public_relay() {
+    let world = World::new();
+    let off = world.route.way_to_door().unwrap_err();
+    assert!(off.contains("not set to be reached"), "{off}");
+    let address = world.turn(true).unwrap();
+    let (endpoint, relays) = world.route.way_to_door().unwrap();
+    let hex: String = endpoint.iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!((hex, relays), (address.key, Vec::new()));
+    world.follow(&HostSettings {
+        reach_anywhere: true,
+        reach_relay: "https://relay.example".into(),
+        ..defaults()
+    });
+    let (_, relays) = world.route.way_to_door().unwrap();
+    assert_eq!(relays, ["https://relay.example"]);
 }
 
 #[tokio::test]
@@ -122,7 +156,13 @@ async fn a_file_that_holds_no_address_is_said_until_a_new_one_replaces_it() {
     let told = world.told();
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].address, None);
-    assert!(told[0].problem.as_ref().unwrap().contains("New address"));
+    assert!(
+        told[0]
+            .problem
+            .as_ref()
+            .unwrap()
+            .contains("Make a new address")
+    );
 
     let state = world.route.new_address().unwrap();
     assert!(state.address.is_some() && state.problem.is_none());

@@ -181,7 +181,7 @@ export interface HostLinkDeps {
 }
 
 export function createHostLink(deps: HostLinkDeps): HostLink {
-  const name = deps.name ?? 'the local host'
+  const name = deps.name ?? 'this PC’s host'
   const reason = deps.reason ?? ((error: Error): string => error.message)
   const listeners: Array<(connection: HostConnection) => void | Promise<void>> = []
   /** Ends the connect in flight, while it has not connected yet. */

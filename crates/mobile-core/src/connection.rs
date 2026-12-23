@@ -20,6 +20,7 @@ use tokio::sync::Notify;
 use tokio::task::{AbortHandle, JoinHandle};
 use zeroize::Zeroizing;
 
+use crate::door::{self, Door, DoorTarget};
 use crate::error::{ConnectError, RequestError};
 use crate::floti::{Floti, Next, SYSTEM_LINE, probe_line};
 use crate::keys::ssh_public_key;
@@ -32,7 +33,9 @@ use crate::packed::{Packed, from_json};
 use crate::registry::OPEN;
 use crate::route::Route;
 use crate::router::Router;
-use crate::session::{HostKey, Incoming, Outgoing, SendError, Unfinished, handshake, say_hello};
+use crate::session::{
+    HostKey, Incoming, Input, Outgoing, Output, SendError, Unfinished, handshake, say_hello,
+};
 use crate::ssh::{SshSession, SshSigner, SshTarget, fingerprint};
 use crate::steps::{Step, StepTimes, Steps};
 
@@ -79,7 +82,8 @@ pub(crate) static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
 /// the next connection.
 #[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
 pub struct Pins {
-    /// The SSH server's public key, as OpenSSH writes one.
+    /// The SSH server's public key, as OpenSSH writes one. `None` for a host
+    /// reached by its own door, which has none.
     pub ssh_host_key: Option<String>,
     /// The Floti host's public key, as 64 hex digits.
     pub floti_host_key: Option<String>,
@@ -89,20 +93,52 @@ pub struct Pins {
 /// them.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Fingerprints {
-    /// The SSH server's, as `ssh-keygen -l` writes it.
-    pub ssh_host_key: String,
+    /// The SSH server's, as `ssh-keygen -l` writes it, where there is one.
+    pub ssh_host_key: Option<String>,
     /// The Floti host's, as [`ConnectError::HostKeyChanged`] names it.
     pub floti_host_key: String,
+}
+
+/// How a host is reached.
+#[derive(Clone, uniffi::Enum)]
+pub enum Reach {
+    /// By the SSH server of its computer, where `floti connect` is run.
+    Ssh {
+        host: String,
+        port: u16,
+        user: String,
+        /// The phone's SSH key: its public point, uncompressed.
+        public_point: Vec<u8>,
+        /// The last connection's `floti_path`; `None` at the first.
+        floti_path: Option<String>,
+        /// Its host's address from anywhere, as the host said it on
+        /// `route:state`, to try beside `host`. `None` when it said none.
+        route: Option<Route>,
+    },
+    /// By the host's own door, for a phone that was added by a code. The pins
+    /// hold the host's key from the first connection on.
+    Door {
+        door: Door,
+        /// The code's, at the first connection, and at another try of one that
+        /// did not get an answer. `None` once the phone was let in.
+        secret: Option<String>,
+    },
+}
+
+impl Reach {
+    /// The host as errors name it.
+    fn at(&self) -> &str {
+        match self {
+            Self::Ssh { host, .. } => host,
+            Self::Door { .. } => door::AT,
+        }
+    }
 }
 
 /// Which host to connect to, and as whom.
 #[derive(Clone, uniffi::Record)]
 pub struct ConnectOptions {
-    pub host: String,
-    pub port: u16,
-    pub user: String,
-    /// The phone's SSH key: its public point, uncompressed.
-    pub ssh_public_point: Vec<u8>,
+    pub reach: Reach,
     /// The phone's Noise device key, from the OS's secure storage.
     pub device_key: Vec<u8>,
     /// What the host's list of attached devices calls the phone.
@@ -110,13 +146,8 @@ pub struct ConnectOptions {
     /// What the app draws, by the protocol's names, such as "terminal". The
     /// host serves only the channels these cover.
     pub capabilities: Vec<String>,
-    /// What the last connection pinned; empty at the first.
+    /// What the last connection pinned; empty at the first over SSH.
     pub pins: Pins,
-    /// The last connection's `floti_path`; `None` at the first.
-    pub floti_path: Option<String>,
-    /// Its host's address from anywhere, as the host said it on
-    /// `route:state`, to try beside `host`. `None` when it said none.
-    pub route: Option<Route>,
     /// The app's own id for the host. An answer given in a notification goes
     /// over the connection made while it is open. `None` keeps it to whoever
     /// made it.
@@ -205,7 +236,8 @@ impl Shared {
         follows
     }
 
-    /// Says the SSH login is done, unless the connection was closed meanwhile.
+    /// Says the host's computer is reached and the login there done, unless the
+    /// connection was closed meanwhile.
     fn logged_in(&self) {
         let phase = self.lock();
         if matches!(*phase, Phase::Connecting) {
@@ -231,12 +263,24 @@ impl Shared {
 
 /// What connecting takes, checked and ready to use.
 struct Setup {
-    target: SshTarget,
-    ssh_key: russh::keys::PublicKey,
-    signer: Arc<dyn SshSigner>,
+    at: String,
+    to: To,
     device: KeyPair,
     device_name: Option<String>,
     capabilities: Vec<String>,
+}
+
+/// A [`Reach`], checked.
+enum To {
+    Ssh(Box<Login>),
+    Door { door: DoorTarget, host: PublicKey },
+}
+
+/// A login on the host's computer to make, and what is run there.
+struct Login {
+    target: SshTarget,
+    key: russh::keys::PublicKey,
+    signer: Arc<dyn SshSigner>,
     pinned_server: Option<russh::keys::PublicKey>,
     pinned_host: Option<PublicKey>,
     floti: Floti,
@@ -271,7 +315,8 @@ pub struct Connection {
 #[uniffi::export]
 impl Connection {
     /// A connection to make with [`connect`](Self::connect). `listener` is
-    /// told each state it comes to, its end last.
+    /// told each state it comes to, its end last. `signer` is asked only over
+    /// SSH.
     #[uniffi::constructor]
     pub fn new(
         options: ConnectOptions,
@@ -283,7 +328,7 @@ impl Connection {
         connection
     }
 
-    /// Connects: the SSH login, the Noise handshake and `hello`. It is made
+    /// Connects: the way there, the Noise handshake and `hello`. It is made
     /// once; the app tries again with another `Connection`.
     pub async fn connect(&self) -> Result<Connected, ConnectError> {
         let setup = lock(&self.setup).take().ok_or_else(|| {
@@ -474,7 +519,7 @@ impl Connection {
             me: Weak::clone(me),
             host_id: options.host_id.clone(),
             way: OnceLock::new(),
-            at: options.host.clone(),
+            at: options.reach.at().to_owned(),
             setup: Mutex::new(Some(Setup::from_options(options, signer, only_running))),
             shared: Arc::new(shared),
             steps: Arc::default(),
@@ -520,11 +565,12 @@ impl Connection {
         }
         let Open {
             ssh,
+            way,
             incoming,
             outgoing,
             connected,
         } = open;
-        if let Some(way) = ssh.way() {
+        if let Some(way) = way {
             let _ = self.way.set(way);
         }
         let shared = &self.shared;
@@ -555,16 +601,18 @@ impl Connection {
             }
         }
         let options = ConnectOptions {
-            host: "studio".to_owned(),
-            port: 22,
-            user: "me".to_owned(),
-            ssh_public_point: Vec::new(),
+            reach: Reach::Ssh {
+                host: "studio".to_owned(),
+                port: 22,
+                user: "me".to_owned(),
+                public_point: Vec::new(),
+                floti_path: None,
+                route: None,
+            },
             device_key: Vec::new(),
             device_name: None,
             capabilities: Vec::new(),
             pins: Pins::default(),
-            floti_path: None,
-            route: None,
             host_id: None,
         };
         let (connection, _told) = Self::to_make(options, Arc::new(NoKey), false);
@@ -649,7 +697,9 @@ impl Stream {
 
 /// A connection made, and nothing yet reading from it.
 struct Open {
-    ssh: SshSession,
+    /// The login it goes over, if any, which ends with it.
+    ssh: Option<SshSession>,
+    way: Option<Way>,
     incoming: Incoming,
     outgoing: Outgoing,
     connected: Connected,
@@ -662,34 +712,49 @@ impl Setup {
         only_running: bool,
     ) -> Result<Self, ConnectError> {
         let ConnectOptions {
-            host,
-            port,
-            user,
-            ssh_public_point,
+            reach,
             device_key,
             device_name,
             capabilities,
             pins,
-            floti_path,
-            route,
             host_id: _,
         } = options;
-        Ok(Self {
-            device: device_key_pair(&Zeroizing::new(device_key))?,
-            target: SshTarget {
+        let at = reach.at().to_owned();
+        let pinned_host = parse_pin(pins.floti_host_key.as_deref(), "Floti host key")?;
+        let to = match reach {
+            Reach::Ssh {
                 host,
                 port,
                 user,
-                route: route.map(Into::into),
+                public_point,
+                floti_path,
+                route,
+            } => To::Ssh(Box::new(Login {
+                target: SshTarget {
+                    host,
+                    port,
+                    user,
+                    route: route.map(Into::into),
+                },
+                key: ssh_public_key(&public_point).map_err(invalid)?,
+                signer,
+                pinned_server: parse_pin(pins.ssh_host_key.as_deref(), "SSH host key")?,
+                pinned_host,
+                floti: Floti::first(floti_path).map_err(invalid)?,
+                only_running,
+            })),
+            Reach::Door { door, secret } => To::Door {
+                door: DoorTarget::new(door, secret)?,
+                host: pinned_host
+                    .ok_or_else(|| invalid("no key is pinned for the host behind the door"))?,
             },
-            ssh_key: ssh_public_key(&ssh_public_point).map_err(invalid)?,
-            signer,
+        };
+        Ok(Self {
+            at,
+            to,
+            device: device_key_pair(&Zeroizing::new(device_key))?,
             device_name,
             capabilities,
-            pinned_server: parse_pin(pins.ssh_host_key.as_deref(), "SSH host key")?,
-            pinned_host: parse_pin(pins.floti_host_key.as_deref(), "Floti host key")?,
-            floti: Floti::first(floti_path).map_err(invalid)?,
-            only_running,
         })
     }
 }
@@ -699,7 +764,7 @@ async fn open_in_time(
     shared: Arc<Shared>,
     steps: Arc<Steps>,
 ) -> Result<Open, ConnectError> {
-    let at = setup.target.at().to_owned();
+    let at = setup.at.clone();
     in_time(open(setup, &shared, &steps), &steps, at).await
 }
 
@@ -716,23 +781,91 @@ async fn in_time<T>(
 
 async fn open(setup: Setup, shared: &Shared, steps: &Steps) -> Result<Open, ConnectError> {
     let Setup {
-        target,
-        ssh_key,
-        signer,
+        at,
+        to,
         device,
         device_name,
         capabilities,
+    } = setup;
+    let Proven {
+        host,
+        mut incoming,
+        mut outgoing,
+        ssh,
+        way,
+        floti_path,
+    } = match to {
+        To::Ssh(login) => over_ssh(*login, &device, shared, steps).await?,
+        To::Door { door, host } => by_door(&door, host, &device, shared, steps).await?,
+    };
+    // Only a host that has proven its key is pinned, and so is the server
+    // that led to it.
+    let server = ssh.as_ref().map(SshSession::server_key);
+    let pins = Pins {
+        ssh_host_key: server
+            .map(russh::keys::PublicKey::to_openssh)
+            .transpose()
+            .map_err(invalid)?,
+        floti_host_key: Some(host.to_hex()),
+    };
+    let fingerprints = Fingerprints {
+        ssh_host_key: server.map(fingerprint),
+        floti_host_key: host.fingerprint(),
+    };
+    steps.begin(Step::Welcome);
+    let welcome: Welcome =
+        say_hello(&mut incoming, &mut outgoing, device_name, capabilities, &at).await?;
+    let welcome_json = serde_json::to_string(&welcome).map_err(|err| ConnectError::Failed {
+        at,
+        reason: err.to_string(),
+    })?;
+    Ok(Open {
+        ssh,
+        way,
+        incoming,
+        outgoing,
+        connected: Connected {
+            pins,
+            fingerprints,
+            floti_path,
+            welcome_json,
+        },
+    })
+}
+
+/// A host that has proven its key, and how it was come to.
+struct Proven {
+    host: PublicKey,
+    incoming: Incoming,
+    outgoing: Outgoing,
+    ssh: Option<SshSession>,
+    way: Option<Way>,
+    floti_path: Option<String>,
+}
+
+/// Logs in on the host's computer, and goes to the host through the floti
+/// there.
+async fn over_ssh(
+    login: Login,
+    device: &KeyPair,
+    shared: &Shared,
+    steps: &Steps,
+) -> Result<Proven, ConnectError> {
+    let Login {
+        target,
+        key,
+        signer,
         pinned_server,
         pinned_host,
         mut floti,
         only_running,
-    } = setup;
+    } = login;
     let at = target.at();
-    let ssh = SshSession::open(&target, pinned_server, ssh_key, signer, steps).await?;
+    let ssh = SshSession::open(&target, pinned_server, key, signer, steps).await?;
     shared.logged_in();
     steps.begin(Step::Floti);
-    let (host, mut incoming, mut outgoing) = loop {
-        let missing = match reach_host(&ssh, &floti, &device, pinned_host, only_running, at).await {
+    let (host, incoming, outgoing) = loop {
+        let missing = match reach_host(&ssh, &floti, device, pinned_host, only_running, at).await {
             Err(error @ ConnectError::FlotiNotFound { .. }) => error,
             reached => break reached?,
         };
@@ -742,34 +875,53 @@ async fn open(setup: Setup, shared: &Shared, steps: &Steps) -> Result<Open, Conn
             None => return Err(missing),
         };
     };
-    // Only a host that has proven its key is pinned, and so is the server
-    // that led to it.
-    let pins = Pins {
-        ssh_host_key: Some(ssh.server_key().to_openssh().map_err(invalid)?),
-        floti_host_key: Some(host.key().to_hex()),
-    };
-    let fingerprints = Fingerprints {
-        ssh_host_key: fingerprint(ssh.server_key()),
-        floti_host_key: host.key().fingerprint(),
-    };
-    steps.begin(Step::Welcome);
-    let welcome: Welcome =
-        say_hello(&mut incoming, &mut outgoing, device_name, capabilities, at).await?;
-    let welcome_json = serde_json::to_string(&welcome).map_err(|err| ConnectError::Failed {
-        at: at.to_owned(),
-        reason: err.to_string(),
-    })?;
-    Ok(Open {
-        ssh,
+    Ok(Proven {
+        host: host.key(),
         incoming,
         outgoing,
-        connected: Connected {
-            pins,
-            fingerprints,
-            floti_path: floti.path().map(str::to_owned),
-            welcome_json,
-        },
+        way: ssh.way(),
+        ssh: Some(ssh),
+        floti_path: floti.path().map(str::to_owned),
     })
+}
+
+/// Goes to the host by its own `door`, held to the key `host`. It is the answer
+/// to the handshake that says whether the phone is let in.
+async fn by_door(
+    door: &DoorTarget,
+    host: PublicKey,
+    device: &KeyPair,
+    shared: &Shared,
+    steps: &Steps,
+) -> Result<Proven, ConnectError> {
+    let (output, input, way) = door.reach(steps).await?;
+    shared.logged_in();
+    steps.begin(Step::Floti);
+    let held = HostKey::Pinned(host);
+    let through = (Output::Door(output), Input::Door(input));
+    let shaken = handshake(through, device, &held, door::AT).await;
+    let (incoming, outgoing) = shaken.map_err(|unfinished| match unfinished {
+        Unfinished::Failed(error) => error,
+        Unfinished::NotProven => held.not_proven(None, door::AT),
+        Unfinished::ClosedByHost => closed_early(door::AT),
+    })?;
+    Ok(Proven {
+        host,
+        incoming,
+        outgoing,
+        ssh: None,
+        way: Some(way),
+        floti_path: None,
+    })
+}
+
+/// The host ended the connection in the middle of the handshake, and says
+/// nothing of why. It is one to try again.
+fn closed_early(at: &str) -> ConnectError {
+    ConnectError::Failed {
+        at: at.to_owned(),
+        reason: "the host closed the connection before it answered".to_owned(),
+    }
 }
 
 /// Runs `floti` there, and the handshake with the host through it: held to
@@ -801,10 +953,7 @@ async fn reach_host(
         // A host that cannot say its key now is one to try again.
         Err(Unfinished::ClosedByHost) => Err(match another_key(ssh, floti, &host, at).await {
             Some(now) => host.not_proven(Some(now), at),
-            None => ConnectError::Failed {
-                at: at.to_owned(),
-                reason: "the host closed the connection before it answered".to_owned(),
-            },
+            None => closed_early(at),
         }),
     }
 }
@@ -889,15 +1038,11 @@ async fn read(mut incoming: Incoming, shared: Arc<Shared>) {
             Ok(Some(message)) => match shared.with(|router| router.receive(message)) {
                 Some(Ok(())) => {}
                 Some(Err(reason)) => break CloseReason::Lost { reason },
-                None => return,
+                // It was closed from here. The host may still be reading.
+                None => return incoming.drain().await,
             },
-            Ok(None) if incoming.closed_by_host() => break CloseReason::HostClosed,
-            Ok(None) => {
-                break CloseReason::Lost {
-                    reason: "the SSH connection ended".to_owned(),
-                };
-            }
-            Err(reason) => break CloseReason::Lost { reason },
+            Ok(None) => break incoming.close_reason(None),
+            Err(reason) => break incoming.close_reason(Some(reason)),
         }
     };
     shared.end(reason);
@@ -934,9 +1079,9 @@ async fn keep_asking(connection: Weak<Shared>) {
     }
 }
 
-/// Writes until the connection ends. It holds the SSH login, which ends with
-/// it.
-async fn write(ssh: SshSession, mut outgoing: Outgoing, shared: Arc<Shared>) {
+/// Writes until the connection ends. It holds the SSH login, if there is one,
+/// which ends with it.
+async fn write(ssh: Option<SshSession>, mut outgoing: Outgoing, shared: Arc<Shared>) {
     loop {
         let next = match &mut *shared.lock() {
             Phase::Ready(router) => router.next_message(),
@@ -969,7 +1114,9 @@ async fn write(ssh: SshSession, mut outgoing: Outgoing, shared: Arc<Shared>) {
         }
     }
     outgoing.finish().await;
-    ssh.close().await;
+    if let Some(ssh) = ssh {
+        ssh.close().await;
+    }
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

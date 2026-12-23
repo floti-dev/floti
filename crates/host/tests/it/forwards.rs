@@ -226,7 +226,7 @@ async fn s2_a_port_the_session_does_not_listen_on_is_refused_in_a_sentence_and_o
     assert_eq!(
         reason,
         format!(
-            "Session {unknown} is not running on this Floti host, so its port {port} is not forwarded."
+            "Session {unknown} is not running on this host, so its port {port} is not forwarded."
         )
     );
 
@@ -236,9 +236,7 @@ async fn s2_a_port_the_session_does_not_listen_on_is_refused_in_a_sentence_and_o
     let reason = client.wait_stream_closed(23).await.expect("a sentence");
     assert_eq!(
         reason,
-        format!(
-            "Session {id} is not running on this Floti host, so its port {port} is not forwarded."
-        )
+        format!("Session {id} is not running on this host, so its port {port} is not forwarded.")
     );
     assert!(client.stream_bytes(23).is_empty());
 
@@ -288,9 +286,7 @@ async fn s3_a_forward_closes_when_its_session_ends_and_is_not_opened_again() {
     let reason = client.wait_stream_closed(32).await.expect("a sentence");
     assert_eq!(
         reason,
-        format!(
-            "Session {id} is not running on this Floti host, so its port {port} is not forwarded."
-        )
+        format!("Session {id} is not running on this host, so its port {port} is not forwarded.")
     );
 
     host.stop(HostStopReason::Stop).await;

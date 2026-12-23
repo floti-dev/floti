@@ -69,7 +69,7 @@ describe('StartupWaiting', () => {
   it('says it waits for the host, and repeats no reason and offers no fix', () => {
     const { container } = render(<StartupWaiting hostName="this PC’s host" />)
     expect(screen.getByRole('status').textContent).toBe(
-      'Waiting for this PC’s host…Your projects and sessions will appear when the host connects.'
+      'Waiting for this PC’s host…'
     )
     expect(container.querySelector('button')).toBeNull()
   })
@@ -101,7 +101,7 @@ describe('StartupSteps', () => {
     const { container } = render(<StartupSteps step={null} />)
     expect(screen.getByRole('status', { name: 'Starting Floti' })).toBeTruthy()
     expect(rows(container)).toEqual(['preparing:current', 'connecting:next'])
-    expect(current(container)?.textContent).toBe('Preparing floti')
+    expect(current(container)?.textContent).toBe('Installing this PC’s host')
   })
 
   it('lists each step with the one under way marked and the ones before it checked', () => {
@@ -114,13 +114,13 @@ describe('StartupSteps', () => {
 
     rerender(<StartupSteps step={at('starting')} />)
     expect(rows(container)).toEqual(['preparing:done', 'connecting:done', 'starting:current'])
-    expect(current(container)?.textContent).toBe('Starting floti host')
+    expect(current(container)?.textContent).toBe('Starting this PC’s host')
   })
 
   it('says which floti an update restarts the host onto', () => {
     const { container } = render(<StartupSteps step={updating('3.0.0-preview.2')} />)
     expect(rows(container)).toEqual(['preparing:done', 'connecting:done', 'updating:current'])
-    expect(current(container)?.textContent).toBe('Updating this PC’s host to floti 3.0.0-preview.2')
+    expect(current(container)?.textContent).toBe('Updating this PC’s host to 3.0.0-preview.2')
   })
 
   it('checks every step on ready, keeping the host it started listed, while the layout is on its way', () => {
@@ -137,9 +137,9 @@ describe('StartupSteps', () => {
   })
 
   it.each([
-    ['preparing', at('preparing'), 'Installing the local host'],
+    ['preparing', at('preparing'), 'Installing this PC’s host'],
     ['connecting', at('connecting'), 'Waiting for this PC’s host to answer'],
-    ['starting', at('starting'), 'Waiting for floti host to start'],
+    ['starting', at('starting'), 'Waiting for this PC’s host to start'],
     ['updating', updating('3.0.0'), 'Waiting for the old host to hand over its sessions']
   ])('says what %s waits on, and for how long, once it has run a few seconds', (_name, step, words) => {
     const { container } = render(<StartupSteps step={step} />)
@@ -163,12 +163,12 @@ describe('StartupSteps', () => {
     rerender(<StartupSteps step={at('starting', T0 + 5000)} />)
     expect(waiting(container)).toBeNull()
     act(() => vi.advanceTimersByTime(LONG_STEP_MS))
-    expect(waiting(container)).toBe('Waiting for floti host to start · 4 s')
+    expect(waiting(container)).toBe('Waiting for this PC’s host to start · 4 s')
   })
 
   it('counts from when main began the step, for a window that opened partway through it', () => {
     vi.setSystemTime(T0 + 12_000)
     const { container } = render(<StartupSteps step={at('starting')} />)
-    expect(waiting(container)).toBe('Waiting for floti host to start · 12 s')
+    expect(waiting(container)).toBe('Waiting for this PC’s host to start · 12 s')
   })
 })

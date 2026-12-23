@@ -135,7 +135,6 @@ export function FileView({
   if (!view.exists) {
     return (
       <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="File moved or deleted">
-        Floti reloads this file if it comes back at the same path.
         {handOff}
       </Notice>
     )
@@ -143,7 +142,7 @@ export function FileView({
   if (view.binary) {
     return (
       <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="Not a text file">
-        {formatBytes(view.size)} of binary content. Open it in the program it belongs to.
+        {formatBytes(view.size)} of binary content.
         {handOff}
       </Notice>
     )
@@ -151,7 +150,7 @@ export function FileView({
   if (view.tooLarge) {
     return (
       <Notice icon={<DocIcon width={18} height={18} className="text-fg-subtle" />} title="Too large to read here">
-        {formatBytes(view.size)} - past what this view reads without freezing the window.
+        {formatBytes(view.size)}
         {handOff}
       </Notice>
     )
@@ -181,13 +180,13 @@ export function FileView({
           Ln {caret.line}, Col {caret.column}
         </span>
         <span>{languageName(status?.language ?? 'plaintext')}</span>
-        {view.eol !== null && <span title="How this file ends its lines">{view.eol === 'mixed' ? 'Mixed line endings' : view.eol}</span>}
+        {view.eol !== null && <span title="Line endings">{view.eol === 'mixed' ? 'Mixed line endings' : view.eol}</span>}
         <span className="flex-1" />
         <button
           type="button"
           aria-pressed={wrap}
           onClick={() => onWrapChange(!wrap)}
-          title={wrap ? 'Long lines wrap - click to scroll them instead' : 'Long lines scroll - click to wrap them'}
+          title={wrap ? 'Turn off line wrapping' : 'Wrap long lines'}
           className={cn(
             'flex h-5 items-center gap-1 rounded-xs px-1 transition-colors hover:bg-hover hover:text-fg',
             wrap && 'text-accent-text'
@@ -196,7 +195,7 @@ export function FileView({
           <WrapIcon width={11} height={11} />
           Wrap
         </button>
-        <span title="Read here, edit in VS Code">Read only</span>
+        <span>Read only</span>
       </footer>
     </div>
   )
@@ -321,7 +320,7 @@ export function FileActions({
         type="button"
         onClick={onOpenInEditor ?? undefined}
         disabled={onOpenInEditor === null}
-        title={onOpenInEditor === null ? 'VS Code is not installed on this machine' : 'Open in VS Code at the current line'}
+        title={onOpenInEditor === null ? 'VS Code is not installed on this PC' : 'Open in VS Code at the current line'}
         className={cn(
           'flex h-[26px] items-center gap-1.5 rounded-well border border-border-strong px-2 text-[12px] text-fg transition-colors',
           'hover:bg-hover disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent'

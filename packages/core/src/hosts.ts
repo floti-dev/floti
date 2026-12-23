@@ -372,7 +372,7 @@ export function sshTargetProblem(target: unknown): string | null {
   if (typeof target !== 'string' || target === '') return 'Type the ssh target, such as build-box or you@build-box.'
   if (target.length > SSH_TARGET_MAX) return `An ssh target is at most ${String(SSH_TARGET_MAX)} characters.`
   if (/[\s\p{Cc}]/u.test(target)) return 'An ssh target has no spaces in it.'
-  if (target.startsWith('-')) return 'An ssh target cannot start with a dash: ssh would read it as an option.'
+  if (target.startsWith('-')) return 'An ssh target cannot start with a dash.'
   return null
 }
 
@@ -418,7 +418,7 @@ function nameProblem(name: unknown): string | null {
   if (typeof name !== 'string' || name.trim() === '') return 'Give the host a name.'
   if (name !== name.trim()) return 'A host’s name has no spaces around it.'
   if (name.length > REMOTE_HOST_NAME_MAX) return `A host’s name is at most ${String(REMOTE_HOST_NAME_MAX)} characters.`
-  if (name.toLowerCase() === LOCAL_HOST_LABEL.toLowerCase()) return `${LOCAL_HOST_LABEL} is this computer’s own host.`
+  if (name.toLowerCase() === LOCAL_HOST_LABEL.toLowerCase()) return `${LOCAL_HOST_LABEL} is taken. Give the host another name.`
   return null
 }
 

@@ -155,7 +155,7 @@ describe('ProjectPane - what each agent CLI keeps in the folder', () => {
 
   it('says no agent CLI keeps anything in a folder with none of their files', () => {
     renderPane(project(false, { backends: [] }))
-    expect(screen.getByText('No program keeps anything in this folder.')).toBeTruthy()
+    expect(screen.getByText('No program has configuration here.')).toBeTruthy()
     expect(screen.getByText(/nothing here to load/)).toBeTruthy()
     expect(screen.queryByText('skills')).toBeNull()
   })

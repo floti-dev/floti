@@ -65,7 +65,7 @@ describe('the artifact scheme', () => {
     serveArtifactsFrom((url) => {
       asked.push(url)
       if (url.endsWith('/missing.js')) return Promise.resolve({ status: 404, headers: [], body: new Uint8Array() })
-      if (url.endsWith('/broken.js')) return Promise.reject(new Error('The connection to the local host was closed.'))
+      if (url.endsWith('/broken.js')) return Promise.reject(new Error('The connection to the host was closed.'))
       return Promise.resolve({
         status: 200,
         headers: [
@@ -88,7 +88,7 @@ describe('the artifact scheme', () => {
       expect((await serve('floti-content://artifact/tok/missing.js')).status).toBe(404)
       const broken = await serve('floti-content://artifact/tok/broken.js')
       expect(broken.status).toBe(502)
-      expect(await broken.text()).toMatch(/local host was closed/)
+      expect(await broken.text()).toMatch(/connection to the host was closed/)
       expect(asked[0]).toBe('floti-content://artifact/tok/report.html')
     } finally {
       serveArtifactsFrom(null)

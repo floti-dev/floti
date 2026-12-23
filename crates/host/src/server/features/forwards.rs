@@ -155,14 +155,14 @@ impl Inner {
         let addresses: Vec<String> = held.into_iter().flat_map(|held| held.addresses).collect();
         loopback_target(&addresses, port).ok_or_else(|| {
             format!(
-                "Session {id}'s port {port} is not open on this host's loopback address, so it is not forwarded."
+                "Session {id}'s port {port} is not open on localhost on this host, so it is not forwarded."
             )
         })
     }
 }
 
 fn not_running(id: u64, port: u16) -> String {
-    format!("Session {id} is not running on this Floti host, so its port {port} is not forwarded.")
+    format!("Session {id} is not running on this host, so its port {port} is not forwarded.")
 }
 
 /// Whether session `id` is running: still in the host's list, and its row
@@ -244,7 +244,7 @@ async fn connect_unless_ended<T>(
         return Err(ended_sentence(id));
     }
     Err(format!(
-        "Could not connect to port {port} on this host's loopback address: {err}."
+        "Could not connect to port {port} on localhost on this host: {err}."
     ))
 }
 
@@ -397,7 +397,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(
-            why.starts_with("Could not connect to port 5173 on this host's loopback address: "),
+            why.starts_with("Could not connect to port 5173 on localhost on this host: "),
             "{why}"
         );
     }

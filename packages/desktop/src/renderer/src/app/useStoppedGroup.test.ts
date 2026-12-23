@@ -141,7 +141,7 @@ describe("the Stopped group", () => {
     expect(raiseUndo).toHaveBeenCalledTimes(1);
     const [title, detail, undo] = raiseUndo.mock.calls[0]!;
     expect(title).toBe("Stopped sessions dismissed");
-    expect(detail).toBe("2 sessions the stop took are no longer at the top of History.");
+    expect(detail).toBe("2 sessions no longer at the top of History.");
     await act(async () => {
       expect(await undo()).toBeNull();
     });
@@ -194,7 +194,7 @@ describe("the Stopped group", () => {
     expect(dismissUnread).toHaveBeenCalledTimes(1);
     expect(raiseUndo).toHaveBeenCalledTimes(1);
     const [, detail, undo] = raiseUndo.mock.calls[0]!;
-    expect(detail).toBe("Floti couldn’t load the interrupted sessions. They are no longer pinned at the top of History.");
+    expect(detail).toBe("They are no longer at the top of History.");
     expect(readAgain).not.toHaveBeenCalled();
     await act(async () => {
       await undo();

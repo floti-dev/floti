@@ -303,9 +303,10 @@ signature covers the file as changed. Neither rebuilds anything, and both do
 nothing on Windows and Linux.
 
 The icon is `build/icon.icns`, rendered by `pnpm icon` from the same artwork
-as the .ico (`assets/brand/mark-colour-circle.svg`) and committed beside it.
-Its large sizes sit on Apple's icon grid (the artwork in the middle 824px of
-1024) so the mark stands the size of the icons around it in the Dock.
+as the .ico (the dragon of `assets/brand/mark-colour.svg`) and committed beside
+it, on a rounded square where the .ico has a circle. Its large sizes sit on
+Apple's icon grid (the artwork in the middle 824px of 1024) so it stands the
+size of the icons around it in the Dock.
 
 `pnpm verify:mac-artifact` opens the dmg and the zip a person downloads and
 checks the Floti.app in each: an arm64 executable, a signature that verifies and
@@ -436,10 +437,9 @@ folder (design I12, `src/main/dataFolder.ts`), so its Chromium profile and
   `floti update-stop "%LOCALAPPDATA%\Floti\desktop\host-client" --ask`
   connects with the desktop's client folder keys, as `floti bridge` does, so the device key never leaves
   that process, and it never pins a host. When the host runs sessions it
-  prints the question ("Installing this update stops the local host on this
-  PC, ending 2 sessions. Floti offers them back when it next starts.") and the
-  installer shows it with OK and Cancel. Cancel quits the installer and every
-  session keeps running; OK runs `--stop`, which stops the host for an update
+  prints the question ("Installing this update stops this PC's host, ending 2
+  sessions.") and the installer shows it with OK and Cancel. Cancel quits the
+  installer and every session keeps running; OK runs `--stop`, which stops the host for an update
   (`HostStopReason::Update`: the sessions end with their rows left running,
   so Floti's next start offers them back once) and returns once the host has
   exited. A host running no session (status 7) is stopped the same way with
@@ -1755,8 +1755,9 @@ family is on. Floti's own process listens on `127.0.0.1` only for a port you
 forwarded from a session on another computer, and closes it when that session
 ends. With Reach this computer from anywhere on, the host also has a UDP port
 other computers can send to, so that your phone can connect directly: it leads
-to this computer's own SSH server and to nothing else, and only for a phone
-that has the address the host gave it.
+to this computer's own SSH server, only for a phone that has the address the
+host gave it, and to the host itself, only for a phone you added with a code
+the host showed.
 
 The tools are the browser pane's (`floti-browser`), the session-awareness tools
 (`floti-sessions`), the child-session tools (`floti-agents`) and each

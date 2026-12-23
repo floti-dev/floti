@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react'
+import { useState, type JSX, type ReactNode } from 'react'
 import { Chip } from './Chip'
 import { Action, Divider, Group } from './SettingsKit'
 
@@ -16,6 +16,10 @@ import { Action, Divider, Group } from './SettingsKit'
  * connections to that host at once and ends none of its sessions; keeping a
  * lost device out for good is the user's login's job (its SSH key). This
  * device's own row is marked and has no Disconnect.
+ *
+ * A phone added by a code is let in by the host itself, so it stays on the list
+ * while it is away, with when it was last there, and has Remove. Add a phone
+ * opens the code's dialog, on a host that knows such phones.
  */
 
 /** A device attached to a host now. */
@@ -28,6 +32,15 @@ export interface SettingsAttachedDevice {
   since: string
 }
 
+/** A phone a host lets in because it was added by a code. */
+export interface SettingsPhone {
+  /** Its fingerprint, the one it is attached under while it is connected. */
+  id: string
+  name: string
+  /** When it was last connected, as RFC 3339 text. */
+  lastSeen: string
+}
+
 /** One host as Settings > Devices draws it. */
 export interface SettingsDevicesHost {
   id: string
@@ -38,6 +51,8 @@ export interface SettingsDevicesHost {
   thisDevice: string | null
   /** Who is attached now; null until the host has said. */
   attached: readonly SettingsAttachedDevice[] | null
+  /** The phones added there by a code; null on a host that knows none, or has not said. */
+  phones: readonly SettingsPhone[] | null
   /** Why who is attached cannot be shown. */
   error: string | null
 }
@@ -47,7 +62,13 @@ export interface DevicesSettingsProps {
   hosts: readonly SettingsDevicesHost[]
   /** Closes every connection of `device` to host `host`; answers the sentence to show when it could not. */
   onDisconnect: (host: string, device: SettingsAttachedDevice) => Promise<string | null>
+  /** Takes the phone `id` off host `host`'s list; answers the sentence to show when it could not. */
+  onRemovePhone: (host: string, id: string) => Promise<string | null>
+  /** The dialog that adds a phone to host `host`, mounted while it is open. */
+  renderAddPhone: (host: string, onClose: () => void) => ReactNode
 }
+
+type HostActions = Omit<DevicesSettingsProps, 'hosts'>
 
 /** A moment as this computer writes dates, to the minute. */
 function when(text: string): string {
@@ -62,25 +83,21 @@ function when(text: string): string {
 /** Where a device is, from the host's side. */
 function whereFrom(away: boolean, host: SettingsDevicesHost): string {
   if (away) return 'From another computer'
-  return host.thisComputer ? 'On this computer' : 'On the host’s computer'
+  return host.thisComputer ? 'On this PC' : 'On the host’s computer'
 }
 
-export function DevicesSettings({ hosts, onDisconnect }: DevicesSettingsProps): JSX.Element {
+export function DevicesSettings({ hosts, ...actions }: DevicesSettingsProps): JSX.Element {
   return (
-    <Group
-      name="devices"
-      title="Devices"
-      hint="The devices connected to each host. Disconnecting a device closes its connections to that host. Its sessions keep running."
-    >
+    <Group name="devices" title="Devices">
       {hosts.length === 0 && (
         <p data-settings-devices-none className="py-1.5 text-[12px] text-fg-muted">
-          No host is connected now.
+          No host is connected.
         </p>
       )}
       {hosts.map((host, index) => (
         <div key={host.id}>
           {index > 0 && <Divider />}
-          <HostDevices host={host} onDisconnect={onDisconnect} />
+          <HostDevices host={host} {...actions} />
         </div>
       ))}
     </Group>
@@ -89,11 +106,26 @@ export function DevicesSettings({ hosts, onDisconnect }: DevicesSettingsProps): 
 
 function HostDevices({
   host,
-  onDisconnect
-}: { host: SettingsDevicesHost } & Pick<DevicesSettingsProps, 'onDisconnect'>): JSX.Element {
+  onDisconnect,
+  onRemovePhone,
+  renderAddPhone
+}: { host: SettingsDevicesHost } & HostActions): JSX.Element {
+  const [adding, setAdding] = useState(false)
+  const phones = host.phones ?? []
+  const attached = host.attached ?? []
+  const away = phones.filter((phone) => !attached.some((device) => device.fingerprint === phone.id))
+  const remove = (id: string) => () => onRemovePhone(host.id, id)
   return (
     <section data-settings-devices-host={host.id} aria-label={host.name} className="py-2">
-      <h3 className="font-mono text-[12.5px] text-fg">{host.name}</h3>
+      <div className="flex min-w-0 items-center justify-between gap-2.5">
+        <h3 className="min-w-0 truncate font-mono text-[12.5px] text-fg">{host.name}</h3>
+        {host.phones !== null && (
+          <Action data-settings-add-phone={host.id} onClick={() => setAdding(true)}>
+            Add a phone
+          </Action>
+        )}
+      </div>
+      {adding && renderAddPhone(host.id, () => setAdding(false))}
       {host.error !== null ? (
         <p data-settings-devices-error className="mt-1 text-[12px] text-fg-muted">
           {host.error}
@@ -102,13 +134,31 @@ function HostDevices({
         <p className="mt-1 text-[12px] text-fg-muted">Looking…</p>
       ) : (
         <ul data-settings-attached-list={host.id} className="mt-1 flex flex-col">
-          {host.attached.map((device) => (
-            <AttachedRow
-              key={device.fingerprint}
-              host={host}
-              device={device}
-              mine={device.fingerprint === host.thisDevice}
-              onDisconnect={onDisconnect}
+          {attached.map((device) => {
+            const mine = device.fingerprint === host.thisDevice
+            return (
+              <DeviceRow
+                key={device.fingerprint}
+                name={device.name}
+                fingerprint={device.fingerprint}
+                mine={mine}
+                since={`Since ${when(device.since)}`}
+                where={whereFrom(device.away, host)}
+                onDisconnect={mine ? null : () => onDisconnect(host.id, device)}
+                onRemove={phones.some((phone) => phone.id === device.fingerprint) ? remove(device.fingerprint) : null}
+              />
+            )
+          })}
+          {away.map((phone) => (
+            <DeviceRow
+              key={phone.id}
+              name={phone.name}
+              fingerprint={phone.id}
+              mine={false}
+              since={`Last seen ${when(phone.lastSeen)}`}
+              where={null}
+              onDisconnect={null}
+              onRemove={remove(phone.id)}
             />
           ))}
         </ul>
@@ -117,50 +167,65 @@ function HostDevices({
   )
 }
 
-function AttachedRow({
-  host,
-  device,
+/** A device attached now, or a phone that was added and is away. */
+function DeviceRow({
+  name,
+  fingerprint,
   mine,
-  onDisconnect
+  since,
+  where,
+  onDisconnect,
+  onRemove
 }: {
-  host: SettingsDevicesHost
-  device: SettingsAttachedDevice
+  name: string
+  fingerprint: string
   mine: boolean
-} & Pick<DevicesSettingsProps, 'onDisconnect'>): JSX.Element {
+  since: string
+  where: string | null
+  /** Null for this device's own row, and for a phone that is away. */
+  onDisconnect: (() => Promise<string | null>) | null
+  /** Null for a device that was not added by a code. */
+  onRemove: (() => Promise<string | null>) | null
+}): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const disconnect = (): void => {
+  const run = (action: () => Promise<string | null>) => (): void => {
     setBusy(true)
     setError(null)
-    void onDisconnect(host.id, device).then((problem) => {
+    void action().then((problem) => {
       setBusy(false)
       setError(problem)
     })
   }
   return (
     <li
-      data-settings-attached={device.fingerprint}
+      data-settings-attached={fingerprint}
       data-settings-attached-mine={mine ? 'true' : undefined}
-      aria-label={device.name}
+      aria-label={name}
       className="py-1.5"
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        <span className="min-w-0 truncate text-[12.5px] text-fg">{device.name}</span>
+        <span className="min-w-0 truncate text-[12.5px] text-fg">{name}</span>
         {mine && <Chip tone="accent">This device</Chip>}
         <span className="flex-1" />
         <span data-settings-attached-since className="text-[11.5px] text-fg-subtle">
-          Since {when(device.since)}
+          {since}
         </span>
-        {!mine && (
-          <Action data-settings-attached-disconnect={device.fingerprint} disabled={busy} onClick={disconnect}>
+        {onDisconnect !== null && (
+          <Action data-settings-attached-disconnect={fingerprint} disabled={busy} onClick={run(onDisconnect)}>
             Disconnect
+          </Action>
+        )}
+        {onRemove !== null && (
+          <Action data-settings-phone-remove={fingerprint} disabled={busy} onClick={run(onRemove)}>
+            Remove
           </Action>
         )}
       </div>
       <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-[11px] text-fg-subtle">
-        <span data-settings-attached-where>{whereFrom(device.away, host)}</span>
+        {where !== null && <span data-settings-attached-where>{where}</span>}
         <span data-settings-attached-fingerprint className="font-mono select-text">
-          {device.fingerprint}
+          {fingerprint}
         </span>
       </p>
       {error !== null && (

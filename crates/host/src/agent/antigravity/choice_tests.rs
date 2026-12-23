@@ -259,9 +259,7 @@ fn without_its_onboarding_it_is_not_set_up_and_its_sign_in_is_not_asked() {
     assert!(!found.state.runnable());
     assert_eq!(
         found.reason("Antigravity").as_deref(),
-        Some(
-            "Antigravity has not finished its own setup on this host (run agy once there to finish its setup)"
-        )
+        Some("Antigravity is not set up on this host (run agy once there)")
     );
     assert!(agy.asked().is_empty(), "{:?}", agy.asked());
 
@@ -331,6 +329,6 @@ fn setup_lists_it_with_its_version_and_outside_the_range_a_launch_starts_with_no
     let status = crate::workspace::setup::backend_status(&agy.backend(), None).expect("a status");
     assert_eq!(
         status.error.as_deref(),
-        Some("Antigravity has not finished its own setup: run agy once in a terminal there.")
+        Some("Antigravity is not set up yet: run agy once in a terminal there.")
     );
 }

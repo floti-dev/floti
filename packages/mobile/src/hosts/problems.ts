@@ -4,8 +4,8 @@ import type { Host, HostProblem, KeyFailure } from '../runtime/types'
 export interface Explained {
   /** What is wrong, in one line. */
   readonly title: string
-  /** What the user can do, or what Floti does by itself. */
-  readonly todo: string
+  /** What the user can do, or what Floti does by itself, where the title does not say it. */
+  readonly todo?: string
   /** A command to run on that computer. */
   readonly command?: string
   /** The key a host had before and the one it has now, to compare. */
@@ -14,26 +14,32 @@ export interface Explained {
   readonly reason?: string
   /** The phone's key is what is missing there. */
   readonly needsKey?: boolean
+  /** A new code may put it right. */
+  readonly offersCode?: boolean
 }
 
 /** `retries` is false for a host that is tried only when the user asks, as one being added is. */
 export function explain(problem: HostProblem, host: Host, retries = true): Explained {
-  const { name, address } = host
+  const { name } = host
+  const user = host.address?.user ?? 'you'
   switch (problem.kind) {
     case 'noNetwork':
       return { title: 'No network', todo: retries ? 'Floti connects when it’s back.' : 'Connect this phone, then try again.' }
     case 'unreachable':
       return {
         title: `${name} didn’t answer`,
-        todo: 'Check that it’s on with SSH running, and that this phone is on its network or VPN.',
-        reason: problem.reason
+        todo: host.door
+          ? 'Check that it’s on and Floti is running. If its relay changed, scan a new code.'
+          : 'Check that it’s on with SSH running, and that this phone is on its network or VPN.',
+        reason: problem.reason,
+        offersCode: host.door !== undefined
       }
     case 'noCommonAlgorithm':
       return { title: `${name}’s SSH is too old`, todo: 'Update it, then try again.', reason: problem.reason }
     case 'sshKeyRefused':
       return {
         title: `${name} doesn’t know this phone`,
-        todo: `Add this phone’s key for ${address.user}, then try again.`,
+        todo: `Add this phone’s key for ${user}, then try again.`,
         needsKey: true
       }
     case 'sshHostKeyChanged':
@@ -60,13 +66,19 @@ export function explain(problem: HostProblem, host: Host, retries = true): Expla
         ]
       }
     case 'flotiNotFound':
-      return { title: `Floti isn’t installed for ${address.user} on ${name}`, todo: 'Get it from floti.dev, then try again.' }
+      return { title: `Floti isn’t installed for ${user} on ${name}`, todo: 'Get it from floti.dev, then try again.' }
     case 'noHostRunning':
       return { title: `Floti isn’t running on ${name}`, todo: 'Open it there, or run this.', command: 'floti host' }
     case 'versionMismatch':
       return problem.update === 'app'
         ? { title: 'This app needs an update', todo: `${name} runs a newer Floti.` }
         : { title: `Floti on ${name} needs an update`, todo: 'Run this there, then try again.', command: 'floti update' }
+    case 'notLetIn':
+      return { title: 'This phone was removed', offersCode: true }
+    case 'codeSpent':
+      return { title: 'This code was used or is too old', offersCode: true }
+    case 'hostFull':
+      return { title: `${name} has too many connections` }
     case 'signingFailed':
       return { title: 'This phone couldn’t use its key', todo: 'Unlock it, then try again.', reason: problem.reason }
     case 'hostClosed':

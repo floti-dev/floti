@@ -144,7 +144,7 @@ describe('a conversation read back', () => {
       onResume: undefined,
       prompts: [{ sessionId: 'c1', seq: 1, text: 'add rate limits', at: MESSAGES[0]!.at }]
     })
-    expect(document.body.textContent).toContain('Floti has no archive of this conversation. What you typed is kept.')
+    expect(document.body.textContent).toContain('Not archived. Only what you typed is left.')
     expect(document.body.textContent).toContain('add rate limits')
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull()
   })
@@ -190,6 +190,6 @@ describe('a parent’s tab', () => {
 
   it('says what it started could not be read, with the host’s sentence', () => {
     renderTab({ family: { error: 'database is locked' } })
-    expect(family().textContent).toBe('What it started could not be read: database is locked')
+    expect(family().textContent).toBe('Could not load the sessions it started. database is locked')
   })
 })

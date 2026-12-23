@@ -163,7 +163,7 @@ export function NewWorkspaceDialog({
         <p className="text-[11px] leading-[1.55] text-fg-muted">
           {host === undefined
             ? 'A workspace groups your projects, settings and sessions in one folder.'
-            : `Floti creates this folder on ${host}. Sessions run there, and your local files stay unchanged.`}
+            : `The folder is on ${host}, and its sessions run there.`}
         </p>
 
         <div
@@ -256,11 +256,9 @@ export function NewWorkspaceDialog({
               />
             )}
           </span>
-          <span className="mt-[5px] block text-[10px] text-fg-subtle">
-            {mode === 'new'
-              ? 'The workspace is created as a folder of this name inside it.'
-              : 'Nothing is moved or renamed.'}
-          </span>
+          {mode !== 'new' && (
+            <span className="mt-[5px] block text-[10px] text-fg-subtle">Nothing is moved or renamed.</span>
+          )}
         </label>
 
         {mode === 'new' && templates.length > 0 && (

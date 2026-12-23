@@ -662,7 +662,7 @@ async fn s7_a_host_with_no_node_runtime_starts_nothing_and_says_so() {
     assert_eq!(refused.code, PluginErrorCode::Service);
     assert_eq!(
         refused.message,
-        "this host has no Node runtime to run service/main.mjs on"
+        "this host has no Node to run service/main.mjs with"
     );
     assert_eq!(world.fake.count(), 0);
 }
@@ -804,7 +804,7 @@ async fn s8_a_command_that_is_not_on_this_computer_starts_nothing() {
     assert_eq!(refused.code, PluginErrorCode::Service);
     assert_eq!(
         refused.message,
-        "no-such-program-anywhere was not found on this computer"
+        "no-such-program-anywhere was not found on this host"
     );
     assert_eq!(world.fake.count(), 0);
 }

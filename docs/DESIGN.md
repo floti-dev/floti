@@ -383,6 +383,39 @@ overrides the gate; keep it.
   the loudest object on the pane and a state is not the loudest fact about the
   thing it describes.
 
+## 4b. Words
+
+The text of the app, in every label, description, dialog, error and empty
+screen. What agents read is written for them and is not held to this.
+
+- **A label is the thing's plain name**, the same everywhere: "Relay", not
+  "Your own relay"; "Update host" in Settings, the sidebar and the Sessions
+  page.
+- **No description where the label is enough.** "Resume sessions after a crash
+  without asking" has none.
+- **A description says the one thing needed to choose**, in one short
+  sentence: "Off, sessions can open every site the browser can."
+- **A subheader never repeats its header.** The Tools group has no line saying
+  it holds tools.
+- **While something is being done, the text is only the step**: "Loading
+  sessions…", "Reconnecting to build-box…".
+- **What will happen anyway is not said.** "Version 2.9 cannot keep these
+  sessions running." ends there, without what Floti offers afterwards.
+- **What an action does to something else is not said on the page.** Where the
+  action already has a confirmation dialog, it may be said there: Stop host's
+  says it ends sessions started from any device. A dialog is never added to
+  hold a text.
+- **A full sentence stays where a wrong choice loses work, ends sessions or
+  widens what agents or others can reach**: "Programs run with your account’s
+  permissions on this PC."
+- **An error says what went wrong and what to do, in the user's terms**:
+  "Floti could not find Codex. Install it, or locate it."
+- **An empty screen has a title**, and a sentence only when it says what to do:
+  "No pages open".
+- **No reassurance, metaphor, "X, not Y", lists of three for rhythm or em
+  dashes.** "Nothing is lost" is left out; where work is at risk, the text says
+  what is lost.
+
 ## 5. Patterns
 
 - **List rows**: two lines - name above, machine data below, counts pinned
@@ -582,8 +615,8 @@ overrides the gate; keep it.
   Three things about it are decisions rather than layout.
 
   **The list is machine-wide and the detail is Floti's own**, and the pane says
-  so with a *heading* rather than a badge. Everything under "Elsewhere on this
-  machine" has a different set of knowable facts - no branch, no argv, no
+  so with a *heading* rather than a badge. Everything under "Elsewhere on
+  this PC" has a different set of knowable facts - no branch, no argv, no
   process tree, no ports, because Floti did not spawn it - and a heading is how a
   list states that once instead of on every row. The degradation needs no
   special case: it is simply what is knowable.
@@ -676,17 +709,19 @@ overrides the gate; keep it.
   or with one that does not decode. The icon is the site's own picture and the one thing in a
   tab Floti does not colour.
 - **Empty states** (`EmptyState`): the destination's icon in a 36px well, a
-  title saying what is empty in 13px/500, one sentence in `fg-subtle`, and the
-  way on as one button where there is one (`action`): the primary button that
+  title saying what is empty in 13px/500, one sentence in `fg-subtle` only when
+  it says what to do, and the way on as one button where there is one
+  (`action`): the primary button that
   fills the surface, its shortcut after the label in mono ("New session
   Ctrl+N"), or a secondary Try again where it could not look. Each surface's
   wording is the onboarding design's: "No sessions yet", "No history yet",
   "No profiles yet", "No roles yet", "No workspaces yet", "No pages open",
   "No plugins yet". A surface that could not look says Unknown and why in the
   same pattern, never its empty state. In a detail region it centres; at the
-  top of a list it sits where the eye already is. One sentence, not two
-  paragraphs: an empty pane is read once and skipped every time after, so it
-  says what would fill it and stops. A filter that matched nothing is not an
+  top of a list it sits where the eye already is. A title that says it all has
+  no sentence under it: "No sessions yet" stands over **New session** alone. A
+  sentence that stays is one the title and the button do not say, such as
+  "Select one above to show it here." A filter that matched nothing is not an
   empty state - "No match." on its own line is the whole of it.
 - **Terms**: one name for each thing, in every menu, page, dialog, toast,
   tooltip, empty state, aria label and doc.
@@ -725,14 +760,15 @@ overrides the gate; keep it.
 - **Launch disclosure**: a control that starts a process gets a sentence
   beside it naming what will run, in 11px `fg-subtle` with the machine parts
   in mono - the program, the working directory, and the argv Floti supplies
-  that the user did not type. `ProjectPane`'s "Runs `claude` with this folder
-  as the working directory" is the short case. The sentence is not a tooltip
+  that the user did not type. `ProjectPane`'s "Runs Claude Code in this folder."
+  is the short case. It says what runs and where, and nothing that follows
+  from it. The sentence is not a tooltip
   and not a confirmation: it is on screen *before* the button is pressed, which
   is also what makes a wrong flag visible rather than invisible.
 
   The launcher's sentence is the long one, and the one that changes as you move:
   it describes the highlighted row, so arrowing to a conversation turns "Runs"
-  into "Reopens", and picking a profile names what it composes and every flag
+  into "Resumes", and picking a profile names what it composes and every flag
   it adds.
 - **The new-session launcher** (Ctrl+N, or the sidebar's `+`): a palette, not a
   page. It is an `Overlay` with `align="top"`, so the field stays put while
@@ -762,8 +798,8 @@ overrides the gate; keep it.
     beside Permissions for every start. A Program picker is drawn only while
     the host has two or more programs, narrowed to the role's. The
     sentence says "as the research-lead role", every flag the role adds,
-    that its instructions go in after the project's with nothing typed, and
-    whether it can start agents; a role that works in a worktree names the
+    that its instructions go in after the project's, and that it can start
+    agents where it can; a role that works in a worktree names the
     new worktree, its branch and what it is cut from, and outside a git
     repository the refusal replaces the sentence, in `danger`, and Start is
     off. The key strip's Tab says Role.
@@ -903,11 +939,16 @@ overrides the gate; keep it.
   the shields and waves close up. A filled mark in accent is a glyph, not a
   flood: at 24px it lays about 210px² of ink, under the 256 a checked 16px
   checkbox fills solid, so it sits on the near side of §1's line as the
-  `busy` dot does. The app icon is the colour mark in its
-  circle (slate, sky and ember), the same for every theme because the
-  taskbar is not Floti's to theme. Those three colours are the artwork's,
-  kept with it in `assets/brand/`, and are not tokens: no component draws
-  in them. The lockup (the mark and the word) heads the README and is not
+  `busy` dot does.
+- **The app icon** is the ship's dragon alone, white with its ember eye on
+  `#12131f`, its neck running off the bottom edge: on a circle on Windows,
+  Linux and Android, and on a square its system rounds on macOS and iPhone
+  (`icon-dragon-circle.svg` and `icon-dragon.svg` in `assets/brand/`). At 16
+  and 24px it is closer on the head. It is the same for every theme because
+  the taskbar is not Floti's to theme. `pnpm icon` cuts it from the colour
+  mark and renders every size, the phone's splash included; nothing is drawn
+  for it. The ship stays the mark inside the app and in the lockup. The
+  artwork's colours are not tokens: no component draws in them. The lockup (the mark and the word) heads the README and is not
   used in the app's chrome.
 - **The rail**: 48px of 40px icon buttons on the canvas, `rounded-well`, each
   a 20px glyph (`RAIL_ICON`) drawn with a stroke thinned to keep the 1.6px line
@@ -956,13 +997,12 @@ overrides the gate; keep it.
   label carries the host switch, which picks for every section in the group;
   with one, the host's name sits beside the label in 10.5px mono. Desktop
   sections never follow the pick. A host section names its host on the line
-  under its title ("On `buildbox`. Every window attached to it shows the same
-  values.", the name in mono), and changes save on that host as they are made.
+  under its title ("On `buildbox`.", the name in mono), and changes save on that host as they are made.
   A picked host that cannot be reached shows its values as Unknown (mono,
   `fg-subtle`, the rows at 60% and in their places) under one notice on
   `surface-raised` with a `border-strong` edge and a `danger` warning glyph,
-  saying when its link failed, that Floti keeps trying, and that Settings ›
-  Hosts says more - never defaults. A section that is one group is that
+  saying that it cannot be reached, with a link to Settings › Hosts - never
+  defaults. A section that is one group is that
   group: the title is the page's and its hint is the line under it, with no
   caps heading of its own. Opening Settings from anywhere opens both.
 
@@ -984,22 +1024,22 @@ overrides the gate; keep it.
 - **Start-up** (`StartupSteps`): from the window's first frame until its
   layout arrives, the panes' place holds one island, as the welcome page is,
   saying what Floti is doing: a caps label "Starting Floti" over the steps of
-  main's connect to this PC's host (`hostLink:step`). Preparing floti and
-  connecting are always listed; starting the host, or updating it to floti
-  `<version>`, once it is the step. A step done takes a `success` check, the
+  main's connect to this PC's host (`hostLink:step`). Installing the host and
+  connecting are always listed; starting it, or updating it to `<version>`,
+  once it is the step. A step done takes a `success` check, the
   one under way the page tab's spinner (still under reduced motion) and `fg`
   text, a step to come a faint ring in `fg-subtle`. A step that has run 4 s
-  says what it waits on and the seconds so far in mono ("Waiting for floti
-  host to start · 6 s"), so a slow start reads as slow, not hung. `ready`
+  says what it waits on and the seconds so far in mono ("Waiting for this
+  PC’s host to start · 6 s"), so a slow start reads as slow, not hung. `ready`
   keeps the view up until the layout is there, so the window goes from the
   steps to its panes with no empty pane between. A host that refused this
   Floti or cannot be reached is the host notice's to say; the steps step
   aside for it, through main's retries too. Where there are then no panes to
-  draw, the island says only "Waiting for this PC's host…" and "Your projects
-  and sessions show here once it answers." (`StartupWaiting`), never the
+  draw, the island says only "Waiting for this PC’s host…"
+  (`StartupWaiting`), never the
   welcome page, which would offer folders the host cannot read. This PC's
-  group in the tree says connecting meanwhile, with "Preparing floti." or
-  "Starting its host." under it, and waiting while the host cannot be used.
+  group in the tree says connecting meanwhile, with "Installing the host…" or
+  "Starting the host…" under it, and waiting while the host cannot be used.
 - **Panes**: islands split any way across the window, as VS Code splits its
   editors - side by side, one above the other, and either inside the other -
   each a tab strip, a crumb row for a session's or a file's tab, and its body.
@@ -1093,8 +1133,7 @@ overrides the gate; keep it.
   code <code>" in `danger` for one that exited on its own with any code but 0.
   Pressing the words shrinks the card; Stop asks first, in the
   window's one question for ending a running session ("*name* is still running
-  on *host*. Ending it stops the Claude Code session in *folder*. *Parent*,
-  which started it, is told.", End session / Cancel, Cancel focused; the
+  on *host*. Ending it stops the Claude Code session in *folder*.", End session / Cancel, Cancel focused; the
   folder is set in mono in `fg`). The children that do not fit at 8 rows are **one-line
   headers** at the end of the column, or under the row: the same 26px with a 1px
   `border` above, only the dot, name and state, and pressing one shows that
@@ -1105,7 +1144,7 @@ overrides the gate; keep it.
   another client did, "Done · 14:52" when it exited by itself) with **Close**, its dot the ended tone; the words open its last
   screen under the same header, input off and no Open as tab or Stop, and Close
   takes it out of the family view and leaves its row in the tree. A family with
-  no card says "Press a header to show that child here." in `fg-subtle`,
+  no card says "Select one above to show it here." in `fg-subtle`,
   11.5px.
 
   **A child's report is a note under its card's header**, from the child's
@@ -1143,8 +1182,8 @@ overrides the gate; keep it.
   and branch ("reviewer · main"; "command · pnpm test" for a command, with the
   command line cut by an ellipsis where it is longer than the room and the
   whole line in the row's title). The sentence above the list reads
-  "Ending it stops the Claude Code session in <folder>, and the 3 sessions it
-  started, which end with it:". A child started to outlive its parent is not
+  "Ending it stops the Claude Code session in <folder>. It also ends the 3
+  sessions it started:". A child started to outlive its parent is not
   listed: one 12px `fg-muted` sentence under the list says it keeps running.
   The button counts
   what ends, parent included ("End 4 sessions", "End session" when nothing
@@ -1188,11 +1227,10 @@ overrides the gate; keep it.
   cursor; its last report as the `accent-soft` note
   with the 2px accent edge, under a "Last report · done" label in 10px small
   caps at weight 600 (the one text weight past 500, which the frame sets and no
-  other text takes); and the foot: "Watching only. Open it as a tab to type." in
-  `fg-subtle`, Stop in `danger` (it closes the peek and asks, as stopping any session does), and Open as tab in the accent outline. A running child closed out of its parent's family view also has **Open** after Open as tab, which takes the accent outline while Open as tab goes to `border-strong`: it closes the peek and puts the child back in its card, and the foot reads "Watching only. Open it to type." Open never gives a child a tab; only Open as tab does. A
+  other text takes); and the foot: "Open it as a tab to type." in
+  `fg-subtle`, Stop in `danger` (it closes the peek and asks, as stopping any session does), and Open as tab in the accent outline. A running child closed out of its parent's family view also has **Open** after Open as tab, which takes the accent outline while Open as tab goes to `border-strong`: it closes the peek and puts the child back in its card, and the foot reads "Open it to type." Open never gives a child a tab; only Open as tab does. A
   child that has ended gets a peek too: its chip says how it ended ("stopped", "ended", or "exited 0" for a command), its screen is
-  the last one this window received, the foot reads "Ended. Open as tab shows its
-  last screen." ("Ended. This window saw none of its screen." when it ended before any reached this window) and there is no Stop. The Mode row says the mode in lower case ("manual").
+  the last one this window received, with "Session ended. No output to show." in its place when it ended before any reached this window, and there is no Stop. The Permissions row says the mode in lower case ("ask first").
 
   **A child that needs a person has a toast, and a window that connects to a
   host has While you were away, which lists the standing notices this device
@@ -1209,25 +1247,24 @@ overrides the gate; keep it.
   it closes.
   The toast has a 6px `warn` dot, "worker-2 needs you" in 12.5px Inter 500, a
   close button at the end, a `fg-muted` 12px sentence (what it waits on and
-  who started it), and Show (a child in a shrunk header) or Peek (a child with
+  who started it), and Show (a child in a shrunk header) or Preview (a child with
   nowhere on screen) beside Open as tab in the accent outline. A child shown as
   a card gets no toast: its warn edge says it. While you were away on the
   host's name has its close button in the header and a hairline-topped row for
   each notice: a `warn` dot (`danger` for an error), what it is about in 12.5px
   `fg` (for an error, what happened: "worker-2 ended in error", "worker-2
-  couldn’t start" or "worker-2 reported an error"), the sentence in 11.5px `fg-muted`, and Peek and Open as tab for a child that
+  couldn’t start" or "worker-2 reported an error"), the sentence in 11.5px `fg-muted`, and Preview and Open as tab for a child that
   needs you or Dismiss for a refused start or an error. Its close button closes
   it in this window only. The frames draw the stack at the right edge; here it is
   at the left so that it cannot sit under a browser view. Each away row reads
-  "Waiting on a permission prompt since 03:12. Started by api-refactor, which
-  was told and carried on."
+  "Waiting on a permission prompt since 03:12. Started by api-refactor."
 
   **A refused start leaves a one-line notice under the parent's children in the
   Sessions tree.** It sits at the children's indent on `surface-sunken` with a
   `border` hairline and `rounded-well`, 11.5px `fg-muted` with "Limit reached."
   in `fg`, then one short sentence naming the parent that asked, the time
-  and the limit that held ("api-refactor asked for a fifth agent at 14:41; a
-  session may run 4 at once."), the host's own longer sentence on hover, and
+  and the limit that held ("api-refactor asked for a fifth agent at 14:41. A
+  session can run 4 at once."), the host's own longer sentence on hover, and
   below it the buttons: Allow 16 more (the starts limit only, in the accent
   outline, for that parent alone), Settings › Agents and a quiet Dismiss.
   Pressing Allow removes the notice and lets the parent start again.
@@ -1379,7 +1416,7 @@ overrides the gate; keep it.
   | unknown: connected, and listing its sessions failed | `success` ring | "unknown", `warn` | the empty-state pattern's Unknown: "Floti could not list the sessions on build-box." and why, with Try again, which lists them again | as read |
   | live | `success` ring | none | none | as read |
   | reconnecting: the connection dropped after it was live, and Floti is trying again | `warn` ring | "reconnecting", `warn` | "Reconnecting to build-box…"; once a retry has failed, the reason as every surface words it (`classifyHostFailure`), the line its link last wrote, and Try again, which reconnects now | the last ones, dimmed |
-  | unreachable: never live in this run and its link fails, or stopped by what only the user can fix (its key changed, its floti refused this one) | `danger` ring | "unreachable", `danger` | the reason; where its link failed or floti is missing there, "Floti keeps trying.", the line its link last wrote and Try again; where only the user can fix it, the reason alone, and Settings > Hosts says what to do | the last ones, dimmed |
+  | unreachable: never live in this run and its link fails, or stopped by what only the user can fix (its key changed, its floti refused this one) | `danger` ring | "unreachable", `danger` | the reason; where its link failed or its host is not installed, the line its link last wrote and Try again; where only the user can fix it, the reason alone, and Settings > Hosts says what to do | the last ones, dimmed |
 
   A host that was live never turns unreachable because its retries fail: a
   laptop that wakes before its network is up says reconnecting, and why, for
@@ -1530,8 +1567,7 @@ a website inside it.
   schema with Settings' own rows, the secrets it uses, the hosts it may reach
   and the programs and service it runs - all three in mono, because the user
   is being told exactly what this plugin can do - the tools it offers
-  sessions, each name in mono with its description, under one "Offer to
-  sessions" checkbox, memory and CPU, its log
+  sessions, each name in mono with its description, under one "Allow sessions to use these tools" checkbox, memory and CPU, its log
   (Floti's own notes in `fg-subtle`, the plugin's lines in `fg`), and turn off,
   reload and remove. **Settings > Secrets** lists every secret by key, with its
   hosts and plugins, and never its value.
@@ -1613,6 +1649,12 @@ hand and a small screen need:
 - **A tab's one action** stands at its foot's right, over what scrolls: raised,
   with an accent edge.
 - **A choice of two or three** is a sunken well whose chosen part is raised.
+- **A host is added** by the code its computer shows. The camera opens at once in
+  a sunken island that fills the page, with one line under it for what it read
+  that is not a code, then Paste code and Advanced options, which is the SSH
+  address. Kept from the camera, the island says "Camera access is off" over Open
+  settings, and so does the sheet that takes a picture. A phone that was removed
+  has Scan a new code in Try again's place.
 - **A computer's page** says at the right of Connected which way it is reached,
   `Direct` or `Through a relay`, in fg-subtle.
 - **A session's row** has its program's mark with the state's dot on it, its
@@ -1715,7 +1757,7 @@ hand and a small screen need:
 ## 6. Foreign-ground islands
 
 Two islands host content Floti does not own: the terminal and the embedded
-document/artifact viewer. The rule: **the island's chrome is themed; the
+document/artifact viewer. A QR code's ground is fixed for the same reason. The rule: **the island's chrome is themed; the
 content's ground is its own, fixed in every theme.** A plugin page is not
 foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
 
@@ -1734,6 +1776,9 @@ foreign ground: it is drawn in the theme's tokens and follows them live (§5c).
   label, the running executable in mono at `#9397ab`, and a select in the
   standard shape. Foreign ground governs the content, not the furniture
   around it.
+- A **QR code** is black on white in every theme (`bg-qr-ground`, `text-qr-ink`),
+  with its four light modules of margin, because a phone's camera expects it so.
+  A module is a whole number of pixels.
 - A rendered document or artifact paints whatever ground it declares; never
   invert it, never theme it.
 - The hairline edge and the island radius are what make a foreign surface

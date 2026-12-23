@@ -19,7 +19,7 @@ import { homePath, launchSentence, profileFor, profilesInOrder, rankProjects } f
 import {
   agentOptions,
   sandboxNote,
-  plainTabNote,
+  PLAIN_TAB_NOTE,
   resolveLaunch,
   runnableAgent,
   worktreePlan,
@@ -81,8 +81,8 @@ export interface NewSessionPopoverProps {
 }
 
 /**
- * The line that says the agent's values are left to Ctrl+N: "Its model,
- * effort and permissions are research-lead's; Ctrl+N changes them." The
+ * The line that says the agent's values are left to Ctrl+N: "Model, effort
+ * and permissions come from research-lead. Ctrl+N changes them." The
  * profile is the popover's own to pick, so it is not named.
  */
 function ctrlNNote(agent: string, fields: readonly AgentField[]): string | null {
@@ -90,7 +90,7 @@ function ctrlNNote(agent: string, fields: readonly AgentField[]): string | null 
   if (named.length === 0) return null
   const words = named.length === 1 ? named[0]! : `${named.slice(0, -1).join(', ')} and ${named.at(-1)!}`
   const plural = named.length > 1 || named[0] === 'permissions'
-  return `Its ${words} ${plural ? 'are' : 'is'} ${agent}'s; Ctrl+N changes ${plural ? 'them' : 'it'}.`
+  return `${words.charAt(0).toUpperCase()}${words.slice(1)} ${plural ? 'come' : 'comes'} from ${agent}. Ctrl+N changes ${plural ? 'them' : 'it'}.`
 }
 
 /** Recent folders offered at the foot. */
@@ -358,7 +358,7 @@ export function NewSessionPopover({
         )}
         <span className="flex-1" />
         <span
-          title="Open the session launcher"
+          title="Open New session"
           className="rounded-xs border border-border px-[5px] font-mono text-[10.5px] leading-4 text-fg-subtle"
         >
           {shortcutLabel('N', { separator: ' ' })}
@@ -450,7 +450,7 @@ export function NewSessionPopover({
             )}
             {launch.command !== null && agent !== null && (
               <p data-plain-tab className="-mt-1 text-[10.5px] leading-[1.5] text-fg-subtle">
-                {plainTabNote(agent.name)}
+                {PLAIN_TAB_NOTE}
               </p>
             )}
             {note !== null && refused === null && (

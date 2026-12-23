@@ -174,14 +174,14 @@ pub fn read_content_dir(scope: &Path, rel_path: &str) -> ContentDirListing {
         took_ms: elapsed(started),
     };
     if escapes(&base, &dir) {
-        return refused(format!("{rel_path} is outside this scope"));
+        return refused(format!("{rel_path} is outside the project"));
     }
     // And outside it once links are resolved: an overlay shim's subfolders
     // are junctions into real repositories, and a listing reached through
     // one would report another project's files as this scope's.
     if escapes_after_links(&base, &dir) {
         return refused(format!(
-            "{rel_path} is a link out of this scope, and Floti does not follow one"
+            "{rel_path} is a link out of the project, and Floti does not follow it"
         ));
     }
     let raw = match std::fs::read_dir(&dir) {

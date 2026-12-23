@@ -132,7 +132,7 @@ describe('processes and ports through the local host', () => {
     const read = w.resources.snapshots()
     await drain()
     connection.close()
-    await expect(read).rejects.toThrow('The connection to the local host was closed.')
+    await expect(read).rejects.toThrow('The connection to the host was closed.')
   })
 
   it('tells the host once per change in whether anybody here is looking, and the first of two to stop does not stop the other', async () => {

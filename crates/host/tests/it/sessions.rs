@@ -1096,7 +1096,7 @@ async fn a_conversation_whose_folder_or_transcript_is_gone_is_refused_in_a_sente
     assert!(
         transcript_gone
             .message
-            .contains("has removed this conversation's transcript"),
+            .contains("deleted this conversation"),
         "{transcript_gone:?}"
     );
     let unknown = client
@@ -1107,7 +1107,7 @@ async fn a_conversation_whose_folder_or_transcript_is_gone_is_refused_in_a_sente
         .await
         .expect_err("not in the index");
     assert!(
-        unknown.message.contains("not in the history index"),
+        unknown.message.contains("no longer in History"),
         "{unknown:?}"
     );
     assert_eq!(client.request::<SessionList>(&()).await.unwrap(), vec![]);

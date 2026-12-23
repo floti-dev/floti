@@ -1,6 +1,7 @@
 import type {
   LiveSession,
   NotifyLevel,
+  RouteAddress,
   RouteState,
   SessionActivityState,
   SessionRecord,
@@ -9,6 +10,7 @@ import type {
 import { Channels } from './channels'
 import { Connector, type Phone } from './connection'
 import type { KnownHost, Link, Ports, SavedHost } from './ports'
+import { sameDoor, samePlace } from './place'
 import { waitAfter } from './retries'
 import { clockAhead, sessionsOf } from './sessions'
 import { inFull, type StepTimes, type Tried } from './steps'
@@ -17,6 +19,7 @@ import {
   type ChannelListener,
   type EventChannel,
   type Host,
+  type HostCode,
   type HostFacts,
   type HostRuntime,
   type HostSessions,
@@ -57,6 +60,8 @@ export class OneHost implements HostRuntime {
   readonly #channels = new Channels()
   readonly #connector: Connector
   #known: KnownHost | null
+  /** Lets the phone in the first time, and goes with each attempt until it is in. */
+  #code: HostCode | null
   /** What the host said, each null until it has, on this connection. */
   #records: SessionRecord[] | null = null
   #activity: SessionActivityState[] | null = null
@@ -93,7 +98,10 @@ export class OneHost implements HostRuntime {
     private readonly owner: {
       readonly isTrial: () => boolean
       readonly learned: (saved: SavedHost) => void
-    }
+      /** What to call a host by the name its computer gives, where it gives one. */
+      readonly nameFor: (computer: string | undefined) => string
+    },
+    code: HostCode | null = null
   ) {
     this.#ports = ports
     this.id = saved.host.id
@@ -101,6 +109,7 @@ export class OneHost implements HostRuntime {
     this.#used = phone.inFront
     this.host = new Cell(saved.host)
     this.#known = saved.known
+    this.#code = code
     this.facts = new Cell(saved.known?.facts ?? null)
     this.sessions = new Cell(sessions ?? NO_SESSIONS)
     this.#connector = new Connector({
@@ -108,9 +117,12 @@ export class OneHost implements HostRuntime {
       dial: ports.dial,
       addKey: ports.addKey,
       phone,
-      target: () => ({ host: this.host.get(), known: this.#known }),
+      target: () => ({ host: this.host.get(), known: this.#known, code: this.#code }),
       trial: owner.isTrial,
-      learned: (known) => {
+      learned: (known, welcome) => {
+        // The user did not name it. From here on its name is theirs to change.
+        if (this.#code && !this.#known) this.host.set({ ...this.host.get(), name: owner.nameFor(welcome.computer) })
+        this.#code = null
         // The host says its address anew on each connection, which may end first.
         this.#known = { ...known, route: this.#known?.route ?? null }
         this.facts.set(known.facts)
@@ -168,13 +180,19 @@ export class OneHost implements HostRuntime {
   }
 
   change(host: Host): void {
-    const before = this.host.get().address
+    const before = this.host.get()
     this.host.set(host)
-    const { address } = host
-    const moved = before.host !== address.host || before.port !== address.port || before.user !== address.user
-    if (!moved) return
+    if (samePlace(before, host)) return
     // It may be another computer's by now, and this would lead to the old one.
     if (this.#known) this.#known = { ...this.#known, route: null }
+    this.#connector.startOver()
+  }
+
+  /** Connects anew with another code. It is kept once the host has let the phone in. */
+  renew(code: HostCode): void {
+    const { id, name } = this.host.get()
+    this.host.set({ id, name, door: code.door })
+    this.#code = code
     this.#connector.startOver()
   }
 
@@ -326,6 +344,7 @@ export class OneHost implements HostRuntime {
     const told = (route: RouteState) => {
       this.route.set(route)
       const known = this.#known
+      if (this.host.get().door) return this.#moveDoor(route.address)
       // One that cannot do it for now is still there afterwards.
       if (!known || (route.address === null && route.problem !== null)) return
       if (JSON.stringify(known.route ?? null) === JSON.stringify(route.address)) return
@@ -335,6 +354,16 @@ export class OneHost implements HostRuntime {
     this.#followed.push(
       this.subscribe('route:state', null, { snapshot: told, event: told, refused: () => this.route.set(null) })
     )
+  }
+
+  /** Follows the relays to a host's own door. The door stays when it is shut: it is the same once it is open again. */
+  #moveDoor(address: RouteAddress | null): void {
+    const { id, name, door } = this.host.get()
+    if (!door || !address) return
+    const now = { endpoint: address.key, relays: address.relays }
+    if (sameDoor(door, now)) return
+    this.host.set({ id, name, door: now })
+    this.owner.learned(this.saved)
   }
 
   /** Asks for the list, once more after the answer when it is wanted meanwhile. */

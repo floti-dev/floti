@@ -163,7 +163,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}) {
     hostInstall: { check: vi.fn(async () => ({ kind: 'ready' as const, found: { version: '1.2.0', protocol: '1.0' }, system: { os: 'linux' as const, cpu: 'x64', label: 'Linux · x86_64' } })), install: vi.fn(), cancel: vi.fn() },
     onHostInstalled: vi.fn(),
     onReconnectHost: vi.fn(),
-    devices: { hosts: [], onDisconnect: vi.fn() },
+    devices: { hosts: [], onDisconnect: vi.fn(), onRemovePhone: vi.fn(), renderAddPhone: () => null },
     ...overrides
   }
   const view = render(<SettingsPane {...props} />)
@@ -201,10 +201,10 @@ describe('SettingsPane', () => {
       ['files', 'Files', ['Files'], []],
       ['hosts', 'Hosts', ['Hosts'], []],
       ['devices', 'Devices', ['Devices'], []],
-      ['programs', 'Programs', ['Program locations', 'Shell for project panes'], ['Program locations', 'Shell for project panes']],
-      ['tools', 'Tools', ['What sessions on This PC get'], ['What sessions on This PC get']],
+      ['programs', 'Programs', ['Program locations', 'Project shell'], ['Program locations', 'Project shell']],
+      ['tools', 'Tools', ['Tools'], []],
       ['agents', 'Agents', ['Roles', 'Limits'], ['Limits']],
-      ['workspace', 'Workspace', ['Workspace', 'Workspace templates'], ['Workspace', 'Workspace templates']],
+      ['workspace', 'Workspace', ['Folders', 'Workspace templates'], ['Folders', 'Workspace templates']],
       ['archive', 'Archive', ['Transcript archive'], []],
       ['updates', 'Updates', ['Updates'], []]
     ]
@@ -217,12 +217,12 @@ describe('SettingsPane', () => {
 
     const controls: Record<string, Array<[string, string]>> = {
       'Program locations': [
-        ['button', 'Locate manually…'],
+        ['button', 'Locate…'],
         ['button', 'Clear override'],
         ['button', 'Check again']
       ],
       Walkthrough: [['button', 'Show the walkthrough']],
-      Workspace: [
+      Folders: [
         ['button', 'Stop scanning C:\\work\\my repos'],
         ['button', 'Add a folder']
       ],
@@ -250,17 +250,17 @@ describe('SettingsPane', () => {
         ['button', 'Floti host › Tools']
       ],
       Sessions: [
-        ['checkbox', 'Restore sessions after a crash without asking'],
+        ['checkbox', 'Resume sessions after a crash without asking'],
         ['checkbox', 'Show agents in the tab of the session that started them'],
         ['combobox', 'When you quit Floti'],
         ['button', 'Stop host']
       ],
-      'Shell for project panes': [
-        ['combobox', 'Default shell'],
+      'Project shell': [
+        ['combobox', 'Project shell'],
         ['button', 'Choose…'],
         ['textbox', 'Shell path']
       ],
-      'What sessions on This PC get': [
+      'Tools': [
         ['checkbox', 'Let sessions see each other'],
         ["checkbox", 'Let sessions open views and change settings'],
         ['checkbox', 'Let sessions drive the browser'],
@@ -270,7 +270,7 @@ describe('SettingsPane', () => {
       Limits: [
         ['textbox', 'Concurrent agents per session'],
         ['textbox', 'Concurrent agents on this host'],
-        ['textbox', 'Delegation depth'],
+        ['textbox', 'Levels of agents'],
         ['textbox', 'Total agent starts per session']
       ],
       Updates: [
@@ -303,7 +303,7 @@ describe('SettingsPane', () => {
     }
   })
 
-  it('sets what the address bar searches with, and says what Off means', async () => {
+  it('sets what the address bar searches with', async () => {
     const user = userEvent.setup()
     const { props } = renderPane({ section: 'browser' })
     const search = screen.getByRole('combobox', { name: 'Search from the address bar' })
@@ -313,7 +313,6 @@ describe('SettingsPane', () => {
       'Bing',
       'Off'
     ])
-    expect(group('Browser').textContent).toContain('search with Google')
     await user.selectOptions(search, 'off')
     expect(props.onBrowserSearchChange).toHaveBeenCalledWith('off')
   })
@@ -344,12 +343,12 @@ describe('SettingsPane', () => {
       const claude = block('claude-code')
 
       expect(within(claude).getByText('Claude Code')).toBeTruthy()
-      expect(within(claude).getByText('Found on this machine')).toBeTruthy()
+      expect(within(claude).getByText('Found on this PC')).toBeTruthy()
       expect(fact(claude, 'Path')).toBe('C:\\Users\\someone\\.local\\bin\\claude.exe')
       expect(fact(claude, 'Version')).toBe('2.1.999 (Claude Code)')
       expect(within(claude).getByRole('button', { name: 'Clear override' })).toHaveProperty('disabled', true)
 
-      await userEvent.click(within(claude).getByRole('button', { name: 'Locate manually…' }))
+      await userEvent.click(within(claude).getByRole('button', { name: 'Locate…' }))
       expect(props.onLocateAgent).toHaveBeenCalledWith('claude-code')
       await userEvent.click(within(agents()).getByRole('button', { name: 'Check again' }))
       expect(props.onRecheck).toHaveBeenCalledTimes(1)
@@ -391,7 +390,7 @@ describe('SettingsPane', () => {
       const missing = block('other-agent')
       expect(within(missing).getByText('Not installed. Other agent was not found on PATH.')).toBeTruthy()
       expect(fact(missing, 'Config')).toBe('-')
-      await userEvent.click(within(missing).getByRole('button', { name: 'Locate manually…' }))
+      await userEvent.click(within(missing).getByRole('button', { name: 'Locate…' }))
       expect(props.onLocateAgent).toHaveBeenCalledWith('other-agent')
     })
 
@@ -402,7 +401,7 @@ describe('SettingsPane', () => {
           { ...DISCOVERED, id: 'other-agent', name: 'Other agent', tested: false, testedRange: { min: '', max: '' } }
         ]
       })
-      expect(within(block('claude-code')).getByText(/Floti was tested with Claude Code 2\.1\.0 up to/)).toBeTruthy()
+      expect(within(block('claude-code')).getByText(/Floti is tested with Claude Code 2\.1\.0 up to/)).toBeTruthy()
       expect(block('other-agent').querySelector('[data-settings-version-warning]')).toBeNull()
     })
 
@@ -415,7 +414,7 @@ describe('SettingsPane', () => {
   describe('Workspace', () => {
     it('adds a folder, and stops scanning one from its own row', async () => {
       const { props } = renderPane({ section: 'workspace', roots: ['C:\\work\\my repos', 'D:\\other'], projectCount: 3 })
-      const workspace = group('Workspace')
+      const workspace = group('Folders')
 
       expect(within(workspace).getByText('2 folders · 3 projects')).toBeTruthy()
       await userEvent.click(within(workspace).getByRole('button', { name: 'Stop scanning D:\\other' }))
@@ -428,9 +427,9 @@ describe('SettingsPane', () => {
     it('lists every pin, a vanished folder included, and unpins from there', async () => {
       const pins = ['C:\\work\\api', 'E:\\unplugged\\tools']
       const { props } = renderPane({ section: 'workspace', pinnedProjects: pins })
-      const workspace = group('Workspace')
+      const workspace = group('Folders')
 
-      expect(within(workspace).queryByText('Nothing is pinned.')).toBeNull()
+      expect(within(workspace).queryByText('Star a project in the sidebar to pin it.')).toBeNull()
       for (const pin of pins) expect(within(workspace).getByText(pin)).toBeTruthy()
 
       await userEvent.click(within(workspace).getByRole('button', { name: 'Unpin E:\\unplugged\\tools' }))
@@ -439,7 +438,7 @@ describe('SettingsPane', () => {
 
     it('says so when nothing is pinned', () => {
       renderPane({ section: 'workspace', pinnedProjects: [] })
-      expect(within(group('Workspace')).getByText('Nothing is pinned.')).toBeTruthy()
+      expect(within(group('Folders')).getByText('Star a project in the sidebar to pin it.')).toBeTruthy()
     })
   })
 
@@ -578,26 +577,26 @@ describe('SettingsPane', () => {
     it('says what this PC’s host found, in a sentence of its own for each state', () => {
       const { rerender } = renderPane({ section: 'updates', update: null })
       const updates = group('Updates')
-      expect(within(updates).getByText("Waiting to hear from this PC's host.")).toBeTruthy()
+      expect(within(updates).getByText("Waiting for this PC’s host.")).toBeTruthy()
 
       rerender({ update: view({ newest: null, checkedAt: null }) })
-      expect(within(updates).getByText("No update checks yet.")).toBeTruthy()
+      expect(within(updates).getByText("Not checked yet.")).toBeTruthy()
 
       rerender({ update: view({ newest: '1.3.0', newer: true }) })
-      expect(within(updates).getByText('1.3.0 is available. This build is 1.2.0.')).toBeTruthy()
+      expect(within(updates).getByText('1.3.0 is available.')).toBeTruthy()
 
       rerender({ update: view({}) })
-      expect(within(updates).getByText('1.2.0 is the newest release. Checked just now.')).toBeTruthy()
+      expect(within(updates).getByText('Up to date. Checked just now.')).toBeTruthy()
 
       rerender({ update: view({ failed: 'could not download update.json from https://floti.dev/update.json: offline.' }) })
       expect(
         within(updates).getByText(
-          'Could not check for a newer release - could not download update.json from https://floti.dev/update.json: offline.'
+          'Could not check for updates: could not download update.json from https://floti.dev/update.json: offline.'
         )
       ).toBeTruthy()
 
       rerender({ update: null, updateError: 'The host went away' })
-      expect(within(updates).getByText("Could not hear from this PC's host - The host went away.")).toBeTruthy()
+      expect(within(updates).getByText('Could not reach this PC’s host: The host went away.')).toBeTruthy()
     })
 
     it('says why a development run checks for nothing, and rests the buttons that would ask its host', () => {
@@ -658,7 +657,7 @@ describe('SettingsPane', () => {
         })
       })
       const failed = within(updates).getByText(
-        'The update did not finish - Floti-1.3.0-setup.exe does not match its signature. Nothing was updated.'
+        'The update did not finish: Floti-1.3.0-setup.exe does not match its signature. Nothing was updated.'
       )
       expect(failed.getAttribute('data-settings-verdict')).toBe('warn')
       expect(install()).toHaveProperty('disabled', false)
@@ -678,7 +677,7 @@ describe('SettingsPane', () => {
 
       rerender({ updateChecking: true })
       expect(checkNow()).toHaveProperty('disabled', true)
-      expect(within(updates).getByText('Looking for a newer release…')).toBeTruthy()
+      expect(within(updates).getByText('Checking for updates…')).toBeTruthy()
 
       rerender({ updateChecking: false })
       expect(checkNow()).toHaveProperty('disabled', false)
@@ -715,26 +714,24 @@ describe('SettingsPane', () => {
     })
 
     it('never calls a version it cannot place newer, and says the host’s order of things', () => {
-      expect(updateOutcome(view({ installing: { line: 'Waiting.', waitingForApp: true } }), true, '1.2.0').state).toBe(
+      expect(updateOutcome(view({ installing: { line: 'Waiting.', waitingForApp: true } }), true).state).toBe(
         'installing'
       )
-      expect(updateOutcome(view({ unavailable: 'readOnly', installing: null }), true, '1.2.0').state).toBe(
+      expect(updateOutcome(view({ unavailable: 'readOnly', installing: null }), true).state).toBe(
         'unavailable'
       )
-      expect(updateOutcome(view({ failed: 'offline.' }), false, '1.2.0', 'refused').state).toBe('unreachable')
+      expect(updateOutcome(view({ failed: 'offline.' }), false, 'refused').state).toBe('unreachable')
     })
   })
 
   it('turns resuming after a crash without asking on, and says what each answer does', async () => {
     const { props, rerender } = renderPane({ section: 'sessions', restoreWithoutAsking: false })
     const sessions = group('Sessions')
-    const tick = within(sessions).getByRole('checkbox', { name: 'Restore sessions after a crash without asking' })
-    expect(sessions.textContent).toContain('lists the sessions it was running and asks which to reopen')
+    const tick = within(sessions).getByRole('checkbox', { name: 'Resume sessions after a crash without asking' })
 
     await userEvent.click(tick)
     expect(props.onRestoreWithoutAskingChange).toHaveBeenLastCalledWith(true)
     rerender({ section: 'sessions', restoreWithoutAsking: true })
-    expect(group('Sessions').textContent).toContain('reopens every session it was running, in the tab it had')
   })
 
   it('S1: has no Run sessions in the local host switch, and always offers what quitting does on this PC’s host, End by default, and Stop host', async () => {
@@ -745,10 +742,10 @@ describe('SettingsPane', () => {
     const quit = within(group('Sessions')).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit Floti' })
     expect(quit.value).toBe('end')
     expect([...quit.options].map((option) => option.textContent)).toEqual([
-      'End sessions started by Floti',
+      'End sessions started from this PC',
       'Keep sessions running'
     ])
-    expect(group('Sessions').textContent).toContain('For this PC’s host. Quitting ends the sessions Floti started there')
+    expect(group('Sessions').textContent).toContain('Sessions on this PC.')
 
     await userEvent.selectOptions(quit, 'keep')
     expect(props.onQuitSessionsChange).toHaveBeenLastCalledWith('keep')
@@ -756,7 +753,7 @@ describe('SettingsPane', () => {
     expect(within(group('Sessions')).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit Floti' }).value).toBe(
       'keep'
     )
-    expect(group('Sessions').textContent).toContain('Quitting leaves the sessions Floti started running there')
+    expect(group('Sessions').textContent).toContain('Sessions on this PC.')
   })
 
   it('S11: lists each remote host with its own When you quit choice, Keep sessions running when never set, and changes only that host’s', async () => {
@@ -779,10 +776,10 @@ describe('SettingsPane', () => {
     expect(within(build).getByText('ssh build-box').className).toContain('font-mono')
     expect(within(lab).getByText('wsl.exe -d "Ubuntu Dev"').className).toContain('font-mono')
 
-    const buildQuit = within(build).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit, on build-box' })
-    const labQuit = within(lab).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit, on lab' })
+    const buildQuit = within(build).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit Floti, on build-box' })
+    const labQuit = within(lab).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit Floti, on lab' })
     expect([...buildQuit.options].map((option) => option.textContent)).toEqual([
-      'End my sessions there',
+      'End sessions started from this PC',
       'Keep sessions running'
     ])
     // Never set: Keep sessions running. This PC's own still defaults to End.
@@ -818,9 +815,9 @@ describe('SettingsPane', () => {
       ]
     })
     const row = screen.getByRole('group', { name: 'build-box' })
-    expect(row.querySelector('[data-settings-host-reached]')?.textContent).toBe('ssh build-box · floti 3.0.0 · Linux x86_64')
+    expect(row.querySelector('[data-settings-host-reached]')?.textContent).toBe('ssh build-box · Host 3.0.0 · Linux x86_64')
     expect(row.textContent).toContain('Connected')
-    expect(within(row).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit, on build-box' }).value).toBe('keep')
+    expect(within(row).getByRole<HTMLSelectElement>('combobox', { name: 'When you quit Floti, on build-box' }).value).toBe('keep')
     expect(within(row).getByRole('button', { name: 'Remove' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Add a host…' }))
     expect(props.onAddHost).toHaveBeenCalledTimes(1)
@@ -855,7 +852,7 @@ describe('SettingsPane', () => {
       ]
     })
     expect(screen.getByRole('group', { name: 'up' }).textContent).toContain('Connected')
-    expect(screen.getByRole('group', { name: 'down' }).textContent).toContain('Not connected, retrying')
+    expect(screen.getByRole('group', { name: 'down' }).textContent).toContain('Reconnecting')
     expect(screen.getByRole('group', { name: 'moved' }).textContent).toContain('Key changed')
     const locked = screen.getByRole('group', { name: 'locked' })
     expect(within(locked).getByText('you@locked: Permission denied (publickey,password).')).toBeTruthy()
@@ -944,16 +941,16 @@ describe('SettingsPane', () => {
     })
     const debian = screen.getByRole('group', { name: 'Debian' })
     expect(debian.querySelector('[data-settings-host-reached]')?.textContent).toBe(
-      'wsl.exe -d Debian · floti 3.0.0 · Linux x86_64'
+      'wsl.exe -d Debian · Host 3.0.0 · Linux x86_64'
     )
     expect(
       within(debian).getByRole<HTMLSelectElement>('combobox', {
-        name: 'When you quit, on Debian'
+        name: 'When you quit Floti, on Debian'
       }).value
     ).toBe('keep')
     const ubuntu = screen.getByRole('group', { name: 'Ubuntu on win-box' })
     expect(ubuntu.querySelector('[data-settings-host-reached]')?.textContent).toBe(
-      'ssh win-box wsl.exe -d Ubuntu · floti 3.0.0'
+      'ssh win-box wsl.exe -d Ubuntu · Host 3.0.0'
     )
   })
 
@@ -993,7 +990,7 @@ describe('SettingsPane', () => {
     expect(box.getAttribute('data-settings-host-connection')).toBe('keyChanged')
     expect(box.textContent).toContain('Key changed')
     const said = box.querySelector('[data-settings-host-key-changed]')?.textContent ?? ''
-    expect(said).toContain('build-box’s key changed')
+    expect(said).toContain('The host on build-box has a different key than before')
     expect(said).toContain('remove build-box and add it again')
     expect(within(box).getByRole('button', { name: 'Remove' })).toBeTruthy()
   })
@@ -1010,7 +1007,6 @@ describe('SettingsPane', () => {
         }
       ]
     })
-    expect(group('Hosts').textContent).toContain('Its sessions keep running')
     await userEvent.click(
       within(screen.getByRole('group', { name: 'build-box' })).getByRole('button', { name: 'Remove' })
     )
@@ -1050,15 +1046,15 @@ describe('updateOutcome', () => {
   })
 
   it('is ok when current, and never a warning for a newer release, an unreachable release or a dev run', () => {
-    expect(updateOutcome(view({}), false, '1.2.0').tone).toBe('ok')
-    expect(updateOutcome(view({ newest: '1.3.0', newer: true }), false, '1.2.0').tone).toBe('todo')
-    expect(updateOutcome(view({ failed: 'offline.' }), false, '1.2.0').tone).toBe('todo')
-    expect(updateOutcome(view({ unavailable: 'readOnly' }), false, '1.2.0').tone).toBe('todo')
-    expect(updateOutcome(null, true, '1.2.0').tone).toBe('todo')
+    expect(updateOutcome(view({}), false).tone).toBe('ok')
+    expect(updateOutcome(view({ newest: '1.3.0', newer: true }), false).tone).toBe('todo')
+    expect(updateOutcome(view({ failed: 'offline.' }), false).tone).toBe('todo')
+    expect(updateOutcome(view({ unavailable: 'readOnly' }), false).tone).toBe('todo')
+    expect(updateOutcome(null, true).tone).toBe('todo')
   })
 
   it('warns only for an update that was asked for and did not finish', () => {
-    expect(updateOutcome(view({ installFailed: 'The installer ended with 2.' }), false, '1.2.0').tone).toBe('warn')
+    expect(updateOutcome(view({ installFailed: 'The installer ended with 2.' }), false).tone).toBe('warn')
   })
 })
 
@@ -1074,7 +1070,7 @@ describe('SettingsPane agent programs when they could not be read', () => {
   it('keeps the last answer and adds the failure of a later check beside it', () => {
     renderPane({ agents: [DISCOVERED], statusError: 'host unreachable' })
     const claude = group('Program locations')
-    expect(within(claude).getByText('Found on this machine')).toBeTruthy()
+    expect(within(claude).getByText('Found on this PC')).toBeTruthy()
     expect(within(claude).getByText('Could not check again: host unreachable')).toBeTruthy()
   })
 

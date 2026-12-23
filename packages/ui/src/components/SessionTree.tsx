@@ -115,9 +115,9 @@ export type LocalStartupStep = 'preparing' | 'connecting' | 'starting'
 
 /** What this PC's group says in each start-up step: connecting, and why it waits where there is more to say. */
 const STARTING_PHASE: Record<LocalStartupStep, TreeHostPhase> = {
-  preparing: { kind: 'connecting', note: 'Preparing floti.' },
+  preparing: { kind: 'connecting', note: 'Installing the host…' },
   connecting: { kind: 'connecting' },
-  starting: { kind: 'connecting', note: 'Starting its host.' }
+  starting: { kind: 'connecting', note: 'Starting the host…' }
 }
 
 /**
@@ -686,17 +686,17 @@ function phaseTitle(phase: TreeHostPhase, name: string): string {
     case 'connecting':
       return phase.note === undefined ? `Connecting to ${name}` : `Connecting to ${name}: ${phase.note}`
     case 'loading':
-      return `Connected to ${name}; reading its sessions`
+      return `Connected to ${name}. Reading its sessions…`
     case 'updating':
-      return `Floti is updating the host on ${name}. Its sessions carry over.`
+      return `Updating the host on ${name}…`
     case 'waiting':
-      return `Waiting for the host on ${name}. Its sessions will appear when it connects`
+      return `Waiting for the host on ${name}`
     case 'unknown':
       return `Floti could not list the sessions on ${name}. ${phase.reason}`
     case 'live':
       return ''
     case 'reconnecting':
-      return `Lost the connection to ${name}. Reconnecting. Its sessions are still running.${
+      return `Reconnecting to ${name}…${
         phase.failure === undefined ? '' : ` ${phase.failure.reason}.`
       }`
     case 'unreachable':
@@ -704,9 +704,9 @@ function phaseTitle(phase: TreeHostPhase, name: string): string {
   }
 }
 
-/** A failure's reason as a sentence, saying that Floti keeps trying where it does. */
+/** A failure's reason as a sentence. */
 function failureSentence(failure: TreeHostFailure): string {
-  return failure.retrying ? `${failure.reason}. Floti keeps trying.` : `${failure.reason}.`
+  return `${failure.reason}.`
 }
 
 /**
@@ -817,13 +817,13 @@ function HostFlotiLabel({
   onUpdate: (() => void) | undefined
 }): JSX.Element {
   const label =
-    floti.verdict === 'tooOld' ? 'Host too old' : floti.verdict === 'older' ? 'Host is older' : 'Host is newer'
+    floti.verdict === 'tooOld' ? 'Host too old' : floti.verdict === 'older' ? 'Update available' : 'Host is newer'
   const said =
     floti.verdict === 'tooOld'
-      ? `The host speaks protocol ${floti.host}; this Floti desktop speaks ${floti.client}.`
+      ? 'The host is too old for this Floti desktop.'
       : floti.verdict === 'older'
         ? `The host runs ${floti.host}; this app includes ${floti.client}.`
-        : `The host speaks protocol ${floti.host}; this Floti desktop speaks ${floti.client}. Update the desktop app on this computer.`
+        : 'The host is newer than this Floti desktop. Update Floti desktop.'
   if (onUpdate === undefined) {
     return (
       <span data-host-floti={floti.verdict} className="shrink-0 font-normal text-warn" title={said}>
@@ -929,14 +929,12 @@ function PhaseLine({
       return (
         <p data-host-phase="updating" className={line}>
           Updating the host on {name}&hellip;
-          <span className="block">Its sessions carry over.</span>
         </p>
       )
     case 'waiting':
       return (
         <p data-host-phase="waiting" className={line}>
           Waiting for the host on {name}&hellip;
-          <span className="block">Its sessions will appear when the host connects.</span>
         </p>
       )
     case 'unknown':
@@ -1034,9 +1032,7 @@ function RemoteEmpty({
       icon={<ServerIcon width={18} height={18} />}
       title={`No workspaces on ${host.name} yet`}
       action={{ label: 'New workspace', onClick: () => onNewWorkspace(host.id) }}
-    >
-      {`Its sessions run on ${host.name}.`}
-    </EmptyWell>
+    />
   )
 }
 
@@ -1474,8 +1470,6 @@ function ScanEmpty({
       icon={<TerminalIcon width={18} height={18} />}
       title="No sessions yet"
       action={{ label: 'New session', keys: shortcutLabel('N'), onClick: onNewSession }}
-    >
-      Start a session in one of your workspaces.
-    </EmptyWell>
+    />
   )
 }

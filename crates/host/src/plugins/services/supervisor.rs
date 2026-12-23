@@ -370,7 +370,7 @@ impl Inner {
                 };
                 let Some(node) = &self.deps.node else {
                     return Err(format!(
-                        "this host has no Node runtime to run {} on",
+                        "this host has no Node to run {} with",
                         self.command
                     ));
                 };
@@ -383,7 +383,7 @@ impl Inner {
             PluginServiceKind::Command => match find_program(&self.folder, &self.command) {
                 Ok(file) => Ok(launch(&file, &self.args)),
                 Err(Missing::NotFound) => {
-                    Err(format!("{} was not found on this computer", self.command))
+                    Err(format!("{} was not found on this host", self.command))
                 }
                 Err(Missing::Outside) => {
                     Err(format!("{} is outside the plugin folder", self.command))
@@ -580,8 +580,8 @@ impl Inner {
             return self.failed(
                 state,
                 format!(
-                    "it {how}, and has stopped {CRASH_LIMIT} times in a minute; \
-                     it will not be started again until the plugin is reloaded"
+                    "it {how}, and has stopped {CRASH_LIMIT} times in a minute. \
+                     Reload the plugin to start it again."
                 ),
             );
         }

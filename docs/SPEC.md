@@ -1189,9 +1189,10 @@ about the user's own `gh`: Floti no longer runs it.
 - **A relay** is contacted only by a host whose `reachAnywhere` setting is on,
   which it is not until the user turns it on: all of iroh's public ones, to find
   the nearest and stay connected to it, or only the user's own (`reachRelay`).
-  Each one contacted sees the computer's address. The one in use carries a phone's connection to the computer's
-  SSH server, encrypted between the two, and sees which addresses talk and how
-  much. No address is published, no port is mapped on the router, and nothing is
+  Each one contacted sees the computer's address. The one in use carries a
+  phone's connection to the computer's SSH server or to the host itself,
+  encrypted between the two, and sees which addresses talk and how much. No
+  address is published, no port is mapped on the router, and nothing is
   measured for anybody but the host itself
   ([SECURITY.md](SECURITY.md#reaching-a-computer-from-anywhere)).
 - **The push relay** (`pushRelay`, `https://push.floti.dev` unless the user
@@ -1235,7 +1236,11 @@ about the user's own `gh`: Floti no longer runs it.
   for each session and revoked when it ends, and holds no port while no tool
   family is on. Floti's own process listens on `127.0.0.1` only for a port you
   forwarded from a session on another computer, and closes it when that session
-  ends.
+  ends. With Reach this computer from anywhere on, the host also has a UDP port
+  other computers can send to, so that your phone can connect directly: it leads
+  to this computer's own SSH server, only for a phone that has the address the
+  host gave it, and to the host itself, only for a phone you added with a code
+  the host showed.
   A Claude session the host runs can drive the browser pane - open a page,
   read it, screenshot it, click, type and evaluate - and can ask what the
   other Claude Code sessions on this machine are doing, and can start and

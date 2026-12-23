@@ -4,7 +4,7 @@
 
 use std::io;
 
-use super::{Foreground, TerminalSize};
+use super::{Colors, Foreground, TerminalSize};
 
 /// The macOS and Linux implementation.
 #[derive(Debug, Clone, Copy, Default)]
@@ -23,6 +23,13 @@ impl TerminalSize for Native {
             return Err(io::Error::last_os_error());
         }
         Ok((size.ws_col, size.ws_row))
+    }
+}
+
+impl Colors for Native {
+    /// Every terminal does.
+    fn take_colors(&self) -> io::Result<()> {
+        Ok(())
     }
 }
 

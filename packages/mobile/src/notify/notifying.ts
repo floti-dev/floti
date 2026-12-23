@@ -135,9 +135,10 @@ export function missingFrom({ on, notifications, push }: PushState, os: string):
 }
 
 /** A host whose keys are not known yet is left out: only the user's first connection there pins them. */
-function hostOf({ host, known }: SavedHost) {
+function hostOf({ host, known }: SavedHost): object[] {
   if (!known) return []
-  const { id, name, address } = host
+  const { id, name, address, door } = host
   const { sshHostKey, flotiHostKey, flotiPath, route = null } = known
+  if (door) return [{ id, name, flotiHostKey, door }]
   return [{ id, name, ...address, sshHostKey, flotiHostKey, flotiPath, route }]
 }

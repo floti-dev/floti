@@ -105,7 +105,7 @@ impl Hosted {
                 ))
             }
             Asked::TimedOut => Err(format!(
-                "{} did not finish stopping background session {} within {} seconds, so Floti ended the stop.",
+                "{} did not stop background session {} within {} seconds.",
                 backend.name(),
                 request.job_id,
                 STOP_WITHIN.as_secs()

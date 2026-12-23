@@ -139,16 +139,15 @@ const isRunning = (record: SessionRecord): boolean => record.status === 'running
 /**
  * What closing a running session's tab says it does: it stops the session in
  * its folder and, when it has running children that end with it, how many,
- * leading to the list the question draws under it. A child's own question says
- * its parent is told.
+ * leading to the list the question draws under it.
  */
-function closeDetail(entry: SessionRecord, ending: number, parent: string | null): string {
+function closeDetail(entry: SessionRecord, ending: number): string {
   const stops = isCommandChild(entry)
     ? `Ending it stops the command running in ${entry.cwd}`
     : `Ending it stops the ${entry.backend === undefined ? 'program' : backendName(entry.backend)} session in ${entry.cwd}`
   if (ending === 1) return `${stops}. It also ends the session it started:`
   if (ending > 1) return `${stops}. It also ends the ${String(ending)} sessions it started:`
-  return `${stops}.${parent === null ? '' : ` ${parent}, which started it, will be notified.`}`
+  return `${stops}.`
 }
 
 /** How the window names this PC's own host in a question; a host on another computer goes by its name. */
@@ -581,18 +580,12 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
         if (entry === undefined) return { closed: true }
         if (isRunning(entry) && req.force !== true) {
           // The host is named by the window: a client names its hosts.
-          // A child's parent is told, and the question says so.
-          const parent = entry.parentId == null ? undefined : records.get(entry.parentId)
           // A parent's children end with it unless they were started to outlive it.
           const plan = closeParentPlan([...records.values()], entry.id, stateOf)
           const agreed = await asking({
             kind: 'close-session',
             message: `“${sessionLabel(entry)}” is still running on ${hostName()}.`,
-            detail: closeDetail(
-              entry,
-              plan.ends.length,
-              parent === undefined ? null : sessionLabel(parent)
-            ),
+            detail: closeDetail(entry, plan.ends.length),
             folder: entry.cwd,
             confirmLabel: closeParentButton(plan.ends.length),
             sessionNames: [sessionLabel(entry), ...plan.ends.map(({ child }) => sessionLabel(child))],
@@ -659,7 +652,7 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       },
       'session:rename': async (req) => {
         const entry = records.get(req.id)
-        if (entry === undefined) throw new Error('That session is not running in the local host.')
+        if (entry === undefined) throw new Error('That session is not running.')
         const trimmed = req.label?.trim()
         const label = trimmed === undefined || trimmed === '' ? null : trimmed
         // Answered at once, as the desktop's own rename is; the host's row follows.

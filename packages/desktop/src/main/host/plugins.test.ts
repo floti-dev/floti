@@ -278,12 +278,12 @@ describe('plugins in the local host', () => {
     it('is not recorded as done when the host stops answering partway, so the next start finishes it', async () => {
       const w = world({ copied: false, own: [folder('C:\\plugins\\notes')] })
       w.connection.answer('plugins:add', () => {
-        throw new HostRequestError('plugins:add', 'unavailable', 'The connection to the local host was closed.')
+        throw new HostRequestError('plugins:add', 'unavailable', 'The connection to the host was closed.')
       })
       await w.link.connect()
       expect(w.marks).toEqual([])
       expect(w.logged).toEqual([
-        "host: Floti's plugins were not copied into the local host (The connection to the local host was closed.)"
+        "host: Floti's plugins were not copied into the local host (The connection to the host was closed.)"
       ])
     })
   })

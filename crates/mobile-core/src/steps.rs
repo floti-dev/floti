@@ -18,7 +18,8 @@ pub enum Step {
     /// SSH's version and key exchange, and the server's key checked.
     KeyExchange,
     SignIn,
-    /// Running `floti connect` there, and the handshake with the host.
+    /// Running `floti connect` there, over SSH, and the handshake with the
+    /// host.
     Floti,
     /// `hello`, and the host's welcome.
     Welcome,

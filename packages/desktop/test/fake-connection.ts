@@ -166,7 +166,7 @@ export class FakeConnection {
   close(): void {
     if (this.closed) return
     this.closed = true
-    const why = 'The connection to the local host was closed.'
+    const why = 'The connection to the host was closed.'
     for (const stream of this.streams) stream.endWithConnection(why)
     this.endWith(why)
   }

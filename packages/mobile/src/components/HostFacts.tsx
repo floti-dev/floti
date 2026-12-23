@@ -34,7 +34,7 @@ export function HostFacts({ host }: { host: HostRuntime }) {
       </Pressable>
       {open && (
         <View style={styles.keys}>
-          <Key label="SSH" value={facts.sshHostKey} />
+          {facts.sshHostKey !== null && <Key label="SSH" value={facts.sshHostKey} />}
           <Key label="Floti" value={facts.flotiHostKey} />
         </View>
       )}

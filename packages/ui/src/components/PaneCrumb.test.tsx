@@ -97,10 +97,10 @@ describe('PaneCrumb chips', () => {
     expect(chips[2]?.querySelector('[data-child-command="ended"]')?.className).toContain('text-fg-subtle')
     expect(chips[3]?.querySelector('[data-child-command="failed"]')?.className).toContain('text-danger')
     expect(chips.map((each) => each.getAttribute('aria-label'))).toEqual([
-      'reviewer, working, peek',
-      'tests, running, peek',
-      'lint, exited 0, peek',
-      'build, exited 2, peek'
+      'reviewer, working, preview',
+      'tests, running, preview',
+      'lint, exited 0, preview',
+      'build, exited 2, preview'
     ])
     // The glyph is the chip’s lead, ahead of the name.
     expect(chips[1]?.firstElementChild?.hasAttribute('data-child-command')).toBe(true)
@@ -109,7 +109,7 @@ describe('PaneCrumb chips', () => {
   it('S7: pressing a chip opens its child’s peek, and says it has one open while it does', async () => {
     const onPress = vi.fn()
     const { rerender } = render(<PaneCrumb place="floti" chips={[chip({ onPress })]} />)
-    const button = screen.getByRole('button', { name: 'reviewer, working, peek' })
+    const button = screen.getByRole('button', { name: 'reviewer, working, preview' })
     expect(button.getAttribute('aria-haspopup')).toBe('dialog')
     expect(button.getAttribute('aria-expanded')).toBe('false')
     await userEvent.click(button)
