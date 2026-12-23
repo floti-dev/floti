@@ -74,6 +74,9 @@
    * seam appears around the grid. A theme that could move it would mean
    * re-proving every colour check in that spike against another palette. */
   --floti-terminal: #11121a;
+  /* Not themed either: a phone's camera reads a QR code dark on white. */
+  --floti-qr-ground: #ffffff;
+  --floti-qr-ink: #000000;
 
   /* Shape (DESIGN.md "Shape"). Overwritten from settings by `applyShape`;
    * these are the defaults, and what stands in until settings arrive. Every
@@ -124,6 +127,8 @@
   --color-warn: var(--floti-warn);
   --color-danger: var(--floti-danger);
   --color-terminal: var(--floti-terminal);
+  --color-qr-ground: var(--floti-qr-ground);
+  --color-qr-ink: var(--floti-qr-ink);
 
   /* The categorical palette (DESIGN.md "The categorical palette"): for telling
    * apart things of one kind with no order or status, by name, never for a

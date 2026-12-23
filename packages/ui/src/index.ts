@@ -154,6 +154,7 @@ export {
   type SettingsAttachedDevice,
   type SettingsDevicesHost
 } from './components/DevicesSettings'
+export { AddPhoneDialog, type AddPhoneDialogProps } from './components/AddPhoneDialog'
 export { VersionBanner, type VersionBannerProps } from './components/VersionBanner'
 export { agentBanner, type AgentBannerKind } from './lib/agentBanner'
 export { OwnDataBanner, type OwnDataBannerProps } from './components/OwnDataBanner'
