@@ -50,6 +50,8 @@ export function sessionsOf(
     return {
       id: record.id,
       name: record.label ?? record.name,
+      label: record.label,
+      ownTitle: ownTitleOf(record),
       title: record.title ?? null,
       backend: record.backend,
       folder: record.cwd,
@@ -65,6 +67,11 @@ export function sessionsOf(
     }
   })
   return parentsFirst(sessions)
+}
+
+/** What a session is called while the user has given it no name, as on the desktop: a child keeps its parent's name for it. */
+function ownTitleOf({ name, title, parentId }: SessionRecord): string {
+  return (parentId ?? null) === null && title ? title : name
 }
 
 /** Each session followed by those it started, oldest first. */

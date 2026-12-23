@@ -9,7 +9,7 @@ import { PageHeader } from '../components/PageHeader'
 import { Spinner } from '../components/Spinner'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
-import { isLive } from '../hosts/home'
+import { calledOf, isLive } from '../hosts/home'
 import type { PageProps } from '../navigation/types'
 import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
 import { makeStyles, space, useReducedMotion, useTheme } from '../theme'
@@ -88,7 +88,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
   return (
     <FolderContext value={session?.folder ?? null}>
-      <PageHeader title={session?.name ?? 'Session'} detail={<Place session={live ? now : null}>{place}</Place>}>
+      <PageHeader title={session ? calledOf(session) : 'Session'} detail={<Place session={live ? now : null}>{place}</Place>}>
         <SessionMenuButton hostId={host.id} session={now} />
       </PageHeader>
       <FamilyStrip runtime={runtime} sessionId={sessionId} live={live} />

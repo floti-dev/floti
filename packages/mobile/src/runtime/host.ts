@@ -6,9 +6,10 @@ import type {
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Channels } from './channels'
 import { Connector, type Phone } from './connection'
-import type { KnownHost, Ports, SavedHost } from './ports'
+import type { KnownHost, Link, Ports, SavedHost } from './ports'
 import { waitAfter } from './retries'
 import { clockAhead, sessionsOf } from './sessions'
+import { inFull, type StepTimes, type Tried } from './steps'
 import { Cell } from './store'
 import {
   type ChannelListener,
@@ -32,6 +33,11 @@ import {
   type Subscription
 } from './types'
 
+/** How long a connection has to give what the list is made of. One whose path died is so made again within 10 s. */
+const FIRST_ANSWERS = 9_000
+/** It doubles for each connection in a row it ended, as the way there may only be slow. After this many it is not limited. */
+const MOST_CUT = 3
+
 const NO_SESSIONS: HostSessions = { list: [], asOf: null }
 
 /** One host, connected and followed while the app is open. */
@@ -40,6 +46,7 @@ export class OneHost implements HostRuntime {
   readonly host: Cell<Host>
   readonly facts: Cell<HostFacts | null>
   readonly sessions: Cell<HostSessions>
+  readonly tried = new Cell<Tried | null>(null)
   readonly #ports: Ports
   readonly #channels = new Channels()
   readonly #connector: Connector
@@ -49,6 +56,12 @@ export class OneHost implements HostRuntime {
   #activity: SessionActivityState[] | null = null
   #live: LiveSession[] | null = null
   #ahead = 0
+  /** The connection whose first answers have not all come. */
+  #opening: { link: Link; steps: StepTimes; since: number; listed: number | null } | null = null
+  #callOffLimit = () => {}
+  /** How many connections in a row were ended for being silent too long. */
+  #cut = 0
+  #inFront: boolean
   /** A list is being asked for, and whether another is wanted after it. */
   #listing: 'no' | 'once' | 'again' = 'no'
   /** The last list asked for on this connection was given, and how many in a row were not. */
@@ -72,6 +85,7 @@ export class OneHost implements HostRuntime {
   ) {
     this.#ports = ports
     this.id = saved.host.id
+    this.#inFront = phone.inFront
     this.host = new Cell(saved.host)
     this.#known = saved.known
     this.facts = new Cell(saved.known?.facts ?? null)
@@ -88,7 +102,9 @@ export class OneHost implements HostRuntime {
         this.facts.set(known.facts)
         this.owner.learned(this.saved)
       },
+      failed: (link) => this.#say({ connected: false, times: link.steps() }),
       carry: (link) => {
+        this.#cutShort()
         this.#forget()
         // Followed afresh on each connection: a channel that was refused, or
         // whose listener threw, is not carried to the next.
@@ -96,6 +112,8 @@ export class OneHost implements HostRuntime {
         this.#followed = []
         this.#channels.carryOver(link)
         if (!link) return this.#save()
+        this.#opening = { link, steps: link.steps(), since: ports.clock.now(), listed: null }
+        this.#limit()
         this.#followSessions()
         this.#list()
       }
@@ -123,7 +141,9 @@ export class OneHost implements HostRuntime {
   }
 
   phoneChanged(phone: Phone): void {
+    this.#inFront = phone.inFront
     this.#connector.phoneChanged(phone)
+    this.#limit()
     // The app may be ended while it is behind, without being told.
     if (!phone.inFront) this.#save()
   }
@@ -140,6 +160,8 @@ export class OneHost implements HostRuntime {
   stop(): void {
     this.#stopped = true
     this.#callOffList()
+    this.#callOffLimit()
+    this.#opening = null
     this.#connector.stop()
   }
 
@@ -147,6 +169,16 @@ export class OneHost implements HostRuntime {
     const { link } = this.#connector
     if (!link) throw new RequestFailed('offline', null, 'the host is not connected')
     return (await link.request(channel, payload)) as ResponseOf<C>
+  }
+
+  async rename(sessionId: number, name: string): Promise<void> {
+    const { link } = this.#connector
+    const renamed = await this.request('session:rename', { id: sessionId, label: name.trim() || null })
+    if (this.#connector.link !== link || !this.#records) return
+    this.#records = this.#records.map((record) => (record.id === renamed.id ? renamed : record))
+    this.#publish()
+    // Its children name it too.
+    this.#list()
   }
 
   subscribe<C extends EventChannel>(channel: C, key: KeyOf<C>, listener: ChannelListener<C>): Subscription {
@@ -161,6 +193,7 @@ export class OneHost implements HostRuntime {
   #followSessions(): void {
     const active = (activity: SessionActivityState[]) => {
       this.#activity = activity
+      this.#answered()
       // A session's title and its children change with what it does.
       this.#list()
       this.#publish()
@@ -168,6 +201,7 @@ export class OneHost implements HostRuntime {
     const overview = (read: SessionsOverview, fresh: boolean) => {
       this.#ahead = clockAhead(this.#ahead, read, this.#ports.clock.now(), fresh)
       this.#live = read.sessions
+      this.#answered()
       // It is all that is told of a session's new name.
       if (fresh) this.#list()
       this.#publish()
@@ -179,6 +213,7 @@ export class OneHost implements HostRuntime {
         event: (read) => overview(read, true),
         refused: () => {
           this.#live = []
+          this.#answered()
           this.#publish()
         }
       }),
@@ -196,7 +231,7 @@ export class OneHost implements HostRuntime {
     }
     this.#listing = 'once'
     this.#callOffList()
-    const done = (records: SessionRecord[] | null) => {
+    const done = (records: SessionRecord[] | null, answered = true) => {
       if (this.#connector.link !== link) return
       const again = this.#listing === 'again'
       this.#listing = 'no'
@@ -205,14 +240,57 @@ export class OneHost implements HostRuntime {
         this.#records = records
         this.#failures = 0
       }
+      if (this.#opening && answered) {
+        this.#opening.listed ??= this.#ports.clock.now()
+        this.#answered()
+      }
       this.#publish()
       if (!records) this.#callOffList = this.#ports.clock.after(waitAfter(++this.#failures), () => this.#list())
       else if (again) this.#list()
     }
-    this.request('session:list', null).then(done, (error: unknown) => {
-      if (!(error instanceof RequestFailed && error.kind === 'offline')) this.#ports.log('listing sessions', error)
-      done(null)
+    this.request('session:list', null).then((records) => done(records), (error: unknown) => {
+      const answered = !(error instanceof RequestFailed && error.kind === 'offline')
+      if (answered) this.#ports.log('listing sessions', error)
+      done(null, answered)
     })
+  }
+
+  /** Gives the connection its time for what is still to come, while the app is in front: behind, no timer can be trusted. */
+  #limit(): void {
+    this.#callOffLimit()
+    this.#callOffLimit = () => {}
+    const opening = this.#opening
+    if (!opening || !this.#inFront || this.#cut >= MOST_CUT) return
+    this.#callOffLimit = this.#ports.clock.after(FIRST_ANSWERS * 2 ** this.#cut, () => {
+      this.#cut += 1
+      this.#connector.unanswered(opening.link)
+    })
+  }
+
+  /** One of the first answers came. */
+  #answered(): void {
+    const opening = this.#opening
+    if (!opening || opening.listed === null || !this.#activity || !this.#live) return
+    this.#opening = null
+    this.#cut = 0
+    this.#callOffLimit()
+    this.#say({ connected: true, times: { ...opening.steps, list: opening.listed - opening.since } })
+  }
+
+  /** The connection ended before all of its first answers came. */
+  #cutShort(): void {
+    const opening = this.#opening
+    if (!opening) return
+    this.#opening = null
+    this.#callOffLimit()
+    this.#say({ connected: false, times: { ...opening.steps, list: this.#ports.clock.now() - opening.since } })
+  }
+
+  #say(tried: Tried): void {
+    const line = inFull(tried)
+    if (line === null) return
+    this.tried.set(tried)
+    this.#ports.note(line)
   }
 
   /** What an earlier connection was told, which this one says again. */

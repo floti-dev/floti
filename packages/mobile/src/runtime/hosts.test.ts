@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest'
 import type { SessionPrompt, SessionRecord } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Hosts } from './hosts'
+import { calledOf } from '../hosts/home'
 import { type FakeLink, HOST, KNOWN, live, LOST, record, settle, START, UNREACHABLE, World } from './testkit'
-import type { HostSessions } from './types'
+import { type HostSessions, RequestFailed } from './types'
 
 async function open(world: World) {
   const hosts = await Hosts.open(world.ports, world.phone)
@@ -182,6 +183,122 @@ test('a stopped child its parent keeps is not among the running sessions', async
     { id: 1, outlives: false },
     { id: 2, outlives: true }
   ])
+})
+
+test('a session renamed here has its new name at once, and its own title back for an empty one', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const titled = { title: 'Paging' }
+  await say(world.link, [record(1, titled), record(2, { ...titled, parentId: 1 })])
+  await world.link.list([record(1, titled), record(2, { ...titled, parentId: 1 })])
+  const called = () => host.sessions.get().list.map(calledOf)
+  expect(called()).toEqual(['Paging', 'session 2'])
+  for (const [typed, label, shown] of [
+    [' checkout ', 'checkout', 'checkout'],
+    ['  ', null, 'Paging']
+  ] as const) {
+    const renaming = host.rename(1, typed)
+    const asked = world.link.asked.shift()
+    expect(asked).toMatchObject({ channel: 'session:rename', payload: { id: 1, label } })
+    asked?.answer(record(1, { ...titled, label }))
+    await renaming
+    expect(called()).toEqual([shown, 'session 2'])
+    await world.link.list([record(1, { ...titled, label }), record(2, { ...titled, parentId: 1 })])
+  }
+  // A refusal reaches who asked, and changes nothing.
+  const refused = host.rename(1, 'checkout')
+  world.link.asked.shift()?.fail(new RequestFailed('refused', 'internal', 'it is gone'))
+  await expect(refused).rejects.toThrow('it is gone')
+  expect(called()).toEqual(['Paging', 'session 2'])
+})
+
+test('a connection says how long each step took once its sessions are listed', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await world.clock.step(300)
+  expect(host.tried.get()).toBeNull()
+  await say(world.link, [record(1)])
+  expect(host.tried.get()).toMatchObject({ connected: true, times: { tcp: 800, list: 300 } })
+  expect(world.noted).toEqual([
+    'Connected in 1.6 s: name lookup 0.0, TCP 0.8, key exchange 0.1, sign-in 0.2, Floti 0.1, welcome 0.1, session list 0.3'
+  ])
+  await world.clock.step(60_000)
+  expect(world.links).toHaveLength(1)
+})
+
+test('a try that failed says the step it was in', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  world.link.times = { lookup: 0, tcp: 30_000 }
+  await world.link.fail(UNREACHABLE)
+  expect(host.tried.get()).toEqual({ connected: false, times: { lookup: 0, tcp: 30_000 } })
+  expect(world.noted).toEqual(['Failed at TCP after 30.0 s: name lookup 0.0, TCP 30.0'])
+})
+
+test('a connection whose path died before the first list is made again within 10 s', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  // One answer is not all of them.
+  world.link.subscriber('session:activity').snapshot([])
+  await world.clock.step(9_999)
+  expect(world.links[0]?.closed).toBe(true)
+  expect(world.links).toHaveLength(2)
+  expect(host.tried.get()).toMatchObject({ connected: false, times: { list: 9_000 } })
+})
+
+test('a way too slow for the first limit has twice as long each time, then all it needs', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await world.clock.step(9_000)
+  // This list takes 15 s.
+  await world.link.succeed()
+  await world.clock.step(15_000)
+  await say(world.link, [record(1)])
+  expect(world.links).toHaveLength(2)
+  expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 1 }] })
+
+  // Once one has answered it starts over, and the fourth in a row is not cut.
+  await world.link.lose()
+  for (const limit of [9_000, 18_000, 36_000]) {
+    const { link } = world
+    await link.succeed()
+    await world.clock.step(limit - 1)
+    expect(link.closed).toBe(false)
+    await world.clock.step(1)
+    expect(link.closed).toBe(true)
+    // The wait before the next one.
+    await world.clock.step(30_000)
+  }
+  await world.link.succeed()
+  await world.clock.step(600_000)
+  expect(world.link.closed).toBe(false)
+})
+
+test('the time for the first answers does not run while the app is behind', async () => {
+  const world = new World()
+  saved(world)
+  const { hosts } = await open(world)
+  await world.link.succeed()
+  const [first] = world.links
+  hosts.phoneChanged({ ...world.phone, inFront: false })
+  await world.clock.step(600_000)
+  hosts.phoneChanged(world.phone)
+  first?.probes[0]?.(true)
+  await settle()
+  await world.clock.step(8_999)
+  expect(first?.closed).toBe(false)
+  await world.clock.step(1)
+  expect(first?.closed).toBe(true)
+  expect(world.links).toHaveLength(2)
 })
 
 test('a session renamed on its host has its new name here', async () => {

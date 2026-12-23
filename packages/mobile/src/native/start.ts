@@ -25,6 +25,8 @@ const ports: Ports = {
     }
   },
   log: (what, error) => console.warn(`Failed ${what}:`, error),
+  // eslint-disable-next-line no-console -- this is the app’s log, and nothing went wrong
+  note: (line) => console.info(line),
   newId: () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 }
 

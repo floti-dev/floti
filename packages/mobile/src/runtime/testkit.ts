@@ -20,6 +20,7 @@ import {
   type SavedHost,
   type SessionsCache
 } from './ports'
+import type { StepTimes } from './steps'
 import { type Host, type HostProblem, type HostSessions, type KeyFailure, RequestFailed } from './types'
 
 export const START = 1_000_000
@@ -86,9 +87,10 @@ export const UNREACHABLE: HostProblem = { kind: 'unreachable', reason: 'timed ou
 /** One connection, whose every answer the test gives. */
 export class FakeLink implements Link {
   closed = false
+  times: StepTimes = { lookup: 0, tcp: 800, keyExchange: 100, signIn: 200, floti: 150, welcome: 50 }
   readonly followed: { channel: string; key: unknown; subscriber: LinkSubscriber; stopped: boolean }[] = []
   readonly streams: { params: unknown; reader: LinkReader; written: number[]; closed: boolean }[] = []
-  readonly asked: { channel: string; answer: (response: unknown) => void; fail: (error: Error) => void }[] = []
+  readonly asked: { channel: string; payload: unknown; answer: (response: unknown) => void; fail: (error: Error) => void }[] = []
   readonly probes: ((answers: boolean) => void)[] = []
   #connected = Promise.withResolvers<{ welcome: Welcome; known: KnownHost }>()
 
@@ -118,8 +120,12 @@ export class FakeLink implements Link {
     await settle()
   }
 
-  request(channel: string): Promise<unknown> {
-    return new Promise((answer, fail) => this.asked.push({ channel, answer, fail }))
+  steps(): StepTimes {
+    return this.times
+  }
+
+  request(channel: string, payload: unknown): Promise<unknown> {
+    return new Promise((answer, fail) => this.asked.push({ channel, payload, answer, fail }))
   }
 
   subscribe(channel: string, key: unknown, subscriber: LinkSubscriber): () => void {
@@ -191,6 +197,7 @@ export class World {
   readonly clock = new FakeClock()
   readonly links: FakeLink[] = []
   readonly logged: string[] = []
+  readonly noted: string[] = []
   readonly book = new Map<string, SavedHost>()
   readonly cache = new Map<string, HostSessions>()
   phone: Phone = { inFront: true, network: { connected: true, via: 'wifi' } }
@@ -238,6 +245,7 @@ export class World {
       book,
       cache,
       log: (what) => this.logged.push(what),
+      note: (line) => this.noted.push(line),
       newId: () => `host-${++made}`
     }
   }

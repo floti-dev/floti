@@ -16,6 +16,8 @@ const BENEFIT = 1_000
 /** On resume, how long the old connection has to answer at all. */
 const PROBE = 5_000
 
+const SILENT: HostProblem = { kind: 'lost', reason: 'The host did not answer.' }
+
 export interface Phone {
   readonly network: Network
   readonly inFront: boolean
@@ -40,6 +42,7 @@ interface Live {
  * - Coming to the front with a connection from before, it is asked whether it
  *   still answers and raced by a new one: the first good one is kept and the
  *   other closed.
+ * - One that is made and then says nothing is ended by `unanswered()`.
  * - What only the user can fix waits for `retry()`, or for `letIn()` where the
  *   phone's key is what is missing.
  */
@@ -74,6 +77,8 @@ export class Connector {
       readonly trial: () => boolean
       /** Given each connection as it is made, and null when there is none. */
       readonly carry: (link: Link | null) => void
+      /** Given each attempt that failed. */
+      readonly failed: (link: Link) => void
       /** What each connection learned of the host. */
       readonly learned: (known: KnownHost) => void
     }
@@ -96,9 +101,11 @@ export class Connector {
     this.#try()
   }
 
-  /** The user asked: whatever it waits for, it tries now. */
+  /** The user asked: whatever it waits for, it tries now, afresh where it has not got in yet. */
   retry(): void {
-    if (this.#live || this.#attempt || this.#adding) return
+    const state = this.state.get()
+    const gotIn = this.#attempt !== null && state.state === 'connecting' && state.step === 'asking'
+    if (this.#live || gotIn || this.#adding) return
     this.#failures = 0
     this.#try()
   }
@@ -122,6 +129,13 @@ export class Connector {
     if (problem) this.#failed(problem)
     else if (!failure) this.retry()
     return failure
+  }
+
+  /** What `link` was asked as it was made was not answered in time: its path is gone, and nothing says so. */
+  unanswered(link: Link): void {
+    if (this.#live?.link !== link) return
+    // The first is made again at once. A host that stays silent is asked less and less.
+    this.#ended(SILENT, this.#failures)
   }
 
   /** Where the host is has changed: what there is goes to the old place. */
@@ -209,6 +223,7 @@ export class Connector {
         link.close()
         if (this.#attempt?.link !== link) return
         this.#attempt = null
+        this.options.failed(link)
         this.#failed(problemOf(error))
       }
     )
@@ -226,8 +241,8 @@ export class Connector {
     this.#unproven = null
   }
 
-  /** The connection ended. */
-  #ended(problem: HostProblem): void {
+  /** The connection ended. `failures` is how many in a row to wait for, where its age does not say. */
+  #ended(problem: HostProblem, failures?: number): void {
     const live = this.#live
     if (!live) return
     this.#live = null
@@ -243,7 +258,7 @@ export class Connector {
     }
     const steady = this.options.clock.now() - live.since >= STEADY
     this.#failures = steady ? 0 : this.#failures + 1
-    this.#wait(problem)
+    this.#wait(problem, failures)
   }
 
   /** An attempt failed. */
@@ -256,13 +271,13 @@ export class Connector {
     this.#wait(problem)
   }
 
-  #wait(problem: HostProblem): void {
+  #wait(problem: HostProblem, failures = this.#failures): void {
     this.#callOff()
     if (onlyTheUserCanFix(problem) || this.options.trial()) {
       this.state.set({ state: 'offline', problem, retries: false })
       return
     }
-    const ms = waitAfter(this.#failures)
+    const ms = waitAfter(failures)
     if (ms === 0 && this.#phone.inFront) {
       this.#try()
       return
@@ -293,7 +308,7 @@ export class Connector {
       }
       // Another is on its way, or has failed and is begun again.
       if (!this.#attempt) this.#dial()
-      this.#ended({ kind: 'lost', reason: 'The host did not answer.' })
+      this.#ended(SILENT)
     }
     live.link.probe(PROBE).then(settle, () => settle(false))
   }

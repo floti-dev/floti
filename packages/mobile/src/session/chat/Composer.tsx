@@ -12,6 +12,7 @@ import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
 import { useStore } from '../../hosts'
+import { calledOf } from '../../hosts/home'
 import type { HostRuntime, HostSession } from '../../runtime/types'
 import { makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
 import { clock } from '../clock'
@@ -104,7 +105,7 @@ export function Composer({ host, sessionId, session, agent, outbox, live, onTerm
             value={draft}
             onChangeText={(text) => outbox.write(text)}
             accessibilityLabel="Message"
-            placeholder={session ? `Message ${session.name}` : 'Message'}
+            placeholder={session ? `Message ${calledOf(session)}` : 'Message'}
             placeholderTextColor={styles.placeholder.color}
             cursorColor={styles.caret.color}
             selectionHandleColor={styles.caret.color}
@@ -121,7 +122,7 @@ export function Composer({ host, sessionId, session, agent, outbox, live, onTerm
               onPress={() => stop.press()}
               style={({ pressed }) => [styles.round, pressed && styles.pressed, standing === 'held' && styles.off]}
             >
-              <Icon name="stop" size={18} />
+              <Icon name="stop" size={18} tone="danger" />
             </Pressable>
           )}
           <Pressable

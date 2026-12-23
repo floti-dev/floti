@@ -38,3 +38,5 @@ zeroize.workspace = true
 [dev-dependencies]
 floti-host = { path = "../host", features = ["testkit"] }
 p256.workspace = true
+# `test-util` steps time.
+tokio = { workspace = true, features = ["test-util"] }

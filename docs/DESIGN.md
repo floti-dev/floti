@@ -1607,6 +1607,9 @@ hand and a small screen need:
   name and title, where it runs in mono, and at its right how long it has been
   in its state. A row whose host is away is at half strength and says no
   state: what is not live never looks live.
+- **A host that is away** reads Reconnecting… with a turning ring while it is
+  tried, and has Try again in the ring's place once nothing has been under way
+  for a second. What says so keeps its height between the two.
 - **A session's family** is a strip of chips under its page's header, the same on
   the page of each: the top parent, then everyone running under it. A chip is a
   32 pill in a hairline with the state's 6 dot, or a command's terminal glyph,
@@ -1618,7 +1621,8 @@ hand and a small screen need:
   then Sent, until the conversation has it. One that may not have been sent says
   so, and only the user sends it again. While the agent asks, a raised banner over
   the box says what and opens the terminal, or a prompt's card is there. While it
-  works, Stop stands in a plain ring at Send's left. Send never moves.
+  works, Stop stands at Send's left, its glyph in danger in a plain ring. Send
+  never moves.
 - **A prompt's card** says who wants to run or edit what, over Allow once with
   the accent's edge and Deny with the danger's, equally wide. A command or diff
   higher than its sunken well has a down mark in it until its end is in sight.

@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { Button } from '../components/Button'
-import { BackendMark, Icon } from '../components/Icon'
+import { Field } from '../components/Field'
+import { BackendMark, Icon, type IconName } from '../components/Icon'
 import { Fact, Island } from '../components/Island'
 import { STATE_TONES, STATE_WORDS } from '../components/Marks'
 import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
+import { calledOf } from '../hosts/home'
 import { type Ending, endingOf, listed } from '../launch/ending'
 import { whyAway, whyFailed } from '../launch/reasons'
 import type { PageProps } from '../navigation/types'
@@ -21,7 +23,7 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
   const now = useHostSession(runtime, sessionId)
   // It stays while the sheet closes over a session that is gone.
   const [session] = useState(now)
-  const [asking, setAsking] = useState(false)
+  const [asking, setAsking] = useState<'end' | 'rename' | null>(null)
   const close = () => navigation.goBack()
   if (!runtime || !host || !session) {
     return (
@@ -30,7 +32,21 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
       </Sheet>
     )
   }
-  if (asking) {
+  if (asking === 'rename') {
+    return (
+      <RenameSession
+        runtime={runtime}
+        host={host}
+        session={session}
+        gone={now === null}
+        onCancel={close}
+        onRenamed={() => {
+          if (navigation.isFocused()) close()
+        }}
+      />
+    )
+  }
+  if (asking === 'end') {
     return (
       <EndSession
         runtime={runtime}
@@ -45,7 +61,7 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
       />
     )
   }
-  return <Menu runtime={runtime} host={host} session={now ?? session} gone={now === null} onEnd={() => setAsking(true)} />
+  return <Menu runtime={runtime} host={host} session={now ?? session} gone={now === null} onAsk={setAsking} />
 }
 
 interface MenuProps {
@@ -53,32 +69,24 @@ interface MenuProps {
   host: Host
   session: HostSession
   gone: boolean
-  onEnd: () => void
+  onAsk: (what: 'end' | 'rename') => void
 }
 
-function Menu({ runtime, host, session, gone, onEnd }: MenuProps) {
+function Menu({ runtime, host, session, gone, onAsk }: MenuProps) {
   const styles = useStyles()
   const state = useHostState(runtime)
   const away = state && whyAway(state, host)
   const off = gone || away !== null
   return (
-    <Sheet title={session.name}>
+    <Sheet title={calledOf(session)}>
       <Island>
         <Fact label="Host" value={host.name} />
         <Fact label="Folder" value={session.folder} />
         {session.branch !== null && <Fact label="Branch" value={session.branch} />}
       </Island>
       <View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{ disabled: off }}
-          disabled={off}
-          onPress={onEnd}
-          style={({ pressed }) => [styles.act, off && styles.off, pressed && styles.pressed]}
-        >
-          <Icon name="stop" tone="danger" />
-          <Text tone="danger">End session</Text>
-        </Pressable>
+        <Act icon="pencil" label="Rename" off={off} onPress={() => onAsk('rename')} />
+        <Act icon="stop" label="End session" tone="danger" off={off} onPress={() => onAsk('end')} />
         {off && (
           <Text size="small" tone="fgMuted" style={styles.why}>
             {away ?? 'This session has ended.'}
@@ -89,7 +97,83 @@ function Menu({ runtime, host, session, gone, onEnd }: MenuProps) {
   )
 }
 
-interface EndSessionProps extends Omit<MenuProps, 'onEnd'> {
+interface ActProps {
+  icon: IconName
+  label: string
+  tone?: 'fg' | 'danger'
+  off: boolean
+  onPress: () => void
+}
+
+function Act({ icon, label, tone = 'fg', off, onPress }: ActProps) {
+  const styles = useStyles()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled: off }}
+      disabled={off}
+      onPress={onPress}
+      style={({ pressed }) => [styles.act, off && styles.off, pressed && styles.pressed]}
+    >
+      <Icon name={icon} tone={tone} />
+      <Text tone={tone}>{label}</Text>
+    </Pressable>
+  )
+}
+
+interface RenameSessionProps extends Omit<MenuProps, 'onAsk'> {
+  onCancel: () => void
+  onRenamed: () => void
+}
+
+/** Asks for a session's name. An empty one gives it its own title back, which the empty field shows. */
+function RenameSession({ runtime, host, session, gone, onCancel, onRenamed }: RenameSessionProps) {
+  const styles = useStyles()
+  const state = useHostState(runtime)
+  const [name, setName] = useState(calledOf(session))
+  const [saving, setSaving] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const away = state && whyAway(state, host)
+  const off = saving || gone || away !== null
+  const save = () => {
+    if (off) return
+    if (name.trim() === calledOf(session)) return onRenamed()
+    setSaving(true)
+    setRefusal(null)
+    runtime.rename(session.id, name).then(onRenamed, (error: unknown) => {
+      setSaving(false)
+      setRefusal(whyFailed(error, host))
+    })
+  }
+  const problem = gone ? 'This session has ended.' : (away ?? refusal)
+  return (
+    <Sheet title="Rename session">
+      <Field
+        label="Name"
+        value={name}
+        placeholder={session.ownTitle}
+        onChangeText={setName}
+        // The sheet is already up. Focused on its layout, the field may not be in the window yet, and no keyboard comes.
+        autoFocus
+        selectTextOnFocus
+        returnKeyType="done"
+        submitBehavior="submit"
+        onSubmitEditing={save}
+      />
+      {problem !== null && (
+        <Text size="secondary" tone={gone || away ? 'warn' : 'danger'} accessibilityLiveRegion="polite" selectable>
+          {problem}
+        </Text>
+      )}
+      <View style={styles.actions}>
+        <Button kind="primary" label={saving ? 'Saving…' : 'Save'} disabled={off} onPress={save} />
+        <Button label="Cancel" onPress={onCancel} />
+      </View>
+    </Sheet>
+  )
+}
+
+interface EndSessionProps extends Omit<MenuProps, 'onAsk'> {
   onCancel: () => void
   onEnded: () => void
 }
@@ -107,7 +191,7 @@ function EndSession({ runtime, host, session, gone, onCancel, onEnded }: EndSess
   const away = state && whyAway(state, host)
   if (gone && ending === null) {
     return (
-      <Sheet title={`“${session.name}” has ended`}>
+      <Sheet title={`“${calledOf(session)}” has ended`}>
         <Button label="Close" onPress={onCancel} />
       </Sheet>
     )
@@ -122,7 +206,7 @@ function EndSession({ runtime, host, session, gone, onCancel, onEnded }: EndSess
   }
   const problem = away ?? refusal
   return (
-    <Sheet title={`End “${session.name}”?`}>
+    <Sheet title={`End “${calledOf(session)}”?`}>
       {ends.length > 0 && (
         <>
           <Text size="secondary" tone="fgMuted">

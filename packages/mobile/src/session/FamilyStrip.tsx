@@ -6,6 +6,7 @@ import { STATE_TONES, STATE_WORDS } from '../components/Marks'
 import { Text } from '../components/Text'
 import { useStore } from '../hosts'
 import { familyOf } from '../hosts/family'
+import { calledOf } from '../hosts/home'
 import { useOpenInFamily } from '../navigation/family'
 import type { HostRuntime, HostSession } from '../runtime/types'
 import { makeStyles, radius, space, TOUCH, useReducedMotion, useTheme } from '../theme'
@@ -60,11 +61,12 @@ function Chip({ session, current, live, onPress }: ChipProps) {
   const styles = useStyles()
   const { colors } = useTheme()
   const isCommand = session.command !== null
+  const name = calledOf(session)
   const tone = STATE_TONES[session.state]
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={live ? `${session.name}, ${STATE_WORDS[session.state]}` : session.name}
+      accessibilityLabel={live ? `${name}, ${STATE_WORDS[session.state]}` : name}
       accessibilityState={{ selected: current }}
       onPress={onPress}
       style={styles.touch}
@@ -77,7 +79,7 @@ function Chip({ session, current, live, onPress }: ChipProps) {
             tone && <View style={[styles.dot, { backgroundColor: colors[tone] }]} />
           )}
           <Text size="small" tone={current ? 'fg' : 'fgMuted'} mono={isCommand} numberOfLines={1} style={styles.name}>
-            {session.name}
+            {name}
           </Text>
         </View>
       )}

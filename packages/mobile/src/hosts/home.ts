@@ -79,22 +79,16 @@ function rowsOf(now: HostNow): HomeRow[] {
   })
 }
 
-/** A host that cannot be reached, and whether it is being tried this moment. */
-export interface Away {
-  readonly problem: HostProblem
-  readonly trying: boolean
-}
-
 /**
  * What keeps a host away, the same through one attempt after another. Null for
  * one that is online, or on its way: at its first attempt, or at the first
  * after its connection ended.
  */
-export function awayOf(state: HostState): Away | null {
-  if (state.state === 'offline') return { problem: state.problem, trying: false }
+export function awayOf(state: HostState): HostProblem | null {
+  if (state.state === 'offline') return state.problem
   if (state.state === 'online' || state.after === null) return null
   const ended = state.after.kind === 'lost' || state.after.kind === 'hostClosed'
-  return ended ? null : { problem: state.after, trying: true }
+  return ended ? null : state.after
 }
 
 /** How long since `since`, as short as it can be said. */
@@ -113,6 +107,11 @@ export function clockTime(at: number, now: number): string {
   const time = `${two(then.getHours())}:${two(then.getMinutes())}`
   if (then.toDateString() === today.toDateString()) return time
   return `${time} on ${then.getFullYear()}-${two(then.getMonth() + 1)}-${two(then.getDate())}`
+}
+
+/** What a session is called where its title does not stand beside its name. A list kept by an older app has only the name. */
+export function calledOf({ label, ownTitle, name }: Pick<HostSession, 'label' | 'ownTitle' | 'name'>): string {
+  return label ?? ownTitle ?? name
 }
 
 /** `/home/me/work/storefront` as `storefront`: a row has no room for the rest. */

@@ -11,6 +11,7 @@ import type {
   StreamChannels,
   Welcome
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { Tried } from './steps'
 
 /** Names a host in this app. Made when the user adds it, and never reused. */
 export type HostId = string
@@ -92,7 +93,12 @@ export type SessionState = 'working' | 'waiting' | 'idle' | 'error' | 'unknown'
 export interface HostSession {
   /** The host's id for it, the `hostSessionId` its channels take. */
   readonly id: number
+  /** What the user, or who started it, called it. It stands beside `title`; by itself, a session is what `calledOf` says. */
   readonly name: string
+  /** The name the user gave it, or null. */
+  readonly label?: string | null | undefined
+  /** What it is called without one. */
+  readonly ownTitle?: string | undefined
   /** What it is doing, in its agent's words, or null. */
   readonly title: string | null
   readonly backend: BackendId
@@ -206,8 +212,12 @@ export interface HostRuntime {
   /** Null until it has once been connected. */
   readonly facts: Store<HostFacts | null>
   readonly sessions: Store<HostSessions>
+  /** How the last connection went, or null until one was made or failed. */
+  readonly tried: Store<Tried | null>
   /** Tries now, whatever it is waiting for. */
   retry(): void
+  /** Gives a session the name `name`, or its own title back for an empty one. Rejects with `RequestFailed`. */
+  rename(sessionId: number, name: string): Promise<void>
   /** Asks once, on the connection there is. Never sent again by itself. Rejects with `RequestFailed`. */
   request<C extends RequestChannel>(channel: C, payload: RequestOf<C>): Promise<ResponseOf<C>>
   subscribe<C extends EventChannel>(channel: C, key: KeyOf<C>, listener: ChannelListener<C>): Subscription

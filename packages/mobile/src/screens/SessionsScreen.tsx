@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react'
 import { RefreshControl, View } from 'react-native'
-import { Button, TryAgain } from '../components/Button'
+import { Button } from '../components/Button'
 import { Island, Section } from '../components/Island'
 import { HostRing } from '../components/Marks'
 import { TabPage } from '../components/Page'
 import { Notice } from '../components/ProblemCard'
 import { SessionRow } from '../components/SessionRow'
 import { Text } from '../components/Text'
+import { TryAgain } from '../components/TryAgain'
 import { useHosts, useHostsNow, useNow } from '../hosts'
 import { awayOf, clockTime, homeOf, isLive, type HomeRow, type HomeSection } from '../hosts/home'
 import { explain } from '../hosts/problems'
@@ -121,15 +122,15 @@ function Away({ section: { now: host }, now }: { section: HomeSection; now: numb
       </Text>
     )
   }
-  const what = onlyTheUserCanFix(away.problem) ? explain(away.problem, host.host).title : 'Offline'
+  const what = onlyTheUserCanFix(away) ? explain(away, host.host).title : 'Offline'
   return (
     <View style={styles.offline}>
       <Text size="small" tone="fgMuted" style={styles.away}>
         {`${what}.${from}`}
       </Text>
       <View style={styles.actions}>
-        <TryAgain trying={away.trying} onPress={() => runtime?.retry()} />
         <Button small label="Details" onPress={() => navigation.navigate('Host', { hostId: host.host.id })} />
+        <TryAgain state={state} onPress={() => runtime?.retry()} />
       </View>
     </View>
   )

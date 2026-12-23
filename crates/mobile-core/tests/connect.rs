@@ -10,7 +10,7 @@ use std::sync::Arc;
 use floti_host::testkit::PATIENCE;
 use floti_mobile_core::{
     CloseReason, ConnectError, ConnectOptions, Connected, Connection, ConnectionListener,
-    ConnectionState, ListenerError, Pins, RequestError, SignError, SshSigner, StreamEnd,
+    ConnectionState, ListenerError, Pins, RequestError, SignError, SshSigner, StepTimes, StreamEnd,
     StreamListener, SubscriptionEnd, SubscriptionListener, authorized_key, new_device_key,
 };
 use p256::ecdsa::signature::Signer;
@@ -225,6 +225,22 @@ async fn a_phone_lists_the_hosts_sessions_and_connects_again_by_its_pins() {
         welcome_json,
     } = connected;
     assert_eq!(floti_path, None);
+    let times = first.step_times();
+    let StepTimes {
+        lookup_ms,
+        tcp_ms,
+        key_exchange_ms,
+        sign_in_ms,
+        floti_ms,
+        welcome_ms,
+    } = times;
+    let ssh = [lookup_ms, tcp_ms, key_exchange_ms, sign_in_ms];
+    assert!(
+        ssh.iter()
+            .chain(&[floti_ms, welcome_ms])
+            .all(Option::is_some),
+        "{times:?}"
+    );
     let welcome: Value = welcome_json.parse().unwrap();
     assert!(welcome["backends"].is_array(), "{welcome}");
     let listed = request(&first, "session:list", Value::Null).await;
@@ -646,6 +662,12 @@ async fn a_server_that_breaks_off_was_reached_only_once_it_spoke_ssh() {
     assert!(
         matches!(broken, Err(ConnectError::Failed { .. })),
         "{broken:?}"
+    );
+    // The last step there is a time of is the one it was in.
+    let times = connection.step_times();
+    assert!(
+        times.key_exchange_ms.is_some() && times.sign_in_ms.is_none(),
+        "{times:?}"
     );
     let (connection, _states) = phone.connection(port, Pins::default());
     let silent = connection.connect().await;

@@ -1,6 +1,8 @@
 import { View } from 'react-native'
 import { Button } from '../components/Button'
+import { Spinner } from '../components/Spinner'
 import { Text } from '../components/Text'
+import { useRetrying } from '../components/TryAgain'
 import { clockTime } from '../hosts/home'
 import { explain } from '../hosts/problems'
 import type { Host, HostState } from '../runtime/types'
@@ -14,12 +16,11 @@ interface AwayProps {
   onRetry: () => void
 }
 
-/** Over what is shown of a host that is away: from when it is, and what happens now. */
+/** Over what is shown of a host that is away: from when it is, and that it is being tried, or why not with Try again. */
 export function Away({ host, state, asOf, onRetry }: AwayProps) {
   const styles = useStyles()
-  // Nothing is on its way without a network, or until the user has done something.
-  const stands = state.state === 'offline' && (!state.retries || state.problem.kind === 'noNetwork')
-  const title = stands ? explain(state.problem, host).title : `Reconnecting to ${host.name}…`
+  const { trying, retry } = useRetrying(state, onRetry)
+  const title = trying || state.state !== 'offline' ? `Reconnecting to ${host.name}…` : explain(state.problem, host).title
   return (
     <View style={styles.banner} accessibilityLiveRegion="polite">
       <View style={styles.text}>
@@ -30,7 +31,13 @@ export function Away({ host, state, asOf, onRetry }: AwayProps) {
           </Text>
         )}
       </View>
-      <Button small label="Try again" onPress={onRetry} />
+      {trying ? (
+        <View style={styles.mark}>
+          <Spinner />
+        </View>
+      ) : (
+        <Button small label="Try again" onPress={retry} />
+      )}
     </View>
   )
 }
@@ -47,5 +54,7 @@ const useStyles = makeStyles(({ colors }) => ({
     borderBottomWidth: 1,
     borderBottomColor: colors.borderStrong
   },
-  text: { flex: 1, minWidth: 0, gap: 2 }
+  text: { flex: 1, minWidth: 0, gap: 2 },
+  // As high as the button, so that nothing under the banner moves.
+  mark: { minHeight: 40, justifyContent: 'center', paddingRight: space.xs }
 }))
