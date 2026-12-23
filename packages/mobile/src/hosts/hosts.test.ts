@@ -125,6 +125,14 @@ test('a changed SSH key says how to accept it: a host being added is not there t
   expect(explain(problem, host('studio'), false).todo).toContain('go back and add it again')
 })
 
+test('a wrong port at the end of the way from anywhere is said as that, never as another computer', () => {
+  const { title, todo, keys } = explain({ kind: 'routeElsewhere' }, host('studio'))
+  expect(title).toBe('studio didn’t answer')
+  expect(todo).toContain('the SSH port in Settings leads to another server')
+  expect(todo).not.toContain('emove')
+  expect(keys).toBeUndefined()
+})
+
 test('a password that did not add the key says which of the three it was', () => {
   expect(explainKey({ kind: 'wrongPassword' }, 'Studio')).toEqual({ title: 'That password didn’t work.' })
   expect(explainKey({ kind: 'noPassword' }, 'Studio')).toEqual({ title: 'Studio doesn’t take a password over SSH.' })

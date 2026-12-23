@@ -1,8 +1,14 @@
-//! A relay on loopback for tests, over plain HTTP.
+//! A relay on loopback for tests, over plain HTTP, and callers who prove
+//! nothing.
 
 use std::net::Ipv4Addr;
 
+use floti_protocol::channels::route::{RouteAddress, RouteWire};
+use iroh::endpoint::Connection;
+use iroh::{Endpoint, EndpointAddr, TransportAddr};
 use iroh_relay::server::{RelayConfig, Server, ServerConfig};
+
+use crate::endpoint::{builder, host_id, relay_urls, transport};
 
 /// A relay only this computer reaches. It ends when this is dropped.
 pub struct Relay {
@@ -25,5 +31,36 @@ impl Relay {
     /// Its address, as the host's setting takes one.
     pub fn url(&self) -> &str {
         &self.url
+    }
+}
+
+/// Callers who know a host's public key, connect, and then say nothing.
+pub struct Strangers {
+    /// Those who came, the first first.
+    pub connections: Vec<Connection>,
+    _endpoint: Endpoint,
+}
+
+impl Strangers {
+    /// `count` of them, connected to the host at `address` one after another.
+    pub async fn come(address: &RouteAddress, count: usize) -> Self {
+        let relays = relay_urls(&address.relays).expect("relays");
+        let endpoint = builder(relays.clone(), transport())
+            .bind()
+            .await
+            .expect("an endpoint");
+        let host = EndpointAddr::from_parts(
+            host_id(address).expect("a key"),
+            relays.into_iter().map(TransportAddr::Relay),
+        );
+        let mut connections = Vec::with_capacity(count);
+        for _ in 0..count {
+            let connection = endpoint.connect(host.clone(), RouteWire::PROTOCOL);
+            connections.push(connection.await.expect("a stranger connects"));
+        }
+        Self {
+            connections,
+            _endpoint: endpoint,
+        }
     }
 }

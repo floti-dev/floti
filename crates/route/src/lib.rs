@@ -22,5 +22,5 @@ mod names;
 pub mod testkit;
 
 pub use dial::{DialError, RouteStream, Way, dial, network_changed};
-pub use endpoint::{BadAddress, Host, bind_host, public_relays, relay_problem};
+pub use endpoint::{BadAddress, Host, bind_host, public_relays, relay_problem, trust};
 pub use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream};

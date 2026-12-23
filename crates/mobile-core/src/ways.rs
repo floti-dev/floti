@@ -4,7 +4,8 @@
 //!
 //! The user's address goes first, and is all there is for a computer whose
 //! host has no other. A route that could be used at once is still the longer
-//! way round.
+//! way round. It is also what decides where neither gets there: a route that
+//! leads to no use leaves it to go on alone.
 
 use std::future::Future;
 use std::pin::pin;
@@ -22,20 +23,17 @@ const TRY: Duration = Duration::from_secs(12);
 const PAUSE: Duration = Duration::from_secs(1);
 
 /// Why a try of the route came to nothing.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotThrough {
     /// Another try may do.
     Again,
-    /// It is no longer the host's.
+    /// It is no longer the host's, or leads to another SSH server than the
+    /// pinned one.
     Never,
-    /// The computer's own SSH server says why, which only that computer can
-    /// be behind the route.
-    Said(ConnectError),
 }
 
 /// What the first way to get there comes to: `plain`, or one of the tries that
-/// `route` makes. An error is what `plain` came to, unless the route's was the
-/// computer's own.
+/// `route` makes. An error is what `plain` came to.
 pub async fn first<T, R>(
     plain: impl Future<Output = Result<T, ConnectError>>,
     route: impl Fn() -> R,
@@ -64,7 +62,7 @@ where
         };
         match (tried, failed.take()) {
             (Ok(reached), _) => return Ok(reached),
-            (Err(NotThrough::Said(error)), _) | (Err(_), Some(error)) => return Err(error),
+            (Err(_), Some(error)) => return Err(error),
             (Err(NotThrough::Never), None) => return plain.await,
             (Err(NotThrough::Again), None) => {}
         }
@@ -133,19 +131,11 @@ mod tests {
     async fn with_both_failed_it_is_the_plain_addresss_word_that_counts() {
         for end in [NotThrough::Again, NotThrough::Never] {
             for plain in [10, 1_100] {
-                let route = || after(400, Err::<(), _>(end.clone()));
+                let route = || after(400, Err::<(), _>(end));
                 let reached = first(after(plain, Err(no("refused"))), route).await;
                 assert_eq!(reached, Err(no("refused")));
             }
         }
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn what_the_computer_itself_says_at_the_end_of_the_route_ends_it() {
-        let said = || async { Err::<(), _>(NotThrough::Said(no("another key"))) };
-        assert_eq!(first(pending(), said).await, Err(no("another key")));
-        let plain = async { Err(no("refused")) };
-        assert_eq!(first(plain, said).await, Err(no("another key")));
     }
 
     #[tokio::test(start_paused = true)]

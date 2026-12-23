@@ -73,6 +73,25 @@ impl Password {
     }
 }
 
+/// Why the route did not lead to the pinned server.
+enum Astray {
+    /// It broke off, or nothing answered.
+    OnTheWay,
+    /// The host does not take the address.
+    Refused,
+    /// The port the host passes it on to is another SSH server's.
+    Elsewhere,
+}
+
+impl From<Astray> for NotThrough {
+    fn from(astray: Astray) -> Self {
+        match astray {
+            Astray::OnTheWay => Self::Again,
+            Astray::Refused | Astray::Elsewhere => Self::Never,
+        }
+    }
+}
+
 /// A server that proved the key it is held to, and has let nobody in yet.
 struct Reached {
     handle: Handle<ServerCheck>,
@@ -97,16 +116,20 @@ impl Reached {
         };
         // The route's steps are its own until it wins, and then the
         // connection's, from its start.
-        let begun = Instant::now();
+        let (whole, begun) = (steps, Instant::now());
         let (reached, routed) = first(
             async { plain.await.map(|reached| (reached, None)) },
             || async {
                 let steps = Steps::begun(Step::Tcp, begun);
-                let reached = Self::through(target, route, pinned.clone(), &steps).await?;
-                Ok((reached, Some(steps)))
+                let through = Self::through(target, route, pinned.clone(), &steps).await;
+                if let Err(Astray::Elsewhere) = through {
+                    whole.led_elsewhere();
+                }
+                Ok((through?, Some(steps)))
             },
         )
-        .await?;
+        .await
+        .map_err(|error| whole.or_elsewhere(error))?;
         if let Some(routed) = routed {
             steps.go_on_from(routed);
         }
@@ -137,18 +160,18 @@ impl Reached {
         route: &RouteAddress,
         pinned: Option<PublicKey>,
         steps: &Steps,
-    ) -> Result<Self, NotThrough> {
+    ) -> Result<Self, Astray> {
         let stream = floti_route::dial(route).await.map_err(|err| match err {
-            DialError::BadAddress(_) | DialError::Refused => NotThrough::Never,
-            DialError::NoSsh | DialError::NotReached => NotThrough::Again,
+            DialError::BadAddress(_) | DialError::Refused => Astray::Refused,
+            DialError::NoSsh | DialError::NotReached => Astray::OnTheWay,
         })?;
         let line = Line::Route(Box::new(stream));
         Self::on(line, target.at(), pinned, steps)
             .await
             .map_err(|err| match err {
-                // It broke off on the way.
-                ConnectError::Unreachable { .. } | ConnectError::Failed { .. } => NotThrough::Again,
-                said => NotThrough::Said(said),
+                ConnectError::Unreachable { .. } | ConnectError::Failed { .. } => Astray::OnTheWay,
+                // It proved another key, or has none of the pinned one's kind.
+                _ => Astray::Elsewhere,
             })
     }
 

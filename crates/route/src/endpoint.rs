@@ -6,7 +6,8 @@ use std::str::FromStr;
 
 use floti_protocol::channels::route::{RouteAddress, RouteWire};
 use iroh::endpoint::{
-    Builder, Incoming, NetReportConfig, PortmapperConfig, QuicTransportConfig, VarInt, presets,
+    Builder, Connection, Incoming, NetReportConfig, PortmapperConfig, QuicTransportConfig,
+    QuicTransportConfigBuilder, VarInt, presets,
 };
 use iroh::{Endpoint, EndpointId, RelayMode, RelayUrl, SecretKey, Watcher};
 
@@ -67,16 +68,28 @@ pub(crate) fn host_id(address: &RouteAddress) -> Result<EndpointId, BadAddress> 
     EndpointId::from_bytes(&from_hex(&address.key)?).map_err(|_| BadAddress)
 }
 
-/// What both ends are bound with. `streams` is how many the other end may
-/// open.
-pub(crate) fn builder(relays: Vec<RelayUrl>, streams: u32) -> Builder {
-    let here = relays.iter().all(on_this_computer);
-    let transport = QuicTransportConfig::builder()
+/// How both ends send, with no way for the other to open anything.
+pub(crate) fn transport() -> QuicTransportConfigBuilder {
+    QuicTransportConfig::builder()
         // Some phones' network drivers lose what is sent in one large piece.
         .enable_segmentation_offload(false)
-        .max_concurrent_bidi_streams(VarInt::from_u32(streams))
+        .datagram_receive_buffer_size(None)
+        .max_concurrent_bidi_streams(VarInt::from_u32(0))
         .max_concurrent_uni_streams(VarInt::from_u32(0))
-        .build();
+}
+
+/// What the host takes of a caller, in bytes, before it is trusted: the
+/// secret, and little more.
+const STRANGERS_WINDOW: u32 = 1024;
+
+/// Lets who `connection` is from send as much as they like from now on.
+pub fn trust(connection: &Connection) {
+    connection.set_receive_window(VarInt::MAX);
+}
+
+/// What both ends are bound with.
+pub(crate) fn builder(relays: Vec<RelayUrl>, transport: QuicTransportConfigBuilder) -> Builder {
+    let here = relays.iter().all(on_this_computer);
     let mut report = NetReportConfig::default();
     // It would ask a page of the relay's over plain HTTP.
     report.captive_portal_check = false;
@@ -85,7 +98,7 @@ pub(crate) fn builder(relays: Vec<RelayUrl>, streams: u32) -> Builder {
         .dns_resolver(names::system())
         .portmapper_config(PortmapperConfig::Disabled)
         .net_report_config(report)
-        .transport_config(transport);
+        .transport_config(transport.build());
     if !here {
         return builder;
     }
@@ -119,7 +132,10 @@ impl fmt::Debug for Host {
 /// `relays`. The error is what the system answered.
 pub async fn bind_host(key: &[u8; 32], relays: &[String]) -> Result<Host, String> {
     let relays = relay_urls(relays).map_err(|error| error.to_string())?;
-    let endpoint = builder(relays, 1)
+    let transport = transport()
+        .max_concurrent_bidi_streams(VarInt::from_u32(1))
+        .receive_window(VarInt::from_u32(STRANGERS_WINDOW));
+    let endpoint = builder(relays, transport)
         .secret_key(SecretKey::from_bytes(key))
         .alpns(vec![RouteWire::PROTOCOL.to_vec()])
         .bind()

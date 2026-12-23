@@ -250,6 +250,8 @@ function problemOf(error: ConnectError): HostProblem {
       return { kind: 'sshKeyRefused', hostKey: error.inner.hostKey, fingerprint: error.inner.fingerprint }
     case ConnectError_Tags.SshHostKeyChanged:
       return { kind: 'sshHostKeyChanged', pinned: error.inner.pinned, offered: error.inner.offered }
+    case ConnectError_Tags.RouteElsewhere:
+      return { kind: 'routeElsewhere' }
     case ConnectError_Tags.FlotiNotFound:
       return { kind: 'flotiNotFound' }
     case ConnectError_Tags.NoHostRunning:

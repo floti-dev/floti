@@ -560,13 +560,14 @@ async fn a_phone_comes_back_through_a_relay_by_the_address_the_host_told_it() {
     assert!(back.probe(20_000).await);
     back.close().await;
 
-    // The key is checked on this way as on any other.
+    // The key is checked on this way as on any other, and another one there
+    // says nothing of the server at the user's own address.
     let mut pins = connected.pins.clone();
     pins.ssh_host_key = Some(authorized_key(&Phone::new(2).public_point(), "").unwrap());
     let (other, _) = phone.connection_with(away(route.clone(), pins));
     let refused = other.connect().await;
     assert!(
-        matches!(refused, Err(ConnectError::SshHostKeyChanged { .. })),
+        matches!(refused, Err(ConnectError::RouteElsewhere { .. })),
         "{refused:?}"
     );
 

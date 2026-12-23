@@ -44,6 +44,8 @@ export type HostProblem =
    */
   | { readonly kind: 'sshKeyRefused'; readonly hostKey: string; readonly fingerprint: string }
   | { readonly kind: 'sshHostKeyChanged'; readonly pinned: string; readonly offered: string }
+  /** Its own address does not answer, and the way there from anywhere leads to another SSH server. */
+  | { readonly kind: 'routeElsewhere' }
   | { readonly kind: 'flotiNotFound' }
   | { readonly kind: 'noHostRunning' }
   /** `offered` is the key the host is known by now, where it said so. */

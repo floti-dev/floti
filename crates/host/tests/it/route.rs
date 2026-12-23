@@ -16,6 +16,7 @@ use floti_host::agent::AgentBackend;
 use floti_host::client::ClientKeys;
 use floti_host::fake_agent;
 use floti_host::platform::folders::RUNTIME_DIR_VAR;
+use floti_host::route::UNPROVEN_MAX;
 use floti_host::server::{HostConfig, host_public_key, local_endpoint};
 use floti_host::testkit::{FakeAgent, PATIENCE, RunningHost, TestClient, TestDirs};
 use floti_protocol::Message;
@@ -27,7 +28,7 @@ use floti_protocol::channels::route::{
 use floti_protocol::channels::sessions::SessionList;
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::message::ClientKind;
-use floti_route::testkit::Relay;
+use floti_route::testkit::{Relay, Strangers};
 use floti_route::{DialError, RouteStream, dial};
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -251,6 +252,22 @@ async fn a_phone_talks_to_the_host_through_a_relay_and_who_lacks_the_secret_reac
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn callers_who_say_nothing_do_not_keep_a_phone_out() {
+    let mut world = World::start().await;
+    let address = world.address();
+    let strangers = Strangers::come(&address, UNPROVEN_MAX).await;
+    let reached = world.dial(&address).await;
+    assert_eq!(reached.as_ref().map(|_| ()), Ok(()));
+    // The one who had been there longest made room.
+    tokio::time::timeout(PATIENCE, strangers.connections[0].closed())
+        .await
+        .expect("the first stranger is let go");
+    assert_eq!(world.sshd.taken(), 1);
+    drop(reached);
+    world.host.stop(HostStopReason::Stop).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_new_address_and_turning_it_off_end_what_was_carried_and_a_restart_keeps_the_address() {
     let mut world = World::start().await;
     let first = world.address();
@@ -263,6 +280,16 @@ async fn a_new_address_and_turning_it_off_end_what_was_carried_and_a_restart_kee
         .until(|state| state.joined && state.address.as_ref() == Some(&next))
         .await;
     ends(&mut before).await;
+    // What the old one held opens nothing: neither its secret at the new key,
+    // nor the whole of it, which is still being dialled when this test ends
+    // or has failed by then.
+    let half_old = RouteAddress {
+        secret: first.secret.clone(),
+        ..next.clone()
+    };
+    let refused = world.dial(&half_old).await.map(drop);
+    assert_eq!(refused, Err(DialError::Refused));
+    let old = tokio::spawn(async move { dial(&first).await.map(drop) });
     let mut now = world.dial(&next).await.map_err(|e| e.to_string()).unwrap();
 
     let turn = |on| HostSettingsPatch {
@@ -301,6 +328,14 @@ async fn a_new_address_and_turning_it_off_end_what_was_carried_and_a_restart_kee
     assert_eq!(world.address(), next);
     let again = world.dial(&next).await.map(drop);
     assert_eq!(again, Ok(()));
+
+    // The three that had the address of their time, and nobody else.
+    assert_eq!(world.sshd.taken(), 3);
+    if old.is_finished() {
+        assert_eq!(old.await.unwrap(), Err(DialError::NotReached));
+    } else {
+        old.abort();
+    }
 
     // A computer whose SSH server is off says so rather than nothing.
     world.sshd.serving.abort();

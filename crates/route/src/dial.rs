@@ -15,7 +15,7 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
-use crate::endpoint::{BadAddress, builder, from_hex, host_id, relay_urls};
+use crate::endpoint::{BadAddress, builder, from_hex, host_id, relay_urls, transport};
 
 /// How long the relays have to be told that a connection ended.
 const GOODBYE: Duration = Duration::from_secs(2);
@@ -67,7 +67,7 @@ pub async fn dial(address: &RouteAddress) -> Result<RouteStream, DialError> {
     let relays = relay_urls(&address.relays)?;
     let host = host_id(address)?;
     let secret = from_hex(&address.secret)?;
-    let endpoint = builder(relays.clone(), 0)
+    let endpoint = builder(relays.clone(), transport())
         .bind()
         .await
         .map_err(|_| DialError::NotReached)?;

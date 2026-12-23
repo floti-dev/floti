@@ -4,8 +4,8 @@
 //!
 //! - Whoever connects must open with the address's secret ([`gate`]). Until
 //!   then nothing they send is read past it, no connection is made for them,
-//!   and they are cut off after [`PROOF_WAIT`]; [`UNPROVEN_MAX`] may be at it
-//!   at once.
+//!   and they are cut off after [`PROOF_WAIT`]. [`UNPROVEN_MAX`] may be at it
+//!   at once, and one more takes the place of the oldest ([`unproven`]).
 //! - They are then passed on to `127.0.0.1` at the host's own `reachSshPort`.
 //!   Nothing they send can name a port, or anything else to connect to.
 //! - SSH lets them in or does not, as on any other route. The host keeps no
@@ -26,6 +26,7 @@ mod gate;
 mod kept;
 #[cfg(test)]
 mod tests;
+mod unproven;
 
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -35,13 +36,14 @@ use std::time::Duration;
 
 use floti_protocol::channels::route::{RouteState, RouteWire};
 use floti_protocol::channels::workspace::{DEFAULT_REACH_SSH_PORT, HostSettings};
-use floti_route::{Connection, Host};
+use floti_route::{Connection, Host, Incoming, RecvStream, SendStream};
 use tokio::net::TcpStream;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
+use tokio::sync::{Semaphore, watch};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use kept::Kept;
+use unproven::{Place, Unproven};
 
 use crate::{Error, Result};
 
@@ -50,7 +52,7 @@ pub const ROUTE_KEY_FILE: &str = "route.key";
 
 /// How long somebody has, from their first packet, to have sent the secret.
 pub const PROOF_WAIT: Duration = Duration::from_secs(10);
-/// How many may be at that at once. More are turned away.
+/// How many may be at that at once.
 pub const UNPROVEN_MAX: usize = 16;
 /// How many connections are carried at once.
 pub const CARRIED_MAX: usize = 64;
@@ -64,6 +66,12 @@ pub const LEAVE_WAIT: Duration = Duration::from_secs(3);
 const RETRY: Duration = Duration::from_secs(15);
 /// How long a host that stops waits for its phones to be told.
 const CLOSE_WAIT: Duration = Duration::from_secs(2);
+
+/// Closes a connection with nothing said of why: a phone may try again.
+const NO_REASON: u32 = 0;
+
+/// What SSH is carried on.
+type Stream = tokio::io::Join<RecvStream, SendStream>;
 
 /// Tells clients the state, whole.
 type Tell = Box<dyn Fn(&RouteState) + Send + Sync>;
@@ -314,52 +322,69 @@ async fn open(route: &Route, address: &Address) -> Host {
 
 /// Serves everybody who connects to `host`, for as long as it is open.
 async fn accept(route: &Route, host: &Host, kept: &Kept, ended: &watch::Sender<bool>) {
-    let unproven = Arc::new(Semaphore::new(UNPROVEN_MAX));
+    let unproven = Arc::new(Unproven::default());
     let carried = Arc::new(Semaphore::new(CARRIED_MAX));
     while let Some(incoming) = host.accept().await {
-        let Ok(place) = Arc::clone(&unproven).try_acquire_owned() else {
-            incoming.refuse();
-            continue;
-        };
+        let place = unproven.enter();
         let (kept, carried) = (kept.clone(), Arc::clone(&carried));
         let port = route.shared.ssh_port.load(Ordering::SeqCst);
-        let mut ended = ended.subscribe();
-        tokio::spawn(async move {
-            let deadline = Instant::now() + PROOF_WAIT;
-            let Ok(Ok(connection)) = timeout_at(deadline, incoming).await else {
-                return;
-            };
-            let code = tokio::select! {
-                code = carry(&connection, &kept, port, deadline, place, &carried) => code,
-                _ = ended.wait_for(|ended| *ended) => RouteWire::ENDED,
-            };
-            connection.close(code.into(), b"");
-        });
+        let ended = ended.subscribe();
+        tokio::spawn(serve_one(incoming, place, kept, port, carried, ended));
     }
 }
 
-/// Carries `connection` to the SSH server at `port` until it ends, and answers
-/// what to close it with. `place` is among those who have not proven
-/// themselves.
-async fn carry(
-    connection: &Connection,
-    kept: &Kept,
+/// Serves whoever `incoming` is from until they, or `ended`, end it.
+async fn serve_one(
+    incoming: Incoming,
+    mut place: Place,
+    kept: Kept,
     port: u16,
-    deadline: Instant,
-    place: OwnedSemaphorePermit,
-    carried: &Arc<Semaphore>,
-) -> u32 {
-    let Ok(Ok((send, mut recv))) = timeout_at(deadline, connection.accept_bi()).await else {
-        return RouteWire::REFUSED;
+    carried: Arc<Semaphore>,
+    mut ended: watch::Receiver<bool>,
+) {
+    let deadline = Instant::now() + PROOF_WAIT;
+    let arrived = tokio::select! {
+        arrived = timeout_at(deadline, incoming) => arrived,
+        () = place.given_up() => return,
     };
-    if !gate::proves(&mut recv, &kept.secret, deadline).await {
-        return RouteWire::REFUSED;
-    }
-    drop(place);
+    let Ok(Ok(connection)) = arrived else {
+        return;
+    };
+    let serving = async {
+        let proven = tokio::select! {
+            proven = prove(&connection, &kept, deadline) => proven,
+            () = place.given_up() => return NO_REASON,
+        };
+        drop(place);
+        match proven {
+            Some(stream) => {
+                floti_route::trust(&connection);
+                carry(stream, port, &carried).await
+            }
+            None => RouteWire::REFUSED,
+        }
+    };
+    let code = tokio::select! {
+        code = serving => code,
+        _ = ended.wait_for(|ended| *ended) => RouteWire::ENDED,
+    };
+    connection.close(code.into(), b"");
+}
+
+/// The stream that `connection` opens with the secret, by `deadline`.
+async fn prove(connection: &Connection, kept: &Kept, deadline: Instant) -> Option<Stream> {
+    let opened = timeout_at(deadline, connection.accept_bi()).await;
+    let (send, mut recv) = opened.ok()?.ok()?;
+    let proven = gate::proves(&mut recv, &kept.secret, deadline).await;
+    proven.then(|| tokio::io::join(recv, send))
+}
+
+/// Carries `stream` to the SSH server at `port` until it ends, and answers
+/// what to close its connection with.
+async fn carry(mut stream: Stream, port: u16, carried: &Arc<Semaphore>) -> u32 {
     let Ok(_carried) = Arc::clone(carried).try_acquire_owned() else {
         return RouteWire::NO_SSH;
     };
-    let mut stream = tokio::io::join(recv, send);
     let ssh = async {
         let ssh = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await?;
         ssh.set_nodelay(true)?;
@@ -372,7 +397,7 @@ async fn carry(
     let (_recv, mut send) = stream.into_inner();
     let _ = send.finish();
     let _ = timeout(CLOSE_WAIT, send.stopped()).await;
-    0
+    NO_REASON
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
