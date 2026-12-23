@@ -192,6 +192,7 @@ impl World {
     }
 
     /// Presses `keys` in the terminal of the session with this number.
+    #[allow(dead_code, reason = "the proof host has it")]
     pub async fn press(&self, session: u64, keys: &str) {
         let mut client = self.client().await;
         client.attach(1, session).await;

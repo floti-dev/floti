@@ -29,6 +29,7 @@
     },
     "plugins": [
       "./plugins/with-cmake.mjs",
+      "./plugins/with-links.mjs",
       "expo-secure-store",
       [
         "expo-font",

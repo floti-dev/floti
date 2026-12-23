@@ -5,7 +5,7 @@
 //! The core makes one connection and says how it ended; when to try again is
 //! the app's to decide, with another [`Connection`].
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
