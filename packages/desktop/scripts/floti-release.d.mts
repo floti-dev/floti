@@ -36,6 +36,8 @@ export function releaseFileNames(version: string, platforms?: string): string[]
 export function binaryFacts(bytes: Uint8Array): BinaryFacts
 export function binaryProblem(bytes: Uint8Array, target: ReleaseTarget): string | null
 export function versionProblem(said: { short: string; line: string }, version: string, target: ReleaseTarget): string | null
+export function canRun(target: ReleaseTarget, platform?: string, arch?: string): boolean
+export function heldVersionProblem(bytes: Uint8Array, version: string): string | null
 export function sha256Of(bytes: Uint8Array): string
 export function formatSums(entries: { name: string; sha256: string }[]): string
 export function parseSums(text: string): { name: string; sha256: string }[]

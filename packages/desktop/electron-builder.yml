@@ -159,11 +159,15 @@ nsis:
   # default, so a moved file fails the build. docs/PACKAGING.md has the rest.
   include: build/installer.nsh
 
-# Built by `pnpm dist:mac`, on a Mac or the macos-latest runner: electron-builder
+# Built by `pnpm dist:mac`, on a Mac or the release's Mac runner: electron-builder
 # makes a dmg only on macOS. Apple Silicon only - every Mac sold since 2023 is,
 # and an Intel build would double the release's size for machines Floti is not
 # looked at on.
 mac:
+  # An Intel Mac, which can build this app, installs its own CPU's koffi beside
+  # the arm64 one the app carries.
+  files:
+    - '!**/node_modules/@koromix/koffi-darwin-x64/**'
   # The local host, as for `win`: `Contents/Resources/floti`, with the pinned
   # Node beside it (`node/bin/node`) and, in a release, `floti-SHA256SUMS`.
   extraResources:

@@ -42,8 +42,8 @@ jobs:
             required: true
           # Intel: the check needs macOS, not Apple Silicon, and GitHub's
           # arm64 Mac pool is the one that runs short of runners, where a
-          # queued job is cancelled unacquired. The Mac app is built on arm64
-          # (`release-mac` in release.yml).
+          # queued job is cancelled unacquired. MAC_RUNNER in floti.yml names
+          # the Mac a release is built on.
           - os: macos-15-intel
             required: true
           - os: ubuntu-latest

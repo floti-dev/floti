@@ -1,9 +1,10 @@
 name: floti builds
 
 # floti in release for every OS and CPU a release carries it for, each on its
-# own native runner: Windows x64 and arm64, macOS Apple Silicon, and Linux x64
-# and arm64, statically linked. Each file is run and checked to be for its own
-# OS and CPU (packages/desktop/scripts/floti-release.mjs), then all five are
+# own OS: Windows x64 and arm64, macOS Apple Silicon, and Linux x64 and arm64,
+# statically linked. Each file is checked to be for its own OS and CPU, and run
+# where the runner can (packages/desktop/scripts/floti-release.mjs): every one
+# but the Mac's while MAC_RUNNER below is an Intel Mac. Then all five are
 # listed with their SHA-256s in `floti-<version>-SHA256SUMS`, and the license
 # texts of the crates they link written beside them as
 # `floti-<version>-THIRD-PARTY-NOTICES.txt`. The files go up as workflow
@@ -47,6 +48,10 @@ on:
         description: "A version to build in place of package.json's, written there on each runner; empty builds package.json's"
         type: string
         default: ''
+    outputs:
+      mac-runner:
+        description: "MAC_RUNNER, for the job that builds the Mac app"
+        value: ${{ jobs.targets.outputs.mac-runner }}
   workflow_dispatch:
 
 concurrency:
@@ -62,6 +67,11 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # The Mac that builds the arm64 floti here and the arm64 app in release.yml's
+  # `release-mac`, and the one place that names it. An Intel Mac cross-compiles
+  # both, because GitHub's arm64 Mac pool runs out of runners; it cannot run
+  # what it built. `macos-latest` is an arm64 Mac, which runs it too.
+  MAC_RUNNER: macos-15-intel
   # Empty outside a call that names them: a pull request or a run by hand
   # builds every target at package.json's version.
   PLATFORMS: ${{ inputs.platforms || 'all' }}
@@ -76,6 +86,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.pick.outputs.matrix }}
+      mac-runner: ${{ env.MAC_RUNNER }}
     steps:
       - id: pick
         shell: bash
@@ -84,7 +95,7 @@ jobs:
           all='[
             {"name": "windows-x64", "runner": "windows-latest", "target": "x86_64-pc-windows-msvc", "suffix": ".exe"},
             {"name": "windows-arm64", "runner": "windows-11-arm", "target": "aarch64-pc-windows-msvc", "suffix": ".exe"},
-            {"name": "macos-arm64", "runner": "macos-latest", "target": "aarch64-apple-darwin"},
+            {"name": "macos-arm64", "runner": "'"$MAC_RUNNER"'", "target": "aarch64-apple-darwin"},
             {"name": "linux-x64", "runner": "ubuntu-latest", "target": "x86_64-unknown-linux-gnu", "rustflags": "-C target-feature=+crt-static"},
             {"name": "linux-arm64", "runner": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu", "rustflags": "-C target-feature=+crt-static"}
           ]'
@@ -140,6 +151,8 @@ jobs:
 
       # The header names this OS and CPU (and, on Linux, no interpreter and no
       # shared library), and the file says this version, OS and CPU when run.
+      # An Intel Mac cannot run the arm64 file: there it must hold this version
+      # and carry a signature that verifies.
       - name: Check it is floti for ${{ matrix.name }}
         shell: bash
         run: node packages/desktop/scripts/floti-release.mjs check "target/${{ matrix.target }}/release/floti${{ matrix.suffix }}" ${{ matrix.name }}

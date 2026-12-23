@@ -15,6 +15,9 @@
 //   is the check that the app shows Floti's mark rather than Electron's atom;
 // - it does not pin itself to the light appearance, which would keep the
 //   `system` theme from ever following macOS into dark mode;
+// - every program and native module it runs is arm64 too, with a signature of
+//   its own that verifies. The Mac that builds the app may be an Intel one,
+//   whose own Node or modules would start nothing on Apple Silicon;
 // - its native modules are unpacked beside the asar, as on Windows: a module
 //   inside the archive cannot be loaded, and node-pty's spawn-helper cannot be
 //   executed - nor can it outside the archive without its execute bit;
@@ -66,7 +69,7 @@ const UNPACKED = [
   'node_modules/better-sqlite3/prebuilds/darwin-arm64.node',
   'node_modules/node-pty/prebuilds/darwin-arm64/pty.node',
   'node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
-  'node_modules/@koromix/koffi-darwin-arm64'
+  'node_modules/@koromix/koffi-darwin-arm64/darwin_arm64/koffi.node'
 ]
 
 /** Every problem with an .icns file, or none. */
@@ -145,6 +148,14 @@ export function signatureProblem(report) {
   return adhoc ? null : `the signature is not ad-hoc:\n${text}`
 }
 
+/** Why a program or native module is not arm64 alone, or null when it is. */
+function archProblem(file) {
+  const lipo = tool('lipo', ['-archs', file])
+  if (!lipo.ok) return `lipo could not read its architectures: ${lipo.said}`
+  const archs = lipo.stdout.trim()
+  return archs === 'arm64' ? null : `it is built for "${archs}", expected "arm64"`
+}
+
 /** One key of an Info.plist, or why plutil could not read it. */
 function plistValue(plist, key) {
   const read = tool('plutil', ['-extract', key, 'raw', '-o', '-', plist])
@@ -161,10 +172,8 @@ function appProblems(app, origin) {
   const executable = join(contents, 'MacOS', 'Floti')
   if (!existsSync(executable)) fail('Contents/MacOS/Floti is missing')
   else {
-    const lipo = tool('lipo', ['-archs', executable])
-    const archs = lipo.stdout.trim()
-    if (!lipo.ok) fail(`lipo could not read the executable's architectures: ${lipo.said}`)
-    else if (archs !== 'arm64') fail(`the executable is built for "${archs}", expected "arm64"`)
+    const problem = archProblem(executable)
+    if (problem !== null) fail(`Contents/MacOS/Floti: ${problem}`)
   }
 
   const verify = tool('codesign', ['--verify', '--deep', '--strict', app])
@@ -195,6 +204,15 @@ function appProblems(app, origin) {
     const full = join(resources, 'app.asar.unpacked', path)
     if (!existsSync(full)) fail(`app.asar.unpacked/${path} is missing`)
   }
+  // What macOS loads or starts from Resources, beside the executable.
+  for (const path of ['floti', 'node/bin/node', ...UNPACKED.map((each) => `app.asar.unpacked/${each}`)]) {
+    const full = join(resources, path)
+    if (!existsSync(full)) continue
+    const problem = archProblem(full)
+    if (problem !== null) fail(`Contents/Resources/${path}: ${problem}`)
+    const signed = tool('codesign', ['--verify', '--strict', full])
+    if (!signed.ok) fail(`Contents/Resources/${path} carries no signature that verifies, so macOS will not run it: ${signed.said}`)
+  }
   const helper = join(resources, 'app.asar.unpacked', 'node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper')
   if (existsSync(helper)) {
     try {
@@ -217,8 +235,6 @@ function appProblems(app, origin) {
     else if (!readFileSync(floti).equals(readFileSync(stagedFloti))) {
       fail('Contents/Resources/floti is not dist-host/floti byte for byte: signing the app changed it, so it is not the floti the release lists')
     }
-    const own = tool('codesign', ['--verify', '--strict', floti])
-    if (!own.ok) fail(`Contents/Resources/floti carries no signature of its own that verifies, so macOS will not run it: ${own.said}`)
   }
   // The pinned Node the local host runs plugin services on, staged beside it.
   const node = join(resources, 'node', 'bin', 'node')

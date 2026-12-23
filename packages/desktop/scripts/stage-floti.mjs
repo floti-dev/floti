@@ -37,6 +37,8 @@ const desktopDir = resolve(import.meta.dirname, '..')
 const repoRoot = resolve(desktopDir, '..', '..')
 const name = process.platform === 'win32' ? 'floti.exe' : 'floti'
 const staged = join(desktopDir, 'dist-host')
+// The Mac app is arm64 whichever Mac builds it (electron-builder.yml), so what it carries is too.
+const arch = process.platform === 'darwin' ? 'arm64' : process.arch
 const target = process.env['CARGO_TARGET_DIR'] || join(repoRoot, 'target')
 const prebuilt = process.env['FLOTI_PREBUILT'] || undefined
 const sums = process.env['FLOTI_SHA256SUMS'] || undefined
@@ -59,7 +61,7 @@ if (prebuilt !== undefined) {
       throw new Error("a release's Windows build carries the arm64 floti too, so FLOTI_SHA256SUMS needs FLOTI_PREBUILT_ARM64")
     }
     const version = desktopVersion()
-    const result = stagePrebuilt({ prebuilt, sums, stagedDir: staged, version })
+    const result = stagePrebuilt({ prebuilt, sums, stagedDir: staged, version, arch })
     console.log(`Staged the release's ${prebuilt} for packaging as ${join('dist-host', name)}`)
     if (result.sums !== null) console.log(`Staged ${sums} as ${join('dist-host', STAGED_SUMS_NAME)}`)
     if (stageWindowsArm64({ prebuilt: arm64, sums, stagedDir: staged, version }) !== null) {
@@ -72,6 +74,10 @@ if (prebuilt !== undefined) {
 } else {
   if (sums !== undefined) {
     console.error("FLOTI_SHA256SUMS lists the release's files, so it needs FLOTI_PREBUILT naming the one to carry")
+    process.exit(1)
+  }
+  if (arch !== process.arch) {
+    console.error(`cargo would build floti for ${process.arch} here and the app is ${arch}, so FLOTI_PREBUILT must name an ${arch} floti`)
     process.exit(1)
   }
   const build = spawnSync('cargo', ['build', '--release', '--locked', '-p', 'floti-host', '--bin', 'floti'], {
@@ -103,7 +109,7 @@ if (prebuilt !== undefined) {
 // (node-runtime.mjs). The archive is kept in Cargo's output folder, so a
 // second build reuses it once it still matches its pin.
 try {
-  const node = await stageNode({ cacheDir: join(target, 'node-runtime'), stagedDir: join(staged, 'node') })
+  const node = await stageNode({ cacheDir: join(target, 'node-runtime'), stagedDir: join(staged, 'node'), arch })
   const how = node.reused ? 'reused' : 'downloaded'
   console.log(`Staged Node ${node.pin.version} (${how} ${node.pin.archive}, SHA-256 verified) as ${join('dist-host', 'node')}`)
 } catch (error) {

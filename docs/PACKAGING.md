@@ -144,15 +144,18 @@ its own:
 | `floti-<version>-SHA256SUMS` | The SHA-256 of each of the five, in `sha256sum` format; `sha256sum --check` reads it. |
 | `floti-<version>-THIRD-PARTY-NOTICES.txt` | The license texts of the Rust crates the five link (see [Third-party notices](#third-party-notices)). |
 
-`.github/workflows/floti.yml` builds them, each on its own native runner
-(`windows-latest`, `windows-11-arm`, `macos-latest`, `ubuntu-latest`,
+`.github/workflows/floti.yml` builds them, each on its own OS
+(`windows-latest`, `windows-11-arm`, `macos-15-intel`, `ubuntu-latest`,
 `ubuntu-24.04-arm`): from `release.yml` on every push to `main`, on every pull
 request that touches the host, its build or the workflows, and by hand with
 `gh workflow run floti.yml --ref <branch>`. A Windows preview builds the two
 Windows files alone (`platforms: windows`). `scripts/floti-release.mjs check` runs and checks each file: its
 header names its own OS and CPU, a Linux file names no program interpreter and
 needs no shared library (and `file` and `ldd` agree), and `floti --version` and
-`floti version` name this version, OS and CPU. Then `floti-release.mjs sums`
+`floti version` name this version, OS and CPU. The Mac file is not run there:
+`MAC_RUNNER` in `floti.yml`, the one place that names the Mac a release is built
+on, is an Intel Mac, because GitHub's arm64 Macs run out. Its file must hold this
+version and carry a signature that verifies instead. Then `floti-release.mjs sums`
 refuses anything but exactly the five and writes their list, and
 `third-party-notices.mjs floti` writes the notices beside them. The files go up
 as workflow artifacts only; `floti.yml` on its own tags, releases and publishes
@@ -546,7 +549,7 @@ preview").
 `.github/workflows/release.yml` reads the version out of
 `packages/desktop/package.json` and, if `v<version>` is not already a tag on the
 remote, runs the checks, builds floti for its five targets, builds the Windows
-artefacts on a clean `windows-latest` runner, the macOS ones on `macos-latest`
+artefacts on a clean `windows-latest` runner, the macOS ones on `MAC_RUNNER`
 and the Linux one on `ubuntu-latest`, packs the protocol types, signs every
 file, and publishes one GitHub release with twenty-eight files attached: the
 five desktop files and their SHA-256 list (`Floti-<version>-desktop-SHA256SUMS`,

@@ -10,8 +10,10 @@ import {
   STAGED_SUMS_NAME,
   binaryFacts,
   binaryProblem,
+  canRun,
   desktopVersion,
   formatSums,
+  heldVersionProblem,
   noticesFileName,
   parseSums,
   releaseFileName,
@@ -162,6 +164,17 @@ describe("S1: each build is checked to be for its own OS and CPU, and the Linux 
     const facts = binaryFacts(readFileSync(process.execPath))
     expect({ os: facts.os, cpu: facts.cpu }).toEqual({ os: target.os, cpu: target.cpu })
     if (target.os === 'linux') expect(facts.linkage).toBe('dynamic')
+  })
+
+  it('runs every build on its own computer, and not the arm64 Mac build on an Intel Mac', () => {
+    for (const target of RELEASE_TARGETS) expect(canRun(target, target.platform, target.arch)).toBe(true)
+    expect(canRun(targetNamed('macos-arm64'), 'darwin', 'x64')).toBe(false)
+  })
+
+  it('takes a build it cannot run when its bytes hold this version, and refuses one that holds another', () => {
+    const built = Buffer.concat([macho(0x0100000c), Buffer.from('floti 3.0.0-preview.2 protocol ')])
+    expect(heldVersionProblem(built, '3.0.0-preview.2')).toBeNull()
+    expect(heldVersionProblem(built, '3.0.1')).toBe('it does not hold the version 3.0.1')
   })
 
   it('takes a build that says this version, this OS and this CPU, and refuses one that says another', () => {

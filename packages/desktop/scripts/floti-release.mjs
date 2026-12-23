@@ -4,14 +4,15 @@
 // sha256sum's format beside them. The desktop's install offer finds a host's
 // build by these names, and checks the file against these sums.
 //
-// .github/workflows/floti.yml builds each target on its own native runner and
-// runs this file twice:
+// .github/workflows/floti.yml builds each target on its own OS and runs this
+// file twice:
 //
 //   node floti-release.mjs check <file> <target>
 //     reads the file's header (PE, Mach-O or ELF) and refuses one built for
 //     another OS or CPU, or a Linux file that is not statically linked, then
 //     runs it and refuses unless `--version` and `version` name this version,
-//     this OS and this CPU.
+//     this OS and this CPU. An Intel Mac cannot run the arm64 Mac's file: there
+//     it refuses unless the file holds this version and its signature verifies.
 //
 //   node floti-release.mjs sums <folder> <version> [<platforms>]
 //     refuses a folder that does not hold exactly the release's builds, and
@@ -203,6 +204,20 @@ export function versionProblem({ short, line }, version, target) {
   return null
 }
 
+/**
+ * Whether the computer this runs on can run a build for `target`. An Intel Mac
+ * cannot run an arm64 one; every other target is built where it runs.
+ */
+export function canRun(target, platform = process.platform, arch = process.arch) {
+  return !(platform === 'darwin' && target.platform === 'darwin' && arch === 'x64' && target.arch === 'arm64')
+}
+
+/** Why a build that cannot be run here is not of `version`, or null when its bytes hold the version. */
+export function heldVersionProblem(bytes, version) {
+  const held = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(version)
+  return held ? null : `it does not hold the version ${version}`
+}
+
 /** The SHA-256 of a file, as lower-case hex. */
 export function sha256Of(bytes) {
   return createHash('sha256').update(bytes).digest('hex')
@@ -335,8 +350,18 @@ function checkedRelease({ prebuilt, sums, version, target }) {
 function check(file, targetName) {
   const target = targetNamed(targetName)
   const version = desktopVersion()
-  const header = binaryProblem(readFileSync(file), target)
+  const bytes = readFileSync(file)
+  const header = binaryProblem(bytes, target)
   if (header !== null) throw new Error(`${file} is not floti for ${target.name}: ${header}`)
+  if (!canRun(target)) {
+    const held = heldVersionProblem(bytes, version)
+    if (held !== null) throw new Error(`${file} is not floti ${version}: ${held}`)
+    // Apple Silicon runs no binary without a signature that verifies.
+    execFileSync('codesign', ['--verify', '--strict', '--verbose=2', file], { stdio: 'inherit' })
+    console.log(`${basename(file)}: built for ${target.os} ${target.cpu}, holds ${version}, and its signature verifies`)
+    console.log(`NOT RUN: this ${process.arch} Mac cannot run it, so what floti version prints is not checked`)
+    return
+  }
   const run = (args) => execFileSync(resolve(file), args, { encoding: 'utf8', windowsHide: true })
   const said = { short: run(['--version']), line: run(['version']) }
   const problem = versionProblem(said, version, target)

@@ -249,7 +249,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   # floti for Windows x64 and arm64, macOS Apple Silicon and static Linux x64
-  # and arm64, each checked on its own runner, and their SHA-256 list, as the
+  # and arm64, each checked on the runner that built it, and their SHA-256 list, as the
   # `floti-release` artifact; for a Windows preview, the two Windows builds
   # alone. Runs only when cutting a release, preview or dry run (`release ==
   # 'true'`; `host.yml` tests the host on `crates/**` pushes to main), and a
@@ -414,14 +414,15 @@ jobs:
           compression-level: 0
           retention-days: 1
 
-  # The macOS artefacts, built where electron-builder can make a dmg. Not for
-  # a Windows preview.
+  # The macOS artefacts, built where electron-builder can make a dmg: on the
+  # Mac floti.yml's MAC_RUNNER names, Intel or arm64. The app is arm64 on
+  # either, and nothing here runs it. Not for a Windows preview.
   release-mac:
     needs: [version, check, floti]
     if: >-
       !cancelled() && needs.version.outputs.release == 'true' && needs.version.outputs.platforms == 'all'
       && needs.floti.result == 'success' && (needs.check.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.check.result == 'skipped'))
-    runs-on: macos-latest
+    runs-on: ${{ needs.floti.outputs.mac-runner }}
     env:
       VERSION: ${{ needs.version.outputs.version }}
 
@@ -441,8 +442,10 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # Both CPUs' packages: koffi keeps its native module in one package per
+      # CPU, the app carries arm64's, and the build tools run on the runner's.
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --cpu=arm64 --cpu=x64
 
       - name: Fetch the release's floti files
         uses: actions/download-artifact@v4
@@ -476,6 +479,8 @@ jobs:
           test -s "$resources/LICENSE.electron.txt"
           test -s "$resources/LICENSES.chromium.html"
 
+      # Read from the files, since an Intel runner cannot run them: each
+      # program and native module is arm64 and its signature verifies.
       - name: Verify the artefacts are arm64, ad-hoc signed, with Floti's icon and their native modules
         run: |
           node packages/desktop/scripts/verify-mac-artifact.mjs \
