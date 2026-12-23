@@ -100,6 +100,7 @@ impl World {
     }
 
     /// Has the host send what is for a phone's notifications to `relay`.
+    #[allow(dead_code, reason = "the proof host uses it")]
     pub async fn push_through(&self, relay: &str) {
         self.client()
             .await
