@@ -498,6 +498,35 @@ test('notifications are held against the sessions once on each connection, when 
   expect(stood).toEqual([first, [HOST.id, [[1, 'working']]]])
 })
 
+test('notifications are held against the sessions again when the app comes to the front', async () => {
+  const world = new World()
+  saved(world)
+  const stood: unknown[] = []
+  world.push = {
+    registration: async () => null,
+    subscribe: () => {},
+    stand: (_, sessions) => void stood.push(sessions.map(({ id, state }) => [id, state]))
+  }
+  const { hosts } = await open(world)
+  const move = async (inFront: boolean) => {
+    hosts.phoneChanged({ inFront, network: { connected: true, via: 'wifi' } })
+    await settle()
+  }
+  const used = () => world.link.asked.filter(({ channel }) => channel === 'client:used').at(-1)
+  await world.link.succeed()
+  await say(world.link, [record(1)], { id: 1, waitingFor: 'Run it?' })
+  await move(false)
+  stood.length = 0
+  await move(true)
+  // It was answered elsewhere meanwhile, which the host says first.
+  world.link.subscriber('session:activity').snapshot([{ id: 1, activity: 'busy', waitingFor: null, message: null }])
+  await settle()
+  expect(stood).toEqual([])
+  used()?.answer(null)
+  await settle()
+  expect(stood).toEqual([[[1, 'working']]])
+})
+
 test('a host is told once each time the app comes to the front, on the connection there is or the next', async () => {
   const world = new World()
   saved(world)

@@ -118,7 +118,10 @@ export interface PushSide {
   registration(): Promise<PushRegistration | null>
   /** Calls `changed` each time it may be another. */
   subscribe(changed: () => void): void
-  /** How a host's sessions stood once it was connected to: a host that ran anew says nothing of what it told before. */
+  /**
+   * How a host's sessions stood once it was connected to, as a host that ran
+   * anew says nothing of what it told before, and as the app came to the front.
+   */
   stand(host: HostId, sessions: readonly HostSession[]): void
 }
 
