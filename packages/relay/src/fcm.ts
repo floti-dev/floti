@@ -54,11 +54,14 @@ function post(push: Push, account: ServiceAccount, token: string): Promise<Respo
 }
 
 async function outcomeOf(answer: Response): Promise<Outcome> {
-  if (answer.status === 400) return (await saysUnregistered(answer)) ? { is: 'gone' } : { is: 'failed' }
-  // Nothing else in the body is of use, and one left unread holds its connection.
-  await answer.body?.cancel()
-  if (answer.ok) return { is: 'sent' }
-  if (answer.status === 404) return { is: 'gone' }
+  if (answer.ok) {
+    // A body left unread holds its connection.
+    await answer.body?.cancel()
+    return { is: 'sent' }
+  }
+  // A host forgets an address that is gone, so only FCM's own word for it
+  // counts: a 404 alone may be a wrong project or a path that moved.
+  if (await saysUnregistered(answer)) return { is: 'gone' }
   if (answer.status === 429) return { is: 'limited', retryAfter: retryAfter(answer) }
   if (answer.status === 503) return { is: 'busy', retryAfter: retryAfter(answer) }
   return { is: 'failed' }

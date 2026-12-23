@@ -129,9 +129,10 @@ describe('a request that is refused before Google is asked', () => {
 describe("Google's answers", () => {
   const later = { 'Retry-After': '120' }
   const cases: [string, () => Response, number, string, object?][] = [
-    ['an unregistered address', () => fcmError(404, 'UNREGISTERED'), 410, 'gone'],
+    ['a 404 with UNREGISTERED', () => fcmError(404, 'UNREGISTERED'), 410, 'gone'],
     ['UNREGISTERED under another status', () => fcmError(400, 'UNREGISTERED'), 410, 'gone'],
-    ['a plain 404', () => new Response('phone-address', { status: 404 }), 410, 'gone'],
+    ['a 404 with another code', () => fcmError(404, 'NOT_FOUND'), 502, 'push-service-failed'],
+    ['a 404 that is no JSON', () => new Response('phone-address', { status: 404 }), 502, 'push-service-failed'],
     ['a refused argument', () => fcmError(400, 'INVALID_ARGUMENT'), 502, 'push-service-failed'],
     ['a 400 that is no JSON', () => new Response('phone-address', { status: 400 }), 502, 'push-service-failed'],
     ['another sender', () => fcmError(403, 'SENDER_ID_MISMATCH'), 502, 'push-service-failed'],

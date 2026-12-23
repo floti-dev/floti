@@ -53,15 +53,27 @@ address's kind in `src/relay.ts`.
 By hand, from this folder, signed in with `pnpm wrangler login` to the account
 that has the `floti.dev` zone.
 
-1. Once, and whenever the key changes: in the Firebase console, make a key for
-   a service account that may send messages (Project settings, Service
-   accounts). Keep its file outside the repository, give it to Cloudflare, then
-   delete it:
+The key is a service account's that may send messages: in the Firebase console,
+Project settings, Service accounts, make one and keep its file outside the
+repository. Delete the files below once they are used.
 
-   ```bash
-   pnpm wrangler secret put FCM_SERVICE_ACCOUNT < /path/to/key.json
-   ```
+- **The first deploy** brings the key along, because `wrangler.jsonc` requires
+  it and Wrangler refuses to make the Worker without it. Wrangler reads a file
+  of secrets by name, which the first half writes:
 
-   In PowerShell: `Get-Content -Raw key.json | pnpm wrangler secret put FCM_SERVICE_ACCOUNT`.
+  ```bash
+  node -e "const fs=require('fs');fs.writeFileSync(process.argv[2],JSON.stringify({FCM_SERVICE_ACCOUNT:fs.readFileSync(process.argv[1],'utf8')}))" /path/to/key.json /path/to/secrets.json && pnpm wrangler deploy --secrets-file /path/to/secrets.json
+  ```
 
-2. `pnpm wrangler deploy`. It is refused while the secret is missing.
+- **Every later deploy** keeps the key: `pnpm wrangler deploy`.
+- **To change the key**, which takes effect at once:
+
+  ```bash
+  pnpm wrangler secret put FCM_SERVICE_ACCOUNT < /path/to/key.json
+  ```
+
+  In PowerShell: `Get-Content -Raw /path/to/key.json | pnpm wrangler secret put FCM_SERVICE_ACCOUNT`.
+
+The free plan's 100,000 requests a day are shared by every Worker of the
+account, and refused requests count too, so put a WAF rate limiting rule by IP
+in front of `push.floti.dev`.
