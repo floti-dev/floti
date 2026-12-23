@@ -117,6 +117,19 @@ test('after a reconnect, sessions are as last known until the new connection has
   expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 2 }] })
 })
 
+test('a session whose turn is over is told from one that works, while what it left running goes on', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  await say(world.link, [record(1), record(2)])
+  const at = (id: number, activity: 'busy' | 'shell') => ({ id, activity, waitingFor: null, message: null })
+  world.link.subscriber('session:activity').snapshot([at(1, 'busy'), at(2, 'shell')])
+  await settle()
+  const [first, second] = host.sessions.get().list
+  expect([first?.state, first?.behind, second?.state, second?.behind]).toEqual(['working', undefined, 'working', true])
+})
+
 test('a list that is refused leaves the sessions as last known, and is asked for again', async () => {
   const world = new World()
   saved(world)
@@ -521,6 +534,30 @@ test('a host is told once each time the app comes to the front, on the connectio
   used(world.link)[0]?.fail(new RequestFailed('refused', 'unknownChannel', 'not served'))
   await settle()
   expect(world.logged).toEqual([])
+})
+
+test('a host is told that the app is in front though the connection it came back on was dead', async () => {
+  const world = new World()
+  saved(world)
+  world.push = { registration: async () => null, subscribe: () => {}, stand: () => {} }
+  const { hosts } = await open(world)
+  const used = (link: FakeLink) => link.asked.filter(({ channel }) => channel === 'client:used')
+  const old = world.link
+  await old.succeed()
+  used(old)[0]?.answer(null)
+  for (const inFront of [false, true]) {
+    hosts.phoneChanged({ inFront, network: { connected: true, via: 'wifi' } })
+    await settle()
+  }
+  expect(used(old)).toHaveLength(2)
+  await world.clock.step(250)
+  expect(world.links).toHaveLength(2)
+  await world.link.succeed()
+  // The old one is found out only now.
+  used(old)[1]?.fail(new RequestFailed('offline', null, 'gone'))
+  await settle()
+  expect(used(world.link)).toHaveLength(1)
+  expect(used(old)).toHaveLength(2)
 })
 
 test('a removed host is told to send nothing more, and not waited for when it is silent', async () => {

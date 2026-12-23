@@ -97,8 +97,9 @@ const SESSION_TITLE: &str = "session_title";
 const SESSIONS_SEND: &str = "sessions_send";
 const NOTIFY_USER: &str = "notify_user";
 
-/// The most characters `notify_user` takes: what a notification shows.
-const NOTIFY_MAX: usize = 500;
+/// The most characters `notify_user` takes: what a phone's notification shows
+/// whole at the usual text size.
+const NOTIFY_MAX: usize = 300;
 
 /// The family's name, as `session_tools.json` gives it.
 pub(crate) const SESSIONS_FAMILY: &str = "floti-sessions";
@@ -462,7 +463,7 @@ async fn notify(
     let length = given.chars().count();
     if length > NOTIFY_MAX {
         return problem(&format!(
-            "That text is {length} characters; a notification is at most {NOTIFY_MAX}. Say it shorter."
+            "That text is {length} characters; a notification is at most {NOTIFY_MAX}. Keep it to what the user needs to know."
         ));
     }
     let given = given.to_owned();

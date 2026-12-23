@@ -597,7 +597,10 @@ async fn notify_user_sends_the_callers_text_or_says_why_not_and_what_to_do() {
     for (arguments, says) in [
         (json!({}), "Give the notification in text"),
         (json!({ "text": " " }), "Give the notification in text"),
-        (json!({ "text": "x".repeat(501) }), "at most 500"),
+        (
+            json!({ "text": "x".repeat(301) }),
+            "at most 300. Keep it to what the user needs to know.",
+        ),
     ] {
         let (failed, text) = notify(arguments).await;
         assert!(failed && text.contains(says), "{text}");

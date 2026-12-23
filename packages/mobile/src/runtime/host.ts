@@ -219,10 +219,15 @@ export class OneHost implements HostRuntime {
     if (!this.#ports.push || !link || !this.#used) return
     this.#used = false
     link.request('client:used', null).catch((error: unknown) => {
-      // The next connection says it, unless the user left meanwhile.
-      if (error instanceof RequestFailed && error.kind === 'offline') this.#used = this.#inFront
+      if (error instanceof RequestFailed && error.kind === 'offline') {
+        // The next connection says it, unless the user left meanwhile. It may
+        // be there already, as one that is dead is found out late.
+        this.#used = this.#inFront
+        if (this.#connector.link !== link) this.#sayUsed()
+        return
+      }
       // An older host tells them wherever the user is.
-      else if (!(error instanceof RequestFailed && error.code === 'unknownChannel')) this.#ports.log('saying that the app is used', error)
+      if (!(error instanceof RequestFailed && error.code === 'unknownChannel')) this.#ports.log('saying that the app is used', error)
     })
   }
 

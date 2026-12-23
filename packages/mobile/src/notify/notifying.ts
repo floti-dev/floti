@@ -118,10 +118,10 @@ export class Notifying {
 
 /** The sessions whose notification still says how they are, by what it says. One whose state is not known keeps it. */
 export function standing(sessions: readonly HostSession[]): { needsYou: number[]; finished: number[] } {
-  const ids = (still: (state: HostSession['state']) => boolean) => sessions.filter(({ state }) => still(state)).map(({ id }) => id)
+  const ids = (still: (session: HostSession) => boolean) => sessions.filter(still).map(({ id }) => id)
   return {
-    needsYou: ids((state) => state === 'waiting' || state === 'unknown'),
-    finished: ids((state) => state !== 'working')
+    needsYou: ids(({ state }) => state === 'waiting' || state === 'unknown'),
+    finished: ids(({ state, behind }) => state !== 'working' || behind === true)
   }
 }
 

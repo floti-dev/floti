@@ -230,29 +230,31 @@ internal class Shown(private val app: Context) {
       .build()
 
   /** The session was dealt with. What its agent wrote stays, and so does a reply that did not get there. */
-  fun takeDown(host: String, session: Long) = cancel(host, "$host/$session", SESSION_ID)
+  fun takeDown(host: String, session: Long) = cancel(host, setOf("$host/$session" to SESSION_ID))
 
   /** The person has the session on the screen, with any reply that did not get there in its box. */
   fun seen(host: String, session: Long) {
-    for (id in listOf(SESSION_ID, MESSAGE_ID, UNSENT_ID)) cancel(host, "$host/$session", id)
+    cancel(host, setOf(SESSION_ID, MESSAGE_ID, UNSENT_ID).map { "$host/$session" to it }.toSet())
   }
 
   /** Takes down those of `host` that say what is over, but of the sessions that still need the person or are at rest. */
   fun stand(host: String, needsYou: Set<Long>, finished: Set<Long>) {
-    for (each in manager.activeNotifications) {
-      if (each.id != SESSION_ID || each.tag?.substringBefore('/') != host) continue
-      val note = JSONObject(each.notification.extras.getString(NOTE) ?: continue)
-      val session = note.getLong("session")
-      if (session !in if (note.needsYou) needsYou else finished) takeDown(host, session)
-    }
+    val over =
+      manager.activeNotifications.filter { each ->
+        if (each.id != SESSION_ID || each.tag?.substringBefore('/') != host) return@filter false
+        val note = JSONObject(each.notification.extras.getString(NOTE) ?: return@filter false)
+        note.getLong("session") !in if (note.needsYou) needsYou else finished
+      }
+    cancel(host, over.map { it.tag to it.id }.toSet())
   }
 
-  private fun cancel(host: String, tag: String, id: Int) {
-    manager.cancel(tag, id)
-    // It may still be listed for a moment.
-    val gone = { each: StatusBarNotification -> each.tag == tag && each.id == id }
-    unpublish(tag, gone)
-    tidy(host, gone)
+  /** Takes down those of `host`, by tag and id, and what is left standing for none. */
+  private fun cancel(host: String, gone: Set<Pair<String, Int>>) {
+    for ((tag, id) in gone) manager.cancel(tag, id)
+    // They may still be listed for a moment.
+    val isGone = { each: StatusBarNotification -> (each.tag to each.id) in gone }
+    for (tag in gone.map { it.first }.toSet()) unpublish(tag, isGone)
+    tidy(host, isGone)
   }
 
   /** The person swiped away one of the session `tag` names. */
@@ -269,9 +271,9 @@ internal class Shown(private val app: Context) {
 
   /** Takes down those of computers that are not among `hosts` any more. */
   fun keepOnly(hosts: Set<String>) {
-    for (each in manager.activeNotifications) {
-      val host = each.tag?.substringBefore('/') ?: continue
-      if (host !in hosts) cancel(host, each.tag, each.id)
+    val byHost = manager.activeNotifications.filter { it.tag != null }.groupBy { it.tag.substringBefore('/') }
+    for ((host, theirs) in byHost) {
+      if (host !in hosts) cancel(host, theirs.map { it.tag to it.id }.toSet())
     }
   }
 
