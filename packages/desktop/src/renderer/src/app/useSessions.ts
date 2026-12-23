@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Project, SessionActivityState, SessionRecord } from '@floti/core'
+import type { NotifyLevel, Project, SessionActivityState, SessionRecord } from '@floti/core'
 import { isCommandChild, withListed } from '@floti/core/types'
 import { desktop } from './bridge'
 import { readable } from './errors'
@@ -60,6 +60,8 @@ export interface SessionsState {
    * name the CLI was given - which this never changes.
    */
   rename: (id: number, label: string | null) => Promise<void>
+  /** Chooses what the user's phones are told of a session; null follows the host's default. Rejects with the host's sentence. */
+  setNotify: (id: number, level: NotifyLevel | null) => Promise<void>
   /** Moves a session tab to `toIndex` within the session tabs. */
   reorder: (id: number, toIndex: number) => void
 }
@@ -243,6 +245,11 @@ export function useSessions(onActivate: (id: number) => void, reconnects = 0): S
     setSessions((current) => current.map((s) => (s.id === record.id ? record : s)))
   }, [])
 
+  const setNotify = useCallback(async (id: number, level: NotifyLevel | null): Promise<void> => {
+    const record = await desktop.invoke('session:setNotify', { session: id, level })
+    setSessions((current) => current.map((s) => (s.id === record.id ? record : s)))
+  }, [])
+
   const reorder = useCallback((id: number, toIndex: number) => {
     setSessions((current) => {
       const from = current.findIndex((s) => s.id === id)
@@ -269,6 +276,7 @@ export function useSessions(onActivate: (id: number) => void, reconnects = 0): S
     adopt,
     close,
     rename,
+    setNotify,
     reorder
   }
 }

@@ -103,6 +103,8 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
     onShowChildrenInParentTabChange: vi.fn(),
     defaultBackend: 'claude-code',
     onDefaultBackendChange: vi.fn(),
+    notifyDefault: 'every',
+    onNotifyDefaultChange: vi.fn(),
     restoreWithoutAsking: false,
     onRestoreWithoutAskingChange: vi.fn(),
     quitSessions: 'end',
@@ -311,6 +313,21 @@ describe('SettingsPane - Sessions: Default program', () => {
     expect(Array.from(picker.options).map((option) => option.textContent)).toEqual(['Claude Code', 'Codex'])
     await userEvent.selectOptions(picker, 'Codex')
     expect(props.onDefaultBackendChange).toHaveBeenCalledWith('codex')
+  })
+
+  it('chooses what a phone is told of a session, and keeps a change', async () => {
+    const props = renderPane({ section: 'sessions' })
+    const picker = within(screen.getByRole('region', { name: 'Sessions' })).getByRole('combobox', {
+      name: 'Phone notifications'
+    }) as HTMLSelectElement
+    expect(picker.value).toBe('every')
+    expect(Array.from(picker.options).map((option) => option.textContent)).toEqual([
+      'Every response',
+      'Only when it needs me',
+      'Off'
+    ])
+    await userEvent.selectOptions(picker, 'Only when it needs me')
+    expect(props.onNotifyDefaultChange).toHaveBeenCalledWith('needsMe')
   })
 
   it('says so when the one chosen is not installed on the host, and names it alone before the agents are read', () => {

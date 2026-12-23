@@ -286,6 +286,9 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   prompt or into a terminal a person has typed in since its last turn, no
   tool interrupts or stops a session it did not start, and no tool returns a
   transcript, argv or conversation id.
+- What the user said about when to notify them comes before any rule in
+  `notify_user`'s description. No tool reads or sets a session's notification
+  level, and none says which phone was told or whether it was read.
 - Each tool and `floti agent` subcommand a launch may run without asking is
   one allow rule in Floti's grammar, never a wildcard over its siblings,
   and a user's deny rule still wins.

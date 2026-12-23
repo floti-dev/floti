@@ -626,6 +626,12 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       'session:stopBackground': async (req) => {
         await (await act()).request('session:stopBackground', { backend: req.backend, jobId: req.jobId })
       },
+      'session:setNotify': async (req) => {
+        const row = await (await act()).request('session:setNotify', { session: req.session, level: req.level })
+        const record = sessionFromHost(row)
+        if (records.has(record.id)) records.set(record.id, record)
+        return record
+      },
       'session:rename': async (req) => {
         const entry = records.get(req.id)
         if (entry === undefined) throw new Error('That session is not running in the local host.')

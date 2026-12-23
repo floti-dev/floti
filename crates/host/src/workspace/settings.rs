@@ -65,6 +65,7 @@ const REACH_ANYWHERE: &str = "reachAnywhere";
 const REACH_SSH_PORT: &str = "reachSshPort";
 const REACH_RELAY: &str = "reachRelay";
 const PUSH_RELAY: &str = "pushRelay";
+const NOTIFY_DEFAULT: &str = "notifyDefault";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
 /// can start agents" turned off, so the lowest is one; the highest keeps a
@@ -180,6 +181,9 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
             settings.push_relay = relay;
         }
         fits
+    });
+    take(NOTIFY_DEFAULT, &mut |text| {
+        set(text, &mut settings.notify_default)
     });
     // An id no backend could have keeps the default, as a value that does
     // not parse does.
@@ -597,6 +601,9 @@ pub fn write(
     }
     if let Some(value) = &patch.push_relay {
         put(PUSH_RELAY, value);
+    }
+    if let Some(value) = &patch.notify_default {
+        put(NOTIFY_DEFAULT, value);
     }
     let edit = conn.transaction().map_err(sql("write the settings"))?;
     for (key, value) in &values {

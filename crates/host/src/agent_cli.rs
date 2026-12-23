@@ -36,7 +36,8 @@
 //! `floti session title <text>` titles the session it runs in, as its
 //! `session_title` tool does, and `floti session send [--wait] <number>
 //! <text>` sends another session the host runs a message, as its
-//! `sessions_send` tool does: the floti-sessions family at
+//! `sessions_send` tool does, and `floti session notify <text>` sends the user
+//! a notification, as its `notify_user` tool does: the floti-sessions family at
 //! `FLOTI_AGENT_SESSIONS_URL`, with the same token. Several words are one
 //! title or one text, so an unquoted one works as a quoted one does.
 //!
@@ -66,7 +67,7 @@ pub const TOKEN_VAR: &str = "FLOTI_AGENT_TOKEN";
 pub const SESSIONS_URL_VAR: &str = "FLOTI_AGENT_SESSIONS_URL";
 
 /// What `floti session` accepts.
-pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>";
+pub const SESSION_USAGE: &str = "usage: floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session notify <text>";
 
 /// What `floti agent` accepts.
 pub const USAGE: &str = "usage: floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--worktree <name>] [--outlive] [--can-start] [--wait] [--json]\n       floti agent start --resume <name> --task <text> [--wait] [--json]\n       floti agent send [--interrupt] [--wait] [--json] <name> [--] <text>\n       floti agent read [--lines <n>] [--json] <name>\n       floti agent run [--name <name>] [--wait] [--json] -- <command...>\n       floti agent wait [--all] [--background] [--json] [<name>...]\n       floti agent stop [--keep] [--json] <name>";
@@ -198,6 +199,8 @@ pub struct PeerText {
 pub enum SessionCommand {
     Title(Title),
     Send(PeerText),
+    /// `floti session notify`: what the user is to know.
+    Notify(String),
 }
 
 /// Which family a command reaches: the variable that holds its address and
@@ -473,7 +476,7 @@ pub fn run(command: &Command) -> u8 {
 /// A sentence naming what is missing or not understood.
 pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
     let Some((subcommand, rest)) = args.split_first() else {
-        return Err("Say what to do: title or send.".to_owned());
+        return Err("Say what to do: title, send or notify.".to_owned());
     };
     match subcommand.as_str() {
         "title" => {
@@ -484,6 +487,13 @@ pub fn parse_session(args: &[String]) -> Result<SessionCommand, String> {
             Ok(SessionCommand::Title(Title { text }))
         }
         "send" => parse_peer_send(rest).map(SessionCommand::Send),
+        "notify" => {
+            let text = words_of(rest);
+            if text.trim().is_empty() {
+                return Err("Give the notification: what the user is to know.".to_owned());
+            }
+            Ok(SessionCommand::Notify(text))
+        }
         other => Err(format!("`{other}` is not a floti session command.")),
     }
 }
@@ -543,6 +553,7 @@ pub fn run_session(command: &SessionCommand) -> u8 {
         Some((url, token)) => match command {
             SessionCommand::Title(title) => execute_title(title, &url, &token),
             SessionCommand::Send(send) => execute_peer_send(send, &url, &token),
+            SessionCommand::Notify(text) => execute_notify(text, &url, &token),
         },
         None => Outcome::refused(
             "floti session runs inside a Floti session that was given its session tools: FLOTI_AGENT_SESSIONS_URL and FLOTI_AGENT_TOKEN are not set here.",
@@ -553,30 +564,22 @@ pub fn run_session(command: &SessionCommand) -> u8 {
 
 /// Calls `sessions_send` at `url`, as the session `token` names.
 pub fn execute_peer_send(send: &PeerText, url: &str, token: &str) -> Outcome {
-    match call(
-        SESSIONS,
-        url,
-        token,
-        "sessions_send",
-        json!({ "session": send.session, "text": send.text, "wait": send.wait }),
-    ) {
-        Ok(answer) => match answer.blocks.first().cloned().unwrap_or_default() {
-            first if answer.failed => Outcome::refused(first),
-            first => Outcome::done(first),
-        },
-        Err(problem) => Outcome::refused(problem),
-    }
+    let arguments = json!({ "session": send.session, "text": send.text, "wait": send.wait });
+    execute_session("sessions_send", arguments, url, token)
+}
+
+/// Calls `notify_user` at `url`, as the session `token` names.
+pub fn execute_notify(text: &str, url: &str, token: &str) -> Outcome {
+    execute_session("notify_user", json!({ "text": text }), url, token)
 }
 
 /// Calls `session_title` at `url`, as the session `token` names.
 pub fn execute_title(title: &Title, url: &str, token: &str) -> Outcome {
-    match call(
-        SESSIONS,
-        url,
-        token,
-        "session_title",
-        json!({ "title": title.text }),
-    ) {
+    execute_session("session_title", json!({ "title": title.text }), url, token)
+}
+
+fn execute_session(tool: &str, arguments: Value, url: &str, token: &str) -> Outcome {
+    match call(SESSIONS, url, token, tool, arguments) {
         Ok(answer) => match answer.blocks.first().cloned().unwrap_or_default() {
             first if answer.failed => Outcome::refused(first),
             first => Outcome::done(first),
@@ -1799,6 +1802,27 @@ pub(crate) mod tests {
         for refused in [&["title"][..], &["title", "  "], &["name", "x"], &[]] {
             assert!(parse_session(&args(refused)).is_err(), "{refused:?}");
         }
+    }
+
+    #[test]
+    fn session_notify_takes_its_words_as_one_text_and_calls_notify_user() {
+        assert_eq!(
+            parse_session(&args(&["notify", "All", "done."])),
+            Ok(SessionCommand::Notify("All done.".to_owned()))
+        );
+        assert!(parse_session(&args(&["notify", " "])).is_err());
+        let sent = host(vec![
+            rpc_result(json!({})),
+            tool_answer(false, &["Sent to the user's phone."]),
+        ]);
+        assert_eq!(
+            execute_notify("All done.", &sent.url, "secret-token"),
+            Outcome::done("Sent to the user's phone.".to_owned())
+        );
+        let seen = sent.seen.lock().unwrap().clone();
+        let call = seen.last().expect("the call");
+        assert!(call.contains(r#""name":"notify_user""#), "{call}");
+        assert!(call.contains(r#""text":"All done.""#), "{call}");
     }
 
     #[test]

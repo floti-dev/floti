@@ -1,7 +1,8 @@
 //! What waits to be handed to the relay, and the handing over.
 //!
 //! [`Queue`] holds the messages, stepped by the times it is given: for one
-//! phone and session the newest takes the place of one that waits, each is
+//! phone and session the newest takes the place of one that waits, but for
+//! what an agent wrote, which only a later one of its own replaces. Each is
 //! tried [`TRIES`] times, and none is kept past [`KEPT_MS`]. [`post`] is one
 //! try. The relay is only ever told a phone's address and bytes it cannot
 //! open.
@@ -47,8 +48,12 @@ pub struct Waiting {
 }
 
 impl Waiting {
-    fn is_for(&self, to: &PublicKey, session: u64) -> bool {
-        self.to == *to && self.message.session == session
+    /// Whether it has the place `message` to `to` takes.
+    fn is_for(&self, to: &PublicKey, message: &PushMessage) -> bool {
+        let written = |message: &PushMessage| message.kind == PushKind::Message;
+        self.to == *to
+            && self.message.session == message.session
+            && written(&self.message) == written(message)
     }
 }
 
@@ -68,8 +73,7 @@ pub struct Queue(VecDeque<Waiting>);
 
 impl Queue {
     pub fn push(&mut self, to: PublicKey, message: PushMessage, at: u64) {
-        self.0
-            .retain(|waiting| !waiting.is_for(&to, message.session));
+        self.0.retain(|waiting| !waiting.is_for(&to, &message));
         self.0.push_back(Waiting {
             to,
             message,
@@ -102,7 +106,7 @@ impl Queue {
             u64::try_from(pause.as_millis()).unwrap_or(u64::MAX)
         });
         waiting.due = at.saturating_add(pause);
-        let newer = (self.0.iter()).any(|other| other.is_for(&waiting.to, waiting.message.session));
+        let newer = (self.0.iter()).any(|other| other.is_for(&waiting.to, &waiting.message));
         if newer || waiting.due >= waiting.queued + KEPT_MS {
             return false;
         }
@@ -280,6 +284,22 @@ mod tests {
 
         queue.push(phone(1), message(1, 5), 0);
         queue.forget(&phone(1));
+        assert_eq!(queue.next(0), Next::Nothing);
+    }
+
+    #[test]
+    fn what_an_agent_wrote_waits_beside_the_rest_and_only_a_later_one_takes_its_place() {
+        let mut queue = Queue::default();
+        let written = |at_ms| PushMessage {
+            kind: PushKind::Message,
+            ..message(1, at_ms)
+        };
+        queue.push(phone(1), written(1), 0);
+        queue.push(phone(1), message(1, 2), 0);
+        queue.push(phone(1), written(3), 0);
+        queue.push(phone(1), message(1, 4), 0);
+        assert_eq!(sent(&mut queue, 0).message, written(3));
+        assert_eq!(sent(&mut queue, 0).message, message(1, 4));
         assert_eq!(queue.next(0), Next::Nothing);
     }
 

@@ -926,7 +926,8 @@ async fn s9_switching_floti_sessions_off_takes_its_route_away_at_once_and_on_giv
             "sessions_list",
             "session_detail",
             "session_title",
-            "sessions_send"
+            "sessions_send",
+            "notify_user"
         ]
     );
 
@@ -1824,14 +1825,16 @@ async fn s13_the_browser_tools_route_refuses_as_the_desktops_listener_does_and_o
     host.stop(HostStopReason::Stop).await;
 }
 
-/// What floti-sessions lets a launch do without asking: title itself and
-/// message another session, by its tools and from its shell, each a rule of
+/// What floti-sessions lets a launch do without asking: title itself, message
+/// another session and notify the user, by its tools and from its shell, each a rule of
 /// its own.
-const SESSION_RULES: [&str; 4] = [
+const SESSION_RULES: [&str; 6] = [
     "mcp__floti-sessions__session_title",
     "mcp__floti-sessions__sessions_send",
+    "mcp__floti-sessions__notify_user",
     "Bash(floti session title:*)",
     "Bash(floti session send:*)",
+    "Bash(floti session notify:*)",
 ];
 
 /// The tools a launch's argv allows without asking.

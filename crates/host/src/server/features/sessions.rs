@@ -64,7 +64,7 @@ use floti_protocol::channels::sessions::{
     SessionClose, SessionConfirm, SessionConfirmAnswer, SessionConfirmKind, SessionConfirmRequest,
     SessionConfirmed, SessionEndings, SessionExit, SessionFocus, SessionGiveSize, SessionLaunch,
     SessionList, SessionNotTaken, SessionNotify, SessionOpenBackground, SessionRemove,
-    SessionRename, SessionResize, SessionRestorable, SessionRestore, SessionSize,
+    SessionRename, SessionResize, SessionRestorable, SessionRestore, SessionSetNotify, SessionSize,
     SessionSizeResult, SessionStart, SessionStopBackground, SessionStreamOpen, SessionTakeSize,
     SessionTerminal, SessionsOverview, SessionsOverviewChanged,
 };
@@ -511,6 +511,16 @@ impl Feature for Sessions {
                     renamed
                 })
             })
+            .handle_keyed::<SessionSetNotify, _, _, _>(changes, move |request| {
+                let changing = changing();
+                let push = self.activity.push().clone();
+                ([request.session], move || {
+                    let kept = changing.hosted.set_notify(request);
+                    push.levels_changed();
+                    changing.moved();
+                    kept
+                })
+            })
             .handle_blocking::<SessionOpenBackground, _>(move |request| {
                 let changing = changing();
                 move || {
@@ -656,6 +666,9 @@ struct Activity {
     /// How many times a stopped child stopped being kept, for the same
     /// reason: a client lists whether a child is kept with its row.
     kept: u64,
+    /// How many times what phones are told of a session changed, for the same
+    /// reason: a client lists that with its row.
+    notify: u64,
 }
 
 impl Activity {
@@ -667,6 +680,7 @@ impl Activity {
             && self.reports == next.reports
             && self.titles == next.titles
             && self.kept == next.kept
+            && self.notify == next.notify
     }
 }
 
@@ -690,6 +704,7 @@ fn read_activity(hosted: &Hosted, tracker: &mut ActivityTracker, push: &Push) ->
         reports: hosted.report_revision(),
         titles: hosted.title_revision(),
         kept: hosted.kept_revision(),
+        notify: hosted.notify_revision(),
     }
 }
 
@@ -745,6 +760,11 @@ impl ActivityReader {
 pub(crate) struct ActivityHandle(Arc<ActivityReader>);
 
 impl ActivityHandle {
+    /// What tells phones of the sessions it reads.
+    pub fn push(&self) -> &Push {
+        &self.0.push
+    }
+
     /// Every live agent session on the machine, read now. `None` once the
     /// host has gone. Blocking: it reads each backend's records.
     pub fn read_now(&self) -> Option<SessionsOverview> {
@@ -1066,8 +1086,9 @@ mod tests {
     }
 
     #[test]
-    fn a_title_set_or_a_child_no_longer_kept_moves_the_activity_publication_as_a_report_does() {
-        let read = |reports, titles, kept| Activity {
+    fn a_title_set_a_child_no_longer_kept_or_a_new_notification_level_moves_the_activity_publication_as_a_report_does()
+     {
+        let read = |reports, titles, kept, notify| Activity {
             states: Vec::new(),
             overview: SessionsOverview {
                 sessions: Vec::new(),
@@ -1076,14 +1097,16 @@ mod tests {
             reports,
             titles,
             kept,
+            notify,
         };
-        assert!(read(0, 0, 0).same_as(&read(0, 0, 0)));
-        assert!(!read(0, 0, 0).same_as(&read(0, 1, 0)), "a title");
-        assert!(!read(0, 0, 0).same_as(&read(1, 0, 0)), "a report");
+        assert!(read(0, 0, 0, 0).same_as(&read(0, 0, 0, 0)));
+        assert!(!read(0, 0, 0, 0).same_as(&read(0, 1, 0, 0)), "a title");
+        assert!(!read(0, 0, 0, 0).same_as(&read(1, 0, 0, 0)), "a report");
         assert!(
-            !read(0, 0, 0).same_as(&read(0, 0, 1)),
+            !read(0, 0, 0, 0).same_as(&read(0, 0, 1, 0)),
             "a child no longer kept"
         );
+        assert!(!read(0, 0, 0, 0).same_as(&read(0, 0, 0, 1)), "a level");
     }
 
     #[test]

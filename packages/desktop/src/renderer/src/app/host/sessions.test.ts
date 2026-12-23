@@ -593,6 +593,22 @@ describe('sessions over the window’s own connection', () => {
     expect(await listed()).not.toHaveProperty('lastReport')
   })
 
+  it('has the host keep what a phone is told of a session, answers with its row, and says why it was refused', async () => {
+    const { adapters, connection } = world({ listed: [row()] })
+    await ask(adapters, 'session:list')
+    const notify = { level: 'needsMe', isDefault: false, defaultLevel: 'every' } as const
+    connection.answer('session:setNotify', () => row({ notify }))
+    const chosen = await ask(adapters, 'session:setNotify', { session: 7, level: 'needsMe' })
+    expect(chosen.notify).toEqual(notify)
+    expect(connection.payloads('session:setNotify')).toEqual([{ session: 7, level: 'needsMe' }])
+    expect((await ask(adapters, 'session:list'))[0]?.notify).toEqual(notify)
+
+    connection.answer('session:setNotify', () => {
+      throw new Error('That session is not in this database.')
+    })
+    await expect(ask(adapters, 'session:setNotify', { session: 7, level: null })).rejects.toThrow('not in this database')
+  })
+
   it('keeps a stopped child kept while the host lists it so, and not once the host lists it no longer', async () => {
     const connection = new FakeConnection()
     const lead = row({ id: 7, name: 'app' })

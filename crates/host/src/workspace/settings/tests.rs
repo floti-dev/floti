@@ -410,6 +410,20 @@ fn being_reached_from_anywhere_is_off_until_turned_on_and_keeps_its_port_and_rel
 }
 
 #[test]
+fn a_phone_is_told_of_every_response_until_another_default_is_chosen() {
+    let world = World::new();
+    world.raw("notifyDefault", "\"loud\"");
+    assert_eq!(world.stored().notify_default, NotifyLevel::Every);
+    let patch = HostSettingsPatch {
+        notify_default: Some(NotifyLevel::NeedsMe),
+        ..Default::default()
+    };
+    let written = world.service.write(&patch).unwrap();
+    assert_eq!(written.notify_default, NotifyLevel::NeedsMe);
+    assert_eq!(world.stored(), written);
+}
+
+#[test]
 fn the_push_relay_is_flotis_until_another_https_address_is_given() {
     let world = World::new();
     assert_eq!(world.stored().push_relay, "https://push.floti.dev");

@@ -585,3 +585,58 @@ fn a_session_that_resumes_a_titled_conversation_starts_with_its_newest_title() {
     // Another conversation starts untitled.
     assert_eq!(world.record(world.start("beta", None)).title, None);
 }
+
+#[test]
+fn a_session_follows_the_default_level_until_it_is_given_one_and_keeps_that_when_it_is_resumed() {
+    use NotifyLevel::{Every, NeedsMe, Off};
+    let world = World::new();
+    let notify = |id| {
+        let notify = world.record(id).notify.unwrap();
+        (notify.level, notify.is_default)
+    };
+    let choose = |id, level| {
+        assert!(set_notify(&world.store.lock().unwrap(), id, level).unwrap());
+    };
+    let default = |level: &str| {
+        let store = world.store.lock().unwrap();
+        let sql = "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('notifyDefault', ?1)";
+        store.connection().execute(sql, [level]).unwrap();
+    };
+    let lead = world.start("lead", None);
+    let child = world.start("reviewer", Some(link(lead, "reviewer")));
+    assert_eq!(notify(lead), (Every, true));
+    // It reports to its parent when it finishes.
+    assert_eq!(notify(child), (NeedsMe, true));
+    default("\"off\"");
+    assert_eq!((notify(lead), notify(child)), ((Off, true), (Off, true)));
+
+    choose(child, Some(Every));
+    choose(lead, Some(NeedsMe));
+    default("\"every\"");
+    assert_eq!(notify(child), (Every, false));
+    // The host starts again, and the conversation is resumed.
+    *world.store.lock().unwrap() = Store::open(&world.dirs.data).unwrap();
+    assert_eq!(notify(lead), (NeedsMe, false));
+    let resumed = world.start("lead", None);
+    assert_eq!(notify(resumed), (NeedsMe, false));
+    // Following the default again goes on too, whatever an older row had.
+    choose(resumed, None);
+    assert_eq!(notify(world.start("lead", None)), (Every, true));
+    assert_eq!(notify(world.start("other", None)), (Every, true));
+}
+
+#[test]
+fn a_command_has_no_level() {
+    let world = World::new();
+    let lead = world.start("lead", None);
+    let tests = ParentLink {
+        command: Some("pnpm test".to_owned()),
+        ..link(lead, "tests")
+    };
+    let tests = world.start("tests", Some(tests));
+    let store = world.store.lock().unwrap();
+    assert!(!set_notify(&store, tests, Some(NotifyLevel::Off)).unwrap());
+    assert!(!set_notify(&store, SessionId(9_999), None).unwrap());
+    drop(store);
+    assert_eq!(world.record(tests).notify, None);
+}

@@ -4,7 +4,8 @@
 //! - A phone registers over the protocol ([`kept`]). Until one has, there is
 //!   no client, connection or lookup, and no agent's record is read.
 //! - [`rules`] says what is told and when, from each activity pass
-//!   ([`Push::observe`]).
+//!   ([`Push::observe`]), what an agent writes itself ([`Push::write`]) and
+//!   how much of each session its user wants to hear.
 //! - [`sender`] holds what waits for the relay and hands it over. A message is
 //!   sealed as it is sent, to the key its phone has registered by then, so
 //!   the relay and the push service read nothing of it.
@@ -40,8 +41,8 @@ use url::Url;
 use crate::agent::{AgentBackend, fill_random};
 use crate::conversation::{RecordWatch, Tail, Watched};
 use kept::{Phone, Registered};
-pub use rules::Now;
 use rules::{Look, Order, Phones, Rules, Who};
+pub use rules::{Now, Unsent};
 pub use sender::relay_url;
 use sender::{Next, Outcome, Queue, Waiting, post};
 pub(crate) use words::last_name;
@@ -167,6 +168,34 @@ impl Push {
         if lock(&shared.rules).due().is_some() {
             shared.held.notify_one();
         }
+    }
+
+    /// How much is told of some session has changed: what is not wanted any
+    /// more goes.
+    pub fn levels_changed(&self) {
+        let shared = &self.shared;
+        shared.step(|rules| rules.levels_changed(now_ms(), &**shared));
+    }
+
+    /// Sends `text`, which `session`'s agent wrote to its user, to every
+    /// phone there is.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was sent.
+    pub fn write(&self, session: u64, text: String) -> Result<(), Unsent> {
+        let shared = &self.shared;
+        let phones = shared.phones.all(now_ms());
+        let mut unsent = None;
+        shared.step(|rules| {
+            rules
+                .write(session, text, phones, now_ms(), &**shared)
+                .unwrap_or_else(|why| {
+                    unsent = Some(why);
+                    Vec::new()
+                })
+        });
+        unsent.map_or(Ok(()), Err)
     }
 }
 

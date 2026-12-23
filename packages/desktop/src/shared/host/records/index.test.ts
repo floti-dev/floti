@@ -40,6 +40,7 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   reachSshPort: 22,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',
+  notifyDefault: 'every',
   ...patch
 })
 
@@ -122,6 +123,12 @@ describe('what a session’s agent called it, as the window reads it', () => {
   it('carries the title its agent gave a session, and none for one untitled or from a host before 2.2', () => {
     expect(sessionFromHost(hostSession({ title: 'Fix the login form' }))).toMatchObject({ title: 'Fix the login form' })
     expect(sessionFromHost(hostSession())).not.toHaveProperty('title')
+  })
+
+  it('carries what a phone is told of a session, and nothing for a command or from a host before 4.21', () => {
+    const notify = { level: 'off', isDefault: false, defaultLevel: 'every' } as const
+    expect(sessionFromHost(hostSession({ notify })).notify).toEqual(notify)
+    expect(sessionFromHost(hostSession())).not.toHaveProperty('notify')
   })
 
   const conversation = (patch: Partial<P.HistorySession> = {}): P.HistorySession => ({

@@ -281,6 +281,26 @@ export interface DiscoveryResult {
 export type SessionStatus = 'running' | 'exited' | 'lost'
 
 /** One hosted `claude` process, from spawn to exit. */
+/** How much of a session the user's phones are told, most first. */
+export const NOTIFY_LEVELS = ['every', 'needsMe', 'off'] as const
+export type NotifyLevel = (typeof NOTIFY_LEVELS)[number]
+
+/** What each level is called, wherever it is chosen. */
+export const NOTIFY_LEVEL_LABELS: Readonly<Record<NotifyLevel, string>> = {
+  every: 'Every response',
+  needsMe: 'Only when it needs me',
+  off: 'Off'
+}
+
+/** What the user's phones are told of one session. */
+export interface SessionNotifyLevel {
+  level: NotifyLevel
+  /** Nobody chose a level for it, so it follows the default. */
+  isDefault: boolean
+  /** The level it has while nobody chose one. */
+  defaultLevel: NotifyLevel
+}
+
 export interface SessionRecord {
   id: number
   /** The `-n` name handed to the CLI, so the session is identifiable in
@@ -297,6 +317,11 @@ export interface SessionRecord {
    * protocol 2.2.
    */
   title?: string
+  /**
+   * What the user's phones are told of it, on every device the same. Absent
+   * for a command child, and from a host before protocol 4.21.
+   */
+  notify?: SessionNotifyLevel
   cwd: string
   /** The branch `cwd` was on when this was spawned. Null for a non-repo cwd, a
    * detached HEAD, or a read that failed. Captured, never followed. */
@@ -1970,6 +1995,8 @@ export interface AppSettings {
   reachRelay: string
   /** The URL of the relay that computer hands its phones' notifications to. */
   pushRelay: string
+  /** What the user's phones are told of a session nobody chose a level for. */
+  notifyDefault: NotifyLevel
 
   /**
    * How far the browser pane may reach: anywhere, or this machine only.
@@ -2292,7 +2319,8 @@ export const HOST_SETTING_KEYS = [
   'reachAnywhere',
   'reachSshPort',
   'reachRelay',
-  'pushRelay'
+  'pushRelay',
+  'notifyDefault'
 ] as const satisfies ReadonlyArray<keyof AppSettings>
 
 export type HostSettingKey = (typeof HOST_SETTING_KEYS)[number]
@@ -2362,6 +2390,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reachSshPort: REACH_SSH_PORT.default,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',
+  notifyDefault: 'every',
   // `web` rather than `local`, and it is a decision. The pane is framed as a
   // dev-server viewport, but a dev server that pulls an API, a font or a docs
   // page is the ordinary case, and a viewport that could not follow it is one
