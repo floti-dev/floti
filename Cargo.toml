@@ -13,6 +13,10 @@ resolver = "3"
 [profile.dev.package."*"]
 debug = false
 
+# No profile may set `panic = "abort"`: on Android a crate under iroh panics
+# once in reading the network interfaces and catches it, and with abort that
+# would end the phone's app.
+
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
