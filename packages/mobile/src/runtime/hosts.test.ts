@@ -421,7 +421,7 @@ test('a host is told on each connection where notifications go, and at once when
   saved(world)
   let registration: PushRegistration | null = REGISTRATION
   let changed = () => {}
-  world.push = { registration: async () => registration, subscribe: (listener) => void (changed = listener) }
+  world.push = { registration: async () => registration, subscribe: (listener) => void (changed = listener), stand: () => {} }
   await open(world)
   await world.link.succeed()
   expect(told(world.link)).toEqual([['push:register', REGISTRATION]])
@@ -440,10 +440,34 @@ test('a host is told on each connection where notifications go, and at once when
   expect(world.logged).toEqual([])
 })
 
+test('notifications are held against the sessions once on each connection, when it has listed them', async () => {
+  const world = new World()
+  saved(world)
+  const stood: unknown[] = []
+  world.push = {
+    registration: async () => null,
+    subscribe: () => {},
+    stand: (host, sessions) => void stood.push([host, sessions.map(({ id, state }) => [id, state])])
+  }
+  await open(world)
+  await world.link.succeed()
+  expect(stood).toEqual([])
+  await say(world.link, [record(1), record(2)], { id: 2, waitingFor: 'Run it?' })
+  const first = [HOST.id, [[1, 'working'], [2, 'waiting']]]
+  world.link.subscriber('session:activity').snapshot([])
+  await settle()
+  expect(stood).toEqual([first])
+  await world.link.lose()
+  await world.clock.step(1_000)
+  await world.link.succeed()
+  await say(world.link, [record(1)])
+  expect(stood).toEqual([first, [HOST.id, [[1, 'working']]]])
+})
+
 test('a removed host is told to send nothing more, and not waited for when it is silent', async () => {
   const world = new World()
   saved(world)
-  world.push = { registration: async () => REGISTRATION, subscribe: () => {} }
+  world.push = { registration: async () => REGISTRATION, subscribe: () => {}, stand: () => {} }
   const { hosts } = await open(world)
   await world.link.succeed()
   const removing = hosts.remove(HOST.id)

@@ -379,7 +379,9 @@ through the relay. Google's `FirebaseMessagingService` starts the process, if
 none runs, and hands the bytes to the core over a few JNI functions, with no
 JavaScript: `push::opening` finds the host that sealed them by its pinned key and
 drops what was seen before (`push::marks`), and `Shown.kt` posts what is left.
-With the app in front nothing is posted. Firebase is started by the app with the
+With the app in front nothing is posted. A host that ran anew does not take back
+what it told before, so on each connection the app holds what is shown against
+the host's sessions. Firebase is started by the app with the
 values in `GoogleProject.kt`, and only once the switch is on; a build with those
 empty says that push is not set up.
 

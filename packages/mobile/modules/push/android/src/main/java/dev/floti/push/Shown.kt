@@ -230,6 +230,16 @@ internal class Shown(private val app: Context) {
     cancel(host, "$host/$session", UNSENT_ID)
   }
 
+  /** Takes down those of `host` that say what is over, but of the sessions that still need the person or are at rest. */
+  fun stand(host: String, needsYou: Set<Long>, finished: Set<Long>) {
+    for (each in manager.activeNotifications) {
+      if (each.id != SESSION_ID || each.tag?.substringBefore('/') != host) continue
+      val note = JSONObject(each.notification.extras.getString(NOTE) ?: continue)
+      val session = note.getLong("session")
+      if (session !in if (note.needsYou) needsYou else finished) takeDown(host, session)
+    }
+  }
+
   private fun cancel(host: String, tag: String, id: Int) {
     manager.cancel(tag, id)
     if (id == SESSION_ID && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

@@ -36,6 +36,8 @@ export interface Push {
   openNotifications(): void
   /** The user has the session on the screen. */
   seen(host: string, session: number): void
+  /** Takes down the host's notifications but of these sessions, by what each says. */
+  stand(host: string, needsYou: number[], finished: number[]): void
   /** A reply to the session that did not get there, or null. It is kept until it is dropped. */
   unsent(host: string, session: number): Promise<string | null>
   drop(host: string, session: number, text: string): Promise<void>

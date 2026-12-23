@@ -1,7 +1,7 @@
 /** What the runtime is given: the core, the clock, the phone and its storage. */
 import type { PushRegistration, RouteAddress, Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { StepTimes } from './steps'
-import type { Host, HostFacts, HostId, HostProblem, HostSessions, KeyFailure } from './types'
+import type { Host, HostFacts, HostId, HostProblem, HostSession, HostSessions, KeyFailure } from './types'
 
 export interface Clock {
   /** Epoch ms. */
@@ -118,6 +118,8 @@ export interface PushSide {
   registration(): Promise<PushRegistration | null>
   /** Calls `changed` each time it may be another. */
   subscribe(changed: () => void): void
+  /** How a host's sessions stood once it was connected to: a host that ran anew says nothing of what it told before. */
+  stand(host: HostId, sessions: readonly HostSession[]): void
 }
 
 export interface Ports {

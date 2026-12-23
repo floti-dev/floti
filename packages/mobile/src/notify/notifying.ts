@@ -1,7 +1,7 @@
 import type { Push, PushState } from '../../modules/push/src'
 import type { SavedHost } from '../runtime/ports'
 import { Cell } from '../runtime/store'
-import type { HostId } from '../runtime/types'
+import type { HostId, HostSession } from '../runtime/types'
 
 interface Parts {
   /** Null on a phone that has none. */
@@ -108,6 +108,15 @@ export class Notifying {
     const changed = this.#changing.then(change).catch((error: unknown) => this.#parts.log(what, error))
     this.#changing = changed
     return changed
+  }
+}
+
+/** The sessions whose notification still says how they are, by what it says. One whose state is not known keeps it. */
+export function standing(sessions: readonly HostSession[]): { needsYou: number[]; finished: number[] } {
+  const ids = (still: (state: HostSession['state']) => boolean) => sessions.filter(({ state }) => still(state)).map(({ id }) => id)
+  return {
+    needsYou: ids((state) => state === 'waiting' || state === 'unknown'),
+    finished: ids((state) => state !== 'working')
   }
 }
 

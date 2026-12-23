@@ -2,8 +2,9 @@ import { expect, test } from 'vitest'
 import type { Push, PushState, Registration } from '../../modules/push/src'
 import type { SavedHost } from '../runtime/ports'
 import { HOST, KNOWN, settle } from '../runtime/testkit'
+import type { HostSession } from '../runtime/types'
 import { readSessionLink } from './link'
-import { missingFrom, Notifying } from './notifying'
+import { missingFrom, Notifying, standing } from './notifying'
 
 class FakePush implements Push {
   now: PushState = { on: false, notifications: false, push: 'ready' }
@@ -29,6 +30,7 @@ class FakePush implements Push {
   }
   openNotifications = () => void this.asked.push('page')
   seen = () => {}
+  stand = () => {}
   unsent = async (host: string, session: number) => this.replies.get(`${host}/${session}`) ?? null
   drop = async (host: string, session: number) => void this.replies.delete(`${host}/${session}`)
 }
@@ -136,6 +138,12 @@ test('what stands in the way is said, and pressed where the user can put it righ
   expect(said({ on: false, push: 'noPlayServices' })).toEqual(['They need Google Play services, which this phone does not have.', null])
   expect(said({ notifications: false, push: 'unreachable' })).toEqual(['Blocked in Android settings.', 'Open settings'])
   expect(said({ push: 'unreachable' })).toEqual(['Google could not be reached.', 'Try again'])
+})
+
+test('a notification stands while its session still waits, or is at rest', () => {
+  const states = ['working', 'waiting', 'idle', 'error', 'unknown'] as const
+  const sessions = states.map((state, id) => ({ id, state }) as HostSession)
+  expect(standing(sessions)).toEqual({ needsYou: [1, 4], finished: [1, 2, 3, 4] })
 })
 
 test('a reply that did not get there is kept until it is used', async () => {

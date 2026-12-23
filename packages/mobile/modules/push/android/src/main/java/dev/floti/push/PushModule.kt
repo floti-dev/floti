@@ -52,6 +52,10 @@ class PushModule : Module() {
 
     Function("seen") { host: String, session: Double -> Push.shown.seen(host, session.toLong()) }
 
+    Function("stand") { host: String, needsYou: List<Double>, finished: List<Double> ->
+      Push.shown.stand(host, needsYou.map(Double::toLong).toSet(), finished.map(Double::toLong).toSet())
+    }
+
     AsyncFunction("unsent") { host: String, session: Double -> Answers.unsent(host, session.toLong()) }
 
     AsyncFunction("drop") { host: String, session: Double, text: String -> Answers.drop(host, session.toLong(), text) }

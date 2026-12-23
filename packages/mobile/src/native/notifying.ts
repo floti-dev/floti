@@ -1,5 +1,5 @@
 import { push } from '../../modules/push/src'
-import { Notifying } from '../notify/notifying'
+import { Notifying, standing } from '../notify/notifying'
 import type { PushSide } from '../runtime/ports'
 import { CAPABILITIES } from './core'
 import { deviceKey, publicPoint } from './keys'
@@ -29,7 +29,11 @@ const sideOf = (from: NonNullable<typeof push>): PushSide => ({
     const { kind, value, key } = registration
     return { address: { kind, value }, key }
   },
-  subscribe: (changed) => void from.addListener('changed', changed)
+  subscribe: (changed) => void from.addListener('changed', changed),
+  stand(host, sessions) {
+    const { needsYou, finished } = standing(sessions)
+    from.stand(host, needsYou, finished)
+  }
 })
 
 /** What the hosts are told of it. */

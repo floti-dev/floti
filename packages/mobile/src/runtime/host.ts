@@ -71,6 +71,8 @@ export class OneHost implements HostRuntime {
   #listing: 'no' | 'once' | 'again' = 'no'
   /** The last list asked for on this connection was given, and how many in a row were not. */
   #listed = false
+  /** The notifications were held against the list of this connection. */
+  #stood = false
   #failures = 0
   #callOffList = () => {}
   #followed: Subscription[] = []
@@ -371,6 +373,7 @@ export class OneHost implements HostRuntime {
     this.#live = null
     this.#listing = 'no'
     this.#listed = false
+    this.#stood = false
     this.#failures = 0
     // What is shown was so for as long as that connection was good.
     const { list, asOf, current } = this.sessions.get()
@@ -388,6 +391,9 @@ export class OneHost implements HostRuntime {
       this.sessions.set({ list, asOf, current })
     }
     if (first) this.#save()
+    if (!current || this.#stood) return
+    this.#stood = true
+    this.#ports.push?.stand(this.id, list)
   }
 
   #save(): void {
