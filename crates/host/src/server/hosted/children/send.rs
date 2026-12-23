@@ -62,7 +62,8 @@
 //! key: one turn ([`type_with_pictures`]). The gates are looked at again before
 //! each of them ([`queue::may_go_on`]). Once a person has typed or a prompt has
 //! opened, nothing more is typed, the submit key least of all, and the message
-//! is said to be unsure: what was attached stays in the agent's box, which the
+//! is said to be unsure. Any key of a person's counts, even where the turn it
+//! gave has ended since; the mouse and a change of focus do not. What was attached stays in the agent's box, which the
 //! host never clears. Its row is marked before the first of them
 //! ([`queue::begin_typing`]), so one a host ended in is not typed again by the
 //! next, and is unsure too.
@@ -677,7 +678,7 @@ impl Hosted {
             .iter()
             .map(|path| dropped_path(&path.to_string_lossy(), NativePaths.style()))
             .collect();
-        let touches = session.touched().count;
+        let typing = *session.typing().borrow();
         let id = message.id;
         let mark = |mark: fn(&Store, i64) -> crate::Result<bool>| {
             let hosted = Arc::clone(self);
@@ -695,8 +696,8 @@ impl Hosted {
             || async move {
                 // A prompt that opened since the last pass is seen too.
                 self.read_activity_now().await;
-                let touched = session.touched().count != touches;
-                queue::may_go_on(&self.moment_of(child, recipient), touched)
+                let typed = *session.typing().borrow() != typing;
+                queue::may_go_on(&self.moment_of(child, recipient), typed)
             },
         )
         .await;

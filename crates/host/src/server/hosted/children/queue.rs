@@ -504,12 +504,15 @@ pub(super) fn may_stop(moment: &Moment) -> bool {
 }
 
 /// Whether the rest of a message typed in part may follow at `moment`: no
-/// person has sent the session anything since its first part (`touched`, which
-/// outlasts a turn they gave it and saw end), and no prompt or dialog has
-/// opened. Its turn has not begun, so what the session does otherwise holds
-/// nothing.
-pub(super) fn may_go_on(moment: &Moment, touched: bool) -> bool {
-    !touched
+/// person has typed since its first part, and no prompt or dialog has opened.
+/// `typed` is whether [`Session::typing`] has moved since: it outlasts a turn
+/// they gave the session and saw end, which [`Moment::person_typed`] does not,
+/// and never moves for the mouse or a change of focus. The message's turn has
+/// not begun, so what the session does otherwise holds nothing.
+///
+/// [`Session::typing`]: crate::session::Session::typing
+pub(super) fn may_go_on(moment: &Moment, typed: bool) -> bool {
+    !typed
         && !moment.person_typed
         && !moment.at_a_prompt
         && moment.activity != Some(SessionActivity::Waiting)
