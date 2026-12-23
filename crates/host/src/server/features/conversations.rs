@@ -150,6 +150,7 @@ impl Feature for Conversations {
                             request.host_session_id,
                             &request.text,
                             &request.pictures,
+                            request.once.as_ref(),
                         )
                         .map(|message_id| EnqueuedMessage { message_id })
                 })

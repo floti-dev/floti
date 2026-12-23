@@ -24,8 +24,8 @@ use floti_protocol::BackendId;
 use floti_protocol::channels::workspace::{
     DEFAULT_AGENT_CHILDREN_PER_PARENT, DEFAULT_AGENT_COMMANDS_PER_PARENT, DEFAULT_AGENT_DEPTH,
     DEFAULT_AGENT_SESSIONS_PER_HOST, DEFAULT_AGENT_STARTS_PER_PARENT, DEFAULT_DESKTOP_MCP,
-    DEFAULT_REACH_SSH_PORT, DEFAULT_SESSION_AGENTS, DEFAULT_UPDATE_CHECK, HostSettings,
-    HostSettingsPatch,
+    DEFAULT_PUSH_RELAY, DEFAULT_REACH_SSH_PORT, DEFAULT_SESSION_AGENTS, DEFAULT_UPDATE_CHECK,
+    HostSettings, HostSettingsPatch,
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -63,6 +63,7 @@ const DEFAULT_BACKEND: &str = "defaultBackend";
 const REACH_ANYWHERE: &str = "reachAnywhere";
 const REACH_SSH_PORT: &str = "reachSshPort";
 const REACH_RELAY: &str = "reachRelay";
+const PUSH_RELAY: &str = "pushRelay";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
 /// can start agents" turned off, so the lowest is one; the highest keeps a
@@ -100,6 +101,7 @@ pub fn defaults() -> HostSettings {
         reach_anywhere: false,
         reach_ssh_port: DEFAULT_REACH_SSH_PORT,
         reach_relay: String::new(),
+        push_relay: DEFAULT_PUSH_RELAY.to_owned(),
     }
 }
 
@@ -165,6 +167,15 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
         let fits = set(text, &mut relay) && relay_problem(&relay).is_none();
         if fits {
             settings.reach_relay = relay;
+        }
+        fits
+    });
+    // One that is no relay's address keeps the default, Floti's own.
+    take(PUSH_RELAY, &mut |text| {
+        let mut relay = String::new();
+        let fits = set(text, &mut relay) && push_relay_problem(&relay).is_none();
+        if fits {
+            settings.push_relay = relay;
         }
         fits
     });
@@ -300,6 +311,9 @@ pub fn problems(patch: &HostSettingsPatch) -> Vec<String> {
     }
     if let Some(relay) = &patch.reach_relay {
         check(REACH_RELAY, relay_problem(relay));
+    }
+    if let Some(relay) = &patch.push_relay {
+        check(PUSH_RELAY, push_relay_problem(relay));
     }
     if let Some(bytes) = patch.transcript_archive_max_bytes
         && !CEILING_RANGE.contains(&bytes)
@@ -462,6 +476,13 @@ fn relay_problem(relay: &str) -> Option<String> {
     floti_route::relay_problem(relay).map(str::to_owned)
 }
 
+/// What was typed is not repeated, for the reason [`relay_problem`] gives.
+fn push_relay_problem(relay: &str) -> Option<String> {
+    crate::push::relay_url(relay)
+        .is_none()
+        .then(|| "expected a relay's https:// address".to_owned())
+}
+
 fn backend_paths_problem(paths: &BTreeMap<BackendId, String>) -> Option<String> {
     paths.iter().find_map(|(backend, path)| {
         executable_path_problem(path).map(|problem| format!("{problem} for {backend}"))
@@ -571,6 +592,9 @@ pub fn write(
     }
     if let Some(value) = &patch.reach_relay {
         put(REACH_RELAY, value);
+    }
+    if let Some(value) = &patch.push_relay {
+        put(PUSH_RELAY, value);
     }
     let edit = conn.transaction().map_err(sql("write the settings"))?;
     for (key, value) in &values {

@@ -160,6 +160,11 @@ pub struct HostSettings {
     /// for the public ones.
     #[serde(default)]
     pub reach_relay: String,
+    /// The https URL of the relay that hands messages to phones' push
+    /// services. Nothing is sent to it while no phone is registered
+    /// (`push:register`). A host before protocol 4.21 sends none.
+    #[serde(default = "default_push_relay")]
+    pub push_relay: String,
 }
 
 /// What an agents setting reads as when nobody has set it, and when a host
@@ -176,6 +181,8 @@ pub const DEFAULT_UPDATE_CHECK: bool = true;
 pub const DEFAULT_DESKTOP_MCP: bool = true;
 /// Where the computer's SSH server listens when nobody has said.
 pub const DEFAULT_REACH_SSH_PORT: u16 = 22;
+/// The relay for phones' messages when nobody has named another.
+pub const DEFAULT_PUSH_RELAY: &str = "https://push.floti.dev";
 
 fn default_session_agents() -> bool {
     DEFAULT_SESSION_AGENTS
@@ -215,6 +222,10 @@ fn default_desktop_mcp() -> bool {
 
 fn default_reach_ssh_port() -> u16 {
     DEFAULT_REACH_SSH_PORT
+}
+
+fn default_push_relay() -> String {
+    DEFAULT_PUSH_RELAY.to_owned()
 }
 
 /// A change to some settings. A field left out is unchanged; a nullable
@@ -299,6 +310,9 @@ pub struct HostSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub reach_relay: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub push_relay: Option<String>,
 }
 
 /// What setup found for each agent backend the host can run.

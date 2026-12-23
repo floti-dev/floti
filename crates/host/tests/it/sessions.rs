@@ -2001,6 +2001,7 @@ async fn enqueue(client: &mut TestClient, session: u64, text: &str, pictures: &[
             host_session_id: session,
             text: text.to_owned(),
             pictures: pictures.iter().map(|&id| id.to_owned()).collect(),
+            once: None,
         })
         .await
         .unwrap()

@@ -991,7 +991,7 @@ function drainQueue() {
 function submit(line, key) {
   log.received.push(line)
   log.submitKeys.push(key)
-  if (busy() && line.trim() !== '/idle') {
+  if (busy() && !/^\/idle\b/.test(line.trim())) {
     queuedLines.push(line)
     log.queued.push(line)
     saveLog()
@@ -1228,7 +1228,9 @@ function run(line) {
   if (command === '/idle') {
     const running = runningTurns.find((candidate) => candidate.held)
     if (running === undefined) return answer('no turn is held')
-    return endTurn(running, 'Done.')
+    // With a text, that is the turn's last message, and the rollout has it.
+    if (rest !== '') recordAnswer(rest)
+    return endTurn(running, rest || 'Done.')
   }
   if (command === '/wait') {
     toolTurn = true
@@ -1353,6 +1355,12 @@ function promptParts(line) {
   return [...attached, { type: 'input_text', text: line }]
 }
 
+/** What the agent says, in the rollout. */
+function recordAnswer(said) {
+  appendRollout('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: said }] })
+  appendRollout('event_msg', { type: 'agent_message', message: said })
+}
+
 /** A prompt, as a turn: working, recorded in the rollout as Codex records one, answered, done. */
 function prompt(line) {
   turnBegan()
@@ -1370,8 +1378,7 @@ function prompt(line) {
     encrypted_content: 'fake'
   })
   const said = `Noted: ${line}`
-  appendRollout('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: said }] })
-  appendRollout('event_msg', { type: 'agent_message', message: said })
+  recordAnswer(said)
   answer(said)
   turnEnded()
 }

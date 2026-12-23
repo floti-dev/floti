@@ -433,7 +433,7 @@ function drainQueue() {
 function submit(line, key) {
   log.received.push(line)
   log.submitKeys.push(key)
-  if (busy() && line.trim() !== '/idle') {
+  if (busy() && !/^\/idle\b/.test(line.trim())) {
     queuedLines.push(line)
     log.queued.push(line)
     saveLog()

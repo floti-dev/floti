@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 20 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 21 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -1785,7 +1785,14 @@ text: string,
  * bytes were sent under on `session:picture`. Left out when it has none.
  * Added in 4.19.
  */
-pictures?: Array<string>, };
+pictures?: Array<string>, 
+/**
+ * [`ENQUEUE_ONCE_LEN`] random bytes the client made for this text. A
+ * second request with the same ones for the same session queues nothing
+ * and answers the first one's `messageId`, so a client that never heard
+ * the answer can send it again. Added in 4.21.
+ */
+once?: Uint8Array, };
 
 /**
  * A queued text, as `session:messages` lists it and `session:cancelQueued`
@@ -2410,7 +2417,13 @@ reachSshPort: number,
  * The URL of a relay of the user's own to be reached through, or empty
  * for the public ones.
  */
-reachRelay: string, };
+reachRelay: string, 
+/**
+ * The https URL of the relay that hands messages to phones' push
+ * services. Nothing is sent to it while no phone is registered
+ * (`push:register`). A host before protocol 4.21 sends none.
+ */
+pushRelay: string, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2420,7 +2433,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -3543,6 +3556,32 @@ export type PtermResizeRequest = { id: number, cols: number, rows: number, };
  * Which plain terminal a `pterm:data` stream carries.
  */
 export type PtermStreamOpen = { id: number, };
+
+/**
+ * A phone's address at its push service. Whoever has it can send the phone
+ * messages it cannot open, so it is never logged or shown: its `Debug` says
+ * only its kind. Added in 4.21.
+ */
+export type PushAddress = { 
+/**
+ * The push service, such as `fcm`. The relay knows which there are.
+ */
+kind: string, 
+/**
+ * The address, which only that service reads.
+ */
+value: string, };
+
+/**
+ * Where a phone's messages go, and the key they are sealed for. Added in
+ * 4.21.
+ */
+export type PushRegistration = { address: PushAddress, 
+/**
+ * The public half of the X25519 pair the phone made for messages alone,
+ * 32 bytes.
+ */
+key: Uint8Array, };
 
 /**
  * How much of a picture the host holds. Added in 4.19.
@@ -5272,6 +5311,8 @@ export interface RequestChannels {
   "pterm:open": { request: PtermOpenRequest; response: PtermOpened; capability: "terminal" };
   "pterm:resize": { request: PtermResizeRequest; response: null; capability: "terminal" };
   "pterm:shells": { request: null; response: Array<DetectedShell>; capability: null };
+  "push:register": { request: PushRegistration; response: null; capability: null };
+  "push:unregister": { request: null; response: null; capability: null };
   "roots:accept": { request: RootPath; response: Array<string>; capability: null };
   "roots:remove": { request: RootPath; response: Array<string>; capability: null };
   "roots:suggest": { request: null; response: Array<string>; capability: null };
@@ -5478,6 +5519,8 @@ export const CHANNELS = [
   { name: "pterm:open", kind: "request", capability: "terminal" },
   { name: "pterm:resize", kind: "request", capability: "terminal" },
   { name: "pterm:shells", kind: "request", capability: null },
+  { name: "push:register", kind: "request", capability: null },
+  { name: "push:unregister", kind: "request", capability: null },
   { name: "roots:accept", kind: "request", capability: null },
   { name: "roots:remove", kind: "request", capability: null },
   { name: "roots:suggest", kind: "request", capability: null },

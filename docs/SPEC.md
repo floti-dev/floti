@@ -1151,7 +1151,10 @@ through your own ssh, or the command you gave. With Reach this computer
 from anywhere on, which it is not until you turn it on, the host contacts
 all of iroh's public relays to find the nearest and stays connected to that
 one, or uses only your own relay if you set one. A relay passes your phone's
-traffic on and cannot read it.**
+traffic on and cannot read it. While a phone of yours has notifications on,
+the host sends each one to Floti's push relay, or to the one you set, which
+hands it to Google's push service for that phone. Both see that a message
+was sent and when, and only the phone can read it.**
 
 That replaced "the app's own process opens exactly one outbound connection"
 (decided 2026-08-15). The browser pane made the old claim false, and the answer
@@ -1190,6 +1193,12 @@ about the user's own `gh`: Floti no longer runs it.
   much. No address is published, no port is mapped on the router, and nothing is
   measured for anybody but the host itself
   ([SECURITY.md](SECURITY.md#reaching-a-computer-from-anywhere)).
+- **The push relay** (`pushRelay`, `https://push.floti.dev` unless the user
+  names another) is contacted only while a phone has notifications on, once for
+  each message and again, at most twice, where one could not be handed over. It
+  gets the phone's push address and bytes sealed for that phone, and passes
+  them to the phone's push service
+  ([SECURITY.md](SECURITY.md#notifications-sent-to-a-phone)).
 - **No Claude or GitHub credential is stored, read or handled.** Claude's sign-in is
   detected from the *existence* of an artefact, and nothing opens it. The one
   secret store Floti has is the plugins' (below), and it holds only what the user

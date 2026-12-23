@@ -95,6 +95,7 @@ use crate::platform::private_files::sweep_stale_temps;
 use crate::platform::process_tree::{self, ProcessTree};
 use crate::platform::socket::{self, Endpoint, LocalListener, LocalSocket};
 use crate::platform::wsl::{self, WslProgram, WslSide};
+use crate::push::PUSH_PHONES_FILE;
 use crate::route::ROUTE_KEY_FILE;
 use crate::session::ClientId;
 use crate::store::{self, Released, Store};
@@ -561,6 +562,7 @@ impl Host {
             &[
                 HOST_KEY_FILE,
                 ROUTE_KEY_FILE,
+                PUSH_PHONES_FILE,
                 RETIRED_FILES[0],
                 RETIRED_FILES[1],
             ],

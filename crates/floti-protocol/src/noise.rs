@@ -21,6 +21,9 @@
 //! however the transport splits them and hands back bytes to write, and the
 //! caller owns the socket and the deadline.
 //!
+//! A message to a device that is not connected has no answer to wait for:
+//! [`crate::push`] seals it whole, under [`ONE_WAY_PATTERN`].
+//!
 //! ```text
 //! device: Initiator::start ── message 1 ──▶ host: Responder::push
 //!                                                  └ PendingDevice: accept or refuse
@@ -29,6 +32,7 @@
 //! ```
 
 mod keys;
+mod one_way;
 mod transport;
 mod wire;
 
@@ -40,6 +44,8 @@ use thiserror::Error;
 use zeroize::Zeroize;
 
 pub use keys::{KEY_LEN, KeyPair, PrivateKey, PublicKey};
+pub use one_way::{ONE_WAY_OVERHEAD, ONE_WAY_PATTERN};
+pub(crate) use one_way::{open_one_way, seal_one_way};
 pub use transport::{Opener, Sealer, Transport};
 
 use wire::{OneMessage, put_prefixed};

@@ -1265,7 +1265,10 @@ export interface IpcRequests {
    * from anywhere on, which it is not until you turn it on, the host contacts
    * all of iroh's public relays to find the nearest and stays connected to that
    * one, or uses only your own relay if you set one. A relay passes your phone's
-   * traffic on and cannot read it.**
+   * traffic on and cannot read it. While a phone of yours has notifications on,
+   * the host sends each one to Floti's push relay, or to the one you set, which
+   * hands it to Google's push service for that phone. Both see that a message
+   * was sent and when, and only the phone can read it.**
    *
    * **Floti listens only on this machine.** Its windows reach the local host
    * over the host's local socket, which only your OS account can open. The
@@ -1316,6 +1319,11 @@ export interface IpcRequests {
    * `reachAnywhere` setting is on it contacts all of iroh's public relays to
    * find the nearest and joins that one, or only the one in `reachRelay`. Off,
    * there is no socket and no lookup.
+   *
+   * Phones' notifications are the host's as well (`crates/host/src/push`):
+   * while a phone is registered over `push:register`, each is posted to the
+   * relay in `pushRelay`, sealed for that phone. With none registered there is
+   * no client, connection or lookup.
    *
    * Check now keeps no throttle. It is a person pressing something, and a
    * deliberate act that silently did nothing would be worse than no button.

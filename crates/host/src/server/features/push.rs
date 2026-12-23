@@ -1,0 +1,164 @@
+//! `push:register` and `push:unregister`: the phones that are told of their
+//! sessions while they are not connected.
+//!
+//! The work is [`Push`]'s. This gives it the settings' relay, which session is
+//! which and who is looking at it, and turns an activity pass into what its
+//! rules read.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
+use floti_protocol::channel::Router;
+use floti_protocol::channels::push::{PushRegister, PushUnregister};
+use floti_protocol::channels::sessions::{SessionActivity, SessionActivityState, SessionsOverview};
+
+use super::blocking::{BlockingRoutes, Ordered};
+use super::sessions::Focus;
+use super::{Caller, Feature, FeatureContext};
+use crate::agent::AgentBackend;
+use crate::keys::load_or_create_key_pair;
+use crate::push::rules::{Doing, Phones, Who};
+use crate::push::{Now, PUSH_PHONES_FILE, Push, Sessions, last_name};
+use crate::server::HOST_KEY_FILE;
+use crate::server::hosted::{ConversationSource, Hosted, session_id};
+
+pub(super) struct PushChannels {
+    push: Push,
+    hosted: Arc<Hosted>,
+    /// The registrations, in the order they were routed.
+    changes: Ordered,
+}
+
+impl PushChannels {
+    /// Follows the settings' relay. Settings that cannot be read name none
+    /// until they are written.
+    pub fn new(
+        context: &FeatureContext,
+        data: &Path,
+        focus: Arc<Mutex<Focus>>,
+    ) -> crate::Result<Self> {
+        let push = Push::new(
+            load_or_create_key_pair(&data.join(HOST_KEY_FILE))?,
+            data.join(PUSH_PHONES_FILE),
+            Box::new(HostSessions {
+                hosted: Arc::downgrade(&context.hosted),
+                focus,
+            }),
+        );
+        let settings = &context.workspace.settings;
+        if let Ok(now) = settings.read() {
+            push.follow(&now.push_relay);
+        }
+        let following = push.clone();
+        settings.on_change(move |settings| following.follow(&settings.push_relay));
+        Ok(Self {
+            push,
+            hosted: Arc::clone(&context.hosted),
+            changes: Ordered::default(),
+        })
+    }
+
+    pub fn push(&self) -> &Push {
+        &self.push
+    }
+}
+
+impl Feature for PushChannels {
+    fn requests<'a>(&'a self, Caller { client, .. }: Caller, router: &mut Router<'a>) {
+        // As it is routed: the connection may have ended by the time it runs.
+        let device = move || {
+            let device = self.hosted.device_of(client);
+            device.ok_or_else(|| "This connection has no device to send messages to.".to_owned())
+        };
+        router
+            .handle_ordered::<PushRegister, _>(&self.changes, move |registration| {
+                let (push, device) = (self.push.clone(), device());
+                move || push.register(device?, registration)
+            })
+            .handle_ordered::<PushUnregister, _>(&self.changes, move |()| {
+                let (push, device) = (self.push.clone(), device());
+                move || push.unregister(&device?)
+            });
+    }
+}
+
+/// The host's sessions, held weakly: the reader of their activity holds this.
+struct HostSessions {
+    hosted: Weak<Hosted>,
+    focus: Arc<Mutex<Focus>>,
+}
+
+impl Sessions for HostSessions {
+    fn watching(&self, session: u64) -> Phones {
+        let clients = {
+            let focus = self.focus.lock().unwrap_or_else(PoisonError::into_inner);
+            focus.watching(session)
+        };
+        let Some(hosted) = self.hosted.upgrade() else {
+            return Phones::new();
+        };
+        let devices = clients.into_iter();
+        devices
+            .filter_map(|client| hosted.device_of(client))
+            .collect()
+    }
+
+    /// A command an agent runs is no session to a person. The name is the one
+    /// a session's page has: what the user calls it, else the title its agent
+    /// gave it where no other session named it, else its own.
+    fn who(&self, session: u64) -> Option<Who> {
+        let hosted = self.hosted.upgrade()?;
+        let record = hosted.record(session_id(session)?).ok()?;
+        if record.command.is_some() {
+            return None;
+        }
+        let own = record.parent_id.is_none();
+        let given = |name: &Option<String>| name.clone().filter(|name| !name.trim().is_empty());
+        let name = given(&record.label)
+            .or_else(|| given(&record.title).filter(|_| own))
+            .unwrap_or(record.name);
+        let read = (hosted.backends().iter())
+            .find(|backend| *backend.id() == record.backend)
+            .is_some_and(|backend| backend.live_conversations().is_some());
+        Some(Who {
+            name,
+            agent: record.backend,
+            folder: last_name(&record.cwd).to_owned(),
+            own,
+            read,
+        })
+    }
+
+    fn conversation(&self, session: u64) -> Option<(Arc<dyn AgentBackend>, String)> {
+        let source = self.hosted.upgrade()?.conversation_of(session).ok()?;
+        let ConversationSource {
+            backend,
+            conversation,
+        } = source;
+        Some((backend?, conversation?))
+    }
+}
+
+/// Each session of an activity pass as the rules read it.
+pub(super) fn sessions_now(
+    states: &[SessionActivityState],
+    overview: &SessionsOverview,
+) -> Vec<Now> {
+    let now = |state: &SessionActivityState| Now {
+        id: state.id,
+        doing: state.activity.as_ref().map(|activity| match activity {
+            // One that handed back with work of its own still running has not
+            // ended its turn.
+            SessionActivity::Busy | SessionActivity::Shell => Doing::Working,
+            SessionActivity::Waiting => Doing::Waiting,
+            SessionActivity::Idle => Doing::Idle,
+            SessionActivity::Error => Doing::Failing,
+        }),
+        since: (overview.sessions.iter())
+            .find(|listed| listed.host_session_id == Some(state.id))
+            .and_then(|listed| listed.status_since_ms),
+        prompt: state.prompt.clone(),
+        waiting_for: state.waiting_for.clone(),
+    };
+    states.iter().map(now).collect()
+}

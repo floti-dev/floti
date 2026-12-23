@@ -39,6 +39,7 @@ import {
   THEME_ID_MAX_LENGTH,
   THEME_ID_PATTERN,
   THEME_PREFERENCES,
+  isPushRelay,
   isRelay,
   REACH_SSH_PORT,
   TRANSCRIPT_ARCHIVE_BYTES,
@@ -627,6 +628,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
   reachSshPort: boundedInteger(REACH_SSH_PORT),
   // What was typed is not repeated: an address may hold a password.
   reachRelay: (value) => (typeof value === 'string' && isRelay(value) ? null : 'expected a relay’s https:// address or nothing'),
+  pushRelay: (value) => (typeof value === 'string' && isPushRelay(value) ? null : 'expected a relay’s https:// address'),
 
   browserReach: oneOf(BROWSER_REACH_MODES),
   browserSearch: oneOf(BROWSER_SEARCH_ENGINES),

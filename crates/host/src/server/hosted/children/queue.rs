@@ -57,11 +57,11 @@ pub(super) fn push(
     text: &str,
     interrupt: bool,
 ) -> Result<i64> {
-    insert(store, child, sender, text, interrupt, None)
+    insert(store, child, sender, text, interrupt, None, None)
 }
 
-/// Puts a message at the end of `child`'s queue, with `pictures` as its column
-/// keeps them, and the id it was given.
+/// Puts a message at the end of `child`'s queue, with `pictures` and `once` as
+/// their columns keep them, and the id it was given.
 fn insert(
     store: &Store,
     child: SessionId,
@@ -69,6 +69,7 @@ fn insert(
     text: &str,
     interrupt: bool,
     pictures: Option<String>,
+    once: Option<&str>,
 ) -> Result<i64> {
     let (from, peer) = match sender {
         Sender::Parent(id) => (Some(id.0), false),
@@ -79,24 +80,38 @@ fn insert(
         .connection()
         .query_row(
             "INSERT INTO agent_messages (child_session_id, parent_session_id, text, interrupt, peer, \
-             pictures) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
-            params![child.0, from, text, interrupt, peer, pictures],
+             pictures, once) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
+            params![child.0, from, text, interrupt, peer, pictures, once],
             |row| row.get(0),
         )
         .map_err(sql("queue a message for an agent"))
 }
 
-/// Puts a client's `text` with `pictures` at the end of `child`'s queue, and
-/// the id it was given.
+/// Puts a client's `text` with `pictures` at the end of `child`'s queue, under
+/// `once` where it has one, and the id it was given.
 pub(super) fn push_from_client(
     store: &Store,
     child: SessionId,
     text: &str,
     pictures: &[Sent],
+    once: Option<&str>,
 ) -> Result<i64> {
     let pictures =
         (!pictures.is_empty()).then(|| serde_json::to_string(pictures).expect("names serialise"));
-    insert(store, child, Sender::Client, text, false, pictures)
+    insert(store, child, Sender::Client, text, false, pictures, once)
+}
+
+/// The message `child` was sent under `once`, wherever it stands now.
+pub(super) fn sent_once(store: &Store, child: SessionId, once: &str) -> Result<Option<i64>> {
+    store
+        .connection()
+        .query_row(
+            "SELECT id FROM agent_messages WHERE child_session_id = ?1 AND once = ?2",
+            params![child.0, once],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(sql("look for a message sent before"))
 }
 
 /// The pictures in column `at` of `row`.
@@ -645,9 +660,11 @@ mod tests {
             file: format!("{name}.png"),
         };
         let (one, two, three) = (picture("one"), picture("two"), picture("three"));
-        let typed = push_from_client(&store, CHILD, "a", &[one.clone(), two.clone()]).unwrap();
-        let taken = push_from_client(&store, CHILD, "", std::slice::from_ref(&three)).unwrap();
-        push_from_client(&store, CHILD, "words", &[]).unwrap();
+        let typed =
+            push_from_client(&store, CHILD, "a", &[one.clone(), two.clone()], None).unwrap();
+        let taken =
+            push_from_client(&store, CHILD, "", std::slice::from_ref(&three), None).unwrap();
+        push_from_client(&store, CHILD, "words", &[], None).unwrap();
         let pictures: Vec<usize> = waiting(&store, CHILD)
             .unwrap()
             .iter()

@@ -320,5 +320,12 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
       "ALTER TABLE `agent_messages` ADD `typing_began_at` text;",
       "ALTER TABLE `agent_messages` ADD `broken_off_at` text;"
     ]
+  },
+  {
+    "tag": "0041_message_once",
+    "statements": [
+      "ALTER TABLE `agent_messages` ADD `once` text;",
+      "CREATE UNIQUE INDEX `agent_messages_once_idx` ON `agent_messages` (`child_session_id`,`once`);"
+    ]
   }
 ]

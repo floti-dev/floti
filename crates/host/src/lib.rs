@@ -102,6 +102,7 @@ pub mod keeper;
 pub mod keys;
 pub mod platform;
 pub mod plugins;
+pub mod push;
 pub mod resources;
 pub mod route;
 pub mod server;

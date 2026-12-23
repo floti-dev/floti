@@ -410,6 +410,31 @@ fn being_reached_from_anywhere_is_off_until_turned_on_and_keeps_its_port_and_rel
 }
 
 #[test]
+fn the_push_relay_is_flotis_until_another_https_address_is_given() {
+    let world = World::new();
+    assert_eq!(world.stored().push_relay, "https://push.floti.dev");
+    let own = |relay: &str| HostSettingsPatch {
+        push_relay: Some(relay.into()),
+        ..Default::default()
+    };
+    let written = world
+        .service
+        .write(&own("https://push.example.com"))
+        .unwrap();
+    assert_eq!(written.push_relay, "https://push.example.com");
+    assert_eq!(world.stored(), written);
+    world.told();
+    for bad in ["", "https://me:hunter2@push.example.com"] {
+        assert_eq!(
+            world.refusal(own(bad)),
+            "settings rejected: pushRelay: expected a relay's https:// address"
+        );
+    }
+    world.raw("pushRelay", "\"http://push.example.com\"");
+    assert_eq!(world.stored(), defaults());
+}
+
+#[test]
 fn the_command_children_limit_defaults_to_4_and_is_kept_apart_from_the_agent_limits() {
     let world = World::new();
     assert_eq!(world.stored().agent_commands_per_parent, 4);

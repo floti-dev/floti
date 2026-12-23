@@ -4458,6 +4458,17 @@
           "minimum": 0,
           "type": "integer"
         },
+        "once": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Bytes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "[`ENQUEUE_ONCE_LEN`] random bytes the client made for this text. A\nsecond request with the same ones for the same session queues nothing\nand answers the first one's `messageId`, so a client that never heard\nthe answer can send it again. Added in 4.21."
+        },
         "pictures": {
           "description": "The pictures that go with it, in order, each by the `uploadId` its\nbytes were sent under on `session:picture`. Left out when it has none.\nAdded in 4.19.",
           "items": {
@@ -5831,6 +5842,11 @@
           },
           "type": "array"
         },
+        "pushRelay": {
+          "default": "https://push.floti.dev",
+          "description": "The https URL of the relay that hands messages to phones' push\nservices. Nothing is sent to it while no phone is registered\n(`push:register`). A host before protocol 4.21 sends none.",
+          "type": "string"
+        },
         "reachAnywhere": {
           "default": false,
           "description": "Whether the host can be reached from anywhere, through a relay\n(`route:state`). A host before protocol 4.20 sends none, which reads\nas off.",
@@ -5993,6 +6009,12 @@
           },
           "type": [
             "array",
+            "null"
+          ]
+        },
+        "pushRelay": {
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -9538,6 +9560,41 @@
       },
       "required": [
         "id"
+      ],
+      "type": "object"
+    },
+    "PushAddress": {
+      "description": "A phone's address at its push service. Whoever has it can send the phone\nmessages it cannot open, so it is never logged or shown: its `Debug` says\nonly its kind. Added in 4.21.",
+      "properties": {
+        "kind": {
+          "description": "The push service, such as `fcm`. The relay knows which there are.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The address, which only that service reads.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "type": "object"
+    },
+    "PushRegistration": {
+      "description": "Where a phone's messages go, and the key they are sealed for. Added in\n4.21.",
+      "properties": {
+        "address": {
+          "$ref": "#/$defs/PushAddress"
+        },
+        "key": {
+          "$ref": "#/$defs/Bytes",
+          "description": "The public half of the X25519 pair the phone made for messages alone,\n32 bytes."
+        }
+      },
+      "required": [
+        "address",
+        "key"
       ],
       "type": "object"
     },
@@ -14485,6 +14542,28 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "push:register",
+      "request": {
+        "$ref": "#/$defs/PushRegistration"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "push:unregister",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "roots:accept",
       "request": {
         "$ref": "#/$defs/RootPath"
@@ -15310,5 +15389,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.20"
+  "x-protocolVersion": "4.21"
 }

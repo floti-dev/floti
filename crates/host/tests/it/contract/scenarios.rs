@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use floti_host::agent::rules::{Action, Decision, LaunchRules, RULES_FILE};
 use floti_host::platform::links::is_link;
 use floti_host::testkit::pictures::png;
-use floti_host::testkit::{PATIENCE, TestClient, eventually};
+use floti_host::testkit::{PATIENCE, PushRelay, TestClient, eventually};
 use floti_protocol::Message;
 use floti_protocol::channel::{EventChannel, from_payload, to_payload};
 use floti_protocol::channels::agent_browser::{
@@ -23,6 +23,7 @@ use floti_protocol::channels::agent_desktop::{
 use floti_protocol::channels::common::{PermissionMode, SessionRecord};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
+use floti_protocol::channels::push::{PushAddress, PushRegister, PushRegistration};
 use floti_protocol::channels::sessions::{
     AnswerPromptRequest, BlockBody, CancelQueuedRequest, ClientMessage, ClientMessageState,
     CloseSessionRequest, ConversationBefore, ConversationBeforeRequest, ConversationBlock,
@@ -30,11 +31,14 @@ use floti_protocol::channels::sessions::{
     ConversationState, EditChange, EffortLevel, EnqueueMessageRequest, FileEdit, HostSessionKey,
     LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait, PromptAnswer,
     RenameSessionRequest, SessionActivity, SessionActivityState, SessionAnswerPrompt,
-    SessionCancelQueued, SessionClose, SessionConversation, SessionEnqueue, SessionInterrupt,
-    SessionInterruptRequest, SessionLaunch, SessionList, SessionMessages, SessionPicture,
-    SessionPictureRequest, SessionRename, TodoItem, TodoState, ToolState,
+    SessionCancelQueued, SessionClose, SessionConversation, SessionEnqueue, SessionFocus,
+    SessionFocusRequest, SessionInterrupt, SessionInterruptRequest, SessionLaunch, SessionList,
+    SessionMessages, SessionPicture, SessionPictureRequest, SessionRename, TodoItem, TodoState,
+    ToolState,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
+use floti_protocol::noise::KeyPair;
+use floti_protocol::push::{PushKind, PushMessage};
 use floti_protocol::{BackendFeature, BackendId, Bytes, Payload};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -42,7 +46,7 @@ use serde_json::{Value, json};
 use super::subject::{Run, Subject, resolved};
 use super::subjects::ClaudeCode;
 use super::world::{
-    BODY, BRIEFED, CHOOSING, LACKING, RULED, Session, World, choice, lacking, text,
+    BODY, BRIEFED, CHOOSING, LACKING, RULED, Session, TERMINAL, World, choice, lacking, text,
 };
 use crate::common::typed::is_line;
 
@@ -572,11 +576,26 @@ impl Reader {
 
     /// Queues `text` with the pictures sent under the ids `pictures`.
     async fn enqueue_with(&mut self, text: &str, pictures: &[&str]) -> Result<u64, String> {
+        self.send(text, pictures, None).await
+    }
+
+    /// Queues `text` under `once`.
+    async fn enqueue_once(&mut self, text: &str, once: &[u8]) -> Result<u64, String> {
+        self.send(text, &[], Some(Bytes(once.to_vec()))).await
+    }
+
+    async fn send(
+        &mut self,
+        text: &str,
+        pictures: &[&str],
+        once: Option<Bytes>,
+    ) -> Result<u64, String> {
         self.client
             .request::<SessionEnqueue>(&EnqueueMessageRequest {
                 host_session_id: self.session.host_session_id,
                 text: text.to_owned(),
                 pictures: pictures.iter().map(|&id| id.to_owned()).collect(),
+                once,
             })
             .await
             .map(|queued| queued.message_id)
@@ -937,6 +956,183 @@ pub async fn prompt_answered_by_a_client<S: Subject>() {
     host.stop(HostStopReason::Stop).await;
 }
 
+/// A phone of the user's, registered to be told of the sessions while it does
+/// not look at them.
+struct Phone {
+    client: TestClient,
+    /// What its messages are sealed for.
+    keys: KeyPair,
+}
+
+impl Phone {
+    async fn register<S: Subject>(world: &World<S>, address: &str) -> Self {
+        let mut client =
+            TestClient::connect_device(&world.endpoint, &TestClient::new_device(), TERMINAL).await;
+        let keys = KeyPair::generate().unwrap();
+        client
+            .request::<PushRegister>(&PushRegistration {
+                address: PushAddress {
+                    kind: "fcm".to_owned(),
+                    value: address.to_owned(),
+                },
+                key: Bytes(keys.public().as_bytes().to_vec()),
+            })
+            .await
+            .expect("the phone is registered");
+        Self { client, keys }
+    }
+
+    /// Has `ids` on its screen now.
+    async fn shows(&mut self, ids: &[u64]) {
+        self.client
+            .request::<SessionFocus>(&SessionFocusRequest {
+                ids: ids.to_vec(),
+                active: Some(true),
+            })
+            .await
+            .expect("the host is told");
+    }
+}
+
+/// The next message handed to `relay`, and which of `phones`, registered at
+/// its place among them, it is for. No other phone opens it.
+async fn next_told(relay: &mut PushRelay, phones: &[Phone]) -> (usize, PushMessage) {
+    let handed = relay.next().await;
+    let to: usize = handed.to.parse().expect("a phone's place");
+    let mut opened = None;
+    for (place, phone) in phones.iter().enumerate() {
+        let host = phone.client.host_key();
+        let read = PushMessage::open(&handed.sealed, &phone.keys, &[host]);
+        assert_eq!(read.is_ok(), place == to);
+        opened = opened.or(read.ok());
+    }
+    (to, opened.expect("the phone it is for opens it").1)
+}
+
+/// A phone that is not looking at a session is told through the relay that it
+/// finished, with what the agent said last where Floti reads its records, and
+/// that it needs its user, with the prompt where it can be answered from
+/// there; the message goes once that is over. A phone with the session on its
+/// screen is not told, and before any phone is registered the relay hears
+/// nothing.
+pub async fn told_on_a_phone<S: Subject>() {
+    async fn turn<S: Subject>(
+        world: &World<S>,
+        session: &Session,
+        watcher: &mut TestClient,
+        said: &str,
+    ) {
+        world.type_line(session, "/busy hold").await;
+        let is = |wanted| move |state: &SessionActivityState| state.activity == Some(wanted);
+        next_state(watcher, session.id(), is(SessionActivity::Busy)).await;
+        world.type_line(session, &format!("/idle {said}")).await;
+        next_state(watcher, session.id(), is(SessionActivity::Idle)).await;
+    }
+
+    let world = World::<S>::new();
+    let backend = world.backend();
+    let read = backend.live_conversations().is_some();
+    let answered = backend.input().is_some_and(|input| input.prompts.is_some());
+    let host = world.host().await;
+    let mut relay = PushRelay::start().await;
+    let mut watcher = world.client().await;
+    watcher.subscribe_on(ACTIVITY, "session:activity").await;
+    watcher
+        .request::<WriteSettings>(&HostSettingsPatch {
+            push_relay: Some(relay.url().to_owned()),
+            ..HostSettingsPatch::default()
+        })
+        .await
+        .expect("the relay is set");
+    let session = world
+        .start(world.request(&world.project("told"), "told"))
+        .await;
+    let id = session.id();
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Idle)
+    })
+    .await;
+    // A turn nobody is told of. It asks, as no turn of the start does, so the
+    // rest after it is known to be its own.
+    world.type_line(&session, "/wait").await;
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Waiting)
+    })
+    .await;
+    world.press(&session, "y").await;
+    next_state(&mut watcher, id, |state| {
+        state.activity == Some(SessionActivity::Idle)
+    })
+    .await;
+
+    let mut phones = [
+        Phone::register(&world, "0").await,
+        Phone::register(&world, "1").await,
+    ];
+    phones[0].shows(&[id]).await;
+    turn(&world, &session, &mut watcher, "All green.").await;
+    let (to, finished) = next_told(&mut relay, &phones).await;
+    assert_eq!((to, finished.kind), (1, PushKind::Finished));
+    assert_eq!(finished.text.as_deref(), read.then_some("All green."));
+    assert_eq!(
+        (finished.session, finished.name.as_str()),
+        (id, "told"),
+        "{finished:?}"
+    );
+    assert_eq!(
+        (finished.agent.as_str(), finished.folder.as_str()),
+        (S::ID, "told")
+    );
+
+    phones[0].shows(&[]).await;
+    let line = if answered {
+        "/act fetch https://example.com/told"
+    } else {
+        "/wait"
+    };
+    world.type_line(&session, line).await;
+    let mut asked: [Option<PushMessage>; 2] = [None, None];
+    while asked.iter().any(Option::is_none) {
+        let (to, message) = next_told(&mut relay, &phones).await;
+        if message.kind == PushKind::Gone {
+            assert_eq!(to, 1, "only the one that was told");
+        } else {
+            assert_eq!(message.kind, PushKind::NeedsYou);
+            // Where the prompt was not known in time, it follows.
+            asked[to] = Some(message).filter(|message| message.prompt.is_some() == answered);
+        }
+    }
+    let asked = asked[0].take().unwrap();
+    let text = asked.text.as_deref().unwrap();
+    if let Some(prompt) = asked.prompt {
+        assert!(text.contains("https://example.com/told"), "{text}");
+        assert_eq!(
+            prompt.answers,
+            [PromptAnswer::AllowOnce, PromptAnswer::Deny]
+        );
+        phones[0]
+            .client
+            .request::<SessionAnswerPrompt>(&AnswerPromptRequest {
+                host_session_id: id,
+                prompt_id: prompt.id,
+                answer: PromptAnswer::AllowOnce,
+            })
+            .await
+            .expect("the prompt the message named");
+    } else {
+        assert_eq!(text, "Waiting on a permission prompt");
+        world.press(&session, "y").await;
+    }
+    let mut over = [false; 2];
+    while over != [true; 2] {
+        let (to, message) = next_told(&mut relay, &phones).await;
+        // The turn may have ended before the relay had taken that it went on.
+        assert_ne!(message.kind, PushKind::NeedsYou);
+        over[to] = true;
+    }
+    host.stop(HostStopReason::Stop).await;
+}
+
 /// A client that never opens the session's terminal reads what is said in it
 /// as its agent records it, a tool call with what it came to and earlier
 /// blocks by the page, and gives it turns: a message is typed when the
@@ -962,7 +1158,12 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
         assert_eq!(reader.conversation.blocks, []);
     }
 
-    let first = reader.enqueue("what is said").await;
+    // Sent twice, as when its answer was lost, it is queued once.
+    let first = reader.enqueue_once("what is said", &[1; 16]).await.unwrap();
+    let again = reader.enqueue_once("what is said", &[1; 16]).await;
+    assert_eq!(again, Ok(first));
+    let unnamed = reader.enqueue_once("what is said", &[1; 15]).await;
+    assert!(unnamed.unwrap_err().contains("16 bytes"));
     assert_eq!(reader.stands(first, ClientMessageState::Sent).await, None);
     if read {
         reader.said("what is said").await;
@@ -1100,11 +1301,16 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
             host_session_id: session.id(),
             text: "too late".to_owned(),
             pictures: Vec::new(),
+            once: None,
         })
         .await
         .expect_err("an ended session takes nothing");
     assert!(refused.message.contains("has ended"), "{refused:?}");
+    let again = reader.enqueue_once("what is said", &[1; 16]).await;
+    assert_eq!(again, Ok(first), "sent before it ended");
     let run = world.reread(&session);
+    let said = |prompt: &&String| is_line(prompt, "what is said");
+    assert_eq!(run.prompts.iter().filter(said).count(), 1);
     for text in ["taken back", "never typed", "lost"] {
         assert!(
             !run.prompts.iter().any(|prompt| is_line(prompt, text)),

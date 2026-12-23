@@ -1968,6 +1968,8 @@ export interface AppSettings {
   reachSshPort: number
   /** The URL of the user's own relay, or empty for the public ones. */
   reachRelay: string
+  /** The URL of the relay that computer hands its phones' notifications to. */
+  pushRelay: string
 
   /**
    * How far the browser pane may reach: anywhere, or this machine only.
@@ -2289,7 +2291,8 @@ export const HOST_SETTING_KEYS = [
   'defaultBackend',
   'reachAnywhere',
   'reachSshPort',
-  'reachRelay'
+  'reachRelay',
+  'pushRelay'
 ] as const satisfies ReadonlyArray<keyof AppSettings>
 
 export type HostSettingKey = (typeof HOST_SETTING_KEYS)[number]
@@ -2358,6 +2361,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reachAnywhere: false,
   reachSshPort: REACH_SSH_PORT.default,
   reachRelay: '',
+  pushRelay: 'https://push.floti.dev',
   // `web` rather than `local`, and it is a decision. The pane is framed as a
   // dev-server viewport, but a dev server that pulls an API, a font or a docs
   // page is the ordinary case, and a viewport that could not follow it is one
