@@ -4,6 +4,7 @@ import { FakeConnection, fakeLocalHost, reconnectingLink } from '../../../test/h
 import type { LocalHost } from './launcher'
 import type * as P from './protocol'
 import { createRemoteHostLinks } from './remote'
+import { HostRequestError } from './client'
 import { createWslKeepAwake } from './wsl-awake'
 
 /**
@@ -164,16 +165,17 @@ describe('keeping a WSL distro awake while its host has sessions', () => {
     expect(w.asks(win)).toEqual([{ distro: 'Ubuntu', floti: '/home/me/.local/bin/floti' }])
   })
 
-  it('a host that refuses says so in the log, and nothing else changes', async () => {
+  it('a host that refuses is said in the log, without its words, which can name the distro', async () => {
     const w = world()
     w.local.answer('wsl:keepAwake', () => {
-      throw new Error('There is no WSL on this computer.')
+      throw new HostRequestError('wsl:keepAwake', 'failed', 'There is no WSL distro called Debian.')
     })
     await w.localLink.connection()
     w.links.sync([DEBIAN])
     const debian = await w.connect(DEBIAN)
     debian.snapshot('session:activity', RUNNING)
     await settle()
-    expect(w.log.some((line) => line.includes('There is no WSL on this computer.'))).toBe(true)
+    expect(w.log).toContain('host: this PC was not asked to keep a WSL distro running (failed)')
+    expect(w.log.join('\n')).not.toContain('Debian')
   })
 })

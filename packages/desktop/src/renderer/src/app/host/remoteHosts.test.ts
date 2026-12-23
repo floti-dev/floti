@@ -4,6 +4,10 @@ import {
   FakeConnection,
   reconnectingReach,
 } from "../../../../../test/fake-connection";
+import {
+  RECONNECT_FIRST_MS,
+  RECONNECT_MOST_MS,
+} from "../../../../shared/host/reconnect";
 import type { RemoteHostStates } from "../../../../shared/ipc";
 import { createRemoteHosts, type RemoteHostsDeps } from "./remoteHosts";
 
@@ -382,5 +386,220 @@ describe("the window’s view of hosts on other computers", () => {
       { watching: true },
       { watching: false },
     ]);
+  });
+});
+
+describe("the window's own connection ending while main's stays up", () => {
+  /** A host that has said nothing yet over the window's connection, until the test has it answer. */
+  function quietHost() {
+    const answers: Array<() => void> = [];
+    const connection = new FakeConnection();
+    connection.request = (() =>
+      new Promise((resolve) =>
+        answers.push(() => resolve([] as never)),
+      )) as typeof connection.request;
+    return {
+      connection,
+      /** The host answers everything asked of it so far. */
+      answer: () => {
+        for (const answer of answers.splice(0)) answer();
+      },
+    };
+  }
+
+  /** The window's view of one host, over a page link whose every connect the test settles. */
+  function dropWorld() {
+    let changed: (states: RemoteHostStates) => void = () => undefined;
+    const timers = new Map<number, { run: () => void; ms: number }>();
+    let next = 1;
+    const tries: Array<{
+      resolve: (connection: FakeConnection) => void;
+      reject: (error: Error) => void;
+    }> = [];
+    let attempt: Promise<never> | null = null;
+    const connected: Array<(connection: never) => void> = [];
+    const ended: Array<(end: { planned: boolean; restarts: boolean }) => void> =
+      [];
+    const store = createRemoteHosts({
+      bridge: {
+        invoke: (() =>
+          Promise.resolve({})) as unknown as RemoteHostsDeps["bridge"]["invoke"],
+        send: () => undefined,
+        on: ((
+          channel: string,
+          listener: (states: RemoteHostStates) => void,
+        ) => {
+          if (channel === "remoteHosts:changed") changed = listener;
+          return () => undefined;
+        }) as RemoteHostsDeps["bridge"]["on"],
+      },
+      log: () => undefined,
+      setInterval: () => 0,
+      clearInterval: () => undefined,
+      setTimeout: (run, ms) => {
+        timers.set(next, { run, ms });
+        return next++;
+      },
+      clearTimeout: (timer) => void timers.delete(timer as number),
+      // Every caller joins the one attempt, as the page's link has it.
+      pageLink: () => ({
+        connection: () =>
+          (attempt ??= new Promise<FakeConnection>((resolve, reject) =>
+            tries.push({ resolve, reject }),
+          ).then(
+            (connection) => {
+              for (const listener of connected)
+                listener(connection.asConnection() as never);
+              return connection.asConnection() as never;
+            },
+            (error: unknown) => {
+              attempt = null;
+              throw error;
+            },
+          )),
+        onConnected: (listener) => void connected.push(listener as never),
+        onEnded: (listener) => void ended.push(listener),
+      }),
+    });
+    store.subscribe(() => undefined);
+    const tell = (states: RemoteHostStates): void => changed(states);
+    return {
+      store,
+      tries,
+      tell,
+      up: () => tell({ "h-build": { state: "connected" } }),
+      waits: () => [...timers.values()].map((timer) => timer.ms),
+      fire: () => {
+        const due = [...timers.values()];
+        timers.clear();
+        for (const timer of due) timer.run();
+      },
+      /** The host's side ends the window's connection. */
+      drop: (connection: FakeConnection, planned = false) => {
+        attempt = null;
+        connection.close();
+        for (const listener of ended) listener({ planned, restarts: false });
+      },
+    };
+  }
+
+  it("connects again by itself after a wait, once, though main tells of its hosts again meanwhile", async () => {
+    const w = dropWorld();
+    w.up();
+    const first = quietHost();
+    w.tries[0]?.resolve(first.connection);
+    await settle();
+    first.answer();
+    await settle();
+
+    w.drop(first.connection);
+    await settle();
+    expect(w.waits()).toEqual([RECONNECT_FIRST_MS]);
+    // Another host's news neither cuts the wait short nor adds a try.
+    w.tell({
+      "h-build": { state: "connected" },
+      "h-far": { state: "retrying" },
+    });
+    expect(w.tries).toHaveLength(1);
+
+    w.fire();
+    expect(w.tries).toHaveLength(2);
+    // On its way: nothing starts another.
+    w.up();
+    w.store.reconnect("h-build");
+    void w.store.connection("h-build");
+    expect(w.tries).toHaveLength(2);
+    expect(w.waits()).toEqual([]);
+    w.tries[1]?.resolve(quietHost().connection);
+    await settle();
+    expect(w.waits()).toEqual([]);
+  });
+
+  it("waits longer after each connection that fails or ends before the host answers, up to the most, and starts over once it has answered", async () => {
+    const w = dropWorld();
+    w.up();
+    const waits: number[] = [];
+    for (let tries = 0; tries < 8; tries += 1) {
+      if (tries % 2 === 0) w.tries.at(-1)?.reject(new Error("no bridge"));
+      else {
+        // Opens, and ends at once.
+        const brief = quietHost();
+        w.tries.at(-1)?.resolve(brief.connection);
+        await settle();
+        w.drop(brief.connection);
+      }
+      await settle();
+      expect(w.waits()).toHaveLength(1);
+      waits.push(w.waits()[0]!);
+      w.fire();
+    }
+    expect(waits).toEqual([
+      ...[1, 2, 4, 8, 16, 32].map((times) => RECONNECT_FIRST_MS * times),
+      RECONNECT_MOST_MS,
+      RECONNECT_MOST_MS,
+    ]);
+
+    const steady = quietHost();
+    w.tries.at(-1)?.resolve(steady.connection);
+    await settle();
+    steady.answer();
+    await settle();
+    w.drop(steady.connection);
+    expect(w.waits()).toEqual([RECONNECT_FIRST_MS]);
+  });
+
+  it.each<[string, RemoteHostStates]>([
+    ["main's own link drops", { "h-build": { state: "retrying" } }],
+    ["the host is removed", {}],
+  ])(
+    "stops waiting when %s, and connects at once when main is connected again",
+    async (_when, states) => {
+      const w = dropWorld();
+      w.up();
+      const first = quietHost();
+      w.tries[0]?.resolve(first.connection);
+      await settle();
+      w.drop(first.connection);
+      expect(w.waits()).toHaveLength(1);
+      w.tell(states);
+      expect(w.waits()).toEqual([]);
+      expect(w.tries).toHaveLength(1);
+      w.up();
+      expect(w.tries).toHaveLength(2);
+    },
+  );
+
+  it("does not connect again after main ended it on purpose, or once main says the host is not connected", async () => {
+    const w = dropWorld();
+    w.up();
+    const first = quietHost();
+    w.tries[0]?.resolve(first.connection);
+    await settle();
+    w.drop(first.connection, true);
+    expect(w.waits()).toEqual([]);
+
+    const other = dropWorld();
+    other.up();
+    other.tell({ "h-build": { state: "retrying" } });
+    other.tries[0]?.reject(new Error("build-box is not connected."));
+    await settle();
+    expect(other.waits()).toEqual([]);
+  });
+
+  it("Reconnect now tries at once from the wait, and the next wait is the first again", async () => {
+    const w = dropWorld();
+    w.up();
+    for (let tries = 0; tries < 3; tries += 1) {
+      w.tries.at(-1)?.reject(new Error("no bridge"));
+      await settle();
+      if (tries < 2) w.fire();
+    }
+    expect(w.waits()).toEqual([RECONNECT_FIRST_MS * 4]);
+    w.store.reconnect("h-build");
+    expect(w.tries).toHaveLength(4);
+    expect(w.waits()).toEqual([]);
+    w.tries.at(-1)?.reject(new Error("no bridge"));
+    await settle();
+    expect(w.waits()).toEqual([RECONNECT_FIRST_MS]);
   });
 });

@@ -1,6 +1,5 @@
 import {
   NO_HOST_LINE,
-  classifyHostFailure,
   hostFlotiOlder,
   saysNotFound,
   type RemoteHost,
@@ -12,7 +11,7 @@ import type { LocalHost, PageBridge } from './launcher'
 import { createHostLink, type HostLink } from './link'
 import { createPageLinks, type PageLinks } from './page-link'
 import type * as P from './protocol'
-import { RemoteHostError } from './remote-launcher'
+import { RemoteHostError, failureForLog } from './remote-launcher'
 import type { WslKeepAwake } from './wsl-awake'
 
 /**
@@ -74,15 +73,6 @@ export const WAKE_DEAD_LINE = 'The connection did not answer after the computer 
 
 /** The same after this computer's network changed. */
 export const NETWORK_DEAD_LINE = 'The connection did not answer after the network changed.'
-
-/** What kind of failure `error` is, for the log: nothing ssh or the command wrote, which names the host. */
-export function failureForLog(host: RemoteHost, error: Error): string {
-  if (!(error instanceof RemoteHostError)) return 'other'
-  const { lastLine, keyChanged, refused } = error
-  if (keyChanged) return 'pinChanged'
-  if (refused !== null) return refused.update === 'host' ? 'tooOld' : 'newer'
-  return classifyHostFailure({ name: host.name, transport: host.transport, lastLine }).kind
-}
 
 /** Where a failed attempt leaves a host: what its line says, read for what the window offers. */
 export function failedState(error: Error, startsAtSignIn: boolean): RemoteHostConnection {
@@ -306,7 +296,7 @@ export function createRemoteHostLinks(deps: RemoteHostLinksDeps): RemoteHostLink
         return adopted !== null ? Promise.resolve(adopted) : connect(entry, signal)
       },
       name: called,
-      reason: (error) => failureForLog(entry.host, error),
+      reason: (error) => failureForLog(entry.host.transport, error),
       onAttemptFailed: (error) => setState(entry, failedState(error, atSignIn.has(entry.host.id))),
       log: deps.log,
       setTimeout: deps.setTimeout,

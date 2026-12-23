@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { formatProtocol, type HostTransport } from '@floti/core/types'
-import { HostRefusedError, connectHost, restartFrame, streamTransport, type HostConnection } from './client'
+import { classifyHostFailure, formatProtocol, type HostTransport } from '@floti/core/types'
+import { HostRefusedError, HostRequestError, connectHost, restartFrame, streamTransport, type HostConnection } from './client'
 import {
   BRIDGE_EXIT,
   clause,
@@ -70,6 +70,21 @@ export class RemoteHostError extends Error {
   ) {
     super(lastLine)
   }
+}
+
+/**
+ * What kind of failure `error` is, for main's log, about a host reached
+ * through `transport`: never what ssh, the command, floti or the host wrote,
+ * which can name the host, its user or its address. A request the host
+ * refused is said by its code.
+ */
+export function failureForLog(transport: HostTransport, error: unknown): string {
+  if (error instanceof HostRequestError) return error.code
+  if (!(error instanceof RemoteHostError)) return 'other'
+  const { lastLine, keyChanged, refused } = error
+  if (keyChanged) return 'pinChanged'
+  if (refused !== null) return refused.update === 'host' ? 'tooOld' : 'newer'
+  return classifyHostFailure({ name: '', transport, lastLine }).kind
 }
 
 /** The file in a client folder that holds the key pinned for its host (`PINNED_HOST_FILE` in the host's `client.rs`). */
@@ -431,12 +446,13 @@ export async function askRemoteHostRestart(
     closeInput(child)
     await exited
     return state
-  } catch (error) {
+  } catch {
     closeInput(child)
     const exit = await exited
     await said.ended
-    deps.log(`host: asking a remote host what a restart would end failed (${(error as Error).message})`)
-    throw remoteFailure(exit, said.last(), binary)
+    const failure = remoteFailure(exit, said.last(), binary)
+    deps.log(`host: asking a remote host what a restart would end failed (${failureForLog(target.transport, failure)})`)
+    throw failure
   }
 }
 

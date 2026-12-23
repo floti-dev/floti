@@ -383,8 +383,9 @@ export function createDesktopRemoteHosts(options: {
     },
     // What `floti doctor` checks besides this PC's host, recorded where it looks.
     hostsChanged: (hosts) => {
-      localFloti.after(() => recordDoctorHosts(places(), programs, doctorHosts(hosts, folderOf))).catch((error: unknown) => {
-        options.log(`host: floti doctor was not told this device's hosts (${(error as Error).message})`)
+      localFloti.after(() => recordDoctorHosts(places(), programs, doctorHosts(hosts, folderOf))).catch(() => {
+        // What floti says of the list it was given can name a host in it.
+        options.log("host: floti doctor was not told this device's hosts")
       })
     },
     // A transport that died while the computer slept is found at once, not when ssh notices.

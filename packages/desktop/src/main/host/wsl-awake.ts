@@ -1,5 +1,6 @@
 import type { RemoteHost } from '@floti/core/types'
 import type { HostConnection } from './client'
+import { failureForLog } from './remote-launcher'
 
 /**
  * Keeping a WSL distro running while its host has sessions.
@@ -65,7 +66,7 @@ export function createWslKeepAwake(deps: WslKeepAwakeDeps): WslKeepAwake {
       })
       .catch((error: unknown) => {
         const pc = through === undefined ? 'this PC' : 'a remote PC'
-        deps.log(`host: ${pc} was not asked to keep a WSL distro running (${(error as Error).message})`)
+        deps.log(`host: ${pc} was not asked to keep a WSL distro running (${failureForLog(transport, error)})`)
       })
   }
 

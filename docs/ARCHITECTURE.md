@@ -290,7 +290,9 @@ means it is not showing.
   host's key. Once a key is pinned, main starts the window's bridge as its own
   starts (`PageLinks.prepare`) and hands it over when its own is welcomed, so
   the window waits for one login; when main's fails, that bridge ends with it
-  and only main's failure is shown. Floti adds no ssh option, never skips a
+  and only main's failure is shown. A window's connection that ends
+  while main's stays up is made again by the window (`remoteHosts.ts`), with
+  the same waits. Floti adds no ssh option, never skips a
   host-key check, reads or writes nothing under `~/.ssh` and holds no SSH
   secret: a transport that needs a password or a key accepted fails with its
   last line, and the fix is `ssh <target>` in a terminal. A window's page

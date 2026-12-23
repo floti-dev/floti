@@ -334,6 +334,8 @@ describe('asking a remote host what a restart would end', () => {
       askRemoteHostRestart(PLACES, w.deps, { folder: FOLDER, transport: SSH, deviceName: 'my-pc' })
     )
     expect(error.lastLine).toBe('ssh: connect to host build-box port 22: Connection refused')
+    // The log has the kind of failure: ssh's line names the host.
+    expect(w.log).toEqual(['host: asking a remote host what a restart would end failed (unreachable)'])
   })
 })
 
