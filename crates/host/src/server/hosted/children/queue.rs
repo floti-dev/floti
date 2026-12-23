@@ -226,8 +226,53 @@ pub(super) fn dropped(store: &Store, id: i64) -> Result<()> {
         .map_err(sql("drop an agent's message"))
 }
 
-/// Message `id` was typed in part and is not to be typed again: a person
-/// typed or a prompt opened between two of its parts.
+/// Marks that the typing of message `id`, which has pictures, is about to
+/// begin. Whether it may: not where it waits no more, or began before.
+pub(super) fn begin_typing(store: &Store, id: i64) -> Result<bool> {
+    store
+        .connection()
+        .execute(
+            &format!(
+                "UPDATE agent_messages SET typing_began_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                 WHERE id = ?1 AND typing_began_at IS NULL AND {WAITS}"
+            ),
+            [id],
+        )
+        .map(|marked| marked > 0)
+        .map_err(sql("mark that a message is being typed"))
+}
+
+/// Takes back the mark [`begin_typing`] made: nothing of message `id` was
+/// typed.
+pub(super) fn began_nothing(store: &Store, id: i64) -> Result<()> {
+    store
+        .connection()
+        .execute(
+            "UPDATE agent_messages SET typing_began_at = NULL WHERE id = ?1",
+            [id],
+        )
+        .map(drop)
+        .map_err(sql("mark that a message was not typed"))
+}
+
+/// Breaks off every message a host that ended was typing: nobody knows how
+/// much of it was. Run at the host's start, before any delivery. How many
+/// there were.
+pub(super) fn break_off_begun(store: &Store) -> Result<usize> {
+    store
+        .connection()
+        .execute(
+            &format!(
+                "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), \
+                 broken_off_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                 WHERE typing_began_at IS NOT NULL AND {WAITS}"
+            ),
+            [],
+        )
+        .map_err(sql("break off the messages being typed"))
+}
+
+/// Message `id` was typed in part and is not to be typed again.
 pub(super) fn broken_off(store: &Store, id: i64) -> Result<()> {
     store
         .connection()
@@ -243,13 +288,15 @@ pub(super) fn broken_off(store: &Store, id: i64) -> Result<()> {
 }
 
 /// Everything waiting for `child` is never to be delivered: it has ended.
-/// How many there were.
+/// One being typed then is broken off. How many there were.
 pub(super) fn drop_waiting(store: &Store, child: SessionId) -> Result<usize> {
     store
         .connection()
         .execute(
             &format!(
-                "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') \
+                "UPDATE agent_messages SET dropped_at = strftime('%Y-%m-%dT%H:%M:%fZ','now'), \
+                 broken_off_at = CASE WHEN typing_began_at IS NOT NULL \
+                 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END \
                  WHERE child_session_id = ?1 AND {WAITS}"
             ),
             [child.0],
@@ -457,10 +504,15 @@ pub(super) fn may_stop(moment: &Moment) -> bool {
 }
 
 /// Whether the rest of a message typed in part may follow at `moment`: no
-/// person has typed since its first part, and no prompt or dialog has opened.
-/// Its turn has not begun, so what the session does otherwise holds nothing.
-pub(super) fn may_go_on(moment: &Moment) -> bool {
-    !moment.person_typed && !moment.at_a_prompt && moment.activity != Some(SessionActivity::Waiting)
+/// person has sent the session anything since its first part (`touched`, which
+/// outlasts a turn they gave it and saw end), and no prompt or dialog has
+/// opened. Its turn has not begun, so what the session does otherwise holds
+/// nothing.
+pub(super) fn may_go_on(moment: &Moment, touched: bool) -> bool {
+    !touched
+        && !moment.person_typed
+        && !moment.at_a_prompt
+        && moment.activity != Some(SessionActivity::Waiting)
 }
 
 /// Whether the submit key of a message already typed may be pressed once
@@ -470,7 +522,7 @@ pub(super) fn may_go_on(moment: &Moment) -> bool {
 /// dialog (the key would answer it), and never into a session nothing tells
 /// the turns of (no turn could show).
 pub(super) fn may_submit_again(moment: &Moment) -> bool {
-    may_go_on(moment) && moment.signals
+    may_go_on(moment, false) && moment.signals
 }
 
 fn sql(action: &'static str) -> impl Fn(rusqlite::Error) -> Error {
@@ -614,6 +666,36 @@ mod tests {
     }
 
     #[test]
+    fn a_message_a_host_ended_while_typing_is_broken_off_and_never_typed_again() {
+        let (_dirs, store) = store();
+        let push = |text| push(&store, CHILD, Sender::Client, text, false).unwrap();
+        let (typing, untyped, typed, waits) = (push("1"), push("2"), push("3"), push("4"));
+        for id in [typing, untyped, typed] {
+            assert!(begin_typing(&store, id).unwrap());
+        }
+        assert!(!begin_typing(&store, typing).unwrap(), "it began before");
+        began_nothing(&store, untyped).unwrap();
+        delivered(&store, typed).unwrap();
+
+        assert_eq!(break_off_begun(&store).unwrap(), 1);
+        let left: Vec<i64> = waiting(&store, CHILD)
+            .unwrap()
+            .iter()
+            .map(|queued| queued.id)
+            .collect();
+        assert_eq!(left, [untyped, waits]);
+        let stands = |id| outcome(&store, id).unwrap().unwrap();
+        assert_eq!(stands(typing), Outcome::BrokenOff);
+        assert_eq!(stands(typed), Outcome::Delivered);
+
+        // The session ends while one is typed.
+        assert!(begin_typing(&store, untyped).unwrap());
+        assert_eq!(drop_waiting(&store, CHILD).unwrap(), 2);
+        assert_eq!(stands(untyped), Outcome::BrokenOff);
+        assert_eq!(stands(waits), Outcome::Dropped);
+    }
+
+    #[test]
     fn a_message_broken_off_waits_no_more_and_says_so() {
         let (_dirs, store) = store();
         let id = push(&store, CHILD, Sender::Client, "in part", false).unwrap();
@@ -692,6 +774,8 @@ mod tests {
             ..at_rest()
         };
         assert!(may_submit_again(&given));
+        assert!(may_go_on(&given, false));
+        assert!(!may_go_on(&given, true), "a person came and went");
         assert!(may_submit_again(&Moment {
             activity: Some(SessionActivity::Error),
             ..given

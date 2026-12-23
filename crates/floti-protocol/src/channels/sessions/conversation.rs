@@ -448,11 +448,11 @@ pub struct ClientMessage {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub pictures: Vec<String>,
-    /// It may not have been sent: a person typed in the session's terminal,
-    /// or a prompt opened, after some of its pictures were typed and before
-    /// the rest. Nothing more of it was typed, and it was not submitted. Only
-    /// ever true of one that is `dropped`, and left out when it is not. Added
-    /// in 4.19.
+    /// It may not have been submitted, or only in part: a person typed in the
+    /// session's terminal, a prompt opened, or the session or the host ended,
+    /// after its typing began and before the host knew it done. Nothing more of
+    /// it is typed. Only ever true of one that is `dropped`, and left out when
+    /// it is not. Added in 4.19.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub unsure: bool,
@@ -468,8 +468,8 @@ pub enum ClientMessageState {
     Sent,
     /// A client took it back before it was typed.
     Cancelled,
-    /// It will not be typed: the session ended first, or its typing was
-    /// broken off ([`ClientMessage::unsure`]).
+    /// It will not be typed: the session ended first, one of its pictures was
+    /// gone, or its typing was broken off ([`ClientMessage::unsure`]).
     Dropped,
 }
 

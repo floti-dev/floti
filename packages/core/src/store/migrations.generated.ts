@@ -317,6 +317,7 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
     "tag": "0040_message_pictures",
     "statements": [
       "ALTER TABLE `agent_messages` ADD `pictures` text;",
+      "ALTER TABLE `agent_messages` ADD `typing_began_at` text;",
       "ALTER TABLE `agent_messages` ADD `broken_off_at` text;"
     ]
   }

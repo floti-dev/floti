@@ -63,7 +63,9 @@
 //! each of them ([`queue::may_go_on`]). Once a person has typed or a prompt has
 //! opened, nothing more is typed, the submit key least of all, and the message
 //! is said to be unsure: what was attached stays in the agent's box, which the
-//! host never clears.
+//! host never clears. Its row is marked before the first of them
+//! ([`queue::begin_typing`]), so one a host ended in is not typed again by the
+//! next, and is unsure too.
 //!
 //! **An interrupt waits for the stopped turn's end.** With `interrupt` the stop
 //! key is pressed first, and the text follows once the child's signals show a
@@ -232,7 +234,7 @@ pub(super) async fn type_turn(
 }
 
 /// What became of a message typed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Typed {
     /// All of it was, and its submit key pressed: the mark of the turn it gave.
     Whole(u64),
@@ -240,16 +242,20 @@ pub(super) enum Typed {
     InPart,
     /// None of it was: a person typed first.
     NotBegun,
+    /// None of it was, and none can be, for this reason. The session takes
+    /// what waits behind it.
+    Unsendable(String),
 }
 
 /// Types one turn with `pictures`, each file's path as a paste of its own with
 /// `pause` after it, then `text`, where there is any, and the submit key.
 /// Before each but the first, `may_go_on` says whether it may follow; and
-/// nothing is typed once a person has.
+/// nothing is typed once a person has. A terminal that takes no more after the
+/// first part leaves it typed in part.
 ///
 /// # Errors
 ///
-/// A sentence when the terminal takes no more.
+/// A sentence when the terminal does not take the first part.
 async fn type_with_pictures<F>(
     child: &impl Child,
     input: &AgentInput,
@@ -272,12 +278,11 @@ where
         if n > 0 && !may_go_on().await {
             return Ok(Typed::InPart);
         }
-        if !child.press_over_nobody(&input.paste(part))? {
-            return Ok(if n == 0 {
-                Typed::NotBegun
-            } else {
-                Typed::InPart
-            });
+        match child.press_over_nobody(&input.paste(part)) {
+            Ok(true) => {}
+            Ok(false) if n == 0 => return Ok(Typed::NotBegun),
+            Err(err) if n == 0 => return Err(err),
+            Ok(false) | Err(_) => return Ok(Typed::InPart),
         }
         sleep(pause).await;
     }
@@ -285,7 +290,7 @@ where
         return Ok(Typed::InPart);
     }
     let given = child.give_a_turn();
-    if !child.press_over_nobody(&input.submit)? {
+    if child.press_over_nobody(&input.submit) != Ok(true) {
         child.gave_no_turn(given);
         return Ok(Typed::InPart);
     }
@@ -609,11 +614,20 @@ impl Hosted {
                 Ok(Typed::NotBegun) => continue,
                 Ok(Typed::InPart) => {
                     let hosted = Arc::clone(self);
-                    let _ = off_runtime(move || {
-                        hosted.broken_off(&message);
-                        Ok(())
-                    })
-                    .await;
+                    let broken_off = off_runtime(move || hosted.broken_off(&message)).await;
+                    if let Err(err) = broken_off {
+                        log_line!("floti host: {err}");
+                        return delivery;
+                    }
+                    continue;
+                }
+                Ok(Typed::Unsendable(why)) => {
+                    let hosted = Arc::clone(self);
+                    let dropped = off_runtime(move || hosted.unsendable(&message, &why)).await;
+                    if let Err(err) = dropped {
+                        log_line!("floti host: {err}");
+                        return delivery;
+                    }
                     continue;
                 }
                 Err(_) => {}
@@ -638,8 +652,8 @@ impl Hosted {
     ///
     /// # Errors
     ///
-    /// A sentence when it cannot be typed: the terminal takes no more, or one
-    /// of its pictures is gone.
+    /// A sentence when it cannot be typed: the terminal takes no more, or that
+    /// its typing begins cannot be kept.
     async fn type_message(
         self: &Arc<Self>,
         child: SessionId,
@@ -653,13 +667,26 @@ impl Hosted {
                 .map(Typed::Whole);
         }
         let (Some(pause), Some(launch)) = (input.picture_pause, session.launch_folder()) else {
-            return Err("the agent takes no pictures".to_owned());
+            return Ok(Typed::Unsendable("the agent takes no pictures".to_owned()));
         };
-        let pictures: Vec<String> = pictures::paths(launch, &message.pictures)?
+        let paths = match pictures::paths(launch, &message.pictures) {
+            Ok(paths) => paths,
+            Err(why) => return Ok(Typed::Unsendable(why)),
+        };
+        let pictures: Vec<String> = paths
             .iter()
             .map(|path| dropped_path(&path.to_string_lossy(), NativePaths.style()))
             .collect();
-        type_with_pictures(
+        let touches = session.touched().count;
+        let id = message.id;
+        let mark = |mark: fn(&Store, i64) -> crate::Result<bool>| {
+            let hosted = Arc::clone(self);
+            off_runtime(move || mark(&hosted.ledger.store(), id).map_err(|err| err.to_string()))
+        };
+        if !mark(queue::begin_typing).await? {
+            return Ok(Typed::InPart);
+        }
+        let typed = type_with_pictures(
             session,
             input,
             pause,
@@ -668,21 +695,42 @@ impl Hosted {
             || async move {
                 // A prompt that opened since the last pass is seen too.
                 self.read_activity_now().await;
-                queue::may_go_on(&self.moment_of(child, recipient))
+                let touched = session.touched().count != touches;
+                queue::may_go_on(&self.moment_of(child, recipient), touched)
             },
         )
-        .await
+        .await;
+        if typed == Ok(Typed::NotBegun) {
+            mark(|store, id| queue::began_nothing(store, id).map(|()| true)).await?;
+        }
+        typed
     }
 
     /// `message` was typed in part and waits no more.
-    fn broken_off(&self, message: &Queued) {
+    ///
+    /// # Errors
+    ///
+    /// A sentence when that cannot be kept.
+    fn broken_off(&self, message: &Queued) -> Result<(), String> {
         log_line!(
-            "floti host: a message with pictures was typed in part: a person typed, or a prompt opened"
+            "floti host: a message with pictures was typed in part: a person typed, a prompt opened \
+             or the session ended"
         );
-        if let Err(err) = queue::broken_off(&self.ledger.store(), message.id) {
-            log_line!("floti host: {err}");
-        }
+        queue::broken_off(&self.ledger.store(), message.id).map_err(|err| err.to_string())?;
         self.children.news.message_settled();
+        Ok(())
+    }
+
+    /// `message` cannot be typed, for the reason `why`, and waits no more.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when that cannot be kept.
+    fn unsendable(&self, message: &Queued, why: &str) -> Result<(), String> {
+        log_line!("floti host: a queued message is dropped: {why}");
+        queue::dropped(&self.ledger.store(), message.id).map_err(|err| err.to_string())?;
+        self.children.news.message_settled();
+        Ok(())
     }
 
     /// Takes the turn marked `given` as over once [`UNSEEN_TURN_GRACE`] has
@@ -1036,6 +1084,9 @@ mod tests {
         in_hand: std::sync::atomic::AtomicBool,
         gave_none: std::sync::atomic::AtomicBool,
         person_typed: std::sync::atomic::AtomicBool,
+        /// How many parts its terminal takes before it takes no more; none
+        /// for one that takes all.
+        takes: Option<usize>,
     }
 
     impl Fake {
@@ -1072,6 +1123,9 @@ mod tests {
         fn press_over_nobody(&self, bytes: &[u8]) -> Result<bool, String> {
             if self.person_typed.load(Ordering::SeqCst) {
                 return Ok(false);
+            }
+            if self.takes == Some(self.sent().len()) {
+                return Err("it has ended".to_owned());
             }
             self.press(bytes).map(|()| true)
         }
@@ -1175,6 +1229,29 @@ mod tests {
         child.person_typed.store(true, Ordering::SeqCst);
         let typed = with_pictures(&child, "look", || async { true }).await;
         assert_eq!((typed, child.sent().len()), (Typed::NotBegun, 0));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_terminal_that_takes_no_more_after_the_first_part_leaves_it_typed_in_part() {
+        for takes in 0..4 {
+            let child = Fake {
+                takes: Some(takes),
+                ..Fake::default()
+            };
+            let pictures = ["/a.png".to_owned(), "/b.png".to_owned()];
+            let typed = type_with_pictures(
+                &child,
+                &input(),
+                PICTURE_PAUSE,
+                &pictures,
+                "look",
+                || async { true },
+            )
+            .await;
+            assert_eq!(typed.ok(), (takes > 0).then_some(Typed::InPart), "{takes}");
+            assert_eq!(child.sent().len(), takes);
+            assert_eq!(child.gave_none.load(Ordering::SeqCst), takes == 3);
+        }
     }
 
     #[tokio::test(start_paused = true)]

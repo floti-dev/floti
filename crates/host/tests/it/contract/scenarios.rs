@@ -1011,6 +1011,25 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
 
     let turn = reader.enqueue("/busy hold").await;
     reader.stands(turn, ClientMessageState::Sent).await;
+    // One whose picture is gone when its turn comes holds up none behind it.
+    let lost = if takes_pictures {
+        let folder = session.run.launch_dir.clone().expect("its launch folder");
+        let files = || -> Vec<PathBuf> {
+            std::fs::read_dir(folder.join("pictures"))
+                .unwrap()
+                .map(|entry| entry.unwrap().path())
+                .collect()
+        };
+        let before = files();
+        reader.picture("gone", &png(2, 2)).await.unwrap();
+        let lost = reader.enqueue_with("lost", &["gone"]).await.unwrap();
+        for file in files().iter().filter(|file| !before.contains(file)) {
+            std::fs::remove_file(file).unwrap();
+        }
+        Some(lost)
+    } else {
+        None
+    };
     let kept = reader.enqueue("kept").await;
     let taken = reader.enqueue("taken back").await;
     for id in [kept, taken] {
@@ -1036,6 +1055,9 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
     world.press(&session, "/idle\r").await;
     reader.stands(kept, ClientMessageState::Sent).await;
     assert!(!reader.cancel(kept).await, "it was typed");
+    if let Some(lost) = lost {
+        reader.stands(lost, ClientMessageState::Dropped).await;
+    }
     world
         .until("the kept message to be a turn", &session, |run| {
             run.prompts
@@ -1069,7 +1091,7 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
         .expect_err("an ended session takes nothing");
     assert!(refused.message.contains("has ended"), "{refused:?}");
     let run = world.reread(&session);
-    for text in ["taken back", "never typed"] {
+    for text in ["taken back", "never typed", "lost"] {
         assert!(
             !run.prompts.iter().any(|prompt| is_line(prompt, text)),
             "{text:?} was typed: {:?}",

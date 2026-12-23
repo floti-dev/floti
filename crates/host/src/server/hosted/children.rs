@@ -182,6 +182,12 @@ impl Children {
         }
     }
 
+    /// The host has started: what the last one was typing when it ended is not
+    /// typed again. Call it before anything is delivered.
+    pub(super) fn break_off_begun(&self, store: &crate::store::Store) -> crate::Result<()> {
+        queue::break_off_begun(store).map(drop)
+    }
+
     /// Session `session`, whose launch folder is `launch`, was taken back from
     /// the keeper: the pictures the last host had not sent it go.
     pub(super) fn remove_unsent_pictures(

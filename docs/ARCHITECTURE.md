@@ -458,7 +458,8 @@ conversation or terminal output is written to the phone.
   first bytes tell it), never their bytes: `conversation:picture` answers one by
   its block and place, in pieces, from the record or the file the record names
   (`conversation/picture.rs`), only a PNG, JPEG, GIF or WebP by content of at
-  most 10 MB, and never by a path from a client. A backend gives the files a conversation is kept in and a
+  most 10 MB, never by a path from a client, and never from another computer. A
+  backend gives the files a conversation is kept in and a
   reader of their lines (`agent/live.rs`); the host reads what is added to the
   one last written (`conversation/`), once however many clients follow. A session that moves to
   another conversation sends a reset. Nothing recorded yet, and records that
@@ -478,7 +479,9 @@ conversation or terminal output is written to the phone.
   gets each as a paste of its path alone, which its agent attaches, then the
   text and one submit key. Before each of these the gates are looked at again:
   once a person types or a prompt opens, nothing more is typed, and the message
-  is told as one that may not have been sent (`unsure`).
+  is told as one that may not have been sent (`unsure`). So is one a host ended
+  in: its row says that its typing began, and the next host never types it
+  again.
   `session:interrupt` stops the session's turn with the agent's own stop key,
   pressed only while the agent's signals have it in a turn with no prompt
   open.

@@ -10,8 +10,9 @@
 //! that starts anywhere else writes nothing and is answered with where the
 //! next one starts, so a client that lost an answer goes on from there. What
 //! arrives is held to the length first announced, to [`MOST_BYTES`] and to the
-//! four picture formats by content. The file is written through the one handle
-//! it was made with, so no link put in its place is followed.
+//! four picture formats by content. The file is the user's alone from the moment
+//! it is made, and is written through one handle to its end, so no link put in
+//! its place is followed.
 //!
 //! **Until it is sent.** At most [`MOST_UNSENT`] wait for the message they go
 //! with; past that the one longest without a new piece makes way. They are
@@ -33,6 +34,7 @@ use crate::agent::pictures::{Format, HEAD_CHARS};
 use crate::agent::{fill_random, hex};
 use crate::conversation::picture::MOST_BYTES;
 use crate::platform::links;
+use crate::platform::private_files::{Native as NativeFiles, PrivateFiles as _};
 use crate::session::SessionId;
 
 /// The folder of a session's pictures in its launch folder.
@@ -207,11 +209,13 @@ impl Upload {
         let mut name = [0_u8; 8];
         fill_random(&mut name);
         let path = folder.join(hex(&name));
-        let writing = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|_| NOT_WRITTEN)?;
+        // Opened again to be held: the handle it is made with lets nobody
+        // remove the file on Windows, and the session may end meanwhile.
+        drop(NativeFiles.create_new(&path).map_err(|_| NOT_WRITTEN)?);
+        let writing = (!links::is_link(&path))
+            .then(|| OpenOptions::new().write(true).open(&path).ok())
+            .flatten()
+            .ok_or(NOT_WRITTEN)?;
         Ok(Self {
             id: id.to_owned(),
             writing: Some(writing),
@@ -389,6 +393,8 @@ mod tests {
         let len = picture.len() as u64;
         let id = "../../a client's id";
         assert_eq!(world.piece(id, 0, picture.len(), &picture[..10]), Ok(10));
+        let begun = world.launch.join(FOLDER).join(&world.files()[0]);
+        assert!(NativeFiles.owner_only(&begun).unwrap());
         assert!(world.sent(&[id]).is_err(), "not whole yet");
         // One sent again and one that leaves a gap change nothing.
         for offset in [0, 20] {
@@ -405,6 +411,7 @@ mod tests {
         assert_eq!(extension, "png");
         let paths = paths(&world.launch, &sent).unwrap();
         assert_eq!(std::fs::read(&paths[0]).unwrap(), picture);
+        assert!(NativeFiles.owner_only(&paths[0]).unwrap());
         assert!(world.sent(&[id]).is_err(), "it went with its message");
         remove_sent(&world.launch, &sent);
         assert_eq!(world.files(), [] as [&str; 0]);
@@ -498,6 +505,14 @@ mod tests {
         assert!(world.sent(&["whole"]).is_err());
         remove_all_but(&world.launch, &sent);
         assert_eq!(world.files(), [sent[0].file.clone()]);
+    }
+
+    #[test]
+    fn a_session_that_ends_during_an_upload_takes_its_folder_with_it() {
+        let world = World::new();
+        world.piece("begun", 0, 100, &png(3, 2)[..10]).unwrap();
+        links::remove_tree(&Native, &world.launch).unwrap();
+        assert!(!world.launch.exists());
     }
 
     #[test]

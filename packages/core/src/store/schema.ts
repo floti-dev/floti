@@ -460,8 +460,13 @@ export const agentMessages = sqliteTable(
      */
     pictures: text('pictures'),
     /**
-     * When its typing was broken off, because a person typed or a prompt
-     * opened between two of its parts. It is dropped too.
+     * When the first part of a message with pictures was about to be typed.
+     * One that still waits with it is never typed again.
+     */
+    typingBeganAt: text('typing_began_at'),
+    /**
+     * When its typing was broken off: a person typed, a prompt opened, or the
+     * session or the host ended between two of its parts. It is dropped too.
      */
     brokenOffAt: text('broken_off_at')
   },

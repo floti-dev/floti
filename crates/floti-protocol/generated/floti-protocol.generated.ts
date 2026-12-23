@@ -1155,11 +1155,11 @@ waitsFor: MessageWait | null,
  */
 pictures?: Array<string>, 
 /**
- * It may not have been sent: a person typed in the session's terminal,
- * or a prompt opened, after some of its pictures were typed and before
- * the rest. Nothing more of it was typed, and it was not submitted. Only
- * ever true of one that is `dropped`, and left out when it is not. Added
- * in 4.19.
+ * It may not have been submitted, or only in part: a person typed in the
+ * session's terminal, a prompt opened, or the session or the host ended,
+ * after its typing began and before the host knew it done. Nothing more of
+ * it is typed. Only ever true of one that is `dropped`, and left out when
+ * it is not. Added in 4.19.
  */
 unsure?: boolean, };
 

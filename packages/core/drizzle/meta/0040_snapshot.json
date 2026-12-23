@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "23268a05-e40b-4deb-8adb-bccbffee74d8",
+  "id": "a8df964e-774a-46d9-9b74-7f88ca5764a2",
   "prevId": "22b8a1d4-ec98-4600-815d-418edbe993de",
   "tables": {
     "agent_inbox": {
@@ -187,6 +187,13 @@
         },
         "pictures": {
           "name": "pictures",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "typing_began_at": {
+          "name": "typing_began_at",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

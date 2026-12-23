@@ -6,8 +6,9 @@
 //! by an agent, and a file it names may have become anything since.
 //!
 //! A file is opened once, from the path its links lead to, and checked and
-//! read through that handle. Only a regular file on a disk or a share is
-//! opened, and never one that holds an agent's credential.
+//! read through that handle. Only a regular file is opened, and never one that
+//! holds an agent's credential. Nor is one on another computer, by its own path
+//! or by a link's: Windows would sign in there, wherever a record says.
 
 use std::fs::File;
 use std::io::{Read as _, Seek as _, SeekFrom};
@@ -29,6 +30,7 @@ pub const MOST_BYTES: u64 = 10 * 1024 * 1024;
 const GONE: &str = "The picture is no longer there.";
 const TOO_LARGE: &str = "The picture is larger than 10 MB, the most Floti shows.";
 const NO_PICTURE: &str = "The file is not a PNG, JPEG, GIF or WebP picture.";
+const ELSEWHERE: &str = "The picture is on another computer, where Floti does not open files.";
 const UNREADABLE: &str = "The picture could not be read.";
 
 /// The picture `at` in the record `record`, from `offset` on: at most
@@ -89,16 +91,18 @@ fn recorded(
 
 fn file(path: &Path, offset: u64, credentials: &[PathBuf]) -> Result<PicturePiece, &'static str> {
     // Finding where links lead opens what is at the end of them.
-    if !on_a_disk(path) {
-        return Err(UNREADABLE);
+    if !stays_here(path, &|at| std::fs::read_link(at).ok(), MOST_LINKS) {
+        return Err(ELSEWHERE);
     }
     let real = std::fs::canonicalize(path).map_err(|_| GONE)?;
     let held = |credential: &PathBuf| {
         std::fs::canonicalize(credential)
             .is_ok_and(|credential| is_credential(&[credential], &real))
     };
-    if !on_a_disk(&real)
-        || is_credential(credentials, path)
+    if !on_a_disk(&real) {
+        return Err(ELSEWHERE);
+    }
+    if is_credential(credentials, path)
         || is_credential(credentials, &real)
         || credentials.iter().any(held)
     {
@@ -139,17 +143,38 @@ fn file(path: &Path, offset: u64, credentials: &[PathBuf]) -> Result<PicturePiec
     })
 }
 
-/// Whether `path` is on a disk or a share, and not a device or a pipe, which
+/// The most links followed to one file.
+const MOST_LINKS: usize = 40;
+
+/// Whether `path`, and what each link on its way leads to, is on a disk of
+/// this computer. `link_at` answers where the link at a path leads, and nothing
+/// past a link is asked about before where it leads is known.
+fn stays_here(path: &Path, link_at: &impl Fn(&Path) -> Option<PathBuf>, most_links: usize) -> bool {
+    if most_links == 0 || !on_a_disk(path) {
+        return false;
+    }
+    let mut at = PathBuf::new();
+    let mut parts = path.components();
+    while let Some(part) = parts.next() {
+        at.push(part);
+        if matches!(part, Component::Normal(_))
+            && let Some(target) = link_at(&at)
+        {
+            at.pop();
+            let led = at.join(target).join(parts.as_path());
+            return stays_here(&led, link_at, most_links - 1);
+        }
+    }
+    true
+}
+
+/// Whether `path` is on a disk, and not on a share, a device or a pipe, which
 /// Windows gives paths too.
 fn on_a_disk(path: &Path) -> bool {
     match path.components().next() {
-        Some(Component::Prefix(prefix)) => match prefix.kind() {
-            Prefix::Disk(_) | Prefix::VerbatimDisk(_) => true,
-            Prefix::UNC(_, share) | Prefix::VerbatimUNC(_, share) => !["pipe", "mailslot"]
-                .iter()
-                .any(|name| share.eq_ignore_ascii_case(name)),
-            _ => false,
-        },
+        Some(Component::Prefix(prefix)) => {
+            matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+        }
         Some(Component::RootDir) => true,
         _ => false,
     }
@@ -233,19 +258,54 @@ mod tests {
     }
 
     #[test]
-    fn only_a_path_on_a_disk_or_a_share_is_opened() {
+    fn only_a_path_on_a_disk_of_this_computer_is_opened() {
         let dirs = TestDirs::new();
         assert!(on_a_disk(dirs.root()));
         assert!(!on_a_disk(Path::new("shots/a.png")));
         if std::path::MAIN_SEPARATOR == '\\' {
-            assert!(on_a_disk(Path::new(r"\\server\share\a.png")));
-            for device in [
+            for elsewhere in [
+                r"\\server\share\a.png",
+                "//server/share/a.png",
+                r"\\?\UNC\server\share\a.png",
                 r"\\.\pipe\a.png",
                 r"\\server\pipe\a.png",
                 r"\\?\GLOBALROOT\a.png",
             ] {
-                assert!(!on_a_disk(Path::new(device)), "{device}");
+                assert_eq!(
+                    read(Path::new(elsewhere), 0, &[]).unwrap_err(),
+                    ELSEWHERE,
+                    "{elsewhere}"
+                );
             }
         }
+    }
+
+    #[test]
+    fn a_link_that_leads_to_another_computer_is_not_followed() {
+        let dirs = TestDirs::new();
+        let (near, far) = (dirs.root().join("near"), dirs.root().join("far"));
+        let asked = std::cell::RefCell::new(Vec::new());
+        let link_at = |at: &Path| {
+            asked.borrow_mut().push(at.to_path_buf());
+            match at {
+                at if at == near => Some(PathBuf::from("far")),
+                // A path that is on no disk, on every OS.
+                at if at == far => Some(PathBuf::from(if std::path::MAIN_SEPARATOR == '\\' {
+                    r"\\server\share"
+                } else {
+                    "elsewhere"
+                })),
+                _ => None,
+            }
+        };
+        let here = |path: &Path| stays_here(path, &link_at, MOST_LINKS);
+        assert!(here(&dirs.root().join("a.png")));
+        let on_windows = std::path::MAIN_SEPARATOR == '\\';
+        assert_eq!(here(&near.join("folder").join("a.png")), !on_windows);
+        assert!(!asked.borrow().contains(&near.join("folder")));
+        assert!(!asked.borrow().iter().any(|at| on_windows && !on_a_disk(at)));
+        // Links that lead round in a ring end.
+        let ring = |at: &Path| (at == near).then(|| near.clone());
+        assert!(!stays_here(&near, &ring, MOST_LINKS));
     }
 }
