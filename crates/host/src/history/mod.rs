@@ -4,6 +4,7 @@
 //! - [`index`]: the history index, the conversations and their prompts.
 //! - [`archive`]: the transcript archive, the conversations kept after the
 //!   agent deletes them, under a ceiling.
+//! - [`command_use`]: how much each of an agent's commands is used.
 //!
 //! [`index_history`] is one pass over one backend's history into both, and
 //! touches no other backend's rows. A pass
@@ -14,6 +15,7 @@
 //! written.
 
 pub mod archive;
+pub mod command_use;
 pub mod index;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};

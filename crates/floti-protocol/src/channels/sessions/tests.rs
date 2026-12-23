@@ -45,6 +45,7 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("session:giveSize", REQUEST, Some(Capability::Terminal)),
     ("session:interrupt", REQUEST, Some(Capability::Terminal)),
     ("session:answerPrompt", REQUEST, Some(Capability::Terminal)),
+    ("session:commands", REQUEST, None),
     ("session:focus", REQUEST, None),
     ("sessions:watch", REQUEST, None),
     ("session:confirmed", REQUEST, None),
@@ -681,6 +682,23 @@ fn session_requests_and_answers_round_trip_over_cbor() {
             answer: PromptAnswer::AllowOnce,
         },
         AnsweredPrompt {},
+    );
+    exchange::<SessionCommands>(
+        HostSessionKey {
+            host_session_id: 12,
+        },
+        vec![
+            SessionCommand {
+                name: "model".into(),
+                description: Some("Choose the model".into()),
+                opens_screen: true,
+            },
+            SessionCommand {
+                name: "ship".into(),
+                description: None,
+                opens_screen: false,
+            },
+        ],
     );
     exchange::<SessionFocus>(
         SessionFocusRequest {

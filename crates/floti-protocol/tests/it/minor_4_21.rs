@@ -1,6 +1,7 @@
 //! A client on 4.20 and a host on 4.21 talk as before: protocol 4.21 adds a
-//! phone's registration for messages, the relay they go through and a mark
-//! that makes a queued text safe to send again, and changes nothing else.
+//! phone's registration for messages, the relay they go through, a mark that
+//! makes a queued text safe to send again and the commands a session takes, and
+//! changes nothing else.
 
 use floti_protocol::channel::{from_payload, to_payload};
 use floti_protocol::channels::push::{PushAddress, PushRegistration};
@@ -23,7 +24,7 @@ fn record_text(version: ProtocolVersion) -> String {
 }
 
 #[test]
-fn protocol_4_21_adds_registrations_their_relay_and_once_and_changes_nothing_else() {
+fn protocol_4_21_adds_registrations_their_relay_once_and_commands_and_changes_nothing_else() {
     assert!(PROTOCOL_VERSION >= V4_21);
     let differences = differences(&record_text(V4_20), &record_text(V4_21)).unwrap();
     let named = |part: Part, change: Change| {
@@ -37,18 +38,18 @@ fn protocol_4_21_adds_registrations_their_relay_and_once_and_changes_nothing_els
     };
     assert_eq!(
         named(Part::Channel, Change::Added),
-        ["push:register", "push:unregister"]
+        ["push:register", "push:unregister", "session:commands"]
     );
     assert_eq!(
         named(Part::Type, Change::Added),
-        ["PushAddress", "PushRegistration"]
+        ["PushAddress", "PushRegistration", "SessionCommand"]
     );
     // The ones that gained an optional field.
     assert_eq!(
         named(Part::Type, Change::Changed),
         ["EnqueueMessageRequest", "HostSettings", "HostSettingsPatch"]
     );
-    assert_eq!(differences.len(), 7);
+    assert_eq!(differences.len(), 9);
 }
 
 #[test]

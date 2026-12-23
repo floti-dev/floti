@@ -1635,7 +1635,9 @@ hand and a small screen need:
   the box says what and opens the terminal, or a prompt's card is there. While it
   works, Stop stands at Send's left, its glyph in danger in a plain ring. Send
   never moves. `/` is there only while the box is empty, as a command starts a
-  message.
+  message. It lists what the session takes over the box, in the order its host
+  gives, each name in mono with one line of description. A command that opens a
+  screen shows the terminal once it is sent.
 - **Pictures that go with a message** come from a third ring beside `/`, there
   only where the session takes them, whose sheet has Photos, Camera and, while
   the clipboard has one, Paste. They stand over the box as 72 tiles, each with a

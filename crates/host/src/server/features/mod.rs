@@ -18,6 +18,7 @@
 //! - [`resources`]: processes and ports, what each hosted session holds.
 //! - [`conversations`]: what is said in a session as its agent records it,
 //!   and the texts clients queue for it.
+//! - [`commands`]: what a session takes behind a `/` (`session:commands`).
 //! - [`forwards`]: connections to the loopback ports a session's own process
 //!   tree listens on (`sessions:port`).
 //! - [`workspace`]: the host's identity, settings and setup, and what the
@@ -54,6 +55,7 @@ mod agent_plugin;
 mod agents;
 mod blocking;
 mod carry;
+mod commands;
 mod config;
 mod content;
 mod conversations;
@@ -332,6 +334,7 @@ impl Features {
         let mut features: Vec<Box<dyn Feature>> = vec![
             Box::new(sessions),
             Box::new(conversations::Conversations::new(&context)),
+            Box::new(commands::Commands::new(&context)),
             Box::new(forwards),
             Box::new(history),
             Box::new(carry),

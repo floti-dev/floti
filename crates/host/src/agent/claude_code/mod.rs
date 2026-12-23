@@ -19,6 +19,7 @@
 //! on its own session records.
 
 mod argv;
+mod commands;
 mod config;
 mod history;
 pub mod hook;
@@ -53,6 +54,7 @@ use super::{
     Registration, ResumeRequest, Resumer, SessionRef, SignIn, SignInCheck, StatusSource,
     TestedVersions, ToolRule, ToolSupport, Transcript, Version, VersionCheck,
 };
+use crate::agent::commands::AgentCommands;
 use crate::agent::live::{LiveConversations, RecordReader};
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::folders::UserEnv;
@@ -585,6 +587,10 @@ impl AgentBackend for ClaudeCodeBackend {
     }
 
     fn config(&self) -> Option<&dyn ConfigSource> {
+        Some(self)
+    }
+
+    fn commands(&self) -> Option<&dyn AgentCommands> {
         Some(self)
     }
 
