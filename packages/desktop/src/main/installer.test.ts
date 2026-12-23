@@ -14,11 +14,20 @@ const HERE = import.meta.dirname
 const BUILD = join(HERE, '..', '..', 'build')
 const nsh = readFileSync(join(BUILD, 'installer.nsh'), 'utf8')
 const config = readFileSync(join(HERE, '..', '..', 'electron-builder.yml'), 'utf8')
+/** The host's half: how it finds and runs the install. */
+const host = readFileSync(join(HERE, '..', '..', '..', '..', 'crates', 'host', 'src', 'platform', 'installs', 'windows.rs'), 'utf8')
 /** The include without its comments. */
 const code = nsh
   .split('\n')
   .filter((line) => !line.trim().startsWith(';'))
   .join('\n')
+
+/** The body of the include's macro `name`. */
+function macro(name: string): string {
+  const body = new RegExp(`!macro ${name}\\n([\\s\\S]*?)!macroend`).exec(code)?.[1]
+  if (body === undefined) throw new Error(`installer.nsh has no macro ${name}`)
+  return body
+}
 
 describe('the Windows installer', () => {
   it('is built for the app ID dev.floti.desktop', () => {
@@ -47,10 +56,21 @@ describe('the Windows installer', () => {
     expect(code).toContain("$$_.Path.StartsWith('$INSTDIR\\', 'CurrentCultureIgnoreCase')")
   })
 
+  it('keeps its window until it has opened the app, and quits before electron-builder would open the app again', () => {
+    expect(host).toContain('const IN_VIEW: &str = "--updated";')
+    const shown = macro('FLOTI_SHOW_WINDOW')
+    // Never in a silent run; from there on an update asks nothing.
+    expect(shown.trimStart()).toMatch(/^\$\{IfNot\} \$\{Silent\}\n/)
+    expect(shown).toMatch(/\$\{If\} \$\{isUpdated\}\s+SetSilent silent/)
+    expect(macro('customInstall')).toMatch(/\$\{If\} \$flotiStatus != ""\s+Call flotiOpenApp/)
+    const opened = macro('customHeader')
+    expect(opened.match(/ExecShellAsUser/g)).toHaveLength(1)
+    expect(opened).toMatch(/\bQuit\s+FunctionEnd/)
+  })
+
   it("installs beside floti's own folder, as the host looks for it", () => {
     expect(nsh).toContain('!define FLOTI_INSTALL_FOLDER "Floti\\desktop"')
     expect(nsh).toContain('StrCpy $INSTDIR "$LOCALAPPDATA\\Programs\\${FLOTI_INSTALL_FOLDER}"')
-    const host = readFileSync(join(HERE, '..', '..', '..', '..', 'crates', 'host', 'src', 'platform', 'installs', 'windows.rs'), 'utf8')
     expect(host).toContain('pub const INSTALL_FOLDER: [&str; 2] = ["Floti", "desktop"];')
   })
 })

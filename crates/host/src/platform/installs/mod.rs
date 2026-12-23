@@ -13,8 +13,10 @@
 //!   `%LOCALAPPDATA%\Programs\Floti\desktop` with `Floti.exe` and
 //!   `Uninstall Floti.exe`, its version the `DisplayVersion` of its uninstall
 //!   entry, installed or updated by running the release's `setup.exe`
-//!   silently (`/S`), out of any job the caller is in. macOS: `Floti.app` in
-//!   `~/Applications` or `/Applications`, its version
+//!   silently (`/S`), out of any job the caller is in. An update of an app
+//!   that quit for it runs it with `--updated` instead: it shows a small
+//!   window and opens the app itself ([`Installs::update_in_view`]). macOS:
+//!   `Floti.app` in `~/Applications` or `/Applications`, its version
 //!   `CFBundleShortVersionString` in its `Info.plist`, replaced by (or
 //!   installed in `~/Applications` as) the one in the release's zip,
 //!   extracted beside it with `ditto --noqtn` and moved in by rename. Linux:
@@ -165,6 +167,23 @@ pub trait Installs {
     /// there or fresh, once the app has quit. When it fails before the swap,
     /// an installed app is as it was.
     fn install_desktop(&self, target: &Desktop, release: &Path) -> Result<()>;
+
+    /// Whether an update of the app shows a window of its own, in the
+    /// session `env` describes, from the app's quitting until it is open
+    /// again: [`Installs::update_in_view`] then takes the place of
+    /// [`Installs::install_desktop`] and [`Installs::opener`]. Windows' alone,
+    /// whose installer has a window; macOS and Linux run no installer.
+    fn updates_in_view(&self, env: &UserEnv) -> bool {
+        let _ = env;
+        false
+    }
+
+    /// Installs the release's file `release` over `target`, which has quit
+    /// for it, and opens it, in a window that says so. Returns once the app's
+    /// window is there. When it fails, the app is not opened.
+    fn update_in_view(&self, target: &Desktop, release: &Path) -> Result<()> {
+        self.install_desktop(target, release)
+    }
 
     /// The program, and its arguments, that open the installed `desktop`:
     /// what `floti update --from-desktop` starts once it has replaced the app
