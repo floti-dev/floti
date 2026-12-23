@@ -662,6 +662,8 @@ impl AgentBackend for ClaudeCodeBackend {
                         "WebSearch",
                         "mcp__*",
                     ],
+                    // Its record says that it waits once the prompt is there.
+                    drawn_within: Duration::ZERO,
                 }),
             ),
         )

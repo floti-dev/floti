@@ -40,9 +40,9 @@
 //! the lock is held until the agent has taken the key, so nothing typed next
 //! is read with it. An agent may say it waits a moment before its prompt
 //! takes keys, so a prompt is shown to nobody and takes no answer within
-//! [`DRAWN_WITHIN_MS`] of its beginning; the activity reader's own next pass
-//! then brings it. Nothing here allows or refuses by itself: every answer is a
-//! person's.
+//! [`PromptKeys::drawn_within`] of its beginning; the activity reader's own
+//! next pass then brings it. Nothing here allows or refuses by itself: every
+//! answer is a person's.
 //!
 //! What a prompt says is never logged, and is given to no agent tool.
 
@@ -65,10 +65,6 @@ use crate::session::{BlockedKind, SessionId, Touched, epoch_ms};
 /// How far from a wait's beginning the request that began it may have come:
 /// one agent runs its hook before it says that it waits, another after.
 const OF_ITS_WAIT_MS: u64 = 5_000;
-
-/// How long after a prompt began it may not yet take keys: Codex says it
-/// waits up to a second before it draws its prompt, when somebody was typing.
-const DRAWN_WITHIN_MS: u64 = 1_500;
 
 const GONE: &str = "That prompt is no longer open.";
 const TOO_EARLY: &str = "That prompt has only just opened. Try again in a moment.";
@@ -128,7 +124,8 @@ struct Request {
 #[derive(Debug, Clone)]
 struct Open {
     prompt: SessionPrompt,
-    began_ms: u64,
+    /// From when on it surely takes keys.
+    drawn_ms: u64,
     /// The file of its request.
     name: String,
     touches: u64,
@@ -237,7 +234,7 @@ impl Prompts {
 impl Open {
     /// Whether it surely takes keys at `now_ms`.
     fn drawn(&self, now_ms: u64) -> bool {
-        now_ms >= self.began_ms.saturating_add(DRAWN_WITHIN_MS)
+        now_ms >= self.drawn_ms
     }
 }
 
@@ -350,6 +347,9 @@ impl Asked {
         } else {
             Vec::new()
         };
+        // One that waited behind another is drawn as that one closes.
+        let began_ms = at_ms.max(since_ms).max(settled_ms.unwrap_or(0));
+        let hold_ms = u64::try_from(keys.drawn_within.as_millis()).unwrap_or(u64::MAX);
         Some(Open {
             prompt: SessionPrompt {
                 id: request.id.clone(),
@@ -360,8 +360,7 @@ impl Asked {
                 edits: asks.edits.clone(),
                 answers,
             },
-            // One that waited behind another is drawn as that one closes.
-            began_ms: at_ms.max(since_ms).max(settled_ms.unwrap_or(0)),
+            drawn_ms: began_ms.saturating_add(hold_ms),
             name: request.kept.name.clone(),
             touches: touched.count,
         })
@@ -483,6 +482,7 @@ mod tests {
 
     use super::*;
     use crate::agent::hook::request::PromptRequest;
+    use std::time::Duration;
 
     const ID: SessionId = SessionId(5);
     const PERMISSION: &str = "permission prompt";
@@ -490,6 +490,7 @@ mod tests {
         allow_once: b"y",
         deny: b"\x1b",
         tools: &["Bash"],
+        drawn_within: Duration::from_millis(1_500),
     };
 
     /// A host that started at 1000, and one session of its.
@@ -497,6 +498,7 @@ mod tests {
         prompts: Prompts,
         kept: Vec<KeptRequest>,
         touched: Touched,
+        keys: PromptKeys,
         ended: Vec<String>,
         /// The clock, long after any prompt began unless a test sets it.
         now_ms: u64,
@@ -508,6 +510,7 @@ mod tests {
                 prompts: Prompts::since(1_000),
                 kept: Vec::new(),
                 touched: Touched::default(),
+                keys: KEYS,
                 ended: Vec::new(),
                 now_ms: 1_000_000,
             }
@@ -539,7 +542,7 @@ mod tests {
         fn gives_way(&mut self, text: &str, since_ms: u64) {
             self.finishes(text);
             assert_eq!(self.shows(since_ms), None, "not surely drawn yet");
-            self.now_ms += DRAWN_WITHIN_MS;
+            self.now_ms += 1_500;
         }
 
         /// A person types or uses the mouse at `at_ms`.
@@ -566,7 +569,7 @@ mod tests {
                     since_ms,
                     touched: self.touched,
                     kept: Some(self.kept.clone()),
-                    keys: &KEYS,
+                    keys: &self.keys,
                     now_ms: self.now_ms,
                 },
             );
@@ -853,6 +856,16 @@ mod tests {
             host.now_ms = now;
             assert_eq!(host.shows(10_000).is_some(), shown, "{now}");
         }
+    }
+
+    #[test]
+    fn a_prompt_of_an_agent_that_waits_once_it_is_drawn_is_shown_and_answered_at_once() {
+        let mut host = Host::new();
+        host.keys.drawn_within = Duration::ZERO;
+        host.asks("make", 10_000);
+        host.now_ms = 10_100;
+        let prompt = host.waits(10_100).expect("a prompt");
+        assert_eq!(host.answers(&prompt.id, 10_100), Ok(()));
     }
 
     #[test]

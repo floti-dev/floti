@@ -152,6 +152,9 @@ const PROMPT_KEYS: PromptKeys = PromptKeys {
     allow_once: b"y",
     deny: b"\x1b",
     tools: &["Bash", "apply_patch"],
+    // It says that it waits up to a second before it draws its prompt, when
+    // somebody was typing.
+    drawn_within: Duration::from_millis(1_500),
 };
 
 /// Where Codex is and where it keeps its records.

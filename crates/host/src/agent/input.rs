@@ -68,6 +68,9 @@ pub struct PromptKeys {
     /// every tool that begins so. A prompt for any other tool is another
     /// dialog, or not known to be the same, and takes no key.
     pub tools: &'static [&'static str],
+    /// How long after the agent says that it waits its prompt may not be
+    /// drawn yet, and a key would go to what is there before it.
+    pub drawn_within: Duration,
 }
 
 impl PromptKeys {
@@ -222,6 +225,7 @@ mod tests {
             allow_once: b"y",
             deny: b"\x1b",
             tools: &["Bash", "mcp__*"],
+            drawn_within: Duration::ZERO,
         };
         for (tool, held) in [
             ("Bash", true),
