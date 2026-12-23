@@ -160,6 +160,8 @@ function Page({ plugins, host, state, route, plugin, page, current }: PageOnHost
   }, [])
 
   const title = (named?.turn === turn ? named.title : null) ?? route.title ?? page.title
+  // One opened to show something of its plugin's cannot be opened again by its name alone.
+  const pinnable = Object.keys(params).length === 0
   const away = state.state !== 'online'
   const inHeader = page.actions.length <= ACTIONS_IN_HEADER ? page.actions : []
   return (
@@ -168,18 +170,19 @@ function Page({ plugins, host, state, route, plugin, page, current }: PageOnHost
         {inHeader.map((each) => (
           <IconButton key={each.id} icon={ACTION_ICONS[each.icon]} label={each.title} onPress={() => action(each.id)} />
         ))}
-        <MenuButton address={address} page={onScreen} title={page.title} pinnable={Object.keys(params).length === 0} />
+        <MenuButton address={address} page={onScreen} title={pinnable ? page.title : title} pinnable={pinnable} />
       </PageHeader>
       {away && (
         <Away
           host={host}
           state={state}
           asOf={null}
-          note={opening ? 'You’re offline. This page is the copy on your phone.' : null}
+          note={opening && (opening.away ? 'This page is the copy on your phone.' : 'This page can’t load anything new.')}
           onRetry={() => plugins.host.retry()}
         />
       )}
-      <KeyboardAvoidingView behavior="padding" style={styles.fill}>
+      {/* The keyboard covers the inset the page is kept clear of. */}
+      <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={-bottom} style={styles.fill}>
         <View style={[styles.fill, { marginBottom: bottom }]}>
           {!pluginPages.supported ? (
             <Empty title="This phone can’t show plugin pages">Update Android System WebView, then reopen Floti.</Empty>

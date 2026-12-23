@@ -21,6 +21,7 @@ use floti_host::testkit::{RunningHost, TestClient, TestDirs, node, path_without_
 use floti_mobile_core::floti::SYSTEM_LINE;
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
+use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
 use floti_protocol::channels::sessions::{
     EnqueueMessageRequest, SessionEnqueue, SessionStart, StartSessionRequest,
 };
@@ -112,6 +113,19 @@ impl World {
             std::fs::write(path, content).expect("write a plugin's file");
         }
         folder
+    }
+
+    /// Has the host run the plugin in `folder`.
+    pub async fn add_plugin(&self, folder: &Path) {
+        let added = self
+            .client()
+            .await
+            .request::<PluginsAdd>(&PluginAddRequest {
+                path: folder.to_string_lossy().into_owned(),
+            })
+            .await
+            .expect("add a plugin");
+        assert!(added.error.is_none(), "{:?}", added.error);
     }
 
     /// Starts a session of the fake Claude Code in a folder named `folder`.

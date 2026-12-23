@@ -118,6 +118,26 @@ together. The agent tools listener's token and origin rules are in
   and `floti doctor` say the same while it waits or after it was refused; a
   refusal is asked again at the next use.
 
+## Plugin pages on a phone
+
+- A plugin's page in the phone app is answered by the app alone: the WebView
+  asks the app for every file, a miss is a 404, and the page has the desktop's
+  policy, `connect-src 'none'` included. `floti.fetch`, sent from the host
+  under the plugin's manifest, is its one way to a server.
+- Each plugin of each host has an origin of its own, so no page reads what
+  another stored. Cookies are off. Removing the plugin or the host deletes what
+  its pages stored and the page files the phone keeps.
+- What the policy does not cover goes to a proxy that is not there, so a page
+  opens no TCP connection, as `<link rel="preconnect">` would.
+- **Known limit: WebRTC.** A page can make an `RTCPeerConnection`, and the phone
+  then sends small UDP packets (STUN) to an address the page chooses. That tells
+  the address the phone's own IP address, and a page can put a little text of
+  its choosing in what it sends. Android's WebView has no switch for it, its
+  policy does not stop it and the proxy does not carry UDP, so Floti does not
+  prevent it. Whether a page can do this on the desktop has not been tested.
+- A session or a link needs a tap the browser saw in that page, used once. A
+  secret typed on the phone goes to the host's secret store and nowhere else.
+
 ## The release signing key
 
 - Every file a release carries is signed with the project's minisign key

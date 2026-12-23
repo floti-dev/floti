@@ -61,7 +61,11 @@ export interface MobilePage {
   readonly title: string
 }
 
-/** The pages a plugin marks for a phone: its panel first, which is where a plugin begins. */
+/**
+ * The pages to begin with of those each plugin marks for a phone: its panels.
+ * Its tabs are opened from there, with what they are to show, and stand here
+ * only for a plugin that marks no panel.
+ */
 export function mobilePagesOf(plugins: readonly PluginInfo[]): MobilePage[] {
   return plugins.flatMap((plugin) => {
     const { id } = plugin
@@ -69,7 +73,8 @@ export function mobilePagesOf(plugins: readonly PluginInfo[]): MobilePage[] {
     const on = { ...plugin, id }
     const pagesIn = (surface: Surface, all: { [name in string]?: { title: string; mobile?: boolean } }) =>
       Object.entries(all).flatMap(([name, page]) => (page?.mobile === true ? [{ plugin: on, surface, name, title: page.title }] : []))
-    return [...pagesIn('panel', plugin.panels), ...pagesIn('tab', plugin.tabs)]
+    const panels = pagesIn('panel', plugin.panels)
+    return panels.length > 0 ? panels : pagesIn('tab', plugin.tabs)
   })
 }
 
