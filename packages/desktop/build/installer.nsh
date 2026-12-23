@@ -64,13 +64,15 @@
 ; the app's program can be opened for writing, which a running program
 ; cannot, and asks the user to close the app rather than ending anything.
 ;
+; A run that is not silent has a small window (FLOTI_SHOW_WINDOW), which says
+; which step it is at and stays until Floti's window is on screen
+; (flotiOpenApp). The installer opens the app itself, and quits before
+; electron-builder's own step would hide the window and open it.
+;
 ; An update runs this installer with electron-builder's --updated in place of
-; /S (`update_in_view` in the host's platform/installs/windows.rs). Its small
-; window (FLOTI_SHOW_WINDOW) then says which step it is at, and stays until the
-; new Floti's window is on screen (flotiOpenUpdated). Everything
-; after the window has come is answered as a silent run answers it: the user
-; has chosen the update already. The installer opens the app itself, and quits
-; before electron-builder's own step would hide the window and open it.
+; /S (`update_in_view` in the host's platform/installs/windows.rs). Everything
+; after the window has come is then answered as a silent run answers it: the
+; user has chosen the update already.
 ;
 ; The client folder is `host-client` in the desktop's data folder,
 ; %LOCALAPPDATA%\Floti\desktop (`clientFolder` in src/main/host/launcher.ts).
@@ -87,9 +89,7 @@
 !include "LogicLib.nsh"
 
 !ifndef BUILD_UNINSTALLER
-  ; "true" in an update that shows its window.
-  Var flotiUpdating
-  ; The text in the installer's window.
+  ; The text in the installer's window; empty in a silent run, which has none.
   Var flotiStatus
 !endif
 
@@ -232,7 +232,6 @@
     !insertmacro FLOTI_PLACE $2 60 42 180 4
 
     ${If} ${isUpdated}
-      StrCpy $flotiUpdating "true"
       SetSilent silent
       SendMessage $flotiStatus ${WM_SETTEXT} 0 "STR:Installing update${U+2026}"
     ${Else}
@@ -246,18 +245,18 @@
   ${EndIf}
 !macroend
 
-; How long an update's window waits for the new Floti's, in looks of 200 ms.
+; How long the installer's window waits for Floti's, in looks of 200 ms.
 !define FLOTI_WINDOW_LOOKS 100
 
 ; electron-builder puts this after its own variables and includes, which the
 ; function uses.
 !macro customHeader
   !ifndef BUILD_UNINSTALLER
-    ; Opens the updated app, waits for its window, puts that in front and ends
+    ; Opens the installed app, waits for its window, puts that in front and ends
     ; the installer, whose own window goes with it. An app that shows no window
     ; in time is left to come up by itself. NSIS moves the bar with each step of
     ; a section, back and forth in a loop, and leaves it alone in a function.
-    Function flotiOpenUpdated
+    Function flotiOpenApp
       SendMessage $flotiStatus ${WM_SETTEXT} 0 "STR:Starting${U+2026}"
       FindWindow $0 "#32770" "" $HWNDPARENT
       GetDlgItem $0 $0 1004
@@ -368,8 +367,8 @@
   DetailPrint "Putting floti in %LOCALAPPDATA%\Programs\Floti\bin and setting up the host."
   nsExec::ExecToLog `"$INSTDIR\resources\floti.exe" install-self`
   Pop $0 ; the exit status, or "error" when it could not run
-  ${If} $flotiUpdating == "true"
-    Call flotiOpenUpdated
+  ${If} $flotiStatus != ""
+    Call flotiOpenApp
   ${EndIf}
 !macroend
 

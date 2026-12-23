@@ -449,7 +449,9 @@ folder (design I12, `src/main/dataFolder.ts`), so its Chromium profile and
   own check runs, which the macro still inserts, with the `getProcessInfo.nsh`
   include and `Var pid` that defining the macro drops. A silent install
   (`/S`) answers OK, as that check does, and so does an update that shows the
-  installer's window (`--updated`). The uninstaller runs the default
+  installer's window (`--updated`). Every run but a silent one shows that
+  window, opens Floti at the end and closes once Floti's window is on screen.
+  The uninstaller runs the default
   check alone. The decision is tested in `crates/host` (`update_stop.rs` and
   `tests/it/update_stop.rs`), `install-self` in `tests/it/install_self.rs`;
   nothing in the suite runs an installer. The release's dry run runs it for

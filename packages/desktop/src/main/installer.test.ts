@@ -56,13 +56,13 @@ describe('the Windows installer', () => {
     expect(code).toContain("$$_.Path.StartsWith('$INSTDIR\\', 'CurrentCultureIgnoreCase')")
   })
 
-  it('shows its window for an update the host runs, and quits before electron-builder would open the app again', () => {
+  it('keeps its window until it has opened the app, and quits before electron-builder would open the app again', () => {
     expect(host).toContain('const IN_VIEW: &str = "--updated";')
     const shown = macro('FLOTI_SHOW_WINDOW')
     // Never in a silent run; from there on an update asks nothing.
     expect(shown.trimStart()).toMatch(/^\$\{IfNot\} \$\{Silent\}\n/)
-    expect(shown).toMatch(/\$\{If\} \$\{isUpdated\}\s+StrCpy \$flotiUpdating "true"\s+SetSilent silent/)
-    expect(macro('customInstall')).toMatch(/\$\{If\} \$flotiUpdating == "true"\s+Call flotiOpenUpdated/)
+    expect(shown).toMatch(/\$\{If\} \$\{isUpdated\}\s+SetSilent silent/)
+    expect(macro('customInstall')).toMatch(/\$\{If\} \$flotiStatus != ""\s+Call flotiOpenApp/)
     const opened = macro('customHeader')
     expect(opened.match(/ExecShellAsUser/g)).toHaveLength(1)
     expect(opened).toMatch(/\bQuit\s+FunctionEnd/)
