@@ -10628,6 +10628,30 @@
       ],
       "type": "object"
     },
+    "SessionCommand": {
+      "description": "A command or a skill of a session.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "What is typed for it, without the slash.",
+          "type": "string"
+        },
+        "opensScreen": {
+          "description": "Whether what it does is seen or answered only in the session's\nterminal, such as a picker.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "opensScreen"
+      ],
+      "type": "object"
+    },
     "SessionConfirmAnswer": {
       "properties": {
         "agreed": {
@@ -14737,6 +14761,20 @@
       },
       "response": {
         "$ref": "#/$defs/CloseSessionResult"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "session:commands",
+      "request": {
+        "$ref": "#/$defs/HostSessionKey"
+      },
+      "response": {
+        "items": {
+          "$ref": "#/$defs/SessionCommand"
+        },
+        "type": "array"
       }
     },
     {

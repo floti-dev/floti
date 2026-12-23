@@ -1345,6 +1345,19 @@
         "$ref": "#/$defs/CloseSessionResult"
       }
     },
+    "session:commands": {
+      "capability": null,
+      "kind": "request",
+      "request": {
+        "$ref": "#/$defs/HostSessionKey"
+      },
+      "response": {
+        "items": {
+          "$ref": "#/$defs/SessionCommand"
+        },
+        "type": "array"
+      }
+    },
     "session:confirm": {
       "capability": null,
       "event": {
@@ -11654,6 +11667,27 @@
       },
       "required": [
         "id"
+      ],
+      "type": "object"
+    },
+    "SessionCommand": {
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "opensScreen": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "opensScreen"
       ],
       "type": "object"
     },
