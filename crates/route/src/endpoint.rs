@@ -183,7 +183,13 @@ mod tests {
             SecretKey::from_bytes(&key).public()
         );
         assert_eq!(from_hex(&address.secret), Ok(secret));
-        for text in ["", "zz", &"g".repeat(64), &"a".repeat(63), &"\u{e9}".repeat(32)] {
+        for text in [
+            "",
+            "zz",
+            &"g".repeat(64),
+            &"a".repeat(63),
+            &"\u{e9}".repeat(32),
+        ] {
             assert_eq!(from_hex(text), Err(BadAddress), "{text}");
         }
         assert_eq!(relay_urls(&[]), Err(BadAddress));
