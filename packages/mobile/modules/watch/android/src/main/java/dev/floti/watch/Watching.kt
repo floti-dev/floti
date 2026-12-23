@@ -23,6 +23,8 @@ internal object Watching {
   /** The keystore and the disk, one thing after another. */
   private val work = Executors.newSingleThreadExecutor()
   private var started = false
+  /** The core has what is kept. Only [work] has it. */
+  private var planned = false
   private var front = false
   private var service: WatchService? = null
   private var text = "Reconnecting"
@@ -45,7 +47,9 @@ internal object Watching {
     front = toFront
     ready()
     Core.front(front)
-    if (front) service?.leave() else start()
+    if (!front) return start()
+    service?.leave()
+    Alarm.cancel(app)
   }
 
   /** Has the core running, with what it is to watch. */
@@ -53,22 +57,31 @@ internal object Watching {
     if (started) return
     started = true
     Core.start(Phone(app, shown), kept.marks)
-    work.execute {
-      if (!kept.on) return@execute
-      runCatching { check(Core.plan(kept.load())) }.onFailure {
-        // It cannot be opened again, so the user turns it on again.
-        Log.w(TAG, "could not read what to watch: ${it.javaClass.simpleName}")
-        forget()
-        changed()
-      }
-    }
+    readPlan()
   }
+
+  /**
+   * Gives the core what is kept, where it has not got it. The keystore may
+   * refuse for a while, so it is tried again at each tick, and the app hands
+   * it over anew when it starts.
+   */
+  private fun readPlan() =
+    work.execute {
+      if (planned || !kept.on) return@execute
+      runCatching { check(Core.plan(kept.load())) }
+        .onSuccess { planned = true }
+        .onFailure { Log.w(TAG, "could not read what to watch: ${it.javaClass.simpleName}") }
+    }
 
   /** Starts the service, where it is to run and does not. */
   fun start() {
     if (!runs || service != null) return
     runCatching { ContextCompat.startForegroundService(app, Intent(app, WatchService::class.java)) }
-      .onFailure { Log.w(TAG, "could not start the service: ${it.javaClass.simpleName}") }
+      .onFailure {
+        Log.w(TAG, "could not start the service: ${it.javaClass.simpleName}")
+        // The alarm tries again: the system lets one start it at times it lets nothing else.
+        Alarm.set(app)
+      }
   }
 
   /** The service was started. False when it is to stop again: what it is for may be over by now. */
@@ -86,9 +99,10 @@ internal object Watching {
 
   /** The alarm rang. */
   fun tick() {
-    val service = service ?: return start()
+    if (service == null) return start()
+    readPlan()
     Core.tick()
-    service.setAlarm()
+    Alarm.set(app)
   }
 
   fun entry() = shown.standing(text)
@@ -105,6 +119,7 @@ internal object Watching {
     work.submit {
       kept.save(plan)
       check(Core.plan(plan)) { "the core cannot read it" }
+      planned = true
     }.get()
   }
 
@@ -114,6 +129,7 @@ internal object Watching {
       forget()
       main.post {
         service?.leave()
+        Alarm.cancel(app)
         done()
       }
     }
@@ -123,6 +139,7 @@ internal object Watching {
 
   private fun forget() {
     kept.delete()
+    planned = false
     Core.plan(null)
     shown.takeAllDown()
   }

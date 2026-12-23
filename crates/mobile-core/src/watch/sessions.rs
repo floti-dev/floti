@@ -72,6 +72,10 @@ impl View {
         }
     }
 
+    pub fn has_list(&self) -> bool {
+        self.records.is_some()
+    }
+
     /// Whether the list is worth asking for again, for the name of what a
     /// person may now be told of.
     pub fn active(&mut self, activity: &Payload) -> bool {

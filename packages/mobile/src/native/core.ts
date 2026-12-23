@@ -208,6 +208,8 @@ class CoreLink implements Link {
   close(): void {
     if (this.#closed) return
     this.#closed = true
+    // Before anything else asks which connection there is.
+    this.#connection?.leave()
     // It ends whether or not its last bytes could be sent.
     this.#connection?.close().catch(() => {})
   }

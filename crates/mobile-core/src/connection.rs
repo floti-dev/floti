@@ -149,7 +149,7 @@ pub(crate) struct Shared {
     /// Told when there may be something to send, or nothing more to.
     outgoing: Notify,
     states: Mutex<Sender<ConnectionState>>,
-    /// How many messages have come from the host.
+    /// Counts whatever comes from the host.
     heard: AtomicU64,
 }
 
@@ -361,6 +361,12 @@ impl Connection {
     /// died says nothing. [`probe`](Self::probe) asks the host.
     pub fn is_open(&self) -> bool {
         matches!(*self.shared.lock(), Phase::Ready(_))
+    }
+
+    /// Has it ended from here on, before [`close`](Self::close) says goodbye:
+    /// nobody is given it any more.
+    pub fn leave(&self) {
+        self.shared.end(CloseReason::ByApp);
     }
 
     /// How long each step of connecting took, or has until now.
@@ -581,6 +587,35 @@ impl Connection {
         ConnectError::Closed {
             at: self.at.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+impl Connection {
+    /// One that is open, to a host that says nothing.
+    pub(crate) fn opened(maker: Maker) -> Arc<Self> {
+        struct NoKey;
+        #[async_trait::async_trait]
+        impl SshSigner for NoKey {
+            async fn sign(&self, _data: Vec<u8>) -> Result<Vec<u8>, crate::error::SignError> {
+                unreachable!("nothing logs in")
+            }
+        }
+        let options = ConnectOptions {
+            host: "studio".to_owned(),
+            port: 22,
+            user: "me".to_owned(),
+            ssh_public_point: Vec::new(),
+            device_key: Vec::new(),
+            device_name: None,
+            capabilities: Vec::new(),
+            pins: Pins::default(),
+            floti_path: None,
+            host_id: None,
+        };
+        let (connection, _told) = Self::to_make(options, Arc::new(NoKey), maker);
+        *connection.shared.lock() = Phase::Ready(Box::default());
+        connection
     }
 }
 
@@ -886,15 +921,15 @@ fn device_key_pair(bytes: &[u8]) -> Result<KeyPair, ConnectError> {
 /// Reads until the connection ends, and says how it did.
 async fn read(mut incoming: Incoming, shared: Arc<Shared>) {
     let reason = loop {
-        match incoming.next().await {
-            Ok(Some(message)) => {
-                shared.heard.fetch_add(1, Ordering::Relaxed);
-                match shared.with(|router| router.receive(message)) {
-                    Some(Ok(())) => {}
-                    Some(Err(reason)) => break CloseReason::Lost { reason },
-                    None => return,
-                }
-            }
+        let heard = || {
+            shared.heard.fetch_add(1, Ordering::Relaxed);
+        };
+        match incoming.next(heard).await {
+            Ok(Some(message)) => match shared.with(|router| router.receive(message)) {
+                Some(Ok(())) => {}
+                Some(Err(reason)) => break CloseReason::Lost { reason },
+                None => return,
+            },
             Ok(None) if incoming.closed_by_host() => break CloseReason::HostClosed,
             Ok(None) => {
                 break CloseReason::Lost {

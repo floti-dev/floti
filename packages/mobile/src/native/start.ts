@@ -52,5 +52,7 @@ export async function startHosts(): Promise<HostsRuntime> {
   })
   hosts = await Hosts.open(ports, phone)
   if (missed) hosts.phoneChanged(missed)
+  // What notifies keeps a copy, which an earlier version of the app may have written.
+  void notifying.hostsChanged()
   return hosts
 }

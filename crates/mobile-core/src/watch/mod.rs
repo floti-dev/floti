@@ -8,7 +8,8 @@
 //!   so what was so then is not told later.
 //! - With the switch off it does nothing, and the app's connections are left as
 //!   they are when it goes behind.
-//! - Nothing here keeps time. The phone sleeps, and wakes it with
+//! - But for one attempt soon after a connection was lost, nothing here keeps
+//!   time. The phone sleeps, and wakes it with
 //!   [`tick`](Watch::tick), a change of [`network`](Watch::network) or the
 //!   bytes a host sends. For as long as each takes, [`Phone::awake`] holds the
 //!   phone awake.
@@ -33,6 +34,7 @@ use floti_protocol::channels::sessions::{
     SessionActivityChanged, SessionExit, SessionList, SessionsOverviewChanged,
 };
 use serde::Deserialize;
+use tokio::sync::Notify;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::AbortHandle;
 
@@ -49,6 +51,10 @@ pub use rules::Kind;
 use rules::{Change, Rules, Session};
 use sessions::View;
 
+/// How long after the first attempt to have a lost connection back failed it is
+/// tried once more: a host that was updated is back by then.
+const SOON: Duration = Duration::from_secs(30);
+
 /// How long a host has to answer when it is asked whether it is still there,
 /// and to give its list.
 const ANSWER: Duration = Duration::from_secs(10);
@@ -63,7 +69,8 @@ pub trait Phone: Send + Sync + 'static {
     /// What the service's own entry says from here on.
     fn standing(&self, text: &str);
 
-    /// Keeps the phone awake, or lets it sleep.
+    /// Keeps the phone awake for what begins now, though it may be awake
+    /// already, or lets it sleep.
     fn awake(&self, awake: bool);
 }
 
@@ -134,6 +141,11 @@ enum Told {
         error: ConnectError,
         held: Held,
     },
+    /// It is time to try this host once more.
+    Soon {
+        host: String,
+        held: Held,
+    },
     /// What following connection `number` of `host` came to.
     Followed {
         host: String,
@@ -144,7 +156,12 @@ enum Told {
 }
 
 enum Followed {
-    Seen { sessions: Vec<Session>, gap: bool },
+    Seen {
+        sessions: Vec<Session>,
+        gap: bool,
+    },
+    /// It is connected, and has not given its list.
+    Unlisted,
     Ended,
 }
 
@@ -239,9 +256,7 @@ impl Awake {
     fn hold(&self) -> Held {
         let mut held = self.0.held.lock().unwrap_or_else(PoisonError::into_inner);
         *held += 1;
-        if *held == 1 {
-            self.0.phone.awake(true);
-        }
+        self.0.phone.awake(true);
         Held(Arc::clone(&self.0))
     }
 }
@@ -269,8 +284,10 @@ struct Reach {
 /// The connection of a host that is followed.
 struct Following {
     number: u64,
-    /// It has told of all its sessions.
-    seen: bool,
+    /// It has told of all its sessions, or is slow to.
+    settled: bool,
+    /// Has it asked again for a list it did not give.
+    ask_again: Arc<Notify>,
     task: AbortHandle,
 }
 
@@ -341,6 +358,7 @@ impl Watching {
                 error,
                 held: _held,
             } => self.not_made(&host, &error),
+            Told::Soon { host, held: _held } => self.reach(&host),
             Told::Followed {
                 host,
                 number,
@@ -402,6 +420,13 @@ impl Watching {
         for host in hosts {
             if let Some(connection) = OPEN.open(&host) {
                 self.ask(connection);
+                let following = self
+                    .hosts
+                    .get(&host)
+                    .and_then(|reach| reach.following.as_ref());
+                if let Some(following) = following {
+                    following.ask_again.notify_one();
+                }
             } else if (self.hosts.get_mut(&host)).is_some_and(|reach| reach.pace.tick()) {
                 self.reach(&host);
             }
@@ -459,15 +484,18 @@ impl Watching {
             if (reach.following.as_ref()).is_some_and(|following| following.number == number) {
                 return;
             }
+            let ask_again = Arc::new(Notify::new());
             let following = follow(
                 connection,
+                Arc::clone(&ask_again),
                 host.to_owned(),
                 self.tell.clone(),
                 self.awake.clone(),
             );
             let following = Following {
                 number,
-                seen: false,
+                settled: false,
+                ask_again,
                 task: RUNTIME.spawn(following).abort_handle(),
             };
             if let Some(before) = reach.following.replace(following) {
@@ -498,8 +526,16 @@ impl Watching {
         reach.making = None;
         if only_the_person_can_fix(error) {
             reach.stopped = true;
-        } else {
-            reach.pace.failed();
+        } else if reach.pace.failed() {
+            let (tell, awake, host) = (self.tell.clone(), self.awake.clone(), host.to_owned());
+            let waiting = self.awake.hold();
+            RUNTIME.spawn(async move {
+                tokio::time::sleep(SOON).await;
+                let held = awake.hold();
+                drop(waiting);
+                // An error is a process that is ending.
+                let _ = tell.send(Told::Soon { host, held });
+            });
         }
     }
 
@@ -514,11 +550,12 @@ impl Watching {
         };
         match what {
             Followed::Seen { sessions, gap } => {
-                following.seen = true;
+                following.settled = true;
                 let changes = self.rules.observe(host, &sessions, gap, !self.front);
                 self.show(host, changes);
                 self.save();
             }
+            Followed::Unlisted => following.settled = true,
             Followed::Ended => {
                 reach.following = None;
                 if OPEN.open(host).is_some() || (!self.front && reach.pace.lost()) {
@@ -571,9 +608,10 @@ impl Watching {
     }
 
     fn say_standing(&mut self) {
-        let watched = |reach: &&Reach| reach.following.as_ref().is_some_and(|each| each.seen);
+        let watched = |reach: &&Reach| reach.following.as_ref().is_some_and(|each| each.settled);
+        let stopped = !self.hosts.is_empty() && self.hosts.values().all(|reach| reach.stopped);
         let text = match self.hosts.values().filter(watched).count() {
-            0 if self.hosts.values().all(|reach| reach.stopped) => "Open Floti to reconnect".into(),
+            0 if stopped => "Open Floti to reconnect".into(),
             0 => "Reconnecting".into(),
             1 => "Watching 1 computer".into(),
             computers => format!("Watching {computers} computers"),
@@ -697,9 +735,11 @@ impl Drop for Channel {
 }
 
 /// Tells of `host`'s sessions on `connection`, each time they change, until it
-/// ends.
+/// ends. A list the host did not give is asked for with the next change, and
+/// `ask_again`.
 async fn follow(
     connection: Arc<Connection>,
+    ask_again: Arc<Notify>,
     host: String,
     tell: UnboundedSender<Told>,
     awake: Awake,
@@ -729,9 +769,20 @@ async fn follow(
     let mut opening = Some(awake.hold());
     if let Some(list) = list(&connection).await {
         view.listed(&list);
+    } else if connection.is_open() {
+        say(Followed::Unlisted, awake.hold());
+        drop(opening.take());
     }
     loop {
         let (update, about) = tokio::select! {
+            () = ask_again.notified(), if !view.has_list() => {
+                let held = awake.hold();
+                if let Some(list) = list(&connection).await {
+                    view.listed(&list);
+                }
+                tell_of(&view, &mut gap, held, &say);
+                continue;
+            }
             update = activity.next() => (update, About::Activity),
             update = overview.next() => (update, About::Overview),
             update = exits.next() => (update, About::Exits),
@@ -766,15 +817,25 @@ async fn follow(
             | (Update::Ended(_), About::Exits) => false,
             (_, About::Exits) => true,
         };
-        if ask && let Some(list) = list(&connection).await {
+        if (ask || !view.has_list())
+            && let Some(list) = list(&connection).await
+        {
             view.listed(&list);
         }
-        if let Some(sessions) = view.sessions() {
-            let gap = std::mem::take(&mut gap);
-            say(Followed::Seen { sessions, gap }, held);
+        if tell_of(&view, &mut gap, held, &say) {
             drop(opening.take());
         }
     }
+}
+
+/// Says what `view` has of every session. False while it has not all of it.
+fn tell_of(view: &View, gap: &mut bool, held: Held, say: &impl Fn(Followed, Held)) -> bool {
+    let Some(sessions) = view.sessions() else {
+        return false;
+    };
+    let gap = std::mem::take(gap);
+    say(Followed::Seen { sessions, gap }, held);
+    true
 }
 
 #[derive(Clone, Copy)]

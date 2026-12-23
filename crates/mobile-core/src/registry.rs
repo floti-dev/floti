@@ -129,3 +129,39 @@ pub fn held_connection(
     let connection = OPEN.open(&host_id)?;
     connection.hand_to(listener).then_some(connection)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOST: &str = "studio";
+
+    #[test]
+    fn the_watch_adds_none_in_front_and_none_beside_one_that_is_open() {
+        let registry = Registry::new();
+        let watchs = Connection::opened(Maker::Watch);
+        assert!(!registry.made(HOST, &watchs));
+        registry.set_front(false);
+        assert!(registry.made(HOST, &watchs));
+        assert!(!registry.made(HOST, &Connection::opened(Maker::Watch)));
+        assert_eq!(registry.all_open().len(), 1);
+
+        watchs.leave();
+        assert!(registry.open(HOST).is_none());
+        let next = Connection::opened(Maker::Watch);
+        assert!(registry.made(HOST, &next));
+        let open = registry.open(HOST).unwrap();
+        assert_eq!(open.number(), next.number());
+    }
+
+    #[test]
+    fn the_apps_new_connection_is_held_beside_the_one_it_races() {
+        let registry = Registry::new();
+        let old = Connection::opened(Maker::App);
+        let new = Connection::opened(Maker::App);
+        assert!(registry.made(HOST, &old) && registry.made(HOST, &new));
+        assert_eq!(registry.open(HOST).unwrap().number(), new.number());
+        new.leave();
+        assert_eq!(registry.open(HOST).unwrap().number(), old.number());
+    }
+}

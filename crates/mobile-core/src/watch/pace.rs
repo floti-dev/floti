@@ -1,5 +1,6 @@
 //! When a computer that is away is tried again, counted in ticks: a phone that
-//! sleeps has no other time.
+//! sleeps has no other time. Only a connection that was just lost is tried once
+//! more before the next, as a host that is updated is back in moments.
 
 /// How many ticks are waited for after each failure in a row, the last for
 /// each after it. A tick is five minutes, so the longest wait is 15.
@@ -11,6 +12,8 @@ pub(super) struct Pace {
     ticks: u32,
     /// A connection was made again at once since the last tick.
     again: bool,
+    /// The attempt under way is the one made at once.
+    at_once: bool,
 }
 
 impl Pace {
@@ -19,10 +22,12 @@ impl Pace {
         *self = Self::default();
     }
 
-    /// An attempt failed.
-    pub fn failed(&mut self) {
+    /// An attempt failed. Whether to try once more soon, and not only at a
+    /// tick.
+    pub fn failed(&mut self) -> bool {
         self.ticks = WAITS[self.failures.min(WAITS.len() - 1)];
         self.failures += 1;
+        std::mem::take(&mut self.at_once)
     }
 
     /// A connection ended. Whether to make another at once: one that ends
@@ -31,6 +36,7 @@ impl Pace {
         self.failures = 0;
         let first = !std::mem::replace(&mut self.again, true);
         self.ticks = u32::from(!first);
+        self.at_once = first;
         first
     }
 
@@ -66,5 +72,16 @@ mod tests {
         assert!(!pace.lost() && !pace.lost());
         assert!(pace.tick());
         assert!(pace.lost());
+    }
+
+    #[test]
+    fn a_host_that_was_just_lost_is_tried_once_more_soon() {
+        let mut pace = Pace::default();
+        assert!(!pace.failed());
+        assert!(pace.lost());
+        assert!(pace.failed());
+        assert!(!pace.failed());
+        assert!(!pace.lost());
+        assert!(!pace.failed());
     }
 }

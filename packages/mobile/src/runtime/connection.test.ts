@@ -384,6 +384,62 @@ test('a connection that was made behind and has died since is replaced', async (
   expect(made.closed).toBe(true)
 })
 
+test('a connection that was made behind is taken by an app that waits for the user, whose next try makes no second', async () => {
+  const { connector, world, state } = begin()
+  await world.link.fail(KEY_REFUSED)
+  expect(state()).toMatchObject({ state: 'offline', retries: false })
+  connector.phoneChanged({ inFront: false, network: WIFI })
+  world.madeBehind = true
+  connector.phoneChanged({ inFront: true, network: WIFI })
+  expect(state().state).toBe('online')
+  connector.retry()
+  expect(world.links).toHaveLength(2)
+})
+
+test('an app that waits for the user and has no connection behind goes on waiting', async () => {
+  const { connector, world, state } = begin()
+  await world.link.fail(KEY_REFUSED)
+  connector.phoneChanged({ inFront: false, network: WIFI })
+  connector.phoneChanged({ inFront: true, network: WIFI })
+  expect(state()).toMatchObject({ state: 'offline', retries: false })
+  expect(world.links).toHaveLength(1)
+})
+
+test('trying again goes on with a connection there is', async () => {
+  const { connector, world, state } = begin()
+  await world.link.fail(KEY_REFUSED)
+  world.madeBehind = true
+  connector.retry()
+  expect(state().state).toBe('online')
+  expect(world.link.probes).toHaveLength(1)
+})
+
+test('a network that comes back after the app goes on with the connection made behind', async () => {
+  const { connector, world, first, state } = await online()
+  connector.phoneChanged({ inFront: false, network: WIFI })
+  connector.phoneChanged({ inFront: false, network: NONE })
+  world.madeBehind = true
+  connector.phoneChanged({ inFront: true, network: NONE })
+  expect(state()).toMatchObject({ state: 'offline', problem: { kind: 'noNetwork' } })
+  connector.phoneChanged({ inFront: true, network: MOBILE })
+  expect(first.closed).toBe(true)
+  expect(state().state).toBe('online')
+  expect(world.links).toHaveLength(2)
+  expect(world.link.probes).toHaveLength(1)
+})
+
+test('a connection made behind ends with its host, and when the host is somewhere else', async () => {
+  for (const end of ['stop', 'startOver'] as const) {
+    const { connector, world } = begin()
+    await world.link.fail(KEY_REFUSED)
+    world.madeBehind = true
+    connector[end]()
+    expect(world.links[1]?.closed).toBe(true)
+    // The one there is now goes to the new place.
+    expect(world.links).toHaveLength(end === 'stop' ? 2 : 3)
+  }
+})
+
 test('an app that starts goes on with the connection there is, and one behind takes none', () => {
   const start = (phone: Phone) => {
     const world = new World()

@@ -42,8 +42,9 @@ interface Live {
  * - Coming to the front with a connection from before, it is asked whether it
  *   still answers and raced by a new one: the first good one is kept and the
  *   other closed.
- * - Coming to the front without one, or started there, it goes on with one that
- *   was made for the notifications meanwhile, asked and raced the same way.
+ * - Without one, it goes on with one that was made for the notifications while
+ *   it was behind, whatever it waited for, asked and raced the same way. It
+ *   looks for that before each attempt, so there is one connection to a host.
  * - One that is made and then says nothing is ended by `unanswered()`.
  * - What only the user can fix waits for `retry()`, or for `letIn()` where the
  *   phone's key is what is missing.
@@ -101,7 +102,7 @@ export class Connector {
 
   /** Connects, unless the phone is without a network or the app is behind. */
   start(): void {
-    this.#takeOrTry()
+    this.#try()
   }
 
   /** The user asked: whatever it waits for, it tries now, afresh where it has not got in yet. */
@@ -144,6 +145,7 @@ export class Connector {
   /** Where the host is has changed: what there is goes to the old place. */
   startOver(): void {
     this.#drop()
+    this.#letGo()
     this.#failures = 0
     this.#last = null
     this.#sshHostKey = null
@@ -167,10 +169,13 @@ export class Connector {
     }
     const moved = !before.network.connected || before.network.via !== phone.network.via
     if (!moved && before.inFront) return
-    if (this.#waitsForTheUser()) return
+    if (this.#waitsForTheUser()) {
+      // It may have been put right on the computer, and connected behind.
+      this.#take()
+      return
+    }
     this.#failures = 0
     if (this.#live) this.#race(this.#live)
-    else if (!before.inFront) this.#takeOrTry()
     else this.#try()
   }
 
@@ -178,6 +183,7 @@ export class Connector {
   stop(): void {
     this.#stopped = true
     this.#drop()
+    this.#letGo()
   }
 
   #waitsForTheUser(): boolean {
@@ -195,25 +201,32 @@ export class Connector {
     }
     // Behind, it is on its way too: it goes on once the app is in front.
     this.state.set({ state: 'connecting', step: 'reaching', after: this.#last })
-    if (!inFront) return
+    if (!inFront || this.#take()) return
     this.#dial()
   }
 
-  /** Goes on with the connection there is, or makes one. */
-  #takeOrTry(): void {
-    const { network, inFront } = this.#phone
+  /** Goes on with the connection that was made behind. False when there is none. */
+  #take(): boolean {
     const events: LinkEvents = {
       loggedIn: () => {},
       closed: (problem) => {
         if (this.#live && this.#live.link === made?.link) this.#ended(problem)
       }
     }
-    const made = inFront && network.connected && !this.#stopped ? this.options.held(this.options.target().host, events) : null
-    if (!made) return this.#try()
+    const made = this.options.held(this.options.target().host, events)
+    if (!made) return false
+    this.#adding?.abort()
+    this.#adding = null
     this.options.learned(made.known)
     const live = { link: made.link, welcome: made.welcome, since: this.options.clock.now() }
     this.#install(live)
     this.#race(live)
+    return true
+  }
+
+  /** Ends the connection that was made behind: it goes to where the host was. */
+  #letGo(): void {
+    this.options.held(this.options.target().host, { loggedIn: () => {}, closed: () => {} })?.link.close()
   }
 
   /** Begins an attempt, in place of any there is. */
