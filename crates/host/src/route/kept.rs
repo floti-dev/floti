@@ -63,11 +63,21 @@ impl Kept {
 
     /// Makes another and keeps it at `path` in place of what is there.
     pub fn replace(path: &Path) -> Result<Self> {
-        let made = Self::make()?;
-        let mut bytes = [made.key, made.secret].concat();
+        Self::make()?.written(path)
+    }
+
+    /// The same key with another secret, kept at `path` in place of this.
+    pub fn with_new_secret(&self, path: &Path) -> Result<Self> {
+        let mut made = Self::make()?;
+        made.key = self.key;
+        made.written(path)
+    }
+
+    fn written(self, path: &Path) -> Result<Self> {
+        let mut bytes = [self.key, self.secret].concat();
         let written = Native.write(path, &bytes);
         bytes.zeroize();
-        written.map(|()| made)
+        written.map(|()| self)
     }
 }
 
@@ -77,15 +87,15 @@ mod tests {
     use crate::testkit::TestDirs;
 
     #[test]
-    fn an_address_is_made_once_read_back_owner_only_and_replaced_whole() {
+    fn an_address_is_made_once_read_back_owner_only_and_replaced() {
         let dirs = TestDirs::new();
         let path = dirs.data.join("a route.key");
         let made = Kept::load_or_make(&path).unwrap();
         assert!(Kept::load_or_make(&path).unwrap() == made);
         assert!(Native.owner_only(&path).unwrap());
 
-        let next = Kept::replace(&path).unwrap();
-        assert!(next.key != made.key && next.secret != made.secret);
+        let next = made.with_new_secret(&path).unwrap();
+        assert!(next.key == made.key && next.secret != made.secret);
         assert!(Kept::load_or_make(&path).unwrap() == next);
         assert_eq!(format!("{next:?}"), "Kept(..)");
     }

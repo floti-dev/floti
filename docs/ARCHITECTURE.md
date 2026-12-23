@@ -440,9 +440,18 @@ publishing, port mapping or metrics. `crates/host/src/route` is the host's:
   address names every relay the host may use, so a host that moves to another is
   still found. The two ends meet at the relay and go on directly where a way is
   found, without the connection noticing.
-- A connection carries one stream: the address's secret, then SSH. The host
-  answers the secret once this computer's SSH server has taken the connection
-  at `reachSshPort`. What must hold is in SECURITY.md.
+- A connection carries one stream, and names what it is for (its ALPN). For SSH
+  (`floti/ssh/1`) that is the address's secret, then SSH. The host answers the
+  secret once this computer's SSH server has taken the connection at
+  `reachSshPort`.
+- For the host itself (`floti/host/1`) it is one byte, with the secret of a code
+  where the phone has one, then the protocol as on the local socket, the Noise
+  handshake first. The route hands the stream to the server (`Door` in
+  `route/door.rs`), which serves it as any other connection from another
+  computer once the phone's key is let in. Until then the route's limits on
+  callers hold. A refusal is said by the code the connection is closed with
+  (`HostWire`).
+- What must hold on both is in SECURITY.md.
 - A lost relay, another network and a computer that slept are iroh's to recover
   from; an endpoint that could not be opened is tried again every 15 s.
 - An end that falls silent is let go after 30 s by the other. On a phone whose
@@ -452,6 +461,24 @@ publishing, port mapping or metrics. `crates/host/src/route` is the host's:
 - A host the app started stays while it is on, with nobody attached. On Windows
   nothing starts a host at sign-in, so after a restart the computer is reached
   again once Floti was opened there.
+
+## A phone added by a code
+
+`crates/host/src/phones` keeps the phones that come by the host's own door, and
+the codes that add them. The rules are in
+[SECURITY.md](SECURITY.md#a-phone-added-by-a-code).
+
+- `phones:code` answers a code as text and as the rows of modules of its QR code,
+  made once by the host for the desktop to paint and `floti phone add` to print.
+  It turns `reachAnywhere` on. `phones:codeEnd`, another `phones:code` or the end
+  of the connection ends it. `floti-protocol`'s `phone_code` writes and reads the
+  text, on both ends.
+- `phones:state` is the list, whole on every change. A new phone is on it once it
+  has said its name in its `hello`; one that comes with a code again is added
+  again, with a new `addedAt`. `phones:remove` takes one off.
+- The route's key outlives the setting being off and New address, which replaces
+  only the secret for SSH, on the endpoint that is open. A phone that was added
+  finds the host after either.
 
 ## Notifications sent to a phone
 

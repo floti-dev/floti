@@ -129,6 +129,9 @@ rmcp = { version = "3.8", default-features = false, features = [
     "server",
     "transport-streamable-http-server",
 ] }
+# The QR code a phone is added by, as rows of modules: none of its features,
+# which draw it as an image.
+qrcode = { version = "0.15", default-features = false }
 # Bundled, so the host needs no SQLite on the machine and every OS runs the
 # same version.
 rusqlite = { version = "0.41", features = ["bundled"] }

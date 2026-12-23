@@ -23,7 +23,7 @@ use floti_protocol::Message;
 use floti_protocol::channel::{EventChannel, from_payload};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::route::{
-    RouteAddress, RouteNewAddress, RouteState, RouteStateChanged,
+    RouteAddress, RouteNewAddress, RouteState, RouteStateChanged, RouteWire,
 };
 use floti_protocol::channels::sessions::SessionList;
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
@@ -255,7 +255,7 @@ async fn a_phone_talks_to_the_host_through_a_relay_and_who_lacks_the_secret_reac
 async fn callers_who_say_nothing_do_not_keep_a_phone_out() {
     let mut world = World::start().await;
     let address = world.address();
-    let strangers = Strangers::come(&address, UNPROVEN_MAX).await;
+    let strangers = Strangers::come(&address, RouteWire::PROTOCOL, UNPROVEN_MAX).await;
     let reached = world.dial(&address).await;
     assert_eq!(reached.as_ref().map(|_| ()), Ok(()));
     // The one who had been there longest made room.
@@ -275,21 +275,14 @@ async fn a_new_address_and_turning_it_off_end_what_was_carried_and_a_restart_kee
 
     let answered = world.client.request::<RouteNewAddress>(&()).await.unwrap();
     let next = answered.address.expect("a new address");
-    assert!(next.key != first.key && next.secret != first.secret);
+    assert!(next.key == first.key && next.secret != first.secret);
+    assert!(answered.joined, "the endpoint stays");
     world
         .until(|state| state.joined && state.address.as_ref() == Some(&next))
         .await;
     ends(&mut before).await;
-    // What the old one held opens nothing: neither its secret at the new key,
-    // nor the whole of it, which is still being dialled when this test ends
-    // or has failed by then.
-    let half_old = RouteAddress {
-        secret: first.secret.clone(),
-        ..next.clone()
-    };
-    let refused = world.dial(&half_old).await.map(drop);
+    let refused = world.dial(&first).await.map(drop);
     assert_eq!(refused, Err(DialError::Refused));
-    let old = tokio::spawn(async move { dial(&first).await.map(drop) });
     let mut now = world.dial(&next).await.map_err(|e| e.to_string()).unwrap();
 
     let turn = |on| HostSettingsPatch {
@@ -331,11 +324,6 @@ async fn a_new_address_and_turning_it_off_end_what_was_carried_and_a_restart_kee
 
     // The three that had the address of their time, and nobody else.
     assert_eq!(world.sshd.taken(), 3);
-    if old.is_finished() {
-        assert_eq!(old.await.unwrap(), Err(DialError::NotReached));
-    } else {
-        old.abort();
-    }
 
     // A computer whose SSH server is off says so rather than nothing.
     world.sshd.serving.abort();

@@ -1189,9 +1189,10 @@ about the user's own `gh`: Floti no longer runs it.
 - **A relay** is contacted only by a host whose `reachAnywhere` setting is on,
   which it is not until the user turns it on: all of iroh's public ones, to find
   the nearest and stay connected to it, or only the user's own (`reachRelay`).
-  Each one contacted sees the computer's address. The one in use carries a phone's connection to the computer's
-  SSH server, encrypted between the two, and sees which addresses talk and how
-  much. No address is published, no port is mapped on the router, and nothing is
+  Each one contacted sees the computer's address. The one in use carries a
+  phone's connection to the computer's SSH server or to the host itself,
+  encrypted between the two, and sees which addresses talk and how much. No
+  address is published, no port is mapped on the router, and nothing is
   measured for anybody but the host itself
   ([SECURITY.md](SECURITY.md#reaching-a-computer-from-anywhere)).
 - **The push relay** (`pushRelay`, `https://push.floti.dev` unless the user
