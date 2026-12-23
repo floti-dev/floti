@@ -1,5 +1,5 @@
 import type { Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { type AddKey, type Clock, type Dial, type KnownHost, type Link, type LinkEvents, type Network, NotConnected } from './ports'
+import { type AddKey, type Clock, type Dial, type Held, type KnownHost, type Link, type LinkEvents, type Network, NotConnected } from './ports'
 import { onlyTheUserCanFix, waitAfter } from './retries'
 import { Cell } from './store'
 import type { Host, HostProblem, HostState, KeyFailure } from './types'
@@ -42,6 +42,8 @@ interface Live {
  * - Coming to the front with a connection from before, it is asked whether it
  *   still answers and raced by a new one: the first good one is kept and the
  *   other closed.
+ * - Coming to the front without one, or started there, it goes on with one that
+ *   was made for the notifications meanwhile, asked and raced the same way.
  * - One that is made and then says nothing is ended by `unanswered()`.
  * - What only the user can fix waits for `retry()`, or for `letIn()` where the
  *   phone's key is what is missing.
@@ -69,6 +71,7 @@ export class Connector {
     private readonly options: {
       readonly clock: Clock
       readonly dial: Dial
+      readonly held: Held
       readonly addKey: AddKey
       readonly phone: Phone
       /** Read at each attempt. */
@@ -98,7 +101,7 @@ export class Connector {
 
   /** Connects, unless the phone is without a network or the app is behind. */
   start(): void {
-    this.#try()
+    this.#takeOrTry()
   }
 
   /** The user asked: whatever it waits for, it tries now, afresh where it has not got in yet. */
@@ -167,6 +170,7 @@ export class Connector {
     if (this.#waitsForTheUser()) return
     this.#failures = 0
     if (this.#live) this.#race(this.#live)
+    else if (!before.inFront) this.#takeOrTry()
     else this.#try()
   }
 
@@ -193,6 +197,23 @@ export class Connector {
     this.state.set({ state: 'connecting', step: 'reaching', after: this.#last })
     if (!inFront) return
     this.#dial()
+  }
+
+  /** Goes on with the connection there is, or makes one. */
+  #takeOrTry(): void {
+    const { network, inFront } = this.#phone
+    const events: LinkEvents = {
+      loggedIn: () => {},
+      closed: (problem) => {
+        if (this.#live && this.#live.link === made?.link) this.#ended(problem)
+      }
+    }
+    const made = inFront && network.connected && !this.#stopped ? this.options.held(this.options.target().host, events) : null
+    if (!made) return this.#try()
+    this.options.learned(made.known)
+    const live = { link: made.link, welcome: made.welcome, since: this.options.clock.now() }
+    this.#install(live)
+    this.#race(live)
   }
 
   /** Begins an attempt, in place of any there is. */

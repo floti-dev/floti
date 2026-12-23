@@ -7,24 +7,28 @@ import {
   ConnectError,
   ConnectError_Tags,
   Connection,
+  type ConnectionLike,
+  type ConnectionListener,
   ConnectionState_Tags,
+  type Connected,
   OutOfDate,
   RequestError,
   RequestError_Tags,
   SignError,
   type SshSigner,
+  heldConnection,
   StreamEnd_Tags,
   SubscriptionEnd_Tags
 } from '../../modules/mobile-core/src'
 import { sshKey } from '../../modules/ssh-key/src'
-import { type AddKey, type Dial, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
+import { type AddKey, type Dial, type Held, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
 import type { StepTimes } from '../runtime/steps'
 import { type Host, type HostProblem, RequestFailed } from '../runtime/types'
 import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
 import { buffer, pack, unpack } from '../runtime/packed'
 
 /** What the app draws, by the protocol's names. */
-const CAPABILITIES = ['terminal', 'pluginPages']
+export const CAPABILITIES = ['terminal', 'pluginPages']
 
 /** The keystore, as the core asks it to sign an SSH login. */
 const signer: SshSigner = {
@@ -39,6 +43,13 @@ const signer: SshSigner = {
 
 /** The core's connections, as the runtime holds them. */
 export const dial: Dial = (host, known, events, sshHostKey) => new CoreLink(host, known, events, sshHostKey)
+
+export const held: Held = (host, events) => {
+  const connection = heldConnection(host.id, listenerOf(events))
+  const connected = connection?.connected()
+  if (!connection || !connected) return null
+  return { link: new CoreLink(host, null, events, null, connection), ...madeOf(connected) }
+}
 
 export const addKey: AddKey = async ({ address }, sshHostKey, password, signal) => {
   try {
@@ -61,16 +72,45 @@ export const addKey: AddKey = async ({ address }, sshHostKey, password, signal) 
   }
 }
 
+function listenerOf(events: LinkEvents): ConnectionListener {
+  return {
+    stateChanged: async (state) => {
+      if (state.tag === ConnectionState_Tags.LoggedIn) events.loggedIn()
+      if (state.tag !== ConnectionState_Tags.Closed) return
+      const { reason } = state.inner
+      if (reason.tag === CloseReason_Tags.HostClosed) events.closed({ kind: 'hostClosed' })
+      if (reason.tag === CloseReason_Tags.Lost) events.closed({ kind: 'lost', reason: reason.inner.reason })
+    }
+  }
+}
+
+function madeOf({ pins, fingerprints, flotiPath, welcomeJson }: Connected): { welcome: Welcome; known: KnownHost } {
+  const welcome = JSON.parse(welcomeJson) as Welcome
+  return {
+    welcome,
+    known: {
+      sshHostKey: pins.sshHostKey ?? '',
+      flotiHostKey: pins.flotiHostKey ?? '',
+      flotiPath: flotiPath ?? null,
+      facts: { ...fingerprints, version: welcome.hostVersion }
+    }
+  }
+}
+
 class CoreLink implements Link {
-  #connection: Connection | null = null
+  #connection: ConnectionLike | null
   #closed = false
 
   constructor(
     private readonly host: Host,
     private readonly known: KnownHost | null,
     private readonly events: LinkEvents,
-    private readonly sshHostKey: string | null
-  ) {}
+    private readonly sshHostKey: string | null,
+    /** One that is made already. */
+    made: ConnectionLike | null = null
+  ) {
+    this.#connection = made
+  }
 
   async connect(): Promise<{ welcome: Welcome; known: KnownHost }> {
     try {
@@ -90,33 +130,14 @@ class CoreLink implements Link {
             sshHostKey: this.known?.sshHostKey ?? this.sshHostKey ?? undefined,
             flotiHostKey: this.known?.flotiHostKey
           },
-          flotiPath: this.known?.flotiPath ?? undefined
+          flotiPath: this.known?.flotiPath ?? undefined,
+          hostId: this.host.id
         },
         signer,
-        {
-          stateChanged: async (state) => {
-            if (state.tag === ConnectionState_Tags.LoggedIn) this.events.loggedIn()
-            if (state.tag !== ConnectionState_Tags.Closed) return
-            const { reason } = state.inner
-            if (reason.tag === CloseReason_Tags.HostClosed) this.events.closed({ kind: 'hostClosed' })
-            if (reason.tag === CloseReason_Tags.Lost) {
-              this.events.closed({ kind: 'lost', reason: reason.inner.reason })
-            }
-          }
-        }
+        listenerOf(this.events)
       )
       this.#connection = connection
-      const { pins, fingerprints, flotiPath, welcomeJson } = await connection.connect()
-      const welcome = JSON.parse(welcomeJson) as Welcome
-      return {
-        welcome,
-        known: {
-          sshHostKey: pins.sshHostKey ?? '',
-          flotiHostKey: pins.flotiHostKey ?? '',
-          flotiPath: flotiPath ?? null,
-          facts: { ...fingerprints, version: welcome.hostVersion }
-        }
-      }
+      return madeOf(await connection.connect())
     } catch (error) {
       throw ConnectError.instanceOf(error) ? new NotConnected(problemOf(error)) : error
     }
@@ -191,7 +212,7 @@ class CoreLink implements Link {
     this.#connection?.close().catch(() => {})
   }
 
-  #made(): Connection {
+  #made(): ConnectionLike {
     if (!this.#connection || this.#closed) throw new RequestFailed('offline', null, 'the host is not connected')
     return this.#connection
   }

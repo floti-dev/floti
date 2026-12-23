@@ -14,6 +14,7 @@ function begin({ trial = false, phone }: { trial?: boolean; phone?: Phone } = {}
   const connector = new Connector({
     clock: world.clock,
     dial: world.dial,
+    held: world.held,
     addKey: world.addKey,
     phone: phone ?? world.phone,
     target: () => ({ host: HOST, known: null }),
@@ -346,4 +347,63 @@ test('an attempt that was given up is closed when it is made after all', async (
   expect(given.closed).toBe(true)
   expect(state().state).toBe('connecting')
   expect(world.links).toHaveLength(2)
+})
+
+/** An app whose connection was lost behind, back in front with one made meanwhile. */
+async function backToOneMadeBehind() {
+  const begun = await online()
+  const { connector, first, world } = begun
+  await begun.clock.step(10_000)
+  connector.phoneChanged({ inFront: false, network: WIFI })
+  await first.lose()
+  world.madeBehind = true
+  connector.phoneChanged({ inFront: true, network: WIFI })
+  return { ...begun, made: world.link }
+}
+
+test('an app back in front goes on with the connection that was made behind', async () => {
+  const { world, clock, carried, state, made } = await backToOneMadeBehind()
+  expect(state().state).toBe('online')
+  expect(carried.at(-1)).toBe(made)
+  made.probes[0]?.(true)
+  await settle()
+  await clock.step(10_000)
+  expect(world.links).toHaveLength(2)
+  expect(made.closed).toBe(false)
+  await made.lose()
+  expect(world.links).toHaveLength(3)
+})
+
+test('a connection that was made behind and has died since is replaced', async () => {
+  const { world, clock, carried, state, made } = await backToOneMadeBehind()
+  await clock.step(250)
+  expect(world.links).toHaveLength(3)
+  await world.link.succeed()
+  expect(state().state).toBe('online')
+  expect(carried.at(-1)).toBe(world.link)
+  expect(made.closed).toBe(true)
+})
+
+test('an app that starts goes on with the connection there is, and one behind takes none', () => {
+  const start = (phone: Phone) => {
+    const world = new World()
+    world.madeBehind = true
+    const { dial, held, addKey, clock } = world
+    const connector = new Connector({
+      clock,
+      dial,
+      held,
+      addKey,
+      phone,
+      target: () => ({ host: HOST, known: null }),
+      trial: () => false,
+      carry: () => {},
+      failed: () => {},
+      learned: () => {}
+    })
+    connector.start()
+    return { state: connector.state.get().state, links: world.links.length }
+  }
+  expect(start({ inFront: true, network: WIFI })).toEqual({ state: 'online', links: 1 })
+  expect(start({ inFront: false, network: WIFI })).toEqual({ state: 'connecting', links: 0 })
 })

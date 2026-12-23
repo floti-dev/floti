@@ -70,6 +70,19 @@ export interface LinkEvents {
 /** `sshHostKey` is what a host not `known` yet is held to, once a login there has seen its key. */
 export type Dial = (host: Host, known: KnownHost | null, events: LinkEvents, sshHostKey: string | null) => Link
 
+/** A connection that is made already. */
+export interface Made {
+  readonly link: Link
+  readonly welcome: Welcome
+  readonly known: KnownHost
+}
+
+/**
+ * The connection there is to `host` when the app has none of its own to it: what notifies made it while the app
+ * was behind, or the app did before it was started again. Null when there is none.
+ */
+export type Held = (host: Host, events: LinkEvents) => Made | null
+
 /**
  * Logs in to `host` with `password` and adds the phone's key. The password is
  * sent only to a computer that proves `sshHostKey`, and is kept nowhere.
@@ -111,6 +124,7 @@ export interface Network {
 export interface Ports {
   readonly clock: Clock
   readonly dial: Dial
+  readonly held: Held
   readonly addKey: AddKey
   readonly book: HostBook
   readonly cache: SessionsCache

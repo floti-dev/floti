@@ -2,7 +2,8 @@ import type { Phone } from '../runtime/connection'
 import { Hosts } from '../runtime/hosts'
 import type { Ports } from '../runtime/ports'
 import type { HostsRuntime } from '../runtime/types'
-import { addKey, dial } from './core'
+import { addKey, dial, held } from './core'
+import { notifying } from './notifying'
 import { followPhone } from './phone'
 import { hostBook, lastStarts, sessionsCache } from './storage'
 
@@ -15,8 +16,19 @@ const ports: Ports = {
     }
   },
   dial,
+  held,
   addKey,
-  book: hostBook,
+  book: {
+    load: hostBook.load,
+    async save(saved) {
+      await hostBook.save(saved)
+      await notifying.hostsChanged()
+    },
+    async remove(id) {
+      await hostBook.remove(id)
+      await notifying.hostsChanged()
+    }
+  },
   cache: {
     ...sessionsCache,
     async remove(id) {
