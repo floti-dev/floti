@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { View } from 'react-native'
-import { useRelayed, useStore } from '../hosts'
+import { useStore } from '../hosts'
 import { anywhereOf } from '../hosts/anywhere'
 import type { HostRuntime } from '../runtime/types'
 import { makeStyles, space } from '../theme'
@@ -15,11 +15,10 @@ export function Anywhere({ host }: { host: HostRuntime }) {
   const styles = useStyles()
   const route = useStore(host.route)
   const online = useStore(host.state).state === 'online'
-  const relayed = useRelayed(host)
   const [asking, setAsking] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   if (!route) return null
-  const { on, line, trouble } = anywhereOf(route, relayed)
+  const { on, line, trouble } = anywhereOf(route)
   const ask = (change: () => Promise<unknown>) => {
     setAsking(true)
     setFailure(null)

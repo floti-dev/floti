@@ -1,9 +1,8 @@
-import { networkChanged } from '../../modules/mobile-core/src'
 import type { Phone } from '../runtime/connection'
 import { Hosts } from '../runtime/hosts'
 import type { Network, Ports } from '../runtime/ports'
 import type { HostsRuntime } from '../runtime/types'
-import { addKey, dial, held } from './core'
+import { addKey, dial, held, networkChanged } from './core'
 import { notifying } from './notifying'
 import { followPhone } from './phone'
 import { hostBook, lastStarts, sessionsCache } from './storage'
@@ -55,6 +54,7 @@ export async function startHosts(): Promise<HostsRuntime> {
     if (hosts) hosts.phoneChanged(now)
     else missed = now
   })
+  on ??= phone.network
   hosts = await Hosts.open(ports, phone)
   if (missed) hosts.phoneChanged(missed)
   // What notifies keeps a copy, which an earlier version of the app may have written.

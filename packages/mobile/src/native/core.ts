@@ -27,6 +27,8 @@ import { type Host, type HostProblem, RequestFailed } from '../runtime/types'
 import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
 import { buffer, pack, unpack } from '../runtime/packed'
 
+export { networkChanged } from '../../modules/mobile-core/src'
+
 /** What the app draws, by the protocol's names. */
 export const CAPABILITIES = ['terminal', 'pluginPages']
 
