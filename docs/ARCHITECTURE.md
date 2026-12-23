@@ -493,9 +493,11 @@ conversation or terminal output is written to the phone.
   in the session's launch folder under names it makes
   (`server/hosted/children/pictures.rs`), so they go with the session; those of
   a message taken back go at once, and what a crashed host had not sent goes at
-  the next start. A backend that takes pictures (`AgentInput::picture_pause`)
-  gets each as a paste of its path alone, which its agent attaches, then the
-  text and one submit key. Before each of these the gates are looked at again:
+  the next start. A backend says how its agent is given pictures
+  (`AgentInput::pictures`): each as a paste of its path alone, which Claude Code
+  and Codex attach, before the text's paste; or for Antigravity, which attaches
+  no pasted path, as `@<path>` lines before the text in one paste. One submit
+  key follows. After the first paste the gates are looked at again before each:
   once a person types or a prompt opens, nothing more is typed, and the message
   is told as one that may not have been sent (`unsure`). So is one a host ended
   in: its row says that its typing began, and the next host never types it
@@ -769,11 +771,17 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   7501 reports fill in only while it says nothing, and a session with none of
   them shows the plain tab. For Claude Code the source is
   `~/.claude/sessions/<pid>.json`. An agent that writes OSC 7501 itself
-  (`StatusOrigin::OwnReports`, Codex) is what it reports; its hook's record
+  (`StatusOrigin::OwnReports`, Codex and Antigravity) is what it reports, from
+  the `idle` it writes once it takes input; its hook's record
   names its conversation and agent pid, and says its state only until the
-  agent has reported anything. Stale records are filtered by liveness at
-  read time (a hook's record by the agent's pid it names), and anything that
-  cannot be interpreted degrades to the plain tab.
+  agent has reported anything. Such an agent says nothing more while it rests,
+  so its last report outlives the host: the host keeps it in the launch folder
+  (`report.json`) when its state changes, and the keeper, which reads on while
+  no host is there, tells the next host its own. An older keeper tells none, so
+  a turn that began or ended while no host was there shows at the next report.
+  Stale records are filtered by liveness at read time (a hook's record by the
+  agent's pid it names), and anything that cannot be interpreted degrades to
+  the plain tab.
 - A session an agent runs in the background (Claude Code's `claude --bg`)
   has a record that says so: `"kind": "bg"`, a `jobId`, and `"unwatched":
   true` while no terminal shows it. The status reader takes those three from
@@ -991,10 +999,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     (`AgentBackend::efforts_of`, hidden models included) is refused before
     anything starts, in a sentence naming the model, the level and what the
     model takes.
-  - Version: `codex --version` against `TESTED_VERSIONS` (0.174.0), kept for
-    the executable and the file it runs (`agent/kept_version.rs`), asked
-    again once that file changes; outside it the launch goes ahead with no
-    warning, and Settings, setup and doctor say so.
+  - Version: `codex --version` against `TESTED_VERSIONS` (0.174.0 through
+    0.180), kept for the executable and the file it runs
+    (`agent/kept_version.rs`), asked again once that file changes;
+    outside it the launch goes ahead with no warning, and Settings, setup and
+    doctor say so. Every launch, a resume included, passes `-c check_for_update_on_startup=false`: the menu Codex
+    otherwise opens on when there is a newer one installs it and ends the
+    session at the first Enter.
   - Sign-in: what `codex login status` says ("Logged in using …" is signed
     in, "Not logged in" is not, anything else Unknown). It names the way it
     signed in only for a way Floti knows (ChatGPT, an API key), and says just

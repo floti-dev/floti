@@ -501,6 +501,50 @@ fn metadata_past_its_cap_or_naming_no_local_folder_gives_no_folder() {
 }
 
 #[test]
+fn a_prompts_pictures_are_told_from_its_words_and_tagged_in_history() {
+    let dirs = TestDirs::new();
+    let path = |name: &str| dirs.root().join(name).to_string_lossy().into_owned();
+    let (one, two) = (path("one.png"), path("some two.jpg"));
+    let listed = format!("\nThe user has uploaded 1 image(s):\n- {two}\nYou can embed it.");
+    let among = format!("@{one} and @{two}");
+    let after = format!("look at\n@{one}");
+    let joined = format!("{one}look");
+    let cases = [
+        (format!("@{one}\n@{two}\nlook\nhere"), "", "look\nhere", 2),
+        (format!("@{one}\n"), "", "", 1),
+        (format!("@{one}\nlook"), &listed, "look", 2),
+        // Mentions among the person's own words, and what is no picture.
+        (among.clone(), "", &among, 0),
+        (after.clone(), "", &after, 0),
+        (joined.clone(), "", &joined, 0),
+        ("@notes/a.png\nlook".to_owned(), "", "@notes/a.png\nlook", 0),
+        ("@/notes.md\nlook".to_owned(), "", "@/notes.md\nlook", 0),
+    ];
+    let state = dirs.folder("state");
+    let mut steps = Vec::new();
+    let mut archived = Vec::new();
+    for (request, more, words, pictures) in &cases {
+        let content = format!(
+            "<USER_REQUEST>\n{request}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\nIt is noon.\n\
+             {more}\n</ADDITIONAL_METADATA>"
+        );
+        let read = prompt(&content);
+        assert_eq!((read.words, read.pictures.len()), (*words, *pictures));
+        archived.push(match pictures {
+            0 => (*words).to_owned(),
+            1 => "[Image #1]".to_owned(),
+            _ => format!("[Image #1] [Image #2] {words}"),
+        });
+        let at = "2026-12-17T10:00:00Z";
+        steps.push(step(0, "USER_INPUT", "DONE", at, &content));
+    }
+    write(&state, ID, &lines(&steps));
+    let found = transcript(&state, ID).unwrap().unwrap();
+    let texts: Vec<&str> = found.messages.iter().map(|m| m.text.as_str()).collect();
+    assert_eq!(texts, archived);
+}
+
+#[test]
 fn a_prompt_is_what_the_person_wrote_inside_agys_wrapper() {
     let metadata = "<ADDITIONAL_METADATA>\nIt is noon.\n</ADDITIONAL_METADATA>";
     let settings = "<USER_SETTINGS_CHANGE>\nModel changed.\n</USER_SETTINGS_CHANGE>";
@@ -524,7 +568,7 @@ fn a_prompt_is_what_the_person_wrote_inside_agys_wrapper() {
         ),
         (format!("{}\n{metadata}", wrapped("")), ""),
     ] {
-        assert_eq!(asked(&content), said, "{content}");
+        assert_eq!(prompt(&content).words, said, "{content}");
     }
 
     let dirs = TestDirs::new();

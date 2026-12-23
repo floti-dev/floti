@@ -15,7 +15,7 @@
 //! that was interrupted, with what was said before it stopped),
 //! `created_at` and `content`, and for a model's step `tool_calls`, each
 //! `{name, args}` with its arguments decoded. A prompt is a `USER_INPUT`
-//! step, wrapped by agy ([`asked`]); an answer is a `PLANNER_RESPONSE`'s
+//! step, wrapped by agy ([`prompt`]); an answer is a `PLANNER_RESPONSE`'s
 //! content, and each of its tool calls becomes a one-line marker naming the
 //! tool. A tool's output (`GENERIC`) and agy's own messages
 //! (`SYSTEM_MESSAGE`) are nobody's turn.
@@ -48,6 +48,7 @@ use floti_protocol::channels::sessions::{ArchiveMessage, ArchiveRole};
 use serde_json::Value;
 
 use crate::agent::codex::lines::{self, Encoding};
+use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::{parse_instant, session_title_from};
 use crate::agent::{Conversation, Transcript};
 use crate::conversation::without_path;
@@ -372,11 +373,19 @@ fn step_messages(id: &str, at: usize, step: &Value) -> Vec<ArchiveMessage> {
         thinking: false,
     };
     match field("type") {
-        Some("USER_INPUT") if !asked(content).is_empty() => vec![message(
-            format!("{id}:{at}"),
-            ArchiveRole::User,
-            asked(content).to_owned(),
-        )],
+        Some("USER_INPUT") => {
+            let Prompt { words, pictures } = prompt(content);
+            // A message here is text, where other agents tag a picture so.
+            let tags = (1..=pictures.len()).map(|n| format!("[Image #{n}]"));
+            let said: Vec<String> = tags
+                .chain((!words.is_empty()).then(|| words.to_owned()))
+                .collect();
+            if said.is_empty() {
+                return Vec::new();
+            }
+            let text = said.join(" ");
+            vec![message(format!("{id}:{at}"), ArchiveRole::User, text)]
+        }
         Some("PLANNER_RESPONSE") => {
             let mut said = Vec::new();
             if !content.is_empty() {
@@ -402,22 +411,50 @@ fn step_messages(id: &str, at: usize, step: &Value) -> Vec<ArchiveMessage> {
     }
 }
 
-/// What the person wrote in a `USER_INPUT` step's `content`. agy records it
-/// inside `<USER_REQUEST>`, then its own `<ADDITIONAL_METADATA>` and at times
-/// `<USER_SETTINGS_CHANGE>`, none of it escaped: the request ends where the
-/// last of its closing tags has agy's elements or nothing after it, so one
-/// the person wrote does not cut it short. Content agy did not wrap is the
-/// person's as it is.
-pub(super) fn asked(content: &str) -> &str {
-    split_request(content).0
+/// What the person sent in a `USER_INPUT` step.
+pub(super) struct Prompt<'a> {
+    pub words: &'a str,
+    pub pictures: Vec<Picture>,
 }
 
-/// The files the person attached to the request in a `USER_INPUT` step's
-/// `content`. agy lists them past it, one a line, under how many there are:
+/// The prompt in a `USER_INPUT` step's `content`: the pictures mentioned on
+/// the lines before its words, as Floti types them
+/// ([`PictureInput::Mentioned`](crate::agent::input::PictureInput)), then
+/// those agy says were attached, and the words without those lines.
+pub(super) fn prompt(content: &str) -> Prompt<'_> {
+    let (mut words, after) = split_request(content);
+    let mut pictures = Vec::new();
+    loop {
+        let (line, rest) = words.split_once('\n').unwrap_or((words, ""));
+        let Some(picture) = mentioned(line) else {
+            break;
+        };
+        pictures.push(picture);
+        words = rest;
+    }
+    pictures.extend(attached(after).filter_map(pictures::named));
+    Prompt {
+        words: words.trim(),
+        pictures,
+    }
+}
+
+/// The picture `line` mentions, where it holds nothing else. A path may have
+/// spaces, so one that ends in a picture's name before a space is a mention
+/// with words after it.
+fn mentioned(line: &str) -> Option<Picture> {
+    let path = line.trim_end().strip_prefix('@')?;
+    let words_follow = path
+        .match_indices(char::is_whitespace)
+        .any(|(at, _)| pictures::named(&path[..at]).is_some());
+    pictures::named(path).filter(|_| !words_follow)
+}
+
+/// The files the person attached to a request, in what agy wrote `after` it.
+/// agy lists them one a line, under how many there are:
 /// `The user has uploaded 2 image(s):`.
-pub(super) fn attached(content: &str) -> impl Iterator<Item = &str> {
-    split_request(content)
-        .1
+fn attached(after: &str) -> impl Iterator<Item = &str> {
+    after
         .lines()
         .skip_while(|line| {
             !(line.starts_with("The user has uploaded ") && line.trim_end().ends_with("image(s):"))
@@ -428,7 +465,11 @@ pub(super) fn attached(content: &str) -> impl Iterator<Item = &str> {
 }
 
 /// What the person wrote in a `USER_INPUT` step's `content`, and what agy
-/// wrote after it.
+/// wrote after it. agy records the request inside `<USER_REQUEST>`, then its
+/// own `<ADDITIONAL_METADATA>` and at times `<USER_SETTINGS_CHANGE>`, none of it escaped: the request ends where the
+/// last of its closing tags has agy's elements or nothing after it, so one
+/// the person wrote does not cut it short. Content agy did not wrap is the
+/// person's as it is.
 fn split_request(content: &str) -> (&str, &str) {
     const CLOSE: &str = "</USER_REQUEST>";
     let content = content.trim();

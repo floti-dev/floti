@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use serde_bytes::ByteBuf;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use crate::session::{SessionExit, TermSize};
+use crate::session::{ReportedStatus, SessionExit, TermSize};
 
 /// The largest frame either side reads: far more than a screen's redraw or
 /// a pty's read, and far less than would hurt to hold.
@@ -154,7 +154,9 @@ pub(crate) enum FromKeeper {
     },
     /// One program the keeper holds, sent to a host as it connects: running,
     /// with its screen drawn again and its output from here on, or ended
-    /// while no host was there, with how.
+    /// while no host was there, with how. `status` is what a running one last
+    /// reported about itself, which no redraw holds: a keeper from before it
+    /// leaves it out, and a host from before it passes it over.
     Held {
         handle: u64,
         label: Option<Label>,
@@ -163,6 +165,8 @@ pub(crate) enum FromKeeper {
         rows: u16,
         redraw: ByteBuf,
         exit: Option<WireExit>,
+        #[serde(default)]
+        status: Option<Box<ReportedStatus>>,
     },
     /// Everything it holds has been sent.
     Ready,
@@ -189,6 +193,7 @@ impl FromKeeper {
         pid: u32,
         size: TermSize,
         redraw: Vec<u8>,
+        status: Option<ReportedStatus>,
     ) -> Self {
         Self::Held {
             handle,
@@ -198,6 +203,7 @@ impl FromKeeper {
             rows: size.rows,
             redraw: ByteBuf::from(redraw),
             exit: None,
+            status: status.map(Box::new),
         }
     }
 }
@@ -247,6 +253,49 @@ where
 mod tests {
     use super::*;
 
+    fn at_rest() -> ReportedStatus {
+        let mut status = crate::session::ProgramStatus::default();
+        status.feed(b"\x1b]7501;state=done\x07", 5);
+        status.current().cloned().unwrap()
+    }
+
+    /// The frame as builds before the status have it.
+    #[derive(Debug, PartialEq, Serialize, Deserialize)]
+    enum Before {
+        Held {
+            handle: u64,
+            label: Option<Label>,
+            pid: u32,
+            cols: u16,
+            rows: u16,
+            redraw: ByteBuf,
+            exit: Option<WireExit>,
+        },
+    }
+
+    #[tokio::test]
+    async fn a_held_program_is_read_across_builds_with_and_without_its_status() {
+        let before = || Before::Held {
+            handle: 7,
+            label: None,
+            pid: 9,
+            cols: 80,
+            rows: 24,
+            redraw: ByteBuf::from(b"drawn".to_vec()),
+            exit: None,
+        };
+        let held =
+            |status| FromKeeper::held(7, None, 9, TermSize::new(80, 24), b"drawn".to_vec(), status);
+        let mut old = Vec::new();
+        write_frame(&mut old, &before()).await.unwrap();
+        let read = read_frame::<_, FromKeeper>(&mut old.as_slice()).await;
+        assert_eq!(read.unwrap(), Some(held(None)));
+        let mut new = Vec::new();
+        write_frame(&mut new, &held(Some(at_rest()))).await.unwrap();
+        let read = read_frame::<_, Before>(&mut new.as_slice()).await;
+        assert_eq!(read.unwrap(), Some(before()));
+    }
+
     #[tokio::test]
     async fn every_frame_reads_back_as_it_was_written_and_a_close_between_frames_is_the_end() {
         let frames = vec![
@@ -268,6 +317,7 @@ mod tests {
                 9,
                 TermSize::new(80, 24),
                 b"\x1b[2Jdrawn".to_vec(),
+                Some(at_rest()),
             ),
             FromKeeper::Data {
                 handle: 7,

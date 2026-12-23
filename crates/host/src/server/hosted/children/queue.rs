@@ -414,8 +414,8 @@ pub(super) struct Moment {
     /// pass that could not tell it does not make it a child yet to begin.
     pub begun: bool,
     /// Anything tells its turns: its backend keeps records of its sessions,
-    /// or its program reports its status. With neither, there is no turn to
-    /// wait for.
+    /// or its program reports its status, or is starting and will. With none
+    /// of these, there is no turn to wait for.
     pub signals: bool,
     /// A message was typed into it and the turn that gave it has not ended.
     pub given_a_turn: bool,

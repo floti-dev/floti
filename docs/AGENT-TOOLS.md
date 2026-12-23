@@ -482,8 +482,12 @@ The queue below also carries the peer messages of `sessions_send`
   prompt or other dialog is open, and its turn has ended, the turn the last
   message gave it included. `interrupt` presses the stop key and does not
   wait for the turn to end, and still waits for the rest. A backend with no
-  signal of its turns takes a message as soon as no person has typed. A turn
-  a message gave that shows no sign in 10 seconds (`UNSEEN_TURN_GRACE`, on
+  signal of its turns takes a message as soon as no person has typed. An
+  agent that reports its own status from its start (Codex, Antigravity) takes
+  its first message, an interrupt too, only once it has reported, since it may
+  open on a menu the submit key would answer; a session taken back after a
+  host restart is not waited for, as it reports nothing until its next turn.
+  A turn a message gave that shows no sign in 10 seconds (`UNSEEN_TURN_GRACE`, on
   Tokio's clock) is taken as over. The queue is tried at once on a send, at
   each moment the activity reader sees a child's activity move or a turn end,
   and when a host starts. A send answers at once: sent, when it was typed

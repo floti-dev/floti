@@ -76,9 +76,9 @@ use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
     ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
-    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration,
-    ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions, ToolRule,
-    Transcript, Version, VersionCheck,
+    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PictureInput, PortableDelivery,
+    Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions,
+    ToolRule, Transcript, Version, VersionCheck,
 };
 use super::{ConfigSource, LiveRecord};
 use crate::agent::ask;
@@ -121,11 +121,6 @@ pub const REPORT_ENV: [(&str, &str); 2] = [
 /// How long to wait between the end of a paste and the submit key: a chosen
 /// default, as the other backends' is.
 pub const INPUT_PAUSE: Duration = Duration::from_millis(250);
-
-/// How long agy is given to read a picture after the paste of its path: a
-/// chosen default, as Claude Code's is. That a pasted path attaches the picture
-/// is known from agy's own changelog (since 1.4.9).
-pub const PICTURE_PAUSE: Duration = Duration::from_secs(1);
 
 /// How long its reports may take to show the turn a submit key began: a
 /// chosen default.
@@ -626,10 +621,13 @@ impl AgentBackend for AntigravityBackend {
     /// stopped by Escape, which ends a turn or cancels a prompt. Ctrl+C is
     /// never sent: on an idle prompt it arms agy's exit. Its prompts are
     /// answered in its terminal only: no hook of its says what one asks.
+    ///
+    /// agy 1.6.3 attaches a picture from the clipboard alone, never a pasted
+    /// path, and reads a file mentioned on a line of its own at once.
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
-                .taking_pictures(PICTURE_PAUSE)
+                .taking_pictures(PictureInput::Mentioned)
                 .answering(None),
         )
     }

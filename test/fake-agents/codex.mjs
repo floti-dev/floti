@@ -56,7 +56,8 @@
 //   string where it is not TOML, as Codex reads it; each is logged in
 //   `config` with what it read. It takes `hooks.<Event>`,
 //   `mcp_servers.<key>.{url,bearer_token_env_var,tools.<tool>.approval_mode}`,
-//   `developer_instructions` and `project_root_markers`.
+//   `developer_instructions`, `project_root_markers` and
+//   `check_for_update_on_startup`, which it only logs.
 //   `approval_policy="untrusted"` is refused at startup.
 // - `-a on-request|never`, `-s read-only|workspace-write|danger-full-access`,
 //   `--approve-for-me` (its own reviewer approves every escalation),
@@ -86,10 +87,19 @@
 //   hook does not refuse.
 // - An MCP tool runs unasked in Bypass or where `approval_mode = "approve"`
 //   marks it; otherwise it is an escalation like any other.
-// - Its status is OSC 7501 reports of its own, terminated by ST: nothing at
-//   startup, `working` as a turn begins, `done` when it ends (`idle` on the
-//   next key), `blocked`/`kind=permission` while it asks, `idle` when a turn
-//   is interrupted, `clear` on exit.
+// - Its status is OSC 7501 reports of its own, terminated by ST: `idle` once
+//   its composer is up (as 0.178.0 and 0.180.0 were measured), `working` as a
+//   turn begins, `done` when it ends (`idle` on the next key),
+//   `blocked`/`kind=permission` while it asks, `idle` when a turn is
+//   interrupted, `clear` on exit.
+// - While a `fake-update-menu` file is in `CODEX_HOME` it opens on its
+//   "Update available" menu, whatever `check_for_update_on_startup` says, as
+//   0.180.0 draws it when there is a newer Codex. It reports only `blocked`
+//   there, under the id `startup/update`, and what it reads is logged in
+//   `updateMenu` (null where no menu opened). Enter takes the first choice,
+//   to update, which ends it (`updated`); `2` skips it, and it starts.
+// - Its SessionStart hook runs as it starts, so a test knows a conversation
+//   by it at once; 0.178.0 and 0.180.0 run it only at the first prompt.
 // - Its walk: `AGENTS.md` and `.agents/skills` from its project root down to
 //   its working folder, the root being the nearest folder at or above it
 //   holding one of `project_root_markers` (`.git` unset), else the working
@@ -106,6 +116,8 @@
 // Commands typed at its prompt, as the other fake has them:
 //   /exit, /crash [code], /busy <ms>|hold, /idle, /flood <n>, /shell <cmd>,
 //   /report <state> [text]
+//   /busy while <file>  a turn that ends once the file is gone, typed at or
+//                not; each turn's end is counted in `turnsEnded`
 //   /wait        ask at its own prompt as an escalation does, after its
 //                PermissionRequest hook
 //   /wait two    the same with two prompts, each asked of the hook first: the
@@ -727,7 +739,10 @@ const runLog = new RunLog(home, {
   launchDir: (process.env.FLOTI_LAUNCH_DIR ?? '').trim() || null,
   hooks: [],
   actions: [],
-  mcpCalls: []
+  mcpCalls: [],
+  updateMenu: null,
+  updated: false,
+  turnsEnded: 0
 })
 const log = runLog.data
 const saveLog = () => runLog.save()
@@ -952,6 +967,8 @@ function turnEnded({ interrupted = false } = {}) {
   turn = null
   report([interrupted ? 'state=idle' : 'state=done'])
   done = !interrupted
+  log.turnsEnded += 1
+  saveLog()
   holdWhile(join(home, 'hold-reading'))
 }
 
@@ -1200,7 +1217,12 @@ function run(line) {
     if (runningTurns.length === 0) turnBegan()
     const running = { held: arg === 'hold', timer: null }
     runningTurns.push(running)
-    if (!running.held) running.timer = setTimeout(() => endTurn(running, 'Done.'), Number(arg) || 1000)
+    if (arg === 'while') {
+      const file = rest.slice('while'.length).trim()
+      running.timer = setInterval(() => {
+        if (!existsSync(file)) endTurn(running, 'Done.')
+      }, 10)
+    } else if (!running.held) running.timer = setTimeout(() => endTurn(running, 'Done.'), Number(arg) || 1000)
     return
   }
   if (command === '/idle') {
@@ -1420,6 +1442,28 @@ function onKey(key) {
   }
 }
 
+/** Opens on the update menu; resolves once it is skipped. */
+function updateMenu() {
+  if (process.stdin.isTTY) process.stdin.setRawMode(true)
+  process.stdin.setEncoding('utf8')
+  report(['state=blocked', 'kind=question', 'id=startup/update'])
+  out('\r\nUpdate available!\r\n› 1. Update now\r\n  2. Skip\r\n')
+  log.updateMenu = []
+  saveLog()
+  return new Promise((skipped) => {
+    const read = (chunk) => {
+      log.updateMenu.push(chunk)
+      log.updated = chunk.includes('\r')
+      saveLog()
+      if (log.updated) return exit(0)
+      if (chunk !== '2') return
+      process.stdin.off('data', read)
+      skipped()
+    }
+    process.stdin.on('data', read)
+  })
+}
+
 process.on('SIGINT', () => exit(130))
 process.on('SIGTERM', () => exit(143))
 watchOwner(home, () => exit(0))
@@ -1427,12 +1471,17 @@ watchOwner(home, () => exit(0))
 loadServers()
 readWalk()
 saveLog()
+if (existsSync(join(home, 'fake-update-menu'))) await updateMenu()
 holdThreadLock()
 openState()
 runHook('SessionStart', { source: resumeId === null ? 'startup' : 'resume' })
 out(`\x1b[2J\x1b[H>_ OpenAI Codex (v${VERSION}, fake)\r\n  directory: ${cwd}\r\n\r\n`)
 if (resumeId !== null) redrawEarlierTurns()
+// Raw before it says it is ready: a message may be typed from then on.
+if (process.stdin.isTTY) process.stdin.setRawMode(true)
+process.stdin.setEncoding('utf8')
 out(ENABLE_BRACKETED_PASTE)
+report(['state=idle'])
 log.openingPrompt = parsed.positionals[0] ?? null
 saveLog()
 if (log.openingPrompt !== null) {
@@ -1443,8 +1492,6 @@ if (log.openingPrompt !== null) {
   drawPrompt()
 }
 
-if (process.stdin.isTTY) process.stdin.setRawMode(true)
-process.stdin.setEncoding('utf8')
 const input = new InputReader({ submitKey: '\r', stopKey: '\x1b', onKey, onPaste, onStop })
 process.stdin.on('data', (chunk) => input.feed(chunk))
 process.stdin.on('end', () => exit(0))

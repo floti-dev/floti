@@ -49,9 +49,9 @@ use super::{
     AgentBackend, AgentCommand, AgentInput, AgentToolServer, AgentTools, BackgroundSessions,
     Composition, ConfigSource, Conversation, Delivery, EventFormat, ExecutableFixes,
     ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch, LaunchFolder, LaunchRequest,
-    LaunchSpec, Permissions, PortableDelivery, PromptKeys, PromptRecord, PromptTail, Registration,
-    ResumeRequest, Resumer, SessionRef, SignIn, SignInCheck, StatusSource, TestedVersions,
-    ToolRule, ToolSupport, Transcript, Version, VersionCheck,
+    LaunchSpec, Permissions, PictureInput, PortableDelivery, PromptKeys, PromptRecord, PromptTail,
+    Registration, ResumeRequest, Resumer, SessionRef, SignIn, SignInCheck, StatusSource,
+    TestedVersions, ToolRule, ToolSupport, Transcript, Version, VersionCheck,
 };
 use crate::agent::live::{LiveConversations, RecordReader};
 use crate::platform::command_shell::ShellFamily;
@@ -676,7 +676,9 @@ impl AgentBackend for ClaudeCodeBackend {
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
-                .taking_pictures(PICTURE_PAUSE)
+                .taking_pictures(PictureInput::Pasted {
+                    pause: PICTURE_PAUSE,
+                })
                 .answering(Some(&PROMPT_KEYS)),
         )
     }
