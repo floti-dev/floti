@@ -1,4 +1,5 @@
-import { ScrollView, useWindowDimensions, View } from 'react-native'
+import { type ReactNode, useState } from 'react'
+import { ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native'
 import { useKeyboardState } from 'react-native-keyboard-controller'
 import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimated'
 import type {
@@ -57,7 +58,7 @@ export function PromptCard({ prompt, agent, state: { standing, reason }, live, o
       )}
       {!folded && inTerminal && (
         <Text size="small" tone="fgMuted">
-          The phone has no keys for this menu. Answer it in the terminal.
+          Answer this one in the terminal.
         </Text>
       )}
       {reason !== null && (
@@ -101,9 +102,7 @@ function Asked({ prompt: { action, text, edits = [], answers }, folded }: { prom
           {edits.length > 0 && <Counts added={total.added} removed={total.removed} />}
         </View>
         {!folded && edits.length > 0 && (
-          <ScrollView nestedScrollEnabled style={[styles.well, { maxHeight: Math.min(height * 0.26, 180) }]}>
-            {one ? <Diff edit={one} /> : <Files edits={edits} />}
-          </ScrollView>
+          <Well highest={Math.min(height * 0.26, 180)}>{one ? <Diff edit={one} /> : <Files edits={edits} />}</Well>
         )}
       </>
     )
@@ -111,11 +110,48 @@ function Asked({ prompt: { action, text, edits = [], answers }, folded }: { prom
   if (text === '') return null
   if (action === 'other' && answers.length === 0) return <Text numberOfLines={6}>{text}</Text>
   return (
-    <ScrollView nestedScrollEnabled style={[styles.well, styles.command]} contentContainerStyle={styles.commandText}>
+    <Well highest={96} style={styles.command}>
       <Text mono selectable style={styles.machine}>
         {text}
       </Text>
-    </ScrollView>
+    </Well>
+  )
+}
+
+interface WellProps {
+  /** How high it gets before what is in it scrolls. */
+  highest: number
+  style?: ViewStyle
+  children: ReactNode
+}
+
+/** What is allowed or denied. While its end is out of sight it says so, so that nobody allows the start alone. */
+function Well({ highest, style, children }: WellProps) {
+  const styles = useStyles()
+  const [height, setHeight] = useState(0)
+  const [content, setContent] = useState(0)
+  const [offset, setOffset] = useState(0)
+  const more = height > 0 && content - height - offset > 4
+  return (
+    <View style={styles.well}>
+      <ScrollView
+        nestedScrollEnabled
+        persistentScrollbar
+        style={{ maxHeight: highest }}
+        contentContainerStyle={style}
+        onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+        onContentSizeChange={(_width, high) => setContent(high)}
+        onScroll={({ nativeEvent }) => setOffset(nativeEvent.contentOffset.y)}
+        scrollEventThrottle={32}
+      >
+        {children}
+      </ScrollView>
+      {more && (
+        <View pointerEvents="none" style={styles.more}>
+          <Icon name="down" size={14} />
+        </View>
+      )}
+    </View>
   )
 }
 
@@ -134,15 +170,26 @@ const useStyles = makeStyles(({ colors }) => ({
   path: { flexShrink: 1, minWidth: 0 },
   machine: { fontSize: 12.5, lineHeight: 19 },
   well: {
-    // Only as high as what is in it.
-    flexGrow: 0,
+    overflow: 'hidden',
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: radius.island,
     backgroundColor: colors.surfaceSunken
   },
-  command: { maxHeight: 96 },
-  commandText: { paddingVertical: space.sm, paddingHorizontal: 10 },
+  command: { paddingVertical: space.sm, paddingHorizontal: 10 },
+  more: {
+    position: 'absolute',
+    right: space.sm,
+    bottom: 6,
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceRaised
+  },
   buttons: { flexDirection: 'row', gap: space.sm },
   stacked: { flexDirection: 'column' }
 }))
