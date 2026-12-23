@@ -319,6 +319,21 @@ async fn next_state(
     id: u64,
     wanted: impl Fn(&SessionActivityState) -> bool,
 ) -> SessionActivityState {
+    let of = |states: &[SessionActivityState]| {
+        states
+            .iter()
+            .find(|state| state.id == id && wanted(state))
+            .cloned()
+    };
+    of(&next_states(client, |states| of(states).is_some()).await).expect("the state it waited for")
+}
+
+/// The next set of every session's activity `client` is sent that `wanted`
+/// takes.
+async fn next_states(
+    client: &mut TestClient,
+    wanted: impl Fn(&[SessionActivityState]) -> bool,
+) -> Vec<SessionActivityState> {
     let deadline = std::time::Instant::now() + PATIENCE;
     let mut seen = Vec::new();
     loop {
@@ -329,15 +344,13 @@ async fn next_state(
                 snapshot.state
             }
             Some(_) => continue,
-            None => panic!("session {id} never got there; saw {seen:#?}"),
+            None => panic!("the sessions never got there; saw {seen:#?}"),
         };
         let states: Vec<SessionActivityState> = from_payload(&payload).expect("activity");
-        if let Some(state) = states.into_iter().find(|state| state.id == id) {
-            if wanted(&state) {
-                return state;
-            }
-            seen.push(state);
+        if wanted(&states) {
+            return states;
         }
+        seen.push(states);
     }
 }
 
@@ -848,19 +861,34 @@ pub async fn prompt_answered_by_a_client<S: Subject>() {
     }
 
     // Neither tells which prompt is on the screen, so none is shown, however
-    // long it waits: a request an answer names is refused after a fresh look.
+    // long it waits. Another session asks after it: once that one's prompt is
+    // shown, this one's would have been in the same set.
+    let other = world
+        .start(world.request(&world.project("other"), "other"))
+        .await;
+    next_state(&mut watcher, other.id(), idle).await;
     for (line, keys) in [("/wait two", "yy"), ("/wait unhooked", "y")] {
         world.type_line(&session, line).await;
-        let state = next_state(&mut watcher, id, waiting).await;
+        next_state(&mut watcher, id, waiting).await;
+        world
+            .type_line(&other, "/act fetch https://example.com/other")
+            .await;
+        let of = |states: &[SessionActivityState], id: u64| {
+            states.iter().find(|state| state.id == id).cloned()
+        };
+        let states = next_states(&mut watcher, |states| {
+            of(states, other.id()).is_some_and(|state| state.prompt.is_some())
+        })
+        .await;
+        let state = of(&states, id).expect("the session that asked first");
+        assert!(waiting(&state), "{line}: {state:?}");
         assert_eq!(state.prompt, None, "{line}");
         let refused = answer(&mut phone, id, &last, PromptAnswer::AllowOnce).await;
         assert!(refused.unwrap_err().contains("no longer open"), "{line}");
+        world.press(&other, "y").await;
+        next_state(&mut watcher, other.id(), idle).await;
         world.press(&session, keys).await;
-        let done = next_state(&mut watcher, id, |state| {
-            assert_eq!(state.prompt, None, "{line}");
-            idle(state)
-        });
-        done.await;
+        next_state(&mut watcher, id, idle).await;
     }
     host.stop(HostStopReason::Stop).await;
 }

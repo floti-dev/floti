@@ -205,7 +205,7 @@ pub struct FileEdit {
     /// How many lines the whole change removes, those cut from `hunks` too.
     pub removed: u32,
     /// The changed lines with the lines around them, in the file's order. A
-    /// block carries at most 32 KB of lines, a prompt 4 KB.
+    /// block carries at most 32 KB of lines, and so does a prompt.
     pub hunks: Vec<DiffHunk>,
     /// Whether the change has more lines than `hunks` hold.
     pub truncated: bool,

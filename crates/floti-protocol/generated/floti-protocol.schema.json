@@ -4592,7 +4592,7 @@
           "$ref": "#/$defs/EditChange"
         },
         "hunks": {
-          "description": "The changed lines with the lines around them, in the file's order. A\nblock carries at most 32 KB of lines, a prompt 4 KB.",
+          "description": "The changed lines with the lines around them, in the file's order. A\nblock carries at most 32 KB of lines, and so does a prompt.",
           "items": {
             "$ref": "#/$defs/DiffHunk"
           },
@@ -10591,7 +10591,7 @@
           "$ref": "#/$defs/PromptAction"
         },
         "answers": {
-          "description": "The answers a client may give. Empty for a prompt that is answered in\nthe session's terminal only.",
+          "description": "The answers a client may give. Empty for a prompt that is answered in\nthe session's terminal only, as is one with anything cut or shown as\nits code: nobody allows what they cannot read.",
           "items": {
             "$ref": "#/$defs/PromptAnswer"
           },
@@ -10619,7 +10619,7 @@
           "type": "string"
         },
         "text": {
-          "description": "The command, the path, or the tool's summary or input:\nat most 8 KB. One that was cut ends in an ellipsis and has no\n`answers`: nobody allows what they cannot read.",
+          "description": "The command, the path, or the tool's summary or input: at most 8 KB,\none that was cut ending in an ellipsis. A character that is not seen,\nor that turns the text's direction, stands as its code, such as\n`<U+202E>`, here and in `description` and `edits`.",
           "type": "string"
         },
         "tool": {

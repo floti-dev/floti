@@ -1261,7 +1261,7 @@ fn a_request_claude_code_asks_about_is_told_by_what_its_tool_is_called_on() {
         ("Write", json!({ "file_path": "/a", "content": "y" }), "/a"),
         (
             "NotebookEdit",
-            json!({ "notebook_path": "/a", "new_source": "y" }),
+            json!({ "notebook_path": "/a", "new_source": "y", "edit_mode": "insert" }),
             "/a",
         ),
         ("Read", json!({ "file_path": "/a" }), "/a"),
@@ -1306,6 +1306,14 @@ fn a_request_claude_code_does_not_tell_whole_is_for_the_terminal() {
         (
             "NotebookEdit",
             json!({ "notebook_path": "/a", "new_source": "", "edit_mode": "delete" }),
+        ),
+        (
+            "NotebookEdit",
+            json!({ "notebook_path": "/a", "new_source": "y", "edit_mode": "replace" }),
+        ),
+        (
+            "NotebookEdit",
+            json!({ "notebook_path": "/a", "new_source": "z" }),
         ),
         ("WebFetch", json!({ "url": null })),
     ] {

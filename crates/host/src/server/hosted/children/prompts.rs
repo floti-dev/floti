@@ -10,19 +10,25 @@
 //!
 //! 1. the session waits on a permission prompt;
 //! 2. it is the only request pending, a subagent's counted too;
-//! 3. it came with this wait: at most [`BEFORE_ITS_WAIT_MS`] before the wait
-//!    began, or during it;
-//! 4. nobody has typed into the session since it came.
+//! 3. it came with this wait: within [`OF_ITS_WAIT_MS`] of the wait's
+//!    beginning, before or after, or later than that once another request of
+//!    this wait has been answered or has finished. With neither, the prompt
+//!    this wait began with is one the host was not told of;
+//! 4. nobody has typed into the session or used the mouse in it since the
+//!    earlier of its coming and the wait's beginning: the prompt may have
+//!    been on the screen from then on.
 //!
 //! Whatever is in doubt (a request that cannot be read, a wait with no known
 //! beginning, one from before this host started, when nobody can say what was
 //! typed) leaves the session with no prompt a client is shown, and its
 //! terminal is where it is answered.
 //!
-//! **When a request ends.** With the wait it was seen in, when the session
-//! goes on to something else after it, when its tool has finished (the hook
-//! takes that one away), when a client answered it, and with the session.
-//! It is then forgotten and its file goes.
+//! **When a request ends.** When its tool has finished (the hook takes that
+//! one away), when a client answered it, when the session is seen doing
+//! anything but wait after it, and with the session. It is then forgotten and
+//! its file goes. A wait that begins anew, or that is on something else, with
+//! none of these seen between ends nothing: the request's prompt may still be
+//! open under the new one. It is counted and is never the open prompt again.
 //!
 //! **Which answers.** Those of the agent's keys ([`PromptKeys`]), for the
 //! tools they hold for, and none for a request answered in the terminal only.
@@ -54,11 +60,11 @@ use super::send::shows_by;
 use crate::agent::hook::request::{KeptRequest, kept_requests, remove_request};
 use crate::agent::{PromptKeys, fill_random, hex};
 use crate::server::hosted::{Hosted, lock, session_id};
-use crate::session::{BlockedKind, SessionId, epoch_ms};
+use crate::session::{BlockedKind, SessionId, Touched, epoch_ms};
 
-/// How long before a wait began the request that began it may have come: the
-/// hook runs before the agent says that it waits.
-const BEFORE_ITS_WAIT_MS: u64 = 5_000;
+/// How far from a wait's beginning the request that began it may have come:
+/// one agent runs its hook before it says that it waits, another after.
+const OF_ITS_WAIT_MS: u64 = 5_000;
 
 /// How long after a prompt began it may not yet take keys: Codex says it
 /// waits up to a second before it draws its prompt, when somebody was typing.
@@ -80,7 +86,7 @@ pub(super) struct Prompts {
 #[derive(Debug, Default)]
 struct Asked {
     /// The wait the last look found, whatever it is on.
-    wait: Option<Wait>,
+    waiting: Option<Waiting>,
     requests: Vec<Request>,
     open: Option<Open>,
 }
@@ -92,16 +98,28 @@ struct Wait {
     on: Option<String>,
 }
 
+/// The wait a session is in, and what became of its requests.
+#[derive(Debug)]
+struct Waiting {
+    wait: Wait,
+    /// When one of this wait's requests was last answered by a client or
+    /// found finished, in milliseconds since the epoch.
+    settled_ms: Option<u64>,
+}
+
 /// A request in the session's launch folder.
 #[derive(Debug)]
 struct Request {
     kept: KeptRequest,
     /// The host's own id for it.
     id: String,
-    /// The session's count of a person's typing when it was first seen.
-    typed: u64,
+    /// The session's count of a person's input when it was first seen.
+    touches: u64,
     /// Whether a look found it while the session waited.
     waited: bool,
+    /// Whether the wait it was found in is over with nothing seen of how its
+    /// prompt ended. It is counted, and is not the open prompt again.
+    outlived: bool,
     /// Whether it has ended, and only its file may still be there.
     ended: bool,
 }
@@ -113,7 +131,7 @@ struct Open {
     began_ms: u64,
     /// The file of its request.
     name: String,
-    typed: u64,
+    touches: u64,
 }
 
 /// What a session is found doing.
@@ -122,10 +140,8 @@ struct Look<'a> {
     waiting_for: Option<&'a str>,
     /// Since when it does that.
     since_ms: Option<u64>,
-    /// The session's count of a person's typing, read before the requests.
-    typed: u64,
-    /// When a person last typed, where that is not spent.
-    typed_at_ms: Option<u64>,
+    /// What a person has sent into it, read before the requests.
+    touched: Touched,
     /// The requests in its launch folder, or `None` where they could not be
     /// listed.
     kept: Option<Vec<KeptRequest>>,
@@ -137,7 +153,7 @@ struct Look<'a> {
 #[derive(Debug, PartialEq, Eq)]
 struct Spent {
     name: String,
-    typed: u64,
+    touches: u64,
 }
 
 impl Prompts {
@@ -157,11 +173,11 @@ impl Prompts {
         let Some(kept) = look.kept else {
             return (None, Vec::new());
         };
-        asked.take(kept, look.typed);
+        asked.take(kept, look.touched.count, look.now_ms);
         asked.follow(look.activity, look.waiting_for, look.since_ms);
         // What it does now, not the wait it was last seen in.
         if look.activity == Some(SessionActivity::Waiting) {
-            asked.open = asked.open(self.began_ms, look.typed, look.typed_at_ms, look.keys);
+            asked.open = asked.open(self.began_ms, look.touched, look.keys);
         }
         let ended = asked
             .requests
@@ -203,9 +219,12 @@ impl Prompts {
         for request in &mut asked.requests {
             request.ended |= request.kept.name == open.name;
         }
+        if let Some(waiting) = &mut asked.waiting {
+            waiting.settled_ms = Some(now_ms);
+        }
         Ok(Spent {
             name: open.name,
-            typed: open.typed,
+            touches: open.touches,
         })
     }
 
@@ -223,11 +242,22 @@ impl Open {
 }
 
 impl Asked {
-    /// Takes the requests a look found, `kept`, with the session's count of
-    /// typing `typed`: a new one gets its id, one whose file is gone goes.
-    fn take(&mut self, kept: Vec<KeptRequest>, typed: u64) {
-        self.requests
-            .retain(|request| kept.iter().any(|kept| kept.name == request.kept.name));
+    /// Takes the requests a look found at `now_ms`, `kept`, with the session's
+    /// count of a person's input `touches`: a new one gets its id, one whose
+    /// file is gone has finished and goes.
+    fn take(&mut self, kept: Vec<KeptRequest>, touches: u64, now_ms: u64) {
+        let requests = std::mem::take(&mut self.requests);
+        let (here, gone): (Vec<_>, Vec<_>) = requests
+            .into_iter()
+            .partition(|request| kept.iter().any(|kept| kept.name == request.kept.name));
+        self.requests = here;
+        let of_this_wait =
+            |request: &Request| request.waited && !request.outlived && !request.ended;
+        if let Some(waiting) = &mut self.waiting
+            && gone.iter().any(of_this_wait)
+        {
+            waiting.settled_ms = Some(now_ms);
+        }
         for kept in kept {
             if self
                 .requests
@@ -239,8 +269,9 @@ impl Asked {
                 self.requests.push(Request {
                     kept,
                     id: hex(&id),
-                    typed,
+                    touches,
                     waited: false,
+                    outlived: false,
                     ended: false,
                 });
             }
@@ -262,15 +293,23 @@ impl Asked {
                     since_ms,
                     on: waiting_for.map(str::to_owned),
                 };
-                let another = self.wait.as_ref().is_some_and(|last| *last != wait);
+                let another = self
+                    .waiting
+                    .as_ref()
+                    .is_none_or(|waiting| waiting.wait != wait);
                 for request in &mut self.requests {
-                    request.ended |= another && request.waited;
+                    request.outlived |= another && request.waited;
                     request.waited = true;
                 }
-                self.wait = Some(wait);
+                if another {
+                    self.waiting = Some(Waiting {
+                        wait,
+                        settled_ms: None,
+                    });
+                }
             }
             Some(_) => {
-                self.wait = None;
+                self.waiting = None;
                 for request in &mut self.requests {
                     // One that came since is about to be asked.
                     request.ended |=
@@ -281,14 +320,8 @@ impl Asked {
     }
 
     /// The prompt on the session's screen, where there is no doubt which.
-    fn open(
-        &self,
-        host_began_ms: u64,
-        typed: u64,
-        typed_at_ms: Option<u64>,
-        keys: &PromptKeys,
-    ) -> Option<Open> {
-        let wait = self.wait.as_ref()?;
+    fn open(&self, host_began_ms: u64, touched: Touched, keys: &PromptKeys) -> Option<Open> {
+        let Waiting { wait, settled_ms } = self.waiting.as_ref()?;
         if wait.on.as_deref() != Some(BlockedKind::Permission.words()) {
             return None;
         }
@@ -299,9 +332,16 @@ impl Asked {
             return None;
         }
         let at_ms = request.kept.at_ms;
-        let with_this_wait = at_ms.saturating_add(BEFORE_ITS_WAIT_MS) >= since_ms;
-        let untouched = request.typed == typed && typed_at_ms.is_none_or(|typed| typed < at_ms);
-        if !with_this_wait || !untouched || at_ms < host_began_ms {
+        let began_it = at_ms.abs_diff(since_ms) <= OF_ITS_WAIT_MS;
+        let followed = at_ms > since_ms && settled_ms.is_some();
+        if request.outlived || !(began_it || followed) {
+            return None;
+        }
+        // From here on its prompt may have been on the screen.
+        let from_ms = at_ms.min(since_ms);
+        let untouched = request.touches == touched.count
+            && touched.at_ms.is_none_or(|touched| touched < from_ms);
+        if !untouched || from_ms < host_began_ms {
             return None;
         }
         let asks = request.kept.request.as_ref()?;
@@ -320,9 +360,10 @@ impl Asked {
                 edits: asks.edits.clone(),
                 answers,
             },
-            began_ms: at_ms.max(since_ms),
+            // One that waited behind another is drawn as that one closes.
+            began_ms: at_ms.max(since_ms).max(settled_ms.unwrap_or(0)),
             name: request.kept.name.clone(),
-            typed,
+            touches: touched.count,
         })
     }
 }
@@ -352,8 +393,7 @@ impl Hosted {
                 continue;
             };
             // Before the requests: a key typed meanwhile counts against them.
-            let typed = *session.typing().borrow();
-            let typed_at_ms = session.person_typed_at();
+            let touched = session.touched();
             let kept = kept_requests(folder).ok();
             let (open, ended) = lock(&self.children.prompts).look(
                 session.id(),
@@ -361,8 +401,7 @@ impl Hosted {
                     activity: state.activity,
                     waiting_for: state.waiting_for.as_deref(),
                     since_ms: listed.status_since_ms,
-                    typed,
-                    typed_at_ms,
+                    touched,
                     kept,
                     keys,
                     now_ms: epoch_ms(),
@@ -404,7 +443,7 @@ impl Hosted {
         activity.read_now().ok_or(GONE)?;
         let session = self.sessions.get(id).ok_or(GONE)?;
         let spent = lock(&self.children.prompts).spend(id, prompt, answer, epoch_ms())?;
-        let pressed = session.press_untyped(keys.key(answer), spent.typed);
+        let pressed = session.press_untouched(keys.key(answer), spent.touches);
         if let Some(folder) = session.launch_folder() {
             forget(folder, &spent.name);
         }
@@ -457,8 +496,7 @@ mod tests {
     struct Host {
         prompts: Prompts,
         kept: Vec<KeptRequest>,
-        typed: u64,
-        typed_at_ms: Option<u64>,
+        touched: Touched,
         ended: Vec<String>,
         /// The clock, long after any prompt began unless a test sets it.
         now_ms: u64,
@@ -469,8 +507,7 @@ mod tests {
             Self {
                 prompts: Prompts::since(1_000),
                 kept: Vec::new(),
-                typed: 0,
-                typed_at_ms: None,
+                touched: Touched::default(),
                 ended: Vec::new(),
                 now_ms: 1_000_000,
             }
@@ -497,9 +534,20 @@ mod tests {
             self.kept.retain(|kept| kept.name != text);
         }
 
-        fn types(&mut self, at_ms: u64) {
-            self.typed += 1;
-            self.typed_at_ms = Some(at_ms);
+        /// The tool of the request for `text` finishes in the wait since
+        /// `since_ms`, and the prompt behind it is drawn.
+        fn gives_way(&mut self, text: &str, since_ms: u64) {
+            self.finishes(text);
+            assert_eq!(self.shows(since_ms), None, "not surely drawn yet");
+            self.now_ms += DRAWN_WITHIN_MS;
+        }
+
+        /// A person types or uses the mouse at `at_ms`.
+        fn touches(&mut self, at_ms: u64) {
+            self.touched = Touched {
+                count: self.touched.count + 1,
+                at_ms: Some(at_ms),
+            };
         }
 
         /// A look that finds it doing `activity`, on `on`, since `since_ms`.
@@ -516,8 +564,7 @@ mod tests {
                     activity,
                     waiting_for: on,
                     since_ms,
-                    typed: self.typed,
-                    typed_at_ms: self.typed_at_ms,
+                    touched: self.touched,
                     kept: Some(self.kept.clone()),
                     keys: &KEYS,
                     now_ms: self.now_ms,
@@ -610,7 +657,7 @@ mod tests {
             10_050,
         );
         assert_eq!(host.shows(10_100), None);
-        host.finishes("a subagent's");
+        host.gives_way("a subagent's", 10_100);
         assert_eq!(host.shows(10_100).as_deref(), Some("make"));
 
         // One that cannot be read is counted, and shows nothing alone.
@@ -625,8 +672,13 @@ mod tests {
     }
 
     #[test]
-    fn a_request_belongs_to_a_wait_that_began_at_most_five_seconds_after_it() {
-        for (since, shown) in [(15_000, true), (15_001, false)] {
+    fn the_request_a_wait_began_with_came_within_five_seconds_of_its_beginning() {
+        for (since, shown) in [
+            (15_000, true),
+            (15_001, false),
+            (5_000, true),
+            (4_999, false),
+        ] {
             let mut host = Host::new();
             host.asks("make", 10_000);
             assert_eq!(host.shows(since).is_some(), shown, "{since}");
@@ -634,33 +686,55 @@ mod tests {
     }
 
     #[test]
-    fn a_request_ends_with_its_wait_and_with_what_the_session_does_next() {
-        // Its wait ended.
+    fn a_later_request_is_the_prompt_only_after_one_of_its_wait_was_answered_or_finished() {
+        // The prompt the wait began with is one no hook told of.
+        let mut host = Host::new();
+        assert_eq!(host.shows(10_000), None);
+        host.asks("later", 15_001);
+        assert_eq!(host.shows(10_000), None);
+
+        // One of this wait finished.
+        let mut host = Host::new();
+        host.asks("make", 10_000);
+        assert!(host.shows(10_000).is_some());
+        host.asks("later", 20_000);
+        assert_eq!(host.shows(10_000), None, "two are pending");
+        host.gives_way("make", 10_000);
+        assert_eq!(host.shows(10_000).as_deref(), Some("later"));
+
+        // One of a wait before it finished, which says nothing of this one.
+        let mut host = Host::new();
+        host.asks("before", 10_000);
+        assert!(host.shows(10_000).is_some());
+        assert_eq!(host.shows(20_000), None);
+        host.finishes("before");
+        host.asks("later", 25_001);
+        assert_eq!(host.shows(20_000), None);
+    }
+
+    #[test]
+    fn a_prompt_behind_another_is_shown_once_it_is_surely_drawn_in_its_place() {
+        let mut host = Host::new();
+        host.asks("make", 10_000);
+        host.asks("next", 10_100);
+        assert_eq!(host.shows(10_000), None);
+        host.finishes("make");
+        for (now, shown) in [(30_000, false), (31_499, false), (31_500, true)] {
+            host.now_ms = now;
+            assert_eq!(host.shows(10_000).is_some(), shown, "{now}");
+        }
+    }
+
+    #[test]
+    fn a_request_ends_when_the_session_is_seen_doing_anything_but_wait_after_it() {
         let mut host = Host::new();
         host.asks("make", 10_000);
         assert!(host.shows(10_000).is_some());
         host.works(12_000);
         assert_eq!(host.ended, ["make"]);
         assert_eq!(host.shows(12_500), None, "another prompt, no hook's");
-
-        // Another wait began with no look between.
-        let mut host = Host::new();
-        host.asks("make", 10_000);
-        assert!(host.shows(10_000).is_some());
-        host.asks("next", 11_900);
-        assert_eq!(host.shows(12_000).as_deref(), Some("next"));
-        assert_eq!(host.ended, ["make"]);
-
-        // What it waits on changed.
-        let mut host = Host::new();
-        host.asks("make", 10_000);
-        assert!(host.shows(10_000).is_some());
-        host.found(
-            Some(SessionActivity::Waiting),
-            Some("question"),
-            Some(10_000),
-        );
-        assert_eq!(host.shows(10_000), None);
+        host.asks("next", 12_600);
+        assert_eq!(host.shows(12_500).as_deref(), Some("next"));
 
         // No look saw its wait, and it works or rests since.
         let mut host = Host::new();
@@ -670,20 +744,51 @@ mod tests {
     }
 
     #[test]
-    fn a_prompt_somebody_typed_over_is_not_shown() {
+    fn a_wait_that_begins_anew_or_is_on_something_else_leaves_its_request_counted_and_unshown() {
+        for (on, since) in [(PERMISSION, 12_000), ("dialog open", 10_000)] {
+            let mut host = Host::new();
+            host.asks("a subagent's", 10_000);
+            let prompt = host.waits(10_000).expect("a prompt");
+            let waiting = Some(SessionActivity::Waiting);
+            assert_eq!(host.found(waiting, Some(on), Some(since)), None, "{on}");
+            assert_eq!(host.answers(&prompt.id, 20_000), Err(GONE), "{on}");
+            assert_eq!(host.ended, Vec::<String>::new(), "its prompt may be open");
+            assert_eq!(host.shows(since), None, "back on a permission: {on}");
+            // What is asked now may stand behind it.
+            host.asks("make", since + 100);
+            assert_eq!(host.shows(since), None, "{on}");
+            // Its tool finished, so only the other is left.
+            host.finishes("a subagent's");
+            assert_eq!(host.shows(since).as_deref(), Some("make"), "{on}");
+        }
+    }
+
+    #[test]
+    fn a_prompt_somebody_typed_or_clicked_over_is_not_shown() {
         // After it was seen.
         let mut host = Host::new();
-        host.types(8_000);
+        host.touches(8_000);
         host.asks("make", 10_000);
-        assert!(host.shows(10_000).is_some(), "typed before it came");
-        host.typed += 1;
+        let prompt = host.waits(10_000).expect("touched before it came");
+        host.touches(11_000);
         assert_eq!(host.shows(10_000), None);
+        assert_eq!(host.answers(&prompt.id, 20_000), Err(GONE));
 
-        // Between its coming and the look that first saw it.
-        let mut host = Host::new();
-        host.asks("make", 10_000);
-        host.types(10_000);
-        assert_eq!(host.shows(10_000), None);
+        // Before the look that first saw it: from the earlier of its coming
+        // and its wait's beginning on, its prompt may have been drawn.
+        for (at, since, touched, shown) in [
+            (10_000, 10_000, 10_000, false),
+            (10_100, 10_000, 10_050, false),
+            (10_100, 10_000, 10_000, false),
+            (10_100, 10_000, 9_999, true),
+            (10_000, 10_100, 10_050, false),
+            (10_000, 10_100, 9_999, true),
+        ] {
+            let mut host = Host::new();
+            host.touches(touched);
+            host.asks("make", at);
+            assert_eq!(host.shows(since).is_some(), shown, "{at} {since} {touched}");
+        }
     }
 
     #[test]
@@ -693,6 +798,11 @@ mod tests {
         assert_eq!(host.shows(1_200), None);
         host.asks("since", 1_300);
         assert_eq!(host.shows(1_200), None);
+
+        // Nor is one whose wait began before it.
+        let mut host = Host::new();
+        host.asks("make", 1_300);
+        assert_eq!(host.shows(999), None);
     }
 
     #[test]
@@ -704,8 +814,7 @@ mod tests {
             activity: Some(SessionActivity::Waiting),
             waiting_for: Some(PERMISSION),
             since_ms: Some(10_000),
-            typed: 0,
-            typed_at_ms: None,
+            touched: Touched::default(),
             kept: None,
             keys: &KEYS,
             now_ms: 20_000,

@@ -142,6 +142,12 @@ pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
 /// What answers its prompt for a command or a patch: `y` allows that one and
 /// Escape denies it. Its prompt for an MCP tool is another dialog, where `y`
 /// does nothing.
+///
+/// Its prompt for extra permissions, which runs no hook and where `y` grants
+/// them for the whole turn, is raised only with the features
+/// `exec_permission_approvals` or `request_permissions_tool`, both off by
+/// default (its source at 0.178.0). A prompt raised while another is open
+/// waits behind it.
 const PROMPT_KEYS: PromptKeys = PromptKeys {
     allow_once: b"y",
     deny: b"\x1b",

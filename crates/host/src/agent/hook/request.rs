@@ -10,11 +10,12 @@
 //!
 //! What a request says is somebody's conversation: it is never logged.
 
+use std::fmt::Write as _;
 use std::io::ErrorKind;
 use std::path::Path;
 
 use floti_protocol::channels::sessions::{
-    FileEdit, PROMPT_EDIT_LINES_BYTES, PROMPT_TEXT_BYTES, PromptAction,
+    EditChange, FileEdit, PROMPT_EDIT_LINES_BYTES, PROMPT_TEXT_BYTES, PromptAction,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -63,34 +64,62 @@ pub struct PromptRequest {
 
 impl PromptRequest {
     /// A request of `tool` to do `action` on `text`. One with no text, or
-    /// more than a client is shown, is answered in the terminal only.
+    /// one a client is not shown as it is, is answered in the terminal only.
     pub fn new(action: PromptAction, tool: &str, text: Option<&str>) -> Self {
         let text = text.unwrap_or_default();
-        let (shown, whole) = cut(text);
-        Self {
+        let mut request = Self {
             action,
-            tool: tool.to_owned(),
-            text: shown,
+            tool: String::new(),
+            text: String::new(),
             description: None,
             edits: None,
-            terminal_only: !whole || text.trim().is_empty(),
-        }
+            terminal_only: text.trim().is_empty(),
+        };
+        request.tool = request.shown(tool);
+        request.text = request.shown(text);
+        request
     }
 
     /// With what the agent says the call is for.
     pub fn described(mut self, description: Option<&str>) -> Self {
         self.description = description
             .filter(|text| !text.trim().is_empty())
-            .map(|text| cut(text).0);
+            .map(|text| self.shown(text));
         self
     }
 
-    /// With the change it would make. One whose change cannot be told is
-    /// answered in the terminal only.
+    /// With the change it would make. One whose change cannot be told, or is
+    /// not shown whole and as it is, is answered in the terminal only.
     pub fn editing(mut self, edits: Option<Vec<FileEdit>>) -> Self {
         self.terminal_only |= edits.is_none();
-        self.edits = edits.map(|edits| edits::cut(edits, PROMPT_EDIT_LINES_BYTES));
+        self.edits = edits.map(|mut edits| {
+            for edit in &mut edits {
+                // It changes something, and there is no line to show for it:
+                // a file emptied, or one whose line ends change.
+                self.terminal_only |= edit.change == EditChange::Changed && edit.hunks.is_empty();
+                let lines = edit.hunks.iter_mut().flat_map(|hunk| &mut hunk.lines);
+                for text in lines.chain([&mut edit.path]).chain(&mut edit.moved_to) {
+                    if let Some(revealed) = revealed(text) {
+                        *text = revealed;
+                        self.terminal_only = true;
+                    }
+                }
+            }
+            let edits = edits::cut(edits, PROMPT_EDIT_LINES_BYTES);
+            self.terminal_only |= edits.iter().any(|edit| edit.truncated);
+            edits
+        });
         self
+    }
+
+    /// `text` as a client is shown it, in at most [`PROMPT_TEXT_BYTES`]. What
+    /// is not shown as it is, is answered in the terminal only.
+    fn shown(&mut self, text: &str) -> String {
+        let revealed = revealed(text);
+        self.terminal_only |= revealed.is_some();
+        let (shown, whole) = cut(revealed.as_deref().unwrap_or(text));
+        self.terminal_only |= !whole;
+        shown
     }
 
     /// Answered in the terminal only where `so`.
@@ -98,6 +127,34 @@ impl PromptRequest {
         self.terminal_only |= so;
         self
     }
+}
+
+/// `text` with each character that is not seen, or that changes how the rest
+/// is seen, as its code, such as `<U+202E>`; `None` where it has none. A
+/// command that holds one can look like another.
+fn revealed(text: &str) -> Option<String> {
+    if !text.contains(is_unseen) {
+        return None;
+    }
+    let mut shown = String::with_capacity(text.len());
+    for c in text.chars() {
+        if is_unseen(c) {
+            let _ = write!(shown, "<U+{:04X}>", u32::from(c));
+        } else {
+            shown.push(c);
+        }
+    }
+    Some(shown)
+}
+
+/// Whether `c` is a control character other than a newline or a tab, or one
+/// that is invisible, breaks a line or turns the direction of the text.
+fn is_unseen(c: char) -> bool {
+    (c.is_control() && !matches!(c, '\n' | '\t'))
+        || matches!(c,
+            '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}'
+            | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
+            | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
 }
 
 /// `text` in at most [`PROMPT_TEXT_BYTES`], ending in an ellipsis where it
@@ -231,7 +288,6 @@ fn parts(name: &str) -> Option<(u64, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use floti_protocol::channels::sessions::EditChange;
     use serde_json::json;
 
     use super::*;
@@ -286,15 +342,57 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_diff_leaves_its_answers_and_its_true_counts() {
-        let content = "a line\n".repeat(PROMPT_EDIT_LINES_BYTES);
-        let edit = edits::of_content("a", EditChange::Changed, &content);
-        let asks = PromptRequest::new(PromptAction::Edit, "Write", Some("a"))
-            .editing(Some(vec![edit.clone()]));
-        assert!(!asks.terminal_only);
-        let shown = &asks.edits.expect("its edits")[0];
+    fn a_diff_is_answered_by_a_client_only_where_it_is_shown_whole() {
+        let writes = |content: &str| {
+            let edit = edits::of_content("a", EditChange::Changed, content);
+            PromptRequest::new(PromptAction::Edit, "Write", Some("a")).editing(Some(vec![edit]))
+        };
+        // Each line with its sign and its end.
+        let line = "seven b\n";
+        let fits = PROMPT_EDIT_LINES_BYTES / (line.len() + 1);
+        assert!(!writes(&line.repeat(fits)).terminal_only);
+        let cut = writes(&line.repeat(fits + 1));
+        assert!(cut.terminal_only);
+        let shown = &cut.edits.expect("its edits")[0];
         assert!(shown.truncated);
-        assert_eq!(shown.added, edit.added);
+        assert_eq!(shown.added as usize, fits + 1, "its true count");
+        assert!(writes("").terminal_only, "it empties the file");
+    }
+
+    #[test]
+    fn a_character_that_is_not_seen_is_shown_as_its_code_and_leaves_no_answers() {
+        assert!(!run("a\n\tb é 日本 🙂").terminal_only);
+        for hidden in [
+            '\u{202A}', '\u{202E}', '\u{2066}', '\u{2069}', '\u{200B}', '\u{200F}', '\u{FEFF}',
+            '\u{2028}', '\u{2029}', '\u{061C}', '\r', '\0', '\x1b', '\x7f', '\u{85}',
+        ] {
+            let code = format!("<U+{:04X}>", u32::from(hidden));
+            let with = format!("rm {hidden}x");
+            let shown = format!("rm {code}x");
+            let asks = run(&with);
+            assert_eq!((asks.text.as_str(), asks.terminal_only), (&*shown, true));
+            let described = run("make").described(Some(&with));
+            assert_eq!(described.description.as_deref(), Some(&*shown));
+            assert!(described.terminal_only, "{code}");
+        }
+
+        let mut edit = edits::of_texts("a", &[("x", "y\u{202E}z")]);
+        let edits_of = |edit: &FileEdit| run("make").editing(Some(vec![edit.clone()]));
+        let asks = edits_of(&edit);
+        assert!(asks.terminal_only);
+        assert_eq!(asks.edits.unwrap()[0].hunks[0].lines, ["-x", "+y<U+202E>z"]);
+        edit = edits::of_texts("a", &[("x", "y")]);
+        assert!(!edits_of(&edit).terminal_only);
+        edit.path = "a\u{200B}".to_owned();
+        assert!(edits_of(&edit).terminal_only);
+        edit.path = "a".to_owned();
+        edit.moved_to = Some("b\u{2069}".to_owned());
+        let asks = edits_of(&edit);
+        assert!(asks.terminal_only);
+        assert_eq!(
+            asks.edits.unwrap()[0].moved_to.as_deref(),
+            Some("b<U+2069>")
+        );
     }
 
     #[test]

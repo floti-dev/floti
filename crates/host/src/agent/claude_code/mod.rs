@@ -641,7 +641,9 @@ impl AgentBackend for ClaudeCodeBackend {
     /// stopped by Escape; its turns show within [`TURN_SHOWS_WITHIN`]. At its
     /// permission prompt Enter takes the first choice, yes to this one call,
     /// and Escape denies it. In a plan approval and a question the first
-    /// choice is something else, so neither is among the tools.
+    /// choice is something else, so neither is among the tools. No hook runs
+    /// for its other dialogs, the sandbox's for the network among them, and
+    /// its record waits on them under other words than a permission prompt's.
     fn input(&self) -> Option<AgentInput> {
         Some(
             AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN).answering(

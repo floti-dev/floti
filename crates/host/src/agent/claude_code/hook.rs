@@ -198,7 +198,10 @@ fn request(tool: &str, input: &Value) -> PromptRequest {
             asks(PromptAction::Edit, text("file_path")).editing(file_edits(tool, input))
         }
         "NotebookEdit" => {
-            asks(PromptAction::Edit, text("notebook_path")).editing(file_edits(tool, input))
+            // What a replaced cell held is not told.
+            asks(PromptAction::Edit, text("notebook_path"))
+                .editing(file_edits(tool, input))
+                .in_terminal_if(text("edit_mode") != Some("insert"))
         }
         "Read" => asks(PromptAction::Other, text("file_path")),
         "WebFetch" => asks(PromptAction::Other, text("url")).described(text("prompt")),

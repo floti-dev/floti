@@ -21,6 +21,14 @@ pub(super) fn is_a_person_typing(bytes: &[u8]) -> bool {
     false
 }
 
+/// Whether `bytes` hold a mouse report. It leaves nothing in a prompt box, so
+/// it is no typing, but it may choose in a dialog. Only the form
+/// [`is_a_person_typing`] passes over is looked for: it takes any other for
+/// typing.
+pub(super) fn holds_the_mouse(bytes: &[u8]) -> bool {
+    bytes.windows(3).any(|begins| begins == b"\x1b[<")
+}
+
 /// The length of the terminal reply `bytes` begin with, if they begin with one.
 fn reply_len(bytes: &[u8]) -> Option<usize> {
     match bytes {
@@ -60,7 +68,26 @@ fn string_len(body: &[u8]) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_a_person_typing;
+    use super::{holds_the_mouse, is_a_person_typing};
+
+    #[test]
+    fn a_mouse_report_is_found_wherever_it_stands_and_no_other_reply_is_one() {
+        for mouse in [
+            &b"\x1b[<0;10;5M"[..],
+            b"\x1b[<0;10;5m",
+            b"\x1b[I\x1b[<35;1;1M",
+        ] {
+            assert!(holds_the_mouse(mouse), "{mouse:?}");
+            assert!(!is_a_person_typing(mouse), "{mouse:?}");
+        }
+        // Its older forms are typing already.
+        for older in [&b"\x1b[M !!"[..], b"\x1b[32;10;5M"] {
+            assert!(holds_the_mouse(older) || is_a_person_typing(older));
+        }
+        for other in [&b"\x1b[12;40R"[..], b"\x1b[?62;4c", b"\x1b[I", b"x", b""] {
+            assert!(!holds_the_mouse(other), "{other:?}");
+        }
+    }
 
     #[test]
     fn keys_are_a_person_typing() {
