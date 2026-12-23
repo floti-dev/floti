@@ -125,6 +125,11 @@ impl FakeCodex {
         std::fs::write(self.home.join("fake-signed-out"), "").expect("write fake-signed-out");
     }
 
+    /// Makes every run open on its update menu, whatever `-c` says.
+    pub fn open_on_update_menu(&self) {
+        std::fs::write(self.home.join("fake-update-menu"), "").expect("write fake-update-menu");
+    }
+
     /// Makes `codex debug models` print `catalog` in place of the one
     /// 0.174.0 printed.
     pub fn use_catalog(&self, catalog: &Value) {

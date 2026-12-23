@@ -1059,7 +1059,7 @@ fn an_update_or_downgrade_in_place_reaches_launches_setup_doctor_and_models_toge
     assert_eq!(tested.models, ["gpt-6.2"]);
 
     for (version, model, word) in [
-        ("0.178.0", "gpt-6.4", "newer"),
+        ("0.181.0", "gpt-6.4", "newer"),
         ("0.173.0", "gpt-6.1", "older"),
     ] {
         codex.use_catalog(&catalog_listing(model));
@@ -1098,7 +1098,7 @@ fn the_version_a_launch_checks_is_kept_while_the_file_codex_runs_is_unchanged() 
         VersionCheck::Tested(Version(0, 177, 2))
     );
 
-    codex.report_version("0.178.0");
+    codex.report_version("0.181.0");
     codex.hang_on_version();
     assert_eq!(
         backend.version_check(),
@@ -1115,7 +1115,7 @@ fn the_version_a_launch_checks_is_kept_while_the_file_codex_runs_is_unchanged() 
 fn a_version_codex_did_not_say_in_time_is_asked_again() {
     let dirs = TestDirs::new();
     let codex = crate::testkit::FakeCodex::install(&dirs);
-    codex.report_version("0.178.0");
+    codex.report_version("0.181.0");
     codex.hang_on_version();
     let mut settings = codex.settings();
     settings.ask_within = Duration::from_secs(1);
@@ -1126,7 +1126,7 @@ fn a_version_codex_did_not_say_in_time_is_asked_again() {
     assert!(
         matches!(
             backend.version_check(),
-            VersionCheck::Untested { version, .. } if version == Version(0, 178, 0)
+            VersionCheck::Untested { version, .. } if version == Version(0, 181, 0)
         ),
         "asked again once Codex answers"
     );

@@ -8,12 +8,15 @@
 //! sees them: the backend's own record of the session exists (for Claude Code
 //! `<config>/sessions/<pid>.json`, which it writes once its start-up dialogs
 //! are behind it), its program has sent an OSC 7501 report, or its activity is
-//! known. Only a child whose backend keeps records is watched: one that keeps
-//! none cannot be told from one that has begun.
+//! known. Only a child whose agent tells its start is watched
+//! ([`StatusOrigin::tells_its_start`]): one that may never say anything cannot
+//! be told from one that has begun.
 //!
 //! **The minute** is Tokio's clock: each launch is announced with the instant
 //! it is due, and [`after_each_launch`] sleeps until then and has the overdue
 //! children looked at, so a test steps it.
+//!
+//! [`StatusOrigin::tells_its_start`]: crate::agent::StatusOrigin::tells_its_start
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;

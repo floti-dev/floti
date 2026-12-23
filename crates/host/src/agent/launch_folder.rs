@@ -9,7 +9,8 @@
 //! `FLOTI_LAUNCH_DIR`, writes the session's status and conversation id into
 //! it (`status.json`, [`HookStatus`]), and each permission request it leaves
 //! to the agent's prompt ([`super::hook::request`]), where the host reads
-//! them. Every one is written whole or not at all: to a temporary file beside them, then
+//! them. The host also keeps what the session's program last reported about
+//! itself there (`report.json`, [`write_report`]), for the next host. Every one is written whole or not at all: to a temporary file beside them, then
 //! renamed over them ([`write_whole`]), so a reader never sees half of one.
 //!
 //! The folder is removed when its session ends. One left by a crash is swept
@@ -26,7 +27,7 @@ use serde::{Deserialize, Serialize};
 use super::rules::{LaunchRules, RULES_FILE};
 use crate::platform::links;
 use crate::platform::process_tree::ProcessTree;
-use crate::session::BlockedKind;
+use crate::session::{BlockedKind, ReportedStatus};
 use crate::{Error, Result};
 
 /// The folder under the data folder that holds every launch's folder.
@@ -42,6 +43,10 @@ const OWNERS_FILE: &str = "owners.json";
 /// The file in a launch folder holding the session's status, as `floti hook`
 /// last wrote it.
 pub const STATUS_FILE: &str = "status.json";
+
+/// The file in a launch folder holding what the session's program last
+/// reported about itself, as the host read it.
+pub const REPORT_FILE: &str = "report.json";
 
 /// The status file's version. A file of another version is not read.
 const STATUS_VERSION: u32 = 1;
@@ -270,6 +275,28 @@ pub fn read_status(folder: &Path) -> Option<HookStatus> {
     HookStatus::from_json(&text)
 }
 
+/// Keeps `report`, what the session's program last reported about itself, in
+/// the launch folder `folder`, whole or not at all; `None` keeps nothing.
+pub fn write_report(folder: &Path, report: Option<&ReportedStatus>) -> std::io::Result<()> {
+    let path = folder.join(REPORT_FILE);
+    let Some(report) = report else {
+        return match std::fs::remove_file(&path) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        };
+    };
+    write_whole(
+        &path,
+        &serde_json::to_vec(report).expect("a report serializes"),
+    )
+}
+
+/// The report last kept in the launch folder `folder`, or `None` when there
+/// is none or this floti cannot read it.
+pub fn read_report(folder: &Path) -> Option<ReportedStatus> {
+    serde_json::from_slice(&std::fs::read(folder.join(REPORT_FILE)).ok()?).ok()
+}
+
 /// Removes the launch folder at `path`, unlinking every link in it and never
 /// walking into one.
 pub fn remove_launch_folder(path: &Path) -> Result<()> {
@@ -349,6 +376,24 @@ mod tests {
             })
             .unwrap();
         folder.path().to_path_buf()
+    }
+
+    #[test]
+    fn a_kept_report_reads_back_until_it_is_cleared_and_one_not_understood_is_none() {
+        let dirs = TestDirs::new();
+        let folder = LaunchFolder::create(&dirs.data).unwrap();
+        let mut status = crate::session::ProgramStatus::default();
+        assert_eq!(read_report(folder.path()), None);
+        write_report(folder.path(), None).unwrap();
+        status.feed(b"\x1b]7501;state=blocked:kind=question\x07", 7);
+        write_report(folder.path(), status.current()).unwrap();
+        assert_eq!(read_report(folder.path()).as_ref(), status.current());
+        write_report(folder.path(), None).unwrap();
+        assert_eq!(read_report(folder.path()), None);
+        folder
+            .write(REPORT_FILE, r#"{"report":{"state":"asleep"}}"#)
+            .unwrap();
+        assert_eq!(read_report(folder.path()), None);
     }
 
     #[test]

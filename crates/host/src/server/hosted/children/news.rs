@@ -234,7 +234,7 @@ struct Watched {
     trackers: HashMap<SessionId, Tracker>,
     /// Sessions known not to be children, so a pass does not ask again.
     plain: HashSet<SessionId>,
-    /// Children that were running when the host started.
+    /// Sessions that were running when the host started.
     adopted: HashSet<SessionId>,
     /// What each session's activity was at the last pass: each child's, and
     /// each plain session's, which a peer's message waits on.
@@ -390,8 +390,9 @@ impl Desk {
         self.changes.subscribe()
     }
 
-    /// Children running when the host started: their first pass is taken as
-    /// where they were, not as news.
+    /// Sessions running when the host started: a child's first pass is taken
+    /// as where it was, not as news, and none has a first word to wait for
+    /// ([`Self::first_word_due`]).
     pub fn adopt(&self, ids: impl IntoIterator<Item = SessionId>) {
         self.watched().adopted.extend(ids);
     }
@@ -406,6 +407,16 @@ impl Desk {
     /// host started.
     pub fn has_begun(&self, id: SessionId) -> bool {
         self.watched().begun.contains(&id)
+    }
+
+    /// Whether the first word of session `id`, whose program reports its own
+    /// status from its start, is still to come: this host launched it, and no
+    /// pass has known its activity. One taken back from the keeper gave its
+    /// first word to an earlier host, and says nothing more until its next
+    /// turn.
+    pub fn first_word_due(&self, id: SessionId) -> bool {
+        let watched = self.watched();
+        !watched.adopted.contains(&id) && !watched.begun.contains(&id)
     }
 
     /// Child `id`'s last report, until its next turn starts.
@@ -875,12 +886,12 @@ impl Hosted {
         );
     }
 
-    /// Child `id` has just been launched on a backend that keeps records of
-    /// its sessions (`keeps_records`): it has a minute to begin its first
-    /// turn. One on a backend that keeps none cannot be told from one that
-    /// has begun, so it is not watched.
-    pub(super) fn child_launched(&self, id: u64, keeps_records: bool) {
-        if let Some(id) = session_id(id).filter(|_| keeps_records) {
+    /// Child `id` has just been launched on an agent that tells its start
+    /// (`tells_its_start`): it has a minute to begin its first turn. One on an
+    /// agent that does not cannot be told from one that has begun, so it is
+    /// not watched.
+    pub(super) fn child_launched(&self, id: u64, tells_its_start: bool) {
+        if let Some(id) = session_id(id).filter(|_| tells_its_start) {
             self.children.news.launched(id);
         }
     }

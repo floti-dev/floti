@@ -12,31 +12,37 @@ use std::time::{Duration, Instant};
 
 use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::ClaudeCodeSettings;
+use floti_host::agent::launch_folder::{HookState, REPORT_FILE, read_report, read_status};
 use floti_host::fake_agent;
+use floti_host::keeper::TEST_KEEPER_LINK_VERSION;
 use floti_host::platform::launcher::{self, ProgramLauncher};
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
-use floti_host::server::HostConfig;
+use floti_host::server::{HostConfig, HostRun};
+use floti_host::session::ReportState;
+use floti_host::testkit::pictures::png;
 use floti_host::testkit::{
     FAKE_AGENT_LOG_VAR, FakeAgent, FakeAntigravity, FakeCodex, OtherAgent, OtherAgentBackend,
-    PATIENCE, RunningHost, TestClient, TestDirs,
+    PATIENCE, RunningHost, TestClient, TestDirs, eventually, floti_exe,
 };
 use floti_protocol::channel::EventChannel;
 use floti_protocol::channel::from_payload;
 use floti_protocol::channels::common::{EndedBy, PermissionMode, SessionRecord, SessionStatus};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
-    BackgroundSession, BackgroundSessionRequest, CloseSessionRequest, EffortLevel, HistoryResume,
-    LaunchProfileRequest, LaunchSessionRequest, LiveSession, OpenBackgroundRequest, ProfileLaunch,
-    PtermClose, PtermCloseRequest, PtermOpen, PtermOpenRequest, PtermResize, PtermResizeRequest,
-    PtermShells, PtermStreamOpen, RenameSessionRequest, ResumeSessionRequest, SessionActivity,
-    SessionActivityState, SessionClose, SessionConfirmAnswer, SessionConfirmKind,
-    SessionConfirmRequest, SessionConfirmed, SessionExit, SessionFocus, SessionFocusRequest,
-    SessionLaunch, SessionList, SessionNotify, SessionOpenBackground, SessionRename, SessionStart,
+    BackgroundSession, BackgroundSessionRequest, ClientMessage, ClientMessageState,
+    CloseSessionRequest, EffortLevel, EnqueueMessageRequest, HistoryResume, HostSessionKey,
+    LaunchProfileRequest, LaunchSessionRequest, LiveSession, MessageWait, OpenBackgroundRequest,
+    ProfileLaunch, PtermClose, PtermCloseRequest, PtermOpen, PtermOpenRequest, PtermResize,
+    PtermResizeRequest, PtermShells, PtermStreamOpen, RenameSessionRequest, ResumeSessionRequest,
+    SessionActivity, SessionActivityState, SessionClose, SessionConfirmAnswer, SessionConfirmKind,
+    SessionConfirmRequest, SessionConfirmed, SessionEnqueue, SessionExit, SessionFocus,
+    SessionFocusRequest, SessionLaunch, SessionList, SessionMessages, SessionNotify,
+    SessionOpenBackground, SessionPicture, SessionPictureRequest, SessionRename, SessionStart,
     SessionStopBackground, SessionsOverview, StartSessionRequest,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, ReadSetupStatus, WriteSettings};
-use floti_protocol::{BackendId, Knowable, Message};
+use floti_protocol::{BackendId, Bytes, Knowable, Message};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -1970,6 +1976,306 @@ async fn a_codex_session_started_outside_floti_is_listed_by_its_thread_until_cod
     })
     .await;
     host.stop(HostStopReason::Stop).await;
+}
+
+/// Starts a session on `backend` in `folder`, with no opening prompt.
+async fn start_on(client: &mut TestClient, backend: &str, folder: &Path) -> u64 {
+    client
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: Some(BackendId::new(backend)),
+            cwd: text(folder),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap()
+        .id
+}
+
+/// Queues `text` with `pictures` for `session`, as a phone does. The
+/// message's id.
+async fn enqueue(client: &mut TestClient, session: u64, text: &str, pictures: &[&str]) -> u64 {
+    client
+        .request::<SessionEnqueue>(&EnqueueMessageRequest {
+            host_session_id: session,
+            text: text.to_owned(),
+            pictures: pictures.iter().map(|&id| id.to_owned()).collect(),
+        })
+        .await
+        .unwrap()
+        .message_id
+}
+
+/// The update menu's first choice installs the new Codex and ends this one,
+/// so the submit key of a message typed there would lose the session and the
+/// message. A message with a picture waits until a person has skipped the
+/// menu and Codex is at its composer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_while_codex_is_on_its_update_menu_waits_and_is_typed_once_it_is_ready() {
+    let world = ClaudeWorld::new();
+    let codex = FakeCodex::install(&world.dirs);
+    codex.open_on_update_menu();
+    let mut config = todays_backends(&world.dirs, &world.endpoint, &world.config);
+    config.backends = vec![Arc::new(codex.backend()) as Arc<dyn AgentBackend>];
+    let host = RunningHost::start(config);
+    let mut client = world.client().await;
+    let session = start_on(&mut client, "codex", &world.folder("update menu")).await;
+    loop_until_log(&codex, |log| log["updateMenu"].is_array()).await;
+
+    let key = HostSessionKey {
+        host_session_id: session,
+    };
+    client.subscribe_keyed::<SessionMessages>(9, &key).await;
+    let picture = png(3, 2);
+    client
+        .request::<SessionPicture>(&SessionPictureRequest {
+            host_session_id: session,
+            upload_id: "one".to_owned(),
+            offset: 0,
+            total_bytes: picture.len() as u64,
+            body: Bytes(picture),
+        })
+        .await
+        .unwrap();
+    let message = enqueue(&mut client, session, "look at this", &["one"]).await;
+    let stands = |messages: &Vec<ClientMessage>, state| {
+        messages
+            .iter()
+            .find(|each| each.id == message && each.state == state)
+            .map(|each| each.waits_for)
+    };
+    let waiting = next_on(&mut client, 9, |messages| {
+        stands(messages, ClientMessageState::Queued).is_some()
+    })
+    .await;
+    assert_eq!(
+        stands(&waiting, ClientMessageState::Queued),
+        Some(Some(MessageWait::NotStarted))
+    );
+
+    client.attach(1, session).await;
+    client.type_into(1, b"2").await;
+    next_on(&mut client, 9, |messages| {
+        stands(messages, ClientMessageState::Sent).is_some()
+    })
+    .await;
+    let log = loop_until_log(&codex, |log| {
+        log["prompts"]
+            .as_array()
+            .is_some_and(|prompts| !prompts.is_empty())
+    })
+    .await;
+    assert_eq!(
+        log["updateMenu"],
+        json!(["2"]),
+        "the menu read the person's key alone"
+    );
+    assert_eq!(log["updated"], false);
+    let prompts = log["prompts"].as_array().unwrap();
+    assert_eq!(prompts.len(), 1, "{prompts:?}");
+    assert!(
+        prompts[0].as_str().unwrap().contains("look at this"),
+        "{prompts:?}"
+    );
+    assert_eq!(
+        log["pastes"].as_array().map(Vec::len),
+        Some(2),
+        "the picture, then the text"
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// An agent that reported itself ready to a host that has gone reports
+/// nothing more until its next turn, so the next host waits for no report
+/// before it types.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_taken_back_after_a_host_restart_takes_a_message_though_it_has_not_reported_since()
+ {
+    let world = ClaudeWorld::new();
+    let codex = FakeCodex::install(&world.dirs);
+    let agy = FakeAntigravity::install(&world.dirs);
+    let start_host = || {
+        let mut config = todays_backends(&world.dirs, &world.endpoint, &world.config);
+        config.run = HostRun {
+            keeper: floti_exe(),
+            ..HostRun::default()
+        };
+        config.backends = vec![Arc::new(codex.backend()), Arc::new(agy.backend())];
+        RunningHost::start(config)
+    };
+    let first = start_host();
+    let mut client = world.client().await;
+    let on_codex = start_on(&mut client, "codex", &world.folder("kept codex")).await;
+    let on_agy = start_on(&mut client, "antigravity", &world.folder("kept agy")).await;
+    loop_until_log(&codex, |log| log["listening"] == true).await;
+    agy_log(&agy, |log| log["listening"] == true).await;
+    drop(client);
+    first.crash().await;
+
+    let second = start_host();
+    let mut client = world.client().await;
+    for session in [on_codex, on_agy] {
+        enqueue(&mut client, session, "carry on", &[]).await;
+    }
+    let took = |log: &Value| {
+        log["prompts"]
+            .as_array()
+            .is_some_and(|prompts| prompts.iter().any(|prompt| prompt == "carry on"))
+    };
+    eventually("both to take their message", || {
+        (codex.logs().iter().any(took) && agy.logs().iter().any(took)).then_some(())
+    })
+    .await;
+    second.stop(HostStopReason::Stop).await;
+}
+
+/// A Codex session in `folder` that has used a tool and rests after it, so
+/// that its hook's record, which hears of no turn's end, says it works.
+async fn rested_after_a_tool(client: &mut TestClient, codex: &FakeCodex, folder: &Path) -> u64 {
+    std::fs::write(folder.join("note.txt"), "a note").unwrap();
+    let session = start_on(client, "codex", folder).await;
+    enqueue(client, session, "/act read note.txt", &[]).await;
+    let log = codex_in(codex, folder, |log| log["turnsEnded"] == 1).await;
+    let launch = PathBuf::from(log["launchDir"].as_str().unwrap());
+    eventually("the host to keep that it rests", || {
+        read_report(&launch).filter(|kept| kept.report.state == ReportState::Done)
+    })
+    .await;
+    assert_eq!(read_status(&launch).unwrap().state, HookState::Working);
+    session
+}
+
+/// The run log of the fake Codex in `folder`, once `found` picks it.
+async fn codex_in(codex: &FakeCodex, folder: &Path, found: impl Fn(&Value) -> bool) -> Value {
+    loop_until_log(codex, |log| {
+        log["cwd"]
+            .as_str()
+            .is_some_and(|cwd| resolved(Path::new(cwd)) == folder)
+            && found(log)
+    })
+    .await
+}
+
+/// Sends each session in `sessions` a message, and waits until the Codex in
+/// its folder has it as a turn.
+async fn each_takes_a_message(
+    client: &mut TestClient,
+    codex: &FakeCodex,
+    sessions: &[(u64, &Path)],
+) {
+    for (session, folder) in sessions {
+        enqueue(client, *session, "carry on", &[]).await;
+        codex_in(codex, folder, |log| {
+            log["prompts"]
+                .as_array()
+                .is_some_and(|prompts| prompts.iter().any(|prompt| prompt == "carry on"))
+        })
+        .await;
+    }
+}
+
+/// A host on `world` whose one backend is `codex`, its sessions in a keeper.
+fn kept_codex_host(world: &ClaudeWorld, codex: &FakeCodex) -> RunningHost {
+    let mut config = todays_backends(&world.dirs, &world.endpoint, &world.config);
+    config.run = HostRun {
+        keeper: floti_exe(),
+        ..HostRun::default()
+    };
+    config.backends = vec![Arc::new(codex.backend())];
+    RunningHost::start(config)
+}
+
+/// Waits until session `id` of each pair does what the pair says.
+async fn all_do(client: &mut TestClient, wanted: &[(u64, SessionActivity)]) {
+    next_on(client, 8, |states: &Vec<SessionActivityState>| {
+        wanted.iter().all(|(id, activity)| {
+            activity_of(states, *id).is_some_and(|state| state.activity == Some(*activity))
+        })
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_restart_keeps_what_each_codex_does_and_hears_of_a_turn_that_ended_meanwhile() {
+    let world = ClaudeWorld::new();
+    let codex = FakeCodex::install(&world.dirs);
+    let first = kept_codex_host(&world, &codex);
+    let mut client = world.client().await;
+    client.subscribe_quietly(8, "session:activity").await;
+    let folders = ["resting", "ending", "working"].map(|name| world.folder(name));
+    let [resting_in, ending_in, working_in] = &folders;
+    let resting = rested_after_a_tool(&mut client, &codex, resting_in).await;
+    let ending = rested_after_a_tool(&mut client, &codex, ending_in).await;
+    let working = rested_after_a_tool(&mut client, &codex, working_in).await;
+    for (session, folder) in [(ending, ending_in), (working, working_in)] {
+        let turn = folder.join("turn");
+        std::fs::write(&turn, "").unwrap();
+        let busy = format!("/busy while {}", turn.display());
+        enqueue(&mut client, session, &busy, &[]).await;
+    }
+    use SessionActivity::{Busy, Idle};
+    all_do(&mut client, &[(ending, Busy), (working, Busy)]).await;
+    drop(client);
+    first.crash().await;
+    std::fs::remove_file(ending_in.join("turn")).unwrap();
+    codex_in(&codex, ending_in, |log| log["turnsEnded"] == 2).await;
+
+    let second = kept_codex_host(&world, &codex);
+    let mut client = world.client().await;
+    client.subscribe_quietly(8, "session:activity").await;
+    all_do(
+        &mut client,
+        &[(resting, Idle), (ending, Idle), (working, Busy)],
+    )
+    .await;
+    each_takes_a_message(
+        &mut client,
+        &codex,
+        &[(resting, resting_in), (ending, ending_in)],
+    )
+    .await;
+    std::fs::remove_file(working_in.join("turn")).unwrap();
+    all_do(&mut client, &[(working, Idle)]).await;
+    second.stop(HostStopReason::Stop).await;
+}
+
+/// A keeper outlives every update until it holds nothing, so one from before
+/// keepers told a status goes on under newer hosts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_keeper_that_tells_no_status_leaves_it_to_what_the_last_host_kept() {
+    let world = ClaudeWorld::new();
+    let codex = FakeCodex::install(&world.dirs);
+    let marker = world.dirs.data.join(TEST_KEEPER_LINK_VERSION);
+    std::fs::write(&marker, "none").unwrap();
+    let first = kept_codex_host(&world, &codex);
+    let mut client = world.client().await;
+    let resting_in = world.folder("resting");
+    let unkept_in = world.folder("not kept");
+    let resting = rested_after_a_tool(&mut client, &codex, &resting_in).await;
+    let unkept = rested_after_a_tool(&mut client, &codex, &unkept_in).await;
+    drop(client);
+    first.crash().await;
+    std::fs::remove_file(&marker).unwrap();
+    // As a host from before hosts kept one leaves it.
+    let log = codex_in(&codex, &unkept_in, |_| true).await;
+    let launch = PathBuf::from(log["launchDir"].as_str().unwrap());
+    std::fs::remove_file(launch.join(REPORT_FILE)).unwrap();
+
+    let second = kept_codex_host(&world, &codex);
+    let mut client = world.client().await;
+    client.subscribe_quietly(8, "session:activity").await;
+    // With nothing kept, its hook's record is all there is.
+    all_do(
+        &mut client,
+        &[
+            (resting, SessionActivity::Idle),
+            (unkept, SessionActivity::Busy),
+        ],
+    )
+    .await;
+    each_takes_a_message(&mut client, &codex, &[(resting, &resting_in)]).await;
+    second.stop(HostStopReason::Stop).await;
 }
 
 /// The Antigravity sessions an overview lists.

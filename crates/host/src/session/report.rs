@@ -19,9 +19,15 @@
 //! with an `id` passes by and is not kept, and `clear` with no `id` removes
 //! the status. A report with no state or an unknown one, or that does not
 //! parse, is ignored; a field that does not decode is empty.
+//!
+//! A program at rest reports nothing until its next turn, so the status
+//! outlives the host that read it: the host keeps it in the session's launch
+//! folder ([`crate::agent::launch_folder::write_report`]), and the keeper,
+//! which reads the same output, tells it to the next host.
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use serde::{Deserialize, Serialize};
 
 /// Longer than this, counting from the `]`, is no report: the sequence is
 /// passed by unread rather than held without limit.
@@ -30,8 +36,10 @@ pub const MAX_REPORT: usize = 4096;
 /// A program's message is kept to this many characters.
 pub const MAX_MESSAGE_CHARS: usize = 200;
 
-/// What the program says it is doing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the program says it is doing. A keeper of another floti version reads
+/// it too: another state is another link version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ReportState {
     Idle,
     Working,
@@ -57,7 +65,8 @@ impl ReportState {
 }
 
 /// What a blocked program waits on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum BlockedKind {
     Permission,
     Question,
@@ -85,7 +94,8 @@ impl BlockedKind {
 }
 
 /// One report, as the program sent it, its strings decoded.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct StatusReport {
     pub state: ReportState,
     pub kind: Option<BlockedKind>,
@@ -142,7 +152,8 @@ fn decoded(value: &str) -> String {
 }
 
 /// The session's status, the latest root report.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReportedStatus {
     pub report: StatusReport,
     /// When its state word last changed, epoch ms. A `done` that turns
@@ -161,6 +172,14 @@ pub struct ProgramStatus {
 }
 
 impl ProgramStatus {
+    /// Goes on from `kept`, the status an earlier reader of the output had.
+    pub fn from_kept(kept: Option<ReportedStatus>) -> Self {
+        Self {
+            scanner: Scanner::default(),
+            kept,
+        }
+    }
+
     /// Reads `bytes`, the next the program wrote, as of `now_ms`. True when
     /// the kept status changed.
     pub fn feed(&mut self, bytes: &[u8], now_ms: u64) -> bool {
@@ -426,6 +445,18 @@ mod tests {
 
         let kept = kept_after(&[b"\x1b]7501;state=idle\x07", b"\x1b]7501;state=done\x07"]).unwrap();
         assert_eq!(kept.since_ms, 1, "a done after an idle is a turn's end");
+    }
+
+    #[test]
+    fn a_kept_status_stands_until_a_newer_report() {
+        let kept = kept_after(&[b"\x1b]7501;state=working\x07", b"\x1b]7501;state=done\x07"]);
+        let mut status = ProgramStatus::from_kept(kept.clone());
+        assert!(!status.feed(b"drawn again", 8));
+        assert_eq!(status.current(), kept.as_ref());
+        assert!(status.feed(b"\x1b]7501;state=idle\x07", 9));
+        assert_eq!(status.current().unwrap().since_ms, 1, "the same rest");
+        assert!(status.feed(b"\x1b]7501;state=working\x07", 10));
+        assert_eq!(status.current().unwrap().since_ms, 10);
     }
 
     #[test]

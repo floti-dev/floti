@@ -27,7 +27,7 @@ use super::wire::{
     FromKeeper, Label, Spawned, ToKeeper, UNNAMED_LINK_VERSION, read_frame, write_frame,
 };
 use crate::platform::socket::{Endpoint, LocalSocket};
-use crate::session::{SessionExit, TermSize};
+use crate::session::{ReportedStatus, SessionExit, TermSize};
 use crate::{Error, Result};
 
 /// How long the keeper has to answer a connect's greeting or a start.
@@ -64,6 +64,9 @@ pub struct Held {
     pub size: TermSize,
     /// Bytes that draw its screen in an empty terminal of `size`.
     pub redraw: Vec<u8>,
+    /// What it last reported about itself, while no host was connected too.
+    /// `None` too from a keeper built before keepers told it.
+    pub status: Option<ReportedStatus>,
     /// How it ended, when it ended while no host was connected.
     pub exit: Option<SessionExit>,
 }
@@ -491,6 +494,7 @@ async fn serve<S>(
                     rows,
                     redraw,
                     exit,
+                    status,
                 })) => {
                     if exit.is_none() {
                         lock(&link.routes).insert(handle, Route::Waiting(Vec::new()));
@@ -502,6 +506,7 @@ async fn serve<S>(
                         size: TermSize::new(cols, rows),
                         redraw: redraw.into_vec(),
                         exit: exit.map(SessionExit::from),
+                        status: status.map(|status| *status),
                     });
                 }
                 Ok(Some(_)) => {}

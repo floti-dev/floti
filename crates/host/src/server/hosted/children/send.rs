@@ -17,6 +17,13 @@
 //! prompt), and no dialog is open (Floti answers none). An interrupt does not
 //! wait for the turn to end, and still waits for the rest.
 //!
+//! **A session that is starting is not typed into.** An agent may open on a
+//! menu of its own, where the submit key would choose. One that reports its
+//! own status from its start ([`StatusOrigin::OwnReports`]) takes its first
+//! message, an interrupt too, only once it has reported. One the host took
+//! back from the keeper reported to an earlier host and says nothing more
+//! until its next turn, so it is not waited for ([`tells_its_turns`]).
+//!
 //! **When a message is delivered.** A send tries at once, and answers that the
 //! text was sent when it was typed then; otherwise it answers that the text is
 //! queued, and why, and the parent hears delivered news when it is typed. The
@@ -55,16 +62,16 @@
 //! declares no bound, so it is never watched and never gets its submit word
 //! twice, whatever its program reports. Nothing is read from the screen.
 //!
-//! **Pictures come first, each as a paste of its own.** An agent attaches a
-//! picture when a paste holds nothing but its path, so a client's message with
-//! pictures ([`super::pictures`]) is a paste for each, the adapter's
-//! [`AgentInput::picture_pause`] after it, then the text's paste and one submit
-//! key: one turn ([`type_with_pictures`]). The gates are looked at again before
-//! each of them ([`queue::may_go_on`]). Once a person has typed or a prompt has
+//! **Pictures come first, as the agent takes them.** A client's message with
+//! pictures ([`super::pictures`]) is the pastes its adapter makes of it
+//! ([`AgentInput::pastes`]), one for each picture and one for the text or a
+//! single one with all of them, then one submit key: one turn ([`type_parts`]).
+//! The gates are looked at again before each but the first and before the key
+//! ([`queue::may_go_on`]). Once a person has typed or a prompt has
 //! opened, nothing more is typed, the submit key least of all, and the message
 //! is said to be unsure. Any key of a person's counts, even where the turn it
-//! gave has ended since; the mouse and a change of focus do not. What was attached stays in the agent's box, which the
-//! host never clears. Its row is marked before the first of them
+//! gave has ended since; the mouse and a change of focus do not. What was typed
+//! stays in the agent's box, which the host never clears. Its row is marked before the first of them
 //! ([`queue::begin_typing`]), so one a host ended in is not typed again by the
 //! next, and is unsure too.
 //!
@@ -94,7 +101,6 @@ use tokio::time::{Instant, sleep, sleep_until};
 use super::inbox::{self, EventKind, Facts};
 use super::queue::{self, Hold, Moment, Queued, Sender};
 use super::{not_found, off_runtime, pictures, rows};
-use crate::agent::input::dropped_path;
 use crate::agent::{AgentInput, StatusOrigin};
 use crate::platform::path_style::{Native as NativePaths, PathSpelling as _};
 use crate::server::hosted::Hosted;
@@ -248,34 +254,24 @@ pub(super) enum Typed {
     Unsendable(String),
 }
 
-/// Types one turn with `pictures`, each file's path as a paste of its own with
-/// `pause` after it, then `text`, where there is any, and the submit key.
-/// Before each but the first, `may_go_on` says whether it may follow; and
-/// nothing is typed once a person has. A terminal that takes no more after the
+/// Types one turn of `parts`, each a paste with its pause after it, then the
+/// submit key. Before each but the first, `may_go_on` says whether it may
+/// follow; and nothing is typed once a person has. A terminal that takes no more after the
 /// first part leaves it typed in part.
 ///
 /// # Errors
 ///
 /// A sentence when the terminal does not take the first part.
-async fn type_with_pictures<F>(
+async fn type_parts<F>(
     child: &impl Child,
     input: &AgentInput,
-    pause: Duration,
-    pictures: &[String],
-    text: &str,
+    parts: &[(String, Duration)],
     may_go_on: impl Fn() -> F,
 ) -> Result<Typed, String>
 where
     F: Future<Output = bool>,
 {
-    let mut parts: Vec<(&str, Duration)> = pictures
-        .iter()
-        .map(|picture| (picture.as_str(), pause))
-        .collect();
-    if !text.trim().is_empty() {
-        parts.push((text, input.pause));
-    }
-    for (n, (part, pause)) in parts.into_iter().enumerate() {
+    for (n, (part, pause)) in parts.iter().enumerate() {
         if n > 0 && !may_go_on().await {
             return Ok(Typed::InPart);
         }
@@ -285,7 +281,7 @@ where
             Err(err) if n == 0 => return Err(err),
             Ok(false) | Err(_) => return Ok(Typed::InPart),
         }
-        sleep(pause).await;
+        sleep(*pause).await;
     }
     if !may_go_on().await {
         return Ok(Typed::InPart);
@@ -390,6 +386,18 @@ where
 /// writes, `hook`).
 fn confirm_within(input: &AgentInput, signals: bool, hook: bool) -> Option<Duration> {
     input.turn_shows_within.filter(|_| signals || hook)
+}
+
+/// Whether anything tells the turns of a session whose backend's status comes
+/// from `origin`: the backend's records, a report its program has made
+/// (`reported`), or, for a program that reports from its start, the first
+/// report still to come (`first_word_due`).
+fn tells_its_turns(origin: StatusOrigin, reported: bool, first_word_due: bool) -> bool {
+    match origin {
+        StatusOrigin::Records => true,
+        StatusOrigin::OwnReports => reported || first_word_due,
+        StatusOrigin::Hook | StatusOrigin::Reports => reported,
+    }
 }
 
 /// What a second look at a child found, once no turn showed for the message
@@ -667,17 +675,20 @@ impl Hosted {
                 .await
                 .map(Typed::Whole);
         }
-        let (Some(pause), Some(launch)) = (input.picture_pause, session.launch_folder()) else {
-            return Ok(Typed::Unsendable("the agent takes no pictures".to_owned()));
-        };
-        let paths = match pictures::paths(launch, &message.pictures) {
-            Ok(paths) => paths,
+        let none = || "the agent takes no pictures".to_owned();
+        let parts = session
+            .launch_folder()
+            .ok_or_else(none)
+            .and_then(|launch| pictures::paths(launch, &message.pictures))
+            .and_then(|paths| {
+                input
+                    .pastes(&paths, &message.text, NativePaths.style())
+                    .ok_or_else(none)
+            });
+        let parts = match parts {
+            Ok(parts) => parts,
             Err(why) => return Ok(Typed::Unsendable(why)),
         };
-        let pictures: Vec<String> = paths
-            .iter()
-            .map(|path| dropped_path(&path.to_string_lossy(), NativePaths.style()))
-            .collect();
         let typing = *session.typing().borrow();
         let id = message.id;
         let mark = |mark: fn(&Store, i64) -> crate::Result<bool>| {
@@ -687,19 +698,12 @@ impl Hosted {
         if !mark(queue::begin_typing).await? {
             return Ok(Typed::InPart);
         }
-        let typed = type_with_pictures(
-            session,
-            input,
-            pause,
-            &pictures,
-            &message.text,
-            || async move {
-                // A prompt that opened since the last pass is seen too.
-                self.read_activity_now().await;
-                let typed = *session.typing().borrow() != typing;
-                queue::may_go_on(&self.moment_of(child, recipient), typed)
-            },
-        )
+        let typed = type_parts(session, input, &parts, || async move {
+            // A prompt that opened since the last pass is seen too.
+            self.read_activity_now().await;
+            let typed = *session.typing().borrow() != typing;
+            queue::may_go_on(&self.moment_of(child, recipient), typed)
+        })
         .await;
         if typed == Ok(Typed::NotBegun) {
             mark(|store, id| queue::began_nothing(store, id).map(|()| true)).await?;
@@ -887,8 +891,13 @@ impl Hosted {
         let backend = self.find_backend(&record.backend)?;
         let input = backend.input()?;
         let records = backend.status().is_some();
-        let signals = records || session.reported_status().is_some();
-        let hook = backend.status_origin() == StatusOrigin::Hook;
+        let origin = backend.status_origin();
+        let signals = tells_its_turns(
+            origin,
+            session.reported_status().is_some(),
+            self.children.news.first_word_due(child),
+        );
+        let hook = origin == StatusOrigin::Hook;
         Some(Recipient {
             session,
             input,
@@ -1168,36 +1177,42 @@ mod tests {
 
     const PICTURE_PAUSE: Duration = Duration::from_secs(1);
 
-    /// Types two pictures and `text`, with `may_go_on` asked before each part
-    /// but the first.
+    /// Two pictures and a text, for an agent that attaches a pasted path.
+    fn parts() -> [(String, Duration); 3] {
+        [
+            ("/a.png".to_owned(), PICTURE_PAUSE),
+            ("/b.png".to_owned(), PICTURE_PAUSE),
+            ("look".to_owned(), PAUSE),
+        ]
+    }
+
+    /// Types [`parts`], with `may_go_on` asked before each but the first.
     async fn with_pictures<F: Future<Output = bool>>(
         child: &Fake,
-        text: &str,
         may_go_on: impl Fn() -> F,
     ) -> Typed {
-        let pictures = ["/a.png".to_owned(), "/b.png".to_owned()];
-        type_with_pictures(child, &input(), PICTURE_PAUSE, &pictures, text, may_go_on)
+        type_parts(child, &input(), &parts(), may_go_on)
             .await
             .unwrap()
     }
 
     #[tokio::test(start_paused = true)]
-    async fn each_picture_is_a_paste_of_its_own_before_the_text_and_one_submit_key() {
+    async fn each_part_is_a_paste_with_its_pause_after_it_and_one_submit_key_follows() {
         let child = Fake::default();
-        let typed = with_pictures(&child, "look", || async { true }).await;
+        let typed = with_pictures(&child, || async { true }).await;
         assert!(matches!(typed, Typed::Whole(_)));
-        let pastes = [input().paste("/a.png"), input().paste("/b.png")];
         assert_eq!(
             child.sent(),
-            [&pastes[..], &[input().paste("look"), b"\r".to_vec()]].concat()
+            [
+                input().paste("/a.png"),
+                input().paste("/b.png"),
+                input().paste("look"),
+                b"\r".to_vec()
+            ]
         );
         assert_eq!(child.at(1) - child.at(0), PICTURE_PAUSE);
         assert_eq!(child.at(2) - child.at(1), PICTURE_PAUSE);
         assert_eq!(child.at(3) - child.at(2), PAUSE);
-
-        let alone = Fake::default();
-        with_pictures(&alone, " ", || async { true }).await;
-        assert_eq!(alone.sent(), [&pastes[..], &[b"\r".to_vec()]].concat());
     }
 
     #[tokio::test(start_paused = true)]
@@ -1208,7 +1223,7 @@ mod tests {
             for person in [true, false] {
                 let child = Fake::default();
                 let asked = std::sync::atomic::AtomicUsize::new(0);
-                let typed = with_pictures(&child, "look", || async {
+                let typed = with_pictures(&child, || async {
                     let here = asked.fetch_add(1, Ordering::SeqCst) + 1 == before;
                     // Their key lands after the look and before the bytes; a
                     // prompt is what the look finds.
@@ -1228,7 +1243,7 @@ mod tests {
         }
         let child = Fake::default();
         child.person_typed.store(true, Ordering::SeqCst);
-        let typed = with_pictures(&child, "look", || async { true }).await;
+        let typed = with_pictures(&child, || async { true }).await;
         assert_eq!((typed, child.sent().len()), (Typed::NotBegun, 0));
     }
 
@@ -1239,16 +1254,7 @@ mod tests {
                 takes: Some(takes),
                 ..Fake::default()
             };
-            let pictures = ["/a.png".to_owned(), "/b.png".to_owned()];
-            let typed = type_with_pictures(
-                &child,
-                &input(),
-                PICTURE_PAUSE,
-                &pictures,
-                "look",
-                || async { true },
-            )
-            .await;
+            let typed = type_parts(&child, &input(), &parts(), || async { true }).await;
             assert_eq!(typed.ok(), (takes > 0).then_some(Typed::InPart), "{takes}");
             assert_eq!(child.sent().len(), takes);
             assert_eq!(child.gave_none.load(Ordering::SeqCst), takes == 3);
@@ -1514,6 +1520,20 @@ mod tests {
             .expect("it takes turns");
         type_turn(&child, &plain, "instead", true).await.unwrap();
         assert_eq!(child.at(1) - child.at(0), plain.pause);
+    }
+
+    #[test]
+    fn only_a_program_that_reports_from_its_start_is_waited_for_before_it_has_reported() {
+        assert!(tells_its_turns(StatusOrigin::OwnReports, false, true));
+        // Taken back from the keeper: it is not waited for until it reports.
+        assert!(!tells_its_turns(StatusOrigin::OwnReports, false, false));
+        assert!(tells_its_turns(StatusOrigin::OwnReports, true, false));
+        assert!(tells_its_turns(StatusOrigin::Records, false, false));
+        // A program that may never report is waited for only once it has.
+        for origin in [StatusOrigin::Hook, StatusOrigin::Reports] {
+            assert!(!tells_its_turns(origin, false, true), "{origin:?}");
+            assert!(tells_its_turns(origin, true, false), "{origin:?}");
+        }
     }
 
     #[test]

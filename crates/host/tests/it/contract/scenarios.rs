@@ -670,6 +670,20 @@ impl Reader {
         .await;
     }
 
+    /// Waits for what the user is recorded sending with pictures and the words
+    /// `text`.
+    async fn pictured(&mut self, text: &str) -> ConversationBlock {
+        self.until(&format!("{text:?} with its pictures"), |reader| {
+            let mut blocks = reader.conversation.blocks.iter();
+            let sent = |block: &&ConversationBlock| {
+                !block.pictures.is_empty()
+                    && matches!(&block.body, BlockBody::User { text: said } if said.trim() == text)
+            };
+            blocks.find(sent).cloned()
+        })
+        .await
+    }
+
     /// Waits until the user is recorded saying `text`.
     async fn said(&mut self, text: &str) {
         self.until(&format!("{text:?} said"), |reader| {
@@ -1001,7 +1015,7 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
     let takes_pictures = world
         .backend()
         .input()
-        .is_some_and(|input| input.picture_pause.is_some());
+        .is_some_and(|input| input.pictures.is_some());
     if takes_pictures {
         a_picture_is_sent(&mut reader).await;
     } else {
@@ -1115,16 +1129,7 @@ async fn a_picture_is_sent(reader: &mut Reader) {
     reader.stands(sent, ClientMessageState::Sent).await;
     let listed = reader.messages.iter().find(|message| message.id == sent);
     assert_eq!(listed.unwrap().pictures, ["one"]);
-    let block = reader
-        .until("the message with its picture", |reader| {
-            let mut blocks = reader.conversation.blocks.iter();
-            blocks.find(|block| !block.pictures.is_empty()).cloned()
-        })
-        .await;
-    let BlockBody::User { text } = &block.body else {
-        panic!("not the person's: {block:?}");
-    };
-    assert_eq!(text.trim(), "look at this");
+    let block = reader.pictured("look at this").await;
     assert_eq!(block.pictures.len(), 1);
     assert_eq!(block.pictures[0].media_type, "image/png");
     let shown = reader
@@ -1139,6 +1144,14 @@ async fn a_picture_is_sent(reader: &mut Reader) {
         .expect("the picture");
     assert_eq!(shown.media_type, "image/png");
     assert_eq!(shown.body.0, picture);
+
+    // With no words too.
+    for id in ["left", "right"] {
+        reader.picture(id, &picture).await.unwrap();
+    }
+    let alone = reader.enqueue_with("", &["left", "right"]).await.unwrap();
+    reader.stands(alone, ClientMessageState::Sent).await;
+    assert_eq!(reader.pictured("").await.pictures.len(), 2);
 }
 
 /// A session whose agent begins another conversation under the same process
