@@ -37,7 +37,7 @@ describe('NewWorkspaceDialog on another host', () => {
     expect(screen.getByRole('dialog', { name: 'Create a workspace on build-box' })).toBeTruthy()
     expect(screen.getByRole('heading').textContent).toBe('New workspace on build-box')
     expect(screen.queryByRole('button', { name: 'Choose…' })).toBeNull()
-    expect(screen.getByText(/your local files stay unchanged/)).toBeTruthy()
+    expect(screen.getByText('The folder is on build-box, and its sessions run there.')).toBeTruthy()
     expect(screen.getByText('Infra')).toBeTruthy()
 
     const parent = screen.getByRole('textbox', { name: 'Parent folder on build-box' })

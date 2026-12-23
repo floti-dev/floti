@@ -5,8 +5,6 @@ import { WarnIcon } from './icons'
 export interface HostLostBannerProps {
   /** The host on another computer the session runs on, as every surface names it. */
   hostName: string
-  /** The session's name, as its tab says it. */
-  sessionName: string
   /**
    * The last line ssh or the command wrote when it could not reach the host,
    * unedited; null while the link is simply trying again.
@@ -30,7 +28,6 @@ export interface HostLostBannerProps {
  */
 export function HostLostBanner({
   hostName,
-  sessionName,
   lastLine,
   tryLine,
   onReconnect
@@ -45,13 +42,11 @@ export function HostLostBanner({
         <WarnIcon width={13} height={13} className="shrink-0 text-warn" />
         <span className="min-w-0 flex-1 truncate">
           <span className="font-medium text-fg">{`Lost the connection to ${hostName}.`}</span>
-          {` ${sessionName} keeps running there.`}
         </span>
         <button
           type="button"
           data-host-reconnect={hostName}
           onClick={onReconnect}
-          title={`Reconnect to ${hostName} now`}
           className={cn(
             'shrink-0 rounded-well border border-border-strong px-2 py-0.5 text-[11.5px] text-fg',
             'transition-colors hover:bg-hover'

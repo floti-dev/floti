@@ -128,7 +128,7 @@ describe('QuickOpenDialog: text', () => {
       'docs/notes.md line 9: geofencing again',
       'geofence.ts: name matches'
     ])
-    expect(screen.getByText('2 matches in 2 files · 40 searched')).toBeTruthy()
+    expect(screen.getByText('2 matches in 2 files')).toBeTruthy()
 
     fireEvent.keyDown(field(), { key: 'ArrowDown' })
     fireEvent.keyDown(field(), { key: 'Enter' })

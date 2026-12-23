@@ -267,15 +267,15 @@ describe('browser host - navigation and the address bar', () => {
     h.patch({ browserSearch: 'off' })
     const loaded = wc.loads.length
     const state = h.host.navigate(id, 'what is a webcontentsview')
-    expect(state?.problem).toContain('searching from the address bar is off')
+    expect(state?.problem).toContain('Searching from the address bar is off')
     expect(wc.loads).toHaveLength(loaded)
   })
 
-  it('holds a search to the reach rule: on "This machine only" the results page is refused', () => {
+  it('holds a search to the reach rule: on "Localhost only" the results page is refused', () => {
     const h = workspace({ browserReach: 'local' })
     const { id, wc } = openTab(h)
     const state = h.host.navigate(id, 'floti desktop')
-    expect(state?.problem).toContain('This machine only')
+    expect(state?.problem).toContain('Localhost only')
     expect(wc.loads).toEqual([])
   })
 
@@ -595,8 +595,7 @@ describe('browser host - a dev server that is not up yet', () => {
     }
     const gaveUp = stateOf(h, id)
     expect(gaveUp.retryingUntil).toBeNull()
-    expect(gaveUp.problem).toContain('30 seconds')
-    expect(gaveUp.problem).toContain('reload')
+    expect(gaveUp.problem).toContain('Reload once the server is up')
     // At the first refusal past the deadline, which is at most one 4s step late.
     expect(Date.now() - start).toBeGreaterThanOrEqual(30_000)
     expect(Date.now() - start).toBeLessThanOrEqual(34_000)
@@ -620,7 +619,7 @@ describe('browser host - a dev server that is not up yet', () => {
     const refused = stateOf(h, cert.id)
     expect(refused.retryingUntil).toBeNull()
     expect(refused.problem).toContain('certificate')
-    expect(refused.problem).toContain('no way past')
+    expect(refused.problem).toContain('Open it in your own browser if you trust it')
 
     vi.advanceTimersByTime(60_000)
     expect(name.wc.loads).toHaveLength(1)
@@ -757,15 +756,15 @@ describe('browser host - the console', () => {
 })
 
 describe('browser host - security posture', () => {
-  it('on "This machine only", refuses a remote address with a sentence and fetches nothing; loopback still loads', () => {
+  it('on "Localhost only", refuses a remote address with a sentence and fetches nothing; loopback still loads', () => {
     const h = workspace({ browserReach: 'local' })
     const { id, wc } = openTab(h)
 
     h.host.navigate(id, 'http://example.com/docs')
     expect(wc.loads).toEqual([])
     const refused = stateOf(h, id)
-    expect(refused.problem).toContain('example.com')
-    expect(refused.problem).toContain('This machine only')
+    expect(refused.problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
+    expect(refused.problem).toContain('Localhost only')
     expect(h.host.entries(id).at(-1)?.level).toBe('error')
 
     h.host.navigate(id, 'http://127.0.0.1:8080/')
@@ -775,7 +774,7 @@ describe('browser host - security posture', () => {
 
     // A link the page follows goes through the same rule.
     expect(browserWillNavigate(wc.id, 'http://example.com/')).toBe(false)
-    expect(stateOf(h, id).problem).toContain('example.com')
+    expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
     expect(browserWillNavigate(wc.id, 'http://localhost:3000/next')).toBe(true)
 
     // The setting is read per navigation, not when the tab was made.
@@ -819,7 +818,7 @@ describe('browser host - security posture', () => {
       const { state, problem } = h.host.open({ url: 'https://example.com/docs' })
       const wc = FakeWebContentsView.created.at(-1)!.webContents!
       expect(wc.loads).toEqual([])
-      expect(problem).toContain('This machine only')
+      expect(problem).toContain('Localhost only')
       expect(state).toMatchObject({
         url: '',
         refusedUrl: 'https://example.com/docs',
@@ -828,7 +827,7 @@ describe('browser host - security posture', () => {
         loading: false,
         canGoBack: false
       })
-      expect(state?.problem).toContain('example.com')
+      expect(state?.problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
     })
 
     it("opened beside a project whose remembered address is out of reach says that address", () => {
@@ -854,7 +853,7 @@ describe('browser host - security posture', () => {
       await vi.advanceTimersByTimeAsync(1000)
       const { state, problem } = await pending
       expect(wc.loads).toEqual([])
-      expect(problem).toContain('example.com')
+      expect(problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
       expect(state).toMatchObject({
         url: '',
         refusedUrl: 'https://example.com/',
@@ -886,7 +885,7 @@ describe('browser host - security posture', () => {
 
       h.host.navigate(id, 'https://example.com/')
       expect(stateOf(h, id)).toMatchObject({ url: 'http://localhost:3000/', refusedUrl: null, host: 'localhost:3000' })
-      expect(stateOf(h, id).problem).toContain('example.com')
+      expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
     })
   })
 
@@ -970,7 +969,7 @@ describe('browser host - security posture', () => {
     expect(verdict('localhost')).toBe(0)
     expect(verdict('::1')).toBe(0)
     expect(verdict('127.0.0.2')).toBe(-3)
-    expect(verdict('example.com')).toBe(-3)
+    expect(verdict('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')).toBe(-3)
     expect(verdict('localhost.example.com')).toBe(-3)
   })
 
@@ -1501,7 +1500,7 @@ describe('browser host - popups and pages that close themselves', () => {
     // A redirect inside it answers to the opener's reach, and is refused on the opener's tab.
     h.patch({ browserReach: 'local' })
     expect(browserWillNavigate(popup.webContents.id, 'http://example.com/oauth')).toBe(false)
-    expect(stateOf(h, id).problem).toContain('example.com')
+    expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
     expect(browserWillNavigate(popup.webContents.id, 'http://localhost:9000/callback')).toBe(true)
 
     // It closes itself.
@@ -1519,8 +1518,7 @@ describe('browser host - popups and pages that close themselves', () => {
       browserWindowOpen(wc.id, { url: 'http://127.0.0.2:9000/popup', disposition: 'new-window', features: 'width=480' })
     ).toEqual({ action: 'deny' })
     expect(FakeWebContentsView.created.length).toBe(made)
-    expect(stateOf(h, id).problem).toContain('This machine only')
-    expect(stateOf(h, id).problem).toContain('127.0.0.2')
+    expect(stateOf(h, id).problem).toContain('Localhost only')
   })
 
   it("gives window.open from a session's tab nobody is in another of that session's pages, not a window", async () => {
@@ -1632,7 +1630,7 @@ describe('browser host - popups and pages that close themselves', () => {
     h.patch({ browserReach: 'local' })
     expect(browserWillNavigate(second.webContents.id, 'http://localhost:9000/callback')).toBe(true)
     expect(browserWillNavigate(second.webContents.id, 'http://example.com/oauth')).toBe(false)
-    expect(stateOf(h, id).problem).toContain('example.com')
+    expect(stateOf(h, id).problem).toContain('Allowed sites is set to “Localhost only”. Change it in Settings › Browser.')
 
     // The person is in the provider's window; another tab is in front of the strip.
     first.loseKeyboard()

@@ -147,7 +147,7 @@ export interface PageLinkDeps {
 }
 
 /** What an action a person started answers while this PC's host cannot be used; the notice says why. */
-export const HOST_UNUSABLE_FOR_ACTIONS = 'This PC’s host can’t be used right now; see the notice above.'
+export const HOST_UNUSABLE_FOR_ACTIONS = 'This PC’s host cannot be used now. See the notice above.'
 
 /** A page bridge that failed after main had opened it: this PC's host's link waits and tries again. */
 class BridgeFailedError extends Error {}

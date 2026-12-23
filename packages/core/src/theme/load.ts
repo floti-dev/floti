@@ -54,7 +54,7 @@ export function readUserThemes(dir: string): UserThemes {
     let text: string
     try {
       if (statSync(path).size > THEME_FILE_MAX_BYTES) {
-        errors.push({ file, message: `larger than ${String(THEME_FILE_MAX_BYTES / 1024)} KB - not a palette` })
+        errors.push({ file, message: `larger than ${String(THEME_FILE_MAX_BYTES / 1024)} KB` })
         continue
       }
       text = readFileSync(path, 'utf8')
@@ -72,7 +72,7 @@ export function readUserThemes(dir: string): UserThemes {
     // keeps it and the other says so, rather than one silently winning.
     const earlier = seen.get(parsed.theme.id)
     if (earlier !== undefined) {
-      errors.push({ file, message: `has the same id as ${earlier} ("${parsed.theme.id}") - rename one of them` })
+      errors.push({ file, message: `has the same id as ${earlier} (“${parsed.theme.id}”). Rename one of them.` })
       continue
     }
     seen.set(parsed.theme.id, file)

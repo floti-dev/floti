@@ -12,7 +12,6 @@ import {
   agentValuesNote,
   effortsOf,
   modeChoices,
-  plainTabNote,
   resolveLaunch,
   runnableAgent,
   sandboxNote,
@@ -268,7 +267,7 @@ describe('resolveLaunch with two backends installed', () => {
     expect(launch.backend).toBe('claude-code')
     expect(launch.models).toEqual(['opus', 'sonnet', 'haiku', 'fable'])
     expect(launch.efforts).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
-    expect(launch.modes.map((choice) => choice.label)).toEqual(['Plan', 'Ask', 'Accept edits', 'Don’t ask', 'Bypass', 'Auto'])
+    expect(launch.modes.map((choice) => choice.label)).toEqual(['Plan', 'Ask first', 'Accept edits', 'Don’t ask', 'Bypass permissions', 'Auto'])
   })
 
   it('offers the backend picked its own lists, and no Auto where its descriptor has none', () => {
@@ -382,9 +381,6 @@ describe('resolveLaunch with two backends installed', () => {
       modes: [],
       command: 'npm run watch'
     })
-    expect(plainTabNote('watcher')).toBe(
-      'watcher runs its command line as a plain tab: no tools, rules, history or workspace parts.'
-    )
   })
 })
 
@@ -422,7 +418,7 @@ describe('sandboxNote', () => {
 
   it('says in Ask and Accept edits that what stays in the workspace runs unasked', () => {
     expect(sandboxNote(codex, 'manual')).toBe(
-      'In Ask, Codex runs commands and edits inside the workspace without asking; it asks before anything leaves it.'
+      'In Ask first, Codex runs commands and edits inside the workspace without asking; it asks before anything leaves it.'
     )
     expect(sandboxNote(codex, 'acceptEdits')).toBe(
       'In Accept edits, Codex runs commands and edits inside the workspace without asking; it asks before anything leaves it.'
@@ -449,10 +445,10 @@ describe('sandboxNote', () => {
 describe('agentValuesNote', () => {
   it('names whose the values are, and says nothing when the agent set none', () => {
     expect(agentValuesNote('research-lead', ['model', 'effort', 'permissions', 'profile'])).toBe(
-      "Model, effort, permissions and profile are research-lead's. Change any of them before starting."
+      "Model, effort, permissions and profile come from research-lead."
     )
-    expect(agentValuesNote('worker', ['permissions'])).toBe("Permissions are worker's. Change them before starting.")
-    expect(agentValuesNote('scout', ['model'])).toBe("Model is scout's. Change it before starting.")
+    expect(agentValuesNote('worker', ['permissions'])).toBe('Permissions come from worker.')
+    expect(agentValuesNote('scout', ['model'])).toBe('Model comes from scout.')
     expect(agentValuesNote('plain', [])).toBeNull()
   })
 })
@@ -482,7 +478,7 @@ describe('worktreePlan', () => {
     expect(worktreePlan(worker, { ...repo, git: null }, 'notes', '~\\notes')).toEqual({
       kind: 'refused',
       reason:
-        'worker works in a worktree of its own, and ~\\notes is not in a git repository. Pick a folder in one, or No role.'
+        'worker needs a Git repository, and ~\\notes is not in one. Pick another folder, or No role.'
     })
     expect(worktreePlan(researchLead, repo, 'orbit-api', '~\\orbit-api')).toBeNull()
     expect(worktreePlan(null, repo, 'orbit-api', '~\\orbit-api')).toBeNull()

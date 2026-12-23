@@ -92,7 +92,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
   const [view, setView] = useState<'form' | 'source'>(unparsed ? 'source' : 'form')
   const [comparing, setComparing] = useState(false)
   const isNew = savedName === null
-  const file = `${name === '' ? (savedName ?? 'new-agent') : name}.md`
+  const file = `${name === '' ? (savedName ?? 'new-role') : name}.md`
   const path = props.folder === null ? file : `${props.folder}${props.folder.includes('\\') ? '\\' : '/'}${savedName ?? name}.md`
 
   const others = new Set([...props.takenNames].filter((each) => each !== savedName))
@@ -212,10 +212,8 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
             {savedName}.md {external.text === null ? 'was removed from disk after you opened it' : 'changed on disk after you opened it'}
           </span>
           <span className="text-[12px] text-fg-muted">
-            Your edit is kept here and not saved.{' '}
-            {external.text === null
-              ? 'Save to recreate the file, or close this page.'
-              : 'Compare versions, reload the file or overwrite it with your changes. You can undo either change.'}
+            Your edit is not saved.
+            {external.text === null && ' Save to recreate the file, or close this page.'}
           </span>
           <span className="flex gap-1.5">
             {external.text !== null && (
@@ -249,13 +247,13 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
                 {props.refusal !== null && <span className="block">{props.refusal}</span>}
                 {props.bad && (
                   <span className="block">
-                    A start that names {savedName ?? name} is refused until it loads.
+                    Sessions cannot start with {savedName ?? name} until it loads.
                     {view === 'form' && unplaced.length < problems.length && ' The problems are marked on their fields.'}
                   </span>
                 )}
                 {refused && (
                   <span className="block">
-                    {isNew ? 'Couldn’t save. Nothing was written, and your edits are still here.' : 'Couldn’t save. Your edits are still here, and the file on disk hasn’t changed.'}
+                    Could not save.
                     {view === 'form' && unplaced.length < problems.length && ' The problems are marked on their fields.'}
                   </span>
                 )}
@@ -277,16 +275,16 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
             {view === 'form' &&
               fields.retired.map((line) => (
                 <p key={line.line} data-agent-retired={line.field} className="m-0 text-[12px] text-fg-muted">
+                  Floti no longer uses{' '}
                   <span className="font-mono">
                     {line.field}: {line.value}
-                  </span>{' '}
-                  is a line Floti no longer uses. It changes nothing, and saving writes the file without it.
+                  </span>
+                  . Saving removes it.
                 </p>
               ))}
             {view === 'form' && fields.sourceOnly.length > 0 && (
               <p data-agent-source-only className="m-0 text-[12px] text-fg-muted">
-                This role has <span className="font-mono">{fields.sourceOnly.join(', ')}</span>, which have no fields here:
-                edit them in Source.
+                Edit <span className="font-mono">{fields.sourceOnly.join(', ')}</span> in Source.
               </p>
             )}
             {view === 'form' ? (
@@ -334,7 +332,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
           {props.saving
             ? 'Saving…'
             : isNew
-              ? 'Not saved yet. Nothing is written until you save.'
+              ? 'Not saved'
               : props.dirty || renaming
                 ? 'Unsaved changes'
                 : props.bad

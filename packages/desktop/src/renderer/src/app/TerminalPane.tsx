@@ -130,7 +130,6 @@ export function TerminalPane({
       {!card && away && hostLost !== undefined && (
         <HostLostBanner
           hostName={hostLost.hostName}
-          sessionName={session.label ?? session.name}
           lastLine={hostLost.lastLine}
           tryLine={hostLost.tryLine}
           onReconnect={hostLost.onReconnect}

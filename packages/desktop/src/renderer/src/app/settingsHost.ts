@@ -1,7 +1,6 @@
 import { HOST_WORKSPACE_KEYS, LOCAL_HOST_KEY, type AppSettings } from '@floti/core/types'
 import type { SecretPluginChoice, SettingsHostView } from '@floti/ui'
 import type { PluginInfo } from '../../../shared/ipc'
-import { clockTime } from './useAwaySince'
 
 /**
  * Settings' Floti host group (the design's S1-S8): the settings of the host
@@ -33,8 +32,6 @@ export interface SettingsHostDeps {
   writeLocal: (patch: Partial<AppSettings>) => void
   /** Writes through that host's own bridge; resolves with why it refused, or null. */
   writeRemote: (host: string, patch: Partial<AppSettings>) => Promise<string | null>
-  /** When the window saw the host go out of reach, in ms since the epoch; undefined when it has not. */
-  awaySince: number | undefined
   /** How a refused change is reported; the console outside a test. */
   log?: (line: string) => void
 }
@@ -58,7 +55,6 @@ export function settingsHostFor({
   remote,
   writeLocal,
   writeRemote,
-  awaySince,
   log = (line) => console.error(line)
 }: SettingsHostDeps): SettingsHost {
   const onThisPc = host === LOCAL_HOST_KEY
@@ -67,7 +63,7 @@ export function settingsHostFor({
     name,
     remote: !onThisPc,
     unknown: !reached
-      ? { kind: 'away', failedAt: awaySince === undefined ? null : clockTime(awaySince) }
+      ? { kind: 'away' }
       : values === null
         ? { kind: 'reading' }
         : null

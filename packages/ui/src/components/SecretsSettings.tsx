@@ -162,12 +162,12 @@ export function SecretDialog({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
         <p className="text-[11px] leading-[1.55] text-fg-muted">
-          Floti stores this secret encrypted on the computer that runs the plugin. Selected plugins can use it in
-          requests to the addresses you allow and in programs they run. Plugin pages can&rsquo;t read the value.
+          Stored encrypted where the plugin runs. The plugins you pick can use it in requests to the addresses you
+          allow and in programs they run.
         </p>
 
         {!available && (
-          <DialogProblem>Encryption is unavailable on this computer. Floti can’t save secrets here.</DialogProblem>
+          <DialogProblem>This host cannot encrypt, so Floti stores no secrets there.</DialogProblem>
         )}
 
         <label className="mt-4 block">
@@ -183,9 +183,6 @@ export function SecretDialog({
             placeholder="e.g. github-token"
             className={cn(dialogInput, 'font-mono text-[12px]', fixedKey !== null && 'text-fg-muted')}
           />
-          <span className="mt-[5px] block text-[10px] leading-[1.5] text-fg-subtle">
-            Written in a plugin's requests as <span className="font-mono">{`{{${trimmedKey === '' ? 'key' : trimmedKey}}}`}</span>.
-          </span>
         </label>
 
         <label className="mt-[14px] block">
@@ -265,12 +262,12 @@ export function SecretDialog({
                 }
               }}
               spellCheck={false}
-              aria-label="Another host"
+              aria-label="Another address"
               placeholder="https://api.example.com"
               className={cn(dialogInput, 'font-mono text-[12px]')}
             />
             <button type="button" onClick={addHost} className={cn(secondaryButton, 'shrink-0')}>
-              Add host
+              Add address
             </button>
           </div>
         </fieldset>
@@ -326,11 +323,10 @@ export interface SecretsPageProps {
   /** The host whose secret store this is, named under the title as every Floti host section names it. */
   hostName?: string | undefined
   /**
-   * That host cannot be reached (S5): when its link failed, as the window
-   * shows a time, or null when not seen. Its secrets are Unknown under the
+   * That host cannot be reached (S5). Its secrets are Unknown under the
    * notice, never an empty list, and nothing can be added.
    */
-  away?: { failedAt: string | null } | null | undefined
+  away?: boolean | undefined
   /** Opens Settings > Hosts, which says more about a host out of reach. */
   onShowHosts?: (() => void) | undefined
 }
@@ -342,11 +338,11 @@ export function SecretsPage({
   onSave,
   onRemove,
   hostName,
-  away = null,
+  away = false,
   onShowHosts
 }: SecretsPageProps): JSX.Element {
   const [editing, setEditing] = useState<SecretInfo | 'new' | null>(null)
-  const unknown = away !== null
+  const unknown = away
   const available = state?.available ?? true
   const notice = state?.notice ?? null
   const names = new Map(plugins.map((plugin) => [plugin.id, plugin.name]))
@@ -368,12 +364,12 @@ export function SecretsPage({
       }
     >
       {unknown && (
-        <ReachNotice name={hostName ?? 'This host'} failedAt={away.failedAt} onShowHosts={onShowHosts} />
+        <ReachNotice name={hostName ?? 'This host'} onShowHosts={onShowHosts} />
       )}
       <Group
         name="secrets"
         title="Secrets"
-        hint="Manage encrypted tokens and keys. Choose which plugins can use them and which addresses requests can send them to."
+        hint="Tokens and keys for plugins, stored encrypted."
       >
         {unknown ? (
           <p className="pb-1">
@@ -383,7 +379,7 @@ export function SecretsPage({
           <div className="pb-3">
             <Verdict
               tone="warn"
-              text="This computer cannot encrypt, so Floti stores no secrets."
+              text="This host cannot encrypt, so Floti stores no secrets there."
               data-secrets-unavailable
             />
           </div>
@@ -398,9 +394,7 @@ export function SecretsPage({
             name="secrets"
             icon={<KeyIcon width={18} height={18} />}
             title="No secrets"
-          >
-            A plugin that needs a token asks for it, or add one here.
-          </EmptyState>
+          />
         ) : (
           <div className="-mx-2.5 flex flex-col gap-px">
             {secrets.map((secret) => (

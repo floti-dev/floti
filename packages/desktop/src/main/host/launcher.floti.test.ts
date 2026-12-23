@@ -353,7 +353,7 @@ describe.runIf(flotiAvailable)('this PC’s host older than this Floti, updated 
     )
     expect(error.refused.update).toBe('host')
     expect(error.message).toContain(
-      `Floti did not restart this PC’s host: the floti at ${FLOTI} is 2.4.1-preview.11 and speaks protocol ${older.major}.${older.minor}`
+      `Floti did not restart this PC’s host: ${FLOTI} is 2.4.1-preview.11, older than this Floti desktop. Update it there.`
     )
     // The old host still runs, never asked to restart.
     expect(await localHostRestartFrame(world.places, world.deps(), false)).not.toBeNull()

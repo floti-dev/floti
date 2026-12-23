@@ -304,13 +304,12 @@ export function QuickOpenDialog({
             <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">No file in {rootLabel} matches “{query.trim()}”.</p>
           ) : !typed && rows.length === 0 ? (
             <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">
-              Type part of a file’s name - letters in order, so <span className="font-mono">tbar</span> finds{' '}
-              <span className="font-mono">TabBar.tsx</span>.
+              Type part of a file’s name.
             </p>
           ) : null
         ) : !typed ? (
           <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">
-            Search file names and the contents of notes, data files and code.
+            Searches file names and contents.
           </p>
         ) : failed ? (
           <p role="alert" className="px-2.5 pt-1 pb-3 text-[12px] text-danger">
@@ -335,11 +334,11 @@ export function QuickOpenDialog({
             ? listing === null
               ? ''
               : listing.truncated
-                ? `Showing the first ${listing.files.length.toLocaleString()} files. Floti reached its scan limit for folders outside Git.`
-                : `${listing.files.length.toLocaleString()} files${listing.source === 'git' ? ', as git lists them' : ''}`
+                ? `Showing the first ${listing.files.length.toLocaleString()} files.`
+                : `${listing.files.length.toLocaleString()} files`
             : search === null
               ? ''
-              : `${search.totalMatches.toLocaleString()} ${search.totalMatches === 1 ? 'match' : 'matches'} in ${search.hits.length.toLocaleString()} ${search.hits.length === 1 ? 'file' : 'files'} · ${search.filesSearched.toLocaleString()} searched${search.truncated ? ', more than are listed' : ''}`}
+              : `${search.totalMatches.toLocaleString()} ${search.totalMatches === 1 ? 'match' : 'matches'} in ${search.hits.length.toLocaleString()} ${search.hits.length === 1 ? 'file' : 'files'}${search.truncated ? ', more than are listed' : ''}`}
         </span>
         <span>
           <span className="font-mono text-fg-muted">Esc</span> Close

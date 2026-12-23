@@ -216,7 +216,7 @@ export function ProjectShellPane({
           <select
             data-shell-picker
             aria-label="Shell for this pane"
-            title="Run this pane under a different shell"
+            title="Shell for this pane"
             disabled={swapping || shells.length === 0}
             value={override}
             onChange={(e) => swap(e.target.value)}

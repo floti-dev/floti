@@ -36,7 +36,7 @@ test('a pane’s + opens a session, a profile session or a browser tab in that p
   // Two panes - alpha's session beside Settings - with the first one focused.
   await startSession(window, 'alpha')
   await window.locator('[data-rail="settings"]').click()
-  await window.getByRole('button', { name: /^Split: move this tab to a pane of its own/ }).click()
+  await window.getByRole('button', { name: /^Move this tab to its own pane/ }).click()
   await expect(second.getByRole('tab')).toHaveText(['Settings'])
   await first.getByRole('tab', { name: 'alpha, ready' }).click()
   await expect(first).toHaveAttribute('data-pane-focused', 'true')

@@ -14,7 +14,7 @@ import { selfSignedCertificate } from '../test/self-signed'
  *     which is still this machine but is **not** loopback by the desktop's rule, so
  *     the exception must not apply;
  *   - `httpNamed`, plain HTTP reached as `named.localhost`: reachable, and
- *     refused by "This machine only". A test that proved the refusal by trying
+ *     refused by "Localhost only". A test that proved the refusal by trying
  *     the internet would be a test that made a network request every time it
  *     ran.
  *

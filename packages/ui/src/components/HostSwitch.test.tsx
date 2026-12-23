@@ -219,7 +219,7 @@ describe('Settings > Plugins on a host', () => {
     render(<PluginsPage plugins={[]} addError={null} onAdd={vi.fn()} onOpen={vi.fn()} hostName="build-box" />)
     expect(screen.queryByRole('radiogroup')).toBeNull()
     expect(document.querySelector('[data-settings-host-line="build-box"]')?.textContent).toBe(
-      'On build-box. Every window attached to it shows the same values.'
+      'On build-box.'
     )
   })
 

@@ -110,17 +110,14 @@ export function browserReachAllows(
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     return {
       allowed: false,
-      problem: `Floti's browser opens http and https pages only, and this is ${parsed.protocol.replace(
-        ':',
-        ''
-      )}. Nothing was fetched.`
+      problem: 'Floti opens only http and https pages.'
     }
   }
 
   if (restrictions.includes('local') && !isLoopbackUrl(url)) {
     return {
       allowed: false,
-      problem: `Browser reach is set to "This machine only", so ${parsed.host} was not fetched. Change it in Settings → Browser, or open the page in your own browser.`
+      problem: 'Allowed sites is set to “Localhost only”. Change it in Settings › Browser.'
     }
   }
 
@@ -216,7 +213,7 @@ export function resolveBrowserAddress(
       if (phrase) return notAddress()
       return {
         url: null,
-        problem: `Floti's browser opens http and https pages only, and this is ${parsed.protocol.replace(':', '')}.`
+        problem: 'Floti opens only http and https pages.'
       }
     } catch {
       return phrase ? notAddress() : { url: null, problem: `${typed} is not an address Floti can open.` }
@@ -244,4 +241,4 @@ export function resolveBrowserAddress(
 }
 
 const notAnAddress = (typed: string): string =>
-  `"${typed}" is not an address, and searching from the address bar is off in Settings - type a URL, or a port number for a dev server on this machine.`
+  `“${typed}” is not an address. Searching from the address bar is off in Settings › Browser.`

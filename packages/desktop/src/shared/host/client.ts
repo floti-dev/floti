@@ -216,7 +216,7 @@ export function restartFrame(options: RestartFrameOptions): Promise<RestartState
   return new Promise((resolve, reject) => {
     const decoder = new FrameDecoder()
     let settled = false
-    const abandon = (): void => settle({ why: 'The local host did not answer in time.' })
+    const abandon = (): void => settle({ why: 'The host did not answer in time.' })
     const settle = (outcome: { state: RestartState } | { why: string }): void => {
       if (settled) return
       settled = true
@@ -233,21 +233,21 @@ export function restartFrame(options: RestartFrameOptions): Promise<RestartState
         try {
           next = decoder.next()
         } catch (error) {
-          settle({ why: `The local host sent a frame Floti cannot read: ${(error as FrameError).message}` })
+          settle({ why: `The host sent something Floti cannot read: ${(error as FrameError).message}` })
           return
         }
         if (next === null) return
         if ('malformed' in next) {
-          settle({ why: `The local host sent a frame Floti cannot read: ${next.malformed.message}` })
+          settle({ why: `The host sent something Floti cannot read: ${next.malformed.message}` })
         } else if (next.message.type === 'restartState') {
           const { type: _type, ...state } = next.message
           settle({ state })
         } else {
-          settle({ why: `The local host answered with ${next.message.type} rather than its restart state.` })
+          settle({ why: `The host answered with ${next.message.type}, which Floti did not expect.` })
         }
       },
       end(failure) {
-        settle({ why: failure ?? decoder.finish() ?? 'The local host closed the connection before it answered.' })
+        settle({ why: failure ?? decoder.finish() ?? 'The host closed the connection before it answered.' })
       }
     })
     const client = {
@@ -320,7 +320,7 @@ class Connection implements HostConnection {
   open(): Promise<HostConnection> {
     this.options.transport.start({
       data: (chunk) => this.received(chunk),
-      end: (failure) => this.end(failure ?? this.decoder.finish() ?? 'The connection to the local host ended.')
+      end: (failure) => this.end(failure ?? this.decoder.finish() ?? 'The connection to the host ended.')
     })
 
     const welcomed = new Promise<Welcome>((resolve, reject) => {
@@ -428,7 +428,7 @@ class Connection implements HostConnection {
 
   close(): void {
     if (this.endedWith !== null) return
-    this.end('The connection to the local host was closed.')
+    this.end('The connection to the host was closed.')
   }
 
   private startSubscription(subscription: Subscription): void {
@@ -450,7 +450,7 @@ class Connection implements HostConnection {
       try {
         next = this.decoder.next()
       } catch (error) {
-        this.end(`The local host sent a frame Floti cannot read: ${(error as FrameError).message}`)
+        this.end(`The host sent something Floti cannot read: ${(error as FrameError).message}`)
         return
       }
       if (next === null) return
@@ -475,7 +475,7 @@ class Connection implements HostConnection {
         )
         this.end(message.message)
       } else {
-        const why = `The local host answered Floti's hello with ${message.type} rather than a welcome.`
+        const why = `The host answered with ${message.type} instead of a welcome.`
         greeting.reject(new HostConnectionEnded(why))
         this.end(why)
       }

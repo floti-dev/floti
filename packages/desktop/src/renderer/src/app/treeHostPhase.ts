@@ -41,7 +41,7 @@ export function treeHostPhase(
     case 'retrying':
       return listed ? { kind: 'reconnecting' } : { kind: 'connecting' }
     case 'startsAtSignIn':
-      return { kind: 'connecting', note: 'Its floti starts when somebody next signs in there.' }
+      return { kind: 'connecting', note: 'Its host starts at the next sign-in there.' }
     case 'failed':
     case 'missing': {
       const failure = failureOf(host, connection.lastLine, true)

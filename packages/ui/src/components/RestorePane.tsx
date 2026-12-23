@@ -53,8 +53,8 @@ const short = (session: RestorableSession): boolean =>
 /** What ticking a session that comes back short does, after the host's sentence for each problem. */
 function shortBy(session: RestorableSession): string | null {
   const said = [
-    session.agentProblem === undefined ? null : `${session.agentProblem} You can reopen this session without its role.`,
-    session.profileProblem === undefined ? null : `${session.profileProblem} You can reopen this session without its profile.`
+    session.agentProblem === undefined ? null : `${session.agentProblem} You can resume this session without its role.`,
+    session.profileProblem === undefined ? null : `${session.profileProblem} You can resume this session without its profile.`
   ].filter((line) => line !== null)
   return said.length === 0 ? null : said.join(' ')
 }
@@ -134,11 +134,10 @@ export function RestorePane({
   const count = offer.sessions.length
   // What stopped: Floti, which closes, or the host the sessions ran in, which stops.
   const stopped = lostWith === undefined ? 'Floti closed' : `${lostWith} stopped`
-  const who = lostWith === undefined ? 'Floti' : lostWith.charAt(0).toUpperCase() + lostWith.slice(1)
   const elsewhere =
     offer.elsewhere === 0
       ? null
-      : `${plural(offer.elsewhere, 'more is', 'more are')} still running somewhere else, and left alone.`
+      : `${String(offer.elsewhere)} more still running elsewhere.`
 
   return (
     <div
@@ -148,7 +147,7 @@ export function RestorePane({
       className="h-full overflow-auto px-6"
     >
       <div className="mx-auto w-full max-w-[560px] pt-24 pb-10">
-        <div className="mb-1.5 flex items-center gap-2.5">
+        <div className="mb-[18px] flex items-center gap-2.5">
           <HistoryIcon width={20} height={20} className="shrink-0 text-accent-text" />
           <h1 id={headingId} className="m-0 text-[18px] font-medium tracking-[-0.01em] text-fg">
             {count === 1
@@ -156,12 +155,8 @@ export function RestorePane({
               : `${String(count)} sessions were running when ${stopped}`}
           </h1>
         </div>
-        <p className="mt-0 mb-[18px] ml-[30px] leading-normal text-fg-muted">
-          {who} didn’t shut down cleanly. Pick up where they left off.
-        </p>
-
         <ul
-          aria-label="Sessions to reopen"
+          aria-label="Sessions to resume"
           className="m-0 list-none overflow-hidden rounded-raised border border-border bg-surface-raised p-0"
         >
           {offer.sessions.map((session) => (
@@ -176,8 +171,7 @@ export function RestorePane({
         </ul>
 
         <p className="mt-3 mb-[18px] text-[11.5px] leading-normal text-fg-subtle">
-          Reopen the selected sessions in their original tabs, with the same program, folder, profile and role. Choose
-          Not now to keep them at the top of History (Ctrl+H).
+          Not now keeps them at the top of History (Ctrl+H).
           {elsewhere !== null && <> {elsewhere}</>}
         </p>
 
@@ -261,7 +255,7 @@ export function RestoreUnreadPane({
         </div>
         <p className="mt-0 mb-1.5 ml-[30px] leading-normal text-warn">{message}</p>
         <p className="mt-0 mb-[18px] ml-[30px] leading-normal text-fg-muted">
-          Try again to check for sessions you can reopen. Choose Not now to keep this at the top of History (Ctrl+H).
+          Not now keeps this at the top of History (Ctrl+H).
         </p>
         <div className="flex items-center justify-end gap-2">
           <button
@@ -320,7 +314,7 @@ export function RestoreWaitingPane({ hostName, onNotNow }: RestoreWaitingPanePro
           </h1>
         </div>
         <p className="mt-0 mb-[18px] ml-[30px] leading-normal text-fg-muted">
-          Your sessions will appear here when {hostName} responds. Choose Not now to check later in History (Ctrl+H).
+          Not now leaves them in History (Ctrl+H).
         </p>
         <div className="flex items-center justify-end gap-2">
           <button

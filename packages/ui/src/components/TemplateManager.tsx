@@ -142,7 +142,7 @@ export function TemplateManager({
       </header>
 
       <p className="shrink-0 px-[22px] pt-2 text-[11px] leading-[1.55] text-fg-muted">
-        New workspaces get a copy of the template folder. Edit its files in your usual editor.
+        A new workspace starts as a copy of one of these folders.
       </p>
       <button
         type="button"
@@ -164,8 +164,7 @@ export function TemplateManager({
           >
             {authored.length === 0 && !creating && (
               <p className="px-2 py-3 text-[11.5px] leading-[1.55] text-fg-subtle">
-                No templates yet. Every new workspace gets the built-in Starter template until there
-                is one.
+                No templates yet. New workspaces use the built-in Starter.
               </p>
             )}
             {authored.map((choice) => (
@@ -242,7 +241,7 @@ export function TemplateManager({
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           {chosen === null ? (
             <p className="px-1 py-2 text-[12px] text-fg-subtle">
-              Pick a template to rename it, describe it, or copy skills into it.
+              Pick a template.
             </p>
           ) : (
             <TemplateDetailPane
@@ -406,10 +405,7 @@ function TemplateDetailPane({
       <section className="rounded-raised border border-border bg-surface-raised px-4 py-3.5">
         <h3 className={cn(LABEL, 'mb-2.5')}>Details</h3>
         <div className="space-y-2.5">
-          <Field
-            label="Folder name"
-            hint="New workspaces record this folder name as their template."
-          >
+          <Field label="Folder name">
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -419,7 +415,7 @@ function TemplateDetailPane({
               className={cn(INPUT, 'font-mono text-[11.5px]')}
             />
           </Field>
-          <Field label="Label" hint="What the New Workspace picker shows.">
+          <Field label="Label" hint="Shown when choosing a template.">
             <input
               value={label}
               onChange={(event) => setLabel(event.target.value)}
@@ -428,7 +424,7 @@ function TemplateDetailPane({
               className={INPUT}
             />
           </Field>
-          <Field label="Description" hint="One sentence, under the label in the picker.">
+          <Field label="Description">
             <input
               value={description}
               onChange={(event) => setDescription(event.target.value)}
@@ -602,16 +598,13 @@ function FileList({
           no conditionals or loops - a template language is a thing that grows,
           and the moment it can branch it needs a debugger. */}
       <p data-template-variables className="mt-2.5 text-[11px] leading-[1.6] text-fg-subtle">
-        A file named <code className="font-mono text-[10.5px] text-fg-muted">x.tpl</code> is written
-        as <code className="font-mono text-[10.5px] text-fg-muted">x</code> with{' '}
+        In a file named <code className="font-mono text-[10.5px] text-fg-muted">x.tpl</code>,{' '}
         <code className="font-mono text-[10.5px] text-accent-text">{'{{NAME}}'}</code>,{' '}
         <code className="font-mono text-[10.5px] text-accent-text">{'{{CREATED_AT}}'}</code>,{' '}
         <code className="font-mono text-[10.5px] text-accent-text">{'{{TEMPLATE}}'}</code> and{' '}
-        <code className="font-mono text-[10.5px] text-accent-text">{'{{PATH}}'}</code> - the
-        new workspace’s folder, with forward slashes - filled in. Every other file is copied
-        byte for byte, so a workflow full of{' '}
-        <code className="font-mono text-[10.5px] text-fg-muted">{'${{ … }}'}</code> arrives as you
-        wrote it.
+        <code className="font-mono text-[10.5px] text-accent-text">{'{{PATH}}'}</code> are
+        filled in. The new workspace gets it as{' '}
+        <code className="font-mono text-[10.5px] text-fg-muted">x</code>.
       </p>
     </section>
   )
@@ -669,7 +662,7 @@ function ImportPicker({
       data-template-import
       className="rounded-raised border border-border bg-surface-raised px-4 py-3.5"
     >
-      <h3 className={cn(LABEL, 'mb-2.5')}>Copy in from a program&rsquo;s config</h3>
+      <h3 className={cn(LABEL, 'mb-2.5')}>Copy from a program&rsquo;s config</h3>
 
       {/* The platform arrow is replaced by the system's own caret, matching the
           `Select` in `ProfileEditor` and `SettingsPane`. Still a native
@@ -684,7 +677,7 @@ function ImportPicker({
           onChange={(event) => onScopeChange(event.target.value === '' ? null : event.target.value)}
           className={cn(INPUT, 'cursor-pointer appearance-none pr-7')}
         >
-          <option value="">Choose a scope…</option>
+          <option value="">Choose where…</option>
           {scopes.map((scope) => (
             <option key={scope.path} value={scope.path}>
               {scopeLabel(scope)}
@@ -754,8 +747,7 @@ function ImportPicker({
               {ticked.length === 0 ? 'Copy selected items' : `Copy ${ticked.length} selected ${ticked.length === 1 ? 'item' : 'items'}`}
             </SmallButton>
             <p className="text-[10.5px] leading-[1.5] text-fg-subtle">
-              Floti copies the entire skill folder. Files with the same name in the template are
-              replaced. Later edits to the original won&rsquo;t change the copy.
+              Files with the same name in the template are replaced.
             </p>
           </div>
         </>
@@ -805,14 +797,14 @@ function Field({
   children
 }: {
   label: string
-  hint: string
+  hint?: string | undefined
   children: ReactNode
 }): JSX.Element {
   return (
     <label className="block">
       <span className={cn(LABEL, 'mb-1 block')}>{label}</span>
       {children}
-      <span className="mt-[3px] block text-[10px] leading-[1.45] text-fg-subtle">{hint}</span>
+      {hint !== undefined && <span className="mt-[3px] block text-[10px] leading-[1.45] text-fg-subtle">{hint}</span>}
     </label>
   )
 }

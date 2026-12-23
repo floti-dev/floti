@@ -216,7 +216,7 @@ describe("SessionsPane", () => {
     const props = renderPane();
     const inDesktop = screen.getByRole("region", { name: "In Floti" });
     const elsewhere = screen.getByRole("region", {
-      name: "Elsewhere on this machine",
+      name: "Elsewhere on this PC",
     });
 
     const hosted = within(inDesktop).getAllByRole("button");
@@ -322,8 +322,8 @@ describe("SessionsPane", () => {
     ).toBeDefined();
     expect(screen.getByRole("button", { name: "C:\\work\\api" })).toBeDefined();
     expect(
-      screen.getByRole("region", { name: "What Floti knows" }).textContent,
-    ).toContain("This session started outside Floti");
+      screen.getByRole("region", { name: "Note" }).textContent,
+    ).toContain("Started outside Floti.");
     expect(screen.queryByRole("region", { name: "Process tree" })).toBeNull();
     expect(
       screen.queryByRole("region", { name: "Listening ports" }),
@@ -353,7 +353,7 @@ describe("SessionsPane: sessions an agent's shared server holds", () => {
     const onSelect = vi.fn();
     renderPane({ sessions: [FIRST, SECOND], onSelect });
     const elsewhere = screen.getByRole("region", {
-      name: "Elsewhere on this machine",
+      name: "Elsewhere on this PC",
     });
     const rows = within(elsewhere).getAllByRole("button");
     expect(rows).toHaveLength(2);
@@ -393,7 +393,7 @@ describe("SessionsPane: a session its agent runs in the background", () => {
     expect(row.textContent).toContain("Background");
     expect(row.textContent).toContain("C:\\work\\survival");
     const elsewhere = screen.getByRole("region", {
-      name: "Elsewhere on this machine",
+      name: "Elsewhere on this PC",
     });
     expect(
       within(elsewhere).queryByRole("button", { name: /^survival-overhaul 3/ }),
@@ -417,8 +417,8 @@ describe("SessionsPane: a session its agent runs in the background", () => {
     const origin = document.querySelector("[data-session-origin]");
     expect(origin?.textContent).toBe("Background");
     expect(
-      screen.getByRole("region", { name: "What Floti knows" }).textContent,
-    ).toContain("runs in the background");
+      screen.getByRole("region", { name: "Note" }).textContent,
+    ).toContain("Only what the program recorded is known.");
 
     await userEvent.click(
       screen.getByRole("button", { name: "Open survival-overhaul 3" }),
@@ -590,14 +590,14 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
     const launched = screen.getByRole("region", { name: "Launched as" });
     const value = (label: string): string =>
       launched.querySelector(`[data-launched="${label}"]`)?.textContent ?? "";
-    expect(value("Agent")).toMatch(
-      /^lead, composed from C:\\Users\\someone\\\.config\\floti\\agents\\lead\.md as it was at /,
+    expect(value("Role")).toMatch(
+      /^lead, from C:\\Users\\someone\\\.config\\floti\\agents\\lead\.md as it was at /,
     );
     expect(value("Profile")).toBe("none");
     expect(value("Model · effort")).toBe("opus · high");
     expect(value("Permissions")).toBe("Default");
     expect(value("Tools")).toBe("floti-agents · disallowed Edit, Write, NotebookEdit");
-    expect(value("Worktree")).toBe("none, the folder itself");
+    expect(value("Worktree")).toBe("none");
   });
 
   it("names no file for the host's built-in default, which has none", () => {
@@ -610,14 +610,14 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
     const agent = document.querySelector<HTMLElement>("[data-session-agent]");
     expect(agent?.textContent).toBe("default");
     expect(
-      screen.getByRole("region", { name: "Launched as" }).querySelector('[data-launched="Agent"]')
+      screen.getByRole("region", { name: "Launched as" }).querySelector('[data-launched="Role"]')
         ?.textContent,
     ).toBe("default");
   });
 
-  it("has no Agent fact for a session started as no agent", () => {
+  it("has no Role fact for a session started as no agent", () => {
     renderPane({ records, selectedId: liveSessionId(DOCS) });
-    expect(screen.queryByText("Agent")).toBeNull();
+    expect(screen.queryByText("Role")).toBeNull();
     expect(
       screen
         .getByRole("heading", { name: "docs" })
@@ -786,9 +786,6 @@ describe("SessionsPane with nothing running", () => {
       '[data-empty-state="sessions-list"]',
     ) as HTMLElement;
     expect(within(empty).getByText("No sessions yet")).toBeDefined();
-    expect(
-      within(empty).getByText("Start a session in one of your workspaces."),
-    ).toBeDefined();
     expect(screen.queryByText("Nothing running")).toBeNull();
     expect(
       document.querySelector('[data-empty-state="sessions-detail"]'),
@@ -861,7 +858,7 @@ describe("SessionsPane: every host under its name", () => {
     const local = screen.getByRole("region", { name: "This PC" });
     expect(within(local).getByRole("region", { name: "In Floti" })).toBeTruthy();
     expect(
-      within(local).getByRole("region", { name: "Elsewhere on this machine" }),
+      within(local).getByRole("region", { name: "Elsewhere on this PC" }),
     ).toBeTruthy();
 
     const build = screen.getByRole("region", { name: "build-box" });
@@ -875,7 +872,7 @@ describe("SessionsPane: every host under its name", () => {
     renderPane({ remoteHosts: [BUILD, LAB] });
     const lab = screen.getByRole("region", { name: "lab" });
     expect(lab.getAttribute("data-sessions-host-connected")).toBe("false");
-    expect(lab.textContent).toContain("not connected, retrying");
+    expect(lab.textContent).toContain("reconnecting");
     const row = lab.querySelector('[data-remote-session="h-lab:3"]');
     expect(row?.textContent).toContain("logs");
     expect(row?.parentElement?.className).toContain("opacity-50");
@@ -909,10 +906,10 @@ describe("SessionsPane: every host under its name", () => {
       "Host too old",
     );
     expect(lab.textContent).toContain(
-      "The host speaks protocol 0.9; this Floti desktop speaks 1.0.",
+      "The host is too old for this Floti desktop.",
     );
     await userEvent.click(
-      within(lab).getByRole("button", { name: "Update floti" }),
+      within(lab).getByRole("button", { name: "Update host" }),
     );
     expect(onUpdateFloti).toHaveBeenCalledTimes(1);
 
@@ -921,10 +918,10 @@ describe("SessionsPane: every host under its name", () => {
       "Host is newer",
     );
     expect(far.textContent).toContain(
-      "The host speaks protocol 2.0; this Floti desktop speaks 1.0. Update the desktop app on this computer.",
+      "The host is newer than this Floti desktop. Update Floti desktop.",
     );
     expect(
-      within(far).queryByRole("button", { name: "Update floti" }),
+      within(far).queryByRole("button", { name: "Update host" }),
     ).toBeNull();
   });
 
@@ -941,7 +938,7 @@ describe("SessionsPane: every host under its name", () => {
     });
     const build = screen.getByRole("region", { name: "build-box" });
     expect(build.querySelector("[data-sessions-host-floti]")?.textContent).toBe(
-      "Host is older",
+      "Update available",
     );
     expect(build.textContent).toContain(
       "The host runs 2.5.0; this app includes 2.6.0.",
@@ -951,7 +948,7 @@ describe("SessionsPane: every host under its name", () => {
       build.querySelector("[data-remote-session]")?.parentElement?.className,
     ).not.toContain("opacity-50");
     await userEvent.click(
-      within(build).getByRole("button", { name: "Update floti" }),
+      within(build).getByRole("button", { name: "Update host" }),
     );
     expect(onUpdateFloti).toHaveBeenCalledTimes(1);
   });
@@ -1076,7 +1073,7 @@ describe("SessionsPane: every host under its name", () => {
                 },
               ],
               portProblem:
-                "That host is not connected; its port is forwarded once it is.",
+                "That host is not connected.",
             },
             {
               key: "h-build:8",
@@ -1094,7 +1091,7 @@ describe("SessionsPane: every host under its name", () => {
     expect(
       build.querySelector('[data-remote-port-problem="h-build:7"]')
         ?.textContent,
-    ).toBe("That host is not connected; its port is forwarded once it is.");
+    ).toBe("That host is not connected.");
     expect(
       build.querySelectorAll('[data-remote-port^="h-build:8:"]'),
     ).toHaveLength(0);

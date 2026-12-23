@@ -21,7 +21,8 @@ export interface ConfirmSessionDialogProps {
    */
   kind: 'close-session' | 'quit' | 'stop-host' | 'restart-host'
   message: string
-  detail: string
+  /** Null where the message says it all. */
+  detail: string | null
   /**
    * The folder `detail` names, as it appears there. Set in mono, as machine
    * data is; `detail` reads as written when it does not hold it.
@@ -184,9 +185,11 @@ export function ConfirmSessionDialog({
       <div className="flex flex-col gap-[10px] px-[18px] pt-4 pb-[14px]">
         <h2 className="text-[14px] leading-[1.4] font-medium text-fg">{message}</h2>
 
-        <p className="text-[12.5px] leading-[1.5] text-fg-muted">
-          <DetailText detail={detail} folder={folder} />
-        </p>
+        {detail !== null && (
+          <p className="text-[12.5px] leading-[1.5] text-fg-muted">
+            <DetailText detail={detail} folder={folder} />
+          </p>
+        )}
 
         {ends.length > 0 && <ChildList kind="ends" items={ends} />}
         {outlives.length > 0 && (

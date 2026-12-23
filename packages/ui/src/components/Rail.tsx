@@ -93,7 +93,7 @@ export function Rail({ groups, footer, hidden, onToggleHidden }: RailProps): JSX
         label: item.label,
         checked: hidden?.has(item.id) !== true,
         disabled: fixed,
-        title: fixed ? `${item.label} stays on the rail - it is where hidden items come back from` : undefined
+        title: fixed ? `${item.label} cannot be hidden` : undefined
       })
     }
   }

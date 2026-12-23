@@ -77,8 +77,8 @@ describe('SaveAsTemplateDialog', () => {
       'Copy repos',
       'Copy tools'
     ])
-    expect(screen.getByText('not copied - version control is never copied')).toBeTruthy()
-    expect(screen.getByText('not copied - a template must not carry one')).toBeTruthy()
+    expect(screen.getByText('not copied: version control is never copied')).toBeTruthy()
+    expect(screen.getByText('not copied: a template must not carry one')).toBeTruthy()
   })
 
   it('creates the template from exactly the entries ticked', async () => {

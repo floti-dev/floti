@@ -113,7 +113,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
       <Field
         label="Description"
         problems={problemOf('description')}
-        hint="This description appears in the role picker and helps sessions choose a role."
+        hint="Read by people and sessions choosing a role."
       >
         <input
           data-agent-field="description"
@@ -127,7 +127,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
       <Field
         label="Programs"
         problems={[...problemOf('backend'), ...problemOf('model'), ...problemOf('effort')]}
-        hint="Tried in this order. With none ticked, any installed program."
+        hint="Tried in this order. None ticked means any."
       >
         <BackendTable
           rows={rows}
@@ -150,7 +150,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
         <Field
           label="Permissions"
           problems={problemOf('permission')}
-          hint="Spelled as the launcher spells them. A child's is never above its parent's."
+          hint="Never above those of the session that starts it."
         >
           <Select
             field="permission"
@@ -172,7 +172,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
         <Field
           label="Profile"
           problems={problemOf('profile')}
-          hint="Its folders and access are composed in. A profile picked when starting wins."
+          hint="A profile picked at the start wins."
         >
           <Select
             field="profile"
@@ -194,7 +194,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
           </Select>
         </Field>
       </div>
-      <Field label="Allowed tools" problems={problemOf('allowed_tools')} hint="Used without asking. Written in Floti's permission rules; Claude Code's spelling is accepted.">
+      <Field label="Allowed tools" problems={problemOf('allowed_tools')} hint="Used without asking.">
         <RuleWell
           field="allowed_tools"
           rules={fields.allowedTools}
@@ -203,7 +203,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
           onChange={(value) => change({ field: 'allowedTools', value })}
         />
       </Field>
-      <Field label="Disallowed tools" problems={problemOf('disallowed_tools')} hint="Block these tools even if another rule allows them.">
+      <Field label="Disallowed tools" problems={problemOf('disallowed_tools')} hint="Blocked even if another rule allows them.">
         <RuleWell
           field="disallowed_tools"
           rules={fields.disallowedTools}
@@ -215,7 +215,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
       <Flag
         field="worktree"
         label="Use a separate Git worktree"
-        hint="Create agent/<name> from the current checkout in .floti/worktrees. Requires a Git repository."
+        hint="Needs a Git repository."
         checked={fields.worktree}
         readOnly={readOnly}
         problems={problemOf('worktree')}
@@ -224,7 +224,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
       <Flag
         field="can_start"
         label="Can start agents of its own"
-        hint="Gets the floti-agents tools and floti agent, while “Let sessions start other agents” is on in Settings."
+        hint="Only while “Let sessions start other agents” is on in Settings."
         checked={fields.canStart}
         readOnly={readOnly}
         problems={problemOf('can_start')}
@@ -233,7 +233,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
       <div>
         <span className={LABEL}>Instructions</span>
         <span className={cn(HINT, 'mb-1.5')}>
-          Floti adds these instructions after the project instructions. They won’t appear as a terminal message.
+          Added after the project’s own instructions.
         </span>
         {props.instructions}
       </div>

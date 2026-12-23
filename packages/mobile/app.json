@@ -16,7 +16,7 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-foreground.png",
         "monochromeImage": "./assets/icon-monochrome.png",
-        "backgroundColor": "#3c5964"
+        "backgroundColor": "#12131f"
       },
       "blockedPermissions": [
         "android.permission.READ_EXTERNAL_STORAGE",

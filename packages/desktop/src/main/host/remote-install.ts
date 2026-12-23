@@ -409,7 +409,7 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
       sums: await deps.sums()
     })
     if (source.how === 'none' || system.os === null) {
-      return { kind: 'noBuild', system, reason: source.how === 'none' ? source.reason : `There is no floti for ${system.label} yet.` }
+      return { kind: 'noBuild', system, reason: source.how === 'none' ? source.reason : `The Floti host isn’t available for ${system.label} yet.` }
     }
     const action = found === null ? 'install' : 'update'
     const id = newId()
@@ -633,11 +633,11 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
     if (end.kind === 'failed') return { ok: false, step: 'update', lastLine: end.lastLine }
     if (end.kind === 'stopped') return { ok: null, ended: 'stoppedWaiting', lastLine: end.lastLine }
     if (end.kind === 'quiet') return { ok: null, ended: 'unconfirmed', lastLine: end.lastLine }
-    progress('The host there is starting the new floti; waiting for it to connect again.')
+    progress('Waiting for the host to connect…')
     const version = await deps.hostVersionAfter(plan.host.id, signal)
     if (version === null) return { ok: null, ended: 'stoppedWaiting', lastLine: end.lastLine }
     if ((compareVersions(version, plan.found.version) ?? 0) <= 0) {
-      return { ok: null, ended: 'unconfirmed', lastLine: `The host there connected again on floti ${version}.` }
+      return { ok: null, ended: 'unconfirmed', lastLine: `The host connected again as ${version}.` }
     }
     deps.log(`host: floti update ran there; its host connected again on floti ${version}`)
     return { ok: true, ...(plan.floti !== undefined ? { floti: plan.floti } : {}), startsAtNextSignIn: false }
@@ -683,7 +683,7 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
       let stdinFile: string | null = null
       if (plan.source.how === 'copy') {
         const own = await deps.ownBuild()
-        if (own === null) return { ok: false, step: 'install', lastLine: 'This Floti no longer has its own floti to send.' }
+        if (own === null) return { ok: false, step: 'install', lastLine: 'This app has no host to send.' }
         args = [deps.version, releaseFileName(deps.version, plan.os, plan.cpu), own.sha256, '-']
         stdinFile = own.path
       } else {
@@ -698,7 +698,7 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
       }
       const path = put.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '').at(-1) ?? ''
       const problem = flotiPathProblem(path)
-      if (problem !== null) return { ok: false, step: 'install', lastLine: `floti was installed, but ${problem}.` }
+      if (problem !== null) return { ok: false, step: 'install', lastLine: `The host was installed, but ${problem}.` }
       deps.log(`host: installed floti ${deps.version} there`)
       const setup = await runThere(transport, flotiLine(path, 'setup'))
       if (setup.code === 0) return { ok: true, floti: path, startsAtNextSignIn: false }

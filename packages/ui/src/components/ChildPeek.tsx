@@ -197,7 +197,7 @@ export function ChildPeek({
           { label: 'Role', value: agent ?? 'none' },
           { label: 'Folder', value: folder, title: folderPath },
           { label: 'Branch', value: branch ?? 'none' },
-          { label: 'Mode', value: mode ?? 'default' }
+          { label: 'Permissions', value: mode ?? 'default' }
         ]
       : [
           { label: 'Command', value: command, title: command, strong: true },
@@ -235,7 +235,7 @@ export function ChildPeek({
         <button
           ref={closeRef}
           type="button"
-          aria-label="Close peek"
+          aria-label="Close"
           onClick={onClose}
           className="ml-auto grid size-[22px] shrink-0 place-items-center rounded-well text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
         >
@@ -288,10 +288,10 @@ export function ChildPeek({
           {ended
             ? screenSeen
               ? 'Session ended. Open the tab to see its last screen.'
-              : 'Session ended. This window captured no output.'
+              : 'Session ended. No output to show.'
             : onOpen === undefined
-              ? 'Preview only. Open it as a tab to type.'
-              : 'Preview only. Open it to type.'}
+              ? 'Open it as a tab to type.'
+              : 'Open it to type.'}
         </span>
         {!ended && (
           <button

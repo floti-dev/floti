@@ -178,7 +178,7 @@ describe('restoreReport', () => {
         true
       )
     ).toEqual({
-      text: 'Reopened 1 session. “quiet” could not be reopened: Claude Code has removed its transcript.',
+      text: 'Resumed 1 session. “quiet” could not be resumed: Claude Code has removed its transcript.',
       failed: true
     })
     expect(
@@ -189,14 +189,14 @@ describe('restoreReport', () => {
         { restored: [{ from: 1, launched: launched(5) }, { from: 2, launched: launched(6) }], failed: [] },
         true
       )
-    ).toEqual({ text: 'Reopened 2 sessions Floti was running when it closed.', failed: false })
+    ).toEqual({ text: 'Resumed 2 sessions.', failed: false })
     expect(restoreReport({ restored: [], failed: [] }, true)).toBeNull()
   })
 
   it('says which were already running, shown rather than reopened, after any failure and in place of the unasked line', () => {
     const running = (id: number, name: string) => ({ from: id, session: { id: id + 10, name } as SessionRecord })
     expect(restoreReport({ restored: [{ from: 1, launched: launched(5) }], failed: [], running: [running(2, 'api')] }, true)).toEqual({
-      text: '“api” was already running, so it is shown instead of being reopened.',
+      text: '“api” was already running.',
       failed: false
     })
     expect(
@@ -210,7 +210,7 @@ describe('restoreReport', () => {
       )
     ).toEqual({
       text:
-        '“quiet” could not be reopened: Its folder is gone. “api” was already running, so it is shown instead of being reopened. “web” was already running, so it is shown instead of being reopened.',
+        '“quiet” could not be resumed: Its folder is gone. “api” was already running. “web” was already running.',
       failed: true
     })
   })
@@ -228,11 +228,6 @@ describe('restoreReport', () => {
     ])
   })
 
-  it('names the host that stopped when the sessions went with it', () => {
-    expect(
-      restoreReport({ restored: [{ from: 1, launched: launched(5) }], failed: [] }, true, 'this PC’s host')
-    ).toEqual({ text: 'Reopened 1 session this PC’s host was running when it stopped.', failed: false })
-  })
 })
 
 describe('useOpenOnFailedRead', () => {

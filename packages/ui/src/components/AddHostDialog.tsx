@@ -281,7 +281,7 @@ export function AddHostDialog({
       fail(
         who,
         {
-          lastLine: `floti ${check.found.version}${check.found.protocol === null ? '' : ` protocol ${check.found.protocol}`}`,
+          lastLine: `Host ${check.found.version}`,
           cause: { kind: 'newer', host: check.found.version, ours: check.desktop, by: 'version' },
           step: 'check'
         },
@@ -556,10 +556,7 @@ function GhostButton({
 // Pick
 // ---------------------------------------------------------------------------
 
-const VIA_HINT: Record<Exclude<HostTransport['kind'], 'ssh'>, string> = {
-  command: `Floti runs the command without a shell and adds ${REMOTE_CONNECT_LINE} as the last argument. It must pass input and output through unchanged and must not prompt.`,
-  wsl: `Floti runs floti in the distro with wsl.exe -d <distro> -- ${REMOTE_CONNECT_LINE}, through ssh for another PC’s. Nothing is approved in the distro.`
-}
+const COMMAND_HINT = `Floti adds ${REMOTE_CONNECT_LINE} to the end. The command must not prompt, or change what passes through it.`
 
 function PickScreen({
   draft,
@@ -647,7 +644,7 @@ function PickScreen({
           <NameField draft={draft} onEdit={onEdit} />
         </div>
       )}
-      {draft.via !== 'ssh' && <p className="text-[11px] leading-[1.5] text-fg-subtle">{VIA_HINT[draft.via]}</p>}
+      {draft.via === 'command' && <p className="text-[11px] leading-[1.5] text-fg-subtle">{COMMAND_HINT}</p>}
       {ssh && <WhatItNeeds target={targetOf(draft) === '' ? 'build-box' : targetOf(draft)} />}
       <button
         type="button"
@@ -655,7 +652,7 @@ function PickScreen({
         onClick={() => onEdit({ via: ssh ? 'command' : 'ssh', distro: null })}
         className="w-fit text-[11px] text-fg-subtle underline-offset-2 transition-colors hover:text-fg hover:underline"
       >
-        {ssh ? 'Reach it with a command instead' : 'Reach it with ssh instead'}
+        {ssh ? 'Use a command instead' : 'Use ssh instead'}
       </button>
       {problem !== null && <DialogProblem>{problem}</DialogProblem>}
       {/* Enter in a field connects. */}
@@ -684,8 +681,7 @@ function WhatItNeeds({ target }: { target: string }): JSX.Element {
       {open && (
         <div data-add-host-needs className="flex flex-col gap-1 text-[11.5px] leading-[1.55] text-fg-muted">
           <p>
-            <span className="font-mono">ssh {target}</span> has to work in a terminal without a prompt (its host key
-            accepted, a key sign-in).
+            <span className="font-mono">ssh {target}</span> must work in a terminal without asking anything.
           </p>
           <p>
             A Windows computer needs OpenSSH Server, with an administrator’s key in{' '}
@@ -700,11 +696,11 @@ function WhatItNeeds({ target }: { target: string }): JSX.Element {
 function NameField({ draft, onEdit }: { draft: Draft; onEdit: (patch: Partial<Draft>) => void }): JSX.Element {
   return (
     <label className="flex w-[160px] shrink-0 flex-col gap-1.5">
-      <span className={dialogLabel}>Name in Floti</span>
+      <span className={dialogLabel}>Name</span>
       <input
         type="text"
         data-add-host-name
-        aria-label="Name in Floti"
+        aria-label="Name"
         placeholder={draft.via === 'command' ? 'wsl-ubuntu' : draft.via === 'wsl' ? 'Ubuntu' : 'build-box'}
         spellCheck={false}
         value={nameOf(draft)}
@@ -822,8 +818,8 @@ function SshHostList({
         className="rounded-well border border-border bg-surface-sunken px-3 py-2 text-[11.5px] leading-[1.5] text-fg-muted"
       >
         {list.found
-          ? 'Your SSH config only lists patterns. Enter the SSH target below.'
-          : 'Floti couldn’t find an SSH config on this computer. Enter an SSH target below, such as you@build-box.'}
+          ? 'Your SSH config names no computers. Type a target below.'
+          : 'No SSH config found. Type a target below, such as you@build-box.'}
       </p>
     )
   }
@@ -877,7 +873,7 @@ function CheckingScreen({
   }
   return (
     <ol data-add-host-steps className="flex flex-col gap-2.5">
-      <Step state={state('check')} step="check" title="Looking for floti" />
+      <Step state={state('check')} step="check" title="Check for the Floti host" />
       <Step state={state('install')} step="install" title="Install it if needed" />
       <Step state={state('connect')} step="connect" title={`Connect to ${name}`} />
       <Step state="wait" step="quit" title="Choose what quitting does" />
@@ -935,7 +931,7 @@ function HostLine({
 
 const QUIT_OPTIONS: readonly { value: QuitSessions; title: string }[] = [
   { value: 'keep', title: 'Keep sessions running' },
-  { value: 'end', title: 'End my sessions there' }
+  { value: 'end', title: 'End sessions started from this PC' }
 ]
 
 /**
@@ -947,10 +943,10 @@ function InstallScreen({ name, offer }: { name: string; offer: InstallOffer }): 
   const { found, system, action, talks } = offer
   const lead =
     action === 'install'
-      ? `The Floti host isn’t on ${name} yet. Floti installs it in your user folder. No administrator access is needed.`
+      ? `The Floti host is not on ${name} yet. Floti installs it in your user folder, without administrator access.`
       : talks
-        ? `${name} has host version ${found?.version ?? ''}. This app includes ${offer.version}.`
-        : `Update the host on ${name} to connect. It’s running ${found?.version ?? ''}.`
+        ? `${name} runs host ${found?.version ?? ''}. This app includes ${offer.version}.`
+        : `${name} runs host ${found?.version ?? ''}, which is too old to connect.`
   return (
     <div data-add-host-install={action} className="flex flex-col gap-3.5">
       <p className="text-[11.5px] leading-[1.55] text-fg-muted">{lead}</p>
@@ -964,7 +960,7 @@ function InstallScreen({ name, offer }: { name: string; offer: InstallOffer }): 
         </span>
         <Chip tone="warn">
           <span data-settings-host-offer-found>
-            {found === null ? 'floti not found' : `floti ${found.version}`}
+            {found === null ? 'Host not installed' : `Host ${found.version}`}
           </span>
         </Chip>
       </div>
@@ -983,10 +979,9 @@ function AddedScreen({
   const os = host.system !== undefined ? describeHostSystem(host.system) : system === null ? null : system.label
   return (
     <div data-add-host-added={host.id} className="flex flex-col gap-3.5">
-      <p className="text-[11.5px] leading-[1.55] text-fg-muted">It’s in the sidebar, next to this PC.</p>
       <HostLine
         name={host.name}
-        detail={[`floti ${version}`, ...(os === null ? [] : [os])].join(' · ')}
+        detail={[`Host ${version}`, ...(os === null ? [] : [os])].join(' · ')}
         mono
         chip={{ tone: 'success', label: 'Connected' }}
       />
@@ -1042,8 +1037,8 @@ function Agents({ name, rows, error }: { name: string; rows: AgentRow[] | null; 
       {rows === null || rows.length === 0 ? (
         <p data-add-host-agents-unknown className="text-[11.5px] leading-[1.5] text-fg-muted">
           {rows === null
-            ? `Floti couldn’t check which programs are installed on ${name}${error === null ? '.' : `: ${error}`}`
-            : `${name} listed no programs.`}
+            ? `Floti could not check the programs on ${name}${error === null ? '.' : `: ${error}`}`
+            : `No programs on ${name}.`}
         </p>
       ) : (
         <ul className="flex flex-col gap-1.5">

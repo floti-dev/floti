@@ -159,7 +159,7 @@ export function CommandPalette({ commands, onRun, onDismiss }: CommandPalettePro
         {rows.length === 0 && (
           <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">
             {commands.length === 0
-              ? 'No commands. Plugins add theirs to this list.'
+              ? 'No commands. Plugins add them.'
               : `No command matches “${query.trim()}”.`}
           </p>
         )}

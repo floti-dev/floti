@@ -395,7 +395,7 @@ export function ProfileEditor({
         )}
 
         <div className="grid gap-[14px] sm:grid-cols-2">
-          <Field label="Name" hint="Shown in the launcher and used as the session name.">
+          <Field label="Name" hint="Also the name of its sessions.">
             <input
               ref={nameRef}
               aria-label="Profile name"
@@ -405,10 +405,10 @@ export function ProfileEditor({
               className={inputClass}
             />
           </Field>
-          <Field label="Starting folder" hint="Sessions start here and use this folder’s configuration.">
+          <Field label="Folder">
             <input
               value={root}
-              aria-label="Starting folder"
+              aria-label="Folder"
               onChange={(e) => setRoot(e.target.value)}
               spellCheck={false}
               className={cn(inputClass, 'font-mono text-[11px] text-fg-muted')}
@@ -425,10 +425,10 @@ export function ProfileEditor({
         <fieldset className="mt-4 min-w-0">
           <legend className={labelClass}>Projects</legend>
           <p className="mt-1.5 mb-2 text-[11px] leading-[1.55] text-fg-muted">
-            <strong className="font-medium text-fg">Tools</strong> loads this project&rsquo;s
-            skills, commands and roles under the project name.{' '}
-            <strong className="font-medium text-fg">Files</strong> allows the session to read
-            and edit this project&rsquo;s files.
+            <strong className="font-medium text-fg">Tools</strong> adds a project&rsquo;s
+            skills, commands and roles.{' '}
+            <strong className="font-medium text-fg">Files</strong> lets the session read
+            and edit its files.
           </p>
 
           <input
@@ -495,13 +495,10 @@ export function ProfileEditor({
 
         <div className="mt-4 grid gap-[14px] sm:grid-cols-2">
           {offered.length > 1 || backendUnlisted ? (
-            <Field
-              label="Program"
-              hint="The program its sessions run. Default is this host's default program, set in Settings, Sessions."
-            >
+            <Field label="Program">
               <Select value={backend} onChange={setBackend} label="Program">
                 <option value="">{defaultLabel}</option>
-                {backendUnlisted && <option value={backend}>{`${backend} - not installed`}</option>}
+                {backendUnlisted && <option value={backend}>{`${backend} (not installed)`}</option>}
                 {offered.map((option) => (
                   <option key={option.id} value={option.id}>
                     {option.name}
@@ -530,8 +527,8 @@ export function ProfileEditor({
               ))}
             </Select>
           </Field>
-          <Field label="Permission mode">
-            <Select value={permissionMode} onChange={setPermissionMode} label="Permission mode">
+          <Field label="Permissions">
+            <Select value={permissionMode} onChange={setPermissionMode} label="Permissions">
               <option value="">Default</option>
               {modes.map((option) => (
                 <option key={option.mode} value={option.mode}>
@@ -544,25 +541,15 @@ export function ProfileEditor({
             <Field
               label="Role"
               hint={
-                <>
-                  Start the session as the selected role.
-                  {agentNote !== null && (
-                    <span className={cn('mt-[3px] block', agentNote.tone)}>{agentNote.text}</span>
-                  )}
-                  {settled && agentUnlisted && (
-                    <span data-agent-unresolved={agent} className="mt-[3px] block text-warn">
-                      Nothing in this folder resolves <span className="font-mono">{agent}</span>. It
-                      is still saved.
-                    </span>
-                  )}
-                  {/* Not alongside the warning above, which already says the
-                      list has nothing for this name in it. */}
-                  {settled && !agentUnlisted && predictedAgents.length === 0 && (
-                    <span className="mt-[3px] block">
-                      No roles are defined in this folder or the projects you included.
-                    </span>
-                  )}
-                </>
+                agentNote !== null ? (
+                  <span className={agentNote.tone}>{agentNote.text}</span>
+                ) : settled && agentUnlisted ? (
+                  <span data-agent-unresolved={agent} className="text-warn">
+                    This folder has no role called <span className="font-mono">{agent}</span>.
+                  </span>
+                ) : settled && predictedAgents.length === 0 ? (
+                  'No roles are defined in this folder or the projects you included.'
+                ) : undefined
               }
             >
               <Select value={agent} onChange={setAgent} label="Role">
@@ -571,7 +558,7 @@ export function ProfileEditor({
                     the select's value, or the control would silently move the
                     profile off it the moment anybody opened the form. */}
                 {agentUnlisted && (
-                  <option value={agent}>{settled ? `${agent} - unresolved` : agent}</option>
+                  <option value={agent}>{settled ? `${agent} (not found)` : agent}</option>
                 )}
                 {predictedAgents.map((entry) => (
                   <option key={entry.invocation} value={entry.invocation}>
@@ -584,10 +571,10 @@ export function ProfileEditor({
         </div>
 
         <div className="mt-[14px]">
-          <Field label="Opening prompt" hint="Submitted as the first message, e.g. /recap.">
+          <Field label="First message">
             <input
               value={openingPrompt}
-              aria-label="Opening prompt"
+              aria-label="First message"
               onChange={(e) => setOpeningPrompt(e.target.value)}
               spellCheck={false}
               placeholder="e.g. /recap"
@@ -608,8 +595,7 @@ export function ProfileEditor({
           <span className="min-w-0">
             <span className="block text-[12px] text-fg">Let sessions start other agents</span>
             <span className="mt-[3px] block text-[10px] text-fg-subtle">
-              Let these sessions start, list and stop other agents. The host must also allow this
-              in Settings &gt; Tools.
+              Only while it is on in Settings › Tools.
             </span>
           </span>
         </label>
@@ -625,8 +611,7 @@ export function ProfileEditor({
           <span className="min-w-0">
             <span className="block text-[12px] text-fg">Remote Control</span>
             <span className="mt-[3px] block text-[10px] text-fg-subtle">
-              Sessions from this profile start with Remote Control, for programs that have it. The
-              agents they start get it too, named after the session that started them.
+              The agents they start get it too.
             </span>
           </span>
         </label>
@@ -647,10 +632,7 @@ export function ProfileEditor({
           <fieldset className="mt-4 min-w-0">
             <legend className={labelClass}>MCP servers</legend>
             <p className="mt-1.5 mb-2 text-[11px] leading-[1.55] text-fg-muted">
-              This list is saved in the profile and its YAML export.{' '}
-              <strong className="font-medium text-fg">Changing it does not change which servers start.</strong>{' '}
-              Sessions use the MCP servers configured for the starting folder, which the program&rsquo;s
-              own commands manage (<code className="font-mono">/mcp</code> for Claude Code).
+              Saved with the profile. It does not change which servers start.
             </p>
 
             <div className="overflow-hidden rounded-raised border border-border">
@@ -677,7 +659,7 @@ export function ProfileEditor({
                           data-mcp-unresolved={server}
                           className="shrink-0 rounded-sm border border-warn/40 px-1 text-[8.5px] tracking-[.05em] text-warn uppercase"
                         >
-                          unresolved
+                          not found
                         </span>
                       )}
                     </ServerRow>
@@ -764,7 +746,7 @@ function predictionNote(
 ): { text: string; tone: string } | null {
   switch (prediction.state) {
     case 'no-root':
-      return { text: `Choose a starting folder to see available ${plural}.`, tone: 'text-fg-subtle' }
+      return { text: `Choose a folder to see available ${plural}.`, tone: 'text-fg-subtle' }
     case 'predicting':
       return { text: 'Checking the folder and included projects…', tone: 'text-fg-subtle' }
     case 'failed':
@@ -868,5 +850,5 @@ function withSavedMode(
   saved: string
 ): readonly { mode: PermissionMode; label: string }[] {
   if (saved === '' || offered.some((choice) => choice.mode === saved)) return offered
-  return [...offered, { mode: saved as PermissionMode, label: `${saved} - not offered` }]
+  return [...offered, { mode: saved as PermissionMode, label: `${saved} (not offered)` }]
 }

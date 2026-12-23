@@ -108,13 +108,13 @@ export function SessionEndedBar({
             disabled={!lost.restoreReady}
             title={
               lost.restoreReady
-                ? 'Resume this conversation in its folder, in this tab'
-                : `Waiting for ${lost.hostName} to confirm whether you can resume this session`
+                ? 'Resume this conversation in this tab'
+                : `Waiting for ${lost.hostName}`
             }
             className={barButton}
           >
             <HistoryIcon width={11} height={11} />
-            Restore
+            Resume
           </button>
         )}
         <button type="button" onClick={onClose} className={barButton}>

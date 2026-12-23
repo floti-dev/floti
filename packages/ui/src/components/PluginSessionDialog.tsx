@@ -94,8 +94,7 @@ export function PluginSessionDialog({
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-4">
         <p className="text-[11px] leading-[1.55] text-fg-muted">
-          {agent.name} will open in this folder with the message below. {pluginName} can&rsquo;t read the
-          session or send more messages.
+          {pluginName} cannot read the session or send it more messages.
         </p>
 
         <dl className="mt-4 flex flex-col gap-[14px]">
@@ -110,7 +109,7 @@ export function PluginSessionDialog({
               {prompt}
             </span>
           </Field>
-          <Field label="Runs" data="command">
+          <Field label="Program" data="command">
             <span className="font-mono text-[11.5px] break-all text-fg-muted">{pluginSessionCommand(name, prompt, agent)}</span>
           </Field>
         </dl>
