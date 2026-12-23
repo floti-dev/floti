@@ -114,7 +114,9 @@ impl Walk<'_> {
     fn folder(&mut self, rel: &str, within: &mut Vec<PathBuf>) -> Result<(), String> {
         self.folders += 1;
         if self.folders > PLUGIN_FILES_MAX {
-            return Err(format!("they are in more than {PLUGIN_FILES_MAX} folders"));
+            return Err(format!(
+                "their files are in more than {PLUGIN_FILES_MAX} folders"
+            ));
         }
         let unread = |err: std::io::Error| format!("{} could not be read: {err}", named(rel));
         for entry in std::fs::read_dir(self.dir.join(rel)).map_err(unread)? {
@@ -159,14 +161,14 @@ impl Walk<'_> {
 
     fn file(&mut self, rel: &str, target: &Path) -> Result<(), String> {
         if self.files.len() == PLUGIN_FILES_MAX {
-            return Err(format!("there are more than {PLUGIN_FILES_MAX} of them"));
+            return Err(format!("they have more than {PLUGIN_FILES_MAX} files"));
         }
         let unread = |err: std::io::Error| format!("{rel} could not be read: {err}");
         let bytes = std::fs::metadata(target).map_err(unread)?.len();
         self.bytes = self.bytes.saturating_add(bytes);
         if self.bytes > BYTES_MAX {
             return Err(format!(
-                "they are over {} MB together",
+                "their files are over {} MB together",
                 BYTES_MAX / (1024 * 1024)
             ));
         }
@@ -345,7 +347,7 @@ mod tests {
         std::fs::write(panel.join("one more.html"), "").unwrap();
         assert_eq!(
             read(&dir, &pages).unwrap_err(),
-            "there are more than 2000 of them"
+            "they have more than 2000 files"
         );
     }
 }

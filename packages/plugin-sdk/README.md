@@ -254,6 +254,13 @@ Floti on a phone draws a plugin's pages too, the ones the manifest marks:
 
 `mobile` is `false` when it is left out, and goes on a panel or a tab only. Mark
 each page the marked ones open: a tab without it does not open on a phone.
+Floti 3.5.0 is the first that reads it. An older one ignores it and loads the
+plugin all the same.
+
+A phone keeps a plugin's pages to open them offline. It does not when the files
+beside them are more than 2,000, in more than 2,000 folders or over 64 MB
+together: the pages still work while it is connected, and the plugin's log says
+why they are not kept.
 
 A page finds out that it is on a phone from `data-touch` on `<html>`, which is
 there from its first script and never changes:
@@ -278,6 +285,19 @@ height), `--floti-line` and `--floti-row-min` (a row's), and `--floti-text-body`
 keeps clear of what the screen's corners and system bars cover; a page that
 fixes something to an edge adds `--floti-safe-top`, `--floti-safe-right`,
 `--floti-safe-bottom` or `--floti-safe-left` to it.
+
+A `padding` of your own on `body` replaces the one that keeps it clear. Pad an
+element inside `body` instead, or add the safe area to yours:
+
+```css
+body {
+  padding-top: calc(12px + var(--floti-safe-top, env(safe-area-inset-top, 0px)));
+  padding-bottom: calc(12px + var(--floti-safe-bottom, env(safe-area-inset-bottom, 0px)));
+}
+```
+
+The left and the right are the same. The variables come with Floti's
+stylesheet, and `env()` stands in on a page without it.
 
 What differs there:
 

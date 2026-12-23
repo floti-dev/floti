@@ -1345,6 +1345,41 @@ impl RegistryWorld {
     }
 }
 
+#[tokio::test]
+async fn a_plugin_whose_pages_are_too_large_to_keep_has_no_hash_and_its_log_says_why() {
+    let world = RegistryWorld::new();
+    let manifest = manifest(
+        "large",
+        "Large",
+        r#""panels": { "main": { "title": "Main", "entry": "panel/index.html" } }"#,
+    );
+    let folder = world.dirs.plugin_folder(
+        "large pages",
+        &manifest,
+        &[("panel/index.html", "<p>page</p>"), ("panel/film.bin", "")],
+    );
+    std::fs::File::options()
+        .write(true)
+        .open(folder.join("panel").join("film.bin"))
+        .unwrap()
+        .set_len(65 * 1024 * 1024)
+        .unwrap();
+    let added = world.add(&folder);
+    assert_eq!((added.error, added.content_hash), (None, None));
+    let said: Vec<String> = world
+        .registry
+        .log(&text(&folder))
+        .unwrap()
+        .into_iter()
+        .map(|line| line.text)
+        .collect();
+    assert_eq!(
+        said,
+        ["a phone does not keep this plugin's pages for offline: \
+          their files are over 64 MB together"]
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_read_starts_the_background_of_a_plugin_that_loaded_and_of_nothing_else() {
     let world = RegistryWorld::new();
