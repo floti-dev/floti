@@ -1683,7 +1683,15 @@ hand and a small screen need:
   message, or a secret with where it may be sent. Closing it is a no. Start and
   Save take no press in the first 500 ms.
 - **A switch** is a hairline track with a knob. On, its edge is the accent and its
-  ground accent-soft.
+  ground accent-soft. Where the system stands in the way of what it turns on,
+  it stays on, and one line under it says so in warn, then what a tap does in
+  accent: "Blocked in Android settings. Open settings".
+- **A notification** is titled with the session and what became of it, "checkout
+  needs you" or "checkout finished", over what it waits on or its folder. The
+  computer's name is beside the app's where the phone has more than one. A
+  session has one at most. While the app is behind and notifications are on, a
+  silent entry says "Watching 1 computer", "Reconnecting" or, when only the user
+  can put it right, "Open Floti to reconnect", over Turn off.
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
   (.2, .8, .2, 1), in transform and opacity only, and none for a user who
   asked the phone for less.
