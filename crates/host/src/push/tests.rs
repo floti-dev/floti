@@ -3,6 +3,7 @@
 //! to show, and real sessions are `tests/it/contract`'s.
 
 use floti_protocol::BackendId;
+use floti_protocol::channels::common::NotifyLevel;
 use floti_protocol::channels::push::PushAddress;
 use floti_protocol::push::{PushKind, PushMessage};
 
@@ -23,7 +24,7 @@ impl Sessions for Unread {
             name: format!("session {session}"),
             agent: BackendId::claude_code(),
             folder: "shop".to_owned(),
-            own: true,
+            level: NotifyLevel::Every,
             read: false,
         })
     }
@@ -54,7 +55,7 @@ impl World {
             phones: [KeyPair::generate().unwrap(), KeyPair::generate().unwrap()],
             dirs,
         };
-        world.push.follow(world.relay.url());
+        world.push.follow(world.relay.url(), false);
         world.push.observe(vec![]);
         world
     }
@@ -126,7 +127,8 @@ async fn a_phone_whose_address_is_gone_is_forgotten_and_a_new_one_takes_its_plac
     world.relay.next().await;
     let file = world.dirs.data.join(PUSH_PHONES_FILE);
     eventually("both to be forgotten", || {
-        (std::fs::read_to_string(&file).ok()? == "{}").then_some(())
+        let kept = std::fs::read_to_string(&file).ok()?;
+        (!kept.contains("old") && !kept.contains("other")).then_some(())
     })
     .await;
 
@@ -139,6 +141,44 @@ async fn a_phone_whose_address_is_gone_is_forgotten_and_a_new_one_takes_its_plac
         assert_eq!((to.as_str(), message.session), ("new", session));
         assert_eq!(message.kind, kind);
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_agent_writes_is_sent_with_its_text_or_it_hears_why_not() {
+    let mut world = World::new().await;
+    let write = |world: &World| world.push.write(1, "All done.".to_owned(), false);
+    assert_eq!(write(&world), Err(Unsent::NoPhone));
+    world.register(0, "first");
+    assert_eq!(write(&world), Ok(()));
+    let (to, message) = world.next(0).await;
+    assert_eq!((to.as_str(), message.kind), ("first", PushKind::Message));
+    assert_eq!(message.name, "session 1");
+    assert_eq!(message.text.as_deref(), Some("All done."));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_device_last_used_decides_unless_the_setting_or_the_user_says_otherwise() {
+    let mut world = World::new().await;
+    let computer = KeyPair::generate().unwrap().public();
+    let write = |world: &World, asked| world.push.write(1, "Look.".to_owned(), asked);
+    world.register(0, "phone");
+    world.push.used(computer).unwrap();
+    world.finishes(1);
+    assert_eq!(write(&world, false), Err(Unsent::AtComputer));
+    assert_eq!(write(&world, true), Ok(()));
+    // The first to come: the end of the turn was not sent.
+    assert_eq!(world.next(0).await.1.kind, PushKind::Message);
+
+    world.push.follow(world.relay.url(), true);
+    world.finishes(2);
+    assert_eq!(world.next(0).await.1.kind, PushKind::Finished);
+    world.push.follow(world.relay.url(), false);
+    world.finishes(2);
+    assert_eq!(world.next(0).await.1.kind, PushKind::Gone);
+
+    world.push.used(world.phones[0].public()).unwrap();
+    world.finishes(2);
+    assert_eq!(world.next(0).await.1.kind, PushKind::Finished);
 }
 
 #[test]

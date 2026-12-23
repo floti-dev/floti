@@ -4,7 +4,9 @@
 //! - A phone registers over the protocol ([`kept`]). Until one has, there is
 //!   no client, connection or lookup, and no agent's record is read.
 //! - [`rules`] says what is told and when, from each activity pass
-//!   ([`Push::observe`]).
+//!   ([`Push::observe`]), what an agent writes itself ([`Push::write`]), how
+//!   much of each session its user wants to hear and whether they are at a
+//!   phone ([`Push::used`]).
 //! - [`sender`] holds what waits for the relay and hands it over. A message is
 //!   sealed as it is sent, to the key its phone has registered by then, so
 //!   the relay and the push service read nothing of it.
@@ -23,6 +25,7 @@ mod words;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -40,8 +43,8 @@ use url::Url;
 use crate::agent::{AgentBackend, fill_random};
 use crate::conversation::{RecordWatch, Tail, Watched};
 use kept::{Phone, Registered};
-pub use rules::Now;
 use rules::{Look, Order, Phones, Rules, Who};
+pub use rules::{Now, Unsent};
 pub use sender::relay_url;
 use sender::{Next, Outcome, Queue, Waiting, post};
 pub(crate) use words::last_name;
@@ -76,6 +79,8 @@ struct Shared {
     rules: Mutex<Rules>,
     queue: Mutex<Queue>,
     relay: Mutex<String>,
+    /// Phones are told also while Floti was last used on a computer.
+    from_computer: AtomicBool,
     /// The records read before, each to where it was read, by its session.
     tails: Mutex<HashMap<u64, Tail>>,
     runtime: Handle,
@@ -95,10 +100,14 @@ impl Drop for Shared {
 impl Look for Shared {
     fn phones(&self, session: u64) -> Phones {
         let registered = self.phones.all(now_ms());
-        if registered.is_empty() {
-            return registered;
+        if registered.is_empty() || !self.reaches_any_of(&registered) {
+            return Phones::new();
         }
         &registered - &self.sessions.watching(session)
+    }
+
+    fn reaches(&self) -> bool {
+        self.reaches_any_of(&self.phones.all(now_ms()))
     }
 
     fn who(&self, session: u64) -> Option<Who> {
@@ -113,11 +122,12 @@ impl Push {
         let (held, queued) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
         let shared = Arc::new(Shared {
             host,
-            phones: Registered::load(file),
+            phones: Registered::load(file, now_ms()),
             sessions,
             rules: Mutex::default(),
             queue: Mutex::default(),
             relay: Mutex::default(),
+            from_computer: AtomicBool::default(),
             tails: Mutex::default(),
             runtime: Handle::current(),
             held: Arc::clone(&held),
@@ -128,9 +138,25 @@ impl Push {
         Self { shared }
     }
 
-    /// Hands messages to the relay at `relay` from now on.
-    pub fn follow(&self, relay: &str) {
+    /// Hands messages to the relay at `relay` from now on, also while Floti
+    /// was last used on a computer if `from_computer`.
+    pub fn follow(&self, relay: &str, from_computer: bool) {
         relay.clone_into(&mut lock(&self.shared.relay));
+        (self.shared.from_computer).store(from_computer, Ordering::SeqCst);
+    }
+
+    /// The user is using Floti on `device` now.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when that cannot be kept.
+    pub fn used(&self, device: PublicKey) -> Result<(), String> {
+        let shared = &self.shared;
+        shared.phones.used(device).map_err(|err| err.to_string())?;
+        if !shared.reaches() {
+            lock(&shared.queue).drop_news();
+        }
+        Ok(())
     }
 
     /// Tells `device` of the sessions from now on, where `registration` says.
@@ -168,9 +194,44 @@ impl Push {
             shared.held.notify_one();
         }
     }
+
+    /// How much is told of some session has changed: what is not wanted any
+    /// more goes.
+    pub fn levels_changed(&self) {
+        let shared = &self.shared;
+        shared.step(|rules| rules.levels_changed(now_ms(), &**shared));
+    }
+
+    /// Sends `text`, which `session`'s agent wrote to its user, to every
+    /// phone there is: because they `asked` to be told, or by its own
+    /// judgement.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was sent.
+    pub fn write(&self, session: u64, text: String, asked: bool) -> Result<(), Unsent> {
+        let shared = &self.shared;
+        let phones = shared.phones.all(now_ms());
+        let mut unsent = None;
+        shared.step(|rules| {
+            rules
+                .write(session, text, asked, phones, now_ms(), &**shared)
+                .unwrap_or_else(|why| {
+                    unsent = Some(why);
+                    Vec::new()
+                })
+        });
+        unsent.map_or(Ok(()), Err)
+    }
 }
 
 impl Shared {
+    fn reaches_any_of(&self, registered: &Phones) -> bool {
+        let last = self.phones.last_used();
+        let from_computer = self.from_computer.load(Ordering::SeqCst);
+        rules::reaches(last.as_ref(), registered, from_computer)
+    }
+
     /// Steps the rules and does what they order, in the order they do.
     fn step(self: &Arc<Self>, step: impl FnOnce(&mut Rules) -> Vec<Order>) {
         let mut rules = lock(&self.rules);

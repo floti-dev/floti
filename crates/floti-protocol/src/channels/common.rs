@@ -154,6 +154,57 @@ pub struct SessionRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub launched_as: Option<LaunchedAs>,
+    /// What the user's phones are told of the session. Absent for a command
+    /// child, which is told of to nobody, and from a host before protocol
+    /// 4.21.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notify: Option<SessionNotifyLevel>,
+}
+
+/// How much of a session the user's phones are told. Added in 4.21.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum NotifyLevel {
+    /// When it finishes, when it needs the user, and what its agent sends
+    /// itself (`notify_user`).
+    #[default]
+    Every,
+    /// When it needs the user, and what its agent sends itself.
+    NeedsMe,
+    /// Nothing.
+    Off,
+}
+
+/// A session's [`NotifyLevel`], and what it would have by default. Added in
+/// 4.21.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionNotifyLevel {
+    /// The level it has now.
+    pub level: NotifyLevel,
+    /// Whether nobody chose one for it, so that it follows the default.
+    pub is_default: bool,
+    /// The level it has while nobody chose one: the host's `notifyDefault`,
+    /// but `needsMe` in place of `every` for a session another session
+    /// started, which reports to that one when it finishes.
+    pub default_level: NotifyLevel,
+}
+
+impl SessionNotifyLevel {
+    /// The level of a session given `chosen`, on a host whose default is
+    /// `default`. `own` is false for one another session started.
+    pub fn of(chosen: Option<NotifyLevel>, default: NotifyLevel, own: bool) -> Self {
+        let default_level = match default {
+            NotifyLevel::Every if !own => NotifyLevel::NeedsMe,
+            level => level,
+        };
+        Self {
+            level: chosen.unwrap_or(default_level),
+            is_default: chosen.is_none(),
+            default_level,
+        }
+    }
 }
 
 /// What a session was launched with, as its launch composed it.

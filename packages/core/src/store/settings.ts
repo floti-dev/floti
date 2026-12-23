@@ -16,6 +16,7 @@ import {
   AGENT_STARTS_PER_PARENT,
   BROWSER_PROJECT_URLS_MAX,
   BROWSER_REACH_MODES,
+  NOTIFY_LEVELS,
   BROWSER_SEARCH_ENGINES,
   browserReachAllows,
   CORNER_RADIUS,
@@ -629,6 +630,9 @@ export const SETTING_VALIDATORS: SettingValidators = {
   // What was typed is not repeated: an address may hold a password.
   reachRelay: (value) => (typeof value === 'string' && isRelay(value) ? null : 'expected a relay’s https:// address or nothing'),
   pushRelay: (value) => (typeof value === 'string' && isPushRelay(value) ? null : 'expected a relay’s https:// address'),
+
+  notifyDefault: oneOf(NOTIFY_LEVELS),
+  notifyFromComputer: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
 
   browserReach: oneOf(BROWSER_REACH_MODES),
   browserSearch: oneOf(BROWSER_SEARCH_ENGINES),

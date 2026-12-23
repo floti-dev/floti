@@ -26,7 +26,7 @@ import {
 } from '../../../../shared/host/records'
 import { createHostResources } from '../../../../shared/host/resources'
 import { createTerminalStreams } from '../../../../shared/host/streams'
-import type { DesktopBridge, SessionConfirmRequest, StartSessionRequest } from '../../../../shared/ipc'
+import { USED_EVERY_MS, type DesktopBridge, type SessionConfirmRequest, type StartSessionRequest } from '../../../../shared/ipc'
 import { createLocalEvents } from './events'
 import { forAction, type HostReach } from './history'
 import type { HostAdapter } from './router'
@@ -75,6 +75,10 @@ import { createTerminalsAdapter, type ShellShelf } from './terminals'
 /** Whether a host on `protocol` reads `session:focus`'s `active`: from 4.3. */
 export const saysWhetherInFront = (protocol: P.ProtocolVersion): boolean =>
   protocol.major > 4 || (protocol.major === 4 && protocol.minor >= 3)
+
+/** Whether a host on `protocol` is told where Floti is used (`client:used`): from 4.21. */
+const hearsOfUse = (protocol: P.ProtocolVersion): boolean =>
+  protocol.major > 4 || (protocol.major === 4 && protocol.minor >= 21)
 
 /** Whether the window is in front, and word when that changes. */
 export interface WindowFront {
@@ -334,6 +338,27 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
     })
   }
   deps.front.onChange(sendFocus)
+
+  // Whether its user's phones are told of sessions turns on where Floti was last used.
+  // A host that is not connected then is told as it connects, while that is still so.
+  let untold: number | null = null
+  const tellUse = (): void => {
+    const connection = current
+    const at = untold
+    if (connection === null || at === null || !hearsOfUse(connection.welcome.protocol)) return
+    if (Math.abs(Date.now() - at) >= USED_EVERY_MS) return
+    connection.request('client:used', null).then(
+      () => {
+        if (untold === at) untold = null
+      },
+      (error: unknown) => log(`host: client:used was not taken (${(error as Error).message})`)
+    )
+  }
+  own.on('window:used', () => {
+    untold = Date.now()
+    tellUse()
+  })
+  link.onConnected(tellUse)
 
   // Questions asked in the window, each answered once, by the id it was asked
   // with. `keep` is the quit question's Quit and keep sessions running.
@@ -625,6 +650,12 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
       },
       'session:stopBackground': async (req) => {
         await (await act()).request('session:stopBackground', { backend: req.backend, jobId: req.jobId })
+      },
+      'session:setNotify': async (req) => {
+        const row = await (await act()).request('session:setNotify', { session: req.session, level: req.level })
+        const record = sessionFromHost(row)
+        if (records.has(record.id)) records.set(record.id, record)
+        return record
       },
       'session:rename': async (req) => {
         const entry = records.get(req.id)

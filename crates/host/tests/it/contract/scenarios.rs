@@ -20,10 +20,12 @@ use floti_protocol::channels::agent_desktop::{
     AgentDesktopAnswer, AgentDesktopCalls, AgentDesktopOutcome, AgentDesktopToolAnswer,
     AgentDesktopToolCall,
 };
-use floti_protocol::channels::common::{PermissionMode, SessionRecord};
+use floti_protocol::channels::common::{
+    NotifyLevel, PermissionMode, SessionNotifyLevel, SessionRecord,
+};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
-use floti_protocol::channels::push::{PushAddress, PushRegister, PushRegistration};
+use floti_protocol::channels::push::{ClientUsed, PushAddress, PushRegister, PushRegistration};
 use floti_protocol::channels::sessions::{
     AnswerPromptRequest, BlockBody, CancelQueuedRequest, ClientMessage, ClientMessageState,
     CloseSessionRequest, ConversationBefore, ConversationBeforeRequest, ConversationBlock,
@@ -33,8 +35,8 @@ use floti_protocol::channels::sessions::{
     RenameSessionRequest, SessionActivity, SessionActivityState, SessionAnswerPrompt,
     SessionCancelQueued, SessionClose, SessionConversation, SessionEnqueue, SessionFocus,
     SessionFocusRequest, SessionInterrupt, SessionInterruptRequest, SessionLaunch, SessionList,
-    SessionMessages, SessionPicture, SessionPictureRequest, SessionRename, TodoItem, TodoState,
-    ToolState,
+    SessionMessages, SessionPicture, SessionPictureRequest, SessionRename, SessionSetNotify,
+    SetNotifyRequest, TodoItem, TodoState, ToolState,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::noise::KeyPair;
@@ -1009,32 +1011,35 @@ async fn next_told(relay: &mut PushRelay, phones: &[Phone]) -> (usize, PushMessa
     (to, opened.expect("the phone it is for opens it").1)
 }
 
-/// A phone that is not looking at a session is told through the relay that it
-/// finished, with what the agent said last where Floti reads its records, and
-/// that it needs its user, with the prompt where it can be answered from
-/// there; the message goes once that is over. A phone with the session on its
-/// screen is not told, and before any phone is registered the relay hears
-/// nothing.
-pub async fn told_on_a_phone<S: Subject>() {
-    async fn turn<S: Subject>(
-        world: &World<S>,
-        session: &Session,
-        watcher: &mut TestClient,
-        said: &str,
-    ) {
-        world.type_line(session, "/busy hold").await;
-        let is = |wanted| move |state: &SessionActivityState| state.activity == Some(wanted);
-        next_state(watcher, session.id(), is(SessionActivity::Busy)).await;
-        world.type_line(session, &format!("/idle {said}")).await;
-        next_state(watcher, session.id(), is(SessionActivity::Idle)).await;
-    }
+/// A turn of `session`'s that ends with `said`.
+async fn turn<S: Subject>(
+    world: &World<S>,
+    session: &Session,
+    watcher: &mut TestClient,
+    said: &str,
+) {
+    world.type_line(session, "/busy hold").await;
+    let is = |wanted| move |state: &SessionActivityState| state.activity == Some(wanted);
+    next_state(watcher, session.id(), is(SessionActivity::Busy)).await;
+    world.type_line(session, &format!("/idle {said}")).await;
+    next_state(watcher, session.id(), is(SessionActivity::Idle)).await;
+}
 
-    let world = World::<S>::new();
-    let backend = world.backend();
-    let read = backend.live_conversations().is_some();
-    let answered = backend.input().is_some_and(|input| input.prompts.is_some());
-    let host = world.host().await;
-    let mut relay = PushRelay::start().await;
+/// Waits for `session` to be idle after a turn of its own that nobody is told
+/// of. It asks, as no turn of the start does, so the rest after it is known to
+/// be its own.
+async fn settles<S: Subject>(world: &World<S>, session: &Session, watcher: &mut TestClient) {
+    let is = |wanted| move |state: &SessionActivityState| state.activity == Some(wanted);
+    next_state(watcher, session.id(), is(SessionActivity::Idle)).await;
+    world.type_line(session, "/wait").await;
+    next_state(watcher, session.id(), is(SessionActivity::Waiting)).await;
+    world.press(session, "y").await;
+    next_state(watcher, session.id(), is(SessionActivity::Idle)).await;
+}
+
+/// A client watching the sessions' activity, once the host hands its messages
+/// to `relay`.
+async fn watching_with<S: Subject>(world: &World<S>, relay: &PushRelay) -> TestClient {
     let mut watcher = world.client().await;
     watcher.subscribe_on(ACTIVITY, "session:activity").await;
     watcher
@@ -1044,26 +1049,28 @@ pub async fn told_on_a_phone<S: Subject>() {
         })
         .await
         .expect("the relay is set");
+    watcher
+}
+
+/// A phone that is not looking at a session is told through the relay that it
+/// finished, with what the agent said last where Floti reads its records, and
+/// that it needs its user, with the prompt where it can be answered from
+/// there; the message goes once that is over. A phone with the session on its
+/// screen is not told, and before any phone is registered the relay hears
+/// nothing.
+pub async fn told_on_a_phone<S: Subject>() {
+    let world = World::<S>::new();
+    let backend = world.backend();
+    let read = backend.live_conversations().is_some();
+    let answered = backend.input().is_some_and(|input| input.prompts.is_some());
+    let host = world.host().await;
+    let mut relay = PushRelay::start().await;
+    let mut watcher = watching_with(&world, &relay).await;
     let session = world
         .start(world.request(&world.project("told"), "told"))
         .await;
     let id = session.id();
-    next_state(&mut watcher, id, |state| {
-        state.activity == Some(SessionActivity::Idle)
-    })
-    .await;
-    // A turn nobody is told of. It asks, as no turn of the start does, so the
-    // rest after it is known to be its own.
-    world.type_line(&session, "/wait").await;
-    next_state(&mut watcher, id, |state| {
-        state.activity == Some(SessionActivity::Waiting)
-    })
-    .await;
-    world.press(&session, "y").await;
-    next_state(&mut watcher, id, |state| {
-        state.activity == Some(SessionActivity::Idle)
-    })
-    .await;
+    settles(&world, &session, &mut watcher).await;
 
     let mut phones = [
         Phone::register(&world, "0").await,
@@ -1130,6 +1137,103 @@ pub async fn told_on_a_phone<S: Subject>() {
         assert_ne!(message.kind, PushKind::NeedsYou);
         over[to] = true;
     }
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// What a session's agent writes with `notify_user` reaches the phone, and the
+/// turn it wrote in ends without another message. Set to tell only when it
+/// needs its user, which every client then lists, the session takes back that
+/// it finished, ends its next turn unsaid and still says that it asks. While
+/// Floti was last used on a computer it says only what its user asked for.
+pub async fn agent_notifies_its_user<S: Subject>() {
+    let world = World::<S>::new();
+    let host = world.host().await;
+    let mut relay = PushRelay::start().await;
+    let mut watcher = watching_with(&world, &relay).await;
+    let session = world
+        .start(world.request(&world.project("notified"), "notified"))
+        .await;
+    settles(&world, &session, &mut watcher).await;
+    let mut phones = [Phone::register(&world, "0").await];
+
+    let arguments = json!({ "text": "All of it is done." });
+    let is = |wanted| move |state: &SessionActivityState| state.activity == Some(wanted);
+    world.type_line(&session, "/busy hold").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Busy)).await;
+    let answer = session.sessions("notify_user", arguments).await;
+    assert!(!answer.failed, "{answer:?}");
+    let (_, written) = next_told(&mut relay, &phones).await;
+    assert_eq!(
+        (written.kind, written.text.as_deref()),
+        (PushKind::Message, Some("All of it is done."))
+    );
+    assert_eq!(
+        (written.session, written.name.as_str()),
+        (session.id(), "notified")
+    );
+    world.type_line(&session, "/idle Told already.").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Idle)).await;
+    // The next that is sent is the end of the turn after.
+    turn(&world, &session, &mut watcher, "And more.").await;
+    let (_, finished) = next_told(&mut relay, &phones).await;
+    assert_eq!(
+        (finished.kind, finished.text.as_deref()),
+        (PushKind::Finished, Some("And more."))
+    );
+
+    // Another client hears of the level, and of the default, as it changes.
+    let mut other = world.client().await;
+    other.subscribe_on(ACTIVITY, "session:activity").await;
+    let chosen = watcher
+        .request::<SessionSetNotify>(&SetNotifyRequest {
+            session: session.id(),
+            level: Some(NotifyLevel::NeedsMe),
+        })
+        .await
+        .expect("the level is kept");
+    let level = SessionNotifyLevel::of(Some(NotifyLevel::NeedsMe), NotifyLevel::Every, true);
+    assert_eq!(chosen.notify, Some(level));
+    next_states(&mut other, |_| true).await;
+    let listed = other.request::<SessionList>(&()).await.unwrap();
+    assert_eq!(listed[0].notify, Some(level));
+    watcher
+        .request::<WriteSettings>(&HostSettingsPatch {
+            notify_default: Some(NotifyLevel::Off),
+            ..HostSettingsPatch::default()
+        })
+        .await
+        .expect("the default is kept");
+    next_states(&mut other, |_| true).await;
+    let listed = other.request::<SessionList>(&()).await.unwrap();
+    let level = SessionNotifyLevel::of(Some(NotifyLevel::NeedsMe), NotifyLevel::Off, true);
+    assert_eq!(listed[0].notify, Some(level));
+    assert_eq!(next_told(&mut relay, &phones).await.1.kind, PushKind::Gone);
+
+    // The user is at the computer the watcher is on: only what they asked for
+    // is sent, until they are at the phone again.
+    watcher.request::<ClientUsed>(&()).await.unwrap();
+    world.type_line(&session, "/wait").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Waiting)).await;
+    let arguments = json!({ "text": "By myself." });
+    let answer = session.sessions("notify_user", arguments).await;
+    assert!(
+        answer.failed && answer.blocks[0].contains("at a computer"),
+        "{answer:?}"
+    );
+    let arguments = json!({ "text": "As you asked.", "asked": true });
+    session.sessions("notify_user", arguments).await;
+    let (_, asked) = next_told(&mut relay, &phones).await;
+    assert_eq!(asked.text.as_deref(), Some("As you asked."));
+    world.press(&session, "y").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Idle)).await;
+    phones[0].client.request::<ClientUsed>(&()).await.unwrap();
+
+    turn(&world, &session, &mut watcher, "Unsaid.").await;
+    world.type_line(&session, "/wait").await;
+    assert_eq!(
+        next_told(&mut relay, &phones).await.1.kind,
+        PushKind::NeedsYou
+    );
     host.stop(HostStopReason::Stop).await;
 }
 

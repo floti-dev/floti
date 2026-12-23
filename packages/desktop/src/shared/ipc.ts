@@ -31,6 +31,7 @@ import type {
   HistoryPage,
   HistoryProject,
   HistoryPrompt,
+  NotifyLevel,
   HistoryQuery,
   HistorySession,
   HistorySummary,
@@ -405,6 +406,12 @@ export interface OpenBackgroundRequest extends BackgroundSessionRequest {
 export interface RenameSessionRequest {
   id: number
   label: string | null
+}
+
+/** What the user's phones are told of a session from now on; null follows the host's default. */
+export interface SetNotifyRequest {
+  session: number
+  level: NotifyLevel | null
 }
 
 /**
@@ -801,6 +808,9 @@ export interface BrowserOpened {
 
 /** How many browser tabs may be open at once. `window.open` is capped by it. */
 export const BROWSER_TABS_MAX = 10
+
+/** How often it is said that Floti is used in the window (`window:used`), and how long that holds for a host that connects. */
+export const USED_EVERY_MS = 60_000
 
 /**
  * What opening a desktop page's own connection to a host answered: main started
@@ -1430,6 +1440,12 @@ export interface IpcRequests {
    * validator normalised cannot drift from what was stored.
    */
   'session:rename': { request: RenameSessionRequest; response: SessionRecord }
+  /**
+   * Chooses what the user's phones are told of a session. The host keeps it
+   * for every device and answers with the row as it now is; rejects with its
+   * sentence when it was not kept.
+   */
+  'session:setNotify': { request: SetNotifyRequest; response: SessionRecord }
   /**
    * Shows a session its agent runs in the background in a new tab, in the
    * session's folder: the tab runs the agent's own attach (`claude attach
@@ -2204,6 +2220,12 @@ export interface IpcEvents {
    */
   'power:resumed': null
   /**
+   * Somebody is using Floti in this window: a key, a press or the wheel, while it is in front. At most once a minute,
+   * and at once when it came to the front (`main/lastUse.ts`). The window tells every host it is connected to, and one
+   * that connects within `USED_EVERY_MS`.
+   */
+  'window:used': null
+  /**
    * The session index moved. Pushed rather than polled: the file is shared
    * with every `claude` on the machine, so the change that matters most is the
    * one the desktop did not cause.
@@ -2490,6 +2512,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'sessions:overview': true,
   'sessions:resources': true,
   'session:rename': true,
+  'session:setNotify': true,
   'session:openBackground': true,
   'session:stopBackground': true,
   'pterm:open': true,
@@ -2630,6 +2653,7 @@ export const EVENT_CHANNELS = Object.keys({
   'theme:changed': true,
   'themes:changed': true,
   'power:resumed': true,
+  'window:used': true,
   'history:changed': true,
   'archive:changed': true,
   'route:state': true,

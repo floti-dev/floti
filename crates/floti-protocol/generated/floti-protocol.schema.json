@@ -5835,6 +5835,16 @@
             "null"
           ]
         },
+        "notifyDefault": {
+          "$ref": "#/$defs/NotifyLevel",
+          "default": "every",
+          "description": "What the user's phones are told of a session nobody chose a level for\n(`session:setNotify`). A host before protocol 4.21 sends none."
+        },
+        "notifyFromComputer": {
+          "default": false,
+          "description": "Whether the user's phones are told of sessions also while Floti was\nlast used on a computer (`client:used`). A host before protocol 4.21\nsends none.",
+          "type": "boolean"
+        },
         "pinnedProjects": {
           "description": "Projects lifted out of their workspace group into Pinned, by path.",
           "items": {
@@ -6000,6 +6010,22 @@
         "firstRunCompletedAt": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "notifyDefault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotifyLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notifyFromComputer": {
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -7089,6 +7115,26 @@
         {
           "const": "starts",
           "description": "Starts one parent may make in all.",
+          "type": "string"
+        }
+      ]
+    },
+    "NotifyLevel": {
+      "description": "How much of a session the user's phones are told. Added in 4.21.",
+      "oneOf": [
+        {
+          "const": "every",
+          "description": "When it finishes, when it needs the user, and what its agent sends\nitself (`notify_user`).",
+          "type": "string"
+        },
+        {
+          "const": "needsMe",
+          "description": "When it needs the user, and what its agent sends itself.",
+          "type": "string"
+        },
+        {
+          "const": "off",
+          "description": "Nothing.",
           "type": "string"
         }
       ]
@@ -10860,6 +10906,29 @@
       ],
       "type": "object"
     },
+    "SessionNotifyLevel": {
+      "description": "A session's [`NotifyLevel`], and what it would have by default. Added in\n4.21.",
+      "properties": {
+        "defaultLevel": {
+          "$ref": "#/$defs/NotifyLevel",
+          "description": "The level it has while nobody chose one: the host's `notifyDefault`,\nbut `needsMe` in place of `every` for a session another session\nstarted, which reports to that one when it finishes."
+        },
+        "isDefault": {
+          "description": "Whether nobody chose one for it, so that it follows the default.",
+          "type": "boolean"
+        },
+        "level": {
+          "$ref": "#/$defs/NotifyLevel",
+          "description": "The level it has now."
+        }
+      },
+      "required": [
+        "level",
+        "isDefault",
+        "defaultLevel"
+      ],
+      "type": "object"
+    },
     "SessionPictureRequest": {
       "description": "A piece of a picture for the session's next messages. Added in 4.19.",
       "properties": {
@@ -11182,6 +11251,17 @@
           "description": "The name handed to the agent, so the session can be found in its own\nresume list later. Never rewritten; a rename writes `label`.",
           "type": "string"
         },
+        "notify": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionNotifyLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the user's phones are told of the session. Absent for a command\nchild, which is told of to nobody, and from a host before protocol\n4.21."
+        },
         "outlive": {
           "description": "Whether this child was started to keep running when its parent ends.\nAbsent reads false, as it does for a session with no parent and from a\nhost before protocol 2.1.",
           "type": "boolean"
@@ -11502,6 +11582,32 @@
       },
       "required": [
         "watching"
+      ],
+      "type": "object"
+    },
+    "SetNotifyRequest": {
+      "description": "What the user's phones are told of a session from now on. Added in 4.21.",
+      "properties": {
+        "level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotifyLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null follows the default."
+        },
+        "session": {
+          "description": "The session's row id.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session"
       ],
       "type": "object"
     },
@@ -13582,6 +13688,17 @@
     {
       "capability": null,
       "kind": "request",
+      "name": "client:used",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
       "name": "config:effective",
       "request": {
         "$ref": "#/$defs/EffectiveViewRequest"
@@ -15036,6 +15153,17 @@
       },
       "response": {
         "$ref": "#/$defs/RestoreSessionsResult"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "session:setNotify",
+      "request": {
+        "$ref": "#/$defs/SetNotifyRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/SessionRecord"
       }
     },
     {

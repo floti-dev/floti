@@ -60,6 +60,8 @@ export function sessionFromHost(record: P.SessionRecord): SessionRecord {
     label: record.label,
     // Set only once its agent titled it; a protocol before 2.2 never says.
     ...(record.title == null ? {} : { title: record.title }),
+    // Absent for a command child; a protocol before 4.21 never says.
+    ...(record.notify == null ? {} : { notify: { ...record.notify } }),
     cwd: record.cwd,
     branch: record.branch,
     projectPath: record.projectPath,
@@ -353,7 +355,9 @@ export function settingsWithHost(own: AppSettings, host: P.HostSettings | null):
     reachAnywhere: host.reachAnywhere,
     reachSshPort: host.reachSshPort,
     reachRelay: host.reachRelay,
-    pushRelay: host.pushRelay
+    pushRelay: host.pushRelay,
+    notifyDefault: host.notifyDefault,
+    notifyFromComputer: host.notifyFromComputer
   }
 }
 
@@ -433,6 +437,8 @@ export function splitSettingsPatch(patch: Partial<AppSettings>): {
   if (patch.reachSshPort !== undefined) kept.reachSshPort = patch.reachSshPort
   if (patch.reachRelay !== undefined) kept.reachRelay = patch.reachRelay
   if (patch.pushRelay !== undefined) kept.pushRelay = patch.pushRelay
+  if (patch.notifyDefault !== undefined) kept.notifyDefault = patch.notifyDefault
+  if (patch.notifyFromComputer !== undefined) kept.notifyFromComputer = patch.notifyFromComputer
   for (const key of HOST_WORKSPACE_KEYS) delete own[key]
   return { host: kept, own }
 }

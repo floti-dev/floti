@@ -439,20 +439,39 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 
 - A phone registers with `push:register` on every connection. The host keeps
   one registration per device and forgets it after 60 days without another.
-- Each activity pass goes through `rules.rs`. A session that waits on its user
-  is told of, whoever started it; one that went from working to idle only when
-  no other session started it. What was already so when the host started is not
-  told.
+- How much is told of a session is its level: Every response (it finished, it
+  needs its user, its agent's own messages), Only when it needs me (all but that
+  it finished) or Off. The user chooses it in the tab's menu or on a phone
+  (`session:setNotify`), and it is on the session's row, so it is the same on
+  every device and goes on with the conversation. While nobody chose one it
+  follows the host's `notifyDefault`, and a session another session started then
+  has Only when it needs me in place of Every response. A lower level takes away
+  what it leaves out.
+- Each activity pass goes through `rules.rs`: a session that starts to wait
+  needs its user, and one whose turn ends has finished, also with work of its
+  own still running in the background. That work's end tells nothing more, and a
+  turn it wakes the agent for ends as any other. What was already so when the
+  host started is not told.
+- Phones are told only while Floti was last used on one of them, or on nothing
+  yet. Each device says so on `client:used`: a phone when the app comes to the
+  front, a computer with a key, a press or the wheel in Floti's window while it
+  is in front (`main/lastUse.ts`), at most once a minute. The host keeps the
+  last device alone, in `push.phones`. While that is a computer nothing is told
+  or held for later, but `gone` still is, and so is what the user asked an agent
+  to notify them of (`asked`). `notifyFromComputer` has phones told either way.
+- What an agent writes with `notify_user` is a message with a place of its own
+  on the phone: only a later one takes it, and the user opening the session ends
+  it. It goes to every registered phone, and a turn it was written in ends
+  without another message.
 - A session that waits is told of with its prompt, waited for up to 1.5 s; one
   that comes later follows as another message. One that finished is told of
   with its turn's last text from the agent's record, waited for up to 2 s.
-- A phone with the session on its screen is not told. A computer that shows it
-  holds nothing back.
+- A phone with the session on its screen is not told.
 - Once a session told of works again, has ended or was dealt with, `gone`
   follows, which takes the notification away. What was told is kept in memory: a
   host that starts again takes away nothing it told of before.
 - `sender.rs` holds one queue. For one phone and session the newest message
-  replaces one that waits. A message is tried three times, no longer than ten
+  replaces one that waits, an agent's own only another of its own. A message is tried three times, no longer than ten
   minutes, and `410` from the relay forgets the phone. What must hold is in
   SECURITY.md.
 - An answer given from a notification may be sent twice. `session:enqueue` with

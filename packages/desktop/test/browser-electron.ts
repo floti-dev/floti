@@ -347,10 +347,17 @@ export class FakeWebContents extends EventEmitter {
    * Electron raises `before-input-event` for a key and `before-mouse-event`
    * for the pointer sent this way, synchronously (both measured on 43.3.0), so
    * the fake does too - which is what lets a test see that an agent's Ctrl+W
-   * is the page's, and that its click is no press of the user's.
+   * is the page's, and that its click is no press of the user's. A wheel is
+   * raised as `input-event` alone, twice: at once and after the call has
+   * returned (measured on 43.8.10).
    */
   sendInputEvent(event: { type: string; keyCode?: string; modifiers?: string[] } & Record<string, unknown>): void {
     this.inputs.push({ ...event })
+    if (event.type === 'mouseWheel') {
+      this.wheel()
+      queueMicrotask(() => this.wheel())
+      return
+    }
     if (event.type.startsWith('mouse')) {
       this.emit('before-mouse-event', {}, { ...event })
       return
@@ -368,6 +375,10 @@ export class FakeWebContents extends EventEmitter {
       alt: mods.includes('alt'),
       meta: mods.includes('meta')
     })
+  }
+  /** One wheel event reaches the page. */
+  wheel(): void {
+    this.emit('input-event', {}, { type: 'mouseWheel', modifiers: [] })
   }
   /** The desktop closing the page. Electron reports the contents destroyed. */
   close(): void {

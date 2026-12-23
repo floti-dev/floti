@@ -387,6 +387,7 @@ fn only_instructions_and_shared_skills_are_portable() {
 
 fn session() -> SessionRecord {
     SessionRecord {
+        notify: None,
         id: 12,
         name: "dev".into(),
         label: None,

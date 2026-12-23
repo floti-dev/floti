@@ -19,6 +19,9 @@ struct World {
     outside: Vec<LiveSession>,
     titles: Mutex<Vec<(u64, String)>>,
     sent: Mutex<Vec<(u64, SendPeer)>>,
+    notified: Mutex<Vec<(u64, String, bool)>>,
+    /// Why a notification is not sent, if it is not.
+    unsent: Mutex<Option<Unsent>>,
 }
 
 impl World {
@@ -28,6 +31,8 @@ impl World {
             outside: Vec::new(),
             titles: Mutex::new(Vec::new()),
             sent: Mutex::new(Vec::new()),
+            notified: Mutex::new(Vec::new()),
+            unsent: Mutex::new(None),
         }
     }
 }
@@ -122,6 +127,14 @@ impl SessionsWorld for World {
                 state: PeerState::Delivered,
             })
         })
+    }
+
+    fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent> {
+        if let Some(why) = *lock(&self.unsent) {
+            return Err(why);
+        }
+        lock(&self.notified).push((sender, text, asked));
+        Ok(())
     }
 
     fn holds(&self, _sender: u64, _shell: bool) -> bool {
@@ -379,18 +392,19 @@ fn the_family_is_todays_floti_sessions_at_its_route_from_the_shared_table_and_of
         .map(|tool| serde_json::to_value(tool).expect("a tool is JSON"))
         .collect();
     assert_eq!(Value::Array(listed), table["tools"]);
-    // Titling its own session and messaging another are what a launch does
-    // without asking, each a rule of its own, as the tool and as the
+    // Titling its own session, messaging another and notifying the user are
+    // what a launch does without asking, each a rule of its own, as the tool and as the
     // command; looking asks as it always has.
     assert_eq!(
         tools.allowed_tools(),
-        vec![SESSION_TITLE.to_owned(), SESSIONS_SEND.to_owned()]
+        [SESSION_TITLE, SESSIONS_SEND, NOTIFY_USER]
     );
     assert_eq!(
         tools.allowed_commands(),
-        vec![
-            "floti session title".to_owned(),
-            "floti session send".to_owned()
+        [
+            "floti session title",
+            "floti session send",
+            "floti session notify"
         ]
     );
 }
@@ -563,6 +577,59 @@ async fn session_title_refuses_a_title_it_cannot_keep_and_a_token_with_no_sessio
     assert!(failed, "{text}");
     assert_eq!(text, NO_LIVE_SESSION);
     assert!(lock(&world.titles).is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn notify_user_sends_the_callers_text_or_says_why_not_and_what_to_do() {
+    let tools = SessionTools::new();
+    let world = Arc::new(World::new(true));
+    tools.answer_from(Arc::clone(&world) as Arc<dyn SessionsWorld>);
+    let notify = |arguments| ask(&tools, Some(7), NOTIFY_USER, arguments);
+
+    let (failed, text) = notify(json!({ "text": " All done.\n", "session": 9 })).await;
+    assert!(!failed, "{text}");
+    assert_eq!(text, "Sent to the user's phone.");
+    let longest = "é".repeat(NOTIFY_MAX);
+    assert!(!notify(json!({ "text": longest, "asked": true })).await.0);
+    let sent = [(7, "All done.".to_owned(), false), (7, longest, true)];
+    assert_eq!(*lock(&world.notified), sent);
+
+    for (arguments, says) in [
+        (json!({}), "Give the notification in text"),
+        (json!({ "text": " " }), "Give the notification in text"),
+        (json!({ "text": "x".repeat(501) }), "at most 500"),
+    ] {
+        let (failed, text) = notify(arguments).await;
+        assert!(failed && text.contains(says), "{text}");
+    }
+    for (why, says) in [
+        (Unsent::NoSession, NO_LIVE_SESSION),
+        (Unsent::Off, "notifications off for this session"),
+        (Unsent::NoPhone, "no phone is set up"),
+        (Unsent::AtComputer, "send it again with asked"),
+        (Unsent::TooMany(59_001), "Try again in 60 seconds"),
+        (Unsent::TooMany(3_540_001), "Try again in 60 minutes"),
+    ] {
+        *lock(&world.unsent) = Some(why);
+        let (failed, text) = notify(json!({ "text": "x" })).await;
+        assert!(failed && text.contains(says), "{text}");
+    }
+    let (failed, text) = ask(&tools, None, NOTIFY_USER, json!({ "text": "x" })).await;
+    assert!(failed && text == NO_LIVE_SESSION, "{text}");
+}
+
+#[test]
+fn notify_users_description_puts_what_the_user_said_before_its_own_rule() {
+    let tools = SessionTools::new().tools();
+    let tool = tools.iter().find(|tool| tool.name == NOTIFY_USER);
+    let said = tool.and_then(|tool| tool.description.clone()).unwrap();
+    let at = |words: &str| {
+        said.find(words)
+            .unwrap_or_else(|| panic!("{words}: {said}"))
+    };
+    let user =
+        at("when they have told you when to notify them, do exactly that, as often as they asked");
+    assert!(user < at("Only where they have said nothing"), "{said}");
 }
 
 #[test]

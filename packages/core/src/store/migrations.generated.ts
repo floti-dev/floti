@@ -327,5 +327,11 @@ export const MIGRATIONS: readonly EmbeddedMigration[] = [
       "ALTER TABLE `agent_messages` ADD `once` text;",
       "CREATE UNIQUE INDEX `agent_messages_once_idx` ON `agent_messages` (`child_session_id`,`once`);"
     ]
+  },
+  {
+    "tag": "0042_session_notify_level",
+    "statements": [
+      "ALTER TABLE `sessions` ADD `notify_level` text;"
+    ]
   }
 ]

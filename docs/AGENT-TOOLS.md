@@ -259,7 +259,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   (Codex's server) is said as such and names none of them. No tool takes the
   caller's id: the caller is its token. A hosted session's number (its Floti
   tab) is what `sessions_send` takes as the recipient.
-- `floti-sessions` is awareness, the caller's own title and peer messages: it
+- `floti-sessions` is awareness, the caller's own title, peer messages and
+  notifications to the user: it
   waits on no session, reads none, stops or interrupts none, and returns no
   part of any session's conversation. One write is `session_title`, which titles the
   caller's own row (resolved from its token, never from an argument) with one
@@ -303,6 +304,21 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   launch, each a rule of its own (`mcp__floti-sessions__sessions_send`,
   `Bash(floti session send:*)`); a user's deny rule still wins, and with the
   family off there is no route, entry or tool.
+- `notify_user` (`floti session notify [--asked] <text>` from the shell) sends
+  the user's phones a notification from the caller, of at most 500 characters.
+  The shell takes `--asked` before the text or after it. Any session may call
+  it, a child included. When to is in its description alone, which puts what
+  the user said first and Floti's own rule after. `asked` says that the user
+  told the agent to notify them of this, and it then goes to the phone wherever
+  they are. It is refused, with what the agent can do about it, while the user
+  is at a computer and did not ask, while they have notifications off for the
+  session, while no phone is set up, and past ten in a minute or a hundred in
+  an hour (`push/rules.rs`), which stops a runaway loop. The answer never says
+  which phone it went to or whether it was read, and no tool reads or sets a
+  session's level. It is allowed at launch by rules of its own
+  (`mcp__floti-sessions__notify_user`, `Bash(floti session notify:*)`).
+  [ARCHITECTURE.md](ARCHITECTURE.md#notifications-sent-to-a-phone) says what
+  becomes of it.
 
 ## floti-agents
 

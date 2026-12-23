@@ -1,0 +1,1 @@
+ALTER TABLE `sessions` ADD `notify_level` text;
