@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { Button, TryAgain } from '../components/Button'
+import { Button } from '../components/Button'
 import { CopyButton } from '../components/CopyBlock'
 import { Details } from '../components/Details'
 import { HostFacts, Key } from '../components/HostFacts'
@@ -12,6 +12,7 @@ import { PageBody } from '../components/Page'
 import { PageHeader } from '../components/PageHeader'
 import { ProblemCard } from '../components/ProblemCard'
 import { Text } from '../components/Text'
+import { TryAgain } from '../components/TryAgain'
 import { useHost, useHostDetails, useHosts, useStore } from '../hosts'
 import { targetOf } from '../hosts/address'
 import { awayOf, isLive } from '../hosts/home'
@@ -49,8 +50,8 @@ function Standing({ host }: { host: HostRuntime }) {
   const away = awayOf(state)
   if (away) {
     return (
-      <ProblemCard problem={away.problem} host={details}>
-        <TryAgain trying={away.trying} onPress={() => host.retry()} />
+      <ProblemCard problem={away} host={details}>
+        <TryAgain state={state} onPress={() => host.retry()} />
       </ProblemCard>
     )
   }

@@ -22,11 +22,6 @@ const TONES: Record<NonNullable<ButtonProps['kind']>, keyof Colors> = {
   danger: 'danger'
 }
 
-/** Tries a host now, or says that it is being tried. */
-export function TryAgain({ trying, onPress }: { trying: boolean; onPress: () => void }) {
-  return <Button small label={trying ? 'Trying…' : 'Try again'} disabled={trying} onPress={onPress} />
-}
-
 export function Button({ label, onPress, icon, kind = 'plain', small = false, wide = false, disabled = false }: ButtonProps) {
   const styles = useStyles()
   const low = small || wide

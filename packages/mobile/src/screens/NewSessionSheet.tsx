@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { BackHandler, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
-import { Button, TryAgain } from '../components/Button'
+import { Button } from '../components/Button'
 import { BackendMark, Icon } from '../components/Icon'
 import { Section } from '../components/Island'
 import { Segments } from '../components/Segments'
 import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
+import { TryAgain } from '../components/TryAgain'
 import { awayOf, isLive } from '../hosts/home'
 import { sameCase, shortPath } from '../launch/choices'
 import { choose, chooseOfProgram, type Draft, gridFor, MODE_NAMES, type Plan, requestOf } from '../launch/draft'
@@ -275,13 +276,12 @@ function FolderButton({ session: { choices, plan }, onPress }: { session: NewSes
 /** Why it cannot start, or did not. */
 function Problem({ session: { on }, away, problem }: { session: NewSession; away: boolean; problem: string }) {
   const styles = useStyles()
-  const trying = away && on ? awayOf(on.now.state) : null
   return (
     <View style={styles.problem} accessibilityLiveRegion="polite">
       <Text size="secondary" tone={away ? 'warn' : 'danger'} selectable>
         {problem}
       </Text>
-      {trying && <TryAgain trying={trying.trying} onPress={() => on?.runtime.retry()} />}
+      {away && on && awayOf(on.now.state) && <TryAgain state={on.now.state} onPress={() => on.runtime.retry()} />}
     </View>
   )
 }

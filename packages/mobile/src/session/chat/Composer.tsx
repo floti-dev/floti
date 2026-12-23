@@ -121,7 +121,7 @@ export function Composer({ host, sessionId, session, agent, outbox, live, onTerm
               onPress={() => stop.press()}
               style={({ pressed }) => [styles.round, pressed && styles.pressed, standing === 'held' && styles.off]}
             >
-              <Icon name="stop" size={18} />
+              <Icon name="stop" size={18} tone="danger" />
             </Pressable>
           )}
           <Pressable

@@ -6,7 +6,7 @@ import { type Host, type HostState, RequestFailed } from '../runtime/types'
 export function whyAway(state: HostState, host: Host): string | null {
   if (state.state === 'online') return null
   const away = awayOf(state)
-  if (away) return `${explain(away.problem, host).title}.`
+  if (away) return `${explain(away, host).title}.`
   return state.state === 'connecting' && state.after === null
     ? `Connecting to ${host.name}…`
     : `Reconnecting to ${host.name}…`

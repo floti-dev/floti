@@ -105,8 +105,8 @@ test('a host that cannot be reached reads the same between attempts, and one tha
   const connecting = (after: typeof problem | { kind: 'hostClosed' } | null): HostState => {
     return { state: 'connecting', step: 'reaching', after }
   }
-  expect(awayOf({ state: 'offline', problem, retries: true })).toEqual({ problem, trying: false })
-  expect(awayOf(connecting(problem))).toEqual({ problem, trying: true })
+  expect(awayOf({ state: 'offline', problem, retries: true })).toEqual(problem)
+  expect(awayOf(connecting(problem))).toEqual(problem)
   expect([connecting(null), connecting({ kind: 'hostClosed' }), ONLINE].map(awayOf)).toEqual([null, null, null])
 })
 
