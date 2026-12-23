@@ -99,7 +99,6 @@ pub struct PanelSpec {
     pub title: String,
     pub entry: String,
     pub actions: Vec<PluginPanelAction>,
-    #[serde(default)]
     pub mobile: bool,
 }
 
@@ -108,7 +107,6 @@ pub struct PanelSpec {
 pub struct TabSpec {
     pub title: String,
     pub entry: String,
-    #[serde(default)]
     pub mobile: bool,
 }
 
@@ -458,6 +456,19 @@ mod tests {
         );
         let page = r#"{ "apiVersion": 2, "id": "x", "name": "X", "background": "bg.html" }"#;
         assert!(matches!(read(page).unwrap(), Reading::Invalid { .. }));
+    }
+
+    #[test]
+    fn a_panel_and_a_tab_say_whether_they_work_on_a_phone() {
+        let text = r#"{ "apiVersion": 2, "id": "x", "name": "X",
+            "panels": { "main": { "title": "M", "entry": "m.html", "mobile": true } },
+            "tabs": { "run": { "title": "R", "entry": "r.html", "mobile": true },
+                "wide": { "title": "W", "entry": "w.html" } } }"#;
+        let Reading::Ok { manifest, .. } = read(text).unwrap() else {
+            panic!("refused");
+        };
+        assert!(manifest.panels["main"].mobile);
+        assert!(manifest.tabs["run"].mobile && !manifest.tabs["wide"].mobile);
     }
 
     #[test]

@@ -112,6 +112,31 @@ describe('validateManifest - what a manifest leaves out', () => {
     expect(errorsFor({ ...MINIMAL, tabs, pageStrip: 'yes' })).toEqual(['pageStrip must be true or false'])
   })
 
+  it('says which panels and tabs work on a phone: the ones that say so', () => {
+    const page = { title: 'Page', entry: 'page.html' }
+    const pages = { said: { ...page, mobile: true }, denied: { ...page, mobile: false }, silent: page }
+    const manifest = accepted(validateManifest({ ...MINIMAL, panels: pages, tabs: pages }))
+    const said = { said: true, denied: false, silent: false }
+    for (const surface of [manifest.panels, manifest.tabs]) {
+      expect(Object.fromEntries(Object.entries(surface).map(([key, spec]) => [key, spec.mobile]))).toEqual(said)
+    }
+    // A page may be called mobile.
+    expect(errorsFor({ tabs: { mobile: page } })).toEqual([])
+  })
+
+  it.each([
+    ['mobile', { mobile: true }],
+    ['rail.mobile', { panels: { main: { title: 'M', entry: 'm.html' } }, rail: { title: 'R', panel: 'main', mobile: true } }],
+    ['pageStrip.mobile', { pageStrip: { mobile: true } }],
+    ['background.mobile', { background: { mobile: true } }],
+    ['commands[1].mobile', { background: 'bg.mjs', commands: [{ id: 'a', title: 'A' }, { id: 'b', title: 'B', mobile: false }] }],
+    ['panels.main.actions[0].mobile', { panels: { main: { title: 'M', entry: 'm.html', actions: [{ id: 'a', title: 'A', icon: 'plus', mobile: true }] } } }]
+  ])('refuses %s, and says where it belongs', (where, patch) => {
+    const belongs = 'mobile belongs on a panel or a tab: panels.<name>.mobile or tabs.<name>.mobile'
+    expect(errorsFor(patch)).toContain(where.replace(/mobile$/, belongs))
+    expect(validateManifest({ ...MINIMAL, ...patch }).warnings).toEqual(where === 'mobile' ? [] : expect.any(Array))
+  })
+
   it('gives its pages what sessions lists and nothing more, and says when it has no page to ask from', () => {
     const panels = { main: { title: 'Main', entry: 'main.html' } }
     const both = validateManifest({ ...MINIMAL, panels, sessions: ['start', 'list'] })
@@ -229,6 +254,7 @@ describe('validateManifest - every problem, in one pass', () => {
     ['a page by absolute path', { tabs: { a: { title: 'A', entry: 'C:\\a.html' } } }, 'must be a relative path that stays inside'],
     ['a page under Floti runtime prefix', { tabs: { a: { title: 'A', entry: './__floti/a.html' } } }, 'may not be under __floti/'],
     ['a page that is not html', { tabs: { a: { title: 'A', entry: 'a.js' } } }, 'must be a .html file'],
+    ['mobile that is not true or false', { tabs: { a: { title: 'A', entry: 'a.html', mobile: 1 } } }, 'tabs.a.mobile must be true or false'],
     ['a surface key that is not a name', { panels: { Main: { title: 'M', entry: 'm.html' } } }, 'panels key "Main"'],
     [
       'an action icon Floti does not have',

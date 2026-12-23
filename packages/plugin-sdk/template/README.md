@@ -36,6 +36,13 @@ what only makes sense there, such as revealing a file. From another computer
 every `service:` request is a network round trip, so load the data once and
 filter it in the page rather than calling the service on every keystroke.
 
+## On a phone
+
+`"mobile": true` on the panel and on the tab says each works on a phone, so
+Floti lists them there. To see how they look, put `data-touch` on a page's
+`<html>`, make its panel or pane as narrow as it goes, and take it off again.
+The guide's "On a phone" says what differs there.
+
 ## Check it
 
 ```

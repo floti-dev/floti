@@ -311,7 +311,8 @@ export function validateManifest(value, options = {}) {
   if (!isRecord(value)) return { ok: false, errors: ['floti-plugin.json must be a JSON object'], warnings }
 
   for (const key of Object.keys(value)) {
-    if (!KNOWN_FIELDS.has(key)) warnings.push(`"${key}" is not a manifest field and is ignored`)
+    // `mobile` is refused below, with where it belongs.
+    if (!KNOWN_FIELDS.has(key) && key !== 'mobile') warnings.push(`"${key}" is not a manifest field and is ignored`)
   }
 
   const apiVersion = value['apiVersion']
@@ -324,6 +325,9 @@ export function validateManifest(value, options = {}) {
     const runner = options.apiVersions === undefined ? 'this Floti' : 'this host'
     return { ok: false, errors: [`${said}: ${runner} runs ${versionsRun(versions)} plugins`], warnings }
   }
+
+  noMobile(value, '', fail)
+  for (const key of ['rail', 'pageStrip', 'background', 'commands']) noMobile(value[key], key, fail)
 
   const id = value['id']
   if (typeof id !== 'string' || !ID_PATTERN.test(id)) {
@@ -368,9 +372,11 @@ export function validateManifest(value, options = {}) {
     }
     const title = text(spec['title'], `${where}.title`, 60, fail)
     const entry = requiredEntry(spec['entry'], `${where}.entry`, ['.html'], fail)
+    const mobile = readMobile(spec['mobile'], where, fail)
     /** @type {import('./types').PanelActionSpec[]} */
     const actions = []
     const rawActions = spec['actions']
+    noMobile(rawActions, `${where}.actions`, fail)
     if (rawActions !== undefined) {
       if (!Array.isArray(rawActions)) fail(`${where}.actions must be an array`)
       else {
@@ -396,7 +402,7 @@ export function validateManifest(value, options = {}) {
         }
       }
     }
-    if (title !== null && entry !== null) panels[key] = { title, entry, actions }
+    if (title !== null && entry !== null) panels[key] = { title, entry, actions, mobile }
   }
 
   /** @type {import('./manifest').NormalizedManifest['tabs']} */
@@ -409,7 +415,8 @@ export function validateManifest(value, options = {}) {
     }
     const title = text(spec['title'], `${where}.title`, 60, fail)
     const entry = requiredEntry(spec['entry'], `${where}.entry`, ['.html'], fail)
-    if (title !== null && entry !== null) tabs[key] = { title, entry }
+    const mobile = readMobile(spec['mobile'], where, fail)
+    if (title !== null && entry !== null) tabs[key] = { title, entry, mobile }
   }
 
   // Whether the tabs open as pages in one tab of the plugin's own, with a strip
@@ -646,6 +653,38 @@ export function validateManifest(value, options = {}) {
  */
 function isRecord(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Whether a panel or a tab says its page works on a phone.
+ *
+ * @param {unknown} value
+ * @param {string} where
+ * @param {(message: string) => void} fail
+ * @returns {boolean}
+ */
+function readMobile(value, where, fail) {
+  if (value !== undefined && typeof value !== 'boolean') fail(`${where}.mobile must be true or false`)
+  return value === true
+}
+
+/**
+ * Refuses `mobile` in `value`, or in an entry of a list, which is neither a
+ * panel nor a tab: ignored there, a plugin that says it works on a phone
+ * would not be on one, and nothing would say why.
+ *
+ * @param {unknown} value
+ * @param {string} where its field, empty for the manifest itself
+ * @param {(message: string) => void} fail
+ */
+function noMobile(value, where, fail) {
+  if (Array.isArray(value)) {
+    for (const [index, item] of value.entries()) {
+      if (isRecord(item)) noMobile(item, `${where}[${String(index)}]`, fail)
+    }
+  } else if (isRecord(value) && 'mobile' in value) {
+    fail(`${where === '' ? '' : `${where}.`}mobile belongs on a panel or a tab: panels.<name>.mobile or tabs.<name>.mobile`)
+  }
 }
 
 /**

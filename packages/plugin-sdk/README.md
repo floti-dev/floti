@@ -131,8 +131,8 @@ under `__floti/`, where Floti serves its runtime.
 | `version`, `description` | Shown in Settings. Up to 40 and 300 characters. |
 | `icon` | An `.svg` or `.png`, 64 KB at most. Drawn as a mask, so only its shape counts: it takes the rail's own colours. |
 | `rail` | `{ "title", "panel" }`: a rail button with that tooltip, opening that panel in the sidebar. |
-| `panels` | Sidebar panels by name: `{ "title", "entry", "actions"? }`. |
-| `tabs` | Tabs by name: `{ "title", "entry" }`. |
+| `panels` | Sidebar panels by name: `{ "title", "entry", "actions"?, "mobile"? }`. |
+| `tabs` | Tabs by name: `{ "title", "entry", "mobile"? }`. `"mobile": true` on a panel or a tab says that page works on a phone. See [On a phone](#on-a-phone). |
 | `pageStrip` | `true` opens the tabs as pages in one tab of the plugin's own. See [Tabs](#tabs). |
 | `background` | Code that runs whenever the plugin is on: a `.js` or `.mjs` module. See [Background](#background). |
 | `commands` | Entries in the command palette: `{ "id", "title", "tab"? }`. |
@@ -242,6 +242,67 @@ input.oninput = () => floti.surface.keep()
 With `pageStrip`, the preview is one of the plugin's pages and replaces only
 another of its pages. Without it, a tab shares the pane's one preview with
 Floti's files.
+
+### On a phone
+
+Floti on a phone draws a plugin's pages too, the ones the manifest marks:
+
+```json
+"panels": { "main": { "title": "Runs", "entry": "dist/panels/main.html", "mobile": true } },
+"tabs": { "run": { "title": "Run", "entry": "dist/tabs/run.html", "mobile": true } }
+```
+
+`mobile` is `false` when it is left out, and goes on a panel or a tab only. Mark
+each page the marked ones open: a tab without it does not open on a phone.
+
+A page finds out that it is on a phone from `data-touch` on `<html>`, which is
+there from its first script and never changes:
+
+```css
+:root[data-touch] .toolbar { flex-wrap: wrap; }
+```
+
+```js
+const onPhone = document.documentElement.hasAttribute('data-touch')
+```
+
+`floti.onHostComputer` is a different question, and is `false` on a phone: what
+opens a window or reveals a file on the plugin's computer has nobody looking at
+it there. See [Where a page runs](#where-a-page-runs).
+
+With `data-touch`, Floti's primitives are sized for a finger: what is pressed is
+at least 48px high, fields have 16px text, and a `floti-bar` wraps. The
+variables a page's own controls can follow are `--floti-control` (a control's
+height), `--floti-line` and `--floti-row-min` (a row's), and `--floti-text-body`,
+`--floti-text-control`, `--floti-text-field` and `--floti-text-small`. `<body>`
+keeps clear of what the screen's corners and system bars cover; a page that
+fixes something to an edge adds `--floti-safe-top`, `--floti-safe-right`,
+`--floti-safe-bottom` or `--floti-safe-left` to it.
+
+What differs there:
+
+- **A tab is a page pushed over the last one.** There are no panes, splits or
+  previews: `floti.tabs.open` shows the page, and Back returns.
+- **Nothing hovers.** A control shown on hover is invisible and can still be
+  tapped, so show it always, or leave it out. Put hover styles under
+  `@media (hover: hover)`, and never say something only in a tooltip.
+- **There is no dragging with HTML drag and drop**, and no keyboard shortcuts.
+  Give each a control that does the same.
+- **Every call is a round trip**, often over a mobile network. Load once and
+  filter in the page.
+- **The width starts at 360px.** Give the page a viewport, or it is laid out as
+  wide as a desktop's and shrunk:
+
+  ```html
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  ```
+
+  Let bars wrap, give a grid's columns `minmax(0, 1fr)`, and wrap long values
+  with `overflow-wrap: anywhere`.
+
+To try a page without a phone, write `data-touch` on its `<html>`, open it in
+Floti and drag its panel or pane as narrow as it goes. Take the attribute off
+before you publish: it would give the desktop the phone's sizes.
 
 ### Background
 
@@ -811,6 +872,8 @@ before the plugin's own styles, and writes the theme onto `<html>`:
 - `--floti-row-y` and `--floti-line`, which follow the density setting, and
   `data-density="comfortable|compact"`;
 - `--floti-font-sans` and `--floti-font-mono`;
+- the sizes of text and controls, which follow `data-touch`: see
+  [On a phone](#on-a-phone);
 - `data-theme="dark|light"`, a `dark` class for dark themes, and
   `color-scheme`, so native controls match.
 
@@ -838,7 +901,7 @@ The primitives, so a plugin looks like the rest of Floti without copying it:
 | class | what it is |
 | --- | --- |
 | `floti-button` | A button. `data-variant="primary"` (outlined in the accent), `"ghost"`, `"danger"`. |
-| `floti-icon-button` | A 24px icon button. `aria-pressed="true"` for a toggled one. |
+| `floti-icon-button` | A 24px icon button (48px on a phone). `aria-pressed="true"` for a toggled one. |
 | `floti-input`, `floti-select`, `floti-textarea` | Fields in Floti's sunken well. `aria-invalid="true"` marks one wrong. |
 | `floti-list`, `floti-row` | A list and its rows. `aria-selected="true"` or `aria-current` marks the chosen row. |
 | `floti-chip` | A borderless count or status, in a tone: `data-tone="accent|success|warn|danger"`. `data-hue="<name>"` draws it in a palette hue instead. |
