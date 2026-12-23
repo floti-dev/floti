@@ -2,7 +2,7 @@ import type { Welcome } from '../../../../crates/floti-protocol/generated/floti-
 import { type AddKey, type Clock, type Dial, type KnownHost, type Link, type LinkEvents, type Network, NotConnected } from './ports'
 import { onlyTheUserCanFix, waitAfter } from './retries'
 import { Cell } from './store'
-import type { Host, HostProblem, HostState, KeyFailure } from './types'
+import type { Host, HostCode, HostProblem, HostState, KeyFailure } from './types'
 
 /** A connection that lasted this long was a good one: the waits start over. */
 const STEADY = 10_000
@@ -72,7 +72,7 @@ export class Connector {
       readonly addKey: AddKey
       readonly phone: Phone
       /** Read at each attempt. */
-      readonly target: () => { host: Host; known: KnownHost | null }
+      readonly target: () => { host: Host; known: KnownHost | null; code: HostCode | null }
       /** A host being added: an attempt that fails is not made again by itself. */
       readonly trial: () => boolean
       /** Given each connection as it is made, and null when there is none. */
@@ -80,7 +80,7 @@ export class Connector {
       /** Given each attempt that failed. */
       readonly failed: (link: Link) => void
       /** What each connection learned of the host. */
-      readonly learned: (known: KnownHost) => void
+      readonly learned: (known: KnownHost, welcome: Welcome) => void
     }
   ) {
     this.#phone = options.phone
@@ -113,13 +113,14 @@ export class Connector {
   /** Adds the phone's key over a login with `password`, then connects with the key. */
   async letIn(password: string): Promise<KeyFailure | null> {
     const sshHostKey = this.#sshHostKey
-    if (this.#live || this.#attempt || this.#adding || sshHostKey === null) return null
+    const { address } = this.options.target().host
+    if (this.#live || this.#attempt || this.#adding || sshHostKey === null || !address) return null
     const adding = new AbortController()
     this.#adding = adding
     let failure: KeyFailure | null = null
     let problem: HostProblem | null = null
     try {
-      failure = await this.options.addKey(this.options.target().host, sshHostKey, password, adding.signal)
+      failure = await this.options.addKey(address, sshHostKey, password, adding.signal)
     } catch (error) {
       problem = problemOf(error)
     }
@@ -138,7 +139,7 @@ export class Connector {
     this.#ended(SILENT, this.#failures)
   }
 
-  /** Where the host is has changed: what there is goes to the old place. */
+  /** Where the host is, or what lets the phone in there, has changed: what there is goes the old way. */
   startOver(): void {
     this.#drop()
     this.#failures = 0
@@ -198,7 +199,7 @@ export class Connector {
   /** Begins an attempt, in place of any there is. */
   #dial(): void {
     this.#giveUpAttempt()
-    const { host, known } = this.options.target()
+    const { host, known, code } = this.options.target()
     const events: LinkEvents = {
       loggedIn: () => {
         const state = this.state.get()
@@ -210,13 +211,13 @@ export class Connector {
         if (this.#live?.link === link) this.#ended(problem)
       }
     }
-    const link: Link = this.options.dial(host, known, events, this.#sshHostKey)
+    const link: Link = this.options.dial(host, known, events, { sshHostKey: this.#sshHostKey, code })
     this.#attempt = { link }
     link.connect().then(
       ({ welcome, known }) => {
         if (this.#attempt?.link !== link) return link.close()
         this.#attempt = null
-        this.options.learned(known)
+        this.options.learned(known, welcome)
         this.#install({ link, welcome, since: this.options.clock.now() })
       },
       (error: unknown) => {

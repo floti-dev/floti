@@ -2,7 +2,10 @@ import type { Phone } from './connection'
 import { OneHost } from './host'
 import type { Ports, SavedHost } from './ports'
 import { Cell } from './store'
-import type { HostAddress, HostId, HostRuntime, HostsRuntime, HostTrial } from './types'
+import type { Host, HostAddress, HostCode, HostId, HostRuntime, HostsRuntime, HostTrial } from './types'
+
+/** What a host is called whose computer gives no name. */
+const UNNAMED = 'Computer'
 
 /** Every host the user added, each connected by itself. */
 export class Hosts implements HostsRuntime {
@@ -31,7 +34,8 @@ export class Hosts implements HostsRuntime {
         })
         return new OneHost(ports, each, sessions, all.#phone, {
           isTrial: () => false,
-          learned: (learned) => all.#save(learned)
+          learned: (learned) => all.#save(learned),
+          nameFor: (computer) => all.#nameFor(computer)
         })
       })
     )
@@ -54,14 +58,31 @@ export class Hosts implements HostsRuntime {
   }
 
   add(name: string, address: HostAddress): HostTrial {
-    const saved: SavedHost = { host: { id: this.ports.newId(), name, address }, known: null }
-    const runtime: OneHost = new OneHost(this.ports, saved, null, this.#phone, {
+    return this.#try({ id: this.ports.newId(), name, address }, null)
+  }
+
+  addByCode(code: HostCode): HostTrial {
+    return this.#try({ id: this.ports.newId(), name: UNNAMED, door: code.door }, code)
+  }
+
+  withKey(flotiHostKey: string): HostRuntime | undefined {
+    return this.hosts.get().find(({ saved }) => saved.known?.flotiHostKey === flotiHostKey)
+  }
+
+  renew(id: HostId, code: HostCode): void {
+    this.#find(id)?.renew(code)
+  }
+
+  #try(host: Host, code: HostCode | null): HostTrial {
+    const owner = {
       isTrial: () => this.#trials.has(runtime),
-      learned: (learned) => {
+      learned: (learned: SavedHost) => {
         if (this.#trials.delete(runtime)) this.hosts.set([...this.hosts.get(), runtime])
         this.#save(learned)
-      }
-    })
+      },
+      nameFor: (computer: string | undefined) => this.#nameFor(computer)
+    }
+    const runtime: OneHost = new OneHost(this.ports, { host, known: null }, null, this.#phone, owner, code)
     this.#trials.add(runtime)
     runtime.start()
     return {
@@ -73,10 +94,10 @@ export class Hosts implements HostsRuntime {
     }
   }
 
-  async change(id: HostId, name: string, address: HostAddress): Promise<void> {
+  async change(id: HostId, name: string, address?: HostAddress): Promise<void> {
     const host = this.#find(id)
     if (!host) return
-    host.change({ id, name, address })
+    host.change(address ? { id, name, address } : { ...host.host.get(), name })
     await this.#write(() => this.#keep(host.saved))
   }
 
@@ -95,6 +116,15 @@ export class Hosts implements HostsRuntime {
 
   #find(id: HostId): OneHost | undefined {
     return this.hosts.get().find((host) => host.id === id)
+  }
+
+  /** `computer`, with a number after it where another host is called that. */
+  #nameFor(computer: string | undefined): string {
+    const name = computer?.trim() || UNNAMED
+    const taken = new Set(this.hosts.get().map(({ host }) => host.get().name))
+    let free = name
+    for (let number = 2; taken.has(free); number++) free = `${name} ${number}`
+    return free
   }
 
   #save(saved: SavedHost): void {

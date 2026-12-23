@@ -1,8 +1,8 @@
 import type { ClientMessage } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { sameAddress } from '../../hosts/address'
 import { isLive } from '../../hosts/home'
 import { type Attachment, MOST_PICTURES } from '../../pictures/attachment'
 import { isOnline, upload } from '../../pictures/upload'
+import { samePlace } from '../../runtime/place'
 import { Cell } from '../../runtime/store'
 import { type ChannelListener, type Host, type HostRuntime, RequestFailed, type Store } from '../../runtime/types'
 import type { Row } from './rows'
@@ -63,7 +63,7 @@ interface Mine {
   /** What the host knows each of its pictures by. */
   readonly uploadIds: readonly string[]
   /** The computer it was written to. */
-  readonly to: Host['address']
+  readonly to: Host
   /** Aborted to stop its pictures. */
   readonly stop: AbortController
   /** The newest message the host had when it was sent, or null when that was not known. */
@@ -327,7 +327,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
       text,
       pictures,
       uploadIds: pictures.map(newUploadId),
-      to: this.#host.host.get().address,
+      to: this.#host.host.get(),
       stop: new AbortController(),
       newest: null,
       id: null,
@@ -342,7 +342,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
     return {
       state: host.state,
       request: (channel, payload) =>
-        sameAddress(to, host.host.get().address) ? host.request(channel, payload) : Promise.reject(new Moved())
+        samePlace(to, host.host.get()) ? host.request(channel, payload) : Promise.reject(new Moved())
     }
   }
 

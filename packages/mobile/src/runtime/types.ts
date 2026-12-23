@@ -19,18 +19,34 @@ import type { Tried } from './steps'
 /** Names a host in this app. Made when the user adds it, and never reused. */
 export type HostId = string
 
-/** A host as the user added it. */
+/** Where a host is over SSH, as the user typed it. */
 export interface HostAddress {
   readonly host: string
   readonly port: number
   readonly user: string
 }
 
-export interface Host {
-  readonly id: HostId
-  readonly name: string
-  readonly address: HostAddress
+/** Where a host's own door is, for one added by a code. It is not to be shown or logged. */
+export interface HostDoor {
+  /** The public key its end of the route proves. */
+  readonly endpoint: string
+  /** The relays it may be joined to, or none for the public ones. */
+  readonly relays: readonly string[]
 }
+
+/** What a scanned or pasted code says. `secret` works once, is kept nowhere and is never logged. */
+export interface HostCode {
+  readonly door: HostDoor
+  /** The key the host is held to from the first connection on. */
+  readonly flotiHostKey: string
+  readonly secret: string
+}
+
+/** A host as the user added it: by its SSH address, or by a code, which leads to its own door. */
+export type Host = { readonly id: HostId; readonly name: string } & (
+  | { readonly address: HostAddress; readonly door?: undefined }
+  | { readonly door: HostDoor; readonly address?: undefined }
+)
 
 /**
  * Why a host is not connected, one kind for each thing the user would do about
@@ -67,8 +83,8 @@ export type HostProblem =
 /** Where a host stands. Its sessions are live only when it is `online` and its list is `current`. */
 export type HostState =
   /**
-   * An attempt is under way: `reaching` the computer over SSH, then, logged in,
-   * `asking` for the Floti host there. `after` is what ended the last
+   * An attempt is under way: `reaching` the computer, then, there,
+   * `asking` for the Floti host. `after` is what ended the last
    * connection or attempt, or null at the first.
    */
   | { readonly state: 'connecting'; readonly step: 'reaching' | 'asking'; readonly after: HostProblem | null }
@@ -81,8 +97,8 @@ export type HostState =
 
 /** What the last connection to a host left to show of it. */
 export interface HostFacts {
-  /** The SSH server's key, pinned, as `ssh-keygen -l` writes it. */
-  readonly sshHostKey: string
+  /** The SSH server's key, pinned, as `ssh-keygen -l` writes it. Null for a host by its own door. */
+  readonly sshHostKey: string | null
   /** The Floti host's key, pinned. */
   readonly flotiHostKey: string
   /** The Floti host's version. */
@@ -274,8 +290,14 @@ export interface HostsRuntime {
   readonly hosts: Store<readonly HostRuntime[]>
   get(id: HostId): HostRuntime | undefined
   add(name: string, address: HostAddress): HostTrial
-  /** Gives a host another name or address. Its pinned keys stay. */
-  change(id: HostId, name: string, address: HostAddress): Promise<void>
+  /** Adds the host a code is of, by the name of its computer. */
+  addByCode(code: HostCode): HostTrial
+  /** The host with this Floti key, if the user has added it. */
+  withKey(flotiHostKey: string): HostRuntime | undefined
+  /** Connects a host added by a code anew, with another code of it. */
+  renew(id: HostId, code: HostCode): void
+  /** Gives a host another name, or another address where it has one. Its pinned keys stay. */
+  change(id: HostId, name: string, address?: HostAddress): Promise<void>
   /** Forgets a host and its keys, and leaves its sessions running. */
   remove(id: HostId): Promise<void>
 }

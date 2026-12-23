@@ -16,7 +16,7 @@ function begin({ trial = false, phone }: { trial?: boolean; phone?: Phone } = {}
     dial: world.dial,
     addKey: world.addKey,
     phone: phone ?? world.phone,
-    target: () => ({ host: HOST, known: null }),
+    target: () => ({ host: HOST, known: null, code: null }),
     trial: () => trial,
     carry: (link) => carried.push(link as FakeLink | null),
     failed: () => {},
@@ -158,7 +158,7 @@ test('a password adds the key, and the login and the connection after it are hel
   expect([world.logins.length, world.links.length]).toEqual([1, 1])
   await login?.answer(null)
   expect(await added).toBeNull()
-  expect(world.links.map(({ sshHostKey }) => sshHostKey)).toEqual([null, 'ssh-ed25519 SEEN'])
+  expect(world.links.map(({ first }) => first.sshHostKey)).toEqual([null, 'ssh-ed25519 SEEN'])
   expect(state().state).toBe('connecting')
   await world.link.succeed()
   expect(state().state).toBe('online')
