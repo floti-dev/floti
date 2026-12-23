@@ -12,6 +12,9 @@ import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
 import { useStore } from '../../hosts'
+import { useAppNavigation } from '../../navigation/types'
+import { MOST_PICTURES } from '../../pictures/attachment'
+import { Attached } from '../../pictures/Attached'
 import { calledOf } from '../../hosts/home'
 import type { HostRuntime, HostSession } from '../../runtime/types'
 import { makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
@@ -29,6 +32,8 @@ interface ComposerProps {
   /** What the session's program is called. */
   agent: string
   outbox: Outbox
+  /** Whether a message to the session can have pictures. */
+  takesPictures: boolean
   /** Whether what the session is doing is known as it is now, and it can be written to. */
   live: boolean
   onTerminal: () => void
@@ -37,14 +42,15 @@ interface ComposerProps {
 }
 
 /** Where the user writes to the session, over the keyboard, with what the agent asks above it. */
-export function Composer({ host, sessionId, session, agent, outbox, live, onTerminal, onAnswered }: ComposerProps) {
+export function Composer({ host, sessionId, session, agent, outbox, takesPictures, live, onTerminal, onAnswered }: ComposerProps) {
   const styles = useStyles()
-  const { draft } = useStore(outbox.view)
+  const navigation = useAppNavigation()
+  const { draft, pictures, trouble } = useStore(outbox.view)
   const input = useRef<TextInputInstance>(null)
   const typed = commandTyped(draft)
   const commands = useCommands(host, session, live && typed !== null)
   const found = typed === null ? [] : matching(commands, typed)
-  const canSend = live && draft.trim() !== ''
+  const canSend = live && (draft.trim() !== '' || pictures.length > 0)
   const stop = useStop(host, sessionId, session)
   const standing = useStore(stop.standing)
   const stops = offersStop(session, live, standing)
@@ -83,6 +89,12 @@ export function Composer({ host, sessionId, session, agent, outbox, live, onTerm
           />
         )}
         {found.length > 0 && <Commands commands={found} onChoose={choose} />}
+        {trouble !== null && (
+          <Text size="small" tone="danger" accessibilityLiveRegion="polite">
+            {trouble}
+          </Text>
+        )}
+        {pictures.length > 0 && <Attached pictures={pictures} onRemove={(key) => outbox.detach(key)} />}
         <View style={styles.bar}>
           <Pressable
             accessibilityRole="button"
@@ -99,6 +111,21 @@ export function Composer({ host, sessionId, session, agent, outbox, live, onTerm
               /
             </Text>
           </Pressable>
+          {takesPictures && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add pictures"
+              hitSlop={ROUND_SLOP}
+              onPress={() => {
+                if (pictures.length >= MOST_PICTURES) return outbox.full()
+                Keyboard.dismiss()
+                navigation.navigate('AddPictures', { hostId: host.id, sessionId })
+              }}
+              style={({ pressed }) => [styles.round, pressed && styles.pressed]}
+            >
+              <Icon name="picture" size={18} tone="fgMuted" />
+            </Pressable>
+          )}
           <TextInput
             ref={input}
             multiline

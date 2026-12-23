@@ -3,6 +3,7 @@ import {
   FlatList,
   type LayoutChangeEvent,
   type ListRenderItemInfo,
+  type ListViewToken,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   Pressable,
@@ -14,6 +15,8 @@ import { Icon } from '../../components/Icon'
 import { Spinner } from '../../components/Spinner'
 import { Text } from '../../components/Text'
 import { useStore } from '../../hosts'
+import { SeenContext } from '../../pictures/context'
+import { Cell } from '../../runtime/store'
 import { makeStyles, motion, radius, space, useReducedMotion } from '../../theme'
 import { type Conversation, DRAWN } from './conversation'
 import { type OpenRows, OpenRowsContext } from './Expandable'
@@ -136,6 +139,12 @@ export function Chat({ conversation, foot, bottom, sends }: ChatProps) {
     at.current.height = nativeEvent.layout.height
     follow()
   }
+  // A row stays drawn well past the screen's edges, so this is how it knows it is on it.
+  const [seenRows] = useState(() => new Cell<ReadonlySet<string>>(new Set()))
+  const nowSeen = useCallback(
+    ({ viewableItems }: { viewableItems: ListViewToken[] }) => seenRows.set(new Set(viewableItems.map(({ key }) => key))),
+    [seenRows]
+  )
   const [open] = useState((): OpenRows['rows'] => new Map())
   const openRows = useMemo<OpenRows>(
     () => ({
@@ -201,82 +210,89 @@ export function Chat({ conversation, foot, bottom, sends }: ChatProps) {
   const seen = leftAt === null ? -1 : rows.findIndex(({ key }) => key === leftAt)
   const unseen = seen < 0 ? 0 : rows.slice(seen + 1).filter(isNews).length
   return (
-    <OpenRowsContext value={openRows}>
-      <View style={styles.fill}>
-        <FlatList
-          key={begun}
-          ref={list}
-          data={rows}
-          keyExtractor={({ key }) => key}
-          renderItem={drawRow}
-          // The end is found by drawing down to it, so all there is at first is drawn.
-          initialNumToRender={DRAWN}
-          windowSize={9}
-          keyboardShouldPersistTaps="handled"
-          removeClippedSubviews={false}
-          maintainVisibleContentPosition={KEEP_PLACE}
-          onStartReached={() => {
-            if (placed) goBack()
-          }}
-          onStartReachedThreshold={BACK}
-          onScroll={scrolled}
-          scrollEventThrottle={16}
-          onScrollBeginDrag={() => {
-            at.current.touched = true
-            at.current.dragged = true
-          }}
-          onScrollEndDrag={letGo}
-          onMomentumScrollBegin={() => {
-            if (at.current.dragged) at.current.touched = true
-          }}
-          onMomentumScrollEnd={() => {
-            if (at.current.dragged) letGo()
-          }}
-          onContentSizeChange={grown}
-          onLayout={laidOut}
-          ListHeaderComponent={
-            <View style={[styles.column, styles.earlier]}>
-              {earlier === 'loading' && <Spinner />}
-              {earlier === 'failed' && (
-                <>
-                  <Text size="small" tone="fgMuted">
-                    Couldn’t load earlier messages
-                  </Text>
-                  <Button small label="Try again" onPress={() => conversation.showEarlier()} />
-                </>
-              )}
-            </View>
-          }
-          ListFooterComponent={<View style={styles.column}>{foot}</View>}
-          contentContainerStyle={[styles.content, { paddingBottom: space.lg + bottom }]}
-          style={placed ? styles.placed : styles.unplaced}
-          accessibilityLabel="Conversation"
-        />
-        {leftAt !== null && (
-          <Animated.View
-            entering={reduced ? undefined : FadeInDown.duration(motion.quick).easing(EASE).withInitialValues({ opacity: 0, transform: [{ translateY: 10 }] })}
-            exiting={reduced ? undefined : FadeOutDown.duration(motion.quick)}
-            style={[styles.jumpPlace, { bottom: space.md + bottom }]}
-            pointerEvents="box-none"
-          >
-            <Pressable
-              accessibilityRole="button"
-              onPress={jump}
-              hitSlop={6}
-              style={({ pressed }) => [styles.jump, pressed && styles.pressed]}
+    <SeenContext value={seenRows}>
+      <OpenRowsContext value={openRows}>
+        <View style={styles.fill}>
+          <FlatList
+            key={begun}
+            ref={list}
+            data={rows}
+            keyExtractor={({ key }) => key}
+            renderItem={drawRow}
+            // The end is found by drawing down to it, so all there is at first is drawn.
+            initialNumToRender={DRAWN}
+            windowSize={9}
+            onViewableItemsChanged={nowSeen}
+            viewabilityConfig={ON_SCREEN}
+            keyboardShouldPersistTaps="handled"
+            removeClippedSubviews={false}
+            maintainVisibleContentPosition={KEEP_PLACE}
+            onStartReached={() => {
+              if (placed) goBack()
+            }}
+            onStartReachedThreshold={BACK}
+            onScroll={scrolled}
+            scrollEventThrottle={16}
+            onScrollBeginDrag={() => {
+              at.current.touched = true
+              at.current.dragged = true
+            }}
+            onScrollEndDrag={letGo}
+            onMomentumScrollBegin={() => {
+              if (at.current.dragged) at.current.touched = true
+            }}
+            onMomentumScrollEnd={() => {
+              if (at.current.dragged) letGo()
+            }}
+            onContentSizeChange={grown}
+            onLayout={laidOut}
+            ListHeaderComponent={
+              <View style={[styles.column, styles.earlier]}>
+                {earlier === 'loading' && <Spinner />}
+                {earlier === 'failed' && (
+                  <>
+                    <Text size="small" tone="fgMuted">
+                      Couldnâ€™t load earlier messages
+                    </Text>
+                    <Button small label="Try again" onPress={() => conversation.showEarlier()} />
+                  </>
+                )}
+              </View>
+            }
+            ListFooterComponent={<View style={styles.column}>{foot}</View>}
+            contentContainerStyle={[styles.content, { paddingBottom: space.lg + bottom }]}
+            style={placed ? styles.placed : styles.unplaced}
+            accessibilityLabel="Conversation"
+          />
+          {leftAt !== null && (
+            <Animated.View
+              entering={reduced ? undefined : FadeInDown.duration(motion.quick).easing(EASE).withInitialValues({ opacity: 0, transform: [{ translateY: 10 }] })}
+              exiting={reduced ? undefined : FadeOutDown.duration(motion.quick)}
+              style={[styles.jumpPlace, { bottom: space.md + bottom }]}
+              pointerEvents="box-none"
             >
-              <Icon name="down" size={15} />
-              <Text size="small">
-                Jump to latest
-                {unseen > 0 && <Text size="small" tone="accentText">{` · ${unseen} new`}</Text>}
-              </Text>
-            </Pressable>
-          </Animated.View>
-        )}
-      </View>
-    </OpenRowsContext>
+              <Pressable
+                accessibilityRole="button"
+                onPress={jump}
+                hitSlop={6}
+                style={({ pressed }) => [styles.jump, pressed && styles.pressed]}
+              >
+                <Icon name="down" size={15} />
+                <Text size="small">
+                  Jump to latest
+                  {unseen > 0 && <Text size="small" tone="accentText">{` Â· ${unseen} new`}</Text>}
+                </Text>
+              </Pressable>
+            </Animated.View>
+          )}
+        </View>
+      </OpenRowsContext>
+    </SeenContext>
   )
 }
+
+/** Any part of it, once the list is not flying past. */
+const ON_SCREEN = { itemVisiblePercentThreshold: 0, minimumViewTime: 120 }
 
 /** What is on the screen stays there as earlier rows come in over it. */
 const KEEP_PLACE = { minIndexForVisible: 0 }

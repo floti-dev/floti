@@ -1,5 +1,5 @@
 import { useIsFocused } from '@react-navigation/native'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Keyboard, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -11,6 +11,8 @@ import { PageHeader } from '../components/PageHeader'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
 import { calledOf, isLive } from '../hosts/home'
+import { PicturesContext } from '../pictures/context'
+import { useTakesPictures } from '../pictures/takes'
 import type { PageProps } from '../navigation/types'
 import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
 import { makeStyles, space, useReducedMotion, useTheme } from '../theme'
@@ -82,11 +84,13 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const ended = live && session !== null && now === null
   const going = pending(items, rows)
   const onItsWay = going.length > 0 && <Pending items={going} outbox={outbox} live={live && !ended} />
+  const takesPictures = useTakesPictures(state, session)
+  const pictures = useMemo(() => ({ host: runtime, sessionId }), [runtime, sessionId])
   const look = (at: SessionView) => {
     Keyboard.dismiss()
     setChosen(at)
   }
-  const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
+  const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' Â· ')
   return (
     <FolderContext value={session?.folder ?? null}>
       <PageHeader title={session ? calledOf(session) : 'Session'} detail={<Place session={live ? now : null}>{place}</Place>}>
@@ -111,22 +115,24 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
             importantForAccessibility={view === 'chat' ? 'auto' : 'no-hide-descendants'}
           >
             {phase === 'ready' || (phase === 'none' && onItsWay) ? (
-              <Chat
-                conversation={conversation}
-                bottom={ended ? bottom : 0}
-                sends={sends}
-                foot={
-                  <>
-                    {onItsWay}
-                    {live && now && <StatusLine session={now} />}
-                    {ended && (
-                      <Text size="small" tone="fgSubtle" style={styles.ended}>
-                        This session has ended.
-                      </Text>
-                    )}
-                  </>
-                }
-              />
+              <PicturesContext value={pictures}>
+                <Chat
+                  conversation={conversation}
+                  bottom={ended ? bottom : 0}
+                  sends={sends}
+                  foot={
+                    <>
+                      {onItsWay}
+                      {live && now && <StatusLine session={now} />}
+                      {ended && (
+                        <Text size="small" tone="fgSubtle" style={styles.ended}>
+                          This session has ended.
+                        </Text>
+                      )}
+                    </>
+                  }
+                />
+              </PicturesContext>
             ) : (
               <>
                 <NoConversation
@@ -147,6 +153,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
                 session={session}
                 agent={backend ?? ''}
                 outbox={outbox}
+                takesPictures={takesPictures}
                 live={live && now !== null}
                 onTerminal={() => look('terminal')}
                 onAnswered={(prompt, answer) => conversation.answered(prompt, answer)}
@@ -198,7 +205,7 @@ function NoConversation({ phase, online, live, ended, session, onTerminal }: NoC
   }
   return (
     <Empty
-      title="Can’t show this conversation"
+      title="Canâ€™t show this conversation"
       action={
         online && (
           <>

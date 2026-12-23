@@ -3,6 +3,8 @@ import { Pressable, useWindowDimensions, View } from 'react-native'
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
+import { picturesOf } from '../../pictures/of'
+import { Thumbs } from '../../pictures/Thumbs'
 import { makeStyles, motion, radius, space } from '../../theme'
 import { Glyph, type GlyphName } from '../Glyph'
 import { answeredWhat } from '../prompt'
@@ -31,8 +33,25 @@ interface RowProps {
 /** One row of the chat. One that has just come fades in and rises, once. */
 export const RowView = memo(function RowView({ row, conversation }: RowProps) {
   const [entering] = useState(() => (conversation.enters(row.key) ? RISE : undefined))
-  return <Animated.View entering={entering}>{contentOf(row, conversation)}</Animated.View>
+  return <Animated.View entering={entering}>
+      {contentOf(row, conversation)}
+      <RowPictures row={row} />
+    </Animated.View>
 })
+
+/** The pictures of what the row stands for, under it, whether it is open or not. */
+function RowPictures({ row }: { row: Row }) {
+  const styles = useStyles()
+  const pictures = picturesOf(row)
+  if (pictures.length === 0) return null
+  const said = row.kind === 'text' && row.block.kind === 'user'
+  const alone = row.kind === 'text' && row.block.text.trim() === ''
+  return (
+    <View style={!alone && styles.pictures}>
+      <Thumbs row={row.key} pictures={pictures} atEnd={said} />
+    </View>
+  )
+}
 
 function contentOf(row: Row, conversation: Conversation) {
   switch (row.kind) {
@@ -54,7 +73,8 @@ function contentOf(row: Row, conversation: Conversation) {
 function textOf({ id, kind, text }: Extract<Row, { kind: 'text' }>['block'], conversation: Conversation) {
   switch (kind) {
     case 'user':
-      return <Said text={text} />
+      // A message can be pictures alone.
+      return text.trim() === '' ? null : <Said text={text} />
     case 'assistant':
       return <Answer id={id} text={text} conversation={conversation} />
     case 'thinking':
@@ -377,6 +397,7 @@ function glyphOf(tool: string): GlyphName {
 }
 
 const useStyles = makeStyles(({ colors }) => ({
+  pictures: { paddingTop: space.sm },
   said: { alignItems: 'flex-end', paddingLeft: 40 },
   bubble: {
     maxWidth: '100%',

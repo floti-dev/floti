@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.floti.pictures'
+version = '0.1.0'
+
+android {
+  namespace 'dev.floti.pictures'
+}
+
+dependencies {
+  implementation 'androidx.activity:activity-ktx:1.10.1'
+  implementation 'androidx.core:core-ktx:1.16.0'
+}

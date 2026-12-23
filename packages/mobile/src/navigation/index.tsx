@@ -6,10 +6,12 @@ import { Linking } from 'react-native'
 import { useStore, useHosts } from '../hosts'
 import { readLink } from '../plugins/address'
 import { pageKey } from '../plugins/open'
+import { AddPicturesSheet } from '../screens/AddPicturesSheet'
 import { ConnectingScreen } from '../screens/ConnectingScreen'
 import { AddHostScreen, EditHostScreen } from '../screens/HostFormScreens'
 import { HostScreen, KeyScreen, RemoveHostSheet } from '../screens/HostScreens'
 import { NewSessionSheet } from '../screens/NewSessionSheet'
+import { PicturesScreen } from '../screens/PicturesScreen'
 import { PluginAskSheet } from '../screens/PluginAskSheet'
 import { PluginMenuSheet, PluginScreen } from '../screens/PluginScreens'
 import { PluginsScreen } from '../screens/PluginsScreen'
@@ -78,6 +80,8 @@ export function Navigation() {
         <Stack.Screen name="RemoveHost" component={RemoveHostSheet} options={sheet} />
         <Stack.Screen name="NewSession" component={NewSessionSheet} options={sheet} />
         <Stack.Screen name="SessionMenu" component={SessionMenuSheet} options={sheet} />
+        <Stack.Screen name="AddPictures" component={AddPicturesSheet} options={sheet} />
+        <Stack.Screen name="Pictures" component={PicturesScreen} options={{ animation: reducedMotion ? 'none' : 'fade' }} />
       </Stack.Navigator>
     </NavigationContainer>
   )
