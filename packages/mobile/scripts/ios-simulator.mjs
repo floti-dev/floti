@@ -76,19 +76,19 @@ function options() {
 function whatIsMissing() {
   if (process.platform !== 'darwin' || process.arch !== 'arm64') return ['It takes a Mac with Apple Silicon.']
   const found = []
-  if (!answers('xcodebuild', '-version')) {
+  if (!works('xcodebuild', '-version')) {
     found.push('Xcode: install it from the App Store, then `sudo xcode-select -s /Applications/Xcode.app`.')
-  } else if (!answers('xcodebuild', '-checkFirstLaunchStatus')) {
+  } else if (!works('xcodebuild', '-checkFirstLaunchStatus')) {
     found.push('Xcode’s own components: `sudo xcodebuild -runFirstLaunch`.')
-  } else if (!answers('xcrun', '--sdk', 'iphonesimulator', '--show-sdk-path')) {
+  } else if (!works('xcrun', '--sdk', 'iphonesimulator', '--show-sdk-path')) {
     found.push('The iOS platform of Xcode: `xcodebuild -downloadPlatform iOS`.')
   }
-  if (!answers('pnpm', '--version')) found.push('pnpm: `corepack enable pnpm`.')
+  if (!works('pnpm', '--version')) found.push('pnpm: `corepack enable pnpm`.')
   // The Ruby that macOS comes with is too old for CocoaPods, and has a Bundler all the same.
-  if (!answers('ruby', '-e', 'exit(RUBY_VERSION.to_i >= 3)') || !answers('bundle', '--version')) {
+  if (!works('ruby', '-e', 'exit(RUBY_VERSION.to_i >= 3)') || !works('bundle', '--version')) {
     found.push('CocoaPods needs Ruby 3 or later with Bundler: `brew install ruby`, and put it on PATH.')
   }
-  if (!answers('cargo', '--version')) {
+  if (!works('cargo', '--version')) {
     found.push('Rust: install rustup from https://rustup.rs, and put cargo on PATH.')
   } else {
     const installed = answers('rustup', 'target', 'list', '--installed')?.split(/\s+/) ?? []
@@ -96,6 +96,11 @@ function whatIsMissing() {
     if (targets.length > 0) found.push(`The Rust targets: \`rustup target add ${targets.join(' ')}\`, in this repository.`)
   }
   return found
+}
+
+/** Whether a program is there and succeeds, saying anything or nothing. */
+function works(program, ...args) {
+  return answers(program, ...args) !== null
 }
 
 /** What a program says, or null when it is not there or fails. Rust's answer by the folder's toolchain. */
