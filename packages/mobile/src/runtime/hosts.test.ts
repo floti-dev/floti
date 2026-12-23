@@ -536,6 +536,30 @@ test('a host is told once each time the app comes to the front, on the connectio
   expect(world.logged).toEqual([])
 })
 
+test('a host is told that the app is in front though the connection it came back on was dead', async () => {
+  const world = new World()
+  saved(world)
+  world.push = { registration: async () => null, subscribe: () => {}, stand: () => {} }
+  const { hosts } = await open(world)
+  const used = (link: FakeLink) => link.asked.filter(({ channel }) => channel === 'client:used')
+  const old = world.link
+  await old.succeed()
+  used(old)[0]?.answer(null)
+  for (const inFront of [false, true]) {
+    hosts.phoneChanged({ inFront, network: { connected: true, via: 'wifi' } })
+    await settle()
+  }
+  expect(used(old)).toHaveLength(2)
+  await world.clock.step(250)
+  expect(world.links).toHaveLength(2)
+  await world.link.succeed()
+  // The old one is found out only now.
+  used(old)[1]?.fail(new RequestFailed('offline', null, 'gone'))
+  await settle()
+  expect(used(world.link)).toHaveLength(1)
+  expect(used(old)).toHaveLength(2)
+})
+
 test('a removed host is told to send nothing more, and not waited for when it is silent', async () => {
   const world = new World()
   saved(world)

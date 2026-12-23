@@ -39,12 +39,15 @@ export function HostLevelsSheet({ navigation, route }: PageProps<'HostLevels'>) 
   }
   const problem = away ?? refusal
   return (
-    <Sheet title={`Notifications from ${host.name}`} detail="For sessions you chose nothing else for">
+    <Sheet title={`Notifications from ${host.name}`} detail="For sessions without their own choice">
       <Options
         options={levelsOf(null, off)}
         chosen={levels?.level ?? null}
         onChoose={(notifyDefault) => notifyDefault !== null && notifyDefault !== levels?.level && write({ notifyDefault })}
       />
+      <Text size="small" tone="fgSubtle">
+        A session started by another tells you it finished only if you give it Every response.
+      </Text>
       <Island>
         <Toggle
           label="Also notify my phone when I last used Floti on a computer"

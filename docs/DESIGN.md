@@ -1705,8 +1705,9 @@ hand and a small screen need:
   Off, chosen in the session's menu, where the default is marked. A session with
   another than the default has a small bell after its place in the header, struck
   through for Off, and none in a list. Each computer's default is a row under the
-  switch in Settings, and opens a sheet with the levels over Also notify my phone
-  when I last used Floti on a computer. A host without levels has none of it.
+  switch in Settings, and opens a sheet with the levels, a line on sessions that
+  another session started, and Also notify my phone when I last used Floti on a
+  computer. A host without levels has none of it.
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
   (.2, .8, .2, 1), in transform and opacity only, and none for a user who
   asked the phone for less.
