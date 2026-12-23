@@ -1795,6 +1795,7 @@ dependencies = [
  "bytes",
  "floti-host",
  "floti-protocol",
+ "floti-push-open",
  "floti-route",
  "jni 0.22.4",
  "p256",
@@ -1822,6 +1823,19 @@ dependencies = [
  "subtle",
  "thiserror 2.0.21",
  "ts-rs",
+ "zeroize",
+]
+
+[[package]]
+name = "floti-push-open"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "floti-protocol",
+ "floti-push-open",
+ "serde",
+ "serde_json",
+ "tempfile",
  "zeroize",
 ]
 

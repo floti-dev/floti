@@ -73,7 +73,10 @@ async fn a_text_and_an_answer_reach_the_session_over_the_apps_connection_or_thei
         level: NotifyLevel::NeedsMe,
     };
     assert!(!world.was_used());
-    assert_eq!(send(&kept, HOST, &level, &signer).await, Outcome::Done);
+    assert_eq!(
+        send(&kept, HOST, &level, &signer, PATIENCE).await,
+        Outcome::Done
+    );
     eventually("the host hearing of the phone's use", || {
         world.was_used().then_some(())
     })
@@ -85,7 +88,7 @@ async fn a_text_and_an_answer_reach_the_session_over_the_apps_connection_or_thei
         .unwrap()
         .notify;
     assert_eq!(notify.map(|now| now.level), Some(NotifyLevel::NeedsMe));
-    let sent = send(&kept, HOST, &text(session, "/wait"), &signer).await;
+    let sent = send(&kept, HOST, &text(session, "/wait"), &signer, PATIENCE).await;
     assert_eq!(sent, Outcome::Done);
     assert_eq!(world.ssh().times_asked("connect"), logins);
     let (listener, mut activity) = Tells::<Followed>::new();
@@ -98,14 +101,14 @@ async fn a_text_and_an_answer_reach_the_session_over_the_apps_connection_or_thei
         prompt_id: prompt_id.to_owned(),
         answer: PromptAnswer::Deny,
     };
-    let another = send(&kept, HOST, &answer("0123456789abcdef"), &signer).await;
+    let another = send(&kept, HOST, &answer("0123456789abcdef"), &signer, PATIENCE).await;
     assert!(matches!(another, Outcome::Refused { .. }), "{another:?}");
 
     // It is not: a login of their own, over as they are done.
     app.close().await;
     let asking = async {
         loop {
-            match send(&kept, HOST, &answer(&prompt), &signer).await {
+            match send(&kept, HOST, &answer(&prompt), &signer, PATIENCE).await {
                 // The host holds a prompt for a moment, so no key meant for the
                 // one before answers it.
                 Outcome::Refused { reason } if reason.contains("only just opened") => {}
@@ -130,7 +133,7 @@ async fn an_answer_starts_no_host_and_says_that_none_runs() {
     world.stop_host().await;
     let signer = Arc::clone(&phone.keystore) as Arc<dyn SshSigner>;
     let logins = world.ssh().times_asked("connect");
-    let sent = send(&kept, HOST, &text(1, "go on"), &signer).await;
+    let sent = send(&kept, HOST, &text(1, "go on"), &signer, PATIENCE).await;
     let reason = "Floti is not running on studio.".to_owned();
     assert_eq!(sent, Outcome::NotSent { reason });
     assert_eq!(world.ssh().times_asked("connect"), logins);

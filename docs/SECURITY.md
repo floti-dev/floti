@@ -178,7 +178,9 @@ together. The agent tools listener's token and origin rules are in
   change, a removed host goes with it, and it is deleted when the switch goes off.
   The phone's SSH key stays in the keystore, which is asked to sign.
 - Beside it is a file of what was told, so nothing is told twice: ids and times,
-  and no name and no word of a session.
+  and no name and no word of a session. On an iPhone it also keeps the newest
+  messages, sealed as they came, and what opens them there is given the messages'
+  key and the hosts' names and pinned keys, never the phone's device key.
 - A notification shows the agent's last message, what it asks or what it wrote to
   the user. It is private: a lock screen set to hide sensitive content shows only
   that there is one. No message, name or address is logged.

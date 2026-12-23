@@ -28,6 +28,7 @@ async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
 floti-protocol.workspace = true
+floti-push-open.workspace = true
 floti-route.workspace = true
 russh.workspace = true
 serde.workspace = true

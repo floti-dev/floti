@@ -14,6 +14,7 @@ on:
     branches: [main]
     paths:
       - "crates/mobile-core/**"
+      - "crates/push-open/**"
       - "crates/floti-protocol/**"
       - "crates/route/**"
       - "packages/mobile/**"
@@ -28,6 +29,7 @@ on:
   pull_request:
     paths:
       - "crates/mobile-core/**"
+      - "crates/push-open/**"
       - "crates/floti-protocol/**"
       - "crates/route/**"
       - "packages/mobile/**"

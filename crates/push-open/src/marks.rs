@@ -1,9 +1,12 @@
 //! What was told of each session, so a message that comes twice, late or in
 //! another order changes nothing. It is ids and times, with no names and no
-//! words, in a file of its own.
+//! words, in a file of its own. On an iPhone it is the newest messages too, as
+//! they came: sealed.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::fs::File;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
@@ -14,6 +17,41 @@ use serde::{Deserialize, Serialize};
 const MOST_IDS: usize = 200;
 const MOST_SESSIONS: usize = 500;
 
+/// How many places have their newest message kept. A message is up to 3 KB, and
+/// an extension has little memory to read them all into.
+const MOST_KEPT: usize = 50;
+
+/// One message at a time has the marks, in this process.
+static MARKS: Mutex<()> = Mutex::new(());
+
+/// Reads the marks in `file`, gives them to `take` and writes them, with nobody
+/// else at them meanwhile: an iPhone's app and its extension are two processes,
+/// and a message may come to both at once.
+pub(super) fn told<T>(file: &Path, take: impl FnOnce(&mut Marks) -> T) -> T {
+    let _alone = MARKS.lock().unwrap_or_else(PoisonError::into_inner);
+    // iOS ends an app it suspends while it holds a lock on a file it shares, so
+    // this is held for the reading and writing alone. It goes with the file.
+    let _locked = lock(file);
+    let mut marks = Marks::read(file);
+    let taken = take(&mut marks);
+    // Not kept, the worst is that one is told twice.
+    let _ = marks.write(file);
+    taken
+}
+
+/// Waits for the lock on `file`, a file beside it: `file` itself is replaced
+/// as it is written. Without it, the worst is that one is told twice.
+fn lock(file: &Path) -> Option<File> {
+    let beside = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(file.with_extension("lock"))
+        .ok()?;
+    beside.lock().ok()?;
+    Some(beside)
+}
+
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(super) struct Marks {
     /// The messages that came, the newest last.
@@ -21,6 +59,9 @@ pub(super) struct Marks {
     /// The last in each place a notification has, by its host, its session's
     /// number and, for what the agent wrote itself, `/message`.
     sessions: BTreeMap<String, Mark>,
+    /// The newest message in a place, sealed as it came, where it is kept.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    newest: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,14 +97,14 @@ pub(super) enum News {
 }
 
 impl Marks {
-    pub fn read(file: &Path) -> Self {
+    fn read(file: &Path) -> Self {
         let kept = std::fs::read(file).ok();
         kept.and_then(|kept| serde_json::from_slice(&kept).ok())
             .unwrap_or_default()
     }
 
     /// In one step, so a phone that goes off meanwhile has the old or the new.
-    pub fn write(&self, file: &Path) -> std::io::Result<()> {
+    fn write(&self, file: &Path) -> std::io::Result<()> {
         let beside = file.with_extension("new");
         std::fs::write(&beside, serde_json::to_vec(self)?)?;
         std::fs::rename(beside, file)
@@ -80,11 +121,7 @@ impl Marks {
             self.ids.pop_front();
         }
 
-        let own = match message.kind {
-            PushKind::Message => "/message",
-            _ => "",
-        };
-        let session = format!("{host}/{}{own}", message.session);
+        let session = place(host, message);
         let says = Says::of(message);
         let last = self.sessions.get(&session);
         let news = match last {
@@ -102,10 +139,40 @@ impl Marks {
             let oldest = self.sessions.iter().min_by_key(|(_, mark)| mark.at_ms);
             if let Some(oldest) = oldest.map(|(session, _)| session.clone()) {
                 self.sessions.remove(&oldest);
+                self.newest.remove(&oldest);
             }
         }
         news
     }
+
+    /// Keeps `message` from `host`, which came as `sealed` and is now the last
+    /// in its place.
+    pub fn keep(&mut self, host: &str, message: &PushMessage, sealed: &[u8]) {
+        let sealed = STANDARD_NO_PAD.encode(sealed);
+        self.newest.insert(place(host, message), sealed);
+        if self.newest.len() > MOST_KEPT {
+            let at = |place: &String| self.sessions.get(place).map(|mark| mark.at_ms);
+            if let Some(oldest) = self.newest.keys().min_by_key(|place| at(place)).cloned() {
+                self.newest.remove(&oldest);
+            }
+        }
+    }
+
+    /// The message that is the last in the place of `message` from `host`,
+    /// sealed as it came, where it was kept.
+    pub fn newest(&self, host: &str, message: &PushMessage) -> Option<Vec<u8>> {
+        let sealed = self.newest.get(&place(host, message))?;
+        STANDARD_NO_PAD.decode(sealed).ok()
+    }
+}
+
+/// The place `message` from `host` has among the notifications.
+fn place(host: &str, message: &PushMessage) -> String {
+    let own = match message.kind {
+        PushKind::Message => "/message",
+        _ => "",
+    };
+    format!("{host}/{}{own}", message.session)
 }
 
 impl Says {
@@ -243,6 +310,7 @@ mod tests {
             each.id = Bytes(number.to_le_bytes().to_vec());
             each.session = number;
             assert_eq!(marks.take("studio", &each), News::New);
+            marks.keep("studio", &each, b"sealed");
         }
         assert_eq!(
             (marks.ids.len(), marks.sessions.len()),
@@ -250,5 +318,8 @@ mod tests {
         );
         assert!(marks.sessions.contains_key("studio/999"));
         assert!(!marks.sessions.contains_key("studio/499"));
+        assert_eq!(marks.newest.len(), MOST_KEPT);
+        assert!(marks.newest.contains_key("studio/999"));
+        assert!(!marks.newest.contains_key("studio/949"));
     }
 }

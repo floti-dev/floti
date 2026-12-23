@@ -1,0 +1,27 @@
+[package]
+name = "floti-push-open"
+version = "0.1.0"
+description = "Opens what a Floti host sent a phone through its push service, on Android and in an iPhone's notification extension"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "floti_push_open"
+path = "src/lib.rs"
+
+[features]
+# The C function an iPhone's extension calls. The app's own library has no use
+# for it, so it is built only where it is asked for.
+c = []
+
+[dependencies]
+base64.workspace = true
+floti-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+floti-push-open = { path = ".", features = ["c"] }
+tempfile.workspace = true
