@@ -68,27 +68,34 @@ pub struct Registered {
 }
 
 impl Registered {
-    /// The phones `file` holds. With a file that cannot be read there are
-    /// none until they register again, which each does when it connects.
-    pub fn load(file: PathBuf) -> Self {
-        let phones = Native.read(&file).map_or_else(
-            |err| Err(err.to_string()),
-            |bytes| {
-                bytes.map_or(Ok(BTreeMap::new()), |bytes| {
-                    // Why is not said: it could repeat what the file holds.
-                    serde_json::from_slice(&bytes)
-                        .map_err(|_| format!("{} holds no registrations", file.display()))
-                })
-            },
-        );
+    /// The phones `file` holds, those not back in time by `at` taken out of
+    /// it. With a file that cannot be read there are none until they register
+    /// again, which each does when it connects.
+    pub fn load(file: PathBuf, at: u64) -> Self {
+        let phones: std::result::Result<BTreeMap<PublicKey, Phone>, String> =
+            Native.read(&file).map_or_else(
+                |err| Err(err.to_string()),
+                |bytes| {
+                    bytes.map_or(Ok(BTreeMap::new()), |bytes| {
+                        // Why is not said: it could repeat what the file holds.
+                        serde_json::from_slice(&bytes)
+                            .map_err(|_| format!("{} holds no registrations", file.display()))
+                    })
+                },
+            );
         let phones = phones.unwrap_or_else(|why| {
             log_line!("floti host: no phone is told of its sessions until it connects: {why}");
             BTreeMap::new()
         });
-        Self {
+        let away = phones.values().any(|phone| !phone.stands(at));
+        let registered = Self {
             file,
             phones: Mutex::new(phones),
+        };
+        if away && let Err(err) = registered.change(|phones| phones.retain(|_, p| p.stands(at))) {
+            log_line!("floti host: a phone that did not come back is still in its file: {err}");
         }
+        registered
     }
 
     /// Keeps `phone` for `device`, in the place of what it had.
@@ -181,14 +188,14 @@ mod tests {
     fn a_device_has_one_registration_kept_owner_only_through_a_restart() {
         let dirs = TestDirs::new();
         let file = dirs.data.join("push.phones");
-        let kept = Registered::load(file.clone());
+        let kept = Registered::load(file.clone(), 6);
         assert!(!file.exists());
         kept.register(device(1), phone("first", 5)).unwrap();
         kept.register(device(2), phone("other", 5)).unwrap();
         kept.register(device(1), phone("second", 6)).unwrap();
         assert!(Native.owner_only(&file).unwrap());
 
-        let kept = Registered::load(file.clone());
+        let kept = Registered::load(file.clone(), 6);
         assert_eq!(kept.all(6), Phones::from([device(1), device(2)]));
         assert_eq!(kept.get(&device(1), 6), Some(phone("second", 6)));
         // The address before is not the one it has now.
@@ -200,14 +207,14 @@ mod tests {
         assert!(gone("second") && !gone("second"));
         assert!(kept.forget(&device(2)).unwrap());
         assert!(!kept.forget(&device(2)).unwrap());
-        assert!(Registered::load(file).all(6).is_empty());
+        assert!(Registered::load(file, 6).all(6).is_empty());
     }
 
     #[test]
     fn a_phone_that_does_not_come_back_is_forgotten_after_60_days() {
         let dirs = TestDirs::new();
         let file = dirs.data.join("push.phones");
-        let kept = Registered::load(file.clone());
+        let kept = Registered::load(file.clone(), 6);
         kept.register(device(1), phone("away", 5)).unwrap();
         assert_eq!(kept.all(5 + KEPT_MS - 1).len(), 1);
         assert!(kept.all(5 + KEPT_MS).is_empty());
@@ -215,8 +222,13 @@ mod tests {
         // The next one to register takes it out of the file.
         kept.register(device(2), phone("here", 5 + KEPT_MS))
             .unwrap();
-        let text = std::fs::read_to_string(file).unwrap();
-        assert!(text.contains("here") && !text.contains("away"));
+        let text = || std::fs::read_to_string(&file).unwrap();
+        assert!(text().contains("here") && !text().contains("away"));
+        // So does the host's next start.
+        Registered::load(file.clone(), 4 + 2 * KEPT_MS);
+        assert!(text().contains("here"));
+        Registered::load(file.clone(), 5 + 2 * KEPT_MS);
+        assert!(!text().contains("here"));
     }
 
     #[test]
@@ -232,7 +244,7 @@ mod tests {
         let dirs = TestDirs::new();
         let file = dirs.data.join("push.phones");
         std::fs::write(&file, "{\"broken").unwrap();
-        let kept = Registered::load(file);
+        let kept = Registered::load(file, 1);
         assert!(kept.all(1).is_empty());
         kept.register(device(1), phone("again", 1)).unwrap();
         assert_eq!(kept.all(1).len(), 1);

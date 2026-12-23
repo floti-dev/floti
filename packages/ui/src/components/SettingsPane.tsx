@@ -24,6 +24,9 @@ import {
   type ArchiveStats,
   browserSearchName,
   BROWSER_SEARCH_ENGINES,
+  NOTIFY_LEVEL_LABELS,
+  NOTIFY_LEVELS,
+  type NotifyLevel,
   type BrowserReach,
   type BrowserSearch,
   type DetectedShell,
@@ -308,6 +311,9 @@ export interface SettingsPaneProps {
   /** The agent CLI the launchers start on until another is picked (`defaultBackend`), kept on this device. */
   defaultBackend: string
   onDefaultBackendChange: (next: string) => void
+  /** What a phone is told of a session nobody chose a level for, kept on the shown host. */
+  notifyDefault: NotifyLevel
+  onNotifyDefaultChange: (next: NotifyLevel) => void
   /** Reopen what a crash took without asking. Also ticked from the offer itself. */
   restoreWithoutAsking: boolean
   onRestoreWithoutAskingChange: (next: boolean) => void
@@ -486,6 +492,8 @@ export function SettingsPane({
   onShowChildrenInParentTabChange,
   defaultBackend,
   onDefaultBackendChange,
+  notifyDefault,
+  onNotifyDefaultChange,
   restoreWithoutAsking,
   onRestoreWithoutAskingChange,
   quitSessions,
@@ -637,6 +645,8 @@ export function SettingsPane({
           agents={agents}
           defaultBackend={defaultBackend}
           onDefaultBackendChange={onDefaultBackendChange}
+          notifyDefault={notifyDefault}
+          onNotifyDefaultChange={onNotifyDefaultChange}
           restore={restoreWithoutAsking}
           onRestoreChange={onRestoreWithoutAskingChange}
           inParentTab={showChildrenInParentTab}
@@ -2011,13 +2021,15 @@ export function defaultBackendChoices(
 /**
  * What this desktop does with the sessions it starts: after a crash, in a
  * parent's tab, and when it quits; and this PC's host, which they run in.
- * Its first row, the default agent CLI, is the shown host's own and lists
- * that host's installed agent CLIs.
+ * Its first two rows, the default agent CLI and phone notifications, are the
+ * shown host's own.
  */
 function SessionsGroup({
   agents,
   defaultBackend,
   onDefaultBackendChange,
+  notifyDefault,
+  onNotifyDefaultChange,
   restore,
   onRestoreChange,
   inParentTab,
@@ -2030,6 +2042,8 @@ function SessionsGroup({
   agents: readonly AgentSetup[] | null
   defaultBackend: string
   onDefaultBackendChange: (next: string) => void
+  notifyDefault: NotifyLevel
+  onNotifyDefaultChange: (next: NotifyLevel) => void
   restore: boolean
   onRestoreChange: (next: boolean) => void
   inParentTab: boolean
@@ -2051,6 +2065,20 @@ function SessionsGroup({
           {defaultBackendChoices(agents, defaultBackend).map((choice) => (
             <option key={choice.id} value={choice.id}>
               {choice.label}
+            </option>
+          ))}
+        </Select>
+      </Row>
+      <Row label={labelOf('notifyDefault')} hint={hintOf('notifyDefault')}>
+        <Select
+          value={notifyDefault}
+          label={labelOf('notifyDefault')}
+          data-settings-notify-default={notifyDefault}
+          onChange={(value) => onNotifyDefaultChange(NOTIFY_LEVELS.find((level) => level === value) ?? notifyDefault)}
+        >
+          {NOTIFY_LEVELS.map((level) => (
+            <option key={level} value={level}>
+              {NOTIFY_LEVEL_LABELS[level]}
             </option>
           ))}
         </Select>

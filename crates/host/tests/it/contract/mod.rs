@@ -154,3 +154,11 @@ contract_suite!(claude_code, super::subjects::ClaudeCode);
 contract_suite!(other_agent, super::subjects::OtherAgentSubject);
 contract_suite!(codex, super::subjects::Codex);
 contract_suite!(antigravity, super::subjects::Antigravity);
+
+/// On one backend: each calls Floti's tools and ends its turns in scenarios of
+/// its own, and what a phone is told of that is the host's alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_an_agent_writes_reaches_a_phone_in_place_of_its_turns_end_and_a_lower_level_is_kept_to()
+ {
+    scenarios::agent_notifies_its_user::<subjects::ClaudeCode>().await;
+}

@@ -141,6 +141,8 @@ function base(): SettingsPaneProps {
     onShowChildrenInParentTabChange: vi.fn(),
     defaultBackend: 'claude-code',
     onDefaultBackendChange: vi.fn(),
+    notifyDefault: 'every',
+    onNotifyDefaultChange: vi.fn(),
     restoreWithoutAsking: false,
     onRestoreWithoutAskingChange: vi.fn(),
     quitSessions: 'end',

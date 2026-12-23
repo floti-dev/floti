@@ -257,6 +257,16 @@
         "$ref": "#/$defs/CarryMerged"
       }
     },
+    "client:used": {
+      "capability": null,
+      "kind": "request",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
     "config:effective": {
       "capability": null,
       "kind": "request",
@@ -1582,6 +1592,16 @@
       },
       "response": {
         "$ref": "#/$defs/RestoreSessionsResult"
+      }
+    },
+    "session:setNotify": {
+      "capability": null,
+      "kind": "request",
+      "request": {
+        "$ref": "#/$defs/SetNotifyRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/SessionRecord"
       }
     },
     "session:size": {
@@ -7226,6 +7246,14 @@
             "null"
           ]
         },
+        "notifyDefault": {
+          "$ref": "#/$defs/NotifyLevel",
+          "default": "every"
+        },
+        "notifyFromComputer": {
+          "default": false,
+          "type": "boolean"
+        },
         "pinnedProjects": {
           "items": {
             "type": "string"
@@ -7377,6 +7405,22 @@
         "firstRunCompletedAt": {
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "notifyDefault": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotifyLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notifyFromComputer": {
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -8386,6 +8430,22 @@
         },
         {
           "const": "starts",
+          "type": "string"
+        }
+      ]
+    },
+    "NotifyLevel": {
+      "oneOf": [
+        {
+          "const": "every",
+          "type": "string"
+        },
+        {
+          "const": "needsMe",
+          "type": "string"
+        },
+        {
+          "const": "off",
           "type": "string"
         }
       ]
@@ -11848,6 +11908,25 @@
       ],
       "type": "object"
     },
+    "SessionNotifyLevel": {
+      "properties": {
+        "defaultLevel": {
+          "$ref": "#/$defs/NotifyLevel"
+        },
+        "isDefault": {
+          "type": "boolean"
+        },
+        "level": {
+          "$ref": "#/$defs/NotifyLevel"
+        }
+      },
+      "required": [
+        "level",
+        "isDefault",
+        "defaultLevel"
+      ],
+      "type": "object"
+    },
     "SessionPictureRequest": {
       "properties": {
         "body": {
@@ -12131,6 +12210,16 @@
         },
         "name": {
           "type": "string"
+        },
+        "notify": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionNotifyLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "outlive": {
           "type": "boolean"
@@ -12428,6 +12517,29 @@
       },
       "required": [
         "watching"
+      ],
+      "type": "object"
+    },
+    "SetNotifyRequest": {
+      "properties": {
+        "level": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NotifyLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "session": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session"
       ],
       "type": "object"
     },

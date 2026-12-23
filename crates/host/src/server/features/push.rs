@@ -2,8 +2,8 @@
 //! sessions while they are not connected.
 //!
 //! The work is [`Push`]'s. This gives it the settings' relay, which session is
-//! which and who is looking at it, and turns an activity pass into what its
-//! rules read.
+//! which, how much of it is told and who is looking at it, and turns an
+//! activity pass into what its rules read.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -46,11 +46,23 @@ impl PushChannels {
             }),
         );
         let settings = &context.workspace.settings;
-        if let Ok(now) = settings.read() {
+        let now = settings.read().ok();
+        if let Some(now) = &now {
             push.follow(&now.push_relay);
         }
         let following = push.clone();
-        settings.on_change(move |settings| following.follow(&settings.push_relay));
+        let hosted = Arc::downgrade(&context.hosted);
+        let default = Mutex::new(now.map(|now| now.notify_default));
+        settings.on_change(move |settings| {
+            following.follow(&settings.push_relay);
+            let mut default = default.lock().unwrap_or_else(PoisonError::into_inner);
+            if default.replace(settings.notify_default) != Some(settings.notify_default) {
+                following.levels_changed();
+                if let Some(hosted) = hosted.upgrade() {
+                    hosted.notify_moved();
+                }
+            }
+        });
         Ok(Self {
             push,
             hosted: Arc::clone(&context.hosted),
@@ -109,9 +121,8 @@ impl Sessions for HostSessions {
     fn who(&self, session: u64) -> Option<Who> {
         let hosted = self.hosted.upgrade()?;
         let record = hosted.record(session_id(session)?).ok()?;
-        if record.command.is_some() {
-            return None;
-        }
+        // Only a command's says no level.
+        let level = record.notify?.level;
         let own = record.parent_id.is_none();
         let given = |name: &Option<String>| name.clone().filter(|name| !name.trim().is_empty());
         let name = given(&record.label)
@@ -124,7 +135,7 @@ impl Sessions for HostSessions {
             name,
             agent: record.backend,
             folder: last_name(&record.cwd).to_owned(),
-            own,
+            level,
             read,
         })
     }

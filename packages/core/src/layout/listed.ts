@@ -1,21 +1,26 @@
-import type { ChildReport } from '../types'
+import type { ChildReport, SessionNotifyLevel } from '../types'
 import { sameReport } from './familyReport'
 
 /**
  * What the host's listing keeps current on a session a window already holds:
  * what a child last told its parent, what the session's agent says it is
- * doing, and whether a stopped child is kept under its parent. Each comes and
- * goes with the session's turns or a person's Remove, so each listing is the
+ * doing, whether a stopped child is kept under its parent, and what the user's
+ * phones are told of the session. Each comes and goes with the session's turns,
+ * a person's Remove or what another device chose, so each listing is the
  * word on them, while the rest of a held row stays as the window has it.
  */
 export interface ListedFacts {
   lastReport?: ChildReport
   title?: string
   kept?: boolean
+  notify?: SessionNotifyLevel
 }
 
+const sameNotify = (a: SessionNotifyLevel | undefined, b: SessionNotifyLevel | undefined): boolean =>
+  a?.level === b?.level && a?.isDefault === b?.isDefault && a?.defaultLevel === b?.defaultLevel
+
 /**
- * `known` with the report, title and kept `fresh` carries: the very same row
+ * `known` with the report, title, kept and notify `fresh` carries: the very same row
  * when they agree, and a copy that takes them (or goes without one) when they
  * do not. Nothing else of `known` is touched, because a window may hold facts
  * about the row that the host's listing has not caught up with, such as a name
@@ -25,7 +30,8 @@ export function withListedOf<T extends ListedFacts>(known: T, fresh: ListedFacts
   if (
     sameReport(known.lastReport, fresh.lastReport) &&
     known.title === fresh.title &&
-    (known.kept === true) === (fresh.kept === true)
+    (known.kept === true) === (fresh.kept === true) &&
+    sameNotify(known.notify, fresh.notify)
   ) {
     return known
   }
@@ -36,6 +42,8 @@ export function withListedOf<T extends ListedFacts>(known: T, fresh: ListedFacts
   else next.title = fresh.title
   if (fresh.kept === true) next.kept = true
   else delete next.kept
+  if (fresh.notify === undefined) delete next.notify
+  else next.notify = fresh.notify
   return next
 }
 
@@ -53,7 +61,7 @@ export function unlistedOf<T extends ListedFacts>(known: T): T {
 }
 
 /**
- * The rows `current` holds, each taking the report, title and kept its row in
+ * The rows `current` holds, each taking the report, title, kept and notify its row in
  * `listed` carries, or null when none changed on any row, so the sessions a
  * window keeps are not replaced (and everything drawn from them redrawn) by a
  * listing that said nothing new. A row `current` holds that `listed` does not

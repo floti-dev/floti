@@ -31,6 +31,7 @@ import type {
   HistoryPage,
   HistoryProject,
   HistoryPrompt,
+  NotifyLevel,
   HistoryQuery,
   HistorySession,
   HistorySummary,
@@ -405,6 +406,12 @@ export interface OpenBackgroundRequest extends BackgroundSessionRequest {
 export interface RenameSessionRequest {
   id: number
   label: string | null
+}
+
+/** What the user's phones are told of a session from now on; null follows the host's default. */
+export interface SetNotifyRequest {
+  session: number
+  level: NotifyLevel | null
 }
 
 /**
@@ -1430,6 +1437,12 @@ export interface IpcRequests {
    * validator normalised cannot drift from what was stored.
    */
   'session:rename': { request: RenameSessionRequest; response: SessionRecord }
+  /**
+   * Chooses what the user's phones are told of a session. The host keeps it
+   * for every device and answers with the row as it now is; rejects with its
+   * sentence when it was not kept.
+   */
+  'session:setNotify': { request: SetNotifyRequest; response: SessionRecord }
   /**
    * Shows a session its agent runs in the background in a new tab, in the
    * session's folder: the tab runs the agent's own attach (`claude attach
@@ -2490,6 +2503,7 @@ export const REQUEST_CHANNELS = Object.keys({
   'sessions:overview': true,
   'sessions:resources': true,
   'session:rename': true,
+  'session:setNotify': true,
   'session:openBackground': true,
   'session:stopBackground': true,
   'pterm:open': true,

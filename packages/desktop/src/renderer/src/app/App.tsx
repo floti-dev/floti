@@ -329,6 +329,11 @@ import {
   useNow,
 } from "./sessionView";
 import {
+  KEEP_RUNNING,
+  notifyChoice,
+  sessionTabMenu,
+} from "./sessionTabMenu";
+import {
   DocumentModeSwitch,
   DocumentTab,
   documentKind,
@@ -634,8 +639,6 @@ function pluginPageTitle(
 /** The session id inside a `session:12` tab id. */
 const sessionIdOf = (id: string): number => Number(id.slice("session:".length));
 
-/** The session tab menu's Close tab, keep running. */
-const KEEP_RUNNING = "keep-running";
 /** Every host's bridge, for the question a host asks before a running session's tab closes. */
 const HOST_BRIDGES = { each: eachHostBridge, bridgeFor };
 
@@ -2894,27 +2897,44 @@ export function App(): JSX.Element {
     },
     [open],
   );
-  /** A tab's menu: a running session's offers Close tab, keep running. */
+  /** The session a tab ref names, as this window has it. */
+  const sessionOfRef = useCallback(
+    (ref: { id: number; host: string }): SessionRecord | undefined =>
+      ref.host === LOCAL_HOST_KEY
+        ? sessionsById.get(ref.id)
+        : remoteSessionOf(ref.host, ref.id),
+    [sessionsById, remoteSessionOf],
+  );
   const tabMenuFor = useCallback(
     (tab: string): MenuEntry[] => {
       const ref = sessionTabRef(tab);
-      if (ref === null) return [];
-      const record =
-        ref.host === LOCAL_HOST_KEY
-          ? sessionsById.get(ref.id)
-          : remoteSessionOf(ref.host, ref.id);
-      return record?.status === "running"
-        ? [{ kind: "item", id: KEEP_RUNNING, label: "Close tab, keep running" }]
-        : [];
+      return ref === null ? [] : sessionTabMenu(sessionOfRef(ref));
     },
-    [sessionTabRef, sessionsById, remoteSessionOf],
+    [sessionTabRef, sessionOfRef],
   );
+  /** Why the last choice in a tab's Notifications was not kept. */
+  const [notifyError, setNotifyError] = useState<string | null>(null);
+  const setSessionNotify = sessionState.setNotify;
   const onTabMenu = useCallback(
     (tab: string, item: string) => {
       const ref = sessionTabRef(tab);
-      if (item === KEEP_RUNNING && ref !== null) keepRunning(ref.id, ref.host);
+      if (ref === null) return;
+      if (item === KEEP_RUNNING) {
+        keepRunning(ref.id, ref.host);
+        return;
+      }
+      const level = notifyChoice(sessionOfRef(ref), item);
+      if (level === undefined) return;
+      setNotifyError(null);
+      const kept =
+        ref.host === LOCAL_HOST_KEY
+          ? setSessionNotify(ref.id, level)
+          : bridgeFor(ref.host)
+              .invoke("session:setNotify", { session: ref.id, level })
+              .then((record) => adoptThere(ref.host, record));
+      kept.catch((error: unknown) => setNotifyError(readable(error)));
     },
-    [keepRunning, sessionTabRef],
+    [keepRunning, sessionTabRef, sessionOfRef, setSessionNotify, adoptThere],
   );
 
   const closeAny = useCallback(
@@ -5630,6 +5650,10 @@ export function App(): JSX.Element {
         onDefaultBackendChange={(defaultBackend) =>
           writeHostSettings({ defaultBackend })
         }
+        notifyDefault={kept.notifyDefault}
+        onNotifyDefaultChange={(notifyDefault) =>
+          writeHostSettings({ notifyDefault })
+        }
         onShowChildrenInParentTabChange={(showChildrenInParentTab) =>
           writeSettings({ showChildrenInParentTab })
         }
@@ -7059,7 +7083,13 @@ export function App(): JSX.Element {
             failed: true,
             dismiss: () => setStopHostError(null),
           }
-        : !newSession.open && newTab === null && newSession.error !== null
+        : notifyError !== null
+          ? {
+              text: notifyError,
+              failed: true,
+              dismiss: () => setNotifyError(null),
+            }
+          : !newSession.open && newTab === null && newSession.error !== null
           ? {
               text: newSession.error,
               failed: true,

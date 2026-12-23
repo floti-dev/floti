@@ -14,7 +14,9 @@ use crate::capability::Capability;
 use crate::channel::{
     Catalogue, ChannelKind, EventChannel, RequestChannel, StreamChannel, from_payload, to_payload,
 };
-use crate::channels::common::{ChildReport, EndedBy, LaunchedAs, SessionStatus};
+use crate::channels::common::{
+    ChildReport, EndedBy, LaunchedAs, SessionNotifyLevel, SessionStatus,
+};
 use crate::frame::{FrameDecoder, encode_frame};
 use crate::message::{Event, Message, Request, Response, Snapshot, StreamData, StreamOpen};
 
@@ -36,6 +38,7 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("session:list", REQUEST, None),
     ("session:endings", REQUEST, None),
     ("session:rename", REQUEST, None),
+    ("session:setNotify", REQUEST, None),
     ("session:openBackground", REQUEST, None),
     ("session:stopBackground", REQUEST, None),
     ("session:remove", REQUEST, None),
@@ -212,6 +215,7 @@ where
 
 fn record(id: u64) -> SessionRecord {
     SessionRecord {
+        notify: None,
         id,
         name: "floti-3".into(),
         label: Some("PR review".into()),
@@ -626,6 +630,15 @@ fn session_requests_and_answers_round_trip_over_cbor() {
         },
         record(12),
     );
+    for level in [None, Some(NotifyLevel::NeedsMe)] {
+        exchange::<SessionSetNotify>(
+            SetNotifyRequest { session: 12, level },
+            SessionRecord {
+                notify: Some(SessionNotifyLevel::of(level, NotifyLevel::Every, true)),
+                ..record(12)
+            },
+        );
+    }
     exchange::<SessionOpenBackground>(
         OpenBackgroundRequest {
             backend: BackendId::claude_code(),

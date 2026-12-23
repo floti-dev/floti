@@ -155,18 +155,22 @@ impl SessionLedger for Mutex<Store> {
                 )
             })?;
         // A session that resumes a conversation starts with the title the
-        // newest row in that conversation had: it is the same work.
+        // newest row in that conversation had, and is told of on phones as
+        // that one was: it is the same work.
         let id = store
             .connection()
             .query_row(
                 "INSERT INTO sessions (name, cwd, argv, claude_session_id, backend, \
                  project_path, profile_id, permission_mode, branch, parent_session_id, \
                  parent_conversation_id, child_name, agent, command, outlive, can_start, \
-                 child_worktree, remote_control_name, launched_as, title, status) \
+                 child_worktree, remote_control_name, launched_as, title, notify_level, status) \
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, \
                  ?16, ?17, ?18, ?19, \
                  (SELECT title FROM sessions AS earlier WHERE ?4 IS NOT NULL \
                   AND earlier.title IS NOT NULL \
+                  AND (earlier.claude_session_id = ?4 OR earlier.last_claude_session_id = ?4) \
+                  ORDER BY earlier.id DESC LIMIT 1), \
+                 (SELECT notify_level FROM sessions AS earlier WHERE ?4 IS NOT NULL \
                   AND (earlier.claude_session_id = ?4 OR earlier.last_claude_session_id = ?4) \
                   ORDER BY earlier.id DESC LIMIT 1), \
                  'running') RETURNING id",

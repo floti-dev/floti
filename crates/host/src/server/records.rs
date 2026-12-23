@@ -13,7 +13,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use floti_protocol::BackendId;
-use floti_protocol::channels::common::{EndedBy, PermissionMode, SessionRecord, SessionStatus};
+use floti_protocol::channels::common::{
+    EndedBy, NotifyLevel, PermissionMode, SessionNotifyLevel, SessionRecord, SessionStatus,
+};
 use floti_protocol::channels::sessions::{HistorySession, Profile};
 use rusqlite::{OptionalExtension, Row, params};
 use tokio::sync::broadcast;
@@ -38,7 +40,8 @@ const RECORD_COLUMNS: &str = "id, name, label, cwd, branch, project_path, profil
      parent_session_id, \
      (SELECT coalesce(nullif(parent.label, ''), parent.name) FROM sessions AS parent \
       WHERE parent.id = sessions.parent_session_id), \
-     agent, stopped, command, outlive, permission_mode, title, stopped_by, kept, launched_as";
+     agent, stopped, command, outlive, permission_mode, title, stopped_by, kept, launched_as, \
+     notify_level, (SELECT value FROM app_settings WHERE key = 'notifyDefault')";
 
 /// The backend a row ran on, from its `backend` column.
 ///
@@ -611,7 +614,12 @@ fn named<T: serde::de::DeserializeOwned>(text: Option<String>) -> Option<T> {
 
 /// How a permission mode is stored: by its protocol name.
 pub(crate) fn permission_mode_name(mode: PermissionMode) -> String {
-    serde_json::to_value(mode)
+    name_of(mode)
+}
+
+/// The protocol's name for `value`, as [`named`] reads it.
+fn name_of(value: impl serde::Serialize) -> String {
+    serde_json::to_value(value)
         .ok()
         .and_then(|value| value.as_str().map(str::to_owned))
         .unwrap_or_default()
@@ -727,6 +735,20 @@ pub(crate) fn set_title(store: &Store, id: SessionId, title: &str) -> Result<boo
     Ok(changed > 0)
 }
 
+/// Sets what the user's phones are told of session `id`, or has it follow the
+/// default with `None`. False when there is no such row, or a command runs in
+/// it, which nobody is told of.
+pub(crate) fn set_notify(store: &Store, id: SessionId, level: Option<NotifyLevel>) -> Result<bool> {
+    let changed = store
+        .connection()
+        .execute(
+            "UPDATE sessions SET notify_level = ?2 WHERE id = ?1 AND trim(coalesce(command, '')) = ''",
+            params![id.0, level.map(name_of)],
+        )
+        .map_err(sql("choose a session's notifications"))?;
+    Ok(changed > 0)
+}
+
 /// Session `id` is in `conversation_id` now: the one it started in, for an
 /// agent that names its conversation only once it runs, or a cleared
 /// conversation. A restore reopens this one, and a row with no conversation
@@ -824,6 +846,18 @@ fn record_from(row: &Row<'_>) -> rusqlite::Result<SessionRecord> {
         let agent = agent.trim();
         (!agent.is_empty()).then(|| agent.to_owned())
     });
+    let command = row
+        .get::<_, Option<String>>(19)?
+        .filter(|line| !line.trim().is_empty());
+    let parent_id = row.get::<_, Option<i64>>(15)?.map(unsigned);
+    // The setting is JSON, as each is; a level this host cannot read is none.
+    let default = row
+        .get::<_, Option<String>>(27)?
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default();
+    let chosen = named(row.get(26)?);
+    let notify =
+        (command.is_none()).then(|| SessionNotifyLevel::of(chosen, default, parent_id.is_none()));
     Ok(SessionRecord {
         id: unsigned(row.get::<_, i64>(0)?),
         name: row.get(1)?,
@@ -851,7 +885,7 @@ fn record_from(row: &Row<'_>) -> rusqlite::Result<SessionRecord> {
         // signed value (-1073741819) is what PowerShell's `$LASTEXITCODE`
         // says, so the record keeps the low 32 bits and never clamps.
         exit_code: row.get::<_, Option<i64>>(13)?.map(|code| code as i32),
-        parent_id: row.get::<_, Option<i64>>(15)?.map(unsigned),
+        parent_id,
         parent_name: row.get(16)?,
         agent,
         stopped: row.get(18)?,
@@ -867,9 +901,8 @@ fn record_from(row: &Row<'_>) -> rusqlite::Result<SessionRecord> {
         launched_as: row
             .get::<_, Option<String>>(25)?
             .and_then(|json| serde_json::from_str(&json).ok()),
-        command: row
-            .get::<_, Option<String>>(19)?
-            .filter(|line| !line.trim().is_empty()),
+        command,
+        notify,
         last_report: None,
         outlive: row.get(20)?,
         permission_mode: row

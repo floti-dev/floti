@@ -32,7 +32,7 @@ use floti_protocol::channels::sessions::{
     PtermOpenRequest, PtermOpened, RenameSessionRequest, RestorableSession, RestoreOffer,
     RestoreSessionsRequest, RestoreSessionsResult, RestoredSession, ResumeSessionRequest,
     ResumedSession, SessionEnding, SessionResizeRequest, SessionTakeSizeRequest, SessionToRestore,
-    StartSessionRequest, UnrestoredSession,
+    SetNotifyRequest, StartSessionRequest, UnrestoredSession,
 };
 use floti_protocol::noise::PublicKey;
 use floti_protocol::{BackendId, Knowable, WorkspacePart};
@@ -147,6 +147,8 @@ pub(crate) struct Hosted {
     /// listed with its row, so a title moves the activity a client re-lists
     /// on, as a child's report does.
     title_revision: AtomicU64,
+    /// How many times what phones are told of a session has changed.
+    notify_revision: AtomicU64,
     /// How many times a stopped child stopped being kept, by a resume or a
     /// person's Remove, for the same reason: a client lists whether a child
     /// is kept with its row.
@@ -287,6 +289,7 @@ impl Hosted {
             held_distros: AtomicUsize::new(0),
             reachable: AtomicBool::new(false),
             title_revision: AtomicU64::new(0),
+            notify_revision: AtomicU64::new(0),
             kept_revision: AtomicU64::new(0),
             reopening: Mutex::new(()),
             occupancy: watch::Sender::new(Occupancy::default()),
@@ -1495,6 +1498,35 @@ impl Hosted {
     /// How many times an agent has titled its session since the host started.
     pub fn title_revision(&self) -> u64 {
         self.title_revision.load(Ordering::SeqCst)
+    }
+
+    /// Chooses what the user's phones are told of a session, or has it follow
+    /// the default again. The row keeps it, so it outlasts this host and goes
+    /// on with the conversation.
+    pub fn set_notify(
+        &self,
+        request: SetNotifyRequest,
+    ) -> std::result::Result<SessionRecord, String> {
+        let unknown = || "That session is not in this database, or runs a command.".to_owned();
+        let id = session_id(request.session).ok_or_else(unknown)?;
+        let kept = records::set_notify(&self.ledger.store(), id, request.level)
+            .map_err(|err| err.to_string())?;
+        if !kept {
+            return Err(unknown());
+        }
+        self.notify_moved();
+        self.record(id).map_err(|err| err.to_string())
+    }
+
+    /// What phones are told of some session has changed: its own level or the
+    /// default.
+    pub fn notify_moved(&self) {
+        self.notify_revision.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// How many times that has happened since the host started.
+    pub fn notify_revision(&self) -> u64 {
+        self.notify_revision.load(Ordering::SeqCst)
     }
 
     /// How many times a stopped child stopped being kept since the host

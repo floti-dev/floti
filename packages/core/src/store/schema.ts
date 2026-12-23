@@ -173,6 +173,13 @@ export const sessions = sqliteTable(
      * conversation starts with the title its last row had.
      */
     title: text('title'),
+    /**
+     * What the user's phones are told of the session (`NotifyLevel`), or null
+     * while nobody chose that and it follows the host's `notifyDefault`. Only
+     * the Floti host writes it, and a session that resumes a conversation
+     * starts with what its last row had.
+     */
+    notifyLevel: text('notify_level'),
     cwd: text('cwd').notNull(),
     /**
      * The git branch `cwd` was on **when this session was spawned**, or null for

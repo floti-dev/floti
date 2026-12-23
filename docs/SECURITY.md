@@ -247,8 +247,8 @@ together. The agent tools listener's token and origin rules are in
 - Each message is sealed on the host with Noise (`Noise_K`) from the host's key
   to the phone's. Only the phone can open it, and it can tell which of its hosts
   sent it. What it holds, all of it sealed: the session's name, agent and
-  folder's name, what the agent said last or asks, and what a prompt can be
-  answered with.
+  folder's name, what the agent said last, asks or wrote to the user
+  (`notify_user`), and what a prompt can be answered with.
 - The push relay sees the computer's address, the phone's push address, the
   size of a message, when it was sent and whether it is urgent. Google sees the
   same but for the computer's address: to it, messages come from the relay.

@@ -51,7 +51,8 @@ pub struct PushMessage {
     /// When it happened, by the host's clock. Of two messages about one
     /// session the later has the higher. One that only says more of what an
     /// earlier one told has the same, and its own `id`: a phone puts it in
-    /// that one's place without alerting again.
+    /// that one's place without alerting again. A
+    /// [`Message`](PushKind::Message) is older or newer only than another.
     pub at_ms: u64,
     /// The host's number for the session (`hostSessionId`).
     pub session: u64,
@@ -64,7 +65,8 @@ pub struct PushMessage {
     pub kind: PushKind,
     /// For `needsYou`, what it asks, as one says it: "Wants to run …" with
     /// the whole command, or "Waiting on a question". For `finished`, the
-    /// agent's last message, where it was there in time.
+    /// agent's last message, where it was there in time. For `message`, what
+    /// the agent wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     /// Whether there was more of `text`.
@@ -81,8 +83,14 @@ pub struct PushMessage {
 pub enum PushKind {
     NeedsYou,
     Finished,
-    /// What the phone was told of is over: the notification goes.
+    /// What the phone was told of is over: the notification goes, but not one
+    /// a `message` made.
     Gone,
+    /// The agent wrote to the user itself (`notify_user`). It has a place of
+    /// its own beside the session's other notification: only a later one
+    /// takes it, and the user opening the session ends it. A phone that has
+    /// the session open is sent it too, and has nothing to show.
+    Message,
 }
 
 /// A prompt a phone may answer.
