@@ -4394,12 +4394,14 @@ async fn s12_where_a_wait_cannot_hold_a_send_with_wait_answers_at_once_with_that
     assert!(heard.events().is_empty(), "{heard:?}");
     world.took(&target, "go").await;
 
-    // With the target's news unseen it comes with the send, and only it.
+    // With the target's news unseen it comes with the send, and only it. The
+    // turn the send gives lasts until it is released, so its end is no news
+    // yet.
     target.report("done", "target words").await.done();
     let mut sent = parent
         .open(
             "agents_send",
-            json!({ "child": "target", "text": "more", "wait": true }),
+            json!({ "child": "target", "text": "/busy hold", "wait": true }),
         )
         .await;
     let heard = Heard(sent.called().await.done());
@@ -4408,7 +4410,9 @@ async fn s12_where_a_wait_cannot_hold_a_send_with_wait_answers_at_once_with_that
     assert_eq!(rest.events(), ["bystander:report"], "{rest:?}");
 
     // From the shell the same: the command prints the child and its news.
-    // Once the turn `more` gave has ended, the text is typed at once.
+    // Once the turn that send gave has ended, the text is typed at once.
+    world.took(&target, "/busy hold").await;
+    world.release(&target).await;
     world.calm(&parent, &["target"]).await;
     target.report("done", "from the shell").await.done();
     let ran = world
