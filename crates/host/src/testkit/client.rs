@@ -231,6 +231,7 @@ impl TestClient {
                 backends: Vec::new(),
                 away: false,
                 device: None,
+                computer: None,
             },
         };
         client

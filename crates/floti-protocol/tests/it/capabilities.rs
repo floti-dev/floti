@@ -24,6 +24,7 @@ fn host() -> HostIdentity {
         protocol: PROTOCOL_VERSION,
         host_version: "0.1.0".into(),
         backends: Vec::new(),
+        computer: Some("Build box".into()),
     }
 }
 

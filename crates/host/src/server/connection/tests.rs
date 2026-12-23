@@ -463,6 +463,7 @@ fn identity() -> HostIdentity {
         protocol: PROTOCOL_VERSION,
         host_version: "0.0.0".to_owned(),
         backends: Vec::new(),
+        computer: None,
     }
 }
 
