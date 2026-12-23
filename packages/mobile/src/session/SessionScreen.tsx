@@ -7,7 +7,7 @@ import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
 import { Icon } from '../components/Icon'
 import { Loading } from '../components/Loading'
-import { STATE_TONES, STATE_WORDS } from '../components/Marks'
+import { STATE_WORDS, StateDot } from '../components/Marks'
 import { PageHeader } from '../components/PageHeader'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
@@ -18,7 +18,7 @@ import type { PageProps, RootParams } from '../navigation/types'
 import { LEVEL_NAMES } from '../notify/levels'
 import { useSeen } from '../notify/useSeen'
 import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
-import { makeStyles, space, useReducedMotion, useTheme } from '../theme'
+import { makeStyles, space, useReducedMotion } from '../theme'
 import { Away } from './Away'
 import { Chat } from './chat/Chat'
 import { Composer } from './chat/Composer'
@@ -220,14 +220,12 @@ function NoConversation({ phase, online, live, ended, session, onTerminal }: NoC
       action={
         online && (
           <>
-            <Button small icon="terminal" label="Open the terminal" onPress={onTerminal} />
+            <Button small icon="terminal" label="Open terminal" onPress={onTerminal} />
             {live && session && <StatusLine session={session} />}
           </>
         )
       }
-    >
-      You can still use the terminal.
-    </Empty>
+    />
   )
 }
 
@@ -237,8 +235,6 @@ function NoConversation({ phase, online, live, ended, session, onTerminal }: NoC
  */
 function Place({ session, children }: { session: HostSession | null; children: string }) {
   const styles = useStyles()
-  const { colors } = useTheme()
-  const tone = session && (session.command === null ? STATE_TONES[session.state] : 'success')
   const chosen = session?.notify && !session.notify.isDefault ? session.notify.level : null
   const words = [session && STATE_WORDS[session.state], children, chosen && `Notifications: ${LEVEL_NAMES[chosen]}`]
   return (
@@ -247,7 +243,7 @@ function Place({ session, children }: { session: HostSession | null; children: s
       accessibilityLabel={words.filter(Boolean).join(', ')}
       style={styles.place}
     >
-      {tone && <View style={[styles.dot, { backgroundColor: colors[tone] }]} />}
+      {session && <StateDot session={session} {...(session.command !== null && { tone: 'success' })} />}
       <Text size="meta" tone="fgSubtle" numberOfLines={1} style={styles.placeText}>
         {children}
       </Text>
@@ -322,6 +318,5 @@ const useStyles = makeStyles(({ colors }) => ({
   ended: { paddingTop: 14 },
   onItsWay: { paddingHorizontal: space.lg, paddingBottom: space.lg },
   place: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  placeText: { flexShrink: 1 },
-  dot: { width: 6, height: 6, borderRadius: 3 }
+  placeText: { flexShrink: 1 }
 }))

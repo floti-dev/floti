@@ -156,7 +156,7 @@ test('what stands in the way is said, and pressed where the user can put it righ
 test('a notification stands while its session still waits, or is at rest', () => {
   const states = ['working', 'waiting', 'idle', 'error', 'unknown'] as const
   const sessions = states.map((state, id) => ({ id, state }) as HostSession)
-  sessions.push({ id: 5, state: 'working', behind: true } as HostSession)
+  sessions.push({ id: 5, state: 'idle', behind: true } as HostSession)
   expect(standing(sessions)).toEqual({ needsYou: [1, 4], finished: [1, 2, 3, 4, 5] })
 })
 

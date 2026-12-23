@@ -1659,7 +1659,8 @@ hand and a small screen need:
   `Direct` or `Through a relay`, in fg-subtle.
 - **A session's row** has its program's mark with the state's dot on it, its
   name and title, where it runs in mono, and at its right how long it has been
-  in its state. A row whose host is away is at half strength and says no
+  in its state. One whose turn is over while a background task runs is idle, its
+  dot a ring, wherever its state shows. A row whose host is away is at half strength and says no
   state: what is not live never looks live.
 - **A host that is away** reads Reconnecting… with a turning ring while it is
   tried, and has Try again in the ring's place once nothing has been under way
@@ -1748,8 +1749,7 @@ hand and a small screen need:
   another than the default has a small bell after its place in the header, struck
   through for Off, and none in a list. Each computer's default is a row under the
   switch in Settings, and opens a sheet with the levels, a line on sessions that
-  another session started, and Also notify my phone when I last used Floti on a
-  computer. A host without levels has none of it.
+  another session started, and Notify my phone while I use a computer. A host without levels has none of it.
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
   (.2, .8, .2, 1), in transform and opacity only, and none for a user who
   asked the phone for less.

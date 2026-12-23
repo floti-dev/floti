@@ -9,7 +9,8 @@ import type { HostSession, SessionState } from './types'
 
 const STATES: Record<SessionActivity, SessionState> = {
   busy: 'working',
-  shell: 'working',
+  // Its turn is over: `behind` says that work it left running goes on.
+  shell: 'idle',
   waiting: 'waiting',
   idle: 'idle',
   error: 'error'

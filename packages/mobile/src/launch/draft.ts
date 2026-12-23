@@ -52,10 +52,10 @@ export interface Plan {
 
 export const MODE_NAMES: Readonly<Record<PermissionMode, string>> = {
   plan: 'Plan',
-  manual: 'Ask',
+  manual: 'Ask first',
   acceptEdits: 'Accept edits',
   dontAsk: 'Don’t ask',
-  bypassPermissions: 'Bypass',
+  bypassPermissions: 'Bypass permissions',
   auto: 'Auto'
 }
 
