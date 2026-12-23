@@ -1617,8 +1617,21 @@ hand and a small screen need:
   at once as the user's bubble with where it stands under it: Queued with Cancel,
   then Sent, until the conversation has it. One that may not have been sent says
   so, and only the user sends it again. While the agent asks, a raised banner over
-  the box says what and opens the terminal. While it works, Stop stands in a
-  plain ring at Send's left. Send never moves.
+  the box says what and opens the terminal, or a prompt's card is there. While it
+  works, Stop stands in a plain ring at Send's left. Send never moves.
+- **A prompt's card** says who wants to run or edit what, over Allow once with
+  the accent's edge and Deny with the danger's, equally wide. A command or diff
+  higher than its sunken well has a down mark in it until its end is in sight.
+  With the keyboard up only the heading, the command or path and the buttons
+  stay. Once answered it is one line in the chat, kept on the phone. One the phone
+  cannot answer has Open terminal in their place.
+- **An edit** is an island of its own in the chat: a pencil, what was done, the path
+  and the counts. It opens onto each file's diff: one column of line numbers, the
+  sign, then the line, which wraps. Added and removed lines stand on success and
+  danger at 11%.
+- **The to-do list** is one island where its turn first wrote it, changed in place:
+  ticked and struck through when done, an accent ring with a dot for the one under
+  way, and a plain ring for the rest.
 - **The terminal** opens with its text at its real size, from the left and at the
   end of what is written, and is dragged for the rest. A double tap or a pinch
   shows the whole width, and a double tap goes back.

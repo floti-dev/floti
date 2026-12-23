@@ -242,9 +242,19 @@ const keyOf = (id: number) => `message ${id}`
 
 /** The last block of `rows`, or null when there is none. */
 export function lastOf(rows: readonly Row[]): string | null {
-  const row = rows.at(-1)
-  if (!row) return null
-  return row.kind === 'text' ? row.block.id : (row.tools.at(-1)?.id ?? null)
+  const row = rows.findLast(({ kind }) => kind !== 'answered')
+  switch (row?.kind) {
+    case 'text':
+      return row.block.id
+    case 'tools':
+      return row.tools.at(-1)?.id ?? null
+    case 'edit':
+      return row.tool.id
+    case 'todos':
+      return row.calls.at(-1)?.id ?? null
+    default:
+      return null
+  }
 }
 
 /**

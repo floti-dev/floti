@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native'
 import { waitsOnLine } from '../../../core/src/attention/waits'
 import { ago, folderName, type HomeRow } from '../hosts/home'
 import type { HostSession } from '../runtime/types'
+import { wantsLine } from '../session/prompt'
 import { makeStyles, radius, space } from '../theme'
 import { BackendMark, Icon } from './Icon'
 import { STATE_TONES } from './Marks'
@@ -27,7 +28,9 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
   const isCommand = session.command !== null
   const dot = STATE_TONES[session.state]
   const place = [folderName(session.folder), session.branch].filter((part) => part !== null).join(' · ')
-  const detail = session.detail !== null && session.state === 'waiting' ? waitsOnLine(session.detail) : session.detail
+  const wants = session.prompt ? wantsLine(session.prompt) : null
+  const waitsOn = session.detail !== null && session.state === 'waiting' ? waitsOnLine(session.detail) : session.detail
+  const detail = wants ?? waitsOn
   const doing = live ? doingOf(session, now) : 'as it was'
   return (
     <Pressable

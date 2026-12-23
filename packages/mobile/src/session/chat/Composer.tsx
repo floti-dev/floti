@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Keyboard, Pressable, ScrollView, TextInput, type TextInputInstance, View } from 'react-native'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { Easing, FadeInDown, FadeOutDown, useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import type {
+  PromptAnswer,
+  SessionPrompt
+} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { waitsOnLine } from '../../../../core/src/attention/waits'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
@@ -11,22 +15,28 @@ import { useStore } from '../../hosts'
 import type { HostRuntime, HostSession } from '../../runtime/types'
 import { makeStyles, motion, radius, space, TOUCH, type, useReducedMotion } from '../../theme'
 import { clock } from '../clock'
+import { Answering, stateOf } from './answering'
 import { type Command, commandTyped, matching, readCommands } from './commands'
 import type { Outbox } from './outbox'
+import { PromptCard } from './PromptCard'
 import { offersStop, Stop } from './stop'
 
 interface ComposerProps {
   host: HostRuntime
   sessionId: number
   session: HostSession | null
+  /** What the session's program is called. */
+  agent: string
   outbox: Outbox
   /** Whether what the session is doing is known as it is now, and it can be written to. */
   live: boolean
   onTerminal: () => void
+  /** The host gave the user's answer to a prompt. */
+  onAnswered: (prompt: SessionPrompt, answer: PromptAnswer) => void
 }
 
 /** Where the user writes to the session, over the keyboard, with what the agent asks above it. */
-export function Composer({ host, sessionId, session, outbox, live, onTerminal }: ComposerProps) {
+export function Composer({ host, sessionId, session, agent, outbox, live, onTerminal, onAnswered }: ComposerProps) {
   const styles = useStyles()
   const { draft } = useStore(outbox.view)
   const input = useRef<TextInputInstance>(null)
@@ -37,6 +47,15 @@ export function Composer({ host, sessionId, session, outbox, live, onTerminal }:
   const stop = useStop(host, sessionId, session)
   const standing = useStore(stop.standing)
   const stops = offersStop(session, live, standing)
+  const answering = useAnswering(host, sessionId, onAnswered)
+  const lastAnswered = useStore(answering.last)
+  const waiting = session?.state === 'waiting' ? session : null
+  const prompt = waiting?.prompt
+  const asked = prompt && stateOf(lastAnswered, prompt.id)
+  const promptId = prompt?.id
+  useLayoutEffect(() => {
+    if (promptId !== undefined) answering.came()
+  }, [answering, promptId])
   const startTyping = () => {
     // One that kept the focus as the keyboard was put away would not bring it back.
     if (!Keyboard.isVisible()) input.current?.blur()
@@ -49,7 +68,19 @@ export function Composer({ host, sessionId, session, outbox, live, onTerminal }:
   return (
     <View style={styles.composer}>
       <View style={styles.column}>
-        {live && session?.state === 'waiting' && <Asks waitsOn={session.detail} onTerminal={onTerminal} />}
+        {live && waiting && !prompt && <Asks waitsOn={waiting.detail} onTerminal={onTerminal} />}
+        {prompt && asked && asked.standing !== 'answered' && (
+          // Each its own: a finger on one is not on the next.
+          <PromptCard
+            key={prompt.id}
+            prompt={prompt}
+            agent={agent}
+            state={asked}
+            live={live}
+            onAnswer={(answer) => answering.give(prompt, answer)}
+            onTerminal={onTerminal}
+          />
+        )}
         {found.length > 0 && <Commands commands={found} onChoose={choose} />}
         <View style={styles.bar}>
           <Pressable
@@ -119,6 +150,19 @@ function useStop(host: HostRuntime, sessionId: number, session: HostSession | nu
   return stop
 }
 
+/** Answers the session's prompts for as long as its page is there. */
+function useAnswering(host: HostRuntime, sessionId: number, onAnswered: ComposerProps['onAnswered']): Answering {
+  const [answering] = useState(
+    () =>
+      new Answering(
+        (promptId, answer) => host.request('session:answerPrompt', { hostSessionId: sessionId, promptId, answer }),
+        onAnswered,
+        clock
+      )
+  )
+  return answering
+}
+
 /** As high as the keyboard, or as what the phone keeps for itself at its foot. */
 function OverKeyboard() {
   const { bottom } = useSafeAreaInsets()
@@ -127,7 +171,7 @@ function OverKeyboard() {
   return <Animated.View style={room} />
 }
 
-/** The agent waits for an answer, which is given in its terminal. */
+/** The agent waits for an answer to something the host does not know, which is given in its terminal. */
 function Asks({ waitsOn, onTerminal }: { waitsOn: string | null; onTerminal: () => void }) {
   const styles = useStyles()
   const reduced = useReducedMotion()

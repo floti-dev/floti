@@ -60,7 +60,8 @@ export function sessionsOf(
       command: record.command ?? null,
       state: doing ? STATES[doing] : 'unknown',
       since: sinceMs === null ? null : sinceMs + ahead,
-      detail: (doing === 'waiting' ? now?.waitingFor : doing === 'error' ? now?.message : null) ?? null
+      detail: (doing === 'waiting' ? now?.waitingFor : doing === 'error' ? now?.message : null) ?? null,
+      prompt: doing === 'waiting' ? now?.prompt : undefined
     }
   })
   return parentsFirst(sessions)

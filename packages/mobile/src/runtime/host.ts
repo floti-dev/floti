@@ -246,7 +246,7 @@ export class OneHost implements HostRuntime {
     const { list, asOf } = this.sessions.get()
     if (asOf === null || this.#stopped || this.owner.isTrial()) return
     // What a session waits on is its conversation's, and is not written down.
-    const kept: HostSessions = { list: list.map((session) => ({ ...session, detail: null })), asOf }
+    const kept: HostSessions = { list: list.map((session) => ({ ...session, detail: null, prompt: undefined })), asOf }
     const text = JSON.stringify(kept)
     if (text === this.#cached) return
     this.#cached = text

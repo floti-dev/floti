@@ -199,7 +199,7 @@ export function Chat({ conversation, foot, bottom, sends }: ChatProps) {
     sentBefore.current = sends
   }, [sends])
   const seen = leftAt === null ? -1 : rows.findIndex(({ key }) => key === leftAt)
-  const unseen = seen < 0 ? 0 : rows.slice(seen + 1).filter((row) => row.kind === 'tools' || row.block.kind !== 'user').length
+  const unseen = seen < 0 ? 0 : rows.slice(seen + 1).filter(isNews).length
   return (
     <OpenRowsContext value={openRows}>
       <View style={styles.fill}>
@@ -283,8 +283,13 @@ const KEEP_PLACE = { minIndexForVisible: 0 }
 
 /** What the agent did stands closer together than what was said. */
 function closeTo(before: Row | undefined, row: Row): boolean {
-  const did = (each: Row) => each.kind === 'tools' || each.block.kind === 'thinking'
+  const did = (each: Row) => (each.kind === 'text' ? each.block.kind === 'thinking' : each.kind !== 'todos')
   return before !== undefined && did(before) && did(row)
+}
+
+/** Whether a row is something the user has not seen: all but what the user said or answered. */
+function isNews(row: Row): boolean {
+  return row.kind === 'text' ? row.block.kind !== 'user' : row.kind !== 'answered'
 }
 
 const useStyles = makeStyles(({ colors }) => ({
