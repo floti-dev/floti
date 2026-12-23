@@ -1,6 +1,9 @@
 {
-  "platforms": ["android"],
+  "platforms": ["android", "apple"],
   "android": {
     "modules": ["dev.floti.pluginpage.PluginPageModule"]
+  },
+  "apple": {
+    "modules": ["PluginPageModule"]
   }
 }

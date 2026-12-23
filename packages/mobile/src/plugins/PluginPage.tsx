@@ -7,9 +7,9 @@ import { clock } from '../session/clock'
 import { useTheme } from '../theme'
 import type { PageAddress } from './address'
 import { PageCalls, type Params } from './calls'
-import { pluginOrigin } from './origin'
+import { outerPage, pluginOrigin } from './origin'
 import type { HostPlugins } from './plugins'
-import { BRIDGE, PRIMITIVES, WRAPPER } from './runtime.generated'
+import { BRIDGE, PRIMITIVES } from './runtime.generated'
 import { refusal, serve } from './serve'
 import { pageTheme } from './theme'
 import { fromBuffer, toBuffer } from './wrapper/buffer'
@@ -51,7 +51,7 @@ export function PluginPage(props: PluginPageProps) {
   const visible = useInFront() && focused
 
   const [origin] = useState(() => pluginOrigin(hostId, plugin))
-  const [page] = useState({ wrapper: WRAPPER, origin })
+  const [page] = useState({ ...outerPage, origin })
   // A view that has gone takes nothing more, and needs nothing.
   const [send] = useState(() => (message: ToWrapper) => {
     view.current?.send(new Uint8Array(toBuffer(message))).catch(() => {})
