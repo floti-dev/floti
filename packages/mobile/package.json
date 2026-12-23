@@ -8,6 +8,8 @@
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "core:android": "node scripts/build-core.mjs android",
+    "core:ios": "node scripts/build-core.mjs ios",
+    "ios:simulator": "node scripts/ios-simulator.mjs",
     "prebuild": "expo prebuild --no-install",
     "start": "expo start --dev-client",
     "typecheck": "tsc --noEmit",
