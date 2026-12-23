@@ -4,8 +4,9 @@
 //! session with it.
 //!
 //! - The keeper ([`run_keeper`]) runs each program in a pty of its own with
-//!   its screen, keeps reading its output while no host is connected, and
-//!   keeps how a program ended until a host has recorded it. Every tree it
+//!   its screen, keeps reading its output while no host is connected, what
+//!   the program reports about itself included, and keeps how a program
+//!   ended until a host has recorded it. Every tree it
 //!   holds ends with it ([`ProcessTree::end_tree_with_this_process`]), so a
 //!   dead keeper leaves nothing running. It opens no store, keeps no history
 //!   or usage, runs no plugin and holds no network port, and exits once it
@@ -79,8 +80,9 @@ pub const TEST_KEEPER_VERSION: &str = "floti-test-keeper-version";
 /// A file in a test's data folder whose text is the link version the host
 /// and keeper on it speak, in place of [`floti_protocol::KEEPER_LINK_VERSION`]:
 /// a number, or `none` for a keeper whose greeting leaves it out, as
-/// 2.4.1-preview.7's does. A host on `none` takes keepers back by link
-/// version 1, which is what such a keeper speaks.
+/// 2.4.1-preview.7's does, and which tells no program's status. A host on
+/// `none` takes keepers back by link version 1, which is what such a keeper
+/// speaks.
 #[cfg(any(test, feature = "testkit"))]
 pub const TEST_KEEPER_LINK_VERSION: &str = "floti-test-keeper-link-version";
 

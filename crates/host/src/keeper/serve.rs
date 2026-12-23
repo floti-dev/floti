@@ -274,12 +274,17 @@ where
         };
         let handle = u64::try_from(program.id().0).unwrap_or(0);
         attached.push(handle);
+        // Read once attached: a report from here on is in the output too. A
+        // keeper that names no link version stands in for one from before
+        // keepers told a status.
+        let status = version.link.and_then(|_| program.reported_status());
         let _ = out.send(FromKeeper::held(
             handle,
             keeper.label(handle),
             program.pid(),
             attachment.size,
             attachment.redraw,
+            status,
         ));
         forwarders.push(forward(handle, attachment.output, out.clone()));
     }
@@ -300,6 +305,7 @@ where
             rows: 0,
             redraw: ByteBuf::new(),
             exit: Some(WireExit::from(&exit)),
+            status: None,
         });
     }
     let _ = out.send(FromKeeper::Ready);

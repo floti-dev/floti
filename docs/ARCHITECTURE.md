@@ -756,9 +756,14 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   (`StatusOrigin::OwnReports`, Codex and Antigravity) is what it reports, from
   the `idle` it writes once it takes input; its hook's record
   names its conversation and agent pid, and says its state only until the
-  agent has reported anything. Stale records are filtered by liveness at
-  read time (a hook's record by the agent's pid it names), and anything that
-  cannot be interpreted degrades to the plain tab.
+  agent has reported anything. Such an agent says nothing more while it rests,
+  so its last report outlives the host: the host keeps it in the launch folder
+  (`report.json`) when its state changes, and the keeper, which reads on while
+  no host is there, tells the next host its own. An older keeper tells none, so
+  a turn that began or ended while no host was there shows at the next report.
+  Stale records are filtered by liveness at read time (a hook's record by the
+  agent's pid it names), and anything that cannot be interpreted degrades to
+  the plain tab.
 - A session an agent runs in the background (Claude Code's `claude --bg`)
   has a record that says so: `"kind": "bg"`, a `jobId`, and `"unwatched":
   true` while no terminal shows it. The status reader takes those three from

@@ -34,12 +34,12 @@ use tokio::sync::watch;
 use super::env::{login_launch_env, session_env};
 use super::ledger::{NewSessionRow, SessionId, SessionLedger, SessionOrigin};
 use super::person::{holds_the_mouse, is_a_person_typing};
-use super::report::{ProgramStatus, ReportedStatus};
+use super::report::{BlockedKind, ProgramStatus, ReportState, ReportedStatus};
 use super::screen::{Screen, TermSize};
 use super::sizes::Sizes;
 use super::turn_signs::TurnSigns;
 use crate::agent::LaunchSpec;
-use crate::agent::launch_folder::remove_launch_folder;
+use crate::agent::launch_folder::{read_report, remove_launch_folder, write_report};
 use crate::keeper::{Held, HeldKind, Keeper, KeeperLink, KeptTerminal, Label, StartPty};
 use crate::platform::login_env::LoginEnv;
 use crate::platform::process_tree::{Ending, ProcessTree};
@@ -282,7 +282,9 @@ impl SessionHost {
 
     /// Takes back a program the keeper held when this host started: a
     /// session, or a plain terminal, running under the id its label gives,
-    /// with the screen the keeper drew and its output from then on.
+    /// with the screen the keeper drew and its output from then on. Its status
+    /// is the keeper's, which read on while no host was there, or for a keeper
+    /// that tells none the one the last host kept.
     pub fn adopt(&self, held: Held, label: &Label) -> Result<Arc<Session>> {
         let Spawner::Keeper { keeper, .. } = &self.shared.spawner else {
             return Err(Error::Refused(
@@ -292,6 +294,9 @@ impl SessionHost {
         let link = keeper.link()?;
         let mut screen = Screen::new(held.size);
         screen.feed(&held.redraw);
+        let status = held
+            .status
+            .or_else(|| read_report(label.launch_folder.as_deref()?));
         let session = Arc::new(Session {
             id: SessionId(label.id),
             pid: held.pid,
@@ -308,7 +313,7 @@ impl SessionHost {
                 size: held.size,
                 sizes: Sizes::started(None, held.size),
                 exit: None,
-                status: ProgramStatus::default(),
+                status: ProgramStatus::from_kept(status),
                 opening: None,
             }),
             ended: Condvar::new(),
@@ -756,8 +761,8 @@ impl Session {
     }
 
     /// The status its program last reported (OSC 7501), while it runs and
-    /// until it clears it. A session taken back after a host restart has
-    /// none until the program reports again.
+    /// until it clears it. A session taken back after a host restart has the
+    /// one it had, where a keeper or the last host kept it.
     pub fn reported_status(&self) -> Option<ReportedStatus> {
         lock(&self.state).status.current().cloned()
     }
@@ -1261,9 +1266,19 @@ impl Session {
         };
         screen.feed(&bytes);
         // Read only: the bytes the clients get are the ones the screen got.
+        let before = state.status.current().map(word_of);
         let reported = state.status.feed(&bytes, now_ms());
+        let status = state.status.current();
+        // Kept once per change of state, not for every report of progress.
+        let to_keep = (status.map(word_of) != before).then(|| status.cloned());
         broadcast(&mut state, SessionOutput::Data(Arc::from(bytes)));
         drop(state);
+        if let Some(status) = to_keep
+            && let Some(folder) = &self.launch_folder
+            && let Err(err) = write_report(folder, status.as_ref())
+        {
+            log_line!("floti host: a session's status could not be kept: {err}");
+        }
         if reported && let Some(shared) = self.host.upgrade() {
             shared.status_changed();
         }
@@ -1368,6 +1383,11 @@ impl KeptTerminal for Session {
     fn lost(&self) {
         self.finish(LOST_EXIT, None, Finish::Lost);
     }
+}
+
+/// What a status says, without what may change while it says it.
+fn word_of(status: &ReportedStatus) -> (ReportState, Option<BlockedKind>) {
+    (status.report.state, status.report.kind)
 }
 
 /// Sends `output` to every attached client, letting go of any that has

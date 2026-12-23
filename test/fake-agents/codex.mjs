@@ -116,6 +116,8 @@
 // Commands typed at its prompt, as the other fake has them:
 //   /exit, /crash [code], /busy <ms>|hold, /idle, /flood <n>, /shell <cmd>,
 //   /report <state> [text]
+//   /busy while <file>  a turn that ends once the file is gone, typed at or
+//                not; each turn's end is counted in `turnsEnded`
 //   /wait        ask at its own prompt as an escalation does, after its
 //                PermissionRequest hook
 //   /wait two    the same with two prompts, each asked of the hook first: the
@@ -739,7 +741,8 @@ const runLog = new RunLog(home, {
   actions: [],
   mcpCalls: [],
   updateMenu: null,
-  updated: false
+  updated: false,
+  turnsEnded: 0
 })
 const log = runLog.data
 const saveLog = () => runLog.save()
@@ -964,6 +967,8 @@ function turnEnded({ interrupted = false } = {}) {
   turn = null
   report([interrupted ? 'state=idle' : 'state=done'])
   done = !interrupted
+  log.turnsEnded += 1
+  saveLog()
   holdWhile(join(home, 'hold-reading'))
 }
 
@@ -1212,7 +1217,12 @@ function run(line) {
     if (runningTurns.length === 0) turnBegan()
     const running = { held: arg === 'hold', timer: null }
     runningTurns.push(running)
-    if (!running.held) running.timer = setTimeout(() => endTurn(running, 'Done.'), Number(arg) || 1000)
+    if (arg === 'while') {
+      const file = rest.slice('while'.length).trim()
+      running.timer = setInterval(() => {
+        if (!existsSync(file)) endTurn(running, 'Done.')
+      }, 10)
+    } else if (!running.held) running.timer = setTimeout(() => endTurn(running, 'Done.'), Number(arg) || 1000)
     return
   }
   if (command === '/idle') {
