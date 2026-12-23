@@ -389,7 +389,7 @@ mod tests {
             subject(json!({ "command": ["git", "status"] })),
             "git status"
         );
-        assert_eq!(subject(json!({ "path": "", "query": "tokio" })), "tokio");
+        assert_eq!(subject(json!({ "path": "", "query": "leak" })), "leak");
         assert_eq!(subject(json!({ "count": 3 })), "");
         assert_eq!(subject(json!("raw input")), "raw input");
         assert_eq!(subject(Value::Null), "");

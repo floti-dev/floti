@@ -1067,15 +1067,21 @@ fn no_rule_and_no_mode_lets_an_agent_write_into_its_own_launch_folder() {
 
 #[test]
 fn the_hook_starts_no_process_and_reaches_no_network() {
-    // What runs in `floti hook`: its module, its formats, and the launch
-    // folder's status and rules files. The matcher it calls opens nothing.
+    // What runs in `floti hook`: its module, its formats, the edits a
+    // request would make, and the launch folder's status, rules and request
+    // files. The matcher it calls opens nothing.
     let sources = [
         ("hook/mod.rs", include_str!("mod.rs")),
         ("hook/floti.rs", include_str!("floti.rs")),
+        ("hook/request.rs", include_str!("request.rs")),
         (
             "claude_code/hook.rs",
             include_str!("../claude_code/hook.rs"),
         ),
+        ("codex/hook.rs", include_str!("../codex/hook.rs")),
+        ("codex/patch.rs", include_str!("../codex/patch.rs")),
+        ("edits.rs", include_str!("../edits.rs")),
+        ("live.rs", include_str!("../live.rs")),
         ("launch_folder.rs", include_str!("../launch_folder.rs")),
         ("rules/mod.rs", include_str!("../rules/mod.rs")),
         ("rules/json.rs", include_str!("../rules/json.rs")),
