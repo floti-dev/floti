@@ -78,7 +78,7 @@ pub use antigravity::AntigravityBackend;
 pub use claude_code::ClaudeCodeBackend;
 pub use codex::CodexBackend;
 pub use hook::{EventFormat, HookCommand};
-pub use input::AgentInput;
+pub use input::{AgentInput, PromptKeys};
 pub use launch_folder::{LaunchFolder, sweep_launch_folders};
 pub use plain::PlainCommandBackend;
 

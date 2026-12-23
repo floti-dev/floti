@@ -39,9 +39,11 @@
 
 use std::path::Path;
 
+use floti_protocol::channels::sessions::PromptAction;
 use serde_json::Value;
 
-use super::server_name;
+use super::{patch, server_name};
+use crate::agent::hook::request::{PromptPoint, PromptRequest, call_of};
 use crate::agent::hook::{Answer, Event, EventFormat, NotUnderstood, Point, Reply, ToolCall};
 use crate::agent::rules::{Action, Shell, WebAction};
 use crate::platform::command_shell::{CommandShell, Native as NativeShell, ShellFamily};
@@ -134,6 +136,61 @@ impl EventFormat for CodexFormat {
             code: 0,
         }
     }
+
+    fn prompt(&self, input: &[u8]) -> Option<PromptPoint> {
+        let event: Value = serde_json::from_slice(input).ok()?;
+        let text = |name: &str| event.get(name).and_then(Value::as_str);
+        let name = text("hook_event_name")?;
+        let tool = text("tool_name").unwrap_or_default();
+        let input = event.get("tool_input").unwrap_or(&Value::Null);
+        let subagent = text("agent_id");
+        let call = call_of(tool, input, subagent);
+        match name {
+            "PermissionRequest" => Some(PromptPoint::Asked {
+                call,
+                request: request(tool, input).in_terminal_if(subagent.is_some()),
+            }),
+            "PostToolUse" => Some(PromptPoint::Finished { call }),
+            _ => None,
+        }
+    }
+}
+
+/// What the description of a `Bash` request begins with when Codex asks to
+/// let a running command reach the network, which is another prompt.
+const NETWORK_ACCESS: &str = "network-access";
+
+/// What Codex asks a person for when it asks to use `tool` on `input`.
+fn request(tool: &str, input: &Value) -> PromptRequest {
+    let description = input.get("description").and_then(Value::as_str);
+    match tool {
+        "Bash" => PromptRequest::new(
+            PromptAction::Run,
+            tool,
+            input.get("command").and_then(Value::as_str),
+        )
+        .described(description)
+        .in_terminal_if(description.is_some_and(|said| said.trim().starts_with(NETWORK_ACCESS))),
+        "apply_patch" => {
+            let text = patch_text(input).unwrap_or_default();
+            PromptRequest::new(
+                PromptAction::Edit,
+                tool,
+                Some(&patched_files(text).join(", ")),
+            )
+            .described(description)
+            .editing(patch::edits(text))
+        }
+        _ => PromptRequest::new(PromptAction::Other, tool, Some(&input.to_string())),
+    }
+}
+
+/// The patch `apply_patch` is given in `input`.
+fn patch_text(input: &Value) -> Option<&str> {
+    ["command", "input", "patch"]
+        .into_iter()
+        .find_map(|field| input.get(field).and_then(Value::as_str))
+        .or_else(|| input.as_str())
 }
 
 /// The shell Codex runs its `Bash` tool's commands in: the user's own.
@@ -157,10 +214,7 @@ fn tool_call(name: &str, input: &Value, cwd: Option<&str>) -> Result<ToolCall, N
             cwd: cwd.map(str::to_owned),
         },
         "apply_patch" => {
-            let patch = ["command", "input", "patch"]
-                .into_iter()
-                .find_map(|field| input.get(field).and_then(Value::as_str))
-                .or_else(|| input.as_str())
+            let patch = patch_text(input)
                 .ok_or_else(|| NotUnderstood::new("apply_patch's input holds no patch"))?;
             let writes: Vec<Action> = patched_files(patch)
                 .into_iter()
@@ -370,6 +424,81 @@ mod tests {
         ));
         assert!(bad("Bash", json!({})));
         assert!(bad("mcp__floti_sessions", json!({})));
+    }
+
+    /// What a permission request for `tool` with `input` is kept as.
+    fn asked(tool: &str, input: Value, agent: Option<&str>) -> PromptRequest {
+        let event = json!({
+            "hook_event_name": "PermissionRequest", "session_id": "s", "cwd": "/work",
+            "tool_name": tool, "tool_input": input, "agent_id": agent
+        });
+        match CodexFormat.prompt(event.to_string().as_bytes()) {
+            Some(PromptPoint::Asked { request, .. }) => request,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_command_and_a_patch_are_told_as_what_they_run_and_change() {
+        let run = asked(
+            "Bash",
+            json!({ "command": "curl x.test", "description": "Read it" }),
+            None,
+        );
+        assert_eq!(run.action, PromptAction::Run);
+        assert_eq!(run.text, "curl x.test");
+        assert_eq!(run.description.as_deref(), Some("Read it"));
+        assert!(!run.terminal_only);
+
+        let patch =
+            "*** Begin Patch\n*** Add File: a.txt\n+hi\n*** Delete File: b.txt\n*** End Patch\n";
+        let edit = asked("apply_patch", json!({ "command": patch }), None);
+        assert_eq!(edit.action, PromptAction::Edit);
+        assert_eq!(edit.text, "a.txt, b.txt");
+        assert_eq!(edit.edits.map(|edits| edits.len()), Some(2));
+        assert!(!edit.terminal_only);
+    }
+
+    #[test]
+    fn a_prompt_that_is_another_dialog_or_cannot_be_told_whole_is_for_the_terminal() {
+        let command = json!({ "command": "ls" });
+        for (tool, input, agent) in [
+            ("Bash", command, Some("a1")),
+            (
+                "Bash",
+                json!({ "command": "curl x.test", "description": "network-access x.test" }),
+                None,
+            ),
+            ("Bash", json!({ "command": ["ls"] }), None),
+            ("apply_patch", json!({ "patch": 1 }), None),
+        ] {
+            assert!(
+                asked(tool, input.clone(), agent).terminal_only,
+                "{tool} {input}"
+            );
+        }
+        // A patch that does not read is still a prompt, with no edits.
+        let odd = asked(
+            "apply_patch",
+            json!({ "command": "*** Add File: a\nx" }),
+            None,
+        );
+        assert_eq!((odd.text.as_str(), odd.edits), ("a", None));
+        assert!(odd.terminal_only);
+    }
+
+    #[test]
+    fn its_keys_hold_for_commands_and_patches_and_never_for_mcp_tools() {
+        let keys = super::super::PROMPT_KEYS;
+        assert_eq!((keys.allow_once, keys.deny), (&b"y"[..], &b"\x1b"[..]));
+        for (tool, held) in [
+            ("Bash", true),
+            ("apply_patch", true),
+            ("mcp__docs__read", false),
+            ("write_stdin", false),
+        ] {
+            assert_eq!(keys.hold_for(tool), held, "{tool}");
+        }
     }
 
     const WHY: &str = "Floti refused it: rm -rf build matches this session's rule command(rm *).";

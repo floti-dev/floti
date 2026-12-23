@@ -11,6 +11,9 @@
 //! schedule in that pause still reads them together, so the host presses the
 //! key once more when no turn shows within [`AgentInput::turn_shows_within`].
 //!
+//! A backend also says which keys answer its permission prompt for a client,
+//! and for which tools ([`PromptKeys`]).
+//!
 //! A plain command line has no turns, so it declares none of this unless its
 //! agent names a submit word and a stop word ([`AgentInput::from_words`]). Even
 //! then it declares no bound: whatever its program reports, nothing says it
@@ -19,6 +22,8 @@
 //! [`AgentBackend::input`]: super::AgentBackend::input
 
 use std::time::Duration;
+
+use floti_protocol::channels::sessions::PromptAnswer;
 
 /// What a terminal sends before pasted text.
 pub const PASTE_OPEN: &[u8] = b"\x1b[200~";
@@ -47,6 +52,40 @@ pub struct AgentInput {
     /// whose signals are not known to show each turn (a plain command line):
     /// it gets neither the second key nor the wait.
     pub turn_shows_within: Option<Duration>,
+    /// The keys that answer the agent's own permission prompt for a client,
+    /// or none for an agent whose prompts are answered in its terminal only.
+    pub prompts: Option<&'static PromptKeys>,
+}
+
+/// The keys an agent's permission prompt takes, and the tools whose prompt
+/// they are known to answer so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PromptKeys {
+    /// Allows the one call asked about, and nothing after it.
+    pub allow_once: &'static [u8],
+    pub deny: &'static [u8],
+    /// The tools by the agent's own names, one ending in `*` standing for
+    /// every tool that begins so. A prompt for any other tool is another
+    /// dialog, or not known to be the same, and takes no key.
+    pub tools: &'static [&'static str],
+}
+
+impl PromptKeys {
+    /// Whether the keys hold for a prompt about `tool`.
+    pub fn hold_for(&self, tool: &str) -> bool {
+        self.tools.iter().any(|known| {
+            known
+                .strip_suffix('*')
+                .map_or(*known == tool, |begins| tool.starts_with(begins))
+        })
+    }
+
+    pub fn key(&self, answer: PromptAnswer) -> &'static [u8] {
+        match answer {
+            PromptAnswer::AllowOnce => self.allow_once,
+            PromptAnswer::Deny => self.deny,
+        }
+    }
 }
 
 impl AgentInput {
@@ -66,7 +105,13 @@ impl AgentInput {
             stop: stop.map(<[u8]>::to_vec),
             pause,
             turn_shows_within: Some(turn_shows_within),
+            prompts: None,
         }
+    }
+
+    /// With `prompts`, the keys that answer the agent's permission prompt.
+    pub fn answering(self, prompts: Option<&'static PromptKeys>) -> Self {
+        Self { prompts, ..self }
     }
 
     /// A plain command line's input from the words its agent gives for submit
@@ -93,6 +138,7 @@ impl AgentInput {
             stop,
             pause: PLAIN_PAUSE,
             turn_shows_within: None,
+            prompts: None,
         }))
     }
 
@@ -168,6 +214,30 @@ mod tests {
             Duration::from_millis(250),
             Duration::from_secs(2),
         )
+    }
+
+    #[test]
+    fn prompt_keys_hold_for_the_tools_named_and_a_star_for_what_begins_so() {
+        const KEYS: &PromptKeys = &PromptKeys {
+            allow_once: b"y",
+            deny: b"\x1b",
+            tools: &["Bash", "mcp__*"],
+        };
+        for (tool, held) in [
+            ("Bash", true),
+            ("mcp__files__read", true),
+            ("BashOutput", false),
+            ("bash", false),
+            ("mcp", false),
+            ("", false),
+        ] {
+            assert_eq!(KEYS.hold_for(tool), held, "{tool}");
+        }
+        assert_eq!(KEYS.key(PromptAnswer::AllowOnce), b"y");
+        assert_eq!(KEYS.key(PromptAnswer::Deny), b"\x1b");
+        let input = bracketed();
+        assert_eq!(input.prompts, None);
+        assert_eq!(input.answering(Some(KEYS)).prompts, Some(KEYS));
     }
 
     #[test]

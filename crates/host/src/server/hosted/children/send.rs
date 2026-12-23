@@ -241,7 +241,11 @@ fn stop_waits(in_hand: bool, signs: &TurnSigns, stopped: u64) -> bool {
 
 /// Waits until `seen` holds of `signs`, looking again at each change, or
 /// until `deadline`. Whether it held.
-async fn shows_by(signs: &TurnSigns, deadline: Instant, seen: impl Fn(&TurnSigns) -> bool) -> bool {
+pub(super) async fn shows_by(
+    signs: &TurnSigns,
+    deadline: Instant,
+    seen: impl Fn(&TurnSigns) -> bool,
+) -> bool {
     let mut changes = signs.changes();
     loop {
         if seen(signs) {

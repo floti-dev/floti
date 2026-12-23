@@ -49,7 +49,7 @@ use super::{
     AgentBackend, AgentCommand, AgentInput, AgentToolServer, AgentTools, BackgroundSessions,
     Composition, ConfigSource, Conversation, Delivery, EventFormat, ExecutableFixes,
     ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch, LaunchFolder, LaunchRequest,
-    LaunchSpec, Permissions, PortableDelivery, PromptRecord, PromptTail, Registration,
+    LaunchSpec, Permissions, PortableDelivery, PromptKeys, PromptRecord, PromptTail, Registration,
     ResumeRequest, Resumer, SessionRef, SignIn, SignInCheck, StatusSource, TestedVersions,
     ToolRule, ToolSupport, Transcript, Version, VersionCheck,
 };
@@ -638,14 +638,31 @@ impl AgentBackend for ClaudeCodeBackend {
     }
 
     /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], and
-    /// stopped by Escape; its turns show within [`TURN_SHOWS_WITHIN`].
+    /// stopped by Escape; its turns show within [`TURN_SHOWS_WITHIN`]. At its
+    /// permission prompt Enter takes the first choice, yes to this one call,
+    /// and Escape denies it. In a plan approval and a question the first
+    /// choice is something else, so neither is among the tools.
     fn input(&self) -> Option<AgentInput> {
-        Some(AgentInput::bracketed(
-            b"\r",
-            Some(b"\x1b"),
-            INPUT_PAUSE,
-            TURN_SHOWS_WITHIN,
-        ))
+        Some(
+            AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN).answering(
+                Some(&PromptKeys {
+                    allow_once: b"\r",
+                    deny: b"\x1b",
+                    tools: &[
+                        "Bash",
+                        "PowerShell",
+                        "Edit",
+                        "MultiEdit",
+                        "Write",
+                        "NotebookEdit",
+                        "Read",
+                        "WebFetch",
+                        "WebSearch",
+                        "mcp__*",
+                    ],
+                }),
+            ),
+        )
     }
 
     fn workspace(&self) -> WorkspaceSupport {

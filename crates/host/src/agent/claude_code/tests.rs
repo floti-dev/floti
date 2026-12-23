@@ -3572,6 +3572,29 @@ fn claude_code_takes_text_as_a_paste_submitted_by_enter_and_stopped_by_escape_af
 }
 
 #[test]
+fn its_prompt_takes_enter_and_escape_for_its_tools_and_never_for_a_plan_or_a_question() {
+    let input = World::new().backend.input().expect("it takes typed turns");
+    let keys = input.prompts.expect("it declares keys");
+    assert_eq!((keys.allow_once, keys.deny), (&b"\r"[..], &b"\x1b"[..]));
+    for tool in [
+        "Bash",
+        "PowerShell",
+        "Edit",
+        "MultiEdit",
+        "Write",
+        "NotebookEdit",
+    ] {
+        assert!(keys.hold_for(tool), "{tool}");
+    }
+    for tool in ["Read", "WebFetch", "WebSearch", "mcp__docs__read"] {
+        assert!(keys.hold_for(tool), "{tool}");
+    }
+    for tool in ["ExitPlanMode", "AskUserQuestion", "Task", "Skill", ""] {
+        assert!(!keys.hold_for(tool), "{tool}");
+    }
+}
+
+#[test]
 fn a_launch_with_the_agents_family_allows_start_send_wait_read_stop_and_run_each_on_its_own_and_never_a_wildcard()
  {
     use crate::server::floti_agents::allowances::{launch_server, too_broad, values_after};

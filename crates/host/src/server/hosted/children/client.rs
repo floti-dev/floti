@@ -120,7 +120,7 @@ impl Hosted {
     /// # Errors
     ///
     /// A sentence when it is unknown or has ended.
-    fn running_input(
+    pub(super) fn running_input(
         &self,
         store: &Store,
         session: u64,
@@ -231,7 +231,7 @@ fn can_be_stopped(command: bool, input: Option<&AgentInput>) -> Result<(), Strin
     }
 }
 
-fn unknown(session: u64) -> String {
+pub(super) fn unknown(session: u64) -> String {
     format!("No session {session} is known to Floti on this host.")
 }
 

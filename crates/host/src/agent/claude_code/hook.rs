@@ -29,9 +29,13 @@
 //! rules cannot be read.
 
 use floti_protocol::channels::common::PermissionMode;
+use floti_protocol::channels::sessions::{EditChange, FileEdit, PromptAction};
 use serde_json::Value;
 
+use crate::agent::edits;
+use crate::agent::hook::request::{PromptPoint, PromptRequest, call_of};
 use crate::agent::hook::{Answer, Event, EventFormat, NotUnderstood, Point, Reply, ToolCall};
+use crate::agent::live::{one_line, tool_subject};
 use crate::agent::rules::{Action, Shell, WebAction};
 use crate::session::BlockedKind;
 
@@ -146,6 +150,26 @@ impl EventFormat for ClaudeCodeFormat {
         }
     }
 
+    fn prompt(&self, input: &[u8]) -> Option<PromptPoint> {
+        let event: Value = serde_json::from_slice(input).ok()?;
+        let text = |name: &str| event.get(name).and_then(Value::as_str);
+        let name = text("hook_event_name")?;
+        let tool = text("tool_name").unwrap_or_default();
+        let input = event.get("tool_input").unwrap_or(&Value::Null);
+        // Only a subagent's event has one; `agent_type` alone may be the
+        // session's own `--agent`.
+        let subagent = text("agent_id");
+        let call = call_of(tool, input, subagent);
+        match name {
+            "PermissionRequest" => Some(PromptPoint::Asked {
+                call,
+                request: request(tool, input).in_terminal_if(subagent.is_some()),
+            }),
+            "PostToolUse" | "PostToolUseFailure" => Some(PromptPoint::Finished { call }),
+            _ => None,
+        }
+    }
+
     fn mode_named(&self, input: &[u8]) -> Option<PermissionMode> {
         let event: Value = serde_json::from_slice(input).ok()?;
         Some(match event.get("permission_mode")?.as_str()? {
@@ -158,6 +182,68 @@ impl EventFormat for ClaudeCodeFormat {
             _ => return None,
         })
     }
+}
+
+/// What Claude Code asks a person for when it asks to use `tool` on `input`.
+fn request(tool: &str, input: &Value) -> PromptRequest {
+    let text = |field: &str| input.get(field).and_then(Value::as_str);
+    let is = |field: &str| input.get(field).and_then(Value::as_bool) == Some(true);
+    let asks = |action, subject| PromptRequest::new(action, tool, subject);
+    match tool {
+        // Nothing a client is shown says a command leaves the sandbox.
+        "Bash" | "PowerShell" => asks(PromptAction::Run, text("command"))
+            .described(text("description"))
+            .in_terminal_if(is("dangerouslyDisableSandbox")),
+        "Edit" | "MultiEdit" | "Write" => {
+            asks(PromptAction::Edit, text("file_path")).editing(file_edits(tool, input))
+        }
+        "NotebookEdit" => {
+            asks(PromptAction::Edit, text("notebook_path")).editing(file_edits(tool, input))
+        }
+        "Read" => asks(PromptAction::Other, text("file_path")),
+        "WebFetch" => asks(PromptAction::Other, text("url")).described(text("prompt")),
+        "WebSearch" => asks(PromptAction::Other, text("query")),
+        _ if tool.starts_with("mcp__") => asks(PromptAction::Other, Some(&input.to_string())),
+        _ => asks(
+            PromptAction::Other,
+            Some(&one_line(&tool_subject(input, &["plan", "description"]))),
+        ),
+    }
+}
+
+/// The change `tool` would make to its file, or `None` where `input` does not
+/// tell all of it: an edit of every occurrence says nothing of how many there
+/// are, and a deleted cell nothing of what it holds.
+fn file_edits(tool: &str, input: &Value) -> Option<Vec<FileEdit>> {
+    fn text<'a>(of: &'a Value, field: &str) -> Option<&'a str> {
+        of.get(field)?.as_str()
+    }
+    fn replaced(of: &Value) -> Option<(&str, &str)> {
+        let everywhere = of.get("replace_all").and_then(Value::as_bool) == Some(true);
+        (!everywhere).then_some((text(of, "old_string")?, text(of, "new_string")?))
+    }
+    let path = text(input, "file_path").or_else(|| text(input, "notebook_path"))?;
+    let texts = match tool {
+        // Whether the file is there is not asked of the disk: the path is
+        // the agent's, and may lead to another computer.
+        "Write" => {
+            let content = text(input, "content")?;
+            return Some(vec![edits::of_content(path, EditChange::Changed, content)]);
+        }
+        "Edit" => vec![replaced(input)?],
+        "MultiEdit" => input
+            .get("edits")?
+            .as_array()?
+            .iter()
+            .map(replaced)
+            .collect::<Option<_>>()
+            .filter(|edits: &Vec<_>| !edits.is_empty())?,
+        "NotebookEdit" if text(input, "edit_mode") != Some("delete") => {
+            vec![("", text(input, "new_source")?)]
+        }
+        _ => return None,
+    };
+    Some(vec![edits::of_texts(path, &texts)])
 }
 
 /// Claude Code's tool `name` with `input`, run in `cwd`, as Floti's action.

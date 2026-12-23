@@ -3,7 +3,7 @@
 //! bracketed paste is one block whose newlines submit nothing, a submit key
 //! that arrives in the same read as the paste's end is part of the paste, text
 //! submitted while a turn runs is queued as the next turn, the agent's stop key
-//! ends a running turn, and a permission prompt is held until y or n.
+//! ends a running turn, and a permission prompt is held until it is answered.
 //!
 //! Each fake runs under Node with its input on a pipe, and what it did is read
 //! from the run log it writes about itself. A test waits on the log, never on
@@ -32,6 +32,8 @@ struct Fake {
     /// one neither takes), which must end nothing. Escape is not used for the
     /// fake that reads it as the start of a key sequence.
     other_stop: &'static [u8],
+    /// Whether its submit and stop keys answer its permission prompt.
+    keys_answer: bool,
 }
 
 const FAKES: [Fake; 2] = [
@@ -42,6 +44,7 @@ const FAKES: [Fake; 2] = [
         submit: b"\r",
         stop: b"\x1b",
         other_stop: b"\x18",
+        keys_answer: true,
     },
     Fake {
         name: "other-agent",
@@ -50,6 +53,7 @@ const FAKES: [Fake; 2] = [
         submit: b"\n",
         stop: b"\x18",
         other_stop: b"\x01",
+        keys_answer: false,
     },
 ];
 
@@ -289,17 +293,21 @@ fn the_agents_own_stop_key_ends_a_running_turn_and_another_key_does_not() {
 }
 
 #[test]
-fn a_fake_at_its_permission_prompt_takes_nothing_but_y_or_n_and_goes_on_after() {
+fn a_fake_at_its_permission_prompt_takes_nothing_but_its_answers_and_goes_on_after() {
     each_fake(|fake, dirs| {
         let mut run = Run::start(fake, dirs);
         run.type_line("/wait");
         run.wait_for("the prompt", |log| has(log, "received", 1));
 
-        // Pasted text, a submit key, the stop key and typed letters other
-        // than y and n are all ignored (a typed line has no y or n in it).
+        // Pasted text with the submit key in the same read and typed letters
+        // other than y and n are ignored, and so are the submit key and the
+        // stop key where they are no answers.
         run.paste("not for you", fake.submit);
-        run.send(fake.stop);
-        run.type_line("else");
+        run.send(b"else");
+        if !fake.keys_answer {
+            run.send(fake.stop);
+            run.send(fake.submit);
+        }
         run.send(b"y");
         let log = run.wait_for("the answer", |log| has(log, "answers", 1));
         assert_eq!(lines(&log, "answers"), ["y"], "{}", fake.name);
@@ -315,6 +323,22 @@ fn a_fake_at_its_permission_prompt_takes_nothing_but_y_or_n_and_goes_on_after() 
         let log = run.wait_for("the turn", |log| has(log, "prompts", 1));
         assert_eq!(lines(&log, "prompts"), ["after"], "{}", fake.name);
     });
+}
+
+#[test]
+fn the_claude_code_fakes_prompt_takes_enter_as_yes_and_escape_as_no() {
+    let fake = &FAKES[0];
+    let dirs = TestDirs::new();
+    let mut run = Run::start(fake, &dirs);
+    for (at, key) in [(1, b"\r"), (2, b"\x1b")] {
+        run.type_line("/wait");
+        run.wait_for("the prompt", |log| has(log, "received", at));
+        run.send(key);
+        run.wait_for("the answer", |log| has(log, "answers", at));
+    }
+    let log = run.wait_for("both", |log| has(log, "answers", 2));
+    assert_eq!(lines(&log, "answers"), ["\r", "\x1b"]);
+    assert_eq!(log["interrupts"], 0);
 }
 
 /// The Claude Code fake says it is idle only once it reads what is typed, as

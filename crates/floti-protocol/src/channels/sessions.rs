@@ -943,7 +943,7 @@ pub struct SessionActivityState {
 }
 
 /// The most [`SessionPrompt::text`] holds, in bytes.
-pub const PROMPT_TEXT_BYTES: usize = 2 * 1024;
+pub const PROMPT_TEXT_BYTES: usize = 8 * 1024;
 
 /// The most of its edits' lines a prompt carries, in bytes, every file's
 /// together.
@@ -958,7 +958,9 @@ pub struct SessionPrompt {
     pub action: PromptAction,
     /// The tool the agent asks to use, by the agent's name for it.
     pub tool: String,
-    /// The command, the path, or the tool's one-line summary: at most 2 KB.
+    /// The command, the path, or the tool's summary or input:
+    /// at most 8 KB. One that was cut ends in an ellipsis and has no
+    /// `answers`: nobody allows what they cannot read.
     pub text: String,
     /// What the agent says the call is for, where it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -42,6 +42,9 @@
 //! child. It reaches no child of the sender's and no parent of it: those have
 //! `agents_send` and `agents_report`.
 //!
+//! **A client answers a session's permission prompt** ([`prompts`]) with the
+//! agent's own key, under the same lock as what is typed into it.
+//!
 //! **Lifetimes follow the parent.** When a session ends, however it ends, the
 //! children it did not start to outlive it end, and theirs with them
 //! ([`end_children_at_exit`]); a host that starts after parents ended while
@@ -56,6 +59,7 @@ mod inbox;
 mod news;
 mod notices;
 mod peer;
+mod prompts;
 mod queue;
 mod read;
 mod rows;
@@ -135,6 +139,8 @@ pub(super) struct Children {
     /// What the children are doing, as news for their parents, and what a
     /// wait sleeps on.
     news: news::Desk,
+    /// The permission prompts the sessions have open.
+    prompts: Mutex<prompts::Prompts>,
 }
 
 impl Children {
@@ -155,6 +161,7 @@ impl Children {
     pub(super) fn new(inherited_env: &[(OsString, OsString)]) -> Self {
         Self {
             news: news::Desk::new(),
+            prompts: Mutex::new(prompts::Prompts::since(crate::session::epoch_ms())),
             agents: RwLock::new(Arc::new(NoDefinitions)),
             floti_dir: RwLock::new(
                 std::env::current_exe()

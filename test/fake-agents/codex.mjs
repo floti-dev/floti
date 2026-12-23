@@ -107,6 +107,11 @@
 //   /report <state> [text]
 //   /wait        ask at its own prompt as an escalation does, after its
 //                PermissionRequest hook
+//   /wait two    the same with two prompts, each asked of the hook first: the
+//                newest is drawn, the other as it is answered, and nothing is
+//                reported between them
+//   /wait unhooked  the same with a prompt no hook runs for, as its prompt for
+//                extra permissions is
 //   /act <kind> <target>  one of its tools as its model would call it:
 //                `read <path>` (a Bash `cat`), `write <path>` (apply_patch
 //                adding the file), `edit <path>` (apply_patch updating what
@@ -1204,7 +1209,8 @@ function run(line) {
   if (command === '/wait') {
     toolTurn = true
     turnBegan()
-    const decided = runHook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'fake-tool' } })
+    const request = (tool) => runHook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: tool } })
+    const decided = arg === 'unhooked' ? 'none' : request('fake-tool')
     const settle = (yes) => {
       toolTurn = false
       turnEnded()
@@ -1212,6 +1218,15 @@ function run(line) {
       drainQueue()
     }
     if (decided !== 'none') return settle(decided === 'allow')
+    if (arg === 'two' && request('other-tool') === 'none') {
+      // The newest is drawn first, and the next as it closes, unreported.
+      ask('Would you like to run other-tool?', settle)
+      question = () => {
+        out('\r\nWould you like to run fake-tool?\r\n› 1. Yes, proceed (y)  2. No (esc)')
+        question = settle
+      }
+      return
+    }
     return ask('Would you like to run fake-tool?', settle)
   }
   if (command === '/act') return act(rest)

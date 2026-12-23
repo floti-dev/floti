@@ -931,6 +931,33 @@ impl Session {
         self.person_typed.load(Ordering::SeqCst) != 0
     }
 
+    /// When a client last typed into the session since its last turn ended,
+    /// in milliseconds since the epoch, or `None` where
+    /// [`Session::person_typed`] does not hold.
+    pub fn person_typed_at(&self) -> Option<u64> {
+        Some(self.person_typed.load(Ordering::SeqCst)).filter(|at| *at != 0)
+    }
+
+    /// Presses `key`, which answers the agent's open prompt for a client,
+    /// unless a person has typed since [`Session::typing`] read `typed`:
+    /// their keys may have moved or answered the prompt. Whether it was
+    /// pressed. No person's key comes between the look and the press. It is
+    /// not a person's typing, and leaves the size as it is.
+    pub fn press_untyped(&self, key: &[u8], typed: u64) -> Result<bool> {
+        if lock(&self.state).exit.is_some() {
+            return Err(self.has_ended());
+        }
+        let mut pty = lock(&self.pty);
+        let pty = pty.as_mut().ok_or_else(|| self.has_ended())?;
+        // `input` counts a key while it holds the pty.
+        if *self.typed.borrow() != typed {
+            return Ok(false);
+        }
+        pty.write(key)
+            .map_err(|err| Error::io(format!("type into session {}", self.id), err))?;
+        Ok(true)
+    }
+
     /// A parent's message is about to be typed into the session: until the
     /// turn it gives has ended, the next one waits ([`Session::given_a_turn`]).
     /// The mark it set, for [`Session::lapse_given_turn`].

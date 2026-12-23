@@ -72,6 +72,7 @@ pub mod hook;
 pub(crate) mod lines;
 mod live;
 pub mod models;
+mod patch;
 pub mod registry;
 pub mod server_name;
 pub mod sign_in;
@@ -93,9 +94,9 @@ use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, ConfigSource, Delivery,
     EventFormat, ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
-    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, Registration,
-    ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions, ToolRule,
-    Transcript, Version, VersionCheck,
+    LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PortableDelivery, PromptKeys,
+    Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions,
+    ToolRule, Transcript, Version, VersionCheck,
 };
 use crate::agent::ask;
 use crate::agent::live::{LiveConversations, RecordReader};
@@ -137,6 +138,15 @@ pub const INPUT_PAUSE: Duration = Duration::from_millis(250);
 /// How long its reports may take to show the turn a submit key began: a
 /// chosen default.
 pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
+
+/// What answers its prompt for a command or a patch: `y` allows that one and
+/// Escape denies it. Its prompt for an MCP tool is another dialog, where `y`
+/// does nothing.
+const PROMPT_KEYS: PromptKeys = PromptKeys {
+    allow_once: b"y",
+    deny: b"\x1b",
+    tools: &["Bash", "apply_patch"],
+};
 
 /// Where Codex is and where it keeps its records.
 #[derive(Debug, Clone)]
@@ -711,14 +721,13 @@ impl AgentBackend for CodexBackend {
     }
 
     /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], and
-    /// stopped by Escape, which ends a turn as an interrupt.
+    /// stopped by Escape, which ends a turn as an interrupt; its prompts are
+    /// answered by [`PROMPT_KEYS`].
     fn input(&self) -> Option<AgentInput> {
-        Some(AgentInput::bracketed(
-            b"\r",
-            Some(b"\x1b"),
-            INPUT_PAUSE,
-            TURN_SHOWS_WITHIN,
-        ))
+        Some(
+            AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .answering(Some(&PROMPT_KEYS)),
+        )
     }
 
     fn workspace(&self) -> WorkspaceSupport {

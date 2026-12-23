@@ -3953,7 +3953,9 @@ id: string, action: PromptAction,
  */
 tool: string, 
 /**
- * The command, the path, or the tool's one-line summary: at most 2 KB.
+ * The command, the path, or the tool's summary or input:
+ * at most 8 KB. One that was cut ends in an ellipsis and has no
+ * `answers`: nobody allows what they cannot read.
  */
 text: string, 
 /**

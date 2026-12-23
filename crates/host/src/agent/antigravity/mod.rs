@@ -619,14 +619,13 @@ impl AgentBackend for AntigravityBackend {
 
     /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], and
     /// stopped by Escape, which ends a turn or cancels a prompt. Ctrl+C is
-    /// never sent: on an idle prompt it arms agy's exit.
+    /// never sent: on an idle prompt it arms agy's exit. Its prompts are
+    /// answered in its terminal only: no hook of its says what one asks.
     fn input(&self) -> Option<AgentInput> {
-        Some(AgentInput::bracketed(
-            b"\r",
-            Some(b"\x1b"),
-            INPUT_PAUSE,
-            TURN_SHOWS_WITHIN,
-        ))
+        Some(
+            AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .answering(None),
+        )
     }
 
     fn workspace(&self) -> WorkspaceSupport {

@@ -10619,7 +10619,7 @@
           "type": "string"
         },
         "text": {
-          "description": "The command, the path, or the tool's one-line summary: at most 2 KB.",
+          "description": "The command, the path, or the tool's summary or input:\nat most 8 KB. One that was cut ends in an ellipsis and has no\n`answers`: nobody allows what they cannot read.",
           "type": "string"
         },
         "tool": {

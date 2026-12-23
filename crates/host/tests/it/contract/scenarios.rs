@@ -23,11 +23,12 @@ use floti_protocol::channels::common::{PermissionMode, SessionRecord};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
 use floti_protocol::channels::sessions::{
-    BlockBody, CancelQueuedRequest, ClientMessage, ClientMessageState, CloseSessionRequest,
-    ConversationBefore, ConversationBeforeRequest, ConversationBlock, ConversationEvent,
-    ConversationSnapshot, ConversationState, EditChange, EffortLevel, EnqueueMessageRequest,
-    FileEdit, HostSessionKey, LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait,
-    RenameSessionRequest, SessionActivity, SessionActivityState, SessionCancelQueued, SessionClose,
+    AnswerPromptRequest, BlockBody, CancelQueuedRequest, ClientMessage, ClientMessageState,
+    CloseSessionRequest, ConversationBefore, ConversationBeforeRequest, ConversationBlock,
+    ConversationEvent, ConversationSnapshot, ConversationState, EditChange, EffortLevel,
+    EnqueueMessageRequest, FileEdit, HostSessionKey, LaunchChoices, LaunchSessionRequest,
+    LaunchedSession, MessageWait, PromptAnswer, RenameSessionRequest, SessionActivity,
+    SessionActivityState, SessionAnswerPrompt, SessionCancelQueued, SessionClose,
     SessionConversation, SessionEnqueue, SessionInterrupt, SessionInterruptRequest, SessionLaunch,
     SessionList, SessionMessages, SessionRename, TodoItem, TodoState, ToolState,
 };
@@ -746,6 +747,121 @@ pub async fn interrupted_by_a_client<S: Subject>() {
     next_state(&mut watcher, id, idle).await;
     assert!(!interrupt(&mut phone, id).await, "stopped already");
     assert_eq!(world.reread(&session).interrupts, 1);
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// A client that only follows the activity is shown the prompt an agent
+/// waits on, allows it or denies it with the agent's own key, and is refused
+/// once it is answered, by a client or in the terminal. With two prompts open,
+/// or one no hook told of, it is shown none. An agent that declares no keys
+/// shows none at all.
+pub async fn prompt_answered_by_a_client<S: Subject>() {
+    async fn answer(
+        client: &mut TestClient,
+        id: u64,
+        prompt: &str,
+        answer: PromptAnswer,
+    ) -> Result<(), String> {
+        client
+            .request::<SessionAnswerPrompt>(&AnswerPromptRequest {
+                host_session_id: id,
+                prompt_id: prompt.to_owned(),
+                answer,
+            })
+            .await
+            .map(drop)
+            .map_err(|err| format!("{err:?}"))
+    }
+
+    let world = World::<S>::new();
+    let declares = world
+        .backend()
+        .input()
+        .is_some_and(|input| input.prompts.is_some());
+    let host = world.host().await;
+    let mut watcher = world.client().await;
+    watcher.subscribe_on(ACTIVITY, "session:activity").await;
+    let mut phone = world.client().await;
+    let session = world
+        .start(world.request(&world.project("asked"), "asked"))
+        .await;
+    let id = session.id();
+    let idle = |state: &SessionActivityState| state.activity == Some(SessionActivity::Idle);
+    let waiting = |state: &SessionActivityState| state.activity == Some(SessionActivity::Waiting);
+    next_state(&mut watcher, id, idle).await;
+
+    if !declares {
+        world.type_line(&session, "/wait").await;
+        let state = next_state(&mut watcher, id, waiting).await;
+        assert_eq!(state.prompt, None);
+        let refused = answer(&mut phone, id, "any", PromptAnswer::AllowOnce).await;
+        assert!(refused.unwrap_err().contains("in the session's terminal"));
+        world.press(&session, "y").await;
+        next_state(&mut watcher, id, idle).await;
+        host.stop(HostStopReason::Stop).await;
+        return;
+    }
+
+    let mut last = String::new();
+    for (at, (given, outcome)) in [
+        (Some(PromptAnswer::AllowOnce), "allowed"),
+        (Some(PromptAnswer::Deny), "declined"),
+        (None, "allowed"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let url = format!("https://example.com/{at}");
+        world
+            .type_line(&session, &format!("/act fetch {url}"))
+            .await;
+        let prompt = next_state(&mut watcher, id, |state| state.prompt.is_some())
+            .await
+            .prompt
+            .unwrap();
+        assert!(prompt.text.contains(&url), "{prompt:?}");
+        assert_eq!(
+            prompt.answers,
+            [PromptAnswer::AllowOnce, PromptAnswer::Deny]
+        );
+        assert_ne!(prompt.id, last, "each prompt has its own id");
+        match given {
+            Some(given) => {
+                answer(&mut phone, id, &prompt.id, given)
+                    .await
+                    .expect("the prompt that is open");
+            }
+            // In its terminal.
+            None => world.press(&session, "y").await,
+        }
+        let refused = answer(&mut phone, id, &prompt.id, PromptAnswer::AllowOnce).await;
+        assert!(refused.unwrap_err().contains("no longer open"));
+        let became = world
+            .until("the answer", &session, |run| {
+                run.actions.get(at)?.outcome.clone()
+            })
+            .await;
+        assert_eq!(became, outcome);
+        let done = next_state(&mut watcher, id, idle).await;
+        assert_eq!(done.prompt, None);
+        last = prompt.id;
+    }
+
+    // Neither tells which prompt is on the screen, so none is shown, however
+    // long it waits: a request an answer names is refused after a fresh look.
+    for (line, keys) in [("/wait two", "yy"), ("/wait unhooked", "y")] {
+        world.type_line(&session, line).await;
+        let state = next_state(&mut watcher, id, waiting).await;
+        assert_eq!(state.prompt, None, "{line}");
+        let refused = answer(&mut phone, id, &last, PromptAnswer::AllowOnce).await;
+        assert!(refused.unwrap_err().contains("no longer open"), "{line}");
+        world.press(&session, keys).await;
+        let done = next_state(&mut watcher, id, |state| {
+            assert_eq!(state.prompt, None, "{line}");
+            idle(state)
+        });
+        done.await;
+    }
     host.stop(HostStopReason::Stop).await;
 }
 
