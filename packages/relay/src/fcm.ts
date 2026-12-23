@@ -1,5 +1,5 @@
 import { AccessToken, readServiceAccount, type ServiceAccount } from './accessToken'
-import { isRecord, type Outcome, type Push, type Sender } from './push'
+import { isRecord, retryAfter, type Outcome, type Push, type Sender } from './push'
 
 /** FCM's limit on a message's data, its keys counted. */
 const MAX_DATA_BYTES = 4096
@@ -9,9 +9,6 @@ const DATA_KEY = 'm'
 
 /** How long FCM has to answer. */
 const SEND_TIMEOUT_MS = 10_000
-
-/** The wait when Google names none: the least it asks for after a 429. */
-const DEFAULT_RETRY_SECONDS = 60
 
 /** Hands messages to Google (FCM HTTP v1) as the service account in the secret. */
 export function createFcmSender(): Sender {
@@ -72,12 +69,4 @@ async function saysUnregistered(answer: Response): Promise<boolean> {
   const body: unknown = await answer.json().catch(() => undefined)
   if (!isRecord(body) || !isRecord(body.error) || !Array.isArray(body.error.details)) return false
   return body.error.details.some((detail) => isRecord(detail) && detail.errorCode === 'UNREGISTERED')
-}
-
-/** Google's `Retry-After`, seconds or a date, in whole seconds. */
-function retryAfter(answer: Response): number {
-  const value = answer.headers.get('Retry-After') ?? ''
-  if (/^\d{1,9}$/.test(value)) return Number(value)
-  const seconds = Math.ceil((Date.parse(value) - Date.now()) / 1000)
-  return seconds > 0 ? seconds : DEFAULT_RETRY_SECONDS
 }

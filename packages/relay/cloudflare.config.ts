@@ -18,6 +18,10 @@ export default defineConfig({
       // The Firebase service account's JSON. A deploy without it is refused.
       FCM_SERVICE_ACCOUNT: bindings.secret(),
 
+      // Apple's three secrets (APNS_* in src/env.d.ts) are not here: a deploy
+      // without a secret named here is refused, and the relay runs without
+      // them. A deploy keeps a secret it does not name.
+
       // For one phone's address. Approximate, and counted in each Cloudflare
       // location by itself.
       ADDRESS_LIMIT: bindings.rateLimit({

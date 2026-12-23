@@ -252,9 +252,11 @@ together. The agent tools listener's token and origin rules are in
   folder's name, what the agent said last, asks or wrote to the user
   (`notify_user`), and what a prompt can be answered with.
 - The push relay sees the computer's address, the phone's push address, the
-  size of a message, when it was sent and whether it is urgent. Google sees the
-  same but for the computer's address: to it, messages come from the relay.
-  Neither can read one, change one unnoticed or make one up.
+  size of a message, when it was sent and whether it is urgent. The phone's push
+  service, Google or Apple, sees the same but for the computer's address: to it,
+  messages come from the relay. Neither can read one, change one unnoticed or
+  make one up. What Apple shows before a message is opened says only that a
+  session has news.
 - A relay or a push service can drop a message, hold it back or deliver it
   twice. A phone knows one it has had by its id.
 - The registrations are in one owner-only file (`push.phones`). A thief of it

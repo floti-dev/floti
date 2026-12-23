@@ -69,7 +69,7 @@ pnpm typecheck                                        # reads the core's binding
 ./gradlew :floti-push:testDebugUnitTest               # in android/ after `pnpm prebuild`: what the notifications' Kotlin decides, on the JVM
 
 # The push relay, in packages/relay (a pnpm workspace of its own)
-pnpm vitest run test/<file>                           # in the Workers runtime, with a stand-in for Google
+pnpm vitest run test/<file>                           # in the Workers runtime, with stand-ins for Google and Apple
 
 # Speed budgets & leftover check
 pnpm test:speed                                       # TS then Rust speed budgets (local, on request only)

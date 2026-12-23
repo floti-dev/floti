@@ -1,3 +1,4 @@
+import { signedJwt, type Signing } from './jwt'
 import { isRecord } from './push'
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -14,6 +15,12 @@ const FETCH_TIMEOUT_MS = 10_000
 
 /** How long a request waits for a token another request is fetching. */
 const WAIT_TIMEOUT_MS = 15_000
+
+const RS256: Signing = {
+  alg: 'RS256',
+  key: { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+  signature: { name: 'RSASSA-PKCS1-v1_5' }
+}
 
 /** What the relay uses of a service account's JSON. */
 export interface ServiceAccount {
@@ -102,39 +109,16 @@ export class AccessToken {
   }
 }
 
-/** The JWT that asks Google for a token, signed with the account's key (RS256). */
-export async function signJwt(account: ServiceAccount, issuedAt: number): Promise<string> {
-  const key = await crypto.subtle.importKey(
-    'pkcs8',
-    pemBytes(account.privateKey),
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false,
-    ['sign']
-  )
-  const encoder = new TextEncoder()
-  const part = (value: object): string => base64url(encoder.encode(JSON.stringify(value)))
-  const header = part({ alg: 'RS256', typ: 'JWT', kid: account.keyId })
-  const claims = part({
+/** The JWT that asks Google for a token, signed with the account's key. */
+export function signJwt(account: ServiceAccount, issuedAt: number): Promise<string> {
+  const claims = {
     iss: account.clientEmail,
     scope: SCOPE,
     aud: TOKEN_URL,
     iat: issuedAt,
     exp: issuedAt + JWT_LIFETIME_SECONDS
-  })
-  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, encoder.encode(`${header}.${claims}`))
-  return `${header}.${claims}.${base64url(new Uint8Array(signature))}`
-}
-
-function pemBytes(pem: string): Uint8Array {
-  const base64 = pem.replace(/-----[A-Z ]+-----/g, '').replace(/\s+/g, '')
-  return Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
-}
-
-function base64url(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/, '')
+  }
+  return signedJwt(RS256, account.privateKey, { typ: 'JWT', kid: account.keyId }, claims)
 }
 
 /** The promise's answer, or a rejection once the time is up. */

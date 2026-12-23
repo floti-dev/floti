@@ -1,3 +1,4 @@
+import { createApnsSenders } from './apns'
 import { createFcmSender } from './fcm'
 import { readPush, type Outcome, type Push, type Sender } from './push'
 
@@ -12,6 +13,7 @@ type ErrorCode =
   | 'method-not-allowed'
   | 'malformed'
   | 'unknown-kind'
+  | 'kind-not-available'
   | 'too-large'
   | 'gone'
   | 'rate-limited'
@@ -26,7 +28,8 @@ type ErrorCode =
 export function createRelay() {
   // By an address's kind. Another push service is one more line here.
   const senders: Record<string, Sender> = {
-    fcm: createFcmSender()
+    fcm: createFcmSender(),
+    ...createApnsSenders()
   }
 
   return {
@@ -72,6 +75,8 @@ function outcomeAnswer(outcome: Outcome): Response {
       return refuse(410, 'gone')
     case 'too-large':
       return refuse(413, 'too-large')
+    case 'not-available':
+      return refuse(400, 'kind-not-available')
     case 'limited':
       return refuse(429, 'rate-limited', { 'Retry-After': String(outcome.retryAfter) })
     case 'busy':

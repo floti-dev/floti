@@ -1,7 +1,6 @@
-import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-import { env, exports } from 'cloudflare:workers'
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import { createRelay } from '../src/relay'
+import { exports } from 'cloudflare:workers'
+import { describe, expect, it, vi } from 'vitest'
+import { client, expectError, nothingIsLogged, sendRequest } from './client'
 import { fcmError, SEND_URL, standInForGoogle, tokenAnswer } from './google'
 
 const PUSH = {
@@ -12,49 +11,7 @@ const PUSH = {
 }
 const NOW = Date.parse('2026-01-01T00:00:00Z')
 
-let consoleSpies: MockInstance[]
-
-beforeEach(() => {
-  consoleSpies = (['log', 'info', 'warn', 'error', 'debug', 'trace'] as const).map((method) =>
-    vi.spyOn(console, method)
-  )
-})
-
-// Whatever a test sent and however it was answered, nothing was logged.
-afterEach(() => {
-  const logged = consoleSpies.flatMap((spy) => spy.mock.calls)
-  vi.restoreAllMocks()
-  vi.unstubAllGlobals()
-  vi.useRealTimers()
-  expect(logged).toEqual([])
-})
-
-function sendRequest(body: BodyInit): Request<unknown, IncomingRequestCfProperties> {
-  return new Request<unknown, IncomingRequestCfProperties>('https://push.floti.dev/v1/send', { method: 'POST', body })
-}
-
-/**
- * Sends to a relay of the test's own, with no token yet and a rate limit that
- * lets everything through unless it is given one.
- */
-function client(limit: RateLimit['limit'] = async () => ({ success: true })) {
-  const relay = createRelay()
-  return async (body: unknown, bindings: Partial<Cloudflare.Env> = {}): Promise<Response> => {
-    const ctx = createExecutionContext()
-    const request = sendRequest(typeof body === 'string' ? body : JSON.stringify(body))
-    const response = await relay.fetch(request, { ...env, ADDRESS_LIMIT: { limit }, ...bindings }, ctx)
-    await waitOnExecutionContext(ctx)
-    return response
-  }
-}
-
-/** The answer is this status and code and holds nothing else, its headers included. */
-async function expectError(response: Response, status: number, error: string, headers = {}): Promise<void> {
-  expect(response.status).toBe(status)
-  expect(await response.json()).toEqual({ error })
-  const { 'content-type': _, 'content-length': __, ...rest } = Object.fromEntries(response.headers)
-  expect(rest).toEqual(headers)
-}
+nothingIsLogged()
 
 describe('a message handed over', () => {
   it('reaches FCM as data only, high priority when urgent', async () => {
