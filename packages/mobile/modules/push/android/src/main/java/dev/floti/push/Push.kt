@@ -38,6 +38,7 @@ internal object Push {
   private lateinit var sealed: Sealed
   private lateinit var marks: File
   private lateinit var through: Google
+  private lateinit var address: Address
   lateinit var shown: Shown
     private set
 
@@ -56,6 +57,14 @@ internal object Push {
     sealed = Sealed(app, "push.sealed")
     marks = File(app.noBackupFilesDir, "push-told.json")
     through = Google(app)
+    address =
+      Address(
+        through,
+        on = { on },
+        owed = { switch.getBoolean(FORGET, false) },
+        registered = ::reached,
+        forgotten = { switch.edit().remove(FORGET).commit() },
+      )
     shown = Shown(app)
     takeOver()
     if (on) through.begin()
@@ -101,7 +110,7 @@ internal object Push {
     // It is to be registered anew, whatever was still to be forgotten.
     switch.edit().putBoolean(ON, true).remove(FORGET).commit()
     shown.keepOnly(kept.hosts().map { it.getString("id") }.toSet())
-    if (!kept.has(ADDRESS)) register()
+    if (!kept.has(ADDRESS)) settle()
   }
 
   /** The switch is off: nothing of it stays here, and the push service forgets the phone as soon as it can be reached. */
@@ -112,23 +121,20 @@ internal object Push {
     sealed.delete()
     marks.delete()
     shown.takeAllDown()
-    forget()
+    settle()
   }
 
-  fun register() {
-    if (through.way != Way.ready) return
-    through.register { reached ->
-      if (!reached) Log.w(TAG, "could not register for messages")
-      if (unreachable == reached) {
-        unreachable = !reached
-        changed()
-      }
+  /** Has the push service know the phone or forget it, as the switch is. */
+  fun settle() {
+    if (through.way == Way.ready) address.settle()
+  }
+
+  private fun reached(reached: Boolean) {
+    if (!reached) Log.w(TAG, "could not register for messages")
+    if (unreachable == reached) {
+      unreachable = !reached
+      changed()
     }
-  }
-
-  private fun forget() {
-    if (!switch.getBoolean(FORGET, false) || through.way != Way.ready) return
-    through.forget { gone -> if (gone && !on) switch.edit().remove(FORGET).commit() }
   }
 
   /** The push service gave the phone this address, the same one or another. */
@@ -191,7 +197,7 @@ internal object Push {
     }
     if (showing++ > 0) return
     // Google's own word: ask each time the app is opened, as an address does not last.
-    if (on) register() else forget()
+    settle()
   }
 }
 

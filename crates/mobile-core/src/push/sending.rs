@@ -1,6 +1,7 @@
 //! What a person answered in a notification, carried to the host.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use floti_protocol::Bytes;
@@ -12,6 +13,7 @@ use floti_protocol::channels::sessions::{
     SessionSetNotify, SetNotifyRequest,
 };
 use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 
 use super::Kept;
@@ -100,12 +102,14 @@ pub async fn send(kept: &Kept, host: &str, ask: &Ask, signer: &Arc<dyn SshSigner
     // Asked again, a prompt that took the first answer says it is no longer
     // open, which would read as if it had not.
     let repeats = !matches!(ask, Ask::Prompt { .. });
-    persist(name, repeats, async || {
+    let is_answer = *ask != Ask::Register;
+    persist(name, repeats, async |sent| {
         if let Some(apps) = OPEN.open(host)
             && apps.probe(PROBE_MS).await
         {
-            let (tried, ()) = tokio::join!(carry(kept, ask, &apps), used(ask, &apps));
-            return tried;
+            let rest = beside_an_answer(is_answer, kept.clone(), Arc::clone(&apps));
+            sent.store(true, Ordering::Relaxed);
+            return beside(carry(kept, ask, &apps), rest, async {}).await;
         }
         // One kept from before may stand on a network that is gone.
         floti_route::network_changed();
@@ -113,29 +117,47 @@ pub async fn send(kept: &Kept, host: &str, ask: &Ask, signer: &Arc<dyn SshSigner
         if let Err(error) = own.connect().await {
             return Tried::NotConnected(error);
         }
-        // A host forgets a phone that does not say again where it is, and a
-        // person who only ever answers here opens the app for nothing.
-        let (tried, (), ()) = tokio::join!(
-            carry(kept, ask, &own),
-            async {
-                if *ask != Ask::Register {
-                    carry(kept, &Ask::Register, &own).await;
-                }
-            },
-            used(ask, &own),
-        );
-        own.close().await;
-        tried
+        let rest = beside_an_answer(is_answer, kept.clone(), Arc::clone(&own));
+        let ending = Arc::clone(&own);
+        sent.store(true, Ordering::Relaxed);
+        beside(carry(kept, ask, &own), rest, async move {
+            ending.close().await;
+        })
+        .await
     })
     .await
 }
 
-/// Says that the person is at this phone, which an answer shows. Phones are told
-/// of sessions only while they are. A host that does not know what it is asked
-/// tells them anyway.
-async fn used(ask: &Ask, connection: &Connection) {
-    if *ask != Ask::Register {
-        asked::<ClientUsed>(connection, &()).await;
+/// What `answer` comes to, as soon as it does. `rest` goes on beside it and
+/// holds nothing up, and `end` follows them both, also when this is given up.
+async fn beside<T>(
+    answer: impl Future<Output = T>,
+    rest: impl Future<Output = ()> + Send + 'static,
+    end: impl Future<Output = ()> + Send + 'static,
+) -> T {
+    let (answering, answered) = oneshot::channel::<()>();
+    tokio::spawn(async move {
+        rest.await;
+        // It ends as its other half is dropped.
+        let _ = answered.await;
+        end.await;
+    });
+    let answer = answer.await;
+    drop(answering);
+    answer
+}
+
+/// What the host is told with an answer: where the phone is, as it forgets one
+/// that does not say so again and a person who only ever answers here opens the
+/// app for nothing, and that the person is at this phone, as phones are told of
+/// sessions only while they are. One that does not know what it is asked tells
+/// them anyway.
+async fn beside_an_answer(is_answer: bool, kept: Kept, connection: Arc<Connection>) {
+    if is_answer {
+        tokio::join!(
+            carry(&kept, &Ask::Register, &connection),
+            asked::<ClientUsed>(&connection, &()),
+        );
     }
 }
 
@@ -190,24 +212,25 @@ async fn asked<C: RequestChannel>(connection: &Connection, request: &C::Request)
 }
 
 /// Tries until the host answers, trying again is of no use, or time is up.
-/// What was sent and not answered is sent again only when it `repeats`.
-async fn persist(name: &str, repeats: bool, mut attempt: impl AsyncFnMut() -> Tried) -> Outcome {
+/// What was sent and not answered is sent again only when it `repeats`. An
+/// `attempt` says that it sends as it does, since time may be up before its end.
+async fn persist(
+    name: &str,
+    repeats: bool,
+    mut attempt: impl AsyncFnMut(&AtomicBool) -> Tried,
+) -> Outcome {
     let deadline = Instant::now() + PATIENCE;
-    let mut sent = false;
+    let sent = AtomicBool::new(false);
     let mut last = None;
     for number in 1..=TRIES {
-        let Ok(tried) = tokio::time::timeout_at(deadline, attempt()).await else {
+        let Ok(tried) = tokio::time::timeout_at(deadline, attempt(&sent)).await else {
             break;
         };
         match tried {
             Tried::Answered(Ok(())) => return Outcome::Done,
             Tried::Answered(Err(reason)) => return Outcome::Refused { reason },
-            Tried::Unanswered => {
-                sent = true;
-                if !repeats {
-                    break;
-                }
-            }
+            Tried::Unanswered if repeats => {}
+            Tried::Unanswered => break,
             Tried::NotConnected(error) => {
                 let stop = only_the_person_can_fix(&error);
                 last = Some(error);
@@ -222,7 +245,7 @@ async fn persist(name: &str, repeats: bool, mut attempt: impl AsyncFnMut() -> Tr
         }
         tokio::time::sleep_until(next).await;
     }
-    if sent {
+    if sent.into_inner() {
         return Outcome::Unknown {
             reason: format!("The connection to {name} was lost. It may not have arrived."),
         };
@@ -276,8 +299,12 @@ mod tests {
     async fn goes(repeats: bool, tries: impl IntoIterator<Item = Tried>) -> (Outcome, usize) {
         let mut tries: VecDeque<_> = tries.into_iter().collect();
         let all = tries.len();
-        let outcome = persist("studio", repeats, async || {
-            tries.pop_front().expect("no further try")
+        let outcome = persist("studio", repeats, async |sent| {
+            let tried = tries.pop_front().expect("no further try");
+            if !matches!(tried, Tried::NotConnected(_)) {
+                sent.store(true, Ordering::Relaxed);
+            }
+            tried
         })
         .await;
         (outcome, all - tries.len())
@@ -324,10 +351,45 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_try_that_does_not_end_is_given_up_in_time_to_say_so() {
+        for went_out in [false, true] {
+            let start = Instant::now();
+            let outcome = persist("studio", true, async |sent| {
+                sent.store(went_out, Ordering::Relaxed);
+                std::future::pending().await
+            })
+            .await;
+            assert_eq!(start.elapsed(), PATIENCE);
+            // It may have arrived once it went out.
+            let unknown = matches!(outcome, Outcome::Unknown { .. });
+            let not_sent = matches!(outcome, Outcome::NotSent { .. });
+            assert_eq!((unknown, not_sent), (went_out, !went_out));
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_answer_waits_for_nothing_beside_it_and_the_end_for_both() {
         let start = Instant::now();
-        let outcome = persist("studio", true, async || std::future::pending().await).await;
-        assert_eq!(start.elapsed(), PATIENCE);
-        assert!(matches!(outcome, Outcome::NotSent { .. }));
+        for (answer, rest) in [(0, 10), (10, 0)] {
+            let (ended, end) = oneshot::channel();
+            let asked = Instant::now();
+            let waited = |secs| tokio::time::sleep(Duration::from_secs(secs));
+            beside(waited(answer), waited(rest), async move {
+                ended.send(asked.elapsed().as_secs()).unwrap();
+            })
+            .await;
+            assert_eq!(asked.elapsed().as_secs(), answer);
+            assert_eq!(end.await, Ok(10));
+        }
+        assert_eq!(start.elapsed().as_secs(), 20);
+
+        // Given up, it still ends.
+        let (ended, end) = oneshot::channel();
+        let given_up = beside(std::future::pending::<()>(), async {}, async move {
+            ended.send(()).unwrap();
+        });
+        let limit = Duration::from_secs(1);
+        assert!(tokio::time::timeout(limit, given_up).await.is_err());
+        assert_eq!(end.await, Ok(()));
     }
 
     #[test]

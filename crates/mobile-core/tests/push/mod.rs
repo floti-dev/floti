@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use floti_host::testkit::{PATIENCE, eventually};
 use floti_mobile_core::push::{Ask, Host, Kept, Outcome, send};
 use floti_mobile_core::{ConnectOptions, Pins, SshSigner};
 use floti_protocol::channels::common::NotifyLevel;
@@ -73,7 +74,10 @@ async fn a_text_and_an_answer_reach_the_session_over_the_apps_connection_or_thei
     };
     assert!(!world.was_used());
     assert_eq!(send(&kept, HOST, &level, &signer).await, Outcome::Done);
-    assert!(world.was_used());
+    eventually("the host hearing of the phone's use", || {
+        world.was_used().then_some(())
+    })
+    .await;
     let listed = world.list().await;
     let notify = listed
         .iter()
@@ -99,15 +103,18 @@ async fn a_text_and_an_answer_reach_the_session_over_the_apps_connection_or_thei
 
     // It is not: a login of their own, over as they are done.
     app.close().await;
-    let answered = loop {
-        match send(&kept, HOST, &answer(&prompt), &signer).await {
-            // The host holds a prompt for a moment, so no key meant for the
-            // one before answers it.
-            Outcome::Refused { reason } if reason.contains("only just opened") => {}
-            outcome => break outcome,
+    let asking = async {
+        loop {
+            match send(&kept, HOST, &answer(&prompt), &signer).await {
+                // The host holds a prompt for a moment, so no key meant for the
+                // one before answers it.
+                Outcome::Refused { reason } if reason.contains("only just opened") => {}
+                outcome => break outcome,
+            }
         }
     };
-    assert_eq!(answered, Outcome::Done);
+    let answered = tokio::time::timeout(PATIENCE, asking).await;
+    assert_eq!(answered.expect("the prompt takes an answer"), Outcome::Done);
     assert!(world.ssh().times_asked("connect") > logins);
     world.stop().await;
 }

@@ -17,4 +17,7 @@ dependencies {
   // Google Play services, and the type its answers come in.
   implementation 'com.google.android.gms:play-services-basement:18.9.0'
   implementation 'com.google.android.gms:play-services-tasks:18.4.1'
+  testImplementation 'junit:junit:4.13.2'
+  // The tests run on this computer, where Android's own is a stub.
+  testImplementation 'org.json:json:20240303'
 }

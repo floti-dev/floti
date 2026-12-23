@@ -24,7 +24,7 @@ internal enum class Way {
  * own provider, which the manifest takes out, so nothing contacts Google before
  * the switch is on.
  */
-internal class Google(private val app: Context) {
+internal class Google(private val app: Context) : Service {
   /** The kind of its addresses, as the relay knows it. */
   val kind = "fcm"
 
@@ -49,21 +49,18 @@ internal class Google(private val app: Context) {
     FirebaseApp.initializeApp(app, options)
   }
 
-  /** Asks for this phone's address, again each time: it changes by itself. `asked` is told whether it was reached. */
-  fun register(asked: (Boolean) -> Unit) {
+  /** Asks for this phone's address, again each time: it changes by itself. */
+  override fun register(done: (Boolean) -> Unit) {
     begin()
-    FirebaseMessaging.getInstance().register().addOnCompleteListener { asked(it.isSuccessful) }
+    FirebaseMessaging.getInstance().register().addOnCompleteListener { done(it.isSuccessful) }
   }
 
-  /** Has it forget the phone. `done` is told whether it has. */
-  fun forget(done: (Boolean) -> Unit) {
+  override fun unregister(done: (Boolean) -> Unit) {
     begin()
-    FirebaseMessaging.getInstance()
-      .unregister()
-      .continueWithTask { gone ->
-        // Without a failure to tell of, the address itself goes too.
-        if (gone.isSuccessful) FirebaseInstallations.getInstance().delete() else gone
-      }
-      .addOnCompleteListener { done(it.isSuccessful) }
+    FirebaseMessaging.getInstance().unregister().addOnCompleteListener { done(it.isSuccessful) }
+  }
+
+  override fun delete(done: (Boolean) -> Unit) {
+    FirebaseInstallations.getInstance().delete().addOnCompleteListener { done(it.isSuccessful) }
   }
 }

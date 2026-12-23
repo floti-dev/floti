@@ -66,6 +66,7 @@ cargo run -p floti-protocol --bin generate            # regenerate protocol sche
 # The phone app, in packages/mobile (a pnpm workspace of its own)
 pnpm vitest run src/runtime/<file>                    # its runtime, on a stepped clock; no phone
 pnpm typecheck                                        # reads the core's bindings: `pnpm core:android` first
+./gradlew :floti-push:testDebugUnitTest               # in android/ after `pnpm prebuild`: what the notifications' Kotlin decides, on the JVM
 
 # The push relay, in packages/relay (a pnpm workspace of its own)
 pnpm vitest run test/<file>                           # in the Workers runtime, with a stand-in for Google

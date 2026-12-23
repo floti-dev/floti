@@ -145,11 +145,11 @@ jobs:
       # A release build: its JavaScript is in it, and it has no dev client. It
       # is signed with the debug key of Expo's template, which is no secret and
       # only lets a phone install it.
-      - name: Build the APK
+      - name: Test the notifications and build the APK
         run: |
           pnpm prebuild --platform android
           cd android
-          ./gradlew :app:assembleRelease --no-daemon --console=plain
+          ./gradlew :floti-push:testReleaseUnitTest :app:assembleRelease --no-daemon --console=plain
 
       - uses: actions/upload-artifact@v4
         with:

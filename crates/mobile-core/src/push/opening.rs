@@ -50,7 +50,8 @@ static MARKS: Mutex<()> = Mutex::new(());
 
 /// Opens the message `sealed` and says what to do, or `None` for nothing: it
 /// came before, or the person sees for themselves. What came then is not told
-/// later either. `marks` is the file that remembers what was told.
+/// later either, and takes down what the session's notification said before it.
+/// `marks` is the file that remembers what was told.
 ///
 /// `front` is there while the app is in front: the session whose page is on the
 /// screen, as `host/session`, or empty. What an agent wrote to its user is in no
@@ -78,15 +79,14 @@ pub fn open(
         let _ = told.write(marks);
         news
     };
-    let seen = front.is_some_and(|page| {
-        message.kind != PushKind::Message || page == format!("{}/{}", host.id, message.session)
-    });
+    let is_message = message.kind == PushKind::Message;
+    let seen =
+        front.is_some_and(|page| !is_message || page == format!("{}/{}", host.id, message.session));
     Ok(match news {
         News::Old => None,
-        News::Over => Some(Told::TakeDown {
-            host: host.id.clone(),
-            session: message.session,
-        }),
+        News::Over => Some(take_down(host, &message)),
+        // Its own page took down what stood there as it came on the screen.
+        News::New if seen && !is_message => Some(take_down(host, &message)),
         News::New | News::More if seen => None,
         News::New | News::More => Some(Told::Post {
             alert: news == News::New,
@@ -105,6 +105,13 @@ pub fn open(
             }),
         }),
     })
+}
+
+fn take_down(host: &super::Host, message: &PushMessage) -> Told {
+    Told::TakeDown {
+        host: host.id.clone(),
+        session: message.session,
+    }
 }
 
 #[cfg(test)]
@@ -213,13 +220,20 @@ mod tests {
     }
 
     #[test]
-    fn in_front_nothing_is_told_then_or_later_and_what_is_over_still_goes() {
+    fn in_front_nothing_is_told_then_or_later_and_what_was_told_before_goes() {
         let phone = Phone::new();
-        let needs = message(1, 20, PushKind::NeedsYou);
-        assert_eq!(phone.given(&phone.studio, &needs, Some("")), None);
-        assert_eq!(phone.given(&phone.studio, &needs, None), None);
-        let over = phone.given(&phone.studio, &message(2, 30, PushKind::Gone), Some(""));
-        assert!(matches!(over, Some(Told::TakeDown { session: 7, .. })));
+        let front = |id, at_ms, kind| {
+            let told = phone.given(&phone.studio, &message(id, at_ms, kind), Some(""));
+            told.map(|told| matches!(told, Told::TakeDown { session: 7, .. }))
+        };
+        let first = phone.given(&phone.studio, &message(1, 20, PushKind::NeedsYou), None);
+        assert!(matches!(first, Some(Told::Post { .. })));
+        assert_eq!(front(2, 20, PushKind::NeedsYou), None);
+        // The next prompt: the notification has the last one's question.
+        assert_eq!(front(3, 25, PushKind::NeedsYou), Some(true));
+        let again = phone.given(&phone.studio, &message(3, 25, PushKind::NeedsYou), None);
+        assert_eq!(again, None);
+        assert_eq!(front(4, 30, PushKind::Gone), Some(true));
     }
 
     #[test]

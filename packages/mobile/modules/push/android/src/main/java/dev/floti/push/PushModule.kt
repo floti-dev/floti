@@ -33,7 +33,7 @@ class PushModule : Module() {
 
     AsyncFunction("registration") { Push.registration() }
 
-    Function("again") { Push.register() }
+    Function("again") { Push.settle() }
 
     AsyncFunction("askToNotify") { promise: Promise ->
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@AsyncFunction promise.resolve(null)

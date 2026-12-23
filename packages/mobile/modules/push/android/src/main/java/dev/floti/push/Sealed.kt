@@ -23,11 +23,11 @@ private const val TAG_BITS = 128
  * folder no backup takes. Each has one owner, which reads and writes it under
  * its own lock.
  */
-internal class Sealed(app: Context, name: String) {
+internal class Sealed(app: Context, name: String) : Store {
   private val file = AtomicFile(File(app.noBackupFilesDir, name))
 
   /** Null where there is none, or none that can be read any more. */
-  fun read(): JSONObject? =
+  override fun read(): JSONObject? =
     runCatching {
         val sealed = file.readFully()
         val cipher = Cipher.getInstance(CIPHER)
@@ -36,7 +36,7 @@ internal class Sealed(app: Context, name: String) {
       }
       .getOrNull()
 
-  fun write(json: JSONObject) {
+  override fun write(json: JSONObject) {
     val cipher = Cipher.getInstance(CIPHER).apply { init(Cipher.ENCRYPT_MODE, key()) }
     val sealed = cipher.iv + cipher.doFinal(json.toString().encodeToByteArray())
     val out = file.startWrite()
@@ -49,7 +49,7 @@ internal class Sealed(app: Context, name: String) {
     }
   }
 
-  fun delete() = file.delete()
+  override fun delete() = file.delete()
 
   private companion object {
     /** The one key of all of them, made the first time. */
