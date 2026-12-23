@@ -10,6 +10,8 @@ import {
   AGENT_STARTS_PER_PARENT,
   CORNER_RADIUS,
   DEFAULT_SETTINGS,
+  NOTIFY_LEVEL_LABELS,
+  NOTIFY_LEVELS,
   PANE_GAP,
   PLAIN_BACKEND,
   PINNED_PROJECTS_MAX,
@@ -19,7 +21,8 @@ import {
   TERMINAL_FONT_SIZE,
   TERMINAL_SCROLLBACK,
   TRANSCRIPT_ARCHIVE_BYTES,
-  type AppSettings
+  type AppSettings,
+  type NotifyLevel
 } from './types'
 
 /**
@@ -374,8 +377,8 @@ function build(): readonly SettingEntry[] {
       description:
         'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Not their conversations, and not the arguments they were launched with.',
       hint: {
-        true: 'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing. Not their conversations, and not the arguments they were launched with.',
-        false: 'Off. Floti serves the tools to nobody, sessions are started without them, give themselves no titles and send each other nothing.'
+        true: 'Sessions Floti hosts can list every session running here - its name, its directory, whether it is busy or waiting on you - and, for the ones Floti started, what they are holding: child processes and listening ports. Each can also give itself a title saying what it is doing, shown beside its name here and in History, and send another session Floti hosts a message, typed in as its next turn once it is free, never over your typing, and send your phone a notification. Not their conversations, and not the arguments they were launched with.',
+        false: 'Off. Floti serves the tools to nobody, sessions are started without them, give themselves no titles, send each other nothing and send your phone nothing themselves.'
       },
       section: 'tools',
       values: { kind: 'boolean' },
@@ -389,6 +392,31 @@ function build(): readonly SettingEntry[] {
       section: 'sessions',
       values: { kind: 'backend' },
       scope: 'host'
+    }),
+    plain({
+      key: 'notifyDefault',
+      label: 'Phone notifications',
+      description:
+        'What your phone is told about each session. To choose something else for one session, right-click its tab. A session that another session started does not notify you when it finishes unless you choose Every response for it.',
+      section: 'sessions',
+      values: {
+        kind: 'choice',
+        options: options(NOTIFY_LEVELS, (level) => NOTIFY_LEVEL_LABELS[level as NotifyLevel])
+      },
+      scope: 'host',
+      session: 'nothing',
+      why: 'it decides when your phone notifies you'
+    }),
+    plain({
+      key: 'notifyFromComputer',
+      label: 'Also notify my phone when I last used Floti on a computer',
+      description:
+        'Off, your phone is notified only while it is where you last used Floti. A notification you asked an agent for is sent either way, unless the session’s notifications are off.',
+      section: 'sessions',
+      values: { kind: 'boolean' },
+      scope: 'host',
+      session: 'nothing',
+      why: 'it decides when your phone notifies you'
     }),
     plain({
       key: 'restoreWithoutAsking',
@@ -604,7 +632,9 @@ function build(): readonly SettingEntry[] {
         'The https:// address of the relay that hands notifications to your phone’s push service. It cannot read them. Nothing is sent to it until a phone has notifications on.',
       section: 'hosts',
       values: { kind: 'pushRelay' },
-      scope: 'host'
+      scope: 'host',
+      session: 'nothing',
+      why: 'it names the server your phone’s notifications go through'
     }),
     plain({
       key: 'reachSshPort',

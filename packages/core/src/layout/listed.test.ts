@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { ChildReport } from '../types'
+import type { ChildReport, SessionNotifyLevel } from '../types'
 import { unlistedOf, withListed, withListedOf } from './listed'
 
 const at = '2026-11-06T10:00:00.000Z'
@@ -11,6 +11,7 @@ interface Row {
   lastReport?: ChildReport
   title?: string
   kept?: boolean
+  notify?: SessionNotifyLevel
 }
 
 describe('withListedOf', () => {
@@ -42,6 +43,18 @@ describe('withListedOf', () => {
     const retitled = withListedOf(titled, { title: 'Agents page: tests' })
     expect(retitled.title).toBe('Agents page: tests')
     expect(retitled.label).toBe('renamed here')
+  })
+})
+
+describe('notify', () => {
+  it('takes the level another device chose, or a new default, and leaves the very same row while it agrees', () => {
+    const every: SessionNotifyLevel = { level: 'every', isDefault: true, defaultLevel: 'every' }
+    const known: Row = { id: 4, label: 'mine', notify: every }
+    expect(withListedOf(known, { notify: { ...every } })).toBe(known)
+    const off: SessionNotifyLevel = { level: 'off', isDefault: false, defaultLevel: 'every' }
+    expect(withListedOf(known, { notify: off })).toEqual({ id: 4, label: 'mine', notify: off })
+    const follows: SessionNotifyLevel = { level: 'off', isDefault: true, defaultLevel: 'off' }
+    expect(withListedOf({ id: 4, notify: off }, { notify: follows })).toEqual({ id: 4, notify: follows })
   })
 })
 

@@ -99,6 +99,7 @@ pub static MIGRATIONS: &[Migration] = drizzle_migrations![
     "0039_client_messages",
     "0040_message_pictures",
     "0041_message_once",
+    "0042_session_notify_level",
 ];
 
 /// What opening a database applied.

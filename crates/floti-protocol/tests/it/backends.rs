@@ -12,6 +12,7 @@ use floti_protocol::{
 
 fn session(backend: BackendId) -> SessionRecord {
     SessionRecord {
+        notify: None,
         id: 12,
         name: "floti-3".into(),
         label: None,

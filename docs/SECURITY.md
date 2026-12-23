@@ -240,8 +240,8 @@ together. The agent tools listener's token and origin rules are in
 - Each message is sealed on the host with Noise (`Noise_K`) from the host's key
   to the phone's. Only the phone can open it, and it can tell which of its hosts
   sent it. What it holds, all of it sealed: the session's name, agent and
-  folder's name, what the agent said last or asks, and what a prompt can be
-  answered with.
+  folder's name, what the agent said last, asks or wrote to the user
+  (`notify_user`), and what a prompt can be answered with.
 - The push relay sees the computer's address, the phone's push address, the
   size of a message, when it was sent and whether it is urgent. Google sees the
   same but for the computer's address: to it, messages come from the relay.
@@ -250,7 +250,9 @@ together. The agent tools listener's token and origin rules are in
   twice. A phone knows one it has had by its id.
 - The registrations are in one owner-only file (`push.phones`). A thief of it
   learns the phones' push addresses and public keys, and can read nothing sent
-  to them. With the host's own key (`host.key`) as well, a thief could send them
+  to them. It also learns which device Floti was last used on, by its key: no
+  time and no history of use is kept or logged. With the host's own key
+  (`host.key`) as well, a thief could send them
   messages as this host.
 - A registration goes when the phone turns notifications off, when the push
   service says the address is gone, and after 60 days without the phone

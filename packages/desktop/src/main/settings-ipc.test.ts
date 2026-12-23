@@ -197,6 +197,8 @@ describe('settings over IPC', () => {
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
+      notifyDefault: 'off',
+      notifyFromComputer: true,
       desktopMcp: false,
       sessionAgents: false,
       agentChildrenPerParent: 6,

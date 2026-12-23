@@ -1,5 +1,6 @@
-//! How a phone asks to be told of its sessions while it is not connected:
-//! `push:register` and `push:unregister`.
+//! How a phone asks to be told of its sessions while it is not connected
+//! (`push:register` and `push:unregister`), and which device its user is at
+//! (`client:used`).
 //!
 //! A phone that is registered is sent a sealed message ([`crate::push`]) when
 //! a session needs a person or finishes. The host hands it to the relay in
@@ -17,7 +18,8 @@ use crate::channel::Catalogue;
 pub fn declare(catalogue: &mut Catalogue) {
     catalogue
         .request::<PushRegister>()
-        .request::<PushUnregister>();
+        .request::<PushUnregister>()
+        .request::<ClientUsed>();
 }
 
 /// The length of [`PushRegistration::key`].
@@ -39,6 +41,17 @@ request_channel! {
 request_channel! {
     /// Forgets this device's registration, where it has one. Added in 4.21.
     PushUnregister = "push:unregister", () => ()
+}
+
+request_channel! {
+    /// The user is using Floti on this device now. The host keeps which device
+    /// said so last: one that is registered is a phone and any other a
+    /// computer, and phones are told of sessions while it is a phone, or
+    /// whichever it is with `notifyFromComputer` on. A phone sends it when the
+    /// app comes to the front with a connection and when a notification is
+    /// answered; a computer when there is input to Floti's window, at most
+    /// once a minute. Added in 4.21.
+    ClientUsed = "client:used", () => ()
 }
 
 /// Where a phone's messages go, and the key they are sealed for. Added in

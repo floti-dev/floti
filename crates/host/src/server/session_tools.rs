@@ -58,6 +58,7 @@ use crate::agent::transcript::parse_instant;
 use crate::agent_tools::{
     CallToolResult, Caller, ContentBlock, JsonObject, Tool, ToolFamily, ToolFuture,
 };
+use crate::push::Unsent;
 use crate::session::describe::{
     HostedSessionFacts, SessionDetailInput, SessionHandles, describe_handle_gone,
     describe_session_detail, describe_session_gone, describe_session_listing, describe_shared_pid,
@@ -94,6 +95,10 @@ const SESSIONS_LIST: &str = "sessions_list";
 const SESSION_DETAIL: &str = "session_detail";
 const SESSION_TITLE: &str = "session_title";
 const SESSIONS_SEND: &str = "sessions_send";
+const NOTIFY_USER: &str = "notify_user";
+
+/// The most characters `notify_user` takes: what a notification shows.
+const NOTIFY_MAX: usize = 500;
 
 /// The family's name, as `session_tools.json` gives it.
 pub(crate) const SESSIONS_FAMILY: &str = "floti-sessions";
@@ -103,6 +108,9 @@ pub(crate) const TITLE_COMMAND: &str = "floti session title";
 
 /// The command that runs `sessions_send` from a session's shell.
 pub(crate) const SEND_COMMAND: &str = "floti session send";
+
+/// The command that runs `notify_user` from a session's shell.
+pub(crate) const NOTIFY_COMMAND: &str = "floti session notify";
 
 /// How long a send with `wait` holds for its text to be delivered, where the
 /// caller's agent waits in the background: the call is answered as a stream
@@ -153,6 +161,11 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     /// sessions, and answers what became of it or a sentence saying why it
     /// was refused.
     fn send(&self, sender: u64, request: SendPeer) -> SendFuture<'_>;
+
+    /// Sends `text` from the host's session `sender` to its user's phones,
+    /// who `asked` for it or not, or says why it was not sent. Blocking: it
+    /// reads the store.
+    fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent>;
 
     /// Whether a call by the host's session `sender` may hold, from its
     /// shell (`shell`) or its agent's own tool call: its agent waits in the
@@ -223,20 +236,24 @@ impl ToolFamily for SessionTools {
             .collect()
     }
 
-    /// `session_title` changes nothing but the caller's own row, and
+    /// `session_title` changes nothing but the caller's own row,
     /// `sessions_send` types only into a session that can take a turn, under
-    /// a line naming the sender, so each is allowed at launch, each as a rule
-    /// of its own, beside the tools that only look. A user's deny rule for
-    /// either still wins.
+    /// a line naming the sender, and `notify_user` reaches nobody but the
+    /// user, as much as they want to hear, so each is allowed at launch, each
+    /// as a rule of its own, beside the tools that only look. A user's deny
+    /// rule for any of them still wins.
     fn allowed_tools(&self) -> Vec<String> {
         let mut allowed = crate::agent_tools::read_only_tools(&self.tools());
         allowed.push(SESSION_TITLE.to_owned());
         allowed.push(SESSIONS_SEND.to_owned());
+        allowed.push(NOTIFY_USER.to_owned());
         allowed
     }
 
     fn allowed_commands(&self) -> Vec<String> {
-        vec![TITLE_COMMAND.to_owned(), SEND_COMMAND.to_owned()]
+        [TITLE_COMMAND, SEND_COMMAND, NOTIFY_COMMAND]
+            .map(str::to_owned)
+            .to_vec()
     }
 
     /// A send that waits holds where the caller's agent waits in the
@@ -261,6 +278,7 @@ impl ToolFamily for SessionTools {
                 SESSION_DETAIL => detail(world, me, &arguments).await,
                 SESSION_TITLE => title(world, me, &arguments).await,
                 SESSIONS_SEND => send(world, me, caller.shell, &arguments).await,
+                NOTIFY_USER => notify(world, me, &arguments).await,
                 other => problem(&format!("{} has no tool named {other}.", TABLE.name)),
             }
         })
@@ -427,6 +445,54 @@ fn caller_row(caller: Caller) -> Option<u64> {
         .and_then(|session| u64::try_from(session.0).ok())
 }
 
+/// `notify_user`: the caller's text, to its user's phones. Which session it is
+/// from comes from its token alone.
+async fn notify(
+    world: Arc<dyn SessionsWorld>,
+    me: Option<u64>,
+    arguments: &JsonObject,
+) -> CallToolResult {
+    let Some(me) = me else {
+        return problem(NO_LIVE_SESSION);
+    };
+    let given = arguments.get("text").and_then(Value::as_str);
+    let Some(given) = given.map(str::trim).filter(|text| !text.is_empty()) else {
+        return problem("Give the notification in text: what the user is to know.");
+    };
+    let length = given.chars().count();
+    if length > NOTIFY_MAX {
+        return problem(&format!(
+            "That text is {length} characters; a notification is at most {NOTIFY_MAX}. Say it shorter."
+        ));
+    }
+    let given = given.to_owned();
+    let asked = arguments.get("asked").and_then(Value::as_bool) == Some(true);
+    match tokio::task::spawn_blocking(move || world.notify(me, given, asked)).await {
+        Ok(Ok(())) => text("Sent to the user's phone.".to_owned()),
+        Ok(Err(why)) => problem(&describe_unsent(why)),
+        Err(_) => problem(STILL_STARTING),
+    }
+}
+
+/// Why a notification was not sent, and what its agent can do about it.
+fn describe_unsent(why: Unsent) -> String {
+    match why {
+        Unsent::NoSession => NO_LIVE_SESSION.to_owned(),
+        Unsent::Off => "Not sent: the user has notifications off for this session, and only they can turn them on. If they asked you for this one, tell them so here.".to_owned(),
+        Unsent::NoPhone => "Not sent: no phone is set up for notifications on this computer. If the user asked you for this one, tell them so here.".to_owned(),
+        Unsent::AtComputer => "Not sent: the user is at a computer, and what you say here reaches them there. If they told you to notify them of this, send it again with asked (`--asked` in the shell).".to_owned(),
+        Unsent::TooMany(wait) => {
+            let seconds = wait.div_ceil(1_000);
+            let wait = if seconds < 120 {
+                format!("{seconds} seconds")
+            } else {
+                format!("{} minutes", seconds.div_ceil(60))
+            };
+            format!("Not sent: this session has sent too many notifications. Try again in {wait}, and put what there is to say in one.")
+        }
+    }
+}
+
 /// `sessions_send`: the caller's text, under the line naming it, for the
 /// session whose number it gives; which session sends it comes from its token
 /// alone.
@@ -587,6 +653,10 @@ impl SessionsWorld for HostWorld {
             let id = session_id(sender).ok_or_else(|| NO_LIVE_SESSION.to_owned())?;
             hosted.send_to_peer(id, request).await
         })
+    }
+
+    fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent> {
+        self.activity.push().write(sender, text, asked)
     }
 
     fn holds(&self, sender: u64, shell: bool) -> bool {

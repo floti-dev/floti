@@ -56,6 +56,7 @@ import {
   type BrowserHost
 } from './browser'
 import { createBrowserMcp, type BrowserMcpHost } from './browser-mcp'
+import { createLastUse, followInput } from './lastUse'
 import { createMenuLayer } from './menuLayer'
 import { browserAvailability, readAppArmorRestricts, withBrowserAvailability } from './browser-sandbox'
 import { installIpcRecorder } from './ipc-recorder'
@@ -631,6 +632,13 @@ function startApp(options: AppOptions = {}): void {
     onEvent: (event) => emit(win, 'browser:layer-event', event)
   })
 
+  /** Whether somebody is at this window, which it tells every host it reaches. */
+  const lastUse = createLastUse({
+    now: () => Date.now(),
+    inFront: () => win !== null && !win.isDestroyed() && win.isFocused(),
+    used: () => emit(win, 'window:used', null)
+  })
+
   /**
    * The browser pane's views.
    *
@@ -646,6 +654,7 @@ function startApp(options: AppOptions = {}): void {
     window: () => win,
     onViewRaised: () => menuLayer.raise(),
     onPagePress: () => menuLayer.pagePressed(),
+    onPageInput: (type) => lastUse.input(type),
     settings: () => services.settings,
     writeSettings: (patch) => {
       const next = updateSettings(services, patch)
@@ -790,6 +799,9 @@ function startApp(options: AppOptions = {}): void {
       if (content === undefined) return
       emit(win, 'browser:pointerCommand', { command, at: { x: pointer.x - content.x, y: pointer.y - content.y } })
     })
+    shellWindow.on('focus', () => lastUse.front())
+    followInput(shellWindow.webContents, (type) => lastUse.input(type))
+
     shellWindow.on('resize', scheduleBoundsPersist)
     shellWindow.on('move', scheduleBoundsPersist)
 

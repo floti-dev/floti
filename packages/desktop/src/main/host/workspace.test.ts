@@ -38,6 +38,8 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   reachSshPort: 22,
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',
+  notifyDefault: 'every',
+  notifyFromComputer: false,
   restoreWithoutAsking: false,
   ...patch
 })

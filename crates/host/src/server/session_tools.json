@@ -63,6 +63,25 @@
         "required": ["session", "text"],
         "additionalProperties": false
       }
+    },
+    {
+      "name": "notify_user",
+      "description": "Sends the user a notification on their phone. What the user said comes first: when they have told you when to notify them, do exactly that, as often as they asked. Only where they have said nothing, send one when the whole of what they asked for is done, or for something they must know now - not for a step, for progress, or for a question your own prompt asks, which reaches their phone by itself. Set asked when the user told you to notify them of this: it then goes to their phone wherever they are. Without it, it is sent only while they are using Floti from their phone. If another session started you, report to it instead, unless the user asked you for this. Say what happened in a sentence or two that make sense away from the computer: the notification shows this session’s name and your text. The answer says whether it was sent, or why not: the user is at a computer, has notifications off for this session, or has no phone set up.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "What the user is to know, in at most 500 characters."
+          },
+          "asked": {
+            "type": "boolean",
+            "description": "True when the user told you to notify them of this. Leave it out when you send it by your own judgement."
+          }
+        },
+        "required": ["text"],
+        "additionalProperties": false
+      }
     }
   ]
 }
