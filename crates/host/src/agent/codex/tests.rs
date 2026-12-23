@@ -694,9 +694,7 @@ fn instructions_past_what_one_argument_may_hold_are_refused_naming_them() {
         .unwrap_err()
         .to_string();
     assert!(
-        refused.contains("this system takes in one argument")
-            && refused.contains("instructions")
-            && refused.contains("bytes"),
+        refused.contains("bytes too long for Codex") && refused.contains("instructions"),
         "{refused}"
     );
 }
