@@ -273,9 +273,15 @@ host show a code and scans it (`crates/host/src/phones`, the door in
 - Whoever sees a code while it works can add their own phone with it, and an
   added phone may do all that the user's other devices may. So it is never
   logged or printed by `Debug`, and shown only on the desktop's page and by
-  `floti phone add`. That command refuses inside an agent's session, whose
-  records would keep the code. A phone that was added is on the list for the
-  user to see.
+  `floti phone add`. A phone that was added is on the list for the user to see.
+- `floti phone add` and `floti phone remove` refuse inside a session, whose
+  records would keep the code. The host marks every session it starts with
+  `FLOTI_SESSION` (`session/env.rs`), a command an agent runs with `agents_run`
+  too, and takes the mark out of what it inherited itself. A plain terminal has
+  none, so the user runs them there. `floti phone list` runs anywhere: it shows
+  no code and changes nothing. This keeps an agent from it by accident: one that
+  clears its environment, or speaks to the local socket itself, runs as the user
+  and is let in as the user is.
 - The list is an owner-only file in the host's data folder (`phones.json`): each
   phone's public key, name, when it was added and when it was last here. One
   that cannot be read lets nobody in.

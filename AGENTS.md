@@ -229,9 +229,11 @@ workspace (`Cargo.toml` at the root) for the Floti host; pnpm does not see it.
   handshake. A code works once, for 10 minutes, and only while the connection
   that asked for it is open. It is a secret: never logged, printed by `Debug`
   or given to an agent, and shown only on the desktop's page and by `floti
-  phone add`, which refuses inside an agent's session. A private key is never
-  logged, printed, sent to another client or put in a session's environment;
-  logs name a key by its fingerprint. Key files are owner-only
+  phone add`. That and `floti phone remove` refuse wherever `FLOTI_SESSION` is
+  set, which the host sets for every session it starts, a command child's too,
+  and never for a plain terminal. A private key is never logged, printed, sent
+  to another client or put in a session's environment; logs name a key by its
+  fingerprint. Key files are owner-only
   (`platform/private_files`). Keys and Noise sessions come from snow, through
   `floti_protocol::noise`; never hand-rolled crypto.
 - The network posture is stated identically in README, docs/PACKAGING.md, the

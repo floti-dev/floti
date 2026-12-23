@@ -38,7 +38,7 @@ mod unproven;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU16, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use floti_protocol::channels::route::{HostWire, RouteState, RouteWire};
@@ -124,7 +124,7 @@ struct Shared {
     ssh_port: AtomicU16,
     tell: Tell,
     /// Who lets a phone in that comes for the host itself.
-    door: OnceLock<Arc<dyn Door>>,
+    door: Mutex<Option<Arc<dyn Door>>>,
     serving: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -149,7 +149,7 @@ impl Route {
                 want: watch::Sender::new(Want::Nothing),
                 ssh_port: AtomicU16::new(DEFAULT_REACH_SSH_PORT),
                 tell,
-                door: OnceLock::new(),
+                door: Mutex::default(),
                 serving: Mutex::new(None),
             }),
         }
@@ -158,7 +158,13 @@ impl Route {
     /// Hands those who come for the host itself to `door` from now on. Until
     /// then they are turned away, to try again.
     pub fn open_door(&self, door: Arc<dyn Door>) {
-        let _ = self.shared.door.set(door);
+        *lock(&self.shared.door) = Some(door);
+    }
+
+    /// Turns those who come for the host itself away from now on. Those who
+    /// came before stay.
+    pub fn close_door(&self) {
+        *lock(&self.shared.door) = None;
     }
 
     /// Does as `settings` say from now on. Call it from inside a Tokio
@@ -450,7 +456,7 @@ async fn accept(route: &Route, opened: &Opened) {
         let ways = Ways {
             term: Arc::clone(&lock(&opened.term)),
             port: route.shared.ssh_port.load(Ordering::SeqCst),
-            door: route.shared.door.get().cloned(),
+            door: lock(&route.shared.door).clone(),
             closing: opened.closing.subscribe(),
         };
         tokio::spawn(serve_one(incoming, place, carried, ways));

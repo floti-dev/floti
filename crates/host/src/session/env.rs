@@ -13,6 +13,10 @@
 //!   folder to `floti hook`, and the host sets it for each launch that runs
 //!   the hook; one the host inherited, a parent session's, is removed, so a
 //!   child never writes its status into its parent's folder.
+//! - `FLOTI_SESSION` ([`SESSION_ENV`]) says a program runs in a session, a
+//!   command child's too. The host sets it for each launch, and a plain
+//!   terminal, which the user opens for themselves, never has it: one the
+//!   host inherited is removed.
 //! - `FLOTI_DRIVE_OTHER_AGENT` ([`DRIVE_AGENT_ENV`]) asks a host built for
 //!   tests to offer a second fake backend, as a `pnpm dev --drive` window's
 //!   host does. It is the host's to read and no session's.
@@ -40,6 +44,11 @@ use std::ffi::{OsStr, OsString};
 /// reads the launch's rules and writes the session's status.
 pub const LAUNCH_DIR_ENV: &str = "FLOTI_LAUNCH_DIR";
 
+/// The variable every session's program has, whatever it runs and whoever
+/// started it, and so whatever that program runs. What an agent may not do
+/// from its shell is refused where it is set.
+pub const SESSION_ENV: &str = "FLOTI_SESSION";
+
 /// The variable a `pnpm dev --drive` window sets to give its host, when that
 /// host was built with the `testkit` feature, the other fake agent as a
 /// second backend: the folder that fake keeps its conversations in.
@@ -61,6 +70,7 @@ pub const STRIPPED_ENV: &[&str] = &[
     "CLAUDE_PID",
     "NO_COLOR",
     LAUNCH_DIR_ENV,
+    SESSION_ENV,
     DRIVE_AGENT_ENV,
 ];
 
@@ -241,6 +251,15 @@ mod tests {
             pairs(&[(LAUNCH_DIR_ENV, "its own")]),
         );
         assert_eq!(value(&env, LAUNCH_DIR_ENV), ["its own"]);
+    }
+
+    #[test]
+    fn a_sessions_mark_comes_from_its_own_launch_alone() {
+        let outside = pairs(&[("floti_session", "a parent's")]);
+        let env = session_env(outside.clone(), Vec::new());
+        assert!(value(&env, SESSION_ENV).is_empty());
+        let marked = login_launch_env(Some(&outside), pairs(&[(SESSION_ENV, "1")]));
+        assert_eq!(value(&session_env(outside, marked), SESSION_ENV), ["1"]);
     }
 
     #[test]

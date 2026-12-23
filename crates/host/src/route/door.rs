@@ -117,13 +117,14 @@ pub async fn serve(
             opened: Some(opened),
         },
     }));
-    let mut inside = tokio::select! {
+    let (mut inside, served) = tokio::select! {
         // First: once it is let in it is served to its end.
         biased;
-        Ok(inside) = &mut let_in => inside,
-        // What it was not let in for has been said.
+        Ok(inside) = &mut let_in => (inside, false),
+        // It may have been let in and gone at once. What it was not let in for
+        // has been said.
         () = &mut serving => match let_in.try_recv() {
-            Ok(inside) => inside,
+            Ok(inside) => (inside, true),
             Err(_) => return NO_REASON,
         },
         () = place.given_up() => return NO_REASON,
@@ -133,6 +134,8 @@ pub async fn serve(
     drop(place);
     floti_route::trust(connection);
     let ended = tokio::select! {
+        biased;
+        () = std::future::ready(()), if served => None,
         () = &mut serving => None,
         Ok(()) = &mut inside.removed => Some(HostWire::NOT_LET_IN),
         _ = closing.wait_for(|closing| *closing) => Some(NO_REASON),

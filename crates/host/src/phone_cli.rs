@@ -6,8 +6,10 @@
 //! list` prints the phones, and `floti phone remove <name>` removes one.
 //!
 //! It is a client of the host on this computer with a key made for the one
-//! run. It refuses inside an agent's session: a code lets whoever has it in,
-//! and what a session prints is kept in its records.
+//! run. `add` and `remove` refuse inside an agent's session, a command it
+//! runs with `floti agent run` included: a code lets whoever has it in, what a
+//! session prints is kept in its records, and who gets in is the user's to
+//! say. `list` runs there: it shows no code and changes nothing.
 
 use std::fmt::Write;
 use std::time::Duration;
@@ -28,10 +30,18 @@ use crate::platform::folders::{self, UserEnv};
 use crate::platform::terminal_size::{Colors, Native};
 use crate::qr;
 use crate::server::{host_public_key, local_endpoint};
-use crate::session::LAUNCH_DIR_ENV;
+use crate::session::{LAUNCH_DIR_ENV, SESSION_ENV};
 
-/// What an agent's session has in its environment, any of them.
-const SESSION_VARS: [&str; 4] = [LAUNCH_DIR_ENV, TOKEN_VAR, URL_VAR, SESSIONS_URL_VAR];
+/// What says a program runs in a session: the mark every session has, and what
+/// an agent's session has besides, for one that a host without the mark
+/// started and the keeper carried over.
+const SESSION_VARS: [&str; 5] = [
+    SESSION_ENV,
+    LAUNCH_DIR_ENV,
+    TOKEN_VAR,
+    URL_VAR,
+    SESSIONS_URL_VAR,
+];
 
 /// The subscription the command follows the list on.
 const LIST: u64 = 1;
@@ -60,7 +70,7 @@ pub fn parse(args: &[String]) -> Option<Command> {
 /// Runs `command`, and answers its exit status.
 pub fn run(command: &Command) -> u8 {
     let env = UserEnv::from_process();
-    let done = refused_in_a_session(&env).map_or_else(
+    let done = refused_in_a_session(command, &env).map_or_else(
         || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -79,10 +89,12 @@ pub fn run(command: &Command) -> u8 {
     }
 }
 
-/// Why it does not run where `env` is the environment of an agent's session.
-fn refused_in_a_session(env: &UserEnv) -> Option<&'static str> {
+/// Why `command` does not run where `env` is the environment of an agent's
+/// session.
+fn refused_in_a_session(command: &Command, env: &UserEnv) -> Option<&'static str> {
     let inside = SESSION_VARS.iter().any(|name| env.var(name).is_some());
-    inside.then_some("it does not run in an agent's session. Run it in a terminal of your own.")
+    (inside && *command != Command::List)
+        .then_some("it does not run in an agent's session. Run it in a terminal of your own.")
 }
 
 async fn perform(env: &UserEnv, command: &Command) -> Result<(), String> {
@@ -299,16 +311,20 @@ mod tests {
     }
 
     #[test]
-    fn an_agents_session_is_refused_by_any_mark_it_has() {
+    fn an_agents_session_may_only_list_by_any_mark_it_has() {
         let env = |vars: &[&str]| UserEnv {
             home: None,
             vars: (vars.iter())
                 .map(|name| ((*name).into(), "x".into()))
                 .collect::<BTreeMap<_, _>>(),
         };
-        assert_eq!(refused_in_a_session(&env(&["PATH"])), None);
-        for name in SESSION_VARS {
-            assert!(refused_in_a_session(&env(&["PATH", name])).is_some());
+        for command in [Command::Add, Command::Remove("Pixel".into())] {
+            assert_eq!(refused_in_a_session(&command, &env(&["PATH"])), None);
+            for name in SESSION_VARS {
+                let inside = env(&["PATH", name]);
+                assert!(refused_in_a_session(&command, &inside).is_some());
+                assert_eq!(refused_in_a_session(&Command::List, &inside), None);
+            }
         }
     }
 
