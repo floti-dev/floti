@@ -43,7 +43,8 @@ use crate::platform::links::is_link;
 
 /// Why a host whose config folder is another host's to write refuses every
 /// change to its agents.
-pub const READ_ONLY: &str = "This host does not change its config folder, so it changes no role: it is a development or check run, whose config folder can be another host's. Its roles are listed, read and watched here.";
+pub const READ_ONLY: &str =
+    "This is a development or check run, so its roles cannot be changed here.";
 
 /// A file in the agents folder as it is now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,9 +268,7 @@ impl<'a> AgentEditor<'a> {
     /// agent's.
     fn file_of(&self, name: &str) -> Result<String, String> {
         self.folder.file_of(name).ok_or_else(|| {
-            format!(
-                "{name} is not a role name: a role's name is lowercase letters, digits and dashes."
-            )
+            format!("{name} is not a role name. Use lowercase letters, digits and dashes.")
         })
     }
 
@@ -351,7 +350,7 @@ impl<'a> AgentEditor<'a> {
                 changed: false,
                 file: agent_file(&name, &file, &target, true),
                 refusal: Some(format!(
-                    "{file} was not saved, because the parser a start uses refuses it: {}.",
+                    "{file} was not saved: {}.",
                     super::parse::joined(&problems)
                 )),
                 problems: problems.iter().map(problem).collect(),
@@ -447,9 +446,7 @@ impl<'a> AgentEditor<'a> {
         }
         if *target != FileState::Absent {
             return Ok(refused(
-                format!(
-                    "{from_file} was not renamed: there is already a role file {file}, and a rename never writes over one."
-                ),
+                format!("{from_file} was not renamed: {file} already exists."),
                 agent_file(from_name, from_file, &source, true),
             ));
         }
@@ -484,9 +481,7 @@ impl<'a> AgentEditor<'a> {
             versions::forget(self.conn, id)?;
             return match err.kind() {
                 io::ErrorKind::AlreadyExists => Ok(refused(
-                    format!(
-                        "{from_file} was not renamed: there is already a role file {file}, and a rename never writes over one."
-                    ),
+                    format!("{from_file} was not renamed: {file} already exists."),
                     agent_file(from_name, from_file, &source, true),
                 )),
                 _ => Err(format!("Floti could not write {}: {err}", path.display())),
@@ -504,10 +499,7 @@ impl<'a> AgentEditor<'a> {
                 );
             }
             versions::forget(self.conn, id)?;
-            return Err(format!(
-                "Floti could not rename {}, so it left it as it was: {err}",
-                old.display()
-            ));
+            return Err(format!("Floti could not rename {}: {err}", old.display()));
         }
         versions::prune(self.conn, &self.key(), from_name)?;
         self.changed(name, file)
@@ -575,10 +567,7 @@ impl<'a> AgentEditor<'a> {
         let path = self.path(&file);
         if let Err(err) = std::fs::remove_file(&path) {
             versions::forget(self.conn, id)?;
-            return Err(format!(
-                "Floti could not remove {}, so it left it as it was: {err}",
-                path.display()
-            ));
+            return Err(format!("Floti could not remove {}: {err}", path.display()));
         }
         versions::prune(self.conn, &self.key(), &name)?;
         Ok(AgentChange {
@@ -607,7 +596,7 @@ impl<'a> AgentEditor<'a> {
         }
         let Some(version) = versions::newest(self.conn, &self.key(), &asked)? else {
             return Ok(refused(
-                format!("Floti has kept nothing of {asked} to put back."),
+                format!("There is no earlier version of {asked}."),
                 self.current(&asked, &file)?,
             ));
         };
@@ -636,12 +625,7 @@ impl<'a> AgentEditor<'a> {
             Some(text) => replace_file(&path, text),
             None => std::fs::remove_file(&path),
         };
-        put_back.map_err(|err| {
-            format!(
-                "Floti could not put {} back, so it left it as it was: {err}",
-                path.display()
-            )
-        })?;
+        put_back.map_err(|err| format!("Floti could not put {} back: {err}", path.display()))?;
         if let Some(renamed) = renamed {
             let gone = self.path(&renamed.file);
             if let Err(err) = std::fs::remove_file(&gone) {
@@ -654,7 +638,7 @@ impl<'a> AgentEditor<'a> {
                     );
                 }
                 return Err(format!(
-                    "Floti could not remove {} to undo the rename, so it left both as they were: {err}",
+                    "Floti could not undo the rename: {} could not be removed ({err}).",
                     gone.display()
                 ));
             }
@@ -693,11 +677,7 @@ impl<'a> AgentEditor<'a> {
                 agent_file(name, file, &current, true),
             ));
         }
-        let already = || {
-            format!(
-                "{file} is already in the agents folder, and adding the shipped role never writes over it."
-            )
-        };
+        let already = || format!("{file} is already in the agents folder.");
         if current != FileState::Absent {
             return Ok(refused(already(), agent_file(name, file, &current, true)));
         }
@@ -742,12 +722,12 @@ impl<'a> AgentEditor<'a> {
 /// The answer to a change based on a file that is not `file` as it is now.
 fn conflicted(name: &str, file: &str, now: &FileState) -> AgentChange {
     let refusal = match now {
-        FileState::Absent => format!(
-            "{file} was not changed: it is no longer in the agents folder, so it changed since it was read."
-        ),
-        FileState::Present { .. } => format!(
-            "{file} was not changed: it changed since it was read. Read it again and make the change on what is there now."
-        ),
+        FileState::Absent => {
+            format!("{file} was not changed: it is no longer in the agents folder.")
+        }
+        FileState::Present { .. } => {
+            format!("{file} was not changed: it changed since it was read. Read it again first.")
+        }
     };
     AgentChange {
         changed: false,
@@ -765,9 +745,8 @@ fn changed_since(version: &Version, name: &str, file: &str, now: &FileState) -> 
         changed: false,
         file: agent_file(name, file, now, true),
         refusal: Some(format!(
-            "{} was not put back: {file} changed since it was {}, and putting it back would lose that change.",
-            version.file,
-            version.reason.done()
+            "{} was not put back: {file} changed since then.",
+            version.file
         )),
         problems: Vec::new(),
         conflict: Some(now.conflict()),
@@ -775,9 +754,7 @@ fn changed_since(version: &Version, name: &str, file: &str, now: &FileState) -> 
 }
 
 fn not_text(file: &str) -> String {
-    format!(
-        "{file} is not UTF-8 text, so Floti cannot keep it before changing it, and leaves it as it is."
-    )
+    format!("{file} was not changed: it is not text, so Floti cannot keep a copy of it.")
 }
 
 /// Writes `text` at `path`, which must not exist, making its folder when it

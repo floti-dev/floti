@@ -432,7 +432,7 @@ async fn a_wrong_manifest_is_registered_and_listed_with_what_is_wrong_and_runs_n
 
     assert_eq!(
         listed[2].error.as_deref(),
-        Some("background: dist/background.js does not exist - has the plugin been built?")
+        Some("background: dist/background.js does not exist. Has the plugin been built?")
     );
     assert_eq!(listed[2].id.as_deref(), Some("unbuilt"));
 
@@ -697,7 +697,7 @@ async fn a_plugins_page_files_and_their_hash_outlive_the_host_and_follow_its_rea
 
     world.switch(&folder, false).await;
     let off = world.files("kept").await.unwrap_err();
-    assert!(off.contains("No plugin that is on"), "{off}");
+    assert!(off.contains("No plugin with the id"), "{off}");
     world.stop().await;
 }
 

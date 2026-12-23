@@ -58,7 +58,7 @@ pub fn resolve_import(
                 .eq_ignore_ascii_case(asked.as_os_str())
         }) else {
             problems.push(format!(
-                "{path} is not in {} any more. Re-read the scope and try again.",
+                "{path} is no longer in {}. Choose the source again.",
                 scope.label
             ));
             continue;
@@ -69,7 +69,7 @@ pub fn resolve_import(
             }
             if agents.is_credential(Path::new(&member.path)) {
                 problems.push(format!(
-                    "{} holds a credential, which Floti never opens, so it was skipped.",
+                    "{} was skipped, because it holds a credential.",
                     member.rel_path
                 ));
                 continue;
@@ -91,7 +91,7 @@ pub fn resolve_import(
                     target,
                 }),
                 None => problems.push(format!(
-                    "{} is not somewhere a template can hold it, so it was skipped.",
+                    "{} was skipped, because a template cannot hold it there.",
                     member.rel_path
                 )),
             }

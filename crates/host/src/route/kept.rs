@@ -54,7 +54,7 @@ impl Kept {
         bytes.zeroize();
         let (key, secret) = halves.ok_or_else(|| {
             Error::Refused(format!(
-                "{} does not hold this computer's address. New address makes another.",
+                "{} does not hold this computer's address. Make a new address.",
                 path.display()
             ))
         })?;

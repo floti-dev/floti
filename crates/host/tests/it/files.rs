@@ -205,13 +205,7 @@ fn unchanged() -> FileChangeState {
 }
 
 fn refused_as_unknown(said: &str, root: &Path) {
-    assert_eq!(
-        said,
-        format!(
-            "{} is not a folder Floti knows, so it will not list or read it.",
-            text(root)
-        )
-    );
+    assert_eq!(said, format!("{} is not a folder Floti knows.", text(root)));
 }
 
 /// The next change on `client`'s Files subscription within `timeout`.
@@ -712,7 +706,7 @@ async fn a_project_reached_through_a_link_reads_as_the_project_and_a_link_out_of
         through
             .error
             .as_deref()
-            .is_some_and(|said| said.contains("link out of this scope")),
+            .is_some_and(|said| said.contains("link out of the project")),
         "{through:?}"
     );
 
@@ -845,7 +839,7 @@ async fn a_folder_lists_its_entries_marking_the_skipped_ones_and_refuses_a_path_
 
     let out = world.dir(&root, "../..").await.unwrap();
     assert!(out.entries.is_empty());
-    assert_eq!(out.error.as_deref(), Some("../.. is outside this scope"));
+    assert_eq!(out.error.as_deref(), Some("../.. is outside the project"));
     world.stop().await;
 }
 

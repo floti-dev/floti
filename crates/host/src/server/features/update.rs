@@ -115,11 +115,11 @@ pub(crate) type LocalDesktopLook = Box<dyn Fn() -> LocalDesktop + Send + Sync>;
 
 /// What a host refuses a desktop with while it updates the older desktop
 /// app on its computer: the desktop shows it as it is, whatever its version.
-pub const UPDATING_REFUSED_DESKTOP: &str = "This Floti is older than this computer's Floti host, which is updating it now. Quit Floti: it opens again updated, and your sessions keep running.";
+pub const UPDATING_REFUSED_DESKTOP: &str = "This PC's host is newer than this Floti desktop and is updating it. Quit Floti to let it finish.";
 
 /// What a host refuses a desktop with when the app on its computer is older
 /// than its floti and the host does not update it itself.
-pub const QUIT_AND_UPDATE_REFUSED_DESKTOP: &str = "This Floti is older than this computer's Floti host. Quit Floti, run floti update in a terminal, then open Floti again; your sessions keep running.";
+pub const QUIT_AND_UPDATE_REFUSED_DESKTOP: &str = "This PC's host is newer than this Floti desktop. Quit Floti, run floti update in a terminal, then open Floti again.";
 
 /// The host's updates: the state its clients are told, the asks for a check
 /// now, and the `floti update` it starts. A clone is the same updates.
@@ -513,8 +513,13 @@ async fn follow(shared: Arc<Shared>, mut followed: Option<u32>, since: Option<Ti
 /// Why a host that does not update refuses `update:install`.
 fn refusal(why: UpdateUnavailable) -> String {
     match why {
-        UpdateUnavailable::ReadOnly => "This host runs on another host's config folder, as a development run or a check does, so it neither checks for updates nor updates anything.".to_owned(),
-        UpdateUnavailable::NotStandalone => "This host does not run floti installed on its own, so floti update does not update it.".to_owned(),
+        UpdateUnavailable::ReadOnly => {
+            "This is a development or check run, so it does not update.".to_owned()
+        }
+        UpdateUnavailable::NotStandalone => {
+            "This host does not run floti installed on its own, so floti update does not update it."
+                .to_owned()
+        }
     }
 }
 

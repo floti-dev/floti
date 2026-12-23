@@ -77,10 +77,10 @@ async fn a_codex_launch_past_the_os_limit_is_refused_with_its_sentence_and_nothi
         .await
         .expect_err("a launch past the OS's limit is refused");
     for part in [
-        "Codex cannot start with this session",
+        "Codex cannot start this session",
         "instructions",
-        "the overlays",
-        "by at least",
+        "the projects",
+        "too long for Codex",
     ] {
         assert!(
             refused.message.contains(part),

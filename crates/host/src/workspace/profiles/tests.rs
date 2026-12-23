@@ -421,10 +421,7 @@ fn a_draft_with_several_problems_is_refused_with_every_one_of_them() {
     assert_eq!(refused.profile, None);
     assert_eq!(
         refused.problems,
-        [
-            "A profile needs a name.",
-            "A profile needs a root directory."
-        ]
+        ["A profile needs a name.", "A profile needs a folder."]
     );
     assert!(store::list(world.conn()).unwrap().is_empty());
 }

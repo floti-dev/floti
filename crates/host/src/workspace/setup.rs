@@ -97,7 +97,7 @@ pub fn backend_status(backend: &dyn AgentBackend, chosen: Option<&str>) -> Optio
     if let Some(command) = &available.setup_command {
         error.get_or_insert_with(|| {
             format!(
-                "{} has not finished its own setup: run {command} once in a terminal there.",
+                "{} is not set up yet: run {command} once in a terminal there.",
                 backend.name()
             )
         });

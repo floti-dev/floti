@@ -222,7 +222,7 @@ impl Hosted {
     ) -> Result<Self> {
         if backends.is_empty() {
             return Err(Error::Refused(
-                "The Floti host has no program to run sessions with.".to_owned(),
+                "This host has no program to run sessions with.".to_owned(),
             ));
         }
         let children = Children::new(&inherited_env);
@@ -633,7 +633,7 @@ impl Hosted {
     fn named_backend(&self, id: &BackendId) -> std::result::Result<Arc<dyn AgentBackend>, String> {
         self.find_backend(id)
             .cloned()
-            .ok_or_else(|| format!("This Floti host has no program `{id}`."))
+            .ok_or_else(|| format!("This host has no program {id}."))
     }
 
     /// Session `id`'s row.
@@ -789,7 +789,7 @@ impl Hosted {
             && let Some(running) = self.running_with(&history.session_id)?
         {
             return Err(format!(
-                "This conversation is already running as \"{}\", so it was not reopened a second time.",
+                "This conversation is already running as \"{}\".",
                 label_of(&running)
             ));
         }
@@ -809,7 +809,7 @@ impl Hosted {
         // and a launch cannot give it one either.
         if let (Some(agent), Some(_), Some(_)) = (&agent, command, request.profile_id) {
             return Err(format!(
-                "{} is a command line, which runs as a plain tab and takes no profile. {}",
+                "{} runs a command, so it takes no profile. {}",
                 agent.name,
                 starting.instead()
             ));
@@ -827,7 +827,7 @@ impl Hosted {
         };
         if let (Some(agent), Some(_), Some(_)) = (&agent, command, &history) {
             return Err(format!(
-                "{} is a command line, which keeps no conversation to reopen. {}",
+                "{} runs a command, so it has no conversation to resume. {}",
                 agent.name,
                 starting.instead()
             ));
@@ -1102,19 +1102,19 @@ impl Hosted {
     fn resumable(&self, conversation_id: &str) -> std::result::Result<HistorySession, String> {
         let history = records::read_history_session(&self.ledger.store(), conversation_id)
             .map_err(|err| err.to_string())?
-            .ok_or_else(|| "That session is not in the history index any more.".to_owned())?;
+            .ok_or_else(|| "That session is no longer in History.".to_owned())?;
         let agent = self.find_backend(&history.backend).map_or_else(
             || history.backend.to_string(),
             |backend| backend.name().to_owned(),
         );
         if history.project == crate::history::index::UNKNOWN_FOLDER {
             return Err(format!(
-                "Floti does not know which folder this {agent} conversation ran in, so it cannot be reopened."
+                "Floti does not know which folder this {agent} conversation ran in, so it cannot be resumed."
             ));
         }
         if !history.project_exists || !Path::new(&history.project).is_dir() {
             return Err(format!(
-                "{} is no longer on disk. {agent} resolves a conversation against the folder it ran in, so this one cannot be reopened from anywhere else.",
+                "{} is no longer on disk. {agent} can only resume this conversation in the folder it ran in.",
                 history.project
             ));
         }
@@ -1129,7 +1129,7 @@ impl Hosted {
         {
             Some(source) => source.holds(&history.session_id).map_err(|err| {
                 format!(
-                    "Floti could not look for this conversation's record in {agent}'s folder, so it was not reopened: {err}"
+                    "Floti could not look for this conversation in {agent}'s folder, so it was not resumed: {err}"
                 )
             })?,
             None => history
@@ -1139,7 +1139,7 @@ impl Hosted {
         };
         if !held {
             return Err(format!(
-                "{agent} has removed this conversation's transcript, so there is nothing left to resume. Its prompts are still in the history."
+                "{agent} deleted this conversation, so it cannot be resumed. What you typed is still in History."
             ));
         }
         Ok(history)
@@ -1166,7 +1166,7 @@ impl Hosted {
         } = plan;
         if !folder.is_dir() {
             return Err(format!(
-                "{} is not a folder on this Floti host.",
+                "{} is not a folder on this host.",
                 folder.display()
             ));
         }
@@ -1272,7 +1272,7 @@ impl Hosted {
                     |launch_folder| {
                         let resumer = backend.resumer().ok_or_else(|| {
                             Error::Refused(format!(
-                                "{} cannot reopen a conversation.",
+                                "{} cannot resume a conversation.",
                                 backend.name()
                             ))
                         })?;
@@ -1447,7 +1447,7 @@ impl Hosted {
         folder.write_rules(&rules(folder.path())?)?;
         let program = self.floti_program().ok_or_else(|| {
             Error::Refused(format!(
-                "Floti cannot tell where its own floti is, which applies {}'s rules.",
+                "The session was not started: the host cannot find its own program, which applies {}'s rules.",
                 backend.name()
             ))
         })?;
@@ -1464,7 +1464,7 @@ impl Hosted {
         request: RenameSessionRequest,
     ) -> std::result::Result<SessionRecord, String> {
         let id = session_id(request.id)
-            .ok_or_else(|| "That session is not in this database.".to_owned())?;
+            .ok_or_else(|| "This host does not know that session.".to_owned())?;
         let label = non_empty(request.label).map(|label| {
             let taken = self.taken_labels(Some(id));
             unique_session_name(&label, taken.iter().map(String::as_str))
@@ -1472,7 +1472,7 @@ impl Hosted {
         let renamed = records::set_label(&self.ledger.store(), id, label.as_deref())
             .map_err(|err| err.to_string())?;
         if !renamed {
-            return Err("That session is not in this database.".to_owned());
+            return Err("This host does not know that session.".to_owned());
         }
         self.record(id).map_err(|err| err.to_string())
     }
@@ -1491,7 +1491,7 @@ impl Hosted {
         let titled =
             records::set_title(&self.ledger.store(), id, &title).map_err(|err| err.to_string())?;
         if !titled {
-            return Err("That session is not in this database.".to_owned());
+            return Err("This host does not know that session.".to_owned());
         }
         self.title_revision.fetch_add(1, Ordering::SeqCst);
         Ok(title)
@@ -1509,7 +1509,7 @@ impl Hosted {
         &self,
         request: SetNotifyRequest,
     ) -> std::result::Result<SessionRecord, String> {
-        let unknown = || "That session is not in this database, or runs a command.".to_owned();
+        let unknown = || "This host does not know that session, or it runs a command.".to_owned();
         let id = session_id(request.session).ok_or_else(unknown)?;
         let kept = records::set_notify(&self.ledger.store(), id, request.level)
             .map_err(|err| err.to_string())?;
@@ -1554,7 +1554,7 @@ impl Hosted {
     pub fn running(&self, id: u64) -> std::result::Result<Arc<Session>, String> {
         session_id(id)
             .and_then(|id| self.sessions.get(id))
-            .ok_or_else(|| format!("Session {id} is not running on this Floti host."))
+            .ok_or_else(|| format!("Session {id} is not running on this host."))
     }
 
     /// Ends session `id` as closing its tab does: its tree is asked
@@ -1777,7 +1777,7 @@ impl Hosted {
     fn reopener(&self, row: &LostRow) -> std::result::Result<Arc<dyn AgentBackend>, String> {
         if row.conversation_id.is_none() {
             return Err(
-                "Floti never learned which conversation this was, so it cannot be reopened."
+                "Floti does not know which conversation this was, so it cannot be resumed."
                     .to_owned(),
             );
         }
@@ -1786,12 +1786,12 @@ impl Hosted {
         }
         let backend = self.find_backend(&row.backend).ok_or_else(|| {
             format!(
-                "This conversation requires `{}`, which is unavailable on this host.",
+                "This conversation needs {}, which is not on this host.",
                 row.backend
             )
         })?;
         if backend.resumer().is_none() {
-            return Err(format!("{} cannot reopen a conversation.", backend.name()));
+            return Err(format!("{} cannot resume a conversation.", backend.name()));
         }
         Ok(Arc::clone(backend))
     }
@@ -1823,8 +1823,8 @@ impl Hosted {
                     id: wanted.id,
                     name: String::new(),
                     reason: match answered {
-                        Some(_) => format!("Session {} was not offered for restore.", wanted.id),
-                        None => "The restore offer has already been answered.".to_owned(),
+                        Some(_) => format!("Session {} is not one of those to resume.", wanted.id),
+                        None => "This has already been answered.".to_owned(),
                     },
                 });
                 continue;
@@ -1955,7 +1955,7 @@ impl Hosted {
             launched.warnings.insert(
                 0,
                 format!(
-                    "The profile {} was started with no longer exists, so it reopened without one.",
+                    "The profile {} was started with no longer exists, so it was resumed without one.",
                     row.name
                 ),
             );

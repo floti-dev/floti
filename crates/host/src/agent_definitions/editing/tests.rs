@@ -446,7 +446,7 @@ fn a_replace_keeps_the_text_it_replaced_and_a_restore_puts_it_back() {
     assert!(created.changed && created.file.is_none(), "{created:?}");
     assert!(world.text("reviewer.md").is_none());
     let nothing = world.restore("reviewer");
-    assert!(!nothing.changed && refusal(&nothing).contains("kept nothing"));
+    assert!(!nothing.changed && refusal(&nothing).contains("no earlier version"));
 }
 
 #[test]
@@ -517,7 +517,7 @@ fn a_rename_never_writes_over_a_file_and_needs_the_hash_of_the_file_it_renames()
 
     let over = world.rename("reviewer", "checker", REVIEWER, Some(&hash(REVIEWER)));
     assert!(
-        !over.changed && refusal(&over).contains("never writes over"),
+        !over.changed && refusal(&over).contains("already exists"),
         "{over:?}"
     );
     let stale = world.rename("reviewer", "scout", REVIEWER, Some(&hash(REVIEWER_EDITED)));
@@ -540,7 +540,7 @@ fn a_restore_puts_nothing_back_over_an_edit_made_since_the_change() {
     let refused = world.restore("reviewer");
     assert!(!refused.changed, "{refused:?}");
     assert!(
-        refusal(&refused).contains("changed since it was saved"),
+        refusal(&refused).contains("changed since then"),
         "{refused:?}"
     );
     assert_eq!(
@@ -586,7 +586,7 @@ fn a_missing_shipped_agent_is_added_and_one_whose_file_is_there_is_never_written
 
     world.put("reviewer.md", REVIEWER);
     let refused = world.editor().add_shipped("reviewer").unwrap();
-    assert!(!refused.changed && refusal(&refused).contains("never writes over"));
+    assert!(!refused.changed && refusal(&refused).contains("is already in the agents folder"));
     assert_eq!(world.text("reviewer.md").as_deref(), Some(REVIEWER));
 
     let unknown = world.editor().add_shipped("scout").unwrap();
@@ -704,7 +704,7 @@ fn a_read_only_host_refuses_every_change_with_its_sentence_and_still_reads() {
         assert!(!change.changed, "{change:?}");
         assert_eq!(change.refusal.as_deref(), Some(READ_ONLY));
     }
-    assert!(READ_ONLY.contains("does not change its config folder"));
+    assert!(READ_ONLY.contains("development or check run"));
     assert_eq!(world.text("reviewer.md").as_deref(), Some(REVIEWER));
     assert!(world.text("worker.md").is_none());
     assert_eq!(editor.read("reviewer").unwrap().hash, hash(REVIEWER));

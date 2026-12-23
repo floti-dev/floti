@@ -36,23 +36,20 @@ use crate::platform::links;
 
 /// Never copied, at any depth, whatever the user ticks, each with why.
 const NEVER_COPIED: &[(&str, &str)] = &[
-    (".git", "a repository\u{2019}s history is not a scaffold"),
-    ("node_modules", "installed packages are not a scaffold"),
+    (".git", "Git history"),
+    ("node_modules", "installed packages"),
 ];
 
 /// Refused at the top of a folder being saved as a template, each with why.
 const ROOT_REFUSED: &[(&str, &str)] = &[
-    (
-        WORKSPACE_MANIFEST,
-        "Floti writes this into the new workspace, so a template cannot supply one",
-    ),
+    (WORKSPACE_MANIFEST, "Floti writes it into the new workspace"),
     (
         LEGACY_WORKSPACE_MANIFEST,
-        "Floti writes the new workspace's workspace.yaml, so a template cannot supply a manifest",
+        "Floti writes it into the new workspace",
     ),
     (
         TEMPLATE_MANIFEST,
-        "this is written from the name and description below",
+        "written from the label and description below",
     ),
 ];
 
@@ -104,7 +101,7 @@ pub fn assert_template_writable(scope: &Path, path: &Path) -> Result<(), String>
     let scope = normalize(scope);
     let Some(segments) = below(&scope, &absolute) else {
         return Err(format!(
-            "Refusing to write {}: it is not inside {}.",
+            "{} was not written: it is not inside {}.",
             absolute.display(),
             scope.display()
         ));
@@ -120,7 +117,7 @@ pub fn assert_template_writable(scope: &Path, path: &Path) -> Result<(), String>
     }
     if let Some(link) = link_on_the_way(&scope, &absolute) {
         return Err(format!(
-            "Refusing to write {}: {} is a link, and Floti never writes through one.",
+            "{} was not written: {} is a link.",
             absolute.display(),
             link.display()
         ));
@@ -144,7 +141,7 @@ pub fn template_name_problems(
     let trimmed = name.trim();
     if is_built_in(trimmed) {
         return vec![format!(
-            "\"{trimmed}\" is the name of Floti's built-in Starter template, so a template cannot be called that."
+            "\"{trimmed}\" is the name of the built-in Starter template."
         )];
     }
     if !allow_existing && exists(&templates_dir.join(trimmed)) {
@@ -501,9 +498,7 @@ fn detail_walk(
             format!("{relative}/{}", entry.name)
         };
         if entry.link {
-            problems.push(format!(
-                "\"{rel}\" is a link. A template may only contain real files and folders, so it is not written."
-            ));
+            problems.push(format!("\"{rel}\" is a link, so it is not copied."));
             files.push(TemplateFile {
                 rel_path: rel,
                 target: String::new(),
@@ -576,21 +571,23 @@ pub fn make_substitutable(
     let rel = segments.join("/");
     if rel == TEMPLATE_MANIFEST {
         return refuse(vec![format!(
-            "{TEMPLATE_MANIFEST} describes the template rather than being written into a workspace."
+            "{TEMPLATE_MANIFEST} is not copied into a workspace."
         )]);
     }
     if is_tpl(&rel) {
-        return refuse(vec![format!("\"{rel}\" is already substituted.")]);
+        return refuse(vec![format!(
+            "\"{rel}\" already has its variables filled in."
+        )]);
     }
     let current = read_file(&source);
     if !current.exists {
         return refuse(vec![format!(
-            "\"{rel}\" is no longer there. Re-read the template and try again."
+            "\"{rel}\" is no longer there. Open the template again."
         )]);
     }
     if current.binary {
         return refuse(vec![format!(
-            "\"{rel}\" is not text. Substitution reads a file as text and writes it back, so a binary marked substitutable would arrive corrupted."
+            "\"{rel}\" is not text, so variables cannot be filled in it."
         )]);
     }
     let renamed = PathBuf::from(format!("{}{TPL_SUFFIX}", source.display()));
@@ -751,7 +748,7 @@ pub fn preview_folder_as_template(dir: &str, kind: FolderTemplateKind) -> Folder
     for entry in top {
         if entry.link {
             problems.push(format!(
-                "\"{}\" is a link and will not be copied or followed.",
+                "\"{}\" is a link and will not be copied.",
                 entry.name
             ));
             entries.push(FolderEntry {
@@ -761,7 +758,7 @@ pub fn preview_folder_as_template(dir: &str, kind: FolderTemplateKind) -> Folder
                 bytes: 0,
                 truncated: false,
                 included: false,
-                refused: Some("a template may only contain real files and folders".to_owned()),
+                refused: Some("neither a file nor a folder".to_owned()),
                 link: true,
             });
             continue;
@@ -783,7 +780,7 @@ pub fn preview_folder_as_template(dir: &str, kind: FolderTemplateKind) -> Folder
         };
         for link in &measured.links {
             problems.push(format!(
-                "\"{}/{link}\" is a link and will not be copied or followed.",
+                "\"{}/{link}\" is a link and will not be copied.",
                 entry.name
             ));
         }
@@ -811,8 +808,10 @@ pub fn preview_folder_as_template(dir: &str, kind: FolderTemplateKind) -> Folder
         file_count,
         total_bytes,
         note: match kind {
-            FolderTemplateKind::Workspace => "Ticked folders are copied whole. Untick anything that belongs to this workspace rather than to the layout - Floti cannot tell a journal from a scaffold.",
-            FolderTemplateKind::Folder => "Ticked folders are copied whole. dot-claude/ is kept as it is; a workspace made from this template receives it as .claude/.",
+            FolderTemplateKind::Workspace => {
+                "Ticked folders are copied whole. Untick what belongs only to this workspace."
+            }
+            FolderTemplateKind::Folder => "Ticked folders are copied whole.",
         }
         .to_owned(),
         problems,
@@ -846,9 +845,8 @@ fn copy_tree(from: &Path, to: &Path, base: &Path, into: &mut Copied) {
     for entry in entries {
         let rel = label(base, &entry.path);
         if entry.link {
-            into.problems.push(format!(
-                "\"{rel}\" is a link and was not copied. A template may only contain real files and folders."
-            ));
+            into.problems
+                .push(format!("\"{rel}\" is a link and was not copied."));
             continue;
         }
         if let Some(why) = never_copied(&entry.name) {
@@ -917,9 +915,7 @@ pub fn save_folder_as_template(
         return fail(name_problems);
     }
     if request.include.is_empty() {
-        return fail(vec![
-            "Nothing was ticked, so there is nothing to copy.".to_owned(),
-        ]);
+        return fail(vec!["Nothing was ticked.".to_owned()]);
     }
     let wanted: Vec<String> = request
         .include
@@ -995,10 +991,9 @@ pub fn save_folder_as_template(
 
 fn copy_top(entry: &Entry, dir: &Path, source: &Path, copied: &mut Copied) {
     if entry.link {
-        copied.problems.push(format!(
-            "\"{}\" is a link and was not copied. A template may only contain real files and folders.",
-            entry.name
-        ));
+        copied
+            .problems
+            .push(format!("\"{}\" is a link and was not copied.", entry.name));
         return;
     }
     if let Some(why) = refused_at_root(&entry.name) {

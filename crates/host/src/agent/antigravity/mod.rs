@@ -351,7 +351,7 @@ impl AntigravityBackend {
         }
         let overlays = existing(&composition.overlays, |path| {
             warnings.push(format!(
-                "Overlay skipped - {} is not there any more.",
+                "Project skipped: {} is not there any more.",
                 path.display()
             ));
         });

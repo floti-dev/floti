@@ -186,11 +186,11 @@ pub fn validate_profile(draft: &ProfileDraft) -> Vec<String> {
     }
     let root = draft.root.trim();
     if root.is_empty() {
-        problems.push("A profile needs a root directory.".to_owned());
+        problems.push("A profile needs a folder.".to_owned());
     } else if !Path::new(root).is_absolute() {
         // Today's app resolved a relative root against its own working
         // folder, which names nothing the user chose; the host refuses it.
-        problems.push("The root must be an absolute path.".to_owned());
+        problems.push("The folder must be a full path.".to_owned());
     }
     problems
 }

@@ -159,19 +159,6 @@ fn entry_of(
     }
 }
 
-/// What arrives of an overlay that composes nothing else: its instruction
-/// files, named.
-fn only_instructions(path: &Path) -> &'static str {
-    match (
-        file_bytes(&path.join("CLAUDE.md")).is_some(),
-        file_bytes(&path.join("AGENTS.md")).is_some(),
-    ) {
-        (true, true) => "its CLAUDE.md and AGENTS.md",
-        (false, true) => "its AGENTS.md",
-        _ => "its CLAUDE.md",
-    }
-}
-
 /// One settings file, flattened to its leaves.
 struct Layer {
     kind: SettingsLayerKind,
@@ -494,9 +481,7 @@ pub fn effective_view(
         });
         let shown = path.display().to_string();
         if !path.is_dir() {
-            warnings.push(format!(
-                "{shown} is not on disk, so nothing would be composed from it."
-            ));
+            warnings.push(format!("{shown} is not on disk."));
             overlays.push(EffectiveOverlay {
                 name,
                 project_path: shown,
@@ -528,8 +513,7 @@ pub fn effective_view(
         });
         if from.count() == 0 {
             warnings.push(format!(
-                "{shown} has no skills, commands, roles or workflows to compose - only {} would arrive.",
-                only_instructions(path)
+                "{shown} has no skills, commands, roles or workflows."
             ));
         }
         entries.extend(from);
@@ -807,7 +791,7 @@ mod tests {
     }
 
     #[test]
-    fn an_overlay_with_only_an_agents_md_says_that_is_all_that_arrives() {
+    fn an_overlay_with_only_an_agents_md_is_said_to_have_nothing_else() {
         let dirs = TestDirs::new();
         let backend = backend(&dirs);
         let repo = dirs.folder("repo");
@@ -817,7 +801,7 @@ mod tests {
         let view = view_of(&backend, &repo, &[&hub]);
         assert_eq!(view.warnings.len(), 1, "{:?}", view.warnings);
         assert!(
-            view.warnings[0].ends_with("only its AGENTS.md would arrive."),
+            view.warnings[0].ends_with("has no skills, commands, roles or workflows."),
             "{}",
             view.warnings[0]
         );

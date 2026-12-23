@@ -417,20 +417,14 @@ pub trait AgentBackend: Send + Sync {
     }
 
     /// Why `launch` cannot start, its command line being past what the OS
-    /// starts (`overrun`), as one sentence the person launching can act on.
-    /// The default names the lengths; a backend that puts a session's own
-    /// content on its command line says which part made it long and how to
-    /// shorten it.
+    /// starts (`overrun`), and what the person launching can do. A backend
+    /// that puts a session's own content on its command line says which part
+    /// made it long and how to shorten it.
     fn command_line_too_long(&self, launch: &Launch, overrun: &Overrun) -> String {
-        let _ = launch;
+        let _ = (launch, overrun);
         format!(
-            "{} cannot start with this session: its command line would be {} {}, past the {} {} {}.",
-            self.name(),
-            overrun.length,
-            overrun.unit,
-            overrun.limit,
-            overrun.unit,
-            overrun.of
+            "{} cannot start this session: its command line is too long. Start it with fewer projects, rules or tools.",
+            self.name()
         )
     }
 

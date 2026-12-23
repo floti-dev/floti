@@ -42,7 +42,7 @@ impl GitFailure {
     /// The failure in a sentence for the screen.
     pub fn sentence(&self) -> String {
         match self {
-            Self::Missing => "git is not installed, or not on the PATH".to_owned(),
+            Self::Missing => "Git is not installed, or not on the PATH".to_owned(),
             Self::Failed { said, .. } => said.clone(),
         }
     }
@@ -84,7 +84,7 @@ pub fn run_git(
         std::io::ErrorKind::NotFound => GitFailure::Missing,
         _ => GitFailure::Failed {
             code: None,
-            said: format!("Floti could not run git: {err}"),
+            said: format!("Floti could not run Git: {err}"),
         },
     })?;
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
@@ -127,7 +127,7 @@ pub fn run_git(
                 let _ = child.wait();
                 break Err(GitFailure::Failed {
                     code: None,
-                    said: format!("git did not answer within {} seconds", limit.as_secs()),
+                    said: format!("Git did not answer within {} seconds", limit.as_secs()),
                 });
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
@@ -154,8 +154,8 @@ pub fn run_git(
         .find(|line| !line.is_empty())
         .map_or_else(
             || match status.code() {
-                Some(code) => format!("git exited with code {code}"),
-                None => "git was stopped before it finished".to_owned(),
+                Some(code) => format!("Git exited with code {code}"),
+                None => "Git was stopped before it finished".to_owned(),
             },
             str::to_owned,
         );

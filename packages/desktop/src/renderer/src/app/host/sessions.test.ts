@@ -1471,7 +1471,7 @@ describe('plain terminals over the window’s own connection', () => {
       send(w.adapters, 'pterm:input', { id: 3, data: 'ls\r' })
       expect(three[0]!.text()).toBe('ls\r')
       // 4 is not on the new host: it refuses the stream, and the shell is lost.
-      four[0]!.end('Terminal 4 is not open on this Floti host.')
+      four[0]!.end('Terminal 4 is not open on this host.')
       expect(w.exits).toEqual([{ id: 4, exitCode: null, lost: true }])
       expect(JSON.parse(w.shelf.text ?? '{}')).toEqual({ version: 1, shells: [] })
 

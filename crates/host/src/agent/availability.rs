@@ -84,13 +84,13 @@ impl BackendAvailability {
         match self.state {
             Availability::Ready | Availability::Unknown => None,
             Availability::Missing => Some(match &self.chosen_gone {
-                Some(chosen) => format!(
-                    "The {name} executable chosen for this host, {chosen}, is no longer there"
-                ),
+                Some(chosen) => {
+                    format!("The {name} program chosen for this host, {chosen}, is no longer there")
+                }
                 None => format!("{name} is not installed on this host"),
             }),
             Availability::NotSetUp => Some(format!(
-                "{name} has not finished its own setup on this host (run {} once there to finish its setup)",
+                "{name} is not set up on this host (run {} once there)",
                 self.setup_command.as_deref().unwrap_or("it")
             )),
             Availability::SignedOut => Some(match &self.sign_in_command {

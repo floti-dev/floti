@@ -371,13 +371,13 @@ impl CodexBackend {
         }
         let overlays = existing(&composition.overlays, |path| {
             warnings.push(format!(
-                "Overlay skipped - {} is not there any more.",
+                "Project skipped: {} is not there any more.",
                 path.display()
             ));
         });
         let extra_folders = existing(&composition.extra_folders, |path| {
             warnings.push(format!(
-                "Access directory skipped - {} is not there any more.",
+                "Folder skipped: {} is not there any more.",
                 path.display()
             ));
         });
@@ -694,7 +694,7 @@ impl AgentBackend for CodexBackend {
 
     /// Names the session's instructions, which Codex takes on its command
     /// line and reads from no file of Floti's, with the overlays they came
-    /// from, and how much shorter the command line has to be.
+    /// from, and by how much they are too long.
     fn command_line_too_long(&self, launch: &Launch, overrun: &Overrun) -> String {
         let over = overrun.length - overrun.limit;
         let unit = overrun.unit;
@@ -713,20 +713,17 @@ impl AgentBackend for CodexBackend {
             Some(length) if length >= over => {
                 let from = match launch.overlays.as_slice() {
                     [] => String::new(),
-                    overlays => format!(", with what the overlays {} bring", overlays.join(", ")),
+                    overlays => format!(", with the projects {},", overlays.join(", ")),
                 };
                 format!(
-                    "Codex takes this session's instructions on its command line and reads no file of Floti's for them, and they are {length} {unit}{from}. Launch it with fewer overlays or a shorter agent body, or shorten the AGENTS.md they bring, by at least {over} {unit}."
+                    "The session's instructions{from} are {length} {unit}, {over} {unit} too long for Codex. Start it with fewer projects or a shorter role."
                 )
             }
-            _ => format!(
-                "Codex takes this session's instructions, rules, tools and hooks on its command line. Launch it with fewer overlays, rules or tools, by at least {over} {unit}."
-            ),
+            _ => {
+                format!("Start it with fewer projects, rules or tools, by at least {over} {unit}.")
+            }
         };
-        format!(
-            "Codex cannot start with this session: its command line would be {} {unit}, past the {} {unit} {}. {what}",
-            overrun.length, overrun.limit, overrun.of
-        )
+        format!("Codex cannot start this session: its command line is too long. {what}")
     }
 
     /// The composed instructions go as `developer_instructions`; skills are

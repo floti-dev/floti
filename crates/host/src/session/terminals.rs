@@ -250,7 +250,7 @@ impl Terminals {
         size: TermSize,
     ) -> std::result::Result<(), String> {
         self.get(id)
-            .ok_or_else(|| format!("Terminal {id} is not open on this Floti host."))?
+            .ok_or_else(|| format!("Terminal {id} is not open on this host."))?
             .resize(client, size)
             .map_err(|err| err.to_string())
     }

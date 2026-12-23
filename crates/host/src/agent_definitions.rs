@@ -296,7 +296,7 @@ impl BadDefinition {
     /// The sentence a refused reopen gives.
     pub fn reopen_refusal(&self) -> String {
         format!(
-            "The role file {} cannot be used: {}. Fix it and reopen the session again; it was not reopened.",
+            "The role file {} cannot be used: {}. Fix it, then resume the session.",
             self.file, self.problem
         )
     }
