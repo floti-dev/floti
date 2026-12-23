@@ -2495,7 +2495,7 @@ async fn s3_a_row_with_no_backend_recorded_reopens_through_claude_code_and_a_mis
         .blocked
         .clone()
         .expect("a backend this host does not have blocks the restore");
-    assert!(blocked.contains("`tomorrows-agent`"), "{blocked}");
+    assert!(blocked.contains("needs tomorrows-agent"), "{blocked}");
 
     let result = client
         .request::<SessionRestore>(&RestoreSessionsRequest {

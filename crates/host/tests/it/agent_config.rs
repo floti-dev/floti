@@ -726,7 +726,10 @@ async fn a_client_reads_the_commands_a_session_takes_with_the_most_used_first() 
         .unwrap();
     assert_eq!(commands[0].name, "resume");
 
-    for (id, why) in [(shell, "no commands"), (9_999, "No session 9999")] {
+    for (id, why) in [
+        (shell, "no commands"),
+        (9_999, "does not know session 9999"),
+    ] {
         let refused = client
             .request::<SessionCommands>(&key(id))
             .await

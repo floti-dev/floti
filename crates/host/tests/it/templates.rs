@@ -471,7 +471,7 @@ async fn a_client_lists_previews_and_reads_templates_and_a_broken_manifest_does_
             "workflow.yml"
         ]
     );
-    assert!(preview.note.contains("Demo"), "{}", preview.note);
+    assert_eq!(preview.note, "");
     assert!(preview.problems.is_empty(), "{:?}", preview.problems);
     let absent = wire.preview("absent").await;
     assert!(absent.entries.is_empty());
