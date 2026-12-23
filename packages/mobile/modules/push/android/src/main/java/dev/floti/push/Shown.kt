@@ -22,8 +22,9 @@ import org.json.JSONObject
 
 private const val NEEDS_YOU = "needs-you"
 private const val FINISHED = "finished"
+private const val MESSAGES = "messages"
 
-/** A session's own notification, by its tag. */
+/** What a session came to, by its tag. */
 private const val SESSION_ID = 2
 
 /** What stands for all of a computer's, by the host, until they are opened up. */
@@ -31,6 +32,12 @@ private const val ALL_ID = 3
 
 /** A reply that did not get there and whose session has other news by now, by the session's tag. */
 private const val UNSENT_ID = 4
+
+/** What its agent wrote to the person itself, beside the session's other one. */
+private const val MESSAGE_ID = 5
+
+/** The button that has the person told less of a session, as the app calls that level. */
+internal const val LESS_LABEL = "Only when it needs me"
 
 /** What a notification was made of, for making it again with an answer in it. */
 private const val NOTE = "dev.floti.push.note"
@@ -82,6 +89,7 @@ internal class Shown(private val app: Context) {
       listOf(
         channel(NEEDS_YOU, NotificationManagerCompat.IMPORTANCE_HIGH, "Needs you"),
         channel(FINISHED, NotificationManagerCompat.IMPORTANCE_DEFAULT, "Finished"),
+        channel(MESSAGES, NotificationManagerCompat.IMPORTANCE_HIGH, "Messages from agents"),
       )
     )
     // Version 0.1's, for the entry its service had.
@@ -97,15 +105,15 @@ internal class Shown(private val app: Context) {
     val alert = told.getBoolean("alert")
     if (!alert) {
       // One the person swiped away does not come back to say more, nor over their answer.
-      val there = active(tagOf(note)) ?: return
+      val there = active(tagOf(note), idOf(note)) ?: return
       if (there.extras.getBoolean(SAID)) return
     }
     post(note, null, alert)
   }
 
-  /** Says how an answer to `note` goes, unless its session has other news by now. */
+  /** Says how an answer to `note` goes, unless another has its place by now. */
   fun answered(note: JSONObject, said: Said, isReply: Boolean) {
-    val there = active(tagOf(note))?.extras?.getString(NOTE)?.let(::JSONObject)
+    val there = active(tagOf(note), idOf(note))?.extras?.getString(NOTE)?.let(::JSONObject)
     when {
       there?.getLong("atMs") == note.getLong("atMs") -> post(note, said, alert = said.how == How.FAILED)
       said.how == How.FAILED && isReply -> post(note, said, alert = true, id = UNSENT_ID)
@@ -114,14 +122,14 @@ internal class Shown(private val app: Context) {
 
   /** Without the permission the system shows none, and says nothing of it. */
   @Suppress("MissingPermission")
-  fun post(note: JSONObject, said: Said?, alert: Boolean, id: Int = SESSION_ID) {
+  fun post(note: JSONObject, said: Said?, alert: Boolean, id: Int = idOf(note)) {
     val tag = tagOf(note)
     val host = note.getString("host")
     val name = note.getString("name").ifBlank { "Session ${note.getLong("session")}" }
     val agent = agentOf(note)
     val opens = opens(host, note.getLong("session"))
     val builder =
-      NotificationCompat.Builder(app, if (note.needsYou) NEEDS_YOU else FINISHED)
+      NotificationCompat.Builder(app, if (note.needsYou) NEEDS_YOU else if (note.isMessage) MESSAGES else FINISHED)
         .setSmallIcon(R.drawable.floti_mark)
         .setStyle(conversation(note, name, agent, said))
         .setWhen(note.getLong("atMs"))
@@ -140,7 +148,7 @@ internal class Shown(private val app: Context) {
             putBoolean(SAID, said != null)
           }
         )
-    if (id == SESSION_ID) {
+    if (id != UNSENT_ID) {
       publish(tag, name, agent, opens)
       builder.setShortcutId(tag)
       actionsOf(note, said).forEach { builder.addAction(it) }
@@ -169,7 +177,7 @@ internal class Shown(private val app: Context) {
 
   private fun textOf(note: JSONObject): String {
     val text = if (note.isNull("text")) "" else note.getString("text")
-    if (text.isBlank()) return if (note.needsYou) "Needs you" else "Finished"
+    if (text.isBlank()) return if (note.needsYou) "Needs you" else if (note.isMessage) "Sent you a message" else "Finished"
     if (!note.getBoolean("cut")) return text
     return if (note.needsYou) "$text…\n\nToo long to show in full." else "$text…"
   }
@@ -188,7 +196,8 @@ internal class Shown(private val app: Context) {
           // What it says is run on the computer.
           .setAuthenticationRequired(true)
           .build()
-      return listOf(reply)
+      if (note.isMessage) return listOf(reply)
+      return listOf(reply, action(LESS_LABEL, LESS, "").build())
     }
     val prompt = note.optJSONObject("prompt")
     val answers = prompt?.getJSONArray("answers")?.let { all -> List(all.length()) { all.getString(it) } }.orEmpty()
@@ -220,13 +229,12 @@ internal class Shown(private val app: Context) {
       .setContentIntent(app.packageManager.getLaunchIntentForPackage(app.packageName)?.let(::activity))
       .build()
 
-  /** The session was dealt with. A reply that did not get there still says so. */
+  /** The session was dealt with. What its agent wrote stays, and so does a reply that did not get there. */
   fun takeDown(host: String, session: Long) = cancel(host, "$host/$session", SESSION_ID)
 
   /** The person has the session on the screen, with any reply that did not get there in its box. */
   fun seen(host: String, session: Long) {
-    cancel(host, "$host/$session", SESSION_ID)
-    cancel(host, "$host/$session", UNSENT_ID)
+    for (id in listOf(SESSION_ID, MESSAGE_ID, UNSENT_ID)) cancel(host, "$host/$session", id)
   }
 
   /** Takes down those of `host` that say what is over, but of the sessions that still need the person or are at rest. */
@@ -241,14 +249,15 @@ internal class Shown(private val app: Context) {
 
   private fun cancel(host: String, tag: String, id: Int) {
     manager.cancel(tag, id)
-    if (id == SESSION_ID) ShortcutManagerCompat.removeLongLivedShortcuts(app, listOf(tag))
     // It may still be listed for a moment.
-    tidy(host) { it.tag == tag && it.id == id }
+    val gone = { each: StatusBarNotification -> each.tag == tag && each.id == id }
+    unpublish(tag, gone)
+    tidy(host, gone)
   }
 
   /** The person swiped away one of the session `tag` names. */
   fun dismissed(tag: String) {
-    if (active(tag) == null) ShortcutManagerCompat.removeLongLivedShortcuts(app, listOf(tag))
+    unpublish(tag)
     tidy(tag.substringBefore('/'))
   }
 
@@ -271,12 +280,14 @@ internal class Shown(private val app: Context) {
     manager.cancelAll()
   }
 
-  private fun active(tag: String): Notification? =
-    manager.activeNotifications.find { it.id == SESSION_ID && it.tag == tag }?.notification
+  private fun active(tag: String, id: Int): Notification? =
+    manager.activeNotifications.find { it.id == id && it.tag == tag }?.notification
+
+  private fun idOf(note: JSONObject) = if (note.isMessage) MESSAGE_ID else SESSION_ID
 
   /**
    * Makes the session a conversation to the system, which it takes from a
-   * shortcut. That goes with the notification, and is on the app's icon until then.
+   * shortcut. That goes with the last of its notifications, and is on the app's icon until then.
    */
   private fun publish(tag: String, name: String, agent: Person, opens: Intent) {
     val shortcut =
@@ -288,6 +299,12 @@ internal class Shown(private val app: Context) {
         .setLongLived(true)
         .build()
     ShortcutManagerCompat.pushDynamicShortcut(app, shortcut)
+  }
+
+  /** Takes the shortcut away once no notification of the session's is left but one of a reply. */
+  private fun unpublish(tag: String, but: (StatusBarNotification) -> Boolean = { false }) {
+    val left = manager.activeNotifications.any { it.tag == tag && it.id != UNSENT_ID && !but(it) }
+    if (!left) ShortcutManagerCompat.removeLongLivedShortcuts(app, listOf(tag))
   }
 
   /** The agent, and its computer where there are several: a conversation shows no other line of the app's. */
@@ -331,3 +348,5 @@ internal class Shown(private val app: Context) {
 }
 
 private val JSONObject.needsYou: Boolean get() = getString("kind") == "needsYou"
+
+private val JSONObject.isMessage: Boolean get() = getString("kind") == "message"

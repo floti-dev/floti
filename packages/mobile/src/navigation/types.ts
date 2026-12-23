@@ -37,6 +37,8 @@ export type RootParams = {
   EditHost: { hostId: HostId }
   /** Asks before a host is removed, in a sheet. */
   RemoveHost: { hostId: HostId }
+  /** What a host tells phones by default, in a sheet over the settings. */
+  HostLevels: { hostId: HostId }
   Key: undefined
 }
 

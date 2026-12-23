@@ -14,6 +14,7 @@ import org.json.JSONObject
 internal const val ALLOW = "dev.floti.push.ALLOW"
 internal const val DENY = "dev.floti.push.DENY"
 internal const val REPLY = "dev.floti.push.REPLY"
+internal const val LESS = "dev.floti.push.LESS"
 private const val TIDY = "dev.floti.push.TIDY"
 private const val NOTE = "note"
 
@@ -40,15 +41,16 @@ internal class Buttons : BroadcastReceiver() {
       when (intent.action) {
         ALLOW -> "Allow"
         DENY -> "Deny"
+        LESS -> LESS_LABEL
         else -> text?.takeIf { it.isNotBlank() } ?: return
       }
     // From Android 12 the system asks for the unlock itself.
     val locked = context.getSystemService(KeyguardManager::class.java).isDeviceLocked
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && locked && intent.action != DENY) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && locked && intent.action in listOf(ALLOW, REPLY)) {
       Push.shown.post(note, Said(said, "Not sent. Unlock the phone first.", How.FAILED), alert = false)
       return
     }
-    Answers.given(note, intent.action == REPLY, said, promptId = intent.data?.lastPathSegment.orEmpty())
+    Answers.given(note, intent.action ?: return, said, promptId = intent.data?.lastPathSegment.orEmpty())
   }
 
   companion object {
@@ -57,7 +59,8 @@ internal class Buttons : BroadcastReceiver() {
      * so a button that is still on the screen never answers a later one.
      */
     fun answer(app: Context, note: JSONObject, what: String, promptId: String): PendingIntent {
-      val link = "floti://answer/${note.getString("host")}/${note.getLong("session")}/${note.getLong("atMs")}/$promptId"
+      val place = "${note.getString("host")}/${note.getLong("session")}/${note.getString("kind")}"
+      val link = "floti://answer/$place/${note.getLong("atMs")}/$promptId"
       val intent = Intent(what, Uri.parse(link), app, Buttons::class.java).putExtra(NOTE, note.toString())
       // The system writes the text into a reply's.
       val mutable =

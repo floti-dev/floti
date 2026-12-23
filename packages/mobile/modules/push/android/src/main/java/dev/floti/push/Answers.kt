@@ -41,14 +41,16 @@ internal object Answers {
     work.execute { runCatching { settleLeft() } }
   }
 
-  /** The person answered `note`: `said` is their reply, or the button's name. */
-  fun given(note: JSONObject, isReply: Boolean, said: String, promptId: String) {
+  /** The person answered `note` by the button `what`: `said` is their reply, or the button's name. */
+  fun given(note: JSONObject, what: String, said: String, promptId: String) {
     val ask = JSONObject().put("session", note.getLong("session"))
-    if (isReply) {
-      val once = ByteArray(ONCE_BYTES).also(random::nextBytes)
-      ask.put("is", "text").put("text", said).put("once", JSONArray(once.numbers()))
-    } else {
-      ask.put("is", "prompt").put("promptId", promptId).put("answer", if (said == "Allow") "allowOnce" else "deny")
+    when (what) {
+      REPLY -> {
+        val once = ByteArray(ONCE_BYTES).also(random::nextBytes)
+        ask.put("is", "text").put("text", said).put("once", JSONArray(once.numbers()))
+      }
+      LESS -> ask.put("is", "level").put("level", "needsMe")
+      else -> ask.put("is", "prompt").put("promptId", promptId).put("answer", if (what == ALLOW) "allowOnce" else "deny")
     }
     val id = random.nextInt(Int.MAX_VALUE)
     val answer = JSONObject().put("note", note).put("ask", ask).put("said", said)
@@ -95,7 +97,9 @@ internal object Answers {
     val answer = going(id) ?: return
     val note = answer.getJSONObject("note")
     val said = answer.getString("said")
-    val isReply = answer.getJSONObject("ask").getString("is") == "text"
+    val ask = answer.getJSONObject("ask")
+    val isReply = ask.getString("is") == "text"
+    val isLevel = ask.getString("is") == "level"
     val how = outcome.getString("is")
     val done = how == "done"
     val session = "${note.getString("host")}/${note.getLong("session")}"
@@ -110,10 +114,11 @@ internal object Answers {
     val went =
       when {
         done && isReply -> "Sent"
+        done && isLevel -> "Changed"
         done -> if (said == "Allow") "Allowed" else "Denied"
         else ->
           listOfNotNull(
-              "Not sent.".takeIf { how != "unknown" },
+              (if (isLevel) "Not changed." else "Not sent.").takeIf { how != "unknown" },
               outcome.getString("reason"),
               "Your reply is kept in the session.".takeIf { isReply },
             )

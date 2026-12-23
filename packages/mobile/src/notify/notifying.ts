@@ -77,6 +77,11 @@ export class Notifying {
     this.#parts.push?.seen(host, session)
   }
 
+  /** The user left its page. */
+  left(host: HostId, session: number): void {
+    this.#parts.push?.left(host, session)
+  }
+
   /** A reply to a session that did not get there from its notification, and how to say it was used. */
   async unsent(host: HostId, session: number): Promise<{ text: string; used: () => void } | null> {
     const { push } = this.#parts

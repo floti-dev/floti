@@ -7,7 +7,9 @@ import type {
   BackendId,
   EventChannels,
   RequestChannels,
+  NotifyLevel,
   RouteState,
+  SessionNotifyLevel,
   SessionPrompt,
   StreamChannels,
   Welcome
@@ -121,6 +123,8 @@ export interface HostSession {
   readonly detail: string | null
   /** The permission prompt a `waiting` session has open. Absent where the host does not know what it asks. */
   readonly prompt?: SessionPrompt | undefined
+  /** How much of it the user's phones are told. Absent for a command, and where the host does not have it. */
+  readonly notify?: SessionNotifyLevel | undefined
 }
 
 /** A host's running sessions. */
@@ -225,6 +229,8 @@ export interface HostRuntime {
   retry(): void
   /** Gives a session the name `name`, or its own title back for an empty one. Rejects with `RequestFailed`. */
   rename(sessionId: number, name: string): Promise<void>
+  /** Chooses how much of a session the user's phones are told; null follows the host's default. Rejects with `RequestFailed`. */
+  setNotify(sessionId: number, level: NotifyLevel | null): Promise<void>
   /** Asks once, on the connection there is. Never sent again by itself. Rejects with `RequestFailed`. */
   request<C extends RequestChannel>(channel: C, payload: RequestOf<C>): Promise<ResponseOf<C>>
   subscribe<C extends EventChannel>(channel: C, key: KeyOf<C>, listener: ChannelListener<C>): Subscription

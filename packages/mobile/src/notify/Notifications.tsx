@@ -1,16 +1,22 @@
 import { useEffect } from 'react'
-import { AppState, Pressable } from 'react-native'
+import { AppState, Pressable, View } from 'react-native'
+import { Row } from '../components/Island'
 import { Text } from '../components/Text'
 import { Toggle } from '../components/Toggle'
-import { useStore } from '../hosts'
+import { useHosts, useStore } from '../hosts'
 import { notifying } from '../native/notifying'
+import { useAppNavigation } from '../navigation/types'
+import type { HostRuntime } from '../runtime/types'
 import { makeStyles, space, TOUCH } from '../theme'
+import { LEVEL_NAMES } from './levels'
+import { useHostLevels } from './useHostLevels'
 import { missingFrom } from './notifying'
 
-/** The switch for notifications, with a line under it when something stands in their way. */
+/** The switch for notifications, with a line under it when something stands in their way, and what each computer tells while it is on. */
 export function Notifications() {
   const styles = useStyles()
   const state = useStore(notifying.state)
+  const hosts = useStore(useHosts().hosts)
   useEffect(() => {
     notifying.look()
     // Back from the system's own page or dialog.
@@ -36,10 +42,32 @@ export function Notifications() {
           </Text>
         </Pressable>
       )}
+      {state.on && hosts.map((host) => <Levels key={host.id} host={host} />)}
     </>
   )
 }
 
-const useStyles = makeStyles(() => ({
+/** What one computer tells by default, which a tap changes. Nothing for one that is away or has no levels. */
+function Levels({ host }: { host: HostRuntime }) {
+  const styles = useStyles()
+  const navigation = useAppNavigation()
+  const { name } = useStore(host.host)
+  const online = useStore(host.state).state === 'online'
+  const levels = useHostLevels(host)
+  if (!online || !levels) return null
+  return (
+    <View style={styles.levels}>
+      <Row
+        title={`Sessions on ${name}`}
+        detail={LEVEL_NAMES[levels.level]}
+        words
+        onPress={() => navigation.navigate('HostLevels', { hostId: host.id })}
+      />
+    </View>
+  )
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  levels: { borderTopWidth: 1, borderTopColor: colors.border },
   missing: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: space.lg }
 }))

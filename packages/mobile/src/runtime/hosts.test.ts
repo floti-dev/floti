@@ -214,6 +214,27 @@ test('a session renamed here has its new name at once, and its own title back fo
   expect(called()).toEqual(['Paging', 'session 2'])
 })
 
+test('how much of a session is told shows at once where it was chosen, and at the next list where it was not', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const every = { level: 'every', isDefault: true, defaultLevel: 'every' } as const
+  const chosen = { level: 'needsMe', isDefault: false, defaultLevel: 'every' } as const
+  await say(world.link, [record(1, { notify: every }), record(2)])
+  await world.link.list([record(1, { notify: every }), record(2)])
+  const told = () => host.sessions.get().list.map(({ notify }) => notify)
+  expect(told()).toEqual([every, undefined])
+  const choosing = host.setNotify(1, 'needsMe')
+  const asked = world.link.asked.shift()
+  expect(asked).toMatchObject({ channel: 'session:setNotify', payload: { session: 1, level: 'needsMe' } })
+  asked?.answer(record(1, { notify: chosen }))
+  await choosing
+  expect(told()).toEqual([chosen, undefined])
+  await world.link.list([record(1, { notify: every }), record(2)])
+  expect(told()).toEqual([every, undefined])
+})
+
 test('a connection says how long each step took once its sessions are listed', async () => {
   const world = new World()
   saved(world)
@@ -462,6 +483,44 @@ test('notifications are held against the sessions once on each connection, when 
   await world.link.succeed()
   await say(world.link, [record(1)])
   expect(stood).toEqual([first, [HOST.id, [[1, 'working']]]])
+})
+
+test('a host is told once each time the app comes to the front, on the connection there is or the next', async () => {
+  const world = new World()
+  saved(world)
+  world.push = { registration: async () => null, subscribe: () => {}, stand: () => {} }
+  const { hosts } = await open(world)
+  const used = (link: FakeLink) => link.asked.filter(({ channel }) => channel === 'client:used')
+  const move = async (inFront: boolean, via = 'wifi') => {
+    hosts.phoneChanged({ inFront, network: { connected: true, via } })
+    await settle()
+  }
+  await world.link.succeed()
+  expect(used(world.link)).toHaveLength(1)
+  // Its connection ended before the answer.
+  used(world.link)[0]?.fail(new RequestFailed('offline', null, 'gone'))
+  await world.link.lose()
+  await world.clock.step(1_000)
+  await world.link.succeed()
+  expect(world.links).toHaveLength(2)
+  expect(used(world.link)).toHaveLength(1)
+  used(world.link)[0]?.answer(null)
+  await settle()
+
+  // Made again while nobody came to the app, it says nothing.
+  await world.link.lose()
+  await world.clock.step(2_000)
+  await world.link.succeed()
+  expect(world.links).toHaveLength(3)
+  expect(used(world.link)).toHaveLength(0)
+  await move(false)
+  expect(used(world.link)).toHaveLength(0)
+  await move(true)
+  expect(used(world.links.at(-1) as FakeLink)).toHaveLength(1)
+  // An older host.
+  used(world.link)[0]?.fail(new RequestFailed('refused', 'unknownChannel', 'not served'))
+  await settle()
+  expect(world.logged).toEqual([])
 })
 
 test('a removed host is told to send nothing more, and not waited for when it is silent', async () => {

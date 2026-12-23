@@ -82,7 +82,8 @@ pub fn new_key<'local>(mut env: EnvUnowned<'local>, _class: JClass<'local>) -> J
 }
 
 /// Opens a message and answers what to do, a `Told`. Null is for nothing, as
-/// for one that is from no computer of the phone's.
+/// for one that is from no computer of the phone's. `page` is the session on the
+/// screen, `host/session`, or empty, and counts only while the app is in `front`.
 #[jni_mangle("dev.floti.push.Core")]
 pub fn open<'local>(
     mut env: EnvUnowned<'local>,
@@ -91,10 +92,13 @@ pub fn open<'local>(
     kept: JByteArray<'local>,
     marks: JString<'local>,
     front: bool,
+    page: JString<'local>,
 ) -> JByteArray<'local> {
     env.with_env(|env| -> JniResult<JByteArray<'local>> {
         let sealed = env.convert_byte_array(&sealed)?;
         let marks = PathBuf::from(marks.try_to_string(env)?);
+        let page = page.try_to_string(env)?;
+        let front = front.then_some(page.as_str());
         let told = read::<Kept>(env, &kept)?
             .and_then(|kept| push::open(&sealed, &kept, &marks, front).ok()?)
             .and_then(|told| serde_json::to_vec(&told).ok());

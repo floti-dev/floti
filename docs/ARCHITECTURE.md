@@ -379,13 +379,19 @@ through the relay. Google's `FirebaseMessagingService` starts the process, if
 none runs, and hands the bytes to the core over a few JNI functions, with no
 JavaScript: `push::opening` finds the host that sealed them by its pinned key and
 drops what was seen before (`push::marks`), and `Shown.kt` posts what is left.
-With the app in front nothing is posted. A host that ran anew does not take back
+With the app in front nothing is posted but what an agent wrote to its user
+(`PushKind::Message`), and that not on its session's own page. It has a place of
+its own beside the session's other notification, which `gone` leaves. A host that ran anew does not take back
 what it told before, so on each connection the app holds what is shown against
 the host's sessions. Firebase is started by the app with the
 values in `GoogleProject.kt`, and only once the switch is on; a build with those
 empty says that push is not set up.
 
-A reply, Allow or Deny is kept sealed and carried by an expedited job
+The app says `client:used` to each host once when it comes to the front, and the
+core as it carries an answer: a host tells phones of its sessions only while the
+user is at one.
+
+A reply, Allow, Deny or a lower level for the session is kept sealed and carried by an expedited job
 (`Answers.kt`), which may outlive the process. The core sends it over the
 connection the app has open (`registry`), and over one of its own where there is
 none; it starts no host. A reply carries an id, so it can be tried again and is

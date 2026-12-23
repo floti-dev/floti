@@ -1690,13 +1690,21 @@ hand and a small screen need:
   accent: "Blocked in Android settings. Open settings".
 - **A notification** is a conversation titled with the session, the agent by its
   name and mark, saying its last message, or in full what it asks. Finished has
-  Reply. Needs you has Allow and Deny where the prompt takes those answers, and
+  Reply and Only when it needs me, which has the session tell no more than that. Needs you has Allow and Deny where the prompt takes those answers, and
   Open terminal where it does not. A text that was cut ends in "…", and one that
   asks then says "Too long to show in full." and has no Allow. The user's answer
   goes in it as theirs, and below it Floti says "Sending", "Sent", "Allowed",
-  "Denied" or "Not sent." and why. A session has one at most, and a computer's are
+  "Denied", "Changed" or "Not sent." and why. A session has one at most, and beside
+  it one for what its agent wrote to the user itself, whole, with Reply, which
+  stays until the session is opened or the agent writes again. A computer's are
   one group; its name is beside the agent's where the phone has more than one,
   "Claude Code · studio".
+- **How much of a session is told** is Every response, Only when it needs me or
+  Off, chosen in the session's menu, where the default is marked. A session with
+  another than the default has a small bell after its place in the header, struck
+  through for Off, and none in a list. Each computer's default is a row under the
+  switch in Settings, and opens a sheet with the levels over Also notify my phone
+  when I last used Floti on a computer. A host without levels has none of it.
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve
   (.2, .8, .2, 1), in transform and opacity only, and none for a user who
   asked the phone for less.

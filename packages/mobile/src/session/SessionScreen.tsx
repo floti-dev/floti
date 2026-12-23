@@ -5,6 +5,7 @@ import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
+import { Icon } from '../components/Icon'
 import { Loading } from '../components/Loading'
 import { STATE_TONES, STATE_WORDS } from '../components/Marks'
 import { PageHeader } from '../components/PageHeader'
@@ -14,6 +15,7 @@ import { calledOf, isLive } from '../hosts/home'
 import { PicturesContext } from '../pictures/context'
 import { useTakesPictures } from '../pictures/takes'
 import type { PageProps, RootParams } from '../navigation/types'
+import { LEVEL_NAMES } from '../notify/levels'
 import { useSeen } from '../notify/useSeen'
 import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
 import { makeStyles, space, useReducedMotion, useTheme } from '../theme'
@@ -229,21 +231,27 @@ function NoConversation({ phase, online, live, ended, session, onTerminal }: NoC
   )
 }
 
-/** Where a session is, after a dot for what it is doing: null for one that is not known as it is now. */
+/**
+ * Where a session is, after a dot for what it is doing, and before a bell where the user chose how much of it their
+ * phones are told: null for one that is not known as it is now.
+ */
 function Place({ session, children }: { session: HostSession | null; children: string }) {
   const styles = useStyles()
   const { colors } = useTheme()
   const tone = session && (session.command === null ? STATE_TONES[session.state] : 'success')
+  const chosen = session?.notify && !session.notify.isDefault ? session.notify.level : null
+  const words = [session && STATE_WORDS[session.state], children, chosen && `Notifications: ${LEVEL_NAMES[chosen]}`]
   return (
     <View
       accessible
-      accessibilityLabel={session ? `${STATE_WORDS[session.state]}, ${children}` : children}
+      accessibilityLabel={words.filter(Boolean).join(', ')}
       style={styles.place}
     >
       {tone && <View style={[styles.dot, { backgroundColor: colors[tone] }]} />}
       <Text size="meta" tone="fgSubtle" numberOfLines={1} style={styles.placeText}>
         {children}
       </Text>
+      {chosen && <Icon name={chosen === 'off' ? 'bellOff' : 'bell'} size={12} tone="fgSubtle" />}
     </View>
   )
 }

@@ -5,9 +5,11 @@ use std::time::Duration;
 
 use floti_protocol::Bytes;
 use floti_protocol::channel::RequestChannel;
-use floti_protocol::channels::push::{PushRegister, PushRegistration};
+use floti_protocol::channels::common::NotifyLevel;
+use floti_protocol::channels::push::{ClientUsed, PushRegister, PushRegistration};
 use floti_protocol::channels::sessions::{
     AnswerPromptRequest, EnqueueMessageRequest, PromptAnswer, SessionAnswerPrompt, SessionEnqueue,
+    SessionSetNotify, SetNotifyRequest,
 };
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -52,6 +54,8 @@ pub enum Ask {
         text: String,
         once: Vec<u8>,
     },
+    /// How much of the session the person is told from here on.
+    Level { session: u64, level: NotifyLevel },
     /// Where the phone's messages go from here on.
     Register,
 }
@@ -100,7 +104,8 @@ pub async fn send(kept: &Kept, host: &str, ask: &Ask, signer: &Arc<dyn SshSigner
         if let Some(apps) = OPEN.open(host)
             && apps.probe(PROBE_MS).await
         {
-            return carry(kept, ask, &apps).await;
+            let (tried, ()) = tokio::join!(carry(kept, ask, &apps), used(ask, &apps));
+            return tried;
         }
         // One kept from before may stand on a network that is gone.
         floti_route::network_changed();
@@ -110,15 +115,28 @@ pub async fn send(kept: &Kept, host: &str, ask: &Ask, signer: &Arc<dyn SshSigner
         }
         // A host forgets a phone that does not say again where it is, and a
         // person who only ever answers here opens the app for nothing.
-        let (tried, _) = tokio::join!(carry(kept, ask, &own), async {
-            if *ask != Ask::Register {
-                carry(kept, &Ask::Register, &own).await;
-            }
-        });
+        let (tried, (), ()) = tokio::join!(
+            carry(kept, ask, &own),
+            async {
+                if *ask != Ask::Register {
+                    carry(kept, &Ask::Register, &own).await;
+                }
+            },
+            used(ask, &own),
+        );
         own.close().await;
         tried
     })
     .await
+}
+
+/// Says that the person is at this phone, which an answer shows. Phones are told
+/// of sessions only while they are. A host that does not know what it is asked
+/// tells them anyway.
+async fn used(ask: &Ask, connection: &Connection) {
+    if *ask != Ask::Register {
+        asked::<ClientUsed>(connection, &()).await;
+    }
 }
 
 /// Asks the host over `connection`, once.
@@ -148,6 +166,10 @@ async fn carry(kept: &Kept, ask: &Ask, connection: &Connection) -> Tried {
                 once: Some(Bytes(once)),
             };
             asked::<SessionEnqueue>(connection, &request).await
+        }
+        Ask::Level { session, level } => {
+            let level = Some(level);
+            asked::<SessionSetNotify>(connection, &SetNotifyRequest { session, level }).await
         }
         Ask::Register => {
             let (Some(address), Ok(pair)) = (kept.address.clone(), kept.message_pair()) else {
@@ -325,6 +347,13 @@ mod tests {
                     session: 7,
                     text: "go on".to_owned(),
                     once: vec![1, 2],
+                }
+        );
+        assert!(
+            read(r#"{"is":"level","session":7,"level":"needsMe"}"#)
+                == Ask::Level {
+                    session: 7,
+                    level: NotifyLevel::NeedsMe,
                 }
         );
         assert!(read(r#"{"is":"register"}"#) == Ask::Register);

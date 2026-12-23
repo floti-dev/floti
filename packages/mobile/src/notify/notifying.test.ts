@@ -30,6 +30,7 @@ class FakePush implements Push {
   }
   openNotifications = () => void this.asked.push('page')
   seen = () => {}
+  left = () => {}
   stand = () => {}
   unsent = async (host: string, session: number) => this.replies.get(`${host}/${session}`) ?? null
   drop = async (host: string, session: number) => void this.replies.delete(`${host}/${session}`)

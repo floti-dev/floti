@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use floti_mobile_core::push::{Ask, Host, Kept, Outcome, send};
 use floti_mobile_core::{ConnectOptions, Pins, SshSigner};
+use floti_protocol::channels::common::NotifyLevel;
 use floti_protocol::channels::sessions::PromptAnswer;
 
 use super::support::World;
@@ -66,6 +67,20 @@ async fn a_text_and_an_answer_reach_the_session_over_the_apps_connection_or_thei
     let logins = world.ssh().times_asked("connect");
 
     // The app is there: no second login.
+    let level = Ask::Level {
+        session,
+        level: NotifyLevel::NeedsMe,
+    };
+    assert!(!world.was_used());
+    assert_eq!(send(&kept, HOST, &level, &signer).await, Outcome::Done);
+    assert!(world.was_used());
+    let listed = world.list().await;
+    let notify = listed
+        .iter()
+        .find(|each| each.id == session)
+        .unwrap()
+        .notify;
+    assert_eq!(notify.map(|now| now.level), Some(NotifyLevel::NeedsMe));
     let sent = send(&kept, HOST, &text(session, "/wait"), &signer).await;
     assert_eq!(sent, Outcome::Done);
     assert_eq!(world.ssh().times_asked("connect"), logins);

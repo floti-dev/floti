@@ -10,7 +10,7 @@ use base64::engine::general_purpose::STANDARD_NO_PAD;
 use floti_protocol::push::{PushKind, PushMessage};
 use serde::{Deserialize, Serialize};
 
-/// How many messages and sessions are remembered, the newest.
+/// How many messages and places are remembered, the newest.
 const MOST_IDS: usize = 200;
 const MOST_SESSIONS: usize = 500;
 
@@ -18,7 +18,8 @@ const MOST_SESSIONS: usize = 500;
 pub(super) struct Marks {
     /// The messages that came, the newest last.
     ids: VecDeque<String>,
-    /// The last of each session, by its host and number.
+    /// The last in each place a notification has, by its host, its session's
+    /// number and, for what the agent wrote itself, `/message`.
     sessions: BTreeMap<String, Mark>,
 }
 
@@ -41,7 +42,7 @@ enum Says {
     Over,
 }
 
-/// What a message is to the notification its session has.
+/// What a message is to the notification that has its place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum News {
     /// Something that happened after it.
@@ -79,7 +80,11 @@ impl Marks {
             self.ids.pop_front();
         }
 
-        let session = format!("{host}/{}", message.session);
+        let own = match message.kind {
+            PushKind::Message => "/message",
+            _ => "",
+        };
+        let session = format!("{host}/{}{own}", message.session);
         let says = Says::of(message);
         let last = self.sessions.get(&session);
         let news = match last {
@@ -215,6 +220,19 @@ mod tests {
             marks.take("laptop", &message(7, 20, PushKind::NeedsYou)),
             News::Old
         );
+    }
+
+    #[test]
+    fn what_the_agent_wrote_has_a_place_of_its_own() {
+        let mut marks = Marks::default();
+        let mut take = |id, at_ms, kind| marks.take("studio", &message(id, at_ms, kind));
+        assert_eq!(take(1, 20, PushKind::NeedsYou), News::New);
+        // Older than what the session's other one says, and all the same new.
+        assert_eq!(take(2, 10, PushKind::Message), News::New);
+        assert_eq!(take(3, 30, PushKind::Gone), News::Over);
+        assert_eq!(take(4, 5, PushKind::Message), News::Old);
+        assert_eq!(take(5, 25, PushKind::Message), News::New);
+        assert_eq!(take(6, 25, PushKind::Finished), News::Old);
     }
 
     #[test]

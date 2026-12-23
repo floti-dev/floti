@@ -44,6 +44,9 @@ internal object Push {
   /** How many of the app's activities are on the screen. */
   @Volatile private var showing = 0
 
+  /** The session whose page the app has open, `host/session`, or empty. It counts while the app is on the screen. */
+  @Volatile private var page = ""
+
   /** The push service was asked for an address and could not be reached. */
   @Volatile private var unreachable = false
 
@@ -161,10 +164,23 @@ internal object Push {
     runCatching {
         val bytes = Base64.decode(message ?: return, BASE64)
         val kept = kept() ?: return
-        val told = Core.open(bytes, kept.bytes(), marks.path, showing > 0) ?: return
+        val told = Core.open(bytes, kept.bytes(), marks.path, showing > 0, page) ?: return
         shown.told(JSONObject(told.decodeToString()), kept.hosts().size > 1)
       }
       .onFailure { Log.w(TAG, "could not show a message: ${it.javaClass.simpleName}") }
+  }
+
+  /** The person has the session on the screen, which ends what its notifications say. */
+  @Synchronized
+  fun seen(host: String, session: Long) {
+    page = "$host/$session"
+    shown.seen(host, session)
+  }
+
+  /** They left its page, which another's may have taken the place of. */
+  @Synchronized
+  fun left(host: String, session: Long) {
+    if (page == "$host/$session") page = ""
   }
 
   /** An activity came on the screen, or left it. */

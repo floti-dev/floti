@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::platform::process_tree::Native as NativeTree;
+use floti_host::push::PUSH_PHONES_FILE;
 use floti_host::server::{HostConfig, HostRun, local_endpoint};
 use floti_host::testkit::{RunningHost, TestClient, TestDirs, node, path_without_agents};
 use floti_mobile_core::floti::SYSTEM_LINE;
@@ -221,6 +222,22 @@ impl World {
         client.type_into(1, keys.as_bytes()).await;
         // The host has read them once it answers what was asked after them.
         client.request::<SessionList>(&()).await.expect("list");
+    }
+
+    /// The host's sessions, as it lists them to any client.
+    #[allow(dead_code, reason = "the proof host has no use for it")]
+    pub async fn list(&self) -> Vec<SessionRecord> {
+        let mut client = self.client().await;
+        client.request::<SessionList>(&()).await.expect("list")
+    }
+
+    /// Whether a device has said that Floti is used on it, by what the host
+    /// keeps.
+    #[allow(dead_code, reason = "the proof host has no use for it")]
+    pub fn was_used(&self) -> bool {
+        let kept = std::fs::read(self.dirs.data.join(PUSH_PHONES_FILE)).unwrap_or_default();
+        let kept: Value = serde_json::from_slice(&kept).unwrap_or_default();
+        kept["lastUsed"].is_string()
     }
 
     async fn client(&self) -> TestClient {

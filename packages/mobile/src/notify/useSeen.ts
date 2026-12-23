@@ -26,6 +26,7 @@ export function useSeen(host: HostId, session: number, focused: boolean, outbox:
     return () => {
       listening.remove()
       stop()
+      notifying.left(host, session)
     }
   }, [host, session, focused, outbox])
 }

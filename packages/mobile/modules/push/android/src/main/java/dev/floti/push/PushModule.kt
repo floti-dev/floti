@@ -50,7 +50,9 @@ class PushModule : Module() {
       context.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    Function("seen") { host: String, session: Double -> Push.shown.seen(host, session.toLong()) }
+    Function("seen") { host: String, session: Double -> Push.seen(host, session.toLong()) }
+
+    Function("left") { host: String, session: Double -> Push.left(host, session.toLong()) }
 
     Function("stand") { host: String, needsYou: List<Double>, finished: List<Double> ->
       Push.shown.stand(host, needsYou.map(Double::toLong).toSet(), finished.map(Double::toLong).toSet())

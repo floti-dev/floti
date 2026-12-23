@@ -49,14 +49,17 @@ pub struct Note {
 static MARKS: Mutex<()> = Mutex::new(());
 
 /// Opens the message `sealed` and says what to do, or `None` for nothing: it
-/// came before, or the app is in `front`, where the person sees for themselves.
-/// What came then is not told later either. `marks` is the file that remembers
-/// what was told.
+/// came before, or the person sees for themselves. What came then is not told
+/// later either. `marks` is the file that remembers what was told.
+///
+/// `front` is there while the app is in front: the session whose page is on the
+/// screen, as `host/session`, or empty. What an agent wrote to its user is in no
+/// list of the app's, so only its own page holds that back.
 pub fn open(
     sealed: &[u8],
     kept: &Kept,
     marks: &Path,
-    front: bool,
+    front: Option<&str>,
 ) -> Result<Option<Told>, PushError> {
     let of_host = |host: &super::Host| host.floti_host_key.parse::<PublicKey>().ok();
     let keys: Vec<PublicKey> = kept.hosts.iter().filter_map(of_host).collect();
@@ -75,13 +78,16 @@ pub fn open(
         let _ = told.write(marks);
         news
     };
+    let seen = front.is_some_and(|page| {
+        message.kind != PushKind::Message || page == format!("{}/{}", host.id, message.session)
+    });
     Ok(match news {
         News::Old => None,
         News::Over => Some(Told::TakeDown {
             host: host.id.clone(),
             session: message.session,
         }),
-        News::New | News::More if front => None,
+        News::New | News::More if seen => None,
         News::New | News::More => Some(Told::Post {
             alert: news == News::New,
             note: Box::new(Note {
@@ -137,7 +143,12 @@ mod tests {
             }
         }
 
-        fn given(&self, from: &KeyPair, message: &PushMessage, front: bool) -> Option<Told> {
+        fn given(
+            &self,
+            from: &KeyPair,
+            message: &PushMessage,
+            front: Option<&str>,
+        ) -> Option<Told> {
             let to = self.kept.message_pair().unwrap().public();
             let sealed = message.seal(from, &to).unwrap();
             open(
@@ -173,7 +184,7 @@ mod tests {
     #[test]
     fn a_message_is_told_as_its_computers_and_with_all_it_says() {
         let phone = Phone::new();
-        let told = phone.given(&phone.laptop, &message(1, 20, PushKind::NeedsYou), false);
+        let told = phone.given(&phone.laptop, &message(1, 20, PushKind::NeedsYou), None);
         // As Kotlin reads it.
         let expected = json!({
             "is": "post",
@@ -186,7 +197,7 @@ mod tests {
             },
         });
         assert_eq!(serde_json::to_value(told).unwrap(), expected);
-        let over = phone.given(&phone.laptop, &message(2, 30, PushKind::Gone), false);
+        let over = phone.given(&phone.laptop, &message(2, 30, PushKind::Gone), None);
         let expected = json!({ "is": "takeDown", "host": "laptop", "session": 7 });
         assert_eq!(serde_json::to_value(over).unwrap(), expected);
     }
@@ -195,9 +206,9 @@ mod tests {
     fn what_was_told_is_remembered_from_one_message_to_the_next() {
         let phone = Phone::new();
         let needs = message(1, 20, PushKind::NeedsYou);
-        assert!(phone.given(&phone.studio, &needs, false).is_some());
-        assert_eq!(phone.given(&phone.studio, &needs, false), None);
-        let more = phone.given(&phone.studio, &message(2, 20, PushKind::NeedsYou), false);
+        assert!(phone.given(&phone.studio, &needs, None).is_some());
+        assert_eq!(phone.given(&phone.studio, &needs, None), None);
+        let more = phone.given(&phone.studio, &message(2, 20, PushKind::NeedsYou), None);
         assert!(matches!(more, Some(Told::Post { alert: false, .. })));
     }
 
@@ -205,10 +216,21 @@ mod tests {
     fn in_front_nothing_is_told_then_or_later_and_what_is_over_still_goes() {
         let phone = Phone::new();
         let needs = message(1, 20, PushKind::NeedsYou);
-        assert_eq!(phone.given(&phone.studio, &needs, true), None);
-        assert_eq!(phone.given(&phone.studio, &needs, false), None);
-        let over = phone.given(&phone.studio, &message(2, 30, PushKind::Gone), true);
+        assert_eq!(phone.given(&phone.studio, &needs, Some("")), None);
+        assert_eq!(phone.given(&phone.studio, &needs, None), None);
+        let over = phone.given(&phone.studio, &message(2, 30, PushKind::Gone), Some(""));
         assert!(matches!(over, Some(Told::TakeDown { session: 7, .. })));
+    }
+
+    #[test]
+    fn what_an_agent_wrote_is_told_in_front_but_on_its_own_page() {
+        let phone = Phone::new();
+        let pages = [None, Some(""), Some("laptop/7"), Some("studio/7")];
+        let told = (1_u8..).zip(pages).map(|(id, page)| {
+            let wrote = message(id, id.into(), PushKind::Message);
+            phone.given(&phone.studio, &wrote, page).is_some()
+        });
+        assert_eq!(told.collect::<Vec<_>>(), [true, true, true, false]);
     }
 
     #[test]
@@ -220,7 +242,7 @@ mod tests {
             .seal(&stranger, &to)
             .unwrap();
         let marks = phone.marks.path().join("told.json");
-        let opened = open(&sealed, &phone.kept, &marks, false);
+        let opened = open(&sealed, &phone.kept, &marks, None);
         assert_eq!(opened, Err(PushError::Unopened));
         assert!(!marks.exists());
     }
