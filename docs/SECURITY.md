@@ -124,15 +124,20 @@ together. The agent tools listener's token and origin rules are in
   asks the app for every file, a miss is a 404, and the page has the desktop's
   policy, `connect-src 'none'` included. `floti.fetch` is sent from the host
   under the plugin's manifest.
+- On an iPhone the page is served under a scheme of the app's own, and a content
+  rule list blocks every load but that scheme's, `data:` and `blob:`, whatever
+  the page's policy says. A page whose rule list cannot be made is not opened.
 - **Known limit: WebRTC.** A page can open an `RTCPeerConnection` to a server
   of its choosing, send it anything it can read over UDP, and receive. The
-  policy does not cover it, the proxy below does not carry UDP, and Android's
-  WebView gives Floti no way to stop it. So a plugin is trusted with whatever
+  policy does not cover it, the proxy below does not carry UDP, and neither
+  Android's WebView nor the iPhone's gives Floti a way to stop it. So a plugin is trusted with whatever
   its pages see, and the manifest's `network` list does not hold a page that
   means harm. The desktop is likely the same; it has not been tested in
   Electron.
-- What else the policy does not cover, as `<link rel="preconnect">`, goes to a
-  proxy that is not there, so a page opens no TCP connection.
+- What else the policy does not cover, as `<link rel="preconnect">`, goes on
+  Android to a proxy that is not there, and is stopped on an iPhone by the rule
+  list, so a page opens no TCP connection. A video playlist (HLS) that names
+  addresses elsewhere has not been tested on an iPhone, whose system fetches it.
 - Every page is answered with `X-DNS-Prefetch-Control: off`, and a page's own
   tag that says otherwise is taken out. In a DNS log on the emulator's WebView,
   no name went out for a `dns-prefetch` or `preconnect` link, in the page or
@@ -155,10 +160,12 @@ together. The agent tools listener's token and origin rules are in
 - A picture that is sent is written anew from its pixels on the phone
   (`packages/mobile/modules/pictures`): what a photo says of where, when and
   with what it was taken never leaves. One that cannot be read is not sent.
-- The app has no permission to the photo library or the camera: the system's
-  picker hands over what the user chose, and the camera's own app takes the
-  picture, to a file that is deleted as soon as it is read or given up, and
-  when the app starts.
+- The app has no permission to the photo library: the system's picker hands over
+  what the user chose. On Android the camera's own app takes the picture, and the
+  app has no permission to the camera; on an iPhone the system's camera opens
+  within the app, which asks for the camera the first time. What was chosen or
+  taken is in a file that is deleted as soon as it is read or given up, and when
+  the app starts.
 - Pictures are held in memory alone, up to a limit, and are never logged.
 
 ## Notifications on a phone

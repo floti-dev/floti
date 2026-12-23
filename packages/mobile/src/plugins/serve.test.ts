@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import { androidOrigin, linkTo, pathOf, readLink } from './address'
+import { androidOrigin, iosOrigin, linkTo, pathOf, readLink } from './address'
 import { refusal, serve, type Served, withRuntime } from './serve'
 import { pageTheme } from './theme'
 import { build, OUTPUT } from './wrapper/build.mjs'
@@ -82,8 +82,10 @@ describe('where a page is', () => {
       'https://b.h1.floti-plugin.invalid',
       'https://a.h2.floti-plugin.invalid'
     ])
+    expect(iosOrigin('h1', 'a')).toBe('floti-plugin://a.h1')
     for (const [host, plugin] of [['h1', 'a.b'], ['h.1', 'a'], ['h1', 'a/'], ['', 'a']] as const) {
       expect(() => androidOrigin(host, plugin)).toThrow()
+      expect(() => iosOrigin(host, plugin)).toThrow()
     }
   })
 
@@ -118,12 +120,11 @@ describe("the desktop's own", () => {
     return [...said.matchAll(/"([^"]+)"/g)].map(([, part]) => part).join('')
   }
 
-  it('content policy is the one a page has here', () => {
-    const here = literals(
-      read('mobile/modules/plugin-page/android/src/main/java/dev/floti/pluginpage/Sealed.kt'),
-      'PLUGIN_CSP =',
-      '\n\n'
-    )
+  it.each([
+    ['android', 'android/src/main/java/dev/floti/pluginpage/Sealed.kt', 'PLUGIN_CSP ='],
+    ['ios', 'ios/Sealed.swift', 'let pluginPolicy =']
+  ])('content policy is the one a page has on %s', (_, file, from) => {
+    const here = literals(read(`mobile/modules/plugin-page/${file}`).replaceAll('\r\n', '\n'), from, '\n\n')
     const desktop = read('desktop/src/main/plugins/protocol.ts')
     const start = desktop.indexOf('PLUGIN_CSP')
     const theirs = desktop.slice(start, desktop.indexOf("join('; ')", start))

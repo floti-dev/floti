@@ -15,14 +15,15 @@ interface Pictures {
   decode(bytes: Uint8Array, width: number, height: number, pixels: number): Promise<Picture>
   /**
    * The picture at `address` made ready to be sent: the right way up, its longest side at most `longest`, and
-   * written anew as a PNG or a JPEG with nothing in it but its pixels. One the camera took is deleted then.
+   * written anew as a PNG or a JPEG with nothing in it but its pixels. A copy of the app's own, as the camera's
+   * is, is deleted then.
    */
   prepare(address: string, longest: number): Promise<{ readonly body: Uint8Array; readonly type: string }>
-  /** Deletes the picture at `address`, where it is one the camera took. */
+  /** Deletes the picture at `address`, where it is a copy of the app's own. */
   discard(address: string): Promise<void>
   /** Has the user choose photos in the system's own picker. Answers where each is, for as long as the app runs. */
   choose(most: number): Promise<string[]>
-  /** Has the user take a picture in the camera's app. Null when they did not. */
+  /** Has the user take a picture. Null when they did not. */
   take(): Promise<string | null>
   /** Whether the clipboard holds a picture, without reading it. */
   canPaste(): boolean

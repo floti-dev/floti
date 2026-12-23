@@ -18,6 +18,12 @@ export function androidOrigin(host: HostId, plugin: string): string {
   return `https://${plugin}.${host}.floti-plugin.invalid`
 }
 
+/** The same on an iPhone, of the scheme the app answers there itself. */
+export function iosOrigin(host: HostId, plugin: string): string {
+  if (!isHostId(host) || !isPluginId(plugin)) throw new Error('No origin can be made of these names')
+  return `floti-plugin://${plugin}.${host}`
+}
+
 /** `floti-plugin://tasks/panel/index.html?a=b` as `/panel/index.html?a=b`, or null for an address that is not `plugin`'s. */
 export function pathOf(url: string, plugin: string): string | null {
   const match = /^floti-plugin:\/\/([^/?#]+)(\/[^#]*)?/.exec(url)
