@@ -143,9 +143,11 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
                 host={runtime}
                 sessionId={sessionId}
                 session={session}
+                agent={backend ?? ''}
                 outbox={outbox}
                 live={live && now !== null}
                 onTerminal={() => look('terminal')}
+                onAnswered={(prompt, answer) => conversation.answered(prompt, answer)}
               />
             )}
           </View>

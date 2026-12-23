@@ -1,17 +1,22 @@
 import { memo, type ReactNode, useState, useSyncExternalStore } from 'react'
 import { Pressable, View } from 'react-native'
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
+import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
 import { makeStyles, motion, radius, space } from '../../theme'
 import { Glyph, type GlyphName } from '../Glyph'
+import { answeredWhat } from '../prompt'
 import { clip, type Limit } from './clip'
 import type { Conversation } from './conversation'
+import { Counts, Files } from './DiffView'
+import { countsSpoken, pathOf, totalOf, verbOf } from './diff'
 import { Expandable } from './Expandable'
 import { MarkdownView } from './MarkdownView'
 import { parse, take } from './markdown'
 import { More } from './More'
-import type { Row, ToolBlock } from './rows'
+import type { Answered, Row, ToolBlock } from './rows'
 import { isPath } from './summary'
+import { TodoCard } from './TodoCard'
 
 const RISE = FadeInDown.duration(motion.quick)
   .easing(Easing.bezier(...motion.curve))
@@ -29,11 +34,23 @@ export const RowView = memo(function RowView({ row, conversation }: RowProps) {
 })
 
 function contentOf(row: Row, conversation: Conversation) {
-  if (row.kind === 'tools') {
-    const [only] = row.tools
-    return row.tools.length === 1 && only ? <ToolRow tool={only} /> : <ToolRun id={row.key} tools={row.tools} />
+  switch (row.kind) {
+    case 'text':
+      return textOf(row.block, conversation)
+    case 'tools': {
+      const [only] = row.tools
+      return row.tools.length === 1 && only ? <ToolRow tool={only} /> : <ToolRun id={row.key} tools={row.tools} />
+    }
+    case 'edit':
+      return <EditRow tool={row.tool} />
+    case 'todos':
+      return <TodoCard todos={row.calls.at(-1)?.todos ?? []} />
+    case 'answered':
+      return <AnsweredRow answered={row.answered} />
   }
-  const { id, kind, text } = row.block
+}
+
+function textOf({ id, kind, text }: Extract<Row, { kind: 'text' }>['block'], conversation: Conversation) {
   switch (kind) {
     case 'user':
       return <Said text={text} />
@@ -199,6 +216,69 @@ function ToolRow({ tool }: { tool: ToolBlock }) {
   )
 }
 
+/** A call that changed files, which opens onto their diffs. */
+function EditRow({ tool: { id, state, edits = [] } }: { tool: ToolBlock }) {
+  const styles = useStyles()
+  const verb = verbOf(edits)
+  const total = totalOf(edits)
+  const [only] = edits
+  const one = edits.length === 1 && only ? pathOf(only) : null
+  const what = one ?? `${edits.length} files`
+  const running = state === 'running'
+  return (
+    <View style={styles.tool}>
+      <Expandable
+        id={id}
+        label={[verb, what, countsSpoken(total), running ? 'running' : null].filter(Boolean).join(', ')}
+        head={
+          <>
+            <Glyph name="pencil" />
+            <Text size="secondary" tone="fgMuted">
+              {verb}
+            </Text>
+            {one === null ? (
+              <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.summary}>
+                {what}
+              </Text>
+            ) : (
+              <Text mono numberOfLines={1} ellipsizeMode="head" style={[styles.summary, styles.subject]}>
+                {what}
+              </Text>
+            )}
+            <Counts added={total.added} removed={total.removed} />
+            {running && <State text="running" bad={false} />}
+          </>
+        }
+      >
+        {() => (
+          <View style={styles.line}>
+            <Files edits={edits} />
+          </View>
+        )}
+      </Expandable>
+    </View>
+  )
+}
+
+/** What the user allowed or denied from this phone. */
+function AnsweredRow({ answered: { prompt, answer } }: { answered: Answered }) {
+  const styles = useStyles()
+  const denied = answer === 'deny'
+  const verdict = denied ? 'Denied' : 'Allowed'
+  const what = answeredWhat(prompt)
+  return (
+    <View accessible accessibilityLabel={`${verdict}, ${what.text}`} style={styles.answered}>
+      <Icon name={denied ? 'close' : 'check'} size={15} tone={denied ? 'danger' : 'success'} />
+      <Text size="small" tone="fgMuted">
+        {verdict}
+      </Text>
+      <Text size="small" tone="fgSubtle" mono={what.mono} numberOfLines={1} style={[styles.summary, what.mono && styles.subject]}>
+        {`· ${what.text}`}
+      </Text>
+    </View>
+  )
+}
+
 function ToolLine({ tool, inRun = false }: { tool: ToolBlock; inRun?: boolean }) {
   const styles = useStyles()
   const { id, name, summary, state } = tool
@@ -313,6 +393,7 @@ const useStyles = makeStyles(({ colors }) => ({
     overflow: 'hidden'
   },
   line: { borderTopWidth: 1, borderTopColor: colors.border },
+  answered: { minHeight: 24, flexDirection: 'row', alignItems: 'center', gap: 7 },
   inRun: { paddingLeft: 20 },
   earlier: { paddingLeft: 20, paddingBottom: space.sm, paddingTop: space.xs },
   name: { flexShrink: 0, maxWidth: '50%' },

@@ -7,6 +7,7 @@ import type {
   BackendId,
   EventChannels,
   RequestChannels,
+  SessionPrompt,
   StreamChannels,
   Welcome
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
@@ -109,6 +110,8 @@ export interface HostSession {
   readonly since: number | null
   /** What a `waiting` session waits on, or an `error`'s message, in the agent's words. */
   readonly detail: string | null
+  /** The permission prompt a `waiting` session has open. Absent where the host does not know what it asks. */
+  readonly prompt?: SessionPrompt | undefined
 }
 
 /** A host's running sessions. */

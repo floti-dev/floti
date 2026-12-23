@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type {
   ConversationBlock,
   ConversationPage,
-  ConversationSnapshot
+  ConversationSnapshot,
+  SessionPrompt
 } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { FakeClock, settle } from '../../runtime/testkit'
 import { Conversation, DRAWN, PAGE } from './conversation'
@@ -38,7 +39,7 @@ function open() {
       new Promise((answer, reject) => asked.push({ id, answer, fail: () => reject(new Error('refused')) }))
   })
   const rows = () =>
-    conversation.view.get().rows.map((row) => (row.kind === 'text' ? row.block.id : row.tools.map(({ id }) => id)))
+    conversation.view.get().rows.map((row) => (row.kind === 'tools' ? row.tools.map(({ id }) => id) : row.key))
   return { clock, asked, conversation, rows, view: () => conversation.view.get() }
 }
 
@@ -101,6 +102,37 @@ describe('runs of tool calls', () => {
     const run = Array.from({ length: DRAWN + 10 }, (_, n) => tool(`t${n}`))
     conversation.snapshot(ready([says('a'), says('b'), ...run]))
     expect(rows()).toEqual([run.map(({ id }) => id)])
+  })
+
+  it('end at an edit, so many edits are not drawn all at once', () => {
+    const { conversation, rows } = open()
+    const edits = [{ path: 'a.ts', change: 'changed' as const, added: 1, removed: 0, hunks: [], truncated: false }]
+    const all = Array.from({ length: DRAWN + 10 }, (_, n) => ({ ...tool(`t${n}`), edits }))
+    conversation.snapshot(ready(all))
+    expect(rows()).toHaveLength(DRAWN)
+  })
+})
+
+describe('a prompt answered from here', () => {
+  const prompt: SessionPrompt = { id: 'p', action: 'run', tool: 'Bash', text: 'ls', answers: ['allowOnce', 'deny'] }
+
+  it('is a line of the conversation that comes in once, and stays through a reconnect', () => {
+    const { conversation, rows } = open()
+    conversation.snapshot(ready([user('a'), tool('t', 'running')]))
+    conversation.answered(prompt, 'allowOnce')
+    expect(rows()).toEqual(['a', ['t'], 'answer p'])
+    expect([conversation.enters('answer p'), conversation.enters('answer p')]).toEqual([true, false])
+    conversation.snapshot(ready([user('a'), tool('t'), user('b')]))
+    expect(rows()).toEqual(['a', ['t'], 'answer p', 'b'])
+  })
+
+  it('goes with the conversation it was in', () => {
+    const { conversation, rows } = open()
+    conversation.snapshot(ready([]))
+    conversation.answered(prompt, 'deny')
+    expect(rows()).toEqual(['answer p'])
+    conversation.event({ event: 'reset', snapshot: ready([user('x')], { conversationId: 'c2' }) })
+    expect(rows()).toEqual(['x'])
   })
 })
 

@@ -1,3 +1,4 @@
+import { formatColor, parseColor, withAlpha } from '../../../core/src/theme/color'
 import {
   BUILTIN_THEMES,
   DEFAULT_THEME_ID,
@@ -10,9 +11,19 @@ type CamelCase<T extends string> = T extends `${infer Head}-${infer Tail}` ? `${
 /** DESIGN.md's colour roles, `surface-raised` as `surfaceRaised`. */
 export type Colors = Readonly<Record<CamelCase<ThemeToken>, string>>
 
+/** Colour roles at part of their strength. */
+export interface Tints {
+  /** Behind a diff's added and removed lines. */
+  readonly added: string
+  readonly removed: string
+  /** Around the tick of a to-do that is done. */
+  readonly done: string
+}
+
 export interface Theme {
   readonly kind: ThemeKind
   readonly colors: Colors
+  readonly tints: Tints
 }
 
 /** Floti's own dark and light themes, as the desktop has them. */
@@ -25,7 +36,15 @@ function themeOf(kind: ThemeKind): Theme {
     token.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase()),
     color
   ])
-  return { kind, colors: Object.fromEntries(colors) as Colors }
+  const { success, danger } = theme.tokens
+  const tints = { added: tint(success, 0.11), removed: tint(danger, 0.11), done: tint(success, 0.7) }
+  return { kind, colors: Object.fromEntries(colors) as Colors, tints }
+}
+
+function tint(color: string, strength: number): string {
+  const parsed = parseColor(color)
+  if (!parsed) throw new Error(`Floti's theme has no colour ${color}`)
+  return formatColor(withAlpha(parsed, strength))
 }
 
 const SANS = { fontFamily: 'Inter', fontVariant: ['tabular-nums' as const] }

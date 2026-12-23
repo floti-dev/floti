@@ -1,0 +1,26 @@
+import type { SessionPrompt } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { folderName } from '../hosts/home'
+
+/** What a session asks for, as a line in a list, or null for a prompt that is neither a command nor an edit. */
+export function wantsLine({ action, text, edits }: SessionPrompt): string | null {
+  switch (action) {
+    case 'run':
+      return `Wants to run ${text.trim().replaceAll(/\s+/g, ' ')}`
+    case 'edit':
+      return `Wants to edit ${edits && edits.length > 1 ? `${edits.length} files` : folderName(text)}`
+    case 'other':
+      return null
+  }
+}
+
+/** Over a prompt's card. `agent` is what the session's program is called. */
+export function headingOf({ action, tool, answers }: SessionPrompt, agent: string): string {
+  if (action !== 'other') return `${agent} wants to ${action}`
+  return answers.length > 0 ? `${agent} wants to use ${tool}` : `${agent} is asking in its own menu`
+}
+
+/** What was allowed or denied, and whether it is machine data. */
+export function answeredWhat({ action, tool, text, edits }: SessionPrompt): { text: string; mono: boolean } {
+  if (action === 'edit') return { text: `Edit ${edits && edits.length > 1 ? `${edits.length} files` : text}`, mono: false }
+  return text === '' ? { text: tool, mono: false } : { text: text.trim().replaceAll(/\s+/g, ' '), mono: true }
+}

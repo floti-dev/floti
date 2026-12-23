@@ -2,14 +2,16 @@ import type {
   ConversationBlock,
   ConversationEvent,
   ConversationPage,
-  ConversationSnapshot
+  ConversationSnapshot,
+  PromptAnswer,
+  SessionPrompt
 } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { Clock } from '../../runtime/ports'
 import { Cell } from '../../runtime/store'
 import type { ChannelListener, Store } from '../../runtime/types'
 import { parse, unitsOf } from './markdown'
 import { Reveal, type Revealing } from './reveal'
-import { type Row, rowsOf } from './rows'
+import { type Answered, answerKey, isInRun, type Row, rowsOf } from './rows'
 
 /** How many more blocks are drawn at a time. */
 export const DRAWN = 40
@@ -61,6 +63,8 @@ export class Conversation implements ChannelListener<'session:conversation'> {
   #readingAgain: object | null = null
   /** Rows that came in while the chat was open and have not been drawn. */
   readonly #entering = new Set<string>()
+  /** The prompts answered from here, oldest first: kept for as long as this is. */
+  #answers: readonly Answered[] = []
 
   constructor(ports: ConversationPorts) {
     this.#ports = ports
@@ -117,6 +121,13 @@ export class Conversation implements ChannelListener<'session:conversation'> {
         this.#take(event.snapshot)
       }
     }
+    this.#draw()
+  }
+
+  /** The user answered a prompt, which shows after all there is by now. */
+  answered(prompt: SessionPrompt, answer: PromptAnswer): void {
+    this.#answers = [...this.#answers, { prompt, answer, after: this.#blocks.at(-1)?.id ?? null }]
+    if (this.#motion) this.#entering.add(answerKey(prompt.id))
     this.#draw()
   }
 
@@ -186,6 +197,7 @@ export class Conversation implements ChannelListener<'session:conversation'> {
       this.#from = this.#startOf(blocks.length - DRAWN)
       this.#asking = null
     }
+    if (this.#conversationId !== null && this.#conversationId !== conversationId) this.#answers = []
     this.#phase = state
     this.#conversationId = conversationId
     this.#failed = false
@@ -241,14 +253,16 @@ export class Conversation implements ChannelListener<'session:conversation'> {
   /** `index`, or the start of the run of tool calls it would cut. */
   #startOf(index: number): number {
     let start = Math.max(0, index)
-    while (start > 0 && this.#blocks[start]?.kind === 'tool' && this.#blocks[start - 1]?.kind === 'tool') start--
+    while (start > 0 && isInRun(this.#blocks[start]) && isInRun(this.#blocks[start - 1])) start--
     return start
   }
 
   #draw(): void {
     const view = this.#view.get()
     const drawn = this.#blocks.slice(this.#from, this.#blocks.length - this.#reveal.waiting)
-    const next = rowsOf(drawn, view.rows)
+    // One from before the first block belongs only over that one.
+    const answers = this.#from === 0 ? this.#answers : this.#answers.filter(({ after }) => after !== null)
+    const next = rowsOf(drawn, view.rows, answers)
     const same = next.length === view.rows.length && next.every((row, index) => row === view.rows[index])
     const earlier = this.#asking
       ? 'loading'

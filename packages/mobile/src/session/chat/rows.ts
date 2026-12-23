@@ -1,23 +1,65 @@
-import type { ConversationBlock } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type {
+  ConversationBlock,
+  PromptAnswer,
+  SessionPrompt
+} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 
 export type ToolBlock = Extract<ConversationBlock, { kind: 'tool' }>
 type TextBlock = Exclude<ConversationBlock, { kind: 'tool' }>
 
-/** One row of the chat: a block, or a run of tool calls with nothing said between them. */
+/** A prompt the user answered from this phone, which nothing else records. */
+export interface Answered {
+  readonly prompt: SessionPrompt
+  readonly answer: PromptAnswer
+  /** The last block there was at the time, or null when there was none. */
+  readonly after: string | null
+}
+
+/** One row of the chat. Its key is the id of a block in it, so no two rows have the same. */
 export type Row =
   | { readonly kind: 'text'; readonly key: string; readonly block: TextBlock }
+  /** A run of tool calls with nothing said between them. */
   | { readonly kind: 'tools'; readonly key: string; readonly tools: readonly ToolBlock[] }
+  /** A call that changed files. */
+  | { readonly kind: 'edit'; readonly key: string; readonly tool: ToolBlock }
+  /** The latest to-do list. `calls` wrote it, all in one turn, and the last has it as it stands. */
+  | { readonly kind: 'todos'; readonly key: string; readonly calls: readonly ToolBlock[] }
+  | { readonly kind: 'answered'; readonly key: string; readonly answered: Answered }
+
+/** Whether a call stands by itself for the files it changed. One that failed changed none. */
+function isEdit(block: ConversationBlock): boolean {
+  return block.kind === 'tool' && block.state !== 'failed' && (block.edits?.length ?? 0) > 0
+}
+
+/** Whether a block is of a run of tool calls, which is never drawn in part. */
+export function isInRun(block: ConversationBlock | undefined): boolean {
+  return block?.kind === 'tool' && !isEdit(block)
+}
+
+function hasList(block: ConversationBlock): block is ToolBlock {
+  return block.kind === 'tool' && block.state !== 'failed' && (block.todos?.length ?? 0) > 0
+}
+
+/** The calls that wrote the latest to-do list, from the first of its turn. */
+function latestList(blocks: readonly ConversationBlock[]): readonly ToolBlock[] {
+  const latest = blocks.findLastIndex(hasList)
+  if (latest < 0) return []
+  const said = blocks.slice(0, latest).findLastIndex(({ kind }) => kind === 'user')
+  return blocks.slice(said + 1, latest + 1).filter(hasList)
+}
 
 /**
- * The rows of `blocks`. A row of `before` that is still the same is that very
- * object, and a run that grew at either end keeps its key.
+ * The rows of `blocks`, with each of `answers` after the block it came after. A
+ * row of `before` that is still the same is that very object, and a run that
+ * grew at either end keeps its key.
  */
-export function rowsOf(blocks: readonly ConversationBlock[], before: readonly Row[]): readonly Row[] {
+export function rowsOf(
+  blocks: readonly ConversationBlock[],
+  before: readonly Row[],
+  answers: readonly Answered[] = []
+): readonly Row[] {
   const held = new Map<string, Row>()
-  for (const row of before) {
-    if (row.kind === 'text') held.set(row.block.id, row)
-    else for (const tool of row.tools) held.set(tool.id, row)
-  }
+  for (const row of before) for (const id of idsOf(row)) held.set(id, row)
   const rows: Row[] = []
   let run: ToolBlock[] = []
   const endRun = () => {
@@ -25,22 +67,72 @@ export function rowsOf(blocks: readonly ConversationBlock[], before: readonly Ro
     rows.push(runOf(run, held))
     run = []
   }
-  for (const block of blocks) {
-    if (block.kind === 'tool') {
-      run.push(block)
-      continue
+  const answeredAfter = (id: string | null) => {
+    for (const answered of answers) {
+      if (answered.after !== id) continue
+      endRun()
+      const key = answerKey(answered.prompt.id)
+      rows.push(held.get(key) ?? { kind: 'answered', key, answered })
     }
-    endRun()
-    const same = held.get(block.id)
-    rows.push(same?.kind === 'text' && same.block === block ? same : { kind: 'text', key: block.id, block })
+  }
+  const list = latestList(blocks)
+  answeredAfter(null)
+  for (const block of blocks) {
+    if (block.kind !== 'tool') {
+      endRun()
+      const same = held.get(block.id)
+      rows.push(same?.kind === 'text' && same.block === block ? same : { kind: 'text', key: block.id, block })
+    } else if (isEdit(block)) {
+      endRun()
+      const same = held.get(block.id)
+      rows.push(same?.kind === 'edit' && same.tool === block ? same : { kind: 'edit', key: block.id, tool: block })
+    } else if (block === list[0]) {
+      endRun()
+      rows.push(listOf(list, held))
+    } else if (block.todos?.length !== 0 && !list.includes(block)) {
+      run.push(block)
+    }
+    answeredAfter(block.id)
   }
   endRun()
   return rows
 }
 
+export const answerKey = (promptId: string) => `answer ${promptId}`
+
+/** What a row is found again by. */
+function idsOf(row: Row): readonly string[] {
+  switch (row.kind) {
+    case 'text':
+      return [row.block.id]
+    case 'tools':
+      return row.tools.map(({ id }) => id)
+    case 'edit':
+      return [row.tool.id]
+    case 'todos':
+      return row.calls.map(({ id }) => id)
+    case 'answered':
+      return [row.key]
+  }
+}
+
 function runOf(tools: readonly ToolBlock[], held: ReadonlyMap<string, Row>): Row {
   const known = tools.map(({ id }) => held.get(id)).find((row) => row?.kind === 'tools')
-  if (known?.kind !== 'tools') return { kind: 'tools', key: (tools[0] as ToolBlock).id, tools }
-  const same = known.tools.length === tools.length && known.tools.every((tool, index) => tool === tools[index])
-  return same ? known : { kind: 'tools', key: known.key, tools }
+  if (known?.kind === 'tools' && isSame(known.tools, tools)) return known
+  return { kind: 'tools', key: keyOf(tools, known), tools }
+}
+
+function listOf(calls: readonly ToolBlock[], held: ReadonlyMap<string, Row>): Row {
+  const known = calls.map(({ id }) => held.get(id)).find((row) => row?.kind === 'todos')
+  if (known?.kind === 'todos' && isSame(known.calls, calls)) return known
+  return { kind: 'todos', key: keyOf(calls, known), calls }
+}
+
+/** The key a row had, while the call it is from is still in it: a run is parted by one that turns out to be an edit. */
+function keyOf(tools: readonly ToolBlock[], known: Row | undefined): string {
+  return tools.find(({ id }) => id === known?.key)?.id ?? (tools[0] as ToolBlock).id
+}
+
+function isSame(some: readonly ToolBlock[], others: readonly ToolBlock[]): boolean {
+  return some.length === others.length && some.every((tool, index) => tool === others[index])
 }

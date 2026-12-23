@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest'
+import type {
+  ConversationBlock,
+  FileEdit,
+  SessionPrompt,
+  TodoState
+} from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { lastOf } from './outbox'
+import { type Row, rowsOf, type ToolBlock } from './rows'
+
+const user = (id: string): ConversationBlock => ({ id, at: 1, kind: 'user', text: id })
+const tool = (id: string, more: Partial<ToolBlock> = {}): ToolBlock => ({
+  id,
+  at: 1,
+  kind: 'tool',
+  name: 'Tool',
+  summary: '',
+  state: 'done',
+  output: null,
+  ...more
+})
+const FILE: FileEdit = { path: 'src/a.ts', change: 'changed', added: 1, removed: 0, hunks: [], truncated: false }
+const edit = (id: string, more: Partial<ToolBlock> = {}) => tool(id, { edits: [FILE], ...more })
+const list = (id: string, ...states: TodoState[]) => tool(id, { todos: states.map((state) => ({ text: 'Test it', state })) })
+const prompt = (id: string): SessionPrompt => ({ id, action: 'run', tool: 'Bash', text: 'ls', answers: ['allowOnce', 'deny'] })
+
+/** Each row by its kind and what is in it. */
+const shape = (rows: readonly Row[]) =>
+  rows.map((row) => {
+    switch (row.kind) {
+      case 'text':
+        return row.block.id
+      case 'tools':
+        return row.tools.map(({ id }) => id)
+      case 'edit':
+        return `edit ${row.tool.id}`
+      case 'todos':
+        return `list ${row.calls.map(({ id }) => id).join('+')}`
+      case 'answered':
+        return row.key
+    }
+  })
+
+describe('an edit', () => {
+  it('stands outside the runs around it, and one that failed or has no files is a plain call', () => {
+    const blocks = [tool('a'), tool('b'), edit('c'), tool('d'), edit('e', { state: 'failed' }), tool('f', { edits: [] })]
+    expect(shape(rowsOf(blocks, []))).toEqual([['a', 'b'], 'edit c', ['d', 'e', 'f']])
+  })
+
+  it('parts the run it was in once its files are known, and every row has a key of its own', () => {
+    const before = rowsOf([tool('a'), tool('b'), tool('c')], [])
+    const parted = rowsOf([edit('a'), tool('b'), edit('c')], before)
+    expect(shape(parted)).toEqual(['edit a', ['b'], 'edit c'])
+    expect(parted.map(({ key }) => key)).toEqual(['a', 'b', 'c'])
+    const middle = rowsOf([tool('a'), edit('b'), tool('c')], before)
+    expect(middle.map(({ key }) => key)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('is the same row until it changes', () => {
+    const blocks = [edit('a'), user('u')]
+    const before = rowsOf(blocks, [])
+    const after = rowsOf([edit('a', { state: 'running' }), blocks[1] as ConversationBlock], before)
+    expect(rowsOf(blocks, before)).toEqual(before)
+    expect(rowsOf(blocks, before)[0]).toBe(before[0])
+    expect(after[0]).not.toBe(before[0])
+    expect(after[1]).toBe(before[1])
+  })
+})
+
+describe('the to-do list', () => {
+  it('is one card where the turn first wrote it, with the latest list, and keeps its key', () => {
+    const first = [user('u'), list('t1', 'now', 'pending'), tool('a')]
+    const before = rowsOf(first, [])
+    const rows = rowsOf([...first, list('t2', 'done', 'now'), tool('b')], before)
+    expect(shape(before)).toEqual(['u', 'list t1', ['a']])
+    // What wrote it again draws nothing, and parts no run.
+    expect(shape(rows)).toEqual(['u', 'list t1+t2', ['a', 'b']])
+    expect(rows[1]?.key).toBe(before[1]?.key)
+    expect(rows[1]).toMatchObject({ calls: [{}, { todos: [{ state: 'done' }, { state: 'now' }] }] })
+    expect(lastOf(rowsOf([list('t1', 'now'), list('t2', 'done')], []))).toBe('t2')
+  })
+
+  it('is a plain call in an earlier turn', () => {
+    const blocks = [user('u1'), list('t1', 'now'), tool('a'), user('u2'), list('t2', 'done')]
+    expect(shape(rowsOf(blocks, []))).toEqual(['u1', ['t1', 'a'], 'u2', 'list t2'])
+    // One that is not written again stays where it is.
+    expect(shape(rowsOf(blocks.slice(0, 4), []))).toEqual(['u1', 'list t1', ['a'], 'u2'])
+  })
+
+  it('draws nothing when it is empty, and the last one stays', () => {
+    expect(shape(rowsOf([tool('a'), list('t1')], []))).toEqual([['a']])
+    expect(shape(rowsOf([list('t1', 'done'), list('t2')], []))).toEqual(['list t1'])
+  })
+})
+
+describe('an answered prompt', () => {
+  it('is a line after what there was, and parts the run it came in', () => {
+    const answered = { prompt: prompt('p'), answer: 'allowOnce', after: 'a' } as const
+    const before = rowsOf([tool('a')], [], [answered])
+    const rows = rowsOf([tool('a'), tool('b')], before, [answered])
+    expect(shape(rows)).toEqual([['a'], 'answer p', ['b']])
+    expect(rows[1]).toBe(before[1])
+    // The conversation has not gone on by it.
+    expect(lastOf(before)).toBe('a')
+  })
+
+  it('is not drawn while what it came after is not', () => {
+    const answered = { prompt: prompt('p'), answer: 'deny', after: 'a' } as const
+    expect(shape(rowsOf([tool('b')], [], [answered]))).toEqual([['b']])
+  })
+})

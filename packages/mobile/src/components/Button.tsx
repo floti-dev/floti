@@ -11,6 +11,8 @@ interface ButtonProps {
   kind?: 'plain' | 'primary' | 'danger'
   /** Lower, and as wide as its label. */
   small?: boolean
+  /** As low as a small one, and sharing the width of its row with the others in it. */
+  wide?: boolean
   disabled?: boolean
 }
 
@@ -25,8 +27,9 @@ export function TryAgain({ trying, onPress }: { trying: boolean; onPress: () => 
   return <Button small label={trying ? 'Trying…' : 'Try again'} disabled={trying} onPress={onPress} />
 }
 
-export function Button({ label, onPress, icon, kind = 'plain', small = false, disabled = false }: ButtonProps) {
+export function Button({ label, onPress, icon, kind = 'plain', small = false, wide = false, disabled = false }: ButtonProps) {
   const styles = useStyles()
+  const low = small || wide
   const tone = TONES[kind]
   return (
     <Pressable
@@ -35,17 +38,18 @@ export function Button({ label, onPress, icon, kind = 'plain', small = false, di
       disabled={disabled}
       onPress={onPress}
       // Drawn at 40, touched at 48.
-      hitSlop={small ? 4 : 0}
+      hitSlop={low ? 4 : 0}
       style={({ pressed }) => [
         styles.button,
         styles[kind],
         small && styles.small,
+        wide && styles.wide,
         pressed && styles.pressed,
         disabled && styles.disabled
       ]}
     >
-      {icon && <Icon name={icon} size={small ? 17 : 20} tone={tone} />}
-      <Text size={small ? 'secondary' : kind === 'plain' ? 'body' : 'strong'} tone={tone} numberOfLines={1}>
+      {icon && <Icon name={icon} size={low ? 17 : 20} tone={tone} />}
+      <Text size={low ? 'secondary' : kind === 'plain' ? 'body' : 'strong'} tone={tone} numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
@@ -67,6 +71,7 @@ const useStyles = makeStyles(({ colors }) => ({
   primary: { borderColor: colors.accent },
   danger: { borderColor: colors.danger },
   small: { minHeight: 40, paddingHorizontal: 14, alignSelf: 'flex-start' },
+  wide: { minHeight: 42, flexGrow: 1, flexBasis: 0, paddingHorizontal: space.xs },
   pressed: { backgroundColor: colors.hover },
   disabled: { opacity: 0.4 }
 }))

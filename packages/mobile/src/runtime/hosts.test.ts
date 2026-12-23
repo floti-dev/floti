@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import type { SessionRecord } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { SessionPrompt, SessionRecord } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Hosts } from './hosts'
 import { type FakeLink, HOST, KNOWN, live, LOST, record, settle, START, UNREACHABLE, World } from './testkit'
 import type { HostSessions } from './types'
@@ -12,13 +12,14 @@ async function open(world: World) {
 }
 
 /** Has the host say what runs on it. */
-async function say(link: FakeLink, records: SessionRecord[], waiting?: { id: number; waitingFor: string }) {
+async function say(link: FakeLink, records: SessionRecord[], waiting?: { id: number; waitingFor: string; prompt?: SessionPrompt }) {
   link.subscriber('session:activity').snapshot(
     records.map(({ id }) => ({
       id,
       activity: id === waiting?.id ? 'waiting' : 'busy',
       waitingFor: id === waiting?.id ? waiting.waitingFor : null,
-      message: null
+      message: null,
+      ...(id === waiting?.id && waiting.prompt && { prompt: waiting.prompt })
     }))
   )
   link.subscriber('sessions:overview').snapshot({
@@ -73,11 +74,13 @@ test('a host that goes away keeps its sessions as they were, without what one wa
   saved(world)
   const { host } = await open(world)
   await world.link.succeed()
-  await say(world.link, [record(1)], { id: 1, waitingFor: 'Delete the table?' })
+  const prompt: SessionPrompt = { id: 'p', action: 'run', tool: 'Bash', text: 'drop table', answers: ['deny'] }
+  await say(world.link, [record(1)], { id: 1, waitingFor: 'Delete the table?', prompt })
   await world.clock.step(60_000)
   await world.link.lose(LOST)
-  expect(host.sessions.get()).toMatchObject({ asOf: START + 60_000, list: [{ id: 1, state: 'waiting' }] })
+  expect(host.sessions.get()).toMatchObject({ asOf: START + 60_000, list: [{ id: 1, state: 'waiting', prompt }] })
   expect(world.cache.get(HOST.id)).toMatchObject({ list: [{ id: 1, detail: null }] })
+  expect(JSON.stringify(world.cache.get(HOST.id))).not.toContain('drop table')
   // The next connection's list waits for all of what the host says.
   await world.link.succeed()
   await world.link.list([])
