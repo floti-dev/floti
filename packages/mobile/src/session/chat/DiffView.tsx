@@ -46,7 +46,7 @@ export function Diff({ edit }: { edit: FileEdit }) {
   const left = whole ? 0 : Math.max(0, lines.length - LINES)
   const last = lines.reduce((most, { number }) => Math.max(most, number ?? 0), 0)
   // Without numbers there is no column for them.
-  const numbers = last === 0 ? 0 : Math.max(30, String(last).length * DIGIT + space.xs) * Math.max(1, fontScale)
+  const numbers = last === 0 ? 0 : Math.max(30, String(last).length * DIGIT + 10) * Math.max(1, fontScale)
   return (
     <View style={styles.diff}>
       {(left > 0 ? lines.slice(0, LINES) : lines).map((line, index) => (
@@ -83,7 +83,7 @@ function Line({ line: { kind, number, text }, numbers, sign }: { line: DiffLine;
     <View
       accessible
       accessibilityLabel={[SPOKEN[kind], number, text].filter((part) => part !== null && part !== '').join(' ')}
-      style={[styles.line, kind === 'added' && styles.added, kind === 'removed' && styles.removed]}
+      style={[styles.line, numbers === 0 && styles.bare, kind === 'added' && styles.added, kind === 'removed' && styles.removed]}
     >
       {numbers > 0 && (
         <Text mono tone="fgSubtle" style={[styles.code, styles.number, { width: numbers }]}>
@@ -114,6 +114,7 @@ const useStyles = makeStyles(({ tints }) => ({
   diff: { paddingTop: space.xs, paddingBottom: 6 },
   place: { paddingVertical: 3, paddingHorizontal: space.md },
   line: { flexDirection: 'row', paddingRight: 10 },
+  bare: { paddingLeft: 6 },
   added: { backgroundColor: tints.added },
   removed: { backgroundColor: tints.removed },
   code: { fontSize: 12, lineHeight: 18.5 },

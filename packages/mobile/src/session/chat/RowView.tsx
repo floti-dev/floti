@@ -1,5 +1,5 @@
 import { memo, type ReactNode, useState, useSyncExternalStore } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, useWindowDimensions, View } from 'react-native'
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
@@ -219,6 +219,7 @@ function ToolRow({ tool }: { tool: ToolBlock }) {
 /** A call that changed files, which opens onto their diffs. */
 function EditRow({ tool: { id, state, edits = [] } }: { tool: ToolBlock }) {
   const styles = useStyles()
+  const { fontScale } = useWindowDimensions()
   const verb = verbOf(edits)
   const total = totalOf(edits)
   const [only] = edits
@@ -233,18 +234,21 @@ function EditRow({ tool: { id, state, edits = [] } }: { tool: ToolBlock }) {
         head={
           <>
             <Glyph name="pencil" />
-            <Text size="secondary" tone="fgMuted">
-              {verb}
-            </Text>
-            {one === null ? (
-              <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.summary}>
-                {what}
+            {/* Large text leaves a path no room beside the verb. */}
+            <View style={[styles.edited, fontScale > 1.5 && styles.stacked]}>
+              <Text size="secondary" tone="fgMuted">
+                {verb}
               </Text>
-            ) : (
-              <Text mono numberOfLines={1} ellipsizeMode="head" style={[styles.summary, styles.subject]}>
-                {what}
-              </Text>
-            )}
+              {one === null ? (
+                <Text size="small" tone="fgMuted" numberOfLines={1} style={styles.what}>
+                  {what}
+                </Text>
+              ) : (
+                <Text mono numberOfLines={1} ellipsizeMode="head" style={[styles.what, styles.subject]}>
+                  {what}
+                </Text>
+              )}
+            </View>
             <Counts added={total.added} removed={total.removed} />
             {running && <State text="running" bad={false} />}
           </>
@@ -398,6 +402,9 @@ const useStyles = makeStyles(({ colors }) => ({
   earlier: { paddingLeft: 20, paddingBottom: space.sm, paddingTop: space.xs },
   name: { flexShrink: 0, maxWidth: '50%' },
   summary: { flex: 1, minWidth: 0 },
+  edited: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  stacked: { flexDirection: 'column', alignItems: 'stretch', gap: 0 },
+  what: { flexShrink: 1, minWidth: 0 },
   subject: { fontSize: 12.5, lineHeight: 18 },
   output: { gap: 6, paddingHorizontal: space.md, paddingTop: 9, paddingBottom: 10, borderTopWidth: 1, borderTopColor: colors.border },
   outputText: { fontSize: 12, lineHeight: 18.5 }

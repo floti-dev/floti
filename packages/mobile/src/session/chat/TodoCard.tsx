@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { View } from 'react-native'
+import { useWindowDimensions, View } from 'react-native'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import type { TodoItem, TodoState } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Icon } from '../../components/Icon'
@@ -29,10 +29,15 @@ export function TodoCard({ todos }: { todos: readonly TodoItem[] }) {
 const TONES: Record<TodoState, keyof Colors> = { pending: 'fgMuted', now: 'fg', done: 'fgSubtle' }
 const SPOKEN: Record<TodoState, string> = { pending: 'to do', now: 'now', done: 'done' }
 
+/** The height of a to-do's line at the usual text size, whose middle its mark sits at. */
+const LINE = 20
+const TICK = 16
+
 /** One to-do, which fades in again when its state changes. */
 function Todo({ todo: { text, state } }: { todo: TodoItem }) {
   const styles = useStyles()
   const reduced = useReducedMotion()
+  const { fontScale } = useWindowDimensions()
   const shown = useSharedValue(1)
   const before = useRef(state)
   useEffect(() => {
@@ -45,7 +50,7 @@ function Todo({ todo: { text, state } }: { todo: TodoItem }) {
   const fading = useAnimatedStyle(() => ({ opacity: shown.value }))
   return (
     <Animated.View accessible accessibilityLabel={`${text}, ${SPOKEN[state]}`} style={[styles.todo, fading]}>
-      <View style={[styles.tick, styles[state]]}>
+      <View style={[styles.tick, styles[state], { marginTop: (LINE * fontScale - TICK) / 2 }]}>
         {state === 'done' && <Icon name="check" size={11} tone="success" />}
         {state === 'now' && <View style={styles.dot} />}
       </View>
@@ -69,13 +74,12 @@ const useStyles = makeStyles(({ colors, tints }) => ({
   head: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: space.xs },
   todo: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: space.xs },
   tick: {
-    width: 16,
-    height: 16,
-    marginTop: 2,
+    width: TICK,
+    height: TICK,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
-    borderRadius: 8
+    borderRadius: TICK / 2
   },
   pending: { borderColor: colors.fgSubtle },
   now: { borderColor: colors.accent },
