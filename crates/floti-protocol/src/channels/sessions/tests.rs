@@ -69,6 +69,8 @@ const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("pterm:data", STREAM, Some(Capability::Terminal)),
     ("session:conversation", STATE, None),
     ("conversation:before", REQUEST, None),
+    ("conversation:picture", REQUEST, None),
+    ("session:picture", REQUEST, Some(Capability::Terminal)),
     ("session:enqueue", REQUEST, Some(Capability::Terminal)),
     ("session:cancelQueued", REQUEST, Some(Capability::Terminal)),
     ("session:messages", STATE, None),

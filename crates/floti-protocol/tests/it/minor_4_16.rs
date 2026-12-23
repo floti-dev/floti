@@ -170,6 +170,7 @@ fn a_block_carries_its_kind_beside_its_id() {
                 edits: Vec::new(),
                 todos: Vec::new(),
             },
+            pictures: Vec::new(),
         },
     };
     let payload = to_payload(&event).unwrap();

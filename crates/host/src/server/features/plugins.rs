@@ -1,6 +1,6 @@
 //! Registered plugin folders: `plugins:list`, `add`, `remove`, `setEnabled`,
 //! `setTools`, `reload`, `setSetting`, `command`, `log`, `metrics`,
-//! `ownSecrets` and `file`, and `plugins:changed`.
+//! `ownSecrets`, `file` and `files`, and `plugins:changed`.
 //!
 //! A plugin runs code on the host with the user's rights. Every connected
 //! device may ask for any of these: whoever reached the host did so with the
@@ -41,9 +41,9 @@ use floti_protocol::EventChannel;
 use floti_protocol::channel::{Router, from_payload};
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::plugins::{
-    PluginsAdd, PluginsChanged, PluginsCommand, PluginsDeliver, PluginsFile, PluginsList,
-    PluginsLog, PluginsMetrics, PluginsOwnSecrets, PluginsReload, PluginsRemove, PluginsSetEnabled,
-    PluginsSetSetting, PluginsSetTools,
+    PluginsAdd, PluginsChanged, PluginsCommand, PluginsDeliver, PluginsFile, PluginsFiles,
+    PluginsList, PluginsLog, PluginsMetrics, PluginsOwnSecrets, PluginsReload, PluginsRemove,
+    PluginsSetEnabled, PluginsSetSetting, PluginsSetTools,
 };
 use floti_protocol::channels::sessions::{
     SessionActivityChanged, SessionActivityState, SessionExit,
@@ -285,6 +285,10 @@ impl Feature for Plugins {
             .handle_blocking::<PluginsFile, _>(move |request| {
                 let registry = registry.clone();
                 move || Ok(registry.file(&request.plugin, &request.path, request.offset))
+            })
+            .handle_blocking::<PluginsFiles, _>(move |request| {
+                let registry = registry.clone();
+                move || registry.files(&request.plugin)
             })
             .handle_ordered::<PluginsSetSetting, _>(changes, move |request| {
                 let registry = registry.clone();

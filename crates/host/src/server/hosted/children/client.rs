@@ -256,6 +256,7 @@ fn told(message: FromClient, held: Option<Hold>) -> ClientMessage {
             Some(Hold::NotStarted) => MessageWait::NotStarted,
             Some(Hold::Working) | None => MessageWait::Working,
         }),
+        pictures: Vec::new(),
     }
 }
 

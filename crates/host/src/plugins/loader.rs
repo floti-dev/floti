@@ -1,5 +1,5 @@
 //! A plugin folder, read: the manifest validated, every file it names found
-//! inside the folder, and the icon inlined.
+//! inside the folder, the icon inlined, and its pages' files hashed.
 //!
 //! Read at every start and every reload, never cached across runs: a plugin
 //! is developed in place, and the folder is the truth about it. The
@@ -11,6 +11,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
 use super::manifest::{self, MANIFEST_FILE, Manifest, Reading};
+use super::page_files::{self, PageFiles};
 
 /// A manifest is a page of JSON. Past this it is something else.
 const MANIFEST_MAX_BYTES: u64 = 256 * 1024;
@@ -30,6 +31,8 @@ pub struct LoadedPlugin {
     /// A `data:` URL.
     pub icon: Option<String>,
     pub warnings: Vec<String>,
+    /// The files of its pages, or why they are not known.
+    pub page_files: Result<PageFiles, String>,
 }
 
 /// Why a folder did not load, and what its manifest said it was.
@@ -123,12 +126,14 @@ pub fn load_folder(path: &str) -> LoadResult {
         Some(Ok(icon)) => Some(icon),
         Some(Err(why)) => return refuse(format!("icon: {why}"), warnings, &manifest),
     };
+    let page_files = page_files::read(&dir, &manifest);
     LoadResult::Loaded(Box::new(LoadedPlugin {
         path: path.to_owned(),
         dir,
         manifest: *manifest,
         icon,
         warnings,
+        page_files,
     }))
 }
 

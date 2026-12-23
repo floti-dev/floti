@@ -75,6 +75,7 @@ pub fn failed(live: &Live<'_>, failure: &LoadFailure) -> PluginInfo {
         error: Some(failure.error.clone()),
         warnings: failure.warnings.clone(),
         revision: live.revision,
+        content_hash: None,
         icon: None,
         rail: None,
         panels: BTreeMap::new(),
@@ -116,6 +117,11 @@ pub fn loaded(
         error: None,
         warnings: plugin.warnings.clone(),
         revision: live.revision,
+        content_hash: plugin
+            .page_files
+            .as_ref()
+            .ok()
+            .map(|pages| pages.content_hash.clone()),
         icon: plugin.icon.clone(),
         rail: manifest.rail.clone(),
         panels: manifest
@@ -126,6 +132,7 @@ pub fn loaded(
                     title: panel.title.clone(),
                     url: page_url(id, &panel.entry),
                     actions: panel.actions.clone(),
+                    mobile: panel.mobile,
                 };
                 (key.clone(), info)
             })
@@ -137,6 +144,7 @@ pub fn loaded(
                 let info = PluginTabInfo {
                     title: tab.title.clone(),
                     url: page_url(id, &tab.entry),
+                    mobile: tab.mobile,
                 };
                 (key.clone(), info)
             })

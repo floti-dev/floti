@@ -135,6 +135,7 @@ impl World {
             .request::<SessionEnqueue>(&EnqueueMessageRequest {
                 host_session_id: session.id,
                 text: text.to_owned(),
+                pictures: Vec::new(),
             })
             .await
             .expect("queue a message");
