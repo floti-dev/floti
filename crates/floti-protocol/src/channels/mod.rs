@@ -95,6 +95,7 @@ pub mod common;
 pub mod devices;
 pub mod host;
 pub mod plugins;
+pub mod route;
 pub mod sessions;
 pub mod update;
 pub mod workspace;
@@ -117,4 +118,5 @@ pub fn declare(catalogue: &mut Catalogue) {
     carry::declare(catalogue);
     wsl::declare(catalogue);
     update::declare(catalogue);
+    route::declare(catalogue);
 }

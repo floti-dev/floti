@@ -78,6 +78,7 @@ deno_core.workspace = true
 deno_error.workspace = true
 flate2.workspace = true
 floti-protocol.workspace = true
+floti-route.workspace = true
 getrandom.workspace = true
 http.workspace = true
 http-body-util.workspace = true
@@ -129,6 +130,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 floti-host = { path = ".", features = ["testkit"] }
+floti-route = { workspace = true, features = ["testkit"] }
 minisign.workspace = true
 object.workspace = true
 # Paused time, for tests that step an interval rather than wait it out.

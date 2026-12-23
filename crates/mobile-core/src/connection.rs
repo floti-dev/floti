@@ -14,6 +14,7 @@ use floti_protocol::channels::host::HostPing;
 use floti_protocol::message::Welcome;
 use floti_protocol::noise::{KEY_LEN, KeyPair, PrivateKey, PublicKey};
 use floti_protocol::{Message, Payload};
+use floti_route::Way;
 use tokio::runtime::Runtime;
 use tokio::sync::{Notify, watch};
 use tokio::task::{AbortHandle, JoinHandle};
@@ -29,6 +30,7 @@ use crate::listeners::{
 use crate::mailbox::{Receiver, Sender, mailbox};
 use crate::packed::{Packed, from_json};
 use crate::registry::{Maker, OPEN};
+use crate::route::Route;
 use crate::router::{Router, Update};
 use crate::session::{HostKey, Incoming, Outgoing, SendError, Unfinished, handshake, say_hello};
 use crate::ssh::{SshSession, SshSigner, SshTarget, fingerprint};
@@ -114,6 +116,9 @@ pub struct ConnectOptions {
     pub pins: Pins,
     /// The last connection's `floti_path`; `None` at the first.
     pub floti_path: Option<String>,
+    /// Its host's address from anywhere, as the host said it on
+    /// `route:state`, to try beside `host`. `None` when it said none.
+    pub route: Option<Route>,
     /// The app's own id for the host. The connection made is the one there is
     /// to that host, for the app and the watch alike. `None` keeps it to
     /// whoever made it.
@@ -265,6 +270,8 @@ pub struct Connection {
     host_id: Option<String>,
     /// What came of making it.
     made: OnceLock<Connected>,
+    /// Which way it goes, for one that may go through a relay.
+    way: OnceLock<Way>,
     at: String,
     /// Taken by the first [`connect`](Self::connect).
     setup: Mutex<Option<Result<Setup, ConnectError>>>,
@@ -361,6 +368,12 @@ impl Connection {
     /// died says nothing. [`probe`](Self::probe) asks the host.
     pub fn is_open(&self) -> bool {
         matches!(*self.shared.lock(), Phase::Ready(_))
+    }
+
+    /// Whether a relay passes it on now. That changes under it: one that began
+    /// through a relay goes on directly once a way is found, and back.
+    pub fn is_relayed(&self) -> bool {
+        self.way.get().is_some_and(Way::is_relayed)
     }
 
     /// Has it ended from here on, before [`close`](Self::close) says goodbye:
@@ -496,6 +509,7 @@ impl Connection {
             apps: AtomicBool::new(maker == Maker::App),
             host_id: options.host_id.clone(),
             made: OnceLock::new(),
+            way: OnceLock::new(),
             at: options.host.clone(),
             setup: Mutex::new(Some(Setup::from_options(options, signer).map(|setup| {
                 Setup {
@@ -574,6 +588,9 @@ impl Connection {
             outgoing,
             connected,
         } = open;
+        if let Some(way) = ssh.way() {
+            let _ = self.way.set(way);
+        }
         let shared = &self.shared;
         let reading = RUNTIME.spawn(read(incoming, Arc::clone(shared)));
         tasks.reading = Some(reading.abort_handle());
@@ -611,6 +628,7 @@ impl Connection {
             capabilities: Vec::new(),
             pins: Pins::default(),
             floti_path: None,
+            route: None,
             host_id: None,
         };
         let (connection, _told) = Self::to_make(options, Arc::new(NoKey), maker);
@@ -716,11 +734,17 @@ impl Setup {
             capabilities,
             pins,
             floti_path,
+            route,
             host_id: _,
         } = options;
         Ok(Self {
             device: device_key_pair(&Zeroizing::new(device_key))?,
-            target: SshTarget { host, port, user },
+            target: SshTarget {
+                host,
+                port,
+                user,
+                route: route.map(Into::into),
+            },
             ssh_key: ssh_public_key(&ssh_public_point).map_err(invalid)?,
             signer,
             device_name,

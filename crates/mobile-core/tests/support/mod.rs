@@ -27,6 +27,7 @@ use floti_protocol::channels::plugins::{
 use floti_protocol::channels::sessions::{
     EnqueueMessageRequest, SessionEnqueue, SessionList, SessionStart, StartSessionRequest,
 };
+use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId, MethodKind, MethodSet};
@@ -89,6 +90,21 @@ impl World {
             host: Some(host),
             dirs,
         }
+    }
+
+    /// Has the host's address lead to its SSH server, and with `relay` be
+    /// reached through it from now on.
+    pub async fn be_reached(&self, relay: Option<&str>) {
+        self.client()
+            .await
+            .request::<WriteSettings>(&HostSettingsPatch {
+                reach_ssh_port: Some(self.ssh.port()),
+                reach_anywhere: relay.map(|_| true),
+                reach_relay: relay.map(str::to_owned),
+                ..HostSettingsPatch::default()
+            })
+            .await
+            .expect("change the settings");
     }
 
     pub fn ssh(&self) -> &SshServer {

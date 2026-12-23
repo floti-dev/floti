@@ -1,0 +1,21 @@
+[package]
+name = "floti-route"
+version = "0.1.0"
+description = "The way to a Floti host through a relay, on iroh: what the host and the phone app share of it"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# A relay of its own on loopback, for tests: none of them contacts a public one.
+testkit = ["dep:iroh-relay"]
+
+[dependencies]
+floti-protocol.workspace = true
+iroh.workspace = true
+iroh-relay = { workspace = true, optional = true }
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+floti-route = { path = ".", features = ["testkit"] }

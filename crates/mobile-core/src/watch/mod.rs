@@ -43,6 +43,7 @@ use crate::error::ConnectError;
 use crate::listeners::CloseReason;
 use crate::mailbox::Receiver;
 use crate::registry::OPEN;
+use crate::route::Route;
 use crate::router::{Router, SubscriptionEnd, Update};
 use crate::ssh::SshSigner;
 
@@ -111,6 +112,8 @@ pub struct Host {
     pub ssh_host_key: String,
     pub floti_host_key: String,
     pub floti_path: Option<String>,
+    #[serde(default)]
+    pub route: Option<Route>,
 }
 
 /// The process's one watch, which runs until the process ends.
@@ -232,6 +235,9 @@ impl Watch {
 
     /// The phone moved to another network, or has none.
     pub fn network(&self, connected: bool) {
+        if connected {
+            floti_route::network_changed();
+        }
         self.tell(Told::Network(connected, self.awake.hold()));
     }
 
@@ -655,6 +661,7 @@ fn options(plan: &Plan, host: &Host) -> ConnectOptions {
             floti_host_key: Some(host.floti_host_key.clone()),
         },
         floti_path: host.floti_path.clone(),
+        route: host.route.clone(),
         host_id: Some(host.id.clone()),
     }
 }
@@ -850,4 +857,39 @@ async fn list(connection: &Connection) -> Option<Payload> {
     let answered = connection.shared().with(ask)?;
     let answer = tokio::time::timeout(ANSWER, answered).await;
     answer.ok()?.ok()?.ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_host_is_reached_by_the_address_from_anywhere_it_was_handed_over_with() {
+        let host = |more: serde_json::Value| {
+            let mut host = json!({
+                "id": "studio", "name": "studio", "host": "studio.example", "port": 22,
+                "user": "dev", "sshHostKey": "ssh", "flotiHostKey": "floti", "flotiPath": null,
+            });
+            host.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            host
+        };
+        let route = json!({ "key": "aa", "secret": "bb", "relays": ["https://relay.example"] });
+        let hosts = [
+            host(json!({ "route": route })),
+            host(json!({ "route": null })),
+            // As an earlier version of the app left it.
+            host(json!({})),
+        ];
+        let plan: Plan = serde_json::from_value(json!({
+            "sshPublicPoint": [4], "deviceKey": [7], "capabilities": [], "hosts": hosts,
+        }))
+        .unwrap();
+        let routes = plan.hosts.iter().map(|host| options(&plan, host).route);
+        let routes: Vec<_> = routes.collect();
+        assert_eq!(routes, [serde_json::from_value(route).unwrap(), None, None]);
+    }
 }

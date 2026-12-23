@@ -95,6 +95,7 @@ use crate::platform::private_files::sweep_stale_temps;
 use crate::platform::process_tree::{self, ProcessTree};
 use crate::platform::socket::{self, Endpoint, LocalListener, LocalSocket};
 use crate::platform::wsl::{self, WslProgram, WslSide};
+use crate::route::ROUTE_KEY_FILE;
 use crate::session::ClientId;
 use crate::store::{self, Released, Store};
 use crate::update;
@@ -557,7 +558,12 @@ impl Host {
         // that made it is gone.
         sweep_stale_temps(
             &folders.data,
-            &[HOST_KEY_FILE, RETIRED_FILES[0], RETIRED_FILES[1]],
+            &[
+                HOST_KEY_FILE,
+                ROUTE_KEY_FILE,
+                RETIRED_FILES[0],
+                RETIRED_FILES[1],
+            ],
             &process_tree::Native,
         );
         remove_retired_files(&folders.data);
@@ -765,6 +771,8 @@ impl Host {
                 "floti host: the plugin registry was still in use {RELEASE_WAIT:?} after it was shut down"
             );
         }
+        // Its phones have been told by now, over the protocol, why it goes.
+        features.route().stop().await;
         drop(features);
         drop(hosted);
         // Connections close on the shutdown, and the history and activity

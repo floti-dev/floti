@@ -78,7 +78,12 @@ async fn add(options: AddKeyOptions, password: Password, steps: &Steps) -> Resul
     .map_err(invalid)?;
     let server_key = parse_pin(Some(&ssh_host_key), "SSH host key")?
         .ok_or_else(|| invalid("no SSH host key was given"))?;
-    let target = SshTarget { host, port, user };
+    let target = SshTarget {
+        host,
+        port,
+        user,
+        route: None,
+    };
     let ssh = SshSession::open_with_password(&target, server_key, password, steps).await?;
     let system = ssh.look(SYSTEM_LINE).await?;
     let script = script(system.as_deref(), &key);

@@ -1,6 +1,6 @@
 //! The host's icon in the notification area: a host a desktop started, left
-//! running sessions with no window of that desktop attached, shows there
-//! with its session count, and offers to open the desktop again or to stop.
+//! running with no window of that desktop attached, shows there with its
+//! session count, or that it can be reached from anywhere, and offers to open the desktop again or to stop.
 //!
 //! What the icon shows, its text and what each of its items does are decided
 //! here, over whether a desktop started the host and how busy it is
@@ -79,15 +79,21 @@ pub enum Step {
 }
 
 /// The icon to show, or `None` for none: only for a host a desktop started,
-/// only while it runs something, and only while no client is attached. A
-/// host with nothing running and no client exits by itself.
+/// only while something keeps it running, and only while no client is
+/// attached. A host with nothing running and no client exits by itself,
+/// unless it is to be reached from anywhere.
 pub fn shown(desktop_started: bool, now: Occupancy) -> Option<TrayIcon> {
-    if !desktop_started || now.clients > 0 || now.sessions + now.terminals == 0 {
+    if !desktop_started || now.clients > 0 {
         return None;
     }
-    Some(TrayIcon {
-        tooltip: format!("Floti: {} on this PC's host", running(now)),
-    })
+    let tooltip = if now.sessions + now.terminals > 0 {
+        format!("Floti: {} on this PC's host", running(now))
+    } else if now.reachable {
+        "Floti: this PC can be reached from anywhere".to_owned()
+    } else {
+        return None;
+    };
+    Some(TrayIcon { tooltip })
 }
 
 /// What picking `item` does, given how busy the host is at that moment.
@@ -100,14 +106,18 @@ pub fn on_pick(item: TrayItem, now: Occupancy) -> Step {
 
 /// The question before stopping the host, saying everything stopping ends.
 pub fn stop_question(now: Occupancy) -> Question {
-    let text = if now.sessions + now.terminals == 0 {
-        "Nothing is running in this PC's host. Stop it?".to_owned()
+    let mut text = if now.sessions + now.terminals == 0 {
+        "Nothing is running in this PC's host.".to_owned()
     } else {
         format!(
-            "Stopping this PC's host ends the {} running in it. Stop it?",
+            "Stopping this PC's host ends the {} running in it.",
             what_runs(now)
         )
     };
+    if now.reachable {
+        text.push_str(" Your phone cannot reach this PC until Floti is opened again.");
+    }
+    text.push_str(" Stop it?");
     Question {
         title: "Stop host".to_owned(),
         text,

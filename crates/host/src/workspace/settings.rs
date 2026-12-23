@@ -24,7 +24,8 @@ use floti_protocol::BackendId;
 use floti_protocol::channels::workspace::{
     DEFAULT_AGENT_CHILDREN_PER_PARENT, DEFAULT_AGENT_COMMANDS_PER_PARENT, DEFAULT_AGENT_DEPTH,
     DEFAULT_AGENT_SESSIONS_PER_HOST, DEFAULT_AGENT_STARTS_PER_PARENT, DEFAULT_DESKTOP_MCP,
-    DEFAULT_SESSION_AGENTS, DEFAULT_UPDATE_CHECK, HostSettings, HostSettingsPatch,
+    DEFAULT_REACH_SSH_PORT, DEFAULT_SESSION_AGENTS, DEFAULT_UPDATE_CHECK, HostSettings,
+    HostSettingsPatch,
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
@@ -59,6 +60,9 @@ const AGENT_STARTS_PER_PARENT: &str = "agentStartsPerParent";
 const AGENT_COMMANDS_PER_PARENT: &str = "agentCommandsPerParent";
 const UPDATE_CHECK: &str = "updateCheck";
 const DEFAULT_BACKEND: &str = "defaultBackend";
+const REACH_ANYWHERE: &str = "reachAnywhere";
+const REACH_SSH_PORT: &str = "reachSshPort";
+const REACH_RELAY: &str = "reachRelay";
 
 /// What each limit may be set to. A limit of none is the setting "Sessions
 /// can start agents" turned off, so the lowest is one; the highest keeps a
@@ -93,6 +97,9 @@ pub fn defaults() -> HostSettings {
         agent_commands_per_parent: DEFAULT_AGENT_COMMANDS_PER_PARENT,
         update_check: DEFAULT_UPDATE_CHECK,
         default_backend: BackendId::claude_code(),
+        reach_anywhere: false,
+        reach_ssh_port: DEFAULT_REACH_SSH_PORT,
+        reach_relay: String::new(),
     }
 }
 
@@ -140,6 +147,26 @@ pub fn read(conn: &Connection) -> Result<HostSettings> {
     });
     take(UPDATE_CHECK, &mut |text| {
         set(text, &mut settings.update_check)
+    });
+    take(REACH_ANYWHERE, &mut |text| {
+        set(text, &mut settings.reach_anywhere)
+    });
+    take(REACH_SSH_PORT, &mut |text| {
+        let mut port = settings.reach_ssh_port;
+        let fits = set(text, &mut port) && port != 0;
+        if fits {
+            settings.reach_ssh_port = port;
+        }
+        fits
+    });
+    // One that is no relay's address keeps the default, the public ones.
+    take(REACH_RELAY, &mut |text| {
+        let mut relay = String::new();
+        let fits = set(text, &mut relay) && relay_problem(&relay).is_none();
+        if fits {
+            settings.reach_relay = relay;
+        }
+        fits
     });
     // An id no backend could have keeps the default, as a value that does
     // not parse does.
@@ -264,6 +291,15 @@ pub fn problems(patch: &HostSettingsPatch) -> Vec<String> {
     }
     if let Some(backend) = &patch.default_backend {
         check(DEFAULT_BACKEND, backend_id_problem(backend));
+    }
+    if patch.reach_ssh_port == Some(0) {
+        check(
+            REACH_SSH_PORT,
+            Some("expected 1 to 65535, got 0".to_owned()),
+        );
+    }
+    if let Some(relay) = &patch.reach_relay {
+        check(REACH_RELAY, relay_problem(relay));
     }
     if let Some(bytes) = patch.transcript_archive_max_bytes
         && !CEILING_RANGE.contains(&bytes)
@@ -417,6 +453,15 @@ fn backend_id_problem(backend: &BackendId) -> Option<String> {
     }
 }
 
+/// Empty is the public relays. What was typed is not repeated: an address may
+/// hold a password.
+fn relay_problem(relay: &str) -> Option<String> {
+    if relay.is_empty() {
+        return None;
+    }
+    floti_route::relay_problem(relay).map(str::to_owned)
+}
+
 fn backend_paths_problem(paths: &BTreeMap<BackendId, String>) -> Option<String> {
     paths.iter().find_map(|(backend, path)| {
         executable_path_problem(path).map(|problem| format!("{problem} for {backend}"))
@@ -517,6 +562,15 @@ pub fn write(
     }
     if let Some(value) = &patch.default_backend {
         put(DEFAULT_BACKEND, value);
+    }
+    if let Some(value) = &patch.reach_anywhere {
+        put(REACH_ANYWHERE, value);
+    }
+    if let Some(value) = &patch.reach_ssh_port {
+        put(REACH_SSH_PORT, value);
+    }
+    if let Some(value) = &patch.reach_relay {
+        put(REACH_RELAY, value);
     }
     let edit = conn.transaction().map_err(sql("write the settings"))?;
     for (key, value) in &values {

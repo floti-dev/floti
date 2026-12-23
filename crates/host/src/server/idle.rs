@@ -2,8 +2,9 @@
 //!
 //! Such a host outlives the desktop, so the desktop's exit cannot end it. It
 //! ends itself once it runs no session and no plain terminal, holds no WSL
-//! distro awake and no client is attached: a held distro counts as running,
-//! since the sessions of the host inside it end if the distro stops. That is judged each time the count moves, which can only
+//! distro awake, is not to be reached from anywhere and no client is attached:
+//! a held distro counts as running, since the sessions of the host inside it
+//! end if the distro stops. That is judged each time the count moves, which can only
 //! reach nothing when a session or terminal ends or a client leaves, and once
 //! at start, after a bounded wait for the first client: the desktop that
 //! started it connects as soon as it says it is listening, and a host whose
@@ -72,6 +73,7 @@ mod tests {
             terminals,
             clients,
             distros: 0,
+            reachable: false,
         }
     }
 
@@ -132,6 +134,21 @@ mod tests {
         tokio::time::advance(WAIT * 2).await;
         settle().await;
         assert!(!idle.load(Ordering::SeqCst), "a distro is held awake");
+        tx.send_replace(Occupancy::default());
+        settle().await;
+        assert!(idle.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_host_to_be_reached_from_anywhere_runs_on_until_that_is_turned_off() {
+        let (tx, idle) = watched().await;
+        tx.send_replace(Occupancy {
+            reachable: true,
+            ..Occupancy::default()
+        });
+        tokio::time::advance(WAIT * 2).await;
+        settle().await;
+        assert!(!idle.load(Ordering::SeqCst), "a phone could not reach it");
         tx.send_replace(Occupancy::default());
         settle().await;
         assert!(idle.load(Ordering::SeqCst));

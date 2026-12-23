@@ -8,8 +8,10 @@
 //! - [`signature`]: a keystore's ECDSA signature as SSH writes it.
 //! - [`ssh`]: the SSH half: the server's key held to its pin, the user
 //!   authenticated through the keystore, and `floti connect` run.
+//! - `ways`: the user's address and the route through a relay, raced.
+//! - [`route`]: that route's address, as the app keeps it.
 //! - `reach`: the TCP connection made, by tries that overlap.
-//! - `stream`: the TCP connection under it, which ends with whoever holds it.
+//! - `stream`: the connection under it, which ends with whoever holds it.
 //! - [`floti`]: which floti is run there, on the login's PATH or not.
 //! - [`session`]: the Noise handshake over it, then `hello`.
 //! - [`add_key`](mod@add_key): the phone's key added to a computer, over a
@@ -46,6 +48,7 @@ mod mailbox;
 pub mod packed;
 mod reach;
 mod registry;
+pub mod route;
 mod router;
 pub mod session;
 pub mod signature;
@@ -53,6 +56,7 @@ pub mod ssh;
 pub mod steps;
 mod stream;
 pub mod watch;
+mod ways;
 
 pub use add_key::{AddKeyOptions, add_key};
 pub use connection::{
@@ -67,6 +71,7 @@ pub use listeners::{
 };
 pub use packed::{BytesAt, Packed};
 pub use registry::held_connection;
+pub use route::{Route, network_changed};
 pub use router::{StreamEnd, SubscriptionEnd};
 pub use ssh::SshSigner;
 pub use steps::StepTimes;

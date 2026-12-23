@@ -45,6 +45,7 @@ deno_error = "=0.7.1"
 # binary, rather than writing the resource itself.
 embed-resource = "3.0"
 floti-protocol = { path = "crates/floti-protocol" }
+floti-route = { path = "crates/route" }
 getrandom = "0.4"
 # The agent tools listener's HTTP: HTTP/1.1 only, on loopback, with no TLS.
 http = "1"
@@ -62,6 +63,12 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 jiff = "0.2"
 # The phone app's Kotlin and its core, which meet over a few functions.
 jni = "0.22"
+# How a phone reaches a host from anywhere: QUIC through a relay, then directly
+# where the two ends find a way. No default features: no metrics and no port
+# mapping asked of a router. On ring, as rustls below is. The relay itself is
+# for tests, which run one on loopback.
+iroh = { version = "=1.7.0", default-features = false, features = ["tls-ring"] }
+iroh-relay = { version = "=1.7.0", default-features = false, features = ["server"] }
 # Directory junctions, which Windows lets any user make, where a symlink needs
 # elevation or developer mode.
 junction = "1.4"
@@ -172,7 +179,7 @@ ts-rs = { version = "11", features = ["serde-compat", "no-serde-warnings"] }
 # together.
 uniffi = { version = "=0.31.0", default-features = false }
 # WHATWG URLs, for a plugin isolate's URL and URLSearchParams.
-url = "=2.5.8"
+url = "=2.5.9"
 windows-sys = { version = "0.61", features = [
     "Wdk_System_SystemServices",
     "Wdk_System_Threading",

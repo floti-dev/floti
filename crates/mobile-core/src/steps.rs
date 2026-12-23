@@ -12,7 +12,8 @@ use crate::error::ConnectError;
 pub enum Step {
     /// Looking the host's name up.
     Lookup,
-    /// Reaching the address over TCP.
+    /// Reaching the address over TCP, or by the route, from when connecting
+    /// began.
     Tcp,
     /// SSH's version and key exchange, and the server's key checked.
     KeyExchange,
@@ -47,6 +48,19 @@ struct Walked {
 }
 
 impl Steps {
+    /// Those of a connection whose `step` began at `at`.
+    pub fn begun(step: Step, at: Instant) -> Self {
+        Self(Mutex::new(Walked {
+            begun: vec![(step, at)],
+            ended: None,
+        }))
+    }
+
+    /// The connection is the one `other` are the steps of.
+    pub fn go_on_from(&self, other: Self) {
+        *self.lock() = other.0.into_inner().unwrap_or_else(PoisonError::into_inner);
+    }
+
     /// The step before is done, and `step` begins.
     pub fn begin(&self, step: Step) {
         self.lock().begun.push((step, Instant::now()));

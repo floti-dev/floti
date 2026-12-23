@@ -15,6 +15,7 @@ fn occupied(sessions: usize, terminals: usize, clients: usize) -> Occupancy {
         terminals,
         clients,
         distros: 0,
+        reachable: false,
     }
 }
 
@@ -50,6 +51,24 @@ fn the_icon_goes_while_a_client_is_attached_or_nothing_runs() {
     assert_eq!(shown(true, occupied(2, 0, 1)), None);
     assert_eq!(shown(true, occupied(0, 0, 0)), None);
     assert_eq!(shown(true, occupied(0, 0, 3)), None);
+}
+
+#[test]
+fn a_host_kept_running_to_be_reached_from_anywhere_says_so_and_what_stopping_it_ends() {
+    let reachable = |sessions| Occupancy {
+        reachable: true,
+        ..occupied(sessions, 0, 0)
+    };
+    assert_eq!(
+        tooltip_of(reachable(0)).as_deref(),
+        Some("Floti: this PC can be reached from anywhere")
+    );
+    assert_eq!(tooltip_of(reachable(1)), tooltip_of(occupied(1, 0, 0)));
+    assert_eq!(
+        stop_question(reachable(0)).text,
+        "Nothing is running in this PC's host. Your phone cannot reach this PC until Floti is \
+         opened again. Stop it?"
+    );
 }
 
 #[test]

@@ -221,6 +221,9 @@ fn settings() -> HostSettings {
         agent_commands_per_parent: 2,
         update_check: false,
         default_backend: BackendId::new("codex"),
+        reach_anywhere: true,
+        reach_ssh_port: 2222,
+        reach_relay: "https://relay.example".into(),
     }
 }
 
