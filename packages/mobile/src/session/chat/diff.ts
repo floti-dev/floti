@@ -62,9 +62,23 @@ export function verbOf(edits: readonly FileEdit[]): string {
   return first && edits.every(({ change }) => change === first.change) ? VERBS[first.change] : VERBS.changed
 }
 
-/** A file's path, with where it went for one that moved. */
-export function pathOf({ path, movedTo }: FileEdit): string {
-  return movedTo === undefined ? path : `${path} → ${movedTo}`
+/** A file's path as `within` gives it, with where it went for one that moved. */
+export function pathOf({ path, movedTo }: FileEdit, folder: string | null): string {
+  const from = within(path, folder)
+  return movedTo === undefined ? from : `${from} → ${within(movedTo, folder)}`
+}
+
+/** `path` from the session's `folder` on. One outside it stays whole, which shows that it is elsewhere. */
+export function within(path: string, folder: string | null): string {
+  if (folder === null) return path
+  // A drive or a share: Windows takes either slash, and capitals for small letters.
+  const windows = /^([a-z]:|[\\/]{2})/i.test(folder)
+  const same = (text: string) => (windows ? text.replaceAll('/', '\\').toLowerCase() : text)
+  const base = folder.replace(windows ? /[\\/]+$/ : /\/+$/, '')
+  const rest = path.slice(base.length)
+  const inside = same(path.slice(0, base.length)) === same(base) && (windows ? /^[\\/]+[^\\/]/ : /^\/+[^/]/).test(rest)
+  if (!inside || rest.split(/[\\/]/).includes('..')) return path
+  return rest.replace(windows ? /^[\\/]+/ : /^\/+/, '')
 }
 
 export interface LineCounts {

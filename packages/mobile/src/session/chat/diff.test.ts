@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DiffHunk, FileEdit } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { countsSpoken, linesOf, pathOf, totalOf, verbOf } from './diff'
+import { countsSpoken, linesOf, pathOf, totalOf, verbOf, within } from './diff'
 
 const file = (more: Partial<FileEdit> = {}): FileEdit => ({
   path: 'src/a.ts',
@@ -47,6 +47,23 @@ describe('the lines of a diff', () => {
   })
 })
 
+it('shows a path from the session’s folder on, and one outside it whole', () => {
+  const cases: [path: string, folder: string | null, shown: string][] = [
+    ['C:\\Work\\shop\\src\\a.ts', 'C:\\Work\\shop', 'src\\a.ts'],
+    ['c:/work/SHOP/src/a.ts', 'C:\\Work\\shop\\', 'src/a.ts'],
+    ['\\\\nas\\Work\\a.ts', '//NAS/work', 'a.ts'],
+    ['C:\\Work\\shopping\\a.ts', 'C:\\Work\\shop', 'C:\\Work\\shopping\\a.ts'],
+    ['C:\\Work\\shop\\..\\b.ts', 'C:\\Work\\shop', 'C:\\Work\\shop\\..\\b.ts'],
+    ['/work/shop/src/a.ts', '/work/shop/', 'src/a.ts'],
+    ['/work/Shop/a.ts', '/work/shop', '/work/Shop/a.ts'],
+    ['/work/shop', '/work/shop', '/work/shop'],
+    ['/etc/hosts', '/', 'etc/hosts'],
+    ['src/a.ts', '/work/shop', 'src/a.ts'],
+    ['/work/shop/a.ts', null, '/work/shop/a.ts']
+  ]
+  for (const [path, folder, shown] of cases) expect(within(path, folder), path).toBe(shown)
+})
+
 describe('the head of an edit', () => {
   it('says what was done in one word, for several files too', () => {
     expect((['added', 'changed', 'deleted', 'moved'] as const).map((change) => verbOf([file({ change })]))).toEqual([
@@ -60,7 +77,7 @@ describe('the head of an edit', () => {
   })
 
   it('names where a moved file went, and counts every file', () => {
-    expect(pathOf(file({ change: 'moved', movedTo: 'src/b.ts' }))).toBe('src/a.ts → src/b.ts')
+    expect(pathOf(file({ path: '/w/a.ts', change: 'moved', movedTo: '/w/b.ts' }), '/w')).toBe('a.ts → b.ts')
     expect(totalOf([file(), file({ added: 3, removed: 0 })])).toEqual({ added: 5, removed: 1 })
     expect(countsSpoken({ added: 1, removed: 0 })).toBe('1 line added, 0 lines removed')
   })

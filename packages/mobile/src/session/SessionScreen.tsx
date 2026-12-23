@@ -17,6 +17,7 @@ import { Away } from './Away'
 import { Chat } from './chat/Chat'
 import { Composer } from './chat/Composer'
 import { Conversation } from './chat/conversation'
+import { FolderContext } from './chat/folder'
 import { lastOf, type Outbox, outboxOf, pending } from './chat/outbox'
 import { Pending } from './chat/Pending'
 import { StatusLine } from './chat/StatusLine'
@@ -86,7 +87,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   }
   const place = [online ? (isCommand ? 'Command' : backend) : 'Not connected', host.name].filter(Boolean).join(' · ')
   return (
-    <>
+    <FolderContext value={session?.folder ?? null}>
       <PageHeader title={session?.name ?? 'Session'} detail={<Place session={live ? now : null}>{place}</Place>}>
         <SessionMenuButton hostId={host.id} session={now} />
       </PageHeader>
@@ -171,7 +172,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
           </View>
         )}
       </View>
-    </>
+    </FolderContext>
   )
 }
 

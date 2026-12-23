@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, use, useState } from 'react'
 import { ScrollView, useWindowDimensions, View, type ViewStyle } from 'react-native'
 import { useKeyboardState } from 'react-native-keyboard-controller'
 import Animated, { Easing, FadeInDown, FadeOutDown } from 'react-native-reanimated'
@@ -13,7 +13,8 @@ import { makeStyles, motion, radius, space, useReducedMotion } from '../../theme
 import { headingOf } from '../prompt'
 import type { PromptState } from './answering'
 import { Counts, Diff, Files } from './DiffView'
-import { pathOf, totalOf } from './diff'
+import { pathOf, totalOf, within } from './diff'
+import { FolderContext } from './folder'
 
 const ENTERING = FadeInDown.duration(motion.quick)
   .easing(Easing.bezier(...motion.curve))
@@ -89,6 +90,7 @@ export function PromptCard({ prompt, agent, state: { standing, reason }, live, o
 function Asked({ prompt: { action, text, edits = [], answers }, folded }: { prompt: SessionPrompt; folded: boolean }) {
   const styles = useStyles()
   const { height } = useWindowDimensions()
+  const folder = use(FolderContext)
   if (action === 'edit') {
     const [only] = edits
     const one = edits.length === 1 && only ? only : null
@@ -97,7 +99,7 @@ function Asked({ prompt: { action, text, edits = [], answers }, folded }: { prom
       <>
         <View style={styles.file}>
           <Text mono={edits.length < 2} numberOfLines={3} ellipsizeMode="head" style={[styles.path, styles.machine]}>
-            {one ? pathOf(one) : edits.length > 1 ? `${edits.length} files` : text}
+            {one ? pathOf(one, folder) : edits.length > 1 ? `${edits.length} files` : within(text, folder)}
           </Text>
           {edits.length > 0 && <Counts added={total.added} removed={total.removed} />}
         </View>

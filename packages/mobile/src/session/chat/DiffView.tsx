@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { use, useState } from 'react'
 import { useWindowDimensions, View } from 'react-native'
 import type { FileEdit } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Text } from '../../components/Text'
 import { makeStyles, space } from '../../theme'
 import { countsSpoken, type DiffLine, type LineCounts, linesOf, pathOf } from './diff'
+import { FolderContext } from './folder'
 import { More } from './More'
 
 /** The most lines of a file shown before the rest is asked for. */
@@ -23,12 +24,13 @@ export function Counts({ added, removed }: LineCounts) {
 /** Each file that was changed, with its diff. */
 export function Files({ edits }: { edits: readonly FileEdit[] }) {
   const styles = useStyles()
+  const folder = use(FolderContext)
   return edits.map((edit, index) => (
     // One call can change a file twice.
     <View key={index}>
       <View style={styles.file}>
         <Text mono size="meta" selectable style={styles.path}>
-          {pathOf(edit)}
+          {pathOf(edit, folder)}
         </Text>
         <Counts added={edit.added} removed={edit.removed} />
       </View>

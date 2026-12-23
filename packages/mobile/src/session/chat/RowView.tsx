@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useState, useSyncExternalStore } from 'react'
+import { memo, type ReactNode, use, useState, useSyncExternalStore } from 'react'
 import { Pressable, useWindowDimensions, View } from 'react-native'
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
 import { Icon } from '../../components/Icon'
@@ -11,6 +11,7 @@ import type { Conversation } from './conversation'
 import { Counts, Files } from './DiffView'
 import { countsSpoken, pathOf, totalOf, verbOf } from './diff'
 import { Expandable } from './Expandable'
+import { FolderContext } from './folder'
 import { MarkdownView } from './MarkdownView'
 import { parse, take } from './markdown'
 import { More } from './More'
@@ -220,10 +221,11 @@ function ToolRow({ tool }: { tool: ToolBlock }) {
 function EditRow({ tool: { id, state, edits = [] } }: { tool: ToolBlock }) {
   const styles = useStyles()
   const { fontScale } = useWindowDimensions()
+  const folder = use(FolderContext)
   const verb = verbOf(edits)
   const total = totalOf(edits)
   const [only] = edits
-  const one = edits.length === 1 && only ? pathOf(only) : null
+  const one = edits.length === 1 && only ? pathOf(only, folder) : null
   const what = one ?? `${edits.length} files`
   const running = state === 'running'
   return (
@@ -269,14 +271,22 @@ function AnsweredRow({ answered: { prompt, answer } }: { answered: Answered }) {
   const styles = useStyles()
   const denied = answer === 'deny'
   const verdict = denied ? 'Denied' : 'Allowed'
-  const what = answeredWhat(prompt)
+  const what = answeredWhat(prompt, use(FolderContext))
   return (
     <View accessible accessibilityLabel={`${verdict}, ${what.text}`} style={styles.answered}>
       <Icon name={denied ? 'close' : 'check'} size={15} tone={denied ? 'danger' : 'success'} />
       <Text size="small" tone="fgMuted">
         {verdict}
       </Text>
-      <Text size="small" tone="fgSubtle" mono={what.mono} numberOfLines={1} style={[styles.summary, what.mono && styles.subject]}>
+      <Text
+        size="small"
+        tone="fgSubtle"
+        mono={what.mono}
+        numberOfLines={1}
+        // Of a long path its file is what matters.
+        ellipsizeMode={prompt.action === 'edit' ? 'middle' : 'tail'}
+        style={[styles.summary, what.mono && styles.subject]}
+      >
         {`· ${what.text}`}
       </Text>
     </View>
