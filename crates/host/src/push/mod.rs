@@ -114,7 +114,7 @@ impl Push {
         let (held, queued) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
         let shared = Arc::new(Shared {
             host,
-            phones: Registered::load(file),
+            phones: Registered::load(file, now_ms()),
             sessions,
             rules: Mutex::default(),
             queue: Mutex::default(),

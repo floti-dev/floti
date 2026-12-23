@@ -621,7 +621,9 @@ function build(): readonly SettingEntry[] {
         'The https:// address of the relay that hands notifications to your phone’s push service. It cannot read them. Nothing is sent to it until a phone has notifications on.',
       section: 'hosts',
       values: { kind: 'pushRelay' },
-      scope: 'host'
+      scope: 'host',
+      session: 'nothing',
+      why: 'it names the server your phone’s notifications go through'
     }),
     plain({
       key: 'reachSshPort',
