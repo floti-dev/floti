@@ -34,7 +34,7 @@ import {
 } from '@floti/core/types'
 import type { HostConnection, HostSubscription } from './client'
 import type * as P from './protocol'
-import { runsAsWritten, systemWsl, transportArgv, type TransportPrograms } from './remote-launcher'
+import { failureForLog, runsAsWritten, systemWsl, transportArgv, type TransportPrograms } from './remote-launcher'
 
 /**
  * Installing and updating floti on a host's computer, over the same login
@@ -443,7 +443,7 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
       const state = await deps.restartState(host)
       return state.keeperLink === deps.keeperLink ? 0 : state.sessions
     } catch (error) {
-      deps.log(`host: could not ask what updating floti there ends (${(error as Error).message})`)
+      deps.log(`host: could not ask what updating floti there ends (${failureForLog(host.transport, error)})`)
       return null
     }
   }
@@ -699,7 +699,7 @@ export function createRemoteInstaller(deps: RemoteInstallDeps): RemoteInstaller 
       const path = put.stdout.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '').at(-1) ?? ''
       const problem = flotiPathProblem(path)
       if (problem !== null) return { ok: false, step: 'install', lastLine: `floti was installed, but ${problem}.` }
-      deps.log(`host: installed floti ${deps.version} at ${path} there`)
+      deps.log(`host: installed floti ${deps.version} there`)
       const setup = await runThere(transport, flotiLine(path, 'setup'))
       if (setup.code === 0) return { ok: true, floti: path, startsAtNextSignIn: false }
       if (setup.code === SETUP_AT_NEXT_SIGN_IN_EXIT) return { ok: true, floti: path, startsAtNextSignIn: true }

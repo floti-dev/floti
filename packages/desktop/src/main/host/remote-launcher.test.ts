@@ -7,7 +7,9 @@ import {
   KEY_CHANGED_LINE,
   RemoteHostError,
   askRemoteHostRestart,
+  hostKeyPinned,
   openRemotePageBridge,
+  STOPPED_LINE,
   remoteClientFolder,
   startRemoteHost,
   type RemoteLauncherDeps
@@ -332,6 +334,48 @@ describe('asking a remote host what a restart would end', () => {
       askRemoteHostRestart(PLACES, w.deps, { folder: FOLDER, transport: SSH, deviceName: 'my-pc' })
     )
     expect(error.lastLine).toBe('ssh: connect to host build-box port 22: Connection refused')
+    // The log has the kind of failure: ssh's line names the host.
+    expect(w.log).toEqual(['host: asking a remote host what a restart would end failed (unreachable)'])
+  })
+})
+
+describe('a connection ended before it connected', () => {
+  it('ends its bridge with every process that started, says it was stopped, and ends nothing once connected', async () => {
+    const w = world([() => undefined, connects])
+    const ended: number[] = []
+    w.deps.treeKill = (pid) => {
+      ended.push(pid)
+      w.spawned.find((child) => child.pid === pid)?.kill()
+    }
+    const target = { folder: FOLDER, transport: SSH, deviceName: 'my laptop' }
+    const stopping = new AbortController()
+    let running = 0
+    const hanging = startRemoteHost(PLACES, w.deps, {
+      ...target,
+      signal: stopping.signal,
+      started: () => (running += 1)
+    })
+    expect(running).toBe(1)
+    stopping.abort()
+    expect((await remoteError(hanging)).lastLine).toBe(STOPPED_LINE)
+    expect(ended).toEqual([w.spawned[0]?.pid])
+
+    const later = new AbortController()
+    const host = await startRemoteHost(PLACES, w.deps, { ...target, signal: later.signal })
+    later.abort()
+    expect(ended).toHaveLength(1)
+    await host.close()
+    // Its bridge has exited: its process id may be another program's by now.
+    host.kill?.()
+    expect(ended).toHaveLength(1)
+  })
+
+  it('a host’s key is pinned once its client folder holds it', () => {
+    const files = new Set<string>()
+    const deps = { platform: 'win32' as const, exists: (path: string) => files.has(path) }
+    expect(hostKeyPinned(FOLDER, deps)).toBe(false)
+    files.add(`${FOLDER}\\host.pub`)
+    expect(hostKeyPinned(FOLDER, deps)).toBe(true)
   })
 })
 

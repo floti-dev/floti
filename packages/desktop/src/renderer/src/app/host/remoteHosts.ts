@@ -2,6 +2,7 @@ import type { SessionResources } from '@floti/core'
 import type { RemoteHostConnection } from '@floti/core/types'
 import type { HostConnection, HostSubscription } from '../../../../shared/host/client'
 import type * as P from '../../../../shared/host/protocol'
+import { RECONNECT_FIRST_MS, nextReconnectWait } from '../../../../shared/host/reconnect'
 import { createHostResources, type HostResources } from '../../../../shared/host/resources'
 import type { DesktopBridge, RemoteHostStates } from '../../../../shared/ipc'
 import type { PageLink } from './link'
@@ -20,6 +21,12 @@ import type { PageLink } from './link'
  * - A host that drops keeps its last rows, which the sessions pane dims: its
  *   sessions are still running there. Once main says it is connected again,
  *   the window connects again and its rows come back live by themselves.
+ * - The window's own connection can end or fail while main's stays up. The
+ *   window then connects again by itself, waiting between tries as every link
+ *   does (`shared/host/reconnect.ts`), for as long as main says that host is
+ *   connected. The waits start over only once the host has answered something:
+ *   a connection that opens and ends at once is not tried in a fast loop. The
+ *   waits are the page's own timers, so they go with the window.
  * - Nothing here ends a session, on any host.
  * - While the window is connected to a host, it asks `host:ping` at once and
  *   every `PING_MS` after, one at a time, and keeps how long the last answer
@@ -95,6 +102,9 @@ export interface RemoteHostsDeps {
   now?: () => number
   setInterval?: (run: () => void, ms: number) => unknown
   clearInterval?: (timer: unknown) => void
+  /** The clock the waits before connecting again run on; the page's own by default. */
+  setTimeout?: (run: () => void, ms: number) => unknown
+  clearTimeout?: (timer: unknown) => void
 }
 
 type RemoteLink = Pick<PageLink, 'connection' | 'onConnected' | 'onEnded'> & Partial<Pick<PageLink, 'reconnectNow'>>
@@ -109,6 +119,10 @@ interface Host {
   link: RemoteLink
   /** Whether the window's connection is up or on its way. */
   live: boolean
+  /** The wait before the window connects again, while there is one. */
+  retry: unknown
+  /** How long the next such wait is. */
+  wait: number
   subscriptions: HostSubscription[]
   rows: readonly P.SessionRecord[]
   activity: ReadonlyMap<number, P.SessionActivity | null>
@@ -136,6 +150,43 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
   const now = deps.now ?? (() => performance.now())
   const every = deps.setInterval ?? ((run: () => void, ms: number): unknown => setInterval(run, ms))
   const stopEvery = deps.clearInterval ?? ((timer: unknown): void => clearInterval(timer as ReturnType<typeof setInterval>))
+
+  const later = deps.setTimeout ?? ((run: () => void, ms: number): unknown => setTimeout(run, ms))
+  const cancel = deps.clearTimeout ?? ((timer: unknown): void => clearTimeout(timer as ReturnType<typeof setTimeout>))
+
+  const stopWaiting = (host: Host): void => {
+    if (host.retry === null) return
+    cancel(host.retry)
+    host.retry = null
+  }
+
+  /** The window's connection to `id`, unless it is up or on its way. */
+  const connect = (id: string, host: Host): void => {
+    stopWaiting(host)
+    if (host.live) return
+    host.live = true
+    host.link.connection().catch((error: unknown) => {
+      host.live = false
+      deps.log(`host: the window could not connect to a remote host (${(error as Error).message})`)
+      connectAgain(id, host)
+    })
+  }
+
+  /** Connects again after the next wait, if main is still connected to that host by then. */
+  const connectAgain = (id: string, host: Host): void => {
+    if (host.live || host.retry !== null || states[id]?.state !== 'connected') return
+    const wait = host.wait
+    host.wait = nextReconnectWait(wait)
+    host.retry = later(() => {
+      host.retry = null
+      connect(id, host)
+    }, wait)
+  }
+
+  /** The host answered over the window's connection, so the next drop starts from the first wait. */
+  const answered = (host: Host, connection: HostConnection): void => {
+    if (host.current === connection) host.wait = RECONNECT_FIRST_MS
+  }
 
   const render = (): void => {
     const next: Record<string, RemoteHostView> = {}
@@ -166,6 +217,7 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
     try {
       const rows = await connection.request('session:list', null)
       if (hosts.get(id) !== host) return
+      answered(host, connection)
       host.rows = rows
       render()
     } catch (error) {
@@ -181,6 +233,8 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
     const host = {
       link,
       live: false,
+      retry: null,
+      wait: RECONNECT_FIRST_MS,
       subscriptions: [],
       rows: [],
       activity: new Map(),
@@ -191,6 +245,9 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
     } as unknown as Host
     hosts.set(id, host)
     host.link.onConnected((connection) => {
+      // Whoever asked for it: a wait has nothing left to do.
+      host.live = true
+      stopWaiting(host)
       host.current = connection
       measure(host, connection)
       for (const subscription of host.subscriptions) subscription.unsubscribe()
@@ -211,8 +268,9 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
       ]
       void relist(id, host, connection)
     })
-    host.link.onEnded(() => {
+    host.link.onEnded((end) => {
       host.live = false
+      if (!end.planned) connectAgain(id, host)
     })
     // Its pass is asked only over the connection the window has, never one it opens.
     host.pass = createHostResources({
@@ -246,6 +304,7 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
         () => {
           asking = false
           if (host.current !== connection) return
+          answered(host, connection)
           host.roundTripMs = Math.max(0, Math.round(now() - sent))
           render()
         },
@@ -265,18 +324,18 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
     })
   }
 
-  /** Connects the window to each host main says is connected and the window is not. */
+  /** Connects the window to each host main says is connected and the window is not, and waits for no other. */
   const follow = (next: RemoteHostStates): void => {
+    const before = states
     states = next
+    for (const [id, host] of hosts) if (next[id]?.state !== 'connected') stopWaiting(host)
     for (const [id, state] of Object.entries(next)) {
       if (state.state !== 'connected') continue
       const host = hostFor(id)
-      if (host.live) continue
-      host.live = true
-      host.link.connection().catch((error: unknown) => {
-        host.live = false
-        deps.log(`host: the window could not connect to a remote host (${(error as Error).message})`)
-      })
+      // Main says this of every host whenever one changes: a wait under way
+      // is cut short only by main's own link coming back.
+      if (host.retry !== null && before[id]?.state === 'connected') continue
+      connect(id, host)
     }
     render()
   }
@@ -301,7 +360,11 @@ export function createRemoteHosts(deps: RemoteHostsDeps): RemoteHostsStore {
       deps.bridge.invoke('remoteHosts:reconnect', { id }).catch((error: unknown) => {
         deps.log(`host: asking to reconnect to a remote host failed (${(error as Error).message})`)
       })
-      hosts.get(id)?.link.reconnectNow?.()
+      const host = hosts.get(id)
+      host?.link.reconnectNow?.()
+      if (host === undefined || host.retry === null) return
+      host.wait = RECONNECT_FIRST_MS
+      connect(id, host)
     },
     watch(on) {
       watching = on

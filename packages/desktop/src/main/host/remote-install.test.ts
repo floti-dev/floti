@@ -22,6 +22,7 @@ import {
   type TransportRun,
   type TransportSpawnOptions
 } from './remote-install'
+import { RemoteHostError } from './remote-launcher'
 
 /**
  * The desktop's check, offer and install on a host's computer, with the
@@ -867,6 +868,27 @@ describe('updating an added host’s floti from the desktop', () => {
     expect(await ends.installer.checkUpdate(HOST, new UpdatingHost(IDLE).asConnection())).toMatchObject({
       offer: { updatesTo: '2.6.0', sessions: 4 }
     })
+  })
+
+  it('a host that cannot be asked what an update ends is said in the log by the kind of failure, and an install without its path', async () => {
+    const log: string[] = []
+    const asking = world([OLDER], {
+      protocol: PROTOCOL_3_1,
+      restartState: () => Promise.reject(new RemoteHostError('me@build-box: Permission denied (publickey).')),
+      log: (line) => log.push(line)
+    })
+    expect(await asking.installer.checkUpdate(HOST, new UpdatingHost(IDLE).asConnection())).toMatchObject({
+      offer: { sessions: null }
+    })
+    const installing = world([SET_UP, NO_FLOTI, [SYSTEM_LINE, { stdout: 'Linux x86_64\n' }], INSTALLED], {
+      log: (line) => log.push(line)
+    })
+    await installing.installer.check({ transport: SSH })
+    expect(await installing.installer.install('offer-1')).toMatchObject({ ok: true })
+    expect(log).toEqual([
+      'host: could not ask what updating floti there ends (password)',
+      'host: installed floti 2.6.0 there'
+    ])
   })
 
   it('S13: an update to any other version than this Floti’s says it cannot tell the sessions, and asks nothing', async () => {

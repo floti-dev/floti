@@ -4,10 +4,10 @@ import { FakeConnection, fakeLocalHost } from '../../../test/host-connection'
 import type { RemoteHostStates } from '../../shared/ipc'
 import type { LocalHost, PageBridge } from './launcher'
 import type { FlotiPage } from './page-link'
-import { createPageLinks, routePageLinks } from './page-link'
-import { WAKE_CHECK_MS, WAKE_DEAD_LINE, createRemoteHostLinks, type RemoteHostLinksDeps } from './remote'
+import { PREPARED_KEEP_MS, createPageLinks, routePageLinks } from './page-link'
+import { NETWORK_DEAD_LINE, WAKE_CHECK_MS, WAKE_DEAD_LINE, createRemoteHostLinks, type RemoteHostLinksDeps } from './remote'
 import { RECONNECT_FIRST_MS, RECONNECT_MOST_MS } from '../../shared/host/reconnect'
-import { KEY_CHANGED_LINE, RemoteHostError } from './remote-launcher'
+import { KEY_CHANGED_LINE, RemoteHostError, STOPPED_LINE } from './remote-launcher'
 
 const BUILD: RemoteHost = { id: 'h-build', name: 'build-box', transport: { kind: 'ssh', target: 'me@build-box' } }
 const LAB: RemoteHost = {
@@ -20,6 +20,8 @@ const FAR: RemoteHost = { id: 'h-far', name: 'far-away', transport: { kind: 'ssh
 /** A start the test settles by hand, as a bridge that is still reaching its host. */
 interface PendingStart {
   host: RemoteHost
+  /** What ends it before it connects, as the link's `tryNow` and its end do. */
+  signal: AbortSignal
   resolve: (local: LocalHost) => void
   reject: (error: Error) => void
 }
@@ -34,8 +36,11 @@ interface FakeBridge extends PageBridge {
   endWith(why: string | null): void
 }
 
-/** Main's links to remote hosts, with every bridge and timer played by the test. */
-function world() {
+/** Main's links to remote hosts, with every bridge and timer played by the test; `pinned` names the hosts whose key is pinned. */
+function world(pinned: readonly RemoteHost[] = []) {
+  /** The clock the log's steps are timed on. */
+  const clock = { ms: 0 }
+  const networkListeners: Array<() => void> = []
   const starts: PendingStart[] = []
   const bridges: FakeBridge[] = []
   const forgotten: string[] = []
@@ -48,10 +53,15 @@ function world() {
   let nextTimer = 1
   let nextConnection = 1
   const deps: RemoteHostLinksDeps = {
-    start: (host) =>
+    start: (host, { signal, started }) =>
       new Promise<LocalHost>((resolve, reject) => {
-        starts.push({ host, resolve, reject })
+        starts.push({ host, signal, resolve, reject })
+        signal.addEventListener('abort', () => reject(new RemoteHostError(STOPPED_LINE)))
+        started()
       }),
+    pinned: (host) => pinned.some((one) => one.id === host.id),
+    now: () => clock.ms,
+    onNetworkChange: (listener) => networkListeners.push(listener),
     openBridge: (host) => {
       let end: (why: string | null) => void = () => undefined
       const bridge: FakeBridge = {
@@ -105,6 +115,11 @@ function world() {
     recorded,
     told,
     log,
+    clock,
+    /** This computer's network changes. */
+    networkChanges() {
+      for (const listener of networkListeners) listener()
+    },
     /** The last start for `host`. */
     startFor(host: RemoteHost): PendingStart {
       const found = starts.filter((start) => start.host.id === host.id).at(-1)
@@ -280,7 +295,7 @@ describe('the links to hosts on other computers', () => {
     expect(second.payloads('host:quit')).toEqual([])
   })
 
-  it('S8: a host that cannot be reached is tried again after waits that start short and double up to two minutes, never longer, while another host keeps working', async () => {
+  it('S8: a host that cannot be reached is tried again after waits that start short and double up to 15 seconds, never longer, while another host keeps working', async () => {
     const w = world()
     w.links.sync([BUILD, LAB])
     const lab = hostWith()
@@ -304,14 +319,14 @@ describe('the links to hosts on other computers', () => {
       RECONNECT_FIRST_MS * 8,
       RECONNECT_FIRST_MS * 16,
       RECONNECT_FIRST_MS * 32,
-      RECONNECT_FIRST_MS * 64,
-      RECONNECT_FIRST_MS * 128,
-      RECONNECT_FIRST_MS * 256,
+      RECONNECT_MOST_MS,
+      RECONNECT_MOST_MS,
+      RECONNECT_MOST_MS,
       RECONNECT_MOST_MS,
       RECONNECT_MOST_MS,
       RECONNECT_MOST_MS
     ])
-    expect(Math.max(...waits)).toBe(120_000)
+    expect(Math.max(...waits)).toBe(15_000)
     // lab was connected the whole time, tried once and never again, and answers.
     expect(w.state(LAB)).toEqual({ state: 'connected', version: 'test' })
     expect(w.starts.filter((start) => start.host.id === LAB.id)).toHaveLength(1)
@@ -563,7 +578,7 @@ describe('after the computer wakes', () => {
     // The dead bridges' processes are ended now, main's and the page's, not when ssh gives up.
     expect(local.killed).toBe(true)
     expect(w.bridges[0]?.killed).toBe(true)
-    expect(w.log).toContain('host: a page’s connection to build-box ended')
+    expect(w.log).toContain('host: a page’s connection to remote host 1 ended')
     // The page hears at once an end that is no stop, and its bridge is ended.
     expect(window.sent.at(-1)).toEqual({
       channel: 'hostLink:ended',
@@ -643,7 +658,7 @@ describe('after the computer wakes', () => {
       w.startFor(BUILD).reject(new RemoteHostError(unreachable))
       await settle()
     }
-    expect(w.waitsNow()).toEqual([RECONNECT_FIRST_MS * 64])
+    expect(w.waitsNow()).toEqual([RECONNECT_MOST_MS])
 
     w.wake()
     expect(w.starts).toHaveLength(8)
@@ -665,6 +680,7 @@ describe('after the computer wakes', () => {
     await w.links.pageLinks(BUILD.id)?.open(page())
     const slow = w.bridges[0]!
     slow.end = () => undefined
+    slow.kill = () => undefined
 
     // build-box's check is waiting when the quit begins.
     w.wake()
@@ -689,5 +705,151 @@ describe('after the computer wakes', () => {
     await quit
     expect(build.payloads('host:quit')).toEqual([{ end: false }])
     expect(w.starts).toHaveLength(1)
+  })
+})
+
+describe('a try in flight when the computer wakes or its network changes', () => {
+  it.each([
+    ['a wake or an unlock', (w: ReturnType<typeof world>) => w.wake()],
+    ['a change of network', (w: ReturnType<typeof world>) => w.networkChanges()]
+  ])('%s ends a try that hangs, with the bridge beside it, and tries at once, showing no failure', async (_what, happens) => {
+    const w = world([BUILD])
+    w.links.sync([BUILD])
+    const hanging = w.startFor(BUILD)
+    happens(w)
+    await settle()
+    expect(hanging.signal.aborted).toBe(true)
+    expect(w.starts).toHaveLength(2)
+    // The bridge beside the ended try went with it; the new try has its own.
+    expect(w.bridges.map((bridge) => bridge.killed)).toEqual([true, false])
+    expect(w.told).toEqual([])
+    expect(w.waitsNow()).toEqual([])
+    w.startFor(BUILD).resolve(fakeLocalHost(hostWith(), false))
+    await settle()
+    expect(w.state(BUILD)).toEqual({ state: 'connected', version: 'test' })
+  })
+
+  it('a change of network tries a waiting host at once, and checks a connected one as a wake does', async () => {
+    const w = world()
+    w.links.sync([BUILD, FAR])
+    const dead = hostWith().answer('host:ping', () => new Promise<null>(() => undefined) as unknown as null)
+    w.startFor(BUILD).resolve(fakeLocalHost(dead, false))
+    w.startFor(FAR).reject(new RemoteHostError('ssh: connect to host far port 22: Network is unreachable'))
+    await settle()
+    const window = page()
+    await w.links.pageLinks(BUILD.id)?.open(window)
+    expect(w.waitsNow()).toEqual([RECONNECT_FIRST_MS])
+
+    w.networkChanges()
+    expect(w.starts.filter((start) => start.host.id === FAR.id)).toHaveLength(2)
+    expect(w.waitsNow()).toEqual([WAKE_CHECK_MS])
+    w.fireTimersOf(WAKE_CHECK_MS)
+    await settle()
+    expect(window.sent.at(-1)).toMatchObject({ channel: 'hostLink:ended', payload: { why: NETWORK_DEAD_LINE } })
+    expect(w.state(BUILD)).toEqual({ state: 'retrying' })
+  })
+})
+
+describe('the window’s connection beside main’s', () => {
+  it('starts with main’s once the key is pinned, and the window takes it when main is connected', async () => {
+    const w = world([BUILD])
+    w.links.sync([BUILD])
+    expect(w.starts).toHaveLength(1)
+    expect(w.bridges).toHaveLength(1)
+    // Until main is connected the window has nothing of it.
+    const window = page()
+    await expect(w.links.pageLinks(BUILD.id)?.open(window)).resolves.toEqual({ unreachable: 'build-box is not connected.' })
+
+    w.startFor(BUILD).resolve(fakeLocalHost(hostWith(), false))
+    await settle()
+    await expect(w.links.pageLinks(BUILD.id)?.open(window)).resolves.toMatchObject({ appVersion: '2.4.0' })
+    expect(w.bridges).toHaveLength(1)
+    expect(w.bridges[0]?.killed).toBe(false)
+  })
+
+  it('a host whose key is not pinned yet has main’s connection alone, and the window’s only after it', async () => {
+    const w = world()
+    w.links.sync([BUILD])
+    expect(w.bridges).toEqual([])
+    w.startFor(BUILD).resolve(fakeLocalHost(hostWith(), false))
+    await settle()
+    expect(w.bridges).toEqual([])
+    await w.links.pageLinks(BUILD.id)?.open(page())
+    expect(w.bridges).toHaveLength(1)
+  })
+
+  it.each([
+    ['needs an update', new RemoteHostError('update floti there', { host: '0.9', client: '1.0', update: 'host' }), 'tooOld'],
+    ['is newer', new RemoteHostError('update Floti here', { host: '2.0', client: '1.0', update: 'client' }), 'newer'],
+    ['proves another key', new RemoteHostError(KEY_CHANGED_LINE, null, true), 'keyChanged']
+  ])('a host that %s ends it with main’s try, and only main’s failure is told, once', async (_what, error, state) => {
+    const w = world([BUILD])
+    w.links.sync([BUILD])
+    w.startFor(BUILD).reject(error)
+    // The host turns the window's away as well.
+    w.bridges[0]?.endWith('floti bridge: refused')
+    await settle()
+    expect(w.told).toHaveLength(1)
+    expect(w.state(BUILD)?.state).toBe(state)
+    await expect(w.links.pageLinks(BUILD.id)?.open(page())).resolves.toEqual({ unreachable: 'build-box is not connected.' })
+    expect(w.bridges).toHaveLength(1)
+  })
+
+  it('a host removed while both are opening leaves neither, and then loses its folder', async () => {
+    const w = world([BUILD])
+    w.links.sync([BUILD])
+    w.links.sync([])
+    expect(w.startFor(BUILD).signal.aborted).toBe(true)
+    expect(w.bridges[0]?.killed).toBe(true)
+    await vi.waitFor(() => expect(w.forgotten).toEqual(['h-build']))
+    expect(w.starts).toHaveLength(1)
+  })
+
+  it('a quit while both are opening leaves neither', async () => {
+    const w = world([BUILD])
+    w.links.sync([BUILD])
+    await w.links.quit(() => false)
+    expect(w.startFor(BUILD).signal.aborted).toBe(true)
+    expect(w.bridges[0]?.killed).toBe(true)
+    expect(w.told).toEqual([])
+  })
+
+  it('no window takes it, such as one closed meanwhile: it is ended soon after main connects', async () => {
+    const w = world([BUILD])
+    w.links.sync([BUILD])
+    w.startFor(BUILD).resolve(fakeLocalHost(hostWith(), false))
+    await settle()
+    expect(w.bridges[0]?.killed).toBe(false)
+    w.fireTimersOf(PREPARED_KEEP_MS)
+    expect(w.bridges[0]?.killed).toBe(true)
+    expect(w.state(BUILD)).toEqual({ state: 'connected', version: 'test' })
+  })
+})
+
+describe('main’s log of a connection', () => {
+  it('says how long each step took and what kind of failure ended a try, and never the host’s name, user or address', async () => {
+    const w = world([BUILD])
+    w.links.sync([BUILD])
+    w.clock.ms = 700
+    w.startFor(BUILD).reject(new RemoteHostError('ssh: connect to host build-box port 22: Connection timed out'))
+    await settle()
+    w.fireTimers()
+    w.clock.ms = 1_500
+    const build = hostWith().answer('host:deviceSessions', () => {
+      throw new Error('not now')
+    })
+    w.startFor(BUILD).resolve(fakeLocalHost(build, false))
+    await settle()
+    w.links.sync([])
+    await vi.waitFor(() => expect(w.forgotten).toEqual(['h-build']))
+    expect(w.log).toEqual([
+      'host: remote host 1: its bridge started after 0 ms',
+      'host: remote host 1: the try failed after 700 ms',
+      'host: remote host 1 could not be reached (unreachable)',
+      'host: remote host 1: its bridge started after 0 ms',
+      'host: remote host 1: logged in and welcomed after 800 ms',
+      'host: remote host 1 did not say which sessions this device started (not now)'
+    ])
+    expect(w.log.join('\n')).not.toMatch(/build-box|me@/)
   })
 })

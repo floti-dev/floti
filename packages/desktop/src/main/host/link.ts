@@ -26,7 +26,7 @@ import type { LocalHost } from './launcher'
  * A connection that ends without a stop or a quit is a host that crashed or
  * was killed. The link then connects again by itself, the first try after
  * `RECONNECT_FIRST_MS` and each wait after a failed try twice the last, up to
- * two minutes, until it connects or the desktop quits. It starts a new host only in
+ * `RECONNECT_MOST_MS`, until it connects or the desktop quits. It starts a new host only in
  * place of one a desktop started (this desktop, or another whose host it found
  * and which says so in `app:info`); any other host is waited for, never
  * replaced. Every `onConnected` listener runs again on the new connection.
@@ -103,6 +103,14 @@ export interface HostLink {
    */
   reconnectNow(): void
   /**
+   * The way to the host may have changed under the link (a remote host's link
+   * after the computer woke or its network changed, `remote.ts`): as
+   * `reconnectNow`, and a try in flight, which may be hanging on what was
+   * there before, is ended and made again at once. Whoever waits on that try
+   * waits on the one in its place. Does nothing while connected.
+   */
+  tryNow(): void
+  /**
    * The connection there is now stopped answering (a remote host's link
    * after the computer woke, `remote.ts`): lets go of it without a word to
    * the host and ends its bridge's processes at once (`LocalHost.kill`, where
@@ -144,8 +152,10 @@ export interface HostLinkDeps {
   /**
    * Connects to the local host. With `startHost` false it only connects,
    * and a host that does not answer is a failure rather than one to start.
+   * `signal` ends a connect that has not connected yet, which then rejects:
+   * the link was let go of, or tries again at once (`tryNow`).
    */
-  start: (options: { startHost: boolean }) => Promise<LocalHost>
+  start: (options: { startHost: boolean; signal: AbortSignal }) => Promise<LocalHost>
   /** What the log calls the host: the local host when absent. */
   name?: string
   /**
@@ -155,6 +165,8 @@ export interface HostLinkDeps {
    * connecting, and `usable()` waits for the next that succeeds.
    */
   retryFailedConnects?: boolean
+  /** Why a connect failed, as the log says it: the error's own message when absent. */
+  reason?: (error: Error) => string
   /** Hears why each connect attempt failed, before any retry is scheduled. */
   onAttemptFailed?: (error: Error) => void
   /**
@@ -170,7 +182,10 @@ export interface HostLinkDeps {
 
 export function createHostLink(deps: HostLinkDeps): HostLink {
   const name = deps.name ?? 'the local host'
+  const reason = deps.reason ?? ((error: Error): string => error.message)
   const listeners: Array<(connection: HostConnection) => void | Promise<void>> = []
+  /** Ends the connect in flight, while it has not connected yet. */
+  let inFlight: AbortController | null = null
   let local: LocalHost | null = null
   let attempt: Promise<HostConnection> | null = null
   let stopping: Promise<void> | null = null
@@ -222,7 +237,8 @@ export function createHostLink(deps: HostLinkDeps): HostLink {
       link.connection().then(
         () => undefined,
         (error: unknown) => {
-          deps.log(`host: ${name} could not be reached again (${(error as Error).message})`)
+          if (stopping !== null) return
+          deps.log(`host: ${name} could not be reached again (${reason(error as Error)})`)
           scheduleRetry()
         }
       )
@@ -245,8 +261,23 @@ export function createHostLink(deps: HostLinkDeps): HostLink {
     deps.clearTimeout(timer)
   }
 
+  /** Starts the host's connection, again at once each time `tryNow` ends the try in flight. */
+  const start = async (): Promise<LocalHost> => {
+    for (;;) {
+      const trying = new AbortController()
+      inFlight = trying
+      try {
+        return await deps.start({ startHost: mayStart, signal: trying.signal })
+      } catch (error) {
+        if (!trying.signal.aborted || stopping !== null) throw error
+      } finally {
+        inFlight = null
+      }
+    }
+  }
+
   const connect = async (): Promise<HostConnection> => {
-    const started = await deps.start({ startHost: mayStart })
+    const started = await start()
     if (stopping !== null) {
       await started.close()
       throw new Error('Floti is quitting.')
@@ -305,7 +336,7 @@ export function createHostLink(deps: HostLinkDeps): HostLink {
         },
         (error: unknown) => {
           attempt = null
-          deps.onAttemptFailed?.(error as Error)
+          if (stopping === null) deps.onAttemptFailed?.(error as Error)
           if (deps.retryFailedConnects === true) {
             lastFailure = error as Error
             scheduleRetry()
@@ -414,7 +445,8 @@ export function createHostLink(deps: HostLinkDeps): HostLink {
       link.connection().then(
         () => undefined,
         (error: unknown) => {
-          deps.log(`host: ${name} could not be reached (${(error as Error).message})`)
+          if (stopping !== null) return
+          deps.log(`host: ${name} could not be reached (${reason(error as Error)})`)
           scheduleRetry()
         }
       )
@@ -428,6 +460,16 @@ export function createHostLink(deps: HostLinkDeps): HostLink {
       }
       retryWait = RECONNECT_FIRST_MS
       link.keepConnected()
+    },
+
+    tryNow() {
+      if (stopping !== null || local !== null) return
+      if (inFlight === null) {
+        link.reconnectNow()
+        return
+      }
+      retryWait = RECONNECT_FIRST_MS
+      inFlight.abort()
     },
 
     drop() {
@@ -454,6 +496,8 @@ export function createHostLink(deps: HostLinkDeps): HostLink {
     nextUsable = null
     waiting?.reject(new Error('Floti is quitting.'))
     stopping ??= (async () => {
+      // A try that has not connected yet has nothing to say goodbye to.
+      inFlight?.abort()
       if (attempt !== null) await bounded(attempt)
       const host = local
       if (host === null) return

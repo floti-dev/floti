@@ -1,11 +1,17 @@
-import { NO_HOST_LINE, hostFlotiOlder, saysNotFound, type RemoteHost, type RemoteHostConnection } from '@floti/core/types'
+import {
+  NO_HOST_LINE,
+  hostFlotiOlder,
+  saysNotFound,
+  type RemoteHost,
+  type RemoteHostConnection
+} from '@floti/core/types'
 import type { RemoteHostStates } from '../../shared/ipc'
 import type { HostConnection, HostSubscription } from './client'
 import type { LocalHost, PageBridge } from './launcher'
 import { createHostLink, type HostLink } from './link'
 import { createPageLinks, type PageLinks } from './page-link'
 import type * as P from './protocol'
-import { RemoteHostError } from './remote-launcher'
+import { RemoteHostError, failureForLog } from './remote-launcher'
 import type { WslKeepAwake } from './wsl-awake'
 
 /**
@@ -15,6 +21,12 @@ import type { WslKeepAwake } from './wsl-awake'
  * - One link per host in main, for the quit and where it stands,
  *   and one page link per page that asks (`hostLink:open` naming the host).
  *   Each is its own `floti bridge` through the host's own transport.
+ * - A host whose key this device has pinned is reached with one login's wait:
+ *   the window's bridge starts beside main's (`PageLinks.prepare`), and the
+ *   window takes it once main is connected. Whatever ends main's try (a host
+ *   to update, another key) ends that bridge too, and only main's failure is
+ *   shown. Until the key is pinned main's connection runs alone, since it is
+ *   the one that pins it.
  * - A link never starts a host. It connects at launch and when a host is
  *   added, and after any failure or drop tries again with the backoff this
  *   PC's link uses. A host that cannot be reached holds up no other.
@@ -28,7 +40,9 @@ import type { WslKeepAwake } from './wsl-awake'
  *   while the computer slept, which ssh may take minutes to notice: the
  *   host's page bridges and main's link are let go of, their processes ended
  *   at once (a ProxyCommand under ssh too, never the host), and it reconnects
- *   as after any drop. A host already waiting to try again tries at once.
+ *   as after any drop. A host already waiting to try again tries at once,
+ *   and a try in flight, which may be hanging on a network that has gone, is
+ *   ended and made again. A change of this computer's network does the same.
  * - Adding a host is connecting to it: its first connection pins the key it
  *   proves, through the user's own login, and nothing is approved there. A
  *   host that later proves another key is `keyChanged` until it is removed
@@ -46,6 +60,9 @@ import type { WslKeepAwake } from './wsl-awake'
  *   whose login has no floti is missing; one desktop installed floti on while
  *   nobody was signed in there starts at the next sign-in, which is no
  *   failure.
+ * - Main's log numbers the hosts (`remote host 1`) and says how long each step
+ *   of a connection took and what kind of failure ended one, never a host's
+ *   name, user, address or ssh's own line, which holds them.
  */
 
 /** How long a host has to answer `host:ping` after the computer wakes before its link counts as dead. */
@@ -53,6 +70,9 @@ export const WAKE_CHECK_MS = 3_000
 
 /** What a page whose bridge was let go of after a wake hears as the reason. */
 export const WAKE_DEAD_LINE = 'The connection did not answer after the computer woke.'
+
+/** The same after this computer's network changed. */
+export const NETWORK_DEAD_LINE = 'The connection did not answer after the network changed.'
 
 /** Where a failed attempt leaves a host: what its line says, read for what the window offers. */
 export function failedState(error: Error, startsAtSignIn: boolean): RemoteHostConnection {
@@ -122,8 +142,14 @@ export interface RemoteHostLinks {
 }
 
 export interface RemoteHostLinksDeps {
-  /** Main's connection to `host`, pinning its key at the first connection. */
-  start: (host: RemoteHost) => Promise<LocalHost>
+  /**
+   * Main's connection to `host`, pinning its key at the first connection.
+   * `signal` ends it while it has not connected, which rejects; `started` is
+   * told once its bridge is running.
+   */
+  start: (host: RemoteHost, trying: { signal: AbortSignal; started: () => void }) => Promise<LocalHost>
+  /** Whether this device has pinned `host`'s key already. */
+  pinned: (host: RemoteHost) => boolean
   /** A page's own bridge to `host`, whose bytes go to `data`. */
   openBridge: (host: RemoteHost, data: (bytes: Uint8Array) => void) => PageBridge
   /** Removes a forgotten host's client folder. */
@@ -159,6 +185,10 @@ export interface RemoteHostLinksDeps {
    * when each host's link is checked.
    */
   onWake?: (listener: () => void) => void
+  /** Calls its listener each time this computer's network addresses change (`network-watch.ts`). */
+  onNetworkChange?: (listener: () => void) => void
+  /** The clock, in ms, the steps of a connection are timed on. */
+  now: () => number
   log: (line: string) => void
   setTimeout: (run: () => void, ms: number) => unknown
   clearTimeout: (timer: unknown) => void
@@ -166,6 +196,8 @@ export interface RemoteHostLinksDeps {
 
 interface Entry {
   host: RemoteHost
+  /** What the log calls it. */
+  called: string
   link: HostLink
   pages: PageLinks
   /** The running sessions this device started there, as the host last said. */
@@ -189,6 +221,8 @@ export function createRemoteHostLinks(deps: RemoteHostLinksDeps): RemoteHostLink
   let quitting = false
   /** The hosts as `hostsChanged` was last told them, as JSON; null before the first `sync`. */
   let recorded: string | null = null
+  /** Each host's number in the log, by id, in the order they were first linked. */
+  const numbers = new Map<string, number>()
   /** The connections a wake's `host:ping` is waiting on: a second wake starts no second check. */
   const checking = new WeakSet<HostConnection>()
 
@@ -208,23 +242,61 @@ export function createRemoteHostLinks(deps: RemoteHostLinksDeps): RemoteHostLink
       const own = await connection.request('host:deviceSessions', null)
       if (entry.link.current() === connection) entry.own = own
     } catch (error) {
-      deps.log(`host: ${entry.host.name} did not say which sessions this device started (${(error as Error).message})`)
+      deps.log(`host: ${entry.called} did not say which sessions this device started (${(error as Error).message})`)
+    }
+  }
+
+  /**
+   * One try to reach a host: main's connection and, once its key is pinned,
+   * the window's bridge beside it, started with main's own and ended with a
+   * try that fails.
+   */
+  const connect = async (entry: Entry, signal: AbortSignal): Promise<LocalHost> => {
+    // Asked before main's bridge runs: that one pins the key of a new host.
+    const beside = deps.pinned(entry.host)
+    const asked = deps.now()
+    let running: number | null = null
+    const took = (from: number): string => `${Math.round(deps.now() - from)} ms`
+    try {
+      const connected = await deps.start(entry.host, {
+        signal,
+        started: () => {
+          running = deps.now()
+          deps.log(`host: ${entry.called}: its bridge started after ${took(asked)}`)
+          if (beside) entry.pages.prepare()
+        }
+      })
+      deps.log(`host: ${entry.called}: logged in and welcomed after ${took(running ?? asked)}`)
+      entry.pages.prepared()
+      return connected
+    } catch (error) {
+      entry.pages.discard()
+      deps.log(
+        signal.aborted
+          ? `host: ${entry.called}: the try was ended after ${took(running ?? asked)}`
+          : `host: ${entry.called}: the try failed after ${took(running ?? asked)}`
+      )
+      throw error
     }
   }
 
   const open = (host: RemoteHost, connected: LocalHost | null = null): Entry => {
     // Filled in below: the link's callbacks reach the entry they belong to.
-    const entry = { host, own: [], subscriptions: [], attached: null } as unknown as Entry
+    const number = numbers.get(host.id) ?? numbers.size + 1
+    numbers.set(host.id, number)
+    const called = `remote host ${number}`
+    const entry = { host, called, own: [], subscriptions: [], attached: null } as unknown as Entry
     // The connection the add already made is the link's first; every later
     // one is its own.
     let first = connected
     entry.link = createHostLink({
-      start: () => {
+      start: ({ signal }) => {
         const adopted = first
         first = null
-        return adopted !== null ? Promise.resolve(adopted) : deps.start(entry.host)
+        return adopted !== null ? Promise.resolve(adopted) : connect(entry, signal)
       },
-      name: host.name,
+      name: called,
+      reason: (error) => failureForLog(entry.host.transport, error),
       onAttemptFailed: (error) => setState(entry, failedState(error, atSignIn.has(entry.host.id))),
       log: deps.log,
       setTimeout: deps.setTimeout,
@@ -233,7 +305,7 @@ export function createRemoteHostLinks(deps: RemoteHostLinksDeps): RemoteHostLink
     entry.pages = createPageLinks({
       appVersion: deps.appVersion,
       ...(deps.deviceName !== undefined ? { deviceName: deps.deviceName } : {}),
-      name: host.name,
+      name: called,
       isFlotiPage: deps.isFlotiPage,
       // A page connects only while main is connected; it never makes main try.
       ready: () =>
@@ -243,9 +315,12 @@ export function createRemoteHostLinks(deps: RemoteHostLinksDeps): RemoteHostLink
       howEnded: () => ({ planned: entry.link.endedOnPurpose(), restarts: false }),
       openBridge: (data) => deps.openBridge(entry.host, data),
       nextConnection: deps.nextConnection,
-      log: deps.log
+      log: deps.log,
+      setTimeout: deps.setTimeout,
+      clearTimeout: deps.clearTimeout,
+      now: deps.now
     })
-    entry.link.onConnected(async (connection) => {
+    entry.link.onConnected((connection) => {
       for (const subscription of entry.subscriptions) subscription.unsubscribe()
       const refresh = (): void => void refreshOwn(entry, connection)
       const ignore = (): void => undefined
@@ -257,7 +332,8 @@ export function createRemoteHostLinks(deps: RemoteHostLinksDeps): RemoteHostLink
         connection.subscribe('session:activity', { snapshot: activity, event: activity, error: ignore }),
         connection.subscribe('session:exit', { event: refresh, error: ignore })
       ]
-      await refreshOwn(entry, connection)
+      // Not waited for: the window can connect meanwhile.
+      refresh()
       void connection.ended.then(() => {
         // Dropped, not let go of: nothing there ended, and it is tried again.
         if (!entry.link.endedOnPurpose()) setState(entry, { state: 'retrying' })
@@ -279,14 +355,14 @@ export function createRemoteHostLinks(deps: RemoteHostLinksDeps): RemoteHostLink
   }
 
   /**
-   * After a wake: asks a connected host `host:ping` and lets go of its link
-   * when nothing comes back within `WAKE_CHECK_MS`; a host waiting to try
-   * again tries at once.
+   * After a wake or a change of network: asks a connected host `host:ping`
+   * and lets go of its link when nothing comes back within `WAKE_CHECK_MS`,
+   * its pages hearing `deadLine`; any other host tries at once.
    */
-  const checkAwake = (entry: Entry): void => {
+  const check = (entry: Entry, deadLine: string): void => {
     const connection = entry.link.current()
     if (connection === null) {
-      entry.link.reconnectNow()
+      entry.link.tryNow()
       return
     }
     if (checking.has(connection)) return
@@ -304,17 +380,19 @@ export function createRemoteHostLinks(deps: RemoteHostLinksDeps): RemoteHostLink
       deps.clearTimeout(timer)
       checking.delete(connection)
       if (alive || quitting || entries.get(entry.host.id) !== entry || entry.link.current() !== connection) return
-      deps.log(`host: ${entry.host.name} did not answer within ${WAKE_CHECK_MS} ms of the computer waking; connecting again`)
+      deps.log(`host: ${entry.called} did not answer within ${WAKE_CHECK_MS} ms of a wake or a change of network; connecting again`)
       // The pages first, so each hears the end before main's link says it is back.
-      entry.pages.drop(WAKE_DEAD_LINE)
+      entry.pages.drop(deadLine)
       entry.link.drop()
     })
   }
 
-  deps.onWake?.(() => {
+  const checkAll = (deadLine: string): void => {
     if (quitting) return
-    for (const entry of entries.values()) checkAwake(entry)
-  })
+    for (const entry of entries.values()) check(entry, deadLine)
+  }
+  deps.onWake?.(() => checkAll(WAKE_DEAD_LINE))
+  deps.onNetworkChange?.(() => checkAll(NETWORK_DEAD_LINE))
 
   const forget = (entry: Entry, removeFolder: boolean): void => {
     entries.delete(entry.host.id)
@@ -323,11 +401,11 @@ export function createRemoteHostLinks(deps: RemoteHostLinksDeps): RemoteHostLink
     for (const subscription of entry.subscriptions) subscription.unsubscribe()
     entry.attached?.stop()
     void (async () => {
-      await entry.pages.stop()
-      await entry.link.release()
+      // Together: a try in flight has a bridge in each, and both end now.
+      await Promise.all([entry.pages.stop(), entry.link.release()])
       if (removeFolder) await deps.forget(entry.host)
     })().catch((error: unknown) => {
-      deps.log(`host: forgetting ${entry.host.name} did not finish (${(error as Error).message})`)
+      deps.log(`host: forgetting ${entry.called} did not finish (${(error as Error).message})`)
     })
   }
 

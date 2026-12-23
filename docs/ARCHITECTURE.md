@@ -286,7 +286,13 @@ means it is not showing.
   over the user's own `ssh -o BatchMode=yes <target>`, the command they
   gave, or `wsl.exe -d <distro>` (on this PC, or through ssh to a Windows
   host), one link per host and one page link per host for each window
-  (`hostLink:open` names it). Floti adds no ssh option, never skips a
+  (`hostLink:open` names it). A first connection runs alone, since it pins the
+  host's key. Once a key is pinned, main starts the window's bridge as its own
+  starts (`PageLinks.prepare`) and hands it over when its own is welcomed, so
+  the window waits for one login; when main's fails, that bridge ends with it
+  and only main's failure is shown. A window's connection that ends
+  while main's stays up is made again by the window (`remoteHosts.ts`), with
+  the same waits. Floti adds no ssh option, never skips a
   host-key check, reads or writes nothing under `~/.ssh` and holds no SSH
   secret: a transport that needs a password or a key accepted fails with its
   last line, and the fix is `ssh <target>` in a terminal. A window's page
@@ -297,8 +303,9 @@ means it is not showing.
   nothing is approved or typed on the host. A drop ends nothing there;
   Remove ends the link and removes the host's client folder, and ends
   nothing on the host.
-- When the computer wakes or its screen is unlocked (`powerMonitor`
-  `resume` and `unlock-screen`), main asks each connected host `host:ping`
+- When the computer wakes, its screen is unlocked (`powerMonitor`
+  `resume` and `unlock-screen`) or its network addresses change
+  (`network-watch.ts`, which reads them every 2 s), main asks each connected host `host:ping`
   over its own link, one check per connection at a time (`remote.ts`). Any
   answer within 3 s, a refusal included, leaves the link alone. With none,
   the transport died while the computer slept, which ssh can take minutes to
@@ -307,8 +314,11 @@ means it is not showing.
   each of those bridges with every process it started on this computer
   (`treeKill`, so a ProxyCommand under ssh goes too; the host is on the
   other end and is never one), and reconnects as after any drop, so the host shows as reconnecting until it
-  is back. A host already waiting to try again tries at once. Nothing is
-  added to the transport and nothing branches on the OS.
+  is back. A host already waiting to try again tries at once, and a try in
+  flight is ended with its processes and made again. Between tries main waits
+  at most 15 s (`shared/host/reconnect.ts`). Main's log numbers the hosts and
+  says how long each step of a connection took, naming no host, user or
+  address. Nothing is added to the transport and nothing branches on the OS.
 - The link starts nothing itself. `floti connect`, which the transport runs
   on the host's computer, starts the host there when none answers, as the
   OS's startup rule says (`HostStartup::on_connect` in
