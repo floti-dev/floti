@@ -39,9 +39,17 @@ export interface PageCallsPorts {
   readonly answer: (id: number, answer: CallAnswer) => void
   /** A call failed because the host is away. */
   readonly offline: () => void
+  /** The page is what the user has before them: no other page, sheet or app is over it. */
+  readonly inFront: () => boolean
+  /** When the user last closed the plugin's ask for a secret, epoch ms, until it may ask again. */
+  readonly secretRefusedAt: () => number | null
+  /** It asks again, after a tap. */
+  readonly secretAskedAgain: () => void
 }
 
 const NEEDS_TAP: ReadonlySet<string> = new Set(['sessions.start', 'open'])
+/** What puts something before the user, which only the page they are looking at may. */
+const NEEDS_FRONT: ReadonlySet<string> = new Set(['tabs.open', 'open', 'sessions.start', 'secrets.request'])
 
 /** When each plugin of a host last opened a link. */
 const linkOpened = new WeakMap<object, Map<string, number>>()
@@ -82,6 +90,10 @@ export class PageCalls {
       if (NEEDS_TAP.has(method) && !this.#taps.take(touch)) {
         throw new Refused('not-allowed', `floti.${method} needs a tap the user just made in the page`)
       }
+      if (NEEDS_FRONT.has(method) && !this.#ports.inFront()) {
+        throw new Refused('not-allowed', `floti.${method} needs the page to be the one on the screen`)
+      }
+      if (method === 'secrets.request') this.#askSecret(touch)
       if (method === 'tabs.open' || method === 'open') {
         if (method === 'open') this.#open(args)
         else this.#openTab(args)
@@ -93,6 +105,16 @@ export class PageCalls {
       return
     }
     void this.#ask(id, method, args)
+  }
+
+  /** The user said no to this once. A page that asks again without being asked to would ask until they gave in. */
+  #askSecret(touch: Touch): void {
+    const refusedAt = this.#ports.secretRefusedAt()
+    if (refusedAt === null) return
+    if (touch.tapped <= refusedAt || !this.#taps.take(touch)) {
+      throw new Refused('not-allowed', 'the user closed this; floti.secrets.request needs a new tap in the page')
+    }
+    this.#ports.secretAskedAgain()
   }
 
   /** The page called it off, or went away. */

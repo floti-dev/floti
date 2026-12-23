@@ -106,12 +106,14 @@ describe('the wrapper page', () => {
     const { said, send, hello, page, touch } = wrapper()
     send(OPEN)
     hello()
-    page().say({ t: 'call', id: 7, method: 'open', args: ['x'], active: true, plugin: 'other' })
+    vi.setSystemTime(5000)
+    page().say({ t: 'call', id: 7, method: 'open', args: ['x'], active: true, at: 1, plugin: 'other' })
     touch(true)
+    vi.setSystemTime(5700)
     page().say({ t: 'call', id: 8, method: 'open', args: ['y'] })
     expect(said.filter(({ t }) => t === 'call')).toEqual([
-      { t: 'call', id: 1, method: 'open', args: ['x'], active: false },
-      { t: 'call', id: 2, method: 'open', args: ['y'], active: true }
+      { t: 'call', id: 1, method: 'open', args: ['x'], active: false, at: 5000 },
+      { t: 'call', id: 2, method: 'open', args: ['y'], active: true, at: 5700 }
     ])
     send({ t: 'result', id: 2, ok: true, value: 'done' })
     send({ t: 'result', id: 2, ok: true, value: 'again' })

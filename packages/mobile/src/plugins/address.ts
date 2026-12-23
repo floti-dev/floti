@@ -8,11 +8,13 @@ const HOST_LABEL = /^[a-z0-9]{1,63}$/
 export type Surface = 'panel' | 'tab'
 
 export const isPluginId = (id: unknown): id is string => typeof id === 'string' && PLUGIN_ID.test(id)
+/** As the app makes a host's id (`runtime/hosts.ts`), which is a label of its pages' origins too. */
+export const isHostId = (id: unknown): id is HostId => typeof id === 'string' && HOST_LABEL.test(id)
 export const isPageName = (name: unknown): name is string => typeof name === 'string' && PAGE_NAME.test(name)
 
 /** One origin for each plugin on each host, under a name that never resolves (RFC 6761). */
 export function androidOrigin(host: HostId, plugin: string): string {
-  if (!HOST_LABEL.test(host) || !isPluginId(plugin)) throw new Error('No origin can be made of these names')
+  if (!isHostId(host) || !isPluginId(plugin)) throw new Error('No origin can be made of these names')
   return `https://${plugin}.${host}.floti-plugin.invalid`
 }
 
@@ -38,6 +40,6 @@ export function linkTo({ hostId, plugin, surface, name }: PageAddress): string {
 /** What `linkTo` made of a page, or null. Any app may send a link, so it names a page and nothing more. */
 export function readLink(link: string): PageAddress | null {
   const [, hostId, plugin, surface, name, rest] = /^floti:\/\/plugin\/([^/?#]+)\/([^/?#]+)\/([^/?#]+)\/([^/?#]+)(.*)$/.exec(link) ?? []
-  if (hostId === undefined || !HOST_LABEL.test(hostId) || !isPluginId(plugin) || !isPageName(name) || rest !== '') return null
+  if (!isHostId(hostId) || !isPluginId(plugin) || !isPageName(name) || rest !== '') return null
   return surface === 'panel' || surface === 'tab' ? { hostId, plugin, surface, name } : null
 }

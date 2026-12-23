@@ -13,7 +13,9 @@ import type { PageProps } from '../navigation/types'
 import { useHostPlugins } from '../plugins'
 import { PluginIcon } from '../plugins/PluginIcon'
 import type { Ask, HostPlugins } from '../plugins/plugins'
+import { SETTLES_MS } from '../plugins/taps'
 import type { Host } from '../runtime/types'
+import { clock } from '../session/clock'
 import { makeStyles, radius, space } from '../theme'
 
 /**
@@ -64,6 +66,12 @@ function useTakenBack({ ask, plugins, onClose }: AskedProps<'session'> | AskedPr
   }, [there, answering])
 }
 
+/** Whether the sheet has been up for long enough that a press on it was meant for it. */
+function useSettled(): () => boolean {
+  const [since] = useState(clock.now)
+  return () => clock.now() - since >= SETTLES_MS
+}
+
 function Start(props: AskedProps<'session'> & { onStarted: (sessionId: number) => void }) {
   const { ask, plugins, host, onClose, onStarted } = props
   const styles = useStyles()
@@ -73,7 +81,9 @@ function Start(props: AskedProps<'session'> & { onStarted: (sessionId: number) =
   const [refusal, setRefusal] = useState<string | null>(null)
   useTakenBack(props, starting || refusal !== null)
   useEffect(() => () => plugins.sessionRefused(ask.requestId), [plugins, ask])
+  const settled = useSettled()
   const start = () => {
+    if (!settled()) return
     setStarting(true)
     plugins.startSession(ask.requestId, gridFor(width, height)).then(
       (id) => (id === null ? onClose() : onStarted(id)),
@@ -83,13 +93,13 @@ function Start(props: AskedProps<'session'> & { onStarted: (sessionId: number) =
       }
     )
   }
-  const program = ask.backendName ?? 'Claude Code'
   return (
     <Sheet title={`${plugin?.name ?? ask.plugin} asks to start a session`} mark={<PluginIcon icon={plugin?.icon ?? null} />}>
       <Island>
+        {ask.name !== '' && <Fact label="Name" value={ask.name} />}
         <Fact label="Host" value={host.name} />
         <Fact label="Folder" value={ask.cwd} />
-        <Fact label="Program" value={program} />
+        <Fact label="Program" value={ask.backendName ?? 'Claude Code'} />
       </Island>
       {ask.prompt !== '' && (
         <View style={styles.message}>
@@ -103,19 +113,7 @@ function Start(props: AskedProps<'session'> & { onStarted: (sessionId: number) =
           </ScrollView>
         </View>
       )}
-      {refusal === null ? (
-        <Text size="small" tone="fgMuted">
-          Runs{' '}
-          <Text size="small" tone="fgMuted" mono>
-            {ask.program ?? program}
-          </Text>{' '}
-          in{' '}
-          <Text size="small" tone="fgMuted" mono>
-            {ask.cwd}
-          </Text>
-          {ask.prompt === '' ? ` on ${host.name}.` : ` on ${host.name} and types this as its first message.`}
-        </Text>
-      ) : (
+      {refusal !== null && (
         <Text size="secondary" tone="danger" accessibilityLiveRegion="polite" selectable>
           {refusal}
         </Text>
@@ -142,13 +140,14 @@ function Secret(props: AskedProps<'secret'>) {
   const [refusal, setRefusal] = useState<string | null>(null)
   const { state, failure } = useSecrets(plugins, host)
   useTakenBack(props, saving)
-  // However the sheet goes, the page is told what there is by then.
-  useEffect(() => () => plugins.secretAnswered(ask.requestId), [plugins, ask])
+  // However the sheet goes, but for a value that was saved, it is a no.
+  useEffect(() => () => plugins.secretRefused(ask.requestId), [plugins, ask])
   const stored = state?.secrets.find(({ key }) => key === ask.key)
   const name = plugin?.name ?? ask.plugin
   const off = saving || state?.available !== true || (value === '' && !stored)
+  const settled = useSettled()
   const save = () => {
-    if (off) return
+    if (off || !settled()) return
     setSaving(true)
     setRefusal(null)
     const secret = {
@@ -157,7 +156,11 @@ function Secret(props: AskedProps<'secret'>) {
       hosts: [...new Set([...(stored?.hosts ?? []), ...ask.hosts])],
       plugins: [...new Set([...(stored?.plugins ?? []), ask.plugin])]
     }
-    plugins.host.request('secrets:save', secret).then(onClose, (error: unknown) => {
+    const saved = () => {
+      plugins.secretSaved(ask.requestId)
+      onClose()
+    }
+    plugins.host.request('secrets:save', secret).then(saved, (error: unknown) => {
       setSaving(false)
       setRefusal(whyFailed(error, host))
     })

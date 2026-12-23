@@ -17,18 +17,15 @@ export function PluginsScreen() {
   const styles = useStyles()
   const hosts = useAllPlugins()
   const lists = usePluginLists()
-  const some = lists.some(({ plugins }) => mobilePagesOf(plugins).length > 0)
-  const none = !some && lists.every(({ asOf }) => asOf !== null)
+  const none = lists.every(({ plugins, asOf }) => asOf !== null && mobilePagesOf(plugins).length === 0)
   return (
     <TabPage title="Plugins">
       {hosts.map((each) => (
         <HostPages key={each.host.id} plugins={each} />
       ))}
-      {(some || none) && (
+      {none && (
         <Text size="small" tone="fgSubtle" style={styles.note}>
-          {some
-            ? 'A plugin’s page shows here when the plugin marks it for the phone.'
-            : 'None of your hosts has a plugin page for the phone.'}
+          None of your hosts has a plugin page for the phone. A plugin’s page shows here when the plugin marks it for the phone.
         </Text>
       )}
     </TabPage>
@@ -76,9 +73,11 @@ function PageRow({ hostId, page, live }: { hostId: string; page: MobilePage; liv
         <Text size="strong" numberOfLines={1}>
           {title}
         </Text>
-        <Text size="meta" tone="fgSubtle" numberOfLines={1}>
-          {plugin.name}
-        </Text>
+        {plugin.name !== title && (
+          <Text size="meta" tone="fgSubtle" numberOfLines={1}>
+            {plugin.name}
+          </Text>
+        )}
       </View>
       {badge !== null && (
         <View style={styles.badge}>

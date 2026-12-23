@@ -34,13 +34,14 @@ export type FromWrapper =
   | { readonly t: 'ready' }
   /** The page is drawn, or did not load, or ended. */
   | { readonly t: 'page'; readonly state: 'shown' | 'notLoaded' | 'ended' }
-  /** `id` is the wrapper's, never used twice. `active` is whether the user touched the page a moment ago, by the browser. */
+  /** `id` is the wrapper's, never used twice. `active` is whether the user touched the page a moment ago, by the browser, `at` the wrapper's own time, epoch ms. */
   | {
       readonly t: 'call'
       readonly id: number
       readonly method: string
       readonly args: readonly unknown[]
       readonly active: boolean
+      readonly at: number
     }
   /** The page called it off, or went away. */
   | { readonly t: 'cancel'; readonly id: number }

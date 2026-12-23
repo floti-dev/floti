@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PluginInfo, PluginUiRequest } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Cell } from '../runtime/store'
-import { FakeClock, HOST, settle } from '../runtime/testkit'
+import { FakeClock, HOST, settle, START } from '../runtime/testkit'
 import type { HostRuntime } from '../runtime/types'
 import type { PageCalls } from './calls'
 import type { FileStore } from './files'
@@ -21,7 +21,7 @@ const plugin = (id: string, more: Partial<PluginInfo> = {}): PluginInfo =>
 
 /** A host whose events the test sends. */
 function host() {
-  const hearing = new Map<string, { snapshot?: (value: unknown) => void; event: (value: unknown) => void }>()
+  const hearing = new Map<string, { snapshot?: (value: unknown) => void; event: (value: unknown) => void; refused?: (why: string) => void }>()
   const asked: [string, unknown][] = []
   const state = new Cell({ state: 'online' })
   const runtime = {
@@ -43,7 +43,13 @@ function host() {
     hearing,
     list: (plugins: PluginInfo[]) => hearing.get('plugins:changed')?.event(plugins),
     ask: (request: Partial<PluginUiRequest>) => hearing.get('plugins:ui')?.event(request),
-    away: () => state.set({ state: 'connecting' })
+    away: () => state.set({ state: 'connecting' }),
+    /** As the app's channels do: who is refused is not told of it again. */
+    refuse: () => {
+      const listener = hearing.get('plugins:changed')
+      hearing.delete('plugins:changed')
+      listener?.refused?.('unknown channel')
+    }
   }
 }
 
@@ -51,12 +57,16 @@ function app(on = host(), kept: KeptList | null = null) {
   const hosts = new Cell<readonly HostRuntime[]>([on.runtime])
   const gone: string[] = []
   const files = { remove: async (_host: string, id?: string) => void gone.push(`files ${id ?? 'all'}`) }
-  const save = vi.fn(async () => {})
+  const save = vi.fn(async (_host: string, _list: KeptList) => {})
+  const phone = { forgets: true }
   const plugins = new Plugins(hosts, {
     clock: new FakeClock(),
     lists: { load: async () => kept, save, remove: async () => void gone.push('list') },
     files: files as unknown as FileStore,
-    forget: async (_host, id) => void gone.push(`stored ${id}`),
+    forget: async (_host, id) => {
+      if (!phone.forgets) throw new Error('it did not')
+      gone.push(`stored ${id}`)
+    },
     shortcuts: {
       pinned: async () => [`floti://plugin/${HOST.id}/tasks/panel/main`, `floti://plugin/${HOST.id}/tasks-too/panel/main`],
       disable: async (links) => void gone.push(...links)
@@ -70,7 +80,7 @@ function app(on = host(), kept: KeptList | null = null) {
     const event = vi.fn()
     return { calls, event, close: mine.open({ plugin: id, calls: calls as unknown as PageCalls, event }) }
   }
-  return { on, hosts, gone, plugins, mine, open, save }
+  return { on, hosts, gone, plugins, mine, open, save, phone }
 }
 
 const SECRET: PluginUiRequest = { kind: 'secret', requestId: 'r1', plugin: 'tasks', key: 'token', hosts: [] }
@@ -92,7 +102,7 @@ describe('the plugins of a host', () => {
   })
 
   it('are there from what is kept, and live once the host says so', async () => {
-    const { on, mine, plugins, save } = app(host(), { asOf: 5, plugins: [plugin('tasks')] })
+    const { on, mine, plugins, save } = app(host(), { asOf: 5, plugins: [plugin('tasks')], stored: [] })
     await settle()
     expect(mine.list.get()).toMatchObject({ asOf: 5, current: false })
     on.list([plugin('tasks'), plugin('notes')])
@@ -106,9 +116,75 @@ describe('the plugins of a host', () => {
     const { on, gone } = app()
     await settle()
     on.list([plugin('tasks'), plugin('off'), plugin('broken')])
-    on.list([plugin('off', { enabled: false }), plugin('broken', { id: null })])
+    on.list([plugin('off', { enabled: false }), plugin('broken', { id: null, error: 'it is not JSON' })])
     await settle()
     expect(gone).toEqual(['files tasks', 'stored tasks', `floti://plugin/${HOST.id}/tasks/panel/main`])
+  })
+
+  it('are known by their folder once their manifest cannot be read, and leave nothing when that goes', async () => {
+    const { on, gone, save } = app()
+    await settle()
+    on.list([plugin('tasks')])
+    on.list([plugin('tasks', { id: '../..', error: 'its id is wrong' })])
+    await settle()
+    expect(gone).toEqual([])
+    on.list([])
+    await settle()
+    expect(gone.slice(0, 2)).toEqual(['files tasks', 'stored tasks'])
+    expect(save.mock.lastCall?.[1].stored).toEqual([])
+  })
+
+  it.each(['../..', '..', '.', '', '/data/data', 'C:\\Users', 'a/b'])('have nothing deleted by an id that is none: %j', async (id) => {
+    const stored = [{ path: '/plugins/bad', id }]
+    const { on, hosts, gone } = app(host(), { asOf: 5, plugins: [], stored })
+    await settle()
+    on.list([plugin(id, { path: '/plugins/one', error: 'its id is wrong' }), plugin(id, { path: '/plugins/two' })])
+    on.list([])
+    await settle()
+    expect(gone).toEqual([])
+    hosts.set([])
+    await settle()
+    expect(gone.filter((each) => each.startsWith('stored') || each.startsWith('files'))).toEqual(['files all'])
+  })
+
+  it('are deleted once their pages are closed, and again when it failed', async () => {
+    const { on, gone, open, phone } = app()
+    await settle()
+    on.list([plugin('tasks')])
+    const page = open('tasks')
+    phone.forgets = false
+    on.list([])
+    await settle()
+    expect(gone).toEqual([])
+    page.close()
+    await settle()
+    expect(gone).not.toContain('stored tasks')
+    phone.forgets = true
+    on.list([])
+    await settle()
+    expect(gone).toContain('stored tasks')
+  })
+
+  it('stay when they are back before their page is closed', async () => {
+    const { on, gone, open } = app()
+    await settle()
+    on.list([plugin('tasks')])
+    const page = open('tasks')
+    on.list([])
+    on.list([plugin('tasks')])
+    page.close()
+    await settle()
+    expect(gone).toEqual([])
+  })
+
+  it('are asked for again on the next connection of a host that would not say', async () => {
+    const { on, mine } = app()
+    await settle()
+    on.refuse()
+    expect(mine.list.get()).toMatchObject({ plugins: [], current: true })
+    on.away()
+    on.list([plugin('tasks')])
+    expect(mine.list.get()).toMatchObject({ plugins: [{ id: 'tasks' }], current: true })
   })
 
   it('go with the host the user removes', async () => {
@@ -119,8 +195,13 @@ describe('the plugins of a host', () => {
     await settle()
     expect(plugins.hosts.get()).toEqual([])
     expect(on.hearing.size).toBe(0)
-    expect(gone.slice(0, 3)).toEqual(['list', 'files all', 'stored tasks'])
-    expect(gone).toHaveLength(5)
+    expect(gone).toEqual([
+      'list',
+      'files all',
+      `floti://plugin/${HOST.id}/tasks/panel/main`,
+      `floti://plugin/${HOST.id}/tasks-too/panel/main`,
+      'stored tasks'
+    ])
   })
 })
 
@@ -148,6 +229,25 @@ describe('what a host asks for a page', () => {
     mine.sessionRefused('r2')
     expect(await mine.startSession('r2', { cols: 40, rows: 30 })).toBeNull()
     expect(on.asked).toEqual([['plugins:session', { requestId: 'r2', start: true, cols: 40, rows: 30 }]])
+  })
+
+  it('is refused for all a plugin asks at once, and for what was on its way', async () => {
+    const { on, mine, open } = app()
+    await settle()
+    open('tasks', ['secrets.request'])
+    open('notes', ['secrets.request'])
+    on.ask(SECRET)
+    on.ask({ ...SECRET, requestId: 'r3' })
+    on.ask({ ...SECRET, requestId: 'r4', plugin: 'notes' })
+    mine.secretRefused('r1')
+    on.ask({ ...SECRET, requestId: 'r5' })
+    expect(mine.asks.get().map(({ requestId }) => requestId)).toEqual(['r4'])
+    expect(on.asked.map(([, payload]) => payload)).toEqual(['r1', 'r3', 'r5'].map((requestId) => ({ requestId })))
+    expect([mine.secretRefusedAt('tasks'), mine.secretRefusedAt('notes')]).toEqual([START, null])
+    mine.secretAskedAgain('tasks')
+    on.ask({ ...SECRET, requestId: 'r6' })
+    mine.secretSaved('r6')
+    expect(mine.secretRefusedAt('tasks')).toBeNull()
   })
 
   it('is over when the host takes it back, or goes', async () => {

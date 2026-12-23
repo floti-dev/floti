@@ -70,7 +70,10 @@ export function PluginPage(props: PluginPageProps) {
           navigation.navigate('Plugin', { hostId, plugin, surface: 'tab', name: opened.name, params: opened.params, title: opened.title }),
         openLink: (url) => void Linking.openURL(url).catch(() => {}),
         answer: (id, answer) => send({ t: 'result', id, ...answer }),
-        offline: () => latest.current.onOffline()
+        offline: () => latest.current.onOffline(),
+        inFront: () => navigation.isFocused() && AppState.currentState === 'active',
+        secretRefusedAt: () => plugins.secretRefusedAt(plugin),
+        secretAskedAgain: () => plugins.secretAskedAgain(plugin)
       })
   )
   useEffect(
@@ -84,7 +87,7 @@ export function PluginPage(props: PluginPageProps) {
 
   // Each message is taken by itself, and they are heard in the order they came.
   const heard = useRef(Promise.resolve())
-  const hear = (id: number, taps: number, at: number) => {
+  const hear = (id: number, tapped: number) => {
     const taking = view.current?.take(id).catch(() => null) ?? null
     heard.current = heard.current.then(async () => {
       const bytes = await taking
@@ -105,7 +108,7 @@ export function PluginPage(props: PluginPageProps) {
         case 'title':
           return latest.current.onTitle(message.title)
         case 'call':
-          return calls.call(message.id, message.method, message.args, { active: message.active, taps, at })
+          return calls.call(message.id, message.method, message.args, { active: message.active, at: message.at, tapped })
         case 'cancel':
           return calls.cancel(message.id)
       }
@@ -127,7 +130,7 @@ export function PluginPage(props: PluginPageProps) {
       style={StyleSheet.absoluteFill}
       page={page}
       onAsked={({ nativeEvent: { id, path: asked } }) => void answer(id, asked).catch(() => {})}
-      onSaid={({ nativeEvent: { id, taps, at } }) => hear(id, taps, at)}
+      onSaid={({ nativeEvent: { id, tapped } }) => hear(id, tapped)}
       onStopped={() => latest.current.onState('ended')}
     />
   )

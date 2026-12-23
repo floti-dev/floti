@@ -11,9 +11,8 @@ export interface Asked {
 export interface Said {
   /** What to `take` the message by, once. */
   readonly id: number
-  /** The view's own count of the user's taps on it, and when the message came, in ms since the phone started. */
-  readonly taps: number
-  readonly at: number
+  /** When the view last saw the user tap it, epoch ms, or 0. */
+  readonly tapped: number
 }
 
 /** The view's own methods. */

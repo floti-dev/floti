@@ -39,6 +39,7 @@ type Asks = Pick<HostRuntime, 'id' | 'request' | 'host'>
 export class PageFiles {
   #kept: Promise<Kept | null> | null = null
   #fetching: Promise<void> | null = null
+  #over = false
 
   constructor(
     private readonly host: Asks,
@@ -71,6 +72,11 @@ export class PageFiles {
     }
   }
 
+  /** Keeps nothing more: the plugin is gone, and what was kept of it with it. */
+  end(): void {
+    this.#over = true
+  }
+
   /** Keeps every file of the pages at `contentHash`, for when the host is away. Asked again while it does so, it does it once. */
   fetchAhead(contentHash: string): Promise<void> {
     return (this.#fetching ??= this.#fetch(contentHash).finally(() => (this.#fetching = null)))
@@ -94,12 +100,13 @@ export class PageFiles {
         continue
       }
       const file = await this.#ask(path)
-      if (file.status !== 200 || file.body.length !== bytes) return
+      if (this.#over || file.status !== 200 || file.body.length !== bytes) return
       await this.store.write(id, this.plugin, sha256, file.body)
       had.set(sha256, (files[path] = { sha256, contentType: file.contentType }))
     }
     // What was read is of this hash only if the pages did not change meanwhile.
     if ((await this.host.request('plugins:files', { plugin: this.plugin })).contentHash !== contentHash) return
+    if (this.#over) return
     const kept = { contentHash, files }
     await this.store.keep(id, this.plugin, kept)
     this.#kept = Promise.resolve(kept)

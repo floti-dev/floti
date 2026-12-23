@@ -1654,8 +1654,9 @@ hand and a small screen need:
   those that answer a prompt first.
 - **The Plugins tab** lists the pages plugins mark for a phone, under their
   host. A row has the plugin's icon on a raised 34 square, the page's name over
-  the plugin's, and a badge in accent-soft. A host that is away has its rows at
-  half strength, and they still open.
+  the plugin's unless they are the same, and a badge in accent-soft. A host that
+  is away has its rows at half strength, and they still open. What the tab is for
+  is said only while it is empty.
 - **A plugin's page** has the screen under Floti's header, which says "Plugin ·
   Host" and has at most two of the page's own actions; more go in its menu, over
   Reload page and Add to home screen. Until the page has painted, the canvas is
@@ -1663,8 +1664,9 @@ hand and a small screen need:
   under the line that its host is away, which says so. A page that stopped or
   did not load says which, with Reload.
 - **What a plugin asks for** is a sheet in Floti's words, with the plugin's icon
-  before its title: a session with its host, folder, program and first message,
-  or a secret with where it may be sent. Closing it is a no.
+  before its title: a session with its name, host, folder, program and first
+  message, or a secret with where it may be sent. Closing it is a no. Start and
+  Save take no press in the first 500 ms.
 - **A switch** is a hairline track with a knob. On, its edge is the accent and its
   ground accent-soft.
 - **Motion** is 180 ms in place and 320 ms for a page or a sheet, on one curve

@@ -2,6 +2,7 @@ import { File, Directory, Paths } from 'expo-file-system'
 import * as SecureStore from 'expo-secure-store'
 import type { LastStart } from '../launch/draft'
 import type { FileStore, Kept } from '../plugins/files'
+import { folderNames, isUnder } from '../plugins/folder'
 import type { KeptList } from '../plugins/plugins'
 import type { HostBook, SavedHost, SessionsCache } from '../runtime/ports'
 import type { HostId, HostSessions } from '../runtime/types'
@@ -79,7 +80,16 @@ export const lastStarts = filesIn<LastStart>('starts')
 export const pluginLists = filesIn<KeptList>('plugin-lists')
 
 const KEPT = 'kept.json'
-const pluginFolder = (host: HostId, ...plugin: string[]) => new Directory(Paths.document, 'plugins', host, ...plugin)
+
+/** The folder of `plugin`, or of all that is kept of `host`'s. It throws for one that is not strictly under its parent. */
+function pluginFolder(host: HostId, plugin?: string): Directory {
+  const names = folderNames(host, plugin)
+  const all = new Directory(Paths.document, 'plugins')
+  const folder = new Directory(all, ...names)
+  const parent = plugin === undefined ? all : new Directory(all, host)
+  if (!isUnder(folder.uri, parent.uri)) throw new Error('This is no folder of a plugin')
+  return folder
+}
 
 /** Page files under the hash of what is in them, in one folder for each plugin of each host. */
 export const pluginFiles: FileStore = {
@@ -104,7 +114,7 @@ export const pluginFiles: FileStore = {
     for (const file of folder.list()) if (!named.has(file.name)) file.delete()
   },
   async remove(host, plugin) {
-    const folder = plugin === undefined ? pluginFolder(host) : pluginFolder(host, plugin)
+    const folder = pluginFolder(host, plugin)
     if (folder.exists) folder.delete()
   }
 }

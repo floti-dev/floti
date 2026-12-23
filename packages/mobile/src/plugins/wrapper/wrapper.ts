@@ -88,7 +88,7 @@ export function installWrapper(win: Window, app: AppPort): void {
         const call = ++lastCall
         calls.set(call, id)
         inPage.set(id, call)
-        tell({ t: 'call', id: call, method, args, active: win.navigator.userActivation?.isActive === true })
+        tell({ t: 'call', id: call, method, args, active: win.navigator.userActivation?.isActive === true, at: Date.now() })
         return
       }
       case 'cancel': {

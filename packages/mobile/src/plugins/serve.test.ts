@@ -62,6 +62,11 @@ describe("a page's runtime", () => {
     )
   })
 
+  it('takes out a word of the page for looking names up ahead', () => {
+    const html = withRuntime(`<head><meta http-equiv="X-DNS-Prefetch-Control" content="on"><META content=on http-equiv=x-dns-prefetch-control></head>`, boot)
+    expect(html).not.toMatch(/dns-prefetch/i)
+  })
+
   it('leaves a width of its own, and needs no head and no html', () => {
     expect(withRuntime('<html><head><meta name="viewport" content="x"></head></html>', boot)).not.toContain('viewport-fit')
     expect(withRuntime('<!doctype html><p>', boot)).toMatch(/^<!doctype html><html data-touch><meta .*<\/script><p>$/)

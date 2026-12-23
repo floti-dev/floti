@@ -15,7 +15,8 @@
 //!
 //! The Android emulator reaches it at 10.0.2.2. Every line on standard input
 //! is an `authorized_keys` line to let in, which is how the phone's key gets
-//! there; it stops, leaving nothing behind, when standard input closes.
+//! there, unless it is `plugin add <folder>` or `plugin remove <folder>`, which
+//! the host does; it stops, leaving nothing behind, when standard input closes.
 
 #[allow(dead_code, reason = "the tests use more of it")]
 #[path = "../tests/support/mod.rs"]
@@ -102,6 +103,14 @@ async fn main() {
     );
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
+        if let Some(folder) = line.strip_prefix("plugin add ") {
+            world.add_plugin(Path::new(folder)).await;
+            continue;
+        }
+        if let Some(folder) = line.strip_prefix("plugin remove ") {
+            world.remove_plugin(Path::new(folder)).await;
+            continue;
+        }
         let mut keys = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

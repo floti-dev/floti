@@ -21,7 +21,9 @@ use floti_host::testkit::{RunningHost, TestClient, TestDirs, node, path_without_
 use floti_mobile_core::floti::SYSTEM_LINE;
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
-use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
+use floti_protocol::channels::plugins::{
+    PluginAddRequest, PluginRemoveRequest, PluginsAdd, PluginsRemove,
+};
 use floti_protocol::channels::sessions::{
     EnqueueMessageRequest, SessionEnqueue, SessionStart, StartSessionRequest,
 };
@@ -127,6 +129,19 @@ impl World {
             .await
             .expect("add a plugin");
         assert!(added.error.is_none(), "{:?}", added.error);
+    }
+
+    /// Has the host run the plugin in `folder` no more.
+    #[allow(dead_code, reason = "the proof host uses it")]
+    pub async fn remove_plugin(&self, folder: &Path) {
+        self.client()
+            .await
+            .request::<PluginsRemove>(&PluginRemoveRequest {
+                path: folder.to_string_lossy().into_owned(),
+                delete_secrets: Vec::new(),
+            })
+            .await
+            .expect("remove a plugin");
     }
 
     /// Starts a session of the fake Claude Code in a folder named `folder`.

@@ -15,8 +15,8 @@ const PLUGIN = {
   }
 } as unknown as PluginInfo
 
-const tapped = (taps: number, at = 0): Touch => ({ active: true, taps, at })
-const NO_TAP: Touch = { active: false, taps: 0, at: 0 }
+const tapped = (when: number, at = when): Touch => ({ active: true, at, tapped: when })
+const NO_TAP: Touch = { active: false, at: 0, tapped: 0 }
 
 function page(plugin: PluginInfo | null = PLUGIN) {
   const state = new Cell<HostState>({ state: 'online', welcome: WELCOME })
@@ -26,6 +26,7 @@ function page(plugin: PluginInfo | null = PLUGIN) {
   const opened: PageOpening[] = []
   const links: string[] = []
   const offline = { times: 0 }
+  const phone = { inFront: true, refusedAt: null as number | null }
   const calls = new PageCalls({
     host: {
       state,
@@ -39,9 +40,12 @@ function page(plugin: PluginInfo | null = PLUGIN) {
     openPage: (opening) => opened.push(opening),
     openLink: (url) => links.push(url),
     answer: (id, answer) => void answers.set(id, answer),
-    offline: () => void offline.times++
+    offline: () => void offline.times++,
+    inFront: () => phone.inFront,
+    secretRefusedAt: () => phone.refusedAt,
+    secretAskedAgain: () => void (phone.refusedAt = null)
   })
-  return { calls, state, clock, asked, answers, opened, links, offline }
+  return { calls, state, clock, asked, answers, opened, links, offline, phone }
 }
 
 const code = (answer: CallAnswer | undefined) => (answer && !answer.ok ? answer.code : 'ok')
@@ -125,11 +129,58 @@ describe('what needs a tap', () => {
 
   it('is let through again by a key press later, which is no tap', async () => {
     const { calls, asked } = page()
-    calls.call(1, 'sessions.start', [{}], tapped(1, 0))
-    calls.call(2, 'sessions.start', [{}], tapped(1, 5000))
-    calls.call(3, 'sessions.start', [{}], tapped(1, 5001))
+    calls.call(1, 'sessions.start', [{}], tapped(0, 1))
+    calls.call(2, 'sessions.start', [{}], tapped(0, 5001))
+    calls.call(3, 'sessions.start', [{}], tapped(0, 5002))
     await settle()
     expect(asked).toHaveLength(2)
+  })
+
+  it('goes by when the page asked, however late that is heard', async () => {
+    const { calls, asked } = page()
+    calls.call(1, 'sessions.start', [{}], tapped(100, 110))
+    // Asked in the same act, and heard after the next tap.
+    calls.call(2, 'sessions.start', [{}], { active: true, at: 120, tapped: 9000 })
+    await settle()
+    expect(asked).toHaveLength(1)
+    calls.call(3, 'sessions.start', [{}], tapped(9000, 9010))
+    await settle()
+    expect(asked).toHaveLength(2)
+  })
+})
+
+describe('what puts something before the user', () => {
+  it.each([
+    ['tabs.open', ['view']],
+    ['open', ['https://example.com']],
+    ['sessions.start', [{}]],
+    ['secrets.request', ['token']]
+  ])('is refused to a page that is not in front: %s', async (method, args) => {
+    const { calls, asked, answers, opened, links, phone } = page()
+    phone.inFront = false
+    calls.call(1, method, args, tapped(1))
+    await settle()
+    expect(code(answers.get(1))).toBe('not-allowed')
+    expect([asked, opened, links]).toEqual([[], [], []])
+    phone.inFront = true
+    calls.call(2, method, args, tapped(2))
+    await settle()
+    expect(answers.get(2)?.ok ?? asked.length === 1).toBe(true)
+  })
+
+  it('asks for a secret unasked once, and after a no only for a new tap', async () => {
+    const { calls, asked, answers, phone } = page()
+    calls.call(1, 'secrets.request', ['token'], NO_TAP)
+    await settle()
+    expect(asked).toHaveLength(1)
+    phone.refusedAt = 1000
+    calls.call(2, 'secrets.request', ['token'], NO_TAP)
+    calls.call(3, 'secrets.request', ['token'], tapped(900, 1100))
+    expect([code(answers.get(2)), code(answers.get(3))]).toEqual(['not-allowed', 'not-allowed'])
+    calls.call(4, 'secrets.request', ['token'], tapped(1200))
+    await settle()
+    expect(asked).toHaveLength(2)
+    expect(phone.refusedAt).toBeNull()
   })
 })
 

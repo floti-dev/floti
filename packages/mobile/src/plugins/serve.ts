@@ -84,9 +84,11 @@ export async function serve(
 /**
  * The page with the runtime's two tags at the top of its `<head>`, so the
  * bridge is there before the plugin's first line runs. It is told that it is
- * under a finger, and is as wide as the phone unless it says itself.
+ * under a finger, and is as wide as the phone unless it says itself. A tag
+ * that would have the browser look up the names it links to is taken out.
  */
-export function withRuntime(html: string, boot: string): string {
+export function withRuntime(given: string, boot: string): string {
+  const html = given.replace(/<meta\s[^>]*x-dns-prefetch-control[^>]*>/gi, '')
   const attribute = boot.replace(/&/g, '&amp;').replace(/'/g, '&#39;').replace(/</g, '&lt;')
   const viewport = /<meta\s[^>]*name\s*=\s*["']?viewport\b/i.test(html)
     ? ''

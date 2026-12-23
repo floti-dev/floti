@@ -24,6 +24,16 @@ export interface PluginList {
 export interface KeptList {
   readonly asOf: number
   readonly plugins: readonly PluginInfo[]
+  readonly stored: readonly Stored[]
+}
+
+/**
+ * A plugin that may have something on the phone, by the id its pages went by.
+ * Its folder on the host is what it is known by once its manifest cannot be read.
+ */
+export interface Stored {
+  readonly path: string
+  readonly id: string
 }
 
 export interface PluginsPorts {
@@ -87,6 +97,15 @@ export class HostPlugins {
   readonly #files = new Map<string, PageFiles>()
   readonly #stops: (() => void)[] = []
   #hearing: Subscription[] = []
+  #following: Subscription | null = null
+  /** The host would not say, on the connection there is. */
+  #refused = false
+  #stored: readonly Stored[] = []
+  readonly #forgetting = new Set<string>()
+  /** Who waits for a page to close. */
+  readonly #closing = new Set<() => void>()
+  /** When the user last closed the ask of each plugin for a secret. */
+  readonly #secretsRefused = new Map<string, number>()
   #stopped = false
 
   constructor(
@@ -101,23 +120,36 @@ export class HostPlugins {
       return null
     })
     if (this.#stopped) return
-    if (kept) this.list.set({ ...kept, current: false })
-    const following = this.host.subscribe('plugins:changed', null, {
-      snapshot: (plugins) => this.#take(plugins),
-      event: (plugins) => this.#take(plugins),
-      // A host from before plugins has none.
-      refused: () => this.list.set({ plugins: [], asOf: this.ports.clock.now(), current: true })
-    })
+    if (kept) {
+      this.#stored = kept.stored
+      this.list.set({ plugins: kept.plugins, asOf: kept.asOf, current: false })
+    }
+    this.#follow()
     this.#stops.push(
-      () => following.unsubscribe(),
+      () => this.#following?.unsubscribe(),
       this.host.state.subscribe(() => {
         if (this.host.state.get().state === 'online') return
         const list = this.list.get()
         if (list.current) this.list.set({ ...list, current: false })
         // The host let go of them with the connection.
         this.asks.set([])
+        // It is asked again on the next: it may be a newer host by then.
+        if (this.#refused) this.#follow()
       })
     )
+  }
+
+  #follow(): void {
+    this.#refused = false
+    this.#following = this.host.subscribe('plugins:changed', null, {
+      snapshot: (plugins) => this.#take(plugins),
+      event: (plugins) => this.#take(plugins),
+      // A host from before plugins has none.
+      refused: () => {
+        this.#refused = true
+        this.list.set({ plugins: [], asOf: this.ports.clock.now(), current: true })
+      }
+    })
   }
 
   stop(): void {
@@ -143,12 +175,49 @@ export class HostPlugins {
     return () => {
       page.calls.end()
       if (this.#pages.delete(page) && this.#pages.size === 0) this.#hear(false)
+      for (const closed of [...this.#closing]) closed()
     }
   }
 
-  /** The user's answer to a secret's dialog, once what was typed is saved or they gave it up. */
-  secretAnswered(requestId: string): void {
-    if (!this.#settle(requestId)) return
+  /** Resolves once no page of `plugin` is open, which could store something again. */
+  #closed(plugin: string): Promise<void> {
+    const open = () => [...this.#pages].some((page) => page.plugin === plugin)
+    if (!open()) return Promise.resolve()
+    return new Promise((resolve) => {
+      const closed = () => {
+        if (open()) return
+        this.#closing.delete(closed)
+        resolve()
+      }
+      this.#closing.add(closed)
+    })
+  }
+
+  /** What the page asked for is saved. */
+  secretSaved(requestId: string): void {
+    if (this.#settle(requestId)) this.#answerSecret(requestId)
+  }
+
+  /** The user will not give it. That is the answer to all the plugin asks for, until a tap in it asks again. */
+  secretRefused(requestId: string): void {
+    const ask = this.asks.get().find((each) => each.requestId === requestId)
+    if (!ask) return
+    this.#secretsRefused.set(ask.plugin, this.ports.clock.now())
+    for (const each of this.asks.get()) {
+      if (each.kind === 'secret' && each.plugin === ask.plugin && this.#settle(each.requestId)) this.#answerSecret(each.requestId)
+    }
+  }
+
+  secretRefusedAt(plugin: string): number | null {
+    return this.#secretsRefused.get(plugin) ?? null
+  }
+
+  secretAskedAgain(plugin: string): void {
+    this.#secretsRefused.delete(plugin)
+  }
+
+  /** Has the host look what there is now. */
+  #answerSecret(requestId: string): void {
     this.host.request('plugins:answer', { requestId }).catch(() => {})
   }
 
@@ -197,61 +266,107 @@ export class HostPlugins {
     this.asks.set([...this.asks.get(), request])
     // The host asks here only for a page of this app. One that is not waiting for it did not ask.
     const method = request.kind === 'secret' ? 'secrets.request' : 'sessions.start'
-    if ([...this.#pages].some(({ plugin, calls }) => plugin === request.plugin && calls.waitsFor(method))) return
-    if (request.kind === 'secret') this.secretAnswered(request.requestId)
-    else this.sessionRefused(request.requestId)
+    const asked = [...this.#pages].some(({ plugin, calls }) => plugin === request.plugin && calls.waitsFor(method))
+    if (request.kind === 'session') {
+      if (!asked) this.sessionRefused(request.requestId)
+      // One for a secret may still have been on its way as the user refused another.
+    } else if ((!asked || this.#secretsRefused.has(request.plugin)) && this.#settle(request.requestId)) {
+      this.#answerSecret(request.requestId)
+    }
   }
 
   #take(plugins: readonly PluginInfo[]): void {
-    const before = this.list.get().plugins
-    const asOf = this.ports.clock.now()
-    this.list.set({ plugins, asOf, current: true })
-    // Known by its folder too: a manifest that cannot be read now names no id.
-    const there = new Set(plugins.flatMap(({ id, path }) => [id, path]))
-    const gone = before.flatMap(({ id, path }) => (id !== null && !there.has(id) && !there.has(path) ? [id] : []))
-    void this.#save({ asOf, plugins })
-    for (const plugin of gone) void this.#forget(plugin)
+    this.list.set({ plugins, asOf: this.ports.clock.now(), current: true })
+    const known = [...this.#stored]
+    for (const { path, id, error } of plugins) {
+      if (error !== null || !isPluginId(id) || known.some((each) => each.path === path && each.id === id)) continue
+      known.push({ path, id })
+    }
+    const here = new Set(known.filter((each) => this.#isThere(each)).map(({ id }) => id))
+    // A folder that is gone while its plugin is there from another is nothing to remember.
+    this.#stored = known.filter((each) => this.#isThere(each) || !here.has(each.id))
+    void this.#save()
+    for (const { id } of this.#stored) if (!here.has(id)) void this.#forget(id)
   }
 
-  async #save(list: KeptList): Promise<void> {
+  /** Whether the host still has the plugin: one that cannot be read now is there while its folder is. */
+  #isThere({ path, id }: Stored): boolean {
+    const now = this.list.get().plugins.find((plugin) => plugin.path === path)
+    return now !== undefined && (now.error !== null || now.id === id)
+  }
+
+  async #save(): Promise<void> {
+    const { plugins, asOf } = this.list.get()
+    if (asOf === null || this.#stopped) return
     try {
-      await this.ports.lists.save(this.host.id, list)
+      await this.ports.lists.save(this.host.id, { asOf, plugins, stored: this.#stored })
     } catch (error) {
       this.ports.log('saving a plugin list', error)
     }
   }
 
+  /** Deletes all there is of a plugin that is gone. What fails is tried again with the host's next list. */
   async #forget(plugin: string): Promise<void> {
-    const { files, forget, log } = this.ports
-    this.#files.delete(plugin)
+    if (!isPluginId(plugin) || this.#forgetting.has(plugin)) return
+    this.#forgetting.add(plugin)
+    try {
+      await this.#closed(plugin)
+      const isBack = () => this.#stored.some((each) => each.id === plugin && this.#isThere(each))
+      if (this.#stopped || isBack()) return
+      if (!(await this.#delete(plugin)) || this.#stopped) return
+      this.#stored = this.#stored.filter((each) => each.id !== plugin || this.#isThere(each))
+      await this.#save()
+    } finally {
+      this.#forgetting.delete(plugin)
+    }
+  }
+
+  /** Answers whether all of it is gone. */
+  async #delete(plugin: string): Promise<boolean> {
     const { id } = this.host
-    await files.remove(id, plugin).catch((error: unknown) => log('removing a plugin’s files', error))
-    await forget(id, plugin).catch((error: unknown) => log('removing what a plugin stored', error))
-    await disableUnder(this.ports, id, plugin)
+    this.#files.get(plugin)?.end()
+    this.#files.delete(plugin)
+    this.#secretsRefused.delete(plugin)
+    const files = await this.#tried('removing a plugin’s files', () => this.ports.files.remove(id, plugin))
+    const stored = await this.#tried('removing what a plugin stored', () => this.ports.forget(id, plugin))
+    const links = await this.#tried('turning off a shortcut', () => disableUnder(this.ports, id, plugin))
+    return files && stored && links
+  }
+
+  async #tried(what: string, act: () => Promise<void>): Promise<boolean> {
+    try {
+      await act()
+      return true
+    } catch (error) {
+      this.ports.log(what, error)
+      return false
+    }
   }
 
   /** The user removed the host, and everything of its plugins goes with it. */
   async remove(): Promise<void> {
     this.stop()
-    const { lists, files, forget, log } = this.ports
+    const { lists, files, forget } = this.ports
     const { id } = this.host
-    const plugins = this.list.get().plugins.flatMap((plugin) => (plugin.id === null ? [] : [plugin.id]))
-    await lists.remove(id).catch((error: unknown) => log('removing a plugin list', error))
-    await files.remove(id).catch((error: unknown) => log('removing plugin files', error))
-    for (const plugin of plugins) await forget(id, plugin).catch((error: unknown) => log('removing what a plugin stored', error))
-    await disableUnder(this.ports, id)
+    for (const each of this.#files.values()) each.end()
+    // It may be removed before what was kept of it is read.
+    const kept = await lists.load(id).catch(() => null)
+    const plugins = new Set([...this.#stored, ...(kept?.stored ?? [])].map((each) => each.id).filter(isPluginId))
+    await this.#tried('removing a plugin list', () => lists.remove(id))
+    await this.#tried('removing plugin files', () => files.remove(id))
+    await this.#tried('turning off a shortcut', () => disableUnder(this.ports, id))
+    for (const plugin of plugins) {
+      await this.#closed(plugin)
+      await this.#tried('removing what a plugin stored', () => forget(id, plugin))
+    }
   }
 }
 
 /** Turns off the home screen's links to a plugin that is gone, or to every one of a host that is. */
-async function disableUnder({ shortcuts, log }: PluginsPorts, host: HostId, plugin?: string): Promise<void> {
+async function disableUnder({ shortcuts }: PluginsPorts, host: HostId, plugin?: string): Promise<void> {
   const under = `floti://plugin/${host}/${plugin === undefined ? '' : `${plugin}/`}`
-  try {
-    const links = (await shortcuts.pinned()).filter((link) => link.startsWith(under))
-    if (links.length > 0) await shortcuts.disable(links)
-  } catch (error) {
-    log('turning off a shortcut', error)
-  }
+  const links = (await shortcuts.pinned()).filter((link) => link.startsWith(under))
+  if (links.length > 0) await shortcuts.disable(links)
 }
 
 /** Every host's plugins, following the hosts as they come and go. */

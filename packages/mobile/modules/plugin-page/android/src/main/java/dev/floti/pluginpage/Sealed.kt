@@ -104,7 +104,9 @@ internal fun response(status: Int, contentType: String, body: ByteArray, policy:
   val headers = mapOf(
     "Content-Security-Policy" to policy,
     "X-Content-Type-Options" to "nosniff",
-    "Cache-Control" to "no-store"
+    "Cache-Control" to "no-store",
+    // Once it is off the browser takes no page's word to turn it on.
+    "X-DNS-Prefetch-Control" to "off"
   )
   val type = contentType.substringBefore(';').trim()
   val charset = contentType.substringAfter("charset=", "").trim().ifEmpty { null }

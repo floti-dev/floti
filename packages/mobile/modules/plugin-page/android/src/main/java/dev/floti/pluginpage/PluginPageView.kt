@@ -3,7 +3,6 @@ package dev.floti.pluginpage
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
-import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.webkit.RenderProcessGoneDetail
@@ -58,7 +57,7 @@ class PluginPageView(context: Context, appContext: AppContext) : ExpoView(contex
   private val said = HashMap<Int, ByteArray>()
   private var waiting = 0L
   private var lastSaid = 0
-  private var taps = 0
+  private var tapped = 0L
 
   @Volatile private var ended = false
 
@@ -108,7 +107,7 @@ class PluginPageView(context: Context, appContext: AppContext) : ExpoView(contex
         context,
         object : GestureDetector.SimpleOnGestureListener() {
           override fun onSingleTapUp(event: MotionEvent): Boolean {
-            taps += 1
+            tapped = System.currentTimeMillis()
             return false
           }
         }
@@ -131,7 +130,7 @@ class PluginPageView(context: Context, appContext: AppContext) : ExpoView(contex
     if (waiting > WAITING_BYTES) return stop()
     val id = ++lastSaid
     said[id] = message
-    onSaid(mapOf("id" to id, "taps" to taps, "at" to SystemClock.elapsedRealtime().toDouble()))
+    onSaid(mapOf("id" to id, "tapped" to tapped.toDouble()))
   }
 
   private inner class Client(private val page: Page) : WebViewClient() {
