@@ -8,7 +8,7 @@
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::Duration;
 
-use floti_protocol::channel::{RequestChannel, to_payload};
+use floti_protocol::channel::RequestChannel;
 use floti_protocol::channels::host::HostPing;
 use floti_protocol::message::Welcome;
 use floti_protocol::noise::{KEY_LEN, KeyPair, PrivateKey, PublicKey};
@@ -26,6 +26,7 @@ use crate::listeners::{
     serve_states, serve_stream, serve_subscription,
 };
 use crate::mailbox::{Sender, mailbox};
+use crate::packed::{Packed, from_json};
 use crate::router::Router;
 use crate::session::{HostKey, Incoming, Outgoing, SendError, Unfinished, handshake, say_hello};
 use crate::ssh::{SshSession, SshSigner, SshTarget, fingerprint};
@@ -303,20 +304,16 @@ impl Connection {
         self.steps.times()
     }
 
-    /// Calls the request channel `channel` with `payload_json` and answers
-    /// its response, both as JSON. A channel that takes nothing takes `null`.
-    pub async fn request(
-        &self,
-        channel: String,
-        payload_json: String,
-    ) -> Result<String, RequestError> {
-        let payload = from_json(&payload_json)?;
+    /// Calls the request channel `channel` with `payload` and answers its
+    /// response. A channel that takes nothing takes `null`.
+    pub async fn request(&self, channel: String, payload: Packed) -> Result<Packed, RequestError> {
+        let payload = payload.into_payload().map_err(bad_payload)?;
         let answered = self
             .shared
             .with(|router| router.request(channel, payload))
             .ok_or(RequestError::Closed)?;
         let answer = answered.await.map_err(|_| RequestError::Closed)??;
-        serde_json::to_string(&answer).map_err(bad_payload)
+        Packed::of(answer).map_err(bad_payload)
     }
 
     /// Follows the event channel `channel`, and on a keyed one the topic
@@ -330,7 +327,11 @@ impl Connection {
         key_json: Option<String>,
         listener: Arc<dyn SubscriptionListener>,
     ) -> Result<Arc<Subscription>, RequestError> {
-        let key = key_json.as_deref().map(from_json).transpose()?;
+        let key = key_json
+            .as_deref()
+            .map(from_json)
+            .transpose()
+            .map_err(bad_payload)?;
         let (handle, updates) = self
             .shared
             .with(|router| router.subscribe(channel, key))
@@ -354,7 +355,7 @@ impl Connection {
         params_json: String,
         listener: Arc<dyn StreamListener>,
     ) -> Result<Arc<Stream>, RequestError> {
-        let params = from_json(&params_json)?;
+        let params = from_json(&params_json).map_err(bad_payload)?;
         let (stream, incoming) = self
             .shared
             .with(|router| router.open_stream(channel, params))
@@ -793,15 +794,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn from_json(json: &str) -> Result<Payload, RequestError> {
-    let value: serde_json::Value = serde_json::from_str(json).map_err(bad_payload)?;
-    to_payload(&value).map_err(bad_payload)
-}
-
-fn bad_payload(error: impl std::fmt::Display) -> RequestError {
-    RequestError::BadPayload {
-        reason: error.to_string(),
-    }
+fn bad_payload(reason: String) -> RequestError {
+    RequestError::BadPayload { reason }
 }
 
 #[cfg(test)]

@@ -1,12 +1,13 @@
 import { useIsFocused } from '@react-navigation/native'
-import { type ReactNode, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Keyboard, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '../components/Button'
+import { Empty } from '../components/Empty'
+import { Loading } from '../components/Loading'
 import { STATE_TONES, STATE_WORDS } from '../components/Marks'
 import { PageHeader } from '../components/PageHeader'
-import { Spinner } from '../components/Spinner'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
 import { calledOf, isLive } from '../hosts/home'
@@ -212,43 +213,6 @@ function NoConversation({ phase, online, live, ended, session, onTerminal }: NoC
   )
 }
 
-/** Told only after a moment: most conversations are there before it. */
-function Loading() {
-  const styles = useStyles()
-  const [late, setLate] = useState(false)
-  useEffect(() => clock.after(300, () => setLate(true)), [])
-  return <View style={styles.empty}>{late && <Spinner size={22} />}</View>
-}
-
-interface EmptyProps {
-  title: string
-  children?: string
-  detail?: string | undefined
-  action?: ReactNode
-}
-
-function Empty({ title, children, detail, action }: EmptyProps) {
-  const styles = useStyles()
-  return (
-    <View style={styles.empty}>
-      <Text size="strong" style={styles.centered}>
-        {title}
-      </Text>
-      {children !== undefined && (
-        <Text size="secondary" tone="fgMuted" style={styles.centered}>
-          {children}
-        </Text>
-      )}
-      {detail !== undefined && (
-        <Text size="meta" tone="fgSubtle" mono style={styles.centered}>
-          {detail}
-        </Text>
-      )}
-      {action !== undefined && <View style={styles.action}>{action}</View>}
-    </View>
-  )
-}
-
 /** Where a session is, after a dot for what it is doing: null for one that is not known as it is now. */
 function Place({ session, children }: { session: HostSession | null; children: string }) {
   const styles = useStyles()
@@ -333,9 +297,6 @@ const useStyles = makeStyles(({ colors }) => ({
   hidden: { opacity: 0 },
   ended: { paddingTop: 14 },
   onItsWay: { paddingHorizontal: space.lg, paddingBottom: space.lg },
-  empty: { flex: 1, alignItems: 'center', gap: space.md, paddingTop: 56, paddingHorizontal: space.xxl },
-  action: { alignItems: 'center' },
-  centered: { textAlign: 'center', maxWidth: 420 },
   place: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   placeText: { flexShrink: 1 },
   dot: { width: 6, height: 6, borderRadius: 3 }

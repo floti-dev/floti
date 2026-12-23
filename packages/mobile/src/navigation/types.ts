@@ -1,9 +1,12 @@
 import { type NavigationProp, type NavigatorScreenParams, useNavigation } from '@react-navigation/native'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
+import type { PageAddress } from '../plugins/address'
+import type { Params } from '../plugins/calls'
 import type { HostAddress, HostId } from '../runtime/types'
 
 export type TabParams = {
   Sessions: undefined
+  Plugins: undefined
   Settings: undefined
 }
 
@@ -16,6 +19,12 @@ export type RootParams = {
   NewSession: undefined
   /** What can be done with a session, in a sheet over its page. */
   SessionMenu: { hostId: HostId; sessionId: number }
+  /** One page of a plugin: `params` and `title` are of one that another page opened. */
+  Plugin: PageAddress & { params?: Params; title?: string | null }
+  /** What can be done with a plugin's page, in a sheet over it: `page` names the one on the screen. */
+  PluginMenu: PageAddress & { page: number; title: string; pinnable: boolean }
+  /** What a plugin's page asks the user for, in a sheet over it. */
+  PluginAsk: { hostId: HostId; requestId: string }
   AddHost: undefined
   /** A host being added, tried for the first time. */
   Connecting: { name: string; address: HostAddress }

@@ -21,12 +21,16 @@ use floti_host::testkit::{RunningHost, TestClient, TestDirs, node, path_without_
 use floti_mobile_core::floti::SYSTEM_LINE;
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
+use floti_protocol::channels::plugins::{
+    PluginAddRequest, PluginRemoveRequest, PluginsAdd, PluginsRemove,
+};
 use floti_protocol::channels::sessions::{
     EnqueueMessageRequest, SessionEnqueue, SessionStart, StartSessionRequest,
 };
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId, MethodKind, MethodSet};
+use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::process::ChildStdin;
@@ -98,6 +102,46 @@ impl World {
     /// The folder of the user who signs in, and the computer's `ProgramData`.
     pub fn key_folders(&self) -> [PathBuf; 2] {
         [self.dirs.home.clone(), program_data(self.dirs.root())]
+    }
+
+    /// The folder of a plugin with `manifest` and `files`, for a host to add.
+    pub fn plugin_folder(&self, manifest: &Value, files: &[(&str, &[u8])]) -> PathBuf {
+        let name = manifest["id"].as_str().expect("a plugin's id");
+        let folder = self.dirs.plugin_folder(name, &manifest.to_string(), &[]);
+        for (path, content) in files {
+            let path = folder.join(path);
+            std::fs::create_dir_all(path.parent().expect("a file's folder"))
+                .expect("create a plugin's folder");
+            std::fs::write(path, content).expect("write a plugin's file");
+        }
+        folder
+    }
+
+    /// Has the host run the plugin in `folder`.
+    #[allow(dead_code, reason = "the proof host uses it")]
+    pub async fn add_plugin(&self, folder: &Path) {
+        let added = self
+            .client()
+            .await
+            .request::<PluginsAdd>(&PluginAddRequest {
+                path: folder.to_string_lossy().into_owned(),
+            })
+            .await
+            .expect("add a plugin");
+        assert!(added.error.is_none(), "{:?}", added.error);
+    }
+
+    /// Has the host run the plugin in `folder` no more.
+    #[allow(dead_code, reason = "the proof host uses it")]
+    pub async fn remove_plugin(&self, folder: &Path) {
+        self.client()
+            .await
+            .request::<PluginsRemove>(&PluginRemoveRequest {
+                path: folder.to_string_lossy().into_owned(),
+                delete_secrets: Vec::new(),
+            })
+            .await
+            .expect("remove a plugin");
     }
 
     /// Starts a session of the fake Claude Code in a folder named `folder`.

@@ -1,12 +1,18 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
-import { DefaultTheme, NavigationContainer, type Theme as NavigationTheme } from '@react-navigation/native'
+import { createNavigationContainerRef, DefaultTheme, NavigationContainer, type Theme as NavigationTheme } from '@react-navigation/native'
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@react-navigation/native-stack'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
+import { Linking } from 'react-native'
 import { useStore, useHosts } from '../hosts'
+import { readLink } from '../plugins/address'
+import { pageKey } from '../plugins/open'
 import { ConnectingScreen } from '../screens/ConnectingScreen'
 import { AddHostScreen, EditHostScreen } from '../screens/HostFormScreens'
 import { HostScreen, KeyScreen, RemoveHostSheet } from '../screens/HostScreens'
 import { NewSessionSheet } from '../screens/NewSessionSheet'
+import { PluginAskSheet } from '../screens/PluginAskSheet'
+import { PluginMenuSheet, PluginScreen } from '../screens/PluginScreens'
+import { PluginsScreen } from '../screens/PluginsScreen'
 import { SessionMenuSheet } from '../screens/SessionMenuSheet'
 import { SessionsScreen } from '../screens/SessionsScreen'
 import { SettingsScreen } from '../screens/SettingsScreen'
@@ -18,11 +24,24 @@ import type { RootParams, TabParams } from './types'
 
 const Stack = createNativeStackNavigator<RootParams>()
 const Tab = createBottomTabNavigator<TabParams>()
+const navigation = createNavigationContainerRef<RootParams>()
+
+/** Opens the page a link names, as the home screen's do. Any app may send one, so it opens a page and does nothing in it. */
+function follow(link: string | null | undefined) {
+  const page = link ? readLink(link) : null
+  if (page) navigation.navigate('Plugin', page)
+}
 
 export function Navigation() {
   const theme = useTheme()
   const reducedMotion = useReducedMotion()
   const look = useMemo(() => navigationTheme(theme), [theme])
+  useEffect(() => {
+    const listening = Linking.addEventListener('url', ({ url }) => {
+      if (navigation.isReady()) follow(url)
+    })
+    return () => listening.remove()
+  }, [])
   const sheet: NativeStackNavigationOptions = {
     presentation: 'formSheet',
     animation: reducedMotion ? 'none' : 'slide_from_bottom',
@@ -31,7 +50,12 @@ export function Navigation() {
     contentStyle: { backgroundColor: theme.colors.surface }
   }
   return (
-    <NavigationContainer theme={look}>
+    <NavigationContainer
+      ref={navigation}
+      theme={look}
+      // The link the app was started with.
+      onReady={() => void Linking.getInitialURL().then(follow, () => {})}
+    >
       <Stack.Navigator
         screenOptions={{
           headerShown: false,
@@ -43,6 +67,9 @@ export function Navigation() {
       >
         <Stack.Screen name="Tabs" component={Tabs} />
         <Stack.Screen name="Session" component={SessionScreen} />
+        <Stack.Screen name="Plugin" component={PluginScreen} getId={({ params }) => pageKey(params)} />
+        <Stack.Screen name="PluginMenu" component={PluginMenuSheet} options={sheet} />
+        <Stack.Screen name="PluginAsk" component={PluginAskSheet} options={sheet} />
         <Stack.Screen name="AddHost" component={AddHostScreen} />
         <Stack.Screen name="Connecting" component={ConnectingScreen} />
         <Stack.Screen name="Host" component={HostScreen} />
@@ -62,6 +89,7 @@ function Tabs() {
   return (
     <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
       <Tab.Screen name="Sessions" component={SessionsScreen} />
+      <Tab.Screen name="Plugins" component={PluginsScreen} />
       <Tab.Screen name="Settings" component={SettingsScreen} />
     </Tab.Navigator>
   )

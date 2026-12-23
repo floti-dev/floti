@@ -8,7 +8,7 @@ import { isLive } from '../hosts/home'
 import { makeStyles, space, TOUCH, type } from '../theme'
 import type { TabParams } from './types'
 
-const ICONS: Record<keyof TabParams, IconName> = { Sessions: 'terminal', Settings: 'gear' }
+const ICONS: Record<keyof TabParams, IconName> = { Sessions: 'terminal', Plugins: 'plug', Settings: 'gear' }
 
 export function TabBar({ state, navigation }: BottomTabBarProps) {
   const styles = useStyles()

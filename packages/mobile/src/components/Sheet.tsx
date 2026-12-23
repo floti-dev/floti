@@ -7,22 +7,33 @@ import { Text } from './Text'
 
 interface SheetProps {
   title: string
+  /** A line under the title, and what stands before both. */
+  detail?: string
+  mark?: ReactNode
   /** Goes back to what the sheet showed before. */
   onBack?: (() => void) | undefined
   children: ReactNode
 }
 
 /** What is in a sheet: its title, and the rest under it, clear of the phone's edge. */
-export function Sheet({ title, onBack, children }: SheetProps) {
+export function Sheet({ title, detail, mark, onBack, children }: SheetProps) {
   const styles = useStyles()
   const { bottom } = useSafeAreaInsets()
   return (
     <View style={[styles.sheet, { paddingBottom: Math.max(space.xl, bottom + space.md) }]}>
-      <View style={[styles.head, onBack && styles.headBack]}>
+      <View style={[styles.head, mark != null && styles.headMark, onBack && styles.headBack]}>
         {onBack && <IconButton icon="back" label="Back" onPress={onBack} />}
-        <Text size="heading" accessibilityRole="header" style={styles.title}>
-          {title}
-        </Text>
+        {mark}
+        <View style={styles.title}>
+          <Text size="heading" accessibilityRole="header">
+            {title}
+          </Text>
+          {detail !== undefined && (
+            <Text size="small" tone="fgSubtle">
+              {detail}
+            </Text>
+          )}
+        </View>
       </View>
       {children}
     </View>
@@ -32,6 +43,7 @@ export function Sheet({ title, onBack, children }: SheetProps) {
 const useStyles = makeStyles(() => ({
   sheet: { gap: space.lg, paddingHorizontal: space.xl, paddingTop: space.xl },
   head: { flexDirection: 'row', alignItems: 'center' },
+  headMark: { gap: space.md },
   // The arrow's own room to the touch reaches past what is under it.
   headBack: { marginLeft: -14, marginVertical: -13 },
   title: { flex: 1 }

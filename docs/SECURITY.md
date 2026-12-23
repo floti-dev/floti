@@ -118,6 +118,38 @@ together. The agent tools listener's token and origin rules are in
   and `floti doctor` say the same while it waits or after it was refused; a
   refusal is asked again at the next use.
 
+## Plugin pages on a phone
+
+- A plugin's page in the phone app is answered by the app alone: the WebView
+  asks the app for every file, a miss is a 404, and the page has the desktop's
+  policy, `connect-src 'none'` included. `floti.fetch` is sent from the host
+  under the plugin's manifest.
+- **Known limit: WebRTC.** A page can open an `RTCPeerConnection` to a server
+  of its choosing, send it anything it can read over UDP, and receive. The
+  policy does not cover it, the proxy below does not carry UDP, and Android's
+  WebView gives Floti no way to stop it. So a plugin is trusted with whatever
+  its pages see, and the manifest's `network` list does not hold a page that
+  means harm. The desktop is likely the same; it has not been tested in
+  Electron.
+- What else the policy does not cover, as `<link rel="preconnect">`, goes to a
+  proxy that is not there, so a page opens no TCP connection.
+- Every page is answered with `X-DNS-Prefetch-Control: off`, and a page's own
+  tag that says otherwise is taken out. In a DNS log on the emulator's WebView,
+  no name went out for a `dns-prefetch` or `preconnect` link, in the page or
+  added by its script, nor for a plain link. That is what was seen there, not a
+  promise of every WebView.
+- Each plugin of each host has an origin of its own, so no page reads what
+  another stored. Cookies are off. Once a plugin or its host is removed and its
+  pages are closed, all its pages stored and the files the phone keeps of it
+  are deleted. A plugin whose removal fails is tried again with
+  the host's next list; what a removed host's pages stored is not.
+- A plugin's id is its host's word. One that is not of the manifest's form names
+  no origin and no folder.
+- A session or a link needs a tap the browser saw in that page, used once. Those,
+  another page and the sheet for a secret come only from the page in front, and
+  after the user closes that sheet the plugin asks again only for a new tap. A
+  secret typed on the phone goes to the host's secret store and nowhere else.
+
 ## The release signing key
 
 - Every file a release carries is signed with the project's minisign key

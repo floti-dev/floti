@@ -1,6 +1,9 @@
 import { File, Directory, Paths } from 'expo-file-system'
 import * as SecureStore from 'expo-secure-store'
 import type { LastStart } from '../launch/draft'
+import type { FileStore, Kept } from '../plugins/files'
+import { folderNames, isUnder } from '../plugins/folder'
+import type { KeptList } from '../plugins/plugins'
 import type { HostBook, SavedHost, SessionsCache } from '../runtime/ports'
 import type { HostId, HostSessions } from '../runtime/types'
 import { THIS_PHONE_ONLY } from './keys'
@@ -72,3 +75,46 @@ export const fitToPhone = {
 
 /** What the user started last on each host. */
 export const lastStarts = filesIn<LastStart>('starts')
+
+/** Each host's last plugin list. */
+export const pluginLists = filesIn<KeptList>('plugin-lists')
+
+const KEPT = 'kept.json'
+
+/** The folder of `plugin`, or of all that is kept of `host`'s. It throws for one that is not strictly under its parent. */
+function pluginFolder(host: HostId, plugin?: string): Directory {
+  const names = folderNames(host, plugin)
+  const all = new Directory(Paths.document, 'plugins')
+  const folder = new Directory(all, ...names)
+  const parent = plugin === undefined ? all : new Directory(all, host)
+  if (!isUnder(folder.uri, parent.uri)) throw new Error('This is no folder of a plugin')
+  return folder
+}
+
+/** Page files under the hash of what is in them, in one folder for each plugin of each host. */
+export const pluginFiles: FileStore = {
+  async load(host, plugin) {
+    const file = new File(pluginFolder(host, plugin), KEPT)
+    return file.exists ? (JSON.parse(await file.text()) as Kept) : null
+  },
+  async read(host, plugin, sha256) {
+    const file = new File(pluginFolder(host, plugin), sha256)
+    return file.exists ? await file.bytes() : null
+  },
+  async write(host, plugin, sha256, bytes) {
+    const folder = pluginFolder(host, plugin)
+    folder.create({ intermediates: true, idempotent: true })
+    await new File(folder, sha256).write(bytes)
+  },
+  async keep(host, plugin, kept) {
+    const folder = pluginFolder(host, plugin)
+    folder.create({ intermediates: true, idempotent: true })
+    await new File(folder, KEPT).write(JSON.stringify(kept))
+    const named = new Set([KEPT, ...Object.values(kept.files).map(({ sha256 }) => sha256)])
+    for (const file of folder.list()) if (!named.has(file.name)) file.delete()
+  },
+  async remove(host, plugin) {
+    const folder = pluginFolder(host, plugin)
+    if (folder.exists) folder.delete()
+  }
+}

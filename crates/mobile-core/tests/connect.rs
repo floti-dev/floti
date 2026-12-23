@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use floti_host::testkit::PATIENCE;
 use floti_mobile_core::{
-    CloseReason, ConnectError, ConnectOptions, Connected, Connection, ConnectionListener,
-    ConnectionState, ListenerError, Pins, RequestError, SignError, SshSigner, StepTimes, StreamEnd,
-    StreamListener, SubscriptionEnd, SubscriptionListener, authorized_key, new_device_key,
+    BytesAt, CloseReason, ConnectError, ConnectOptions, Connected, Connection, ConnectionListener,
+    ConnectionState, ListenerError, Packed, Pins, RequestError, SignError, SshSigner, StepTimes,
+    StreamEnd, StreamListener, SubscriptionEnd, SubscriptionListener, authorized_key,
+    new_device_key,
 };
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{DerSignature, SigningKey};
@@ -76,12 +77,12 @@ enum Followed {
 
 #[async_trait::async_trait]
 impl SubscriptionListener for Tells<Followed> {
-    async fn snapshot(&self, state_json: String) -> Result<(), ListenerError> {
-        self.tell(Followed::Snapshot(state_json.parse().unwrap()))
+    async fn snapshot(&self, state: Packed) -> Result<(), ListenerError> {
+        self.tell(Followed::Snapshot(state.json.parse().unwrap()))
     }
 
-    async fn event(&self, payload_json: String) -> Result<(), ListenerError> {
-        self.tell(Followed::Event(payload_json.parse().unwrap()))
+    async fn event(&self, payload: Packed) -> Result<(), ListenerError> {
+        self.tell(Followed::Event(payload.json.parse().unwrap()))
     }
 
     async fn missed(&self) -> Result<(), ListenerError> {
@@ -90,6 +91,26 @@ impl SubscriptionListener for Tells<Followed> {
 
     async fn ended(&self, reason: SubscriptionEnd) -> Result<(), ListenerError> {
         self.tell(Followed::Ended(reason))
+    }
+}
+
+/// Passes on a subscription's events alone, as they were packed.
+#[async_trait::async_trait]
+impl SubscriptionListener for Tells<Packed> {
+    async fn snapshot(&self, _state: Packed) -> Result<(), ListenerError> {
+        Ok(())
+    }
+
+    async fn event(&self, payload: Packed) -> Result<(), ListenerError> {
+        self.tell(payload)
+    }
+
+    async fn missed(&self) -> Result<(), ListenerError> {
+        Ok(())
+    }
+
+    async fn ended(&self, _reason: SubscriptionEnd) -> Result<(), ListenerError> {
+        Ok(())
     }
 }
 
@@ -203,11 +224,22 @@ impl Phone {
 }
 
 async fn request(connection: &Connection, channel: &str, payload: Value) -> Value {
-    let answer = connection
-        .request(channel.to_owned(), payload.to_string())
+    let answer = request_with(connection, channel, payload, Vec::new()).await;
+    answer.json.parse().unwrap()
+}
+
+/// [`request`], with `bytes` in the payload, and the answer as it was packed.
+async fn request_with(
+    connection: &Connection,
+    channel: &str,
+    payload: Value,
+    bytes: Vec<BytesAt>,
+) -> Packed {
+    let json = payload.to_string();
+    connection
+        .request(channel.to_owned(), Packed { json, bytes })
         .await
-        .unwrap();
-    answer.parse().unwrap()
+        .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -471,7 +503,13 @@ async fn sessions_are_followed_until_the_host_stops() {
         .await;
     assert!(!connection.probe(20_000).await);
     let refused = connection
-        .request("session:list".to_owned(), "null".to_owned())
+        .request(
+            "session:list".to_owned(),
+            Packed {
+                json: "null".to_owned(),
+                bytes: Vec::new(),
+            },
+        )
         .await;
     assert_eq!(refused, Err(RequestError::Closed));
     world.stop().await;
@@ -520,6 +558,102 @@ async fn a_conversation_is_followed_as_it_is_said() {
         matches!(&refused, Followed::Ended(SubscriptionEnd::Refused { code, .. }) if code == "badPayload"),
         "{refused:?}"
     );
+    connection.close().await;
+    world.stop().await;
+}
+
+/// Answers one HTTP request with the body it came with, backwards.
+async fn answer_backwards(server: TcpListener) {
+    let (mut stream, _) = server.accept().await.unwrap();
+    let mut read = Vec::new();
+    let (head, len) = loop {
+        assert_ne!(stream.read_buf(&mut read).await.unwrap(), 0);
+        let Some(end) = read.windows(4).position(|four| four == b"\r\n\r\n") else {
+            continue;
+        };
+        let head = String::from_utf8_lossy(&read[..end]).to_lowercase();
+        let len = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length:"))
+            .map_or(0, |len| len.trim().parse().unwrap());
+        break (end + 4, len);
+    };
+    while read.len() < head + len {
+        assert_ne!(stream.read_buf(&mut read).await.unwrap(), 0);
+    }
+    let mut body = read.split_off(head);
+    body.reverse();
+    let line = format!(
+        "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(line.as_bytes()).await.unwrap();
+    stream.write_all(&body).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugins_file_a_fetchs_bodies_and_a_channels_message_cross_as_bytes() {
+    let world = World::start(0).await;
+    let server = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", server.local_addr().unwrap());
+    let picture = [0_u8, 159, 146, 150, 255];
+    let folder = world.plugin_folder(
+        &json!({ "apiVersion": 2, "id": "board", "name": "Board", "network": [origin] }),
+        &[("picture.png", &picture)],
+    );
+    let phone = Phone::new(1);
+    phone.install_on(&world);
+    let (connection, _) = phone.connection_with(ConnectOptions {
+        capabilities: vec!["pluginPages".to_owned()],
+        ..phone.options(world.ssh().port(), Pins::default())
+    });
+    connection.connect().await.unwrap();
+    let added = request(&connection, "plugins:add", json!({ "path": folder })).await;
+    assert_eq!(added["error"], Value::Null, "{added}");
+
+    let asked = json!({ "plugin": "board", "path": "picture.png" });
+    let file = request_with(&connection, "plugins:file", asked, Vec::new()).await;
+    let body = |path: &[&str], bytes: Vec<u8>| BytesAt {
+        path: path.iter().map(|&step| step.to_owned()).collect(),
+        bytes,
+    };
+    assert_eq!(file.bytes, [body(&["body"], picture.to_vec())]);
+
+    let call = |method: &str, args: Value| {
+        json!({
+            "plugin": "board",
+            "surface": "panel",
+            "method": method,
+            "args": args,
+            "callId": method,
+        })
+    };
+    let fetch = json!([{
+        "url": format!("{origin}/upload"),
+        "method": "POST",
+        "headers": [],
+        "body": null,
+        "redirect": "follow",
+    }]);
+    let sent = vec![body(&["args", "0", "body"], vec![1, 0, 200])];
+    let fetching = request_with(&connection, "plugins:call", call("fetch", fetch), sent);
+    let (fetched, ()) = tokio::join!(fetching, answer_backwards(server));
+    assert_eq!(
+        fetched.bytes,
+        [body(&["value", "body"], vec![200, 0, 1])],
+        "{}",
+        fetched.json
+    );
+
+    let (listener, mut delivered) = Tells::<Packed>::new();
+    connection
+        .subscribe("plugins:deliver".to_owned(), None, listener)
+        .unwrap();
+    let post = call("channel.post", json!(["room", null, "token"]));
+    let sent = vec![body(&["args", "1"], vec![9, 255])];
+    request_with(&connection, "plugins:call", post, sent).await;
+    let bytes = delivered.next().await.bytes;
+    assert_eq!(bytes, [body(&["data", "message"], vec![9, 255])]);
     connection.close().await;
     world.stop().await;
 }
