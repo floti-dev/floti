@@ -1613,6 +1613,8 @@ hand and a small screen need:
 - **A tab's one action** stands at its foot's right, over what scrolls: raised,
   with an accent edge.
 - **A choice of two or three** is a sunken well whose chosen part is raised.
+- **A computer's page** says at the right of Connected which way it is reached,
+  `Direct` or `Through a relay`, in fg-subtle.
 - **A session's row** has its program's mark with the state's dot on it, its
   name and title, where it runs in mono, and at its right how long it has been
   in its state. A row whose host is away is at half strength and says no

@@ -1147,7 +1147,10 @@ Everything else on the network happens because you asked for it: Check
 now and Update ask the host to check or to update, the browser pane
 fetches the page you navigate to, a plugin you added reaches the hosts
 its manifest names, and a host you added on another computer is reached
-through your own ssh, or the command you gave.**
+through your own ssh, or the command you gave. With Reach this computer
+from anywhere on, which it is not until you turn it on, the host stays
+connected to a relay, a public one or your own, which passes your phone's
+traffic on and cannot read it.**
 
 That replaced "the app's own process opens exactly one outbound connection"
 (decided 2026-08-15). The browser pane made the old claim false, and the answer
@@ -1178,6 +1181,13 @@ about the user's own `gh`: Floti no longer runs it.
   (`update:check`, `update:install`), unthrottled and with the tick off.
   `updateCheck` governs whether anything asks by itself, not whether the
   user may, so with it off nothing leaves the machine unasked for.
+- **A relay** is contacted only by a host whose `reachAnywhere` setting is on,
+  which it is not until the user turns it on: one of iroh's public ones, or the
+  user's own (`reachRelay`). It carries a phone's connection to the computer's
+  SSH server, encrypted between the two, and sees which addresses talk and how
+  much. No address is published, no port is mapped on the router, and nothing is
+  measured for anybody but the host itself
+  ([SECURITY.md](SECURITY.md#reaching-a-computer-from-anywhere)).
 - **No Claude or GitHub credential is stored, read or handled.** Claude's sign-in is
   detected from the *existence* of an artefact, and nothing opens it. The one
   secret store Floti has is the plugins' (below), and it holds only what the user

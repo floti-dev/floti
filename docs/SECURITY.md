@@ -186,6 +186,39 @@ together. The agent tools listener's token and origin rules are in
   send one too: it opens that session's page and does nothing in it. The
   service and its receivers take nothing from other apps.
 
+## Reaching a computer from anywhere
+
+- A host whose **Reach this computer from anywhere** is on, which it is not
+  until the user turns it on, can be connected to through a relay
+  (`crates/host/src/route`). Off, it opens no socket, contacts no relay and
+  looks nothing up.
+- It leads to one place, `127.0.0.1` at the port in the host's own settings,
+  where the computer's SSH server is. Nothing a caller sends names a port or an
+  address.
+- Whoever connects opens with a 256-bit secret, compared in constant time.
+  Until it has proven right the host reads nothing beyond it and connects to
+  nothing, for at most 10 seconds and 16 callers at once. A wrong one ends the
+  connection.
+- That secret only keeps strangers away from SSH. Who gets in is decided there,
+  as on any other way: the phone signs in with its key and checks the pinned
+  SSH host key and Floti host key. The host keeps no list of phones and asks
+  nobody.
+- The address is a public key, the secret and the relays' URLs. The host keeps
+  the key's private half and the secret in one owner-only file (`route.key`).
+  It tells the address to clients that are logged in, over the protocol, and to
+  nobody else. A phone learns it on a connection it made another way, and keeps
+  it with the host's pinned keys, sealed as they are. It is never logged, and
+  the desktop app does not pass it on to its window's components or tools.
+- **New address** makes another key and secret. The old one reaches nothing from
+  then on, and what came by it ends within a few seconds.
+- A relay sees the addresses that talk through it, when and how much. What it
+  passes on is encrypted between the phone and the computer by iroh, and SSH is
+  inside that.
+- Somebody who had the public key without the secret, such as a public relay's
+  operator, could make the host tell them the network addresses it might be
+  reached at directly, which iroh exchanges as a connection is made and before
+  the secret is due. They reach nothing by that.
+
 ## The release signing key
 
 - Every file a release carries is signed with the project's minisign key
