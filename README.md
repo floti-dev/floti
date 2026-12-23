@@ -107,8 +107,9 @@ now and Update ask the host to check or to update, the browser pane
 fetches the page you navigate to, a plugin you added reaches the hosts
 its manifest names, and a host you added on another computer is reached
 through your own ssh, or the command you gave. With Reach this computer
-from anywhere on, which it is not until you turn it on, the host stays
-connected to a relay, a public one or your own, which passes your phone's
+from anywhere on, which it is not until you turn it on, the host contacts
+all of iroh's public relays to find the nearest and stays connected to that
+one, or uses only your own relay if you set one. A relay passes your phone's
 traffic on and cannot read it.**
 
 **Floti listens only on this machine.** Its windows reach the local host over

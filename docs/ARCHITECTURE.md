@@ -390,7 +390,8 @@ A computer has up to two ways to it (`ways` in the core): the address the user
 gave, and, where its host says one on `route:state`, the address it is reached
 by from anywhere. The first has a second to itself; then the other is tried
 beside it, and whichever comes first to the SSH server with the pinned key is
-the connection. Nothing above that knows which it was, but for the computer's
+the connection. Where neither gets there, what the user's address came to is
+what is said. Nothing above that knows which it was, but for the computer's
 page, which says Direct or Through a relay. The app learns the address on any
 connection, keeps it with the pinned keys, and forgets it when the host says it
 is off or the user gives the computer another address.
@@ -413,7 +414,8 @@ conversation or terminal output is written to the phone.
 publishing, port mapping or metrics. `crates/host/src/route` is the host's:
 
 - With the host's `reachAnywhere` on it opens one endpoint, with a key it keeps,
-  and joins a relay: one of iroh's public ones or the user's (`reachRelay`). An
+  and joins a relay: the nearest of iroh's public ones, all of which it contacts
+  to find that out, or the user's own (`reachRelay`). An
   address names every relay the host may use, so a host that moves to another is
   still found. The two ends meet at the relay and go on directly where a way is
   found, without the connection noticing.

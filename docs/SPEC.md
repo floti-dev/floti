@@ -1148,8 +1148,9 @@ now and Update ask the host to check or to update, the browser pane
 fetches the page you navigate to, a plugin you added reaches the hosts
 its manifest names, and a host you added on another computer is reached
 through your own ssh, or the command you gave. With Reach this computer
-from anywhere on, which it is not until you turn it on, the host stays
-connected to a relay, a public one or your own, which passes your phone's
+from anywhere on, which it is not until you turn it on, the host contacts
+all of iroh's public relays to find the nearest and stays connected to that
+one, or uses only your own relay if you set one. A relay passes your phone's
 traffic on and cannot read it.**
 
 That replaced "the app's own process opens exactly one outbound connection"
@@ -1182,8 +1183,9 @@ about the user's own `gh`: Floti no longer runs it.
   `updateCheck` governs whether anything asks by itself, not whether the
   user may, so with it off nothing leaves the machine unasked for.
 - **A relay** is contacted only by a host whose `reachAnywhere` setting is on,
-  which it is not until the user turns it on: one of iroh's public ones, or the
-  user's own (`reachRelay`). It carries a phone's connection to the computer's
+  which it is not until the user turns it on: all of iroh's public ones, to find
+  the nearest and stay connected to it, or only the user's own (`reachRelay`).
+  Each one contacted sees the computer's address. The one in use carries a phone's connection to the computer's
   SSH server, encrypted between the two, and sees which addresses talk and how
   much. No address is published, no port is mapped on the router, and nothing is
   measured for anybody but the host itself

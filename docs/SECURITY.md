@@ -196,9 +196,17 @@ together. The agent tools listener's token and origin rules are in
   where the computer's SSH server is. Nothing a caller sends names a port or an
   address.
 - Whoever connects opens with a 256-bit secret, compared in constant time.
-  Until it has proven right the host reads nothing beyond it and connects to
-  nothing, for at most 10 seconds and 16 callers at once. A wrong one ends the
-  connection.
+  Until it has proven right the host reads nothing beyond it, takes no more
+  than a kilobyte, and does not connect to the SSH server. A caller has 10
+  seconds for it. 16 may be at it at once, and one more takes the place of the
+  oldest, so callers who say nothing do not keep a phone out. A wrong secret
+  ends the connection.
+- iroh does send UDP packets before that: as the two ends look for a direct way,
+  the host probes the addresses a connected caller names as its own, 32 at most.
+  They carry no data, and open no connection.
+- The SSH server sees these logins as coming from `127.0.0.1`. A rule in its
+  configuration that trusts that address (`Match Address 127.0.0.1`) holds for
+  them too, and a penalty for failed logins falls on all of them together.
 - That secret only keeps strangers away from SSH. Who gets in is decided there,
   as on any other way: the phone signs in with its key and checks the pinned
   SSH host key and Floti host key. The host keeps no list of phones and asks
@@ -214,10 +222,13 @@ together. The agent tools listener's token and origin rules are in
 - A relay sees the addresses that talk through it, when and how much. What it
   passes on is encrypted between the phone and the computer by iroh, and SSH is
   inside that.
-- Somebody who had the public key without the secret, such as a public relay's
-  operator, could make the host tell them the network addresses it might be
-  reached at directly, which iroh exchanges as a connection is made and before
-  the secret is due. They reach nothing by that.
+- With the public relays the host contacts all of them to find the nearest, and
+  each sees the computer's address.
+- Connecting takes no secret. Whoever can send to the host's UDP port can
+  connect, and learns its public key by that; whoever has the key can connect
+  through a relay. Either can make the host tell them the network addresses it
+  might be reached at directly, which iroh exchanges before the secret is due.
+  They reach nothing by that.
 
 ## The release signing key
 
