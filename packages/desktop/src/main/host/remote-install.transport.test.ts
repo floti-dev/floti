@@ -49,7 +49,7 @@ const failureOf = (check: HostCheck, transport: HostTransport = FAKE) => {
 
 describe('the add-a-host check through the fake ssh', () => {
   it.each([
-    ['not found', 'not found', 'ssh: Could not resolve hostname build-box: Name or service not known'],
+    ['unresolved', 'unresolved', 'ssh: Could not resolve hostname build-box: Name or service not known'],
     ['timeout', 'unreachable', 'ssh: connect to host build-box port 22: Connection timed out'],
     ['refused', 'unreachable', 'ssh: connect to host build-box port 22: Connection refused'],
     ['noroute', 'unreachable', 'ssh: connect to host build-box port 22: No route to host'],

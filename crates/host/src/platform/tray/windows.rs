@@ -37,8 +37,8 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CREATESTRUCTW, CreateIconFromResourceEx, CreatePopupMenu, CreateWindowExW,
     DefWindowProcW, DestroyIcon, DestroyMenu, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
-    GetCursorPos, GetMessageW, GetWindowLongPtrW, HICON, IDYES, LR_DEFAULTCOLOR, MB_DEFBUTTON2,
-    MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MF_SEPARATOR, MF_STRING, MSG,
+    GetCursorPos, GetMessageW, GetWindowLongPtrW, HICON, IDOK, LR_DEFAULTCOLOR, MB_DEFBUTTON2,
+    MB_ICONWARNING, MB_OKCANCEL, MB_SETFOREGROUND, MB_TOPMOST, MF_SEPARATOR, MF_STRING, MSG,
     MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassExW, RegisterWindowMessageW,
     SM_CXSMICON, SM_CYSMICON, SendMessageW, SetForegroundWindow, SetWindowLongPtrW,
     TPM_BOTTOMALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
@@ -201,7 +201,7 @@ impl NotificationArea for Native {
 }
 
 /// Asks `text` under `title`, both ending in nul, in a dialog drawn at the
-/// display's own scale; whether the user said yes. No is the default, so a
+/// display's own scale; whether the user agreed. Cancel is the default, so a
 /// stray Enter ends nothing.
 fn ask(text: &[u16], title: &[u16]) -> bool {
     // SAFETY: the thread's awareness, a plain value; it is this thread's
@@ -213,7 +213,7 @@ fn ask(text: &[u16], title: &[u16]) -> bool {
             std::ptr::null_mut(),
             text.as_ptr(),
             title.as_ptr(),
-            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST,
+            MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST,
         )
     };
     if answer == 0 {
@@ -222,7 +222,7 @@ fn ask(text: &[u16], title: &[u16]) -> bool {
             io::Error::last_os_error()
         );
     }
-    answer == IDYES
+    answer == IDOK
 }
 
 /// What the window's thread keeps for it, alive for as long as the thread
