@@ -1,0 +1,8 @@
+{
+  "name": "@floti/pictures",
+  "version": "0.1.0",
+  "description": "Pictures decoded at the size they are shown, and photos made ready to leave the phone",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "src/index.ts"
+}

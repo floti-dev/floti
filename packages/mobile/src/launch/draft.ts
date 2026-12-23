@@ -62,7 +62,7 @@ export const MODE_NAMES: Readonly<Record<PermissionMode, string>> = {
 const MODES: readonly PermissionMode[] = ['plan', 'manual', 'acceptEdits', 'dontAsk', 'bypassPermissions']
 
 /** The host's backend that runs a command line. */
-const PLAIN_BACKEND = 'shell'
+export const PLAIN_BACKEND = 'shell'
 
 /** Fills in what `draft` leaves open from what the host offers. */
 export function planOf(draft: Draft, choices: Choices): Plan {

@@ -2,8 +2,9 @@ import { Pressable, View } from 'react-native'
 import { Button } from '../../components/Button'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
+import { Going } from '../../pictures/Attached'
 import { makeStyles, space } from '../../theme'
-import type { Outbox, Outgoing } from './outbox'
+import { type Outbox, type Outgoing, troubleOf } from './outbox'
 import { Bubble } from './RowView'
 
 interface PendingProps {
@@ -18,27 +19,41 @@ export function Pending({ items, outbox, live }: PendingProps) {
   const styles = useStyles()
   return items.map((item) => (
     <View key={item.key} style={styles.item}>
-      <Bubble>
-        <Text selectable numberOfLines={8} style={styles.text}>
-          {item.text}
-        </Text>
-      </Bubble>
+      {item.text !== '' && (
+        <Bubble>
+          <Text selectable numberOfLines={8} style={styles.text}>
+            {item.text}
+          </Text>
+        </Bubble>
+      )}
+      {item.pictures.length > 0 ? (
+        <Going pictures={item.pictures} />
+      ) : (
+        // Sent from elsewhere, and not here to be shown until the chat has it.
+        item.pictureCount > 0 && (
+          <Text size="small" tone="fgMuted">
+            {item.pictureCount === 1 ? '1 picture' : `${item.pictureCount} pictures`}
+          </Text>
+        )
+      )}
       <Stands item={item} outbox={outbox} live={live} />
     </View>
   ))
 }
 
-function Stands({ item: { key, standing, behindTyping, cancelling, reason }, outbox, live }: { item: Outgoing } & Omit<PendingProps, 'items'>) {
+function Stands({ item, outbox, live }: { item: Outgoing } & Omit<PendingProps, 'items'>) {
   const styles = useStyles()
-  if (standing === 'sending' || standing === 'queued' || standing === 'sent') {
-    const says = standing === 'sent' ? 'Sent' : behindTyping ? 'Queued behind typing in the terminal' : 'Queued'
+  const { key, standing, behindTyping, cancelling } = item
+  if (standing === 'uploading' || standing === 'sending' || standing === 'queued' || standing === 'sent') {
+    const says =
+      standing === 'sent' ? 'Sent' : standing === 'uploading' ? 'Sending' : behindTyping ? 'Queued behind typing in the terminal' : 'Queued'
     return (
       <View style={styles.line}>
         <Icon name={standing === 'sent' ? 'check' : 'clock'} size={13} tone="fgSubtle" />
         <Text size="meta" tone="fgSubtle" accessibilityLiveRegion="polite">
           {says}
         </Text>
-        {standing === 'queued' && live && !cancelling && (
+        {(standing === 'uploading' || (standing === 'queued' && live && !cancelling)) && (
           <Pressable accessibilityRole="button" hitSlop={{ top: 14, bottom: 14, left: 8, right: 16 }} onPress={() => outbox.cancel(key)}>
             <Text size="meta" tone="fgMuted" style={styles.link}>
               Cancel
@@ -48,15 +63,15 @@ function Stands({ item: { key, standing, behindTyping, cancelling, reason }, out
       </View>
     )
   }
-  const says = { unknown: 'It may not have been sent.', failed: reason ?? 'Not sent.', dropped: 'Not sent. The session ended.' }
+  const { says, unsure } = troubleOf(item)
   return (
     <>
-      <Text size="small" tone={standing === 'unknown' ? 'warn' : 'danger'} accessibilityLiveRegion="polite" style={styles.says}>
-        {says[standing]}
+      <Text size="small" tone={unsure ? 'warn' : 'danger'} accessibilityLiveRegion="polite" style={styles.says}>
+        {says}
       </Text>
       <View style={styles.choices}>
         <Button small label="Remove" onPress={() => outbox.dismiss(key)} />
-        {standing !== 'dropped' && <Button small label="Send again" disabled={!live} onPress={() => outbox.sendAgain(key)} />}
+        {item.again && <Button small label="Send again" disabled={!live} onPress={() => outbox.sendAgain(key)} />}
       </View>
     </>
   )

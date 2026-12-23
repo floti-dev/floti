@@ -1,12 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type {
   ClientMessage,
   ClientMessageState,
   ConversationBlock
 } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { Cell } from '../../runtime/store'
 import { settle } from '../../runtime/testkit'
-import { type HostRuntime, RequestFailed } from '../../runtime/types'
-import { Outbox, outboxOf, pending } from './outbox'
+import { type Host, type HostRuntime, type HostSessions, RequestFailed } from '../../runtime/types'
+import { Outbox, outboxOf, pending, troubleOf } from './outbox'
 import { rowsOf } from './rows'
 
 const listed = (id: number, text: string, state: ClientMessageState = 'queued', more: Partial<ClientMessage> = {}) =>
@@ -16,7 +17,11 @@ function open() {
   const asked: { channel: string; payload: unknown; answer: (value: unknown) => void; fail: (error: Error) => void }[] = []
   let state = 'online'
   let last: string | null = 'b1'
+  const entry = new Cell({ address: { host: 'desk', port: 22, user: 'me' } } as unknown as Host)
+  const sessions = new Cell({ list: [{ id: 7 }], asOf: 1, current: true } as unknown as HostSessions)
   const host = {
+    host: entry,
+    sessions,
     state: { get: () => ({ state }), subscribe: () => () => {} },
     request: (channel: string, payload: unknown) =>
       new Promise((answer, fail) => asked.push({ channel, payload, answer, fail })),
@@ -34,6 +39,8 @@ function open() {
     host,
     stop,
     send,
+    end: () => sessions.set({ list: [], asOf: 2, current: true }),
+    move: () => entry.set({ address: { host: 'other', port: 22, user: 'me' } } as unknown as Host),
     say: (block: string) => void (last = block),
     goAway: () => void (state = 'offline'),
     comeBack: () => void (state = 'online'),
@@ -218,4 +225,285 @@ it('keeps what was typed for each session while the app runs', () => {
   outboxOf(host, 1).write('half a')
   expect(outboxOf(host, 1).view.get().draft).toBe('half a')
   expect(outboxOf(host, 2).view.get().draft).toBe('')
+})
+
+function picture(key: string, body: Uint8Array | null = new Uint8Array(10)) {
+  return { key, thumb: new Cell(null), ready: Promise.resolve(body), drop: vi.fn() }
+}
+const attached = (outbox: Outbox, ...keys: string[]) => outbox.attach(keys, (key) => picture(key))
+const keys = (outbox: Outbox) => outbox.view.get().pictures.map(({ key }) => key)
+
+describe('a message with pictures', () => {
+  it('shows at once, brings its pictures and is asked for after them, with or without text', async () => {
+    const { outbox, asked, answer, shown, items } = open()
+    outbox.snapshot([])
+    attached(outbox, 'a', 'b')
+    expect(outbox.send()).toBe(true)
+    expect(keys(outbox)).toEqual([])
+    expect(shown()).toEqual([['', 'uploading']])
+    expect(items()[0]?.pictures.map(({ key }) => key)).toEqual(['a', 'b'])
+    await settle()
+    await answer({ receivedBytes: 10 })
+    await answer({ receivedBytes: 10 })
+    const [first, second, third] = asked
+    const ids = [first, second].map((each) => (each?.payload as { uploadId: string }).uploadId)
+    expect(new Set(ids).size).toBe(2)
+    expect(third).toMatchObject({ channel: 'session:enqueue', payload: { hostSessionId: 7, text: '', pictures: ids } })
+    outbox.event([listed(3, '', 'queued', { pictures: ids })])
+    expect(shown()).toEqual([['', 'queued']])
+    expect(items()[0]?.pictures).toHaveLength(2)
+  })
+
+  it('has ten at most, and says so', () => {
+    const { outbox } = open()
+    attached(outbox, ...Array.from({ length: 9 }, (_, index) => `${index}`))
+    expect(outbox.room).toBe(1)
+    attached(outbox, 'x', 'y')
+    expect(keys(outbox)).toHaveLength(10)
+    expect(outbox.view.get().trouble).toBe('A message can have 10 pictures at most.')
+    outbox.detach('x')
+    expect(outbox.view.get()).toMatchObject({ trouble: null })
+    expect(outbox.room).toBe(1)
+  })
+
+  it('leaves out one that could not be read, and says so', async () => {
+    const { outbox } = open()
+    outbox.attach(['a', 'b'], (key) => picture(key, key === 'a' ? null : undefined))
+    await settle()
+    expect(keys(outbox)).toEqual(['b'])
+    expect(outbox.view.get().trouble).toBe('A picture could not be read.')
+  })
+
+  it('goes back in the box, with its text and why, when a picture is refused', async () => {
+    const { outbox, send, fail, items } = open()
+    attached(outbox, 'a')
+    send('look')
+    await settle()
+    await fail(new RequestFailed('refused', 'failed', 'The picture is too large.'))
+    expect(items()).toEqual([])
+    expect(outbox.view.get()).toMatchObject({ draft: 'look', trouble: 'The picture is too large.' })
+    expect(keys(outbox)).toEqual(['a'])
+  })
+
+  it('stays where it is when another is being written meanwhile, and can be sent again', async () => {
+    const { outbox, asked, send, fail, items } = open()
+    attached(outbox, 'a')
+    send('look')
+    await settle()
+    outbox.write('next')
+    await fail(new RequestFailed('refused', 'failed', 'The picture is too large.'))
+    expect(items()).toMatchObject([{ text: 'look', standing: 'failed', reason: 'The picture is too large.', again: true }])
+    outbox.sendAgain(items()[0]?.key ?? '')
+    await settle()
+    expect(asked.at(-1)?.channel).toBe('session:picture')
+    expect(outbox.view.get().draft).toBe('next')
+  })
+
+  it('is not overtaken by what is sent after it', async () => {
+    const { outbox, asked, send, answer, shown } = open()
+    attached(outbox, 'a')
+    send('look')
+    send('and this')
+    expect(shown()).toEqual([['look', 'uploading'], ['and this', 'uploading']])
+    await settle()
+    await answer({ receivedBytes: 10 })
+    await answer({ messageId: 1 })
+    expect(asked.map(({ payload }) => (payload as { text?: string }).text)).toEqual([undefined, 'look', 'and this'])
+  })
+
+  it('is cancelled on its way, and nothing more of it is sent', async () => {
+    const { outbox, asked, send, answer, items } = open()
+    attached(outbox, 'a')
+    send('look')
+    await settle()
+    outbox.cancel(items()[0]?.key ?? '')
+    expect(items()).toEqual([])
+    await answer({ receivedBytes: 10 })
+    expect(asked).toHaveLength(1)
+    expect(outbox.view.get()).toMatchObject({ draft: '', items: [] })
+  })
+
+  it('is known by its pictures when its answer was lost', async () => {
+    const { outbox, asked, send, answer, fail, shown } = open()
+    outbox.snapshot([])
+    attached(outbox, 'a')
+    send('look')
+    await settle()
+    await answer({ receivedBytes: 10 })
+    await fail(lost())
+    outbox.snapshot([listed(1, 'look', 'queued', { pictures: ['another'] })])
+    expect(shown()).toContainEqual(['look', 'unknown'])
+    const { pictures } = asked[1]?.payload as { pictures: string[] }
+    outbox.snapshot([listed(2, 'look', 'queued', { pictures })])
+    expect(shown()).toEqual([['look', 'queued']])
+  })
+
+  it('says what became of one that was dropped, and can be sent again', async () => {
+    const { outbox, asked, send, answer, items } = open()
+    outbox.snapshot([])
+    attached(outbox, 'a')
+    send('look')
+    await settle()
+    await answer({ receivedBytes: 10 })
+    await answer({ messageId: 1 })
+    const { pictures } = asked[1]?.payload as { pictures: string[] }
+    outbox.event([listed(1, 'look', 'dropped', { pictures })])
+    expect(items().map(troubleOf)).toEqual([{ says: 'Not sent. The session ended, or a picture was gone.', unsure: false }])
+    outbox.event([listed(1, 'look', 'dropped', { pictures, unsure: true })])
+    expect(items().map(troubleOf)).toEqual([{ says: 'It may not have been sent.', unsure: true }])
+    outbox.sendAgain(items()[0]?.key ?? '')
+    expect(items()).toMatchObject([{ text: 'look', standing: 'uploading' }])
+  })
+
+  it('is told from a text by its wording, which stays as it was', async () => {
+    const { outbox, send, answer, items } = open()
+    outbox.snapshot([])
+    send('go on')
+    await answer({ messageId: 1 })
+    outbox.event([listed(1, 'go on', 'dropped')])
+    expect(items()).toMatchObject([{ again: false }])
+    expect(items().map(troubleOf)).toEqual([{ says: 'Not sent. The session ended.', unsure: false }])
+  })
+
+  it('goes once the chat has it, pictures and all', () => {
+    const { outbox, items } = open()
+    outbox.snapshot([])
+    outbox.event([listed(1, '', 'queued', { pictures: ['p'] })])
+    outbox.event([listed(1, '', 'sent', { pictures: ['p'] })])
+    const said = (pictures: number) =>
+      rowsOf([{ kind: 'user', id: 'b1', at: 200, text: '', pictures: Array(pictures).fill({ type: 'image/png' }) } as ConversationBlock], [])
+    expect(pending(items(), said(0))).toHaveLength(1)
+    expect(pending(items(), said(1))).toEqual([])
+  })
+})
+
+describe('a message with pictures that did not get there', () => {
+  const refusal = () => new RequestFailed('refused', 'failed', 'The session has ended.')
+  const waiting = async () => {
+    const opened = open()
+    attached(opened.outbox, 'a')
+    opened.send('look')
+    await settle()
+    return opened
+  }
+
+  it('stays in the chat with why when its session has ended', async () => {
+    const { outbox, end, fail, items } = await waiting()
+    end()
+    await fail(refusal())
+    expect(items()).toMatchObject([{ text: 'look', standing: 'failed', reason: 'The session has ended.', pictureCount: 1 }])
+    expect(outbox.view.get()).toMatchObject({ draft: '', pictures: [], trouble: null })
+  })
+
+  it('goes from the box to the chat when the end is told of only after it came back', async () => {
+    const { outbox, end, fail, items } = await waiting()
+    await fail(refusal())
+    expect(outbox.view.get().draft).toBe('look')
+    end()
+    expect(items()).toMatchObject([{ text: 'look', standing: 'failed', reason: 'The session has ended.', pictureCount: 1 }])
+    expect(outbox.view.get()).toMatchObject({ draft: '', pictures: [], trouble: null })
+  })
+
+  it('is put in the chat once its page is opened, where the session ended meanwhile', async () => {
+    const { outbox, stop, end, fail, items } = await waiting()
+    stop()
+    await fail(refusal())
+    end()
+    outbox.follow(() => null)
+    expect(items()).toMatchObject([{ text: 'look', standing: 'failed' }])
+  })
+
+  it('leaves alone what was never sent when the session ends', () => {
+    const { outbox, end, items } = open()
+    outbox.write('half a')
+    end()
+    expect(items()).toEqual([])
+    expect(outbox.view.get().draft).toBe('half a')
+  })
+
+  it('does not go to another computer, and nor does the text behind it', async () => {
+    const { outbox, asked, send, move, answer, items } = await waiting()
+    send('and this')
+    move()
+    await answer({ receivedBytes: 10 })
+    expect(asked).toHaveLength(1)
+    const why = 'Not sent: this computer’s address was changed.'
+    expect(outbox.view.get()).toMatchObject({ draft: 'look', trouble: why })
+    expect(items()).toMatchObject([{ text: 'and this', standing: 'failed', reason: why }])
+  })
+
+  it('is matched by its pictures even where the host’s list was not known as it went', async () => {
+    const { outbox, asked, answer, fail, items } = await waiting()
+    await answer({ receivedBytes: 10 })
+    await fail(lost())
+    const { pictures } = asked[1]?.payload as { pictures: string[] }
+    outbox.snapshot([listed(1, 'look', 'queued', { pictures })])
+    expect(items()).toMatchObject([{ text: 'look', standing: 'queued', again: false }])
+  })
+
+  it('comes back without any of the pictures that cannot be read', async () => {
+    const { outbox } = open()
+    outbox.attach(['a', 'b', 'c'], (key) => picture(key, key === 'b' ? undefined : null))
+    outbox.send()
+    await settle()
+    expect(keys(outbox)).toEqual(['b'])
+    expect(outbox.view.get().trouble).toBe('A picture could not be read.')
+  })
+
+  it('has nothing to send again when all it had was a picture that cannot be read', async () => {
+    const { outbox, items } = open()
+    let unread: (body: null) => void = () => {}
+    outbox.attach(['a'], (key) => ({ ...picture(key), ready: new Promise((resolve) => (unread = resolve)) }))
+    outbox.send()
+    outbox.write('next')
+    await settle()
+    unread(null)
+    await settle()
+    expect(items()).toMatchObject([{ standing: 'failed', reason: 'A picture could not be read.', again: false }])
+  })
+})
+
+describe('what is held of a picture', () => {
+  it('is let go when the picture is taken out, or did not fit', () => {
+    const { outbox } = open()
+    const made = Array.from({ length: 11 }, (_, index) => picture(`${index}`))
+    outbox.attach(made.map(({ key }) => key), (key) => made[Number(key)] as (typeof made)[number])
+    expect(made.map(({ drop }) => drop.mock.calls.length)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
+    outbox.detach('3')
+    expect(made[3]?.drop).toHaveBeenCalled()
+  })
+
+  it('is kept while the message waits, and let go once it was typed in', async () => {
+    const { outbox, asked, answer, items } = open()
+    outbox.snapshot([])
+    const one = picture('a')
+    outbox.attach(['a'], () => one)
+    outbox.send()
+    await settle()
+    await answer({ receivedBytes: 10 })
+    await answer({ messageId: 1 })
+    const { pictures } = asked[1]?.payload as { pictures: string[] }
+    outbox.event([listed(1, '', 'queued', { pictures })])
+    expect(one.drop).not.toHaveBeenCalled()
+    outbox.event([listed(1, '', 'sent', { pictures })])
+    expect(one.drop).toHaveBeenCalled()
+    expect(items()[0]?.pictures).toEqual([one])
+  })
+
+  it('does not hold up what is sent after it once the message is cancelled', async () => {
+    const { outbox, asked, send, items } = open()
+    let stopped: (body: null) => void = () => {}
+    outbox.attach(['a'], (key) => ({
+      ...picture(key),
+      ready: new Promise((resolve) => (stopped = resolve)),
+      drop: () => stopped(null)
+    }))
+    outbox.send()
+    send('go on')
+    await settle()
+    expect(asked).toEqual([])
+    outbox.cancel(items()[0]?.key ?? '')
+    await settle()
+    expect(asked).toMatchObject([{ channel: 'session:enqueue', payload: { text: 'go on' } }])
+  })
 })

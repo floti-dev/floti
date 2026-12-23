@@ -2,6 +2,7 @@ import { type NavigationProp, type NavigatorScreenParams, useNavigation } from '
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import type { PageAddress } from '../plugins/address'
 import type { Params } from '../plugins/calls'
+import type { PictureOf } from '../pictures/of'
 import type { HostAddress, HostId } from '../runtime/types'
 
 export type TabParams = {
@@ -19,6 +20,10 @@ export type RootParams = {
   NewSession: undefined
   /** What can be done with a session, in a sheet over its page. */
   SessionMenu: { hostId: HostId; sessionId: number }
+  /** Pictures of a session's chat, one to a page, from the one at `index`. */
+  Pictures: { hostId: HostId; sessionId: number; pictures: readonly PictureOf[]; index: number }
+  /** Where the pictures of a message come from, in a sheet over its session. */
+  AddPictures: { hostId: HostId; sessionId: number }
   /** One page of a plugin: `params` and `title` are of one that another page opened. */
   Plugin: PageAddress & { params?: Params; title?: string | null }
   /** What can be done with a plugin's page, in a sheet over it: `page` names the one on the screen. */
