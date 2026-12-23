@@ -29,7 +29,7 @@ export function explain(problem: HostProblem, host: Host, retries = true): Expla
       return {
         title: `${name} didn’t answer`,
         todo: host.door
-          ? 'Check that it’s on and Floti is open. If its relay changed, scan a new code.'
+          ? 'Check that it’s on and Floti is running. If its relay changed, scan a new code.'
           : 'Check that it’s on with SSH running, and that this phone is on its network or VPN.',
         reason: problem.reason,
         offersCode: host.door !== undefined
