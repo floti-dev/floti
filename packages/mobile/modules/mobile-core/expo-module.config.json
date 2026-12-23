@@ -1,4 +1,5 @@
 {
-  "platforms": ["android"],
-  "android": {}
+  "platforms": ["android", "apple"],
+  "android": {},
+  "apple": {}
 }

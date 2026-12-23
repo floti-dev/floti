@@ -1,13 +1,13 @@
 name: Mobile
 
-# The phone app: its tests, and an Android APK to install directly. Its Rust
-# core's own tests run with the workspace's in host.yml.
+# The phone app: its tests, an Android APK to install directly, and the app for
+# the iPhone simulator. Its Rust core's own tests run with the workspace's in
+# host.yml.
 #
 # It runs on a push to main and on a pull request, each when the change
 # touches the core, the protocol, the app, what the app takes from the
 # desktop's packages or what the workspace builds them with, and by hand on any
-# branch (`gh workflow run mobile.yml --ref <branch>`). The core for iOS is
-# built only by hand.
+# branch (`gh workflow run mobile.yml --ref <branch>`).
 on:
   # The two path lists are the same; keep them so.
   push:
@@ -158,17 +158,25 @@ jobs:
           if-no-files-found: error
 
   ios:
-    name: core (iOS)
-    # The iPhone app comes after the Android one: nothing here waits on it.
-    if: github.event_name == 'workflow_dispatch'
+    name: app (iPhone simulator)
     runs-on: macos-latest
-    env:
-      # What the app's React Native supports, for the C in the core's
-      # dependencies as for its Rust.
-      IPHONEOS_DEPLOYMENT_TARGET: "15.1"
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: packages/mobile
 
     steps:
       - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: packages/mobile/package.json
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: packages/mobile/pnpm-lock.yaml
 
       # The Rust version lives in rust-toolchain.toml, and nowhere else.
       - name: Rust toolchain
@@ -178,7 +186,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build for a device and for the simulator
-        run: >
-          cargo build -p floti-mobile-core --lib --release --locked
-          --target aarch64-apple-ios --target aarch64-apple-ios-sim
+      # The one command that builds it on any Mac. It signs ad hoc, with no
+      # Apple account.
+      - name: Build
+        run: node scripts/ios-simulator.mjs

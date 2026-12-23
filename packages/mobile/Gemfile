@@ -1,0 +1,5 @@
+# CocoaPods, for the iPhone app. scripts/ios-simulator.mjs installs it into
+# vendor/bundle, and nothing outside this folder is changed.
+source 'https://rubygems.org'
+
+gem 'cocoapods', '~> 1.17'
