@@ -124,7 +124,8 @@
 //   /busy hold   report status "busy" until `/idle` is typed or Escape is
 //                pressed, so a test ends the turn when it means to and not
 //                after a time
-//   /idle        end the oldest turn `/busy hold` began and answer `Done.`
+//   /idle [text] end the oldest turn `/busy hold` began and answer `Done.`, or
+//                `text`, which the transcript is given as its last message
 //   /child       start a long-running child process, for process-tree tests
 //   /serve <port>  start a child serving HTTP on 127.0.0.1 at that port (any
 //                free one for 0) and answer `serving <port>`: a GET is
@@ -1526,7 +1527,7 @@ function backgroundCommand(command) {
 function submit(line, key) {
   log.received.push(line)
   log.submitKeys.push(key)
-  if (runningTurns.length > 0 && line.trim() !== '/idle') {
+  if (runningTurns.length > 0 && !/^\/idle\b/.test(line.trim())) {
     queuedLines.push(line)
     log.queued.push(line)
     saveLog()
@@ -1580,7 +1581,9 @@ function run(line) {
   if (command === '/idle') {
     const turn = runningTurns.find((running) => running.held)
     if (turn === undefined) return answer('no turn is held')
-    endTurn(turn, 'Done.')
+    const said = line.trim().slice('/idle'.length).trim()
+    if (said !== '') recordRow('assistant', [{ type: 'text', text: said }])
+    endTurn(turn, said || 'Done.')
     return
   }
   if (command === '/mcp') {

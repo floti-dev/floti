@@ -1726,11 +1726,14 @@ through your own ssh, or the command you gave. With Reach this computer
 from anywhere on, which it is not until you turn it on, the host contacts
 all of iroh's public relays to find the nearest and stays connected to that
 one, or uses only your own relay if you set one. A relay passes your phone's
-traffic on and cannot read it.**
+traffic on and cannot read it. While a phone of yours has notifications on,
+the host sends each one to Floti's push relay, or to the one you set, which
+hands it to Google's push service for that phone. Both see that a message
+was sent and when, and only the phone can read it.**
 
 There is no telemetry, no crash reporting, no fonts and no CDN. With
-`updateCheck` and `reachAnywhere` off, nothing asks anything by itself; the one remaining route is
-a person pressing Check now or Update, or running `floti update` or
+`updateCheck` and `reachAnywhere` off and no phone's notifications on, nothing
+asks anything by itself; the one remaining route is a person pressing Check now or Update, or running `floti update` or
 `floti add desktop`, so nothing leaves the machine unasked for.
 
 **Floti listens only on this machine.** Its windows reach the local host over

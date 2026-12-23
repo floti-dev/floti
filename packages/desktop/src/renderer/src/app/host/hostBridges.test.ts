@@ -39,6 +39,7 @@ const HOST_SETTINGS: P.HostSettings = {
   reachAnywhere: false,
   reachSshPort: 22,
   reachRelay: '',
+  pushRelay: 'https://push.floti.dev',
 };
 
 /** A host that answers the few requests these tests make, and records every one. */

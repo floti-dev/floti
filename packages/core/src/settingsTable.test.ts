@@ -53,6 +53,11 @@ function samples(values: SettingValues): { good: unknown[]; bad: unknown[] } {
         good: ['', 'https://relay.example', 'http://10.0.0.4:3340/'],
         bad: [...common, 'relay.example', 'ftp://relay.example', 'https://me:pw@relay.example', 'https://relay.example/?a=1', null, 4]
       }
+    case 'pushRelay':
+      return {
+        good: ['https://push.example', 'https://push.example/floti/'],
+        bad: [...common, '', 'push.example', 'http://push.example', 'https://me:pw@push.example', 'https://push.example/?a=1', null, 4]
+      }
     case 'folders': {
       const twice = [ABSOLUTE, ABSOLUTE.toUpperCase()]
       return {

@@ -237,6 +237,34 @@ together. The agent tools listener's token and origin rules are in
   might be reached at directly, which iroh exchanges before the secret is due.
   They reach nothing by that.
 
+## Notifications sent to a phone
+
+- A phone that has notifications on registers over the protocol, on a login of
+  its own: the address its push service knows it by, and a public key made for
+  these messages. The host keeps both under the device key that connection
+  proved, so a device changes only its own. While none is registered the host
+  contacts no push relay and looks nothing up.
+- Each message is sealed on the host with Noise (`Noise_K`) from the host's key
+  to the phone's. Only the phone can open it, and it can tell which of its hosts
+  sent it. What it holds, all of it sealed: the session's name, agent and
+  folder's name, what the agent said last or asks, and what a prompt can be
+  answered with.
+- The push relay sees the computer's address, the phone's push address, the
+  size of a message, when it was sent and whether it is urgent. Google sees the
+  same but for the computer's address: to it, messages come from the relay.
+  Neither can read one, change one unnoticed or make one up.
+- A relay or a push service can drop a message, hold it back or deliver it
+  twice. A phone knows one it has had by its id.
+- The registrations are in one owner-only file (`push.phones`). A thief of it
+  learns the phones' push addresses and public keys, and can read nothing sent
+  to them. With the host's own key (`host.key`) as well, a thief could send them
+  messages as this host.
+- A registration goes when the phone turns notifications off, when the push
+  service says the address is gone, and after 60 days without the phone
+  connecting.
+- No address, text or prompt is logged. A log names a phone by its device key's
+  fingerprint, and an answer of the relay by its status.
+
 ## The release signing key
 
 - Every file a release carries is signed with the project's minisign key

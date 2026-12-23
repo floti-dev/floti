@@ -25,6 +25,7 @@
 //!   test connects with an endpoint and nothing else; [`record_test_host`]
 //!   does the same for a host started another way, such as the `floti host`
 //!   executable.
+//! - [`PushRelay`]: a stand-in for the relay a host hands phones' messages to.
 //! - [`HostProcess`] and [`run_floti`]: the `floti` executable, pointed at a
 //!   [`TestDirs`] ([`TestDirs::floti_command`]), as a host the test stops and
 //!   as a command run to its end, such as `floti version`.
@@ -45,6 +46,7 @@ mod other_agent;
 pub mod owner;
 pub mod pictures;
 mod process;
+mod push_relay;
 
 pub use antigravity::{FakeAntigravity, OutsideAntigravity, fake_script as antigravity_script};
 pub use client::{PATIENCE, TestClient, eventually, names_unserved_channel};
@@ -58,6 +60,7 @@ pub use process::{
     HostCrash, HostProcess, host_key_when_made, path_without_agents, raw_connection,
     read_until_closed, run_floti,
 };
+pub use push_relay::{Handed, PushRelay};
 
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;

@@ -87,6 +87,8 @@ export type SettingValues =
   | { kind: 'backend' }
   /** Empty for the public relays, or one relay's `https://` address. */
   | { kind: 'relay' }
+  /** The `https://` address of the relay that hands messages to a phone's push service. */
+  | { kind: 'pushRelay' }
   /** A list of absolute paths, at most `most` of them, and each once where `unique` says so. */
   | { kind: 'folders'; most: number | null; unique: boolean }
 
@@ -594,6 +596,16 @@ function build(): readonly SettingEntry[] {
       session: 'nothing',
       why: 'it names the server this computer stays connected to'
     }),
+    // On no page: a phone's notifications need no other than Floti's own.
+    plain({
+      key: 'pushRelay',
+      label: 'Relay for phone notifications',
+      description:
+        'The https:// address of the relay that hands notifications to your phone’s push service. It cannot read them. Nothing is sent to it until a phone has notifications on.',
+      section: 'hosts',
+      values: { kind: 'pushRelay' },
+      scope: 'host'
+    }),
     plain({
       key: 'reachSshPort',
       label: 'SSH port',
@@ -665,11 +677,20 @@ const ABSOLUTE = /^(?:[a-zA-Z]:[\\/]|[\\/])/
 
 /** Whether `value` is empty or a relay's address: one bare http or https URL, as the host checks it. */
 export function isRelay(value: string): boolean {
-  if (value === '') return true
+  return value === '' || isBareUrl(value, ['https:', 'http:'])
+}
+
+/** Whether `value` is one bare https URL, as the host checks where it hands a phone's messages. */
+export function isPushRelay(value: string): boolean {
+  return isBareUrl(value, ['https:'])
+}
+
+/** Whether `value` is a URL of one of `protocols` that says where a server is and nothing more. */
+function isBareUrl(value: string, protocols: readonly string[]): boolean {
   if (value !== value.trim() || !URL.canParse(value)) return false
   const url = new URL(value)
   const bare = url.username === '' && url.password === '' && url.search === '' && url.hash === ''
-  return (url.protocol === 'https:' || url.protocol === 'http:') && url.hostname !== '' && bare
+  return protocols.includes(url.protocol) && url.hostname !== '' && bare
 }
 
 const ACCENT_HEX = /^#[0-9a-f]{6}$/
@@ -700,6 +721,8 @@ export function describeSettingValues(values: SettingValues): string {
       return 'a program’s id, such as claude-code or codex'
     case 'relay':
       return 'a relay’s https:// address, or empty for the public ones'
+    case 'pushRelay':
+      return 'a relay’s https:// address'
     case 'folders':
       return `a list of ${values.most === null ? '' : `at most ${String(values.most)} `}absolute folder paths${values.unique ? ', each once' : ''}`
   }
@@ -745,6 +768,8 @@ export function settingValueProblem(values: SettingValues, value: unknown): stri
         return typeof value === 'string' && BACKEND_ID_PATTERN.test(value) && value !== PLAIN_BACKEND
       case 'relay':
         return typeof value === 'string' && isRelay(value)
+      case 'pushRelay':
+        return typeof value === 'string' && isPushRelay(value)
       case 'folders': {
         if (!Array.isArray(value)) return false
         if (values.most !== null && value.length > values.most) return false

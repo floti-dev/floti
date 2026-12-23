@@ -285,6 +285,7 @@ describe('settings', () => {
       reachAnywhere: true,
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
+      pushRelay: 'https://push.example',
       browserReach: 'local',
       browserSearch: 'duckduckgo',
       browserMcp: false,
@@ -1082,6 +1083,11 @@ describe('settings validation', () => {
       bad: ['relay.example', 'ftp://relay.example', 'https://me:pw@relay.example', ' ', null, 4]
     },
     {
+      key: 'pushRelay',
+      good: ['https://push.example', 'https://push.example/floti'],
+      bad: ['', 'push.example', 'http://push.example', 'https://me:pw@push.example', null, 4]
+    },
+    {
       key: 'updateCheck',
       good: [true, false],
       bad: ['true', 'false', 1, 0, null, {}, []]
@@ -1373,6 +1379,7 @@ describe('settings validation', () => {
       reachAnywhere: true,
       reachSshPort: 2222,
       reachRelay: 'https://relay.example',
+      pushRelay: 'https://push.example',
       browserReach: 'local',
       browserSearch: 'duckduckgo',
       browserMcp: false,
@@ -1433,6 +1440,7 @@ const DEFAULT_SETTINGS_SHAPE = (dir: string): typeof DEFAULT_SETTINGS => ({
   reachAnywhere: true,
   reachSshPort: 2222,
   reachRelay: 'https://relay.example',
+  pushRelay: 'https://push.example',
   browserReach: 'local',
   browserSearch: 'duckduckgo',
   browserMcp: false,
