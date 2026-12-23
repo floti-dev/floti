@@ -90,7 +90,7 @@ export class FakeLink implements Link {
   times: StepTimes = { lookup: 0, tcp: 800, keyExchange: 100, signIn: 200, floti: 150, welcome: 50 }
   readonly followed: { channel: string; key: unknown; subscriber: LinkSubscriber; stopped: boolean }[] = []
   readonly streams: { params: unknown; reader: LinkReader; written: number[]; closed: boolean }[] = []
-  readonly asked: { channel: string; answer: (response: unknown) => void; fail: (error: Error) => void }[] = []
+  readonly asked: { channel: string; payload: unknown; answer: (response: unknown) => void; fail: (error: Error) => void }[] = []
   readonly probes: ((answers: boolean) => void)[] = []
   #connected = Promise.withResolvers<{ welcome: Welcome; known: KnownHost }>()
 
@@ -124,8 +124,8 @@ export class FakeLink implements Link {
     return this.times
   }
 
-  request(channel: string): Promise<unknown> {
-    return new Promise((answer, fail) => this.asked.push({ channel, answer, fail }))
+  request(channel: string, payload: unknown): Promise<unknown> {
+    return new Promise((answer, fail) => this.asked.push({ channel, payload, answer, fail }))
   }
 
   subscribe(channel: string, key: unknown, subscriber: LinkSubscriber): () => void {

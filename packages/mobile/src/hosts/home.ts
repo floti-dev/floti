@@ -109,6 +109,11 @@ export function clockTime(at: number, now: number): string {
   return `${time} on ${then.getFullYear()}-${two(then.getMonth() + 1)}-${two(then.getDate())}`
 }
 
+/** What a session is called where its title does not stand beside its name. A list kept by an older app has only the name. */
+export function calledOf({ label, ownTitle, name }: Pick<HostSession, 'label' | 'ownTitle' | 'name'>): string {
+  return label ?? ownTitle ?? name
+}
+
 /** `/home/me/work/storefront` as `storefront`: a row has no room for the rest. */
 export function folderName(path: string): string {
   return path.split(/[\\/]/).filter(Boolean).at(-1) ?? path

@@ -171,6 +171,16 @@ export class OneHost implements HostRuntime {
     return (await link.request(channel, payload)) as ResponseOf<C>
   }
 
+  async rename(sessionId: number, name: string): Promise<void> {
+    const { link } = this.#connector
+    const renamed = await this.request('session:rename', { id: sessionId, label: name.trim() || null })
+    if (this.#connector.link !== link || !this.#records) return
+    this.#records = this.#records.map((record) => (record.id === renamed.id ? renamed : record))
+    this.#publish()
+    // Its children name it too.
+    this.#list()
+  }
+
   subscribe<C extends EventChannel>(channel: C, key: KeyOf<C>, listener: ChannelListener<C>): Subscription {
     return this.#channels.follow(channel, key, listener as ChannelListener<EventChannel>)
   }

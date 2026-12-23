@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest'
 import type { SessionPrompt, SessionRecord } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Hosts } from './hosts'
+import { calledOf } from '../hosts/home'
 import { type FakeLink, HOST, KNOWN, live, LOST, record, settle, START, UNREACHABLE, World } from './testkit'
-import type { HostSessions } from './types'
+import { type HostSessions, RequestFailed } from './types'
 
 async function open(world: World) {
   const hosts = await Hosts.open(world.ports, world.phone)
@@ -182,6 +183,35 @@ test('a stopped child its parent keeps is not among the running sessions', async
     { id: 1, outlives: false },
     { id: 2, outlives: true }
   ])
+})
+
+test('a session renamed here has its new name at once, and its own title back for an empty one', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const titled = { title: 'Paging' }
+  await say(world.link, [record(1, titled), record(2, { ...titled, parentId: 1 })])
+  await world.link.list([record(1, titled), record(2, { ...titled, parentId: 1 })])
+  const called = () => host.sessions.get().list.map(calledOf)
+  expect(called()).toEqual(['Paging', 'session 2'])
+  for (const [typed, label, shown] of [
+    [' checkout ', 'checkout', 'checkout'],
+    ['  ', null, 'Paging']
+  ] as const) {
+    const renaming = host.rename(1, typed)
+    const asked = world.link.asked.shift()
+    expect(asked).toMatchObject({ channel: 'session:rename', payload: { id: 1, label } })
+    asked?.answer(record(1, { ...titled, label }))
+    await renaming
+    expect(called()).toEqual([shown, 'session 2'])
+    await world.link.list([record(1, { ...titled, label }), record(2, { ...titled, parentId: 1 })])
+  }
+  // A refusal reaches who asked, and changes nothing.
+  const refused = host.rename(1, 'checkout')
+  world.link.asked.shift()?.fail(new RequestFailed('refused', 'internal', 'it is gone'))
+  await expect(refused).rejects.toThrow('it is gone')
+  expect(called()).toEqual(['Paging', 'session 2'])
 })
 
 test('a connection says how long each step took once its sessions are listed', async () => {
