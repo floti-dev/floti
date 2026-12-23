@@ -33,12 +33,12 @@ use floti_protocol::channel::{EventChannel, from_payload};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{
     PluginAddRequest, PluginAddResult, PluginBackgroundState, PluginCommandRequest,
-    PluginErrorCode, PluginFile, PluginFileRequest, PluginInfo, PluginLogStream, PluginPathRequest,
-    PluginRemoveRequest, PluginServiceState, PluginSetSettingRequest, PluginSettingValue,
-    PluginStatusItem, PluginStatusTone, PluginSurfaceKind, PluginSwitchRequest, PluginsAdd,
-    PluginsChanged, PluginsCommand, PluginsFile, PluginsList, PluginsLog, PluginsMetrics,
-    PluginsOwnSecrets, PluginsReload, PluginsRemove, PluginsSetEnabled, PluginsSetSetting,
-    PluginsSetTools,
+    PluginErrorCode, PluginFile, PluginFileRequest, PluginFiles, PluginFilesRequest, PluginInfo,
+    PluginLogStream, PluginPathRequest, PluginRemoveRequest, PluginServiceState,
+    PluginSetSettingRequest, PluginSettingValue, PluginStatusItem, PluginStatusTone,
+    PluginSurfaceKind, PluginSwitchRequest, PluginsAdd, PluginsChanged, PluginsCommand,
+    PluginsFile, PluginsFiles, PluginsList, PluginsLog, PluginsMetrics, PluginsOwnSecrets,
+    PluginsReload, PluginsRemove, PluginsSetEnabled, PluginsSetSetting, PluginsSetTools,
 };
 use floti_protocol::channels::workspace::AppMode;
 use floti_protocol::{Message, Payload};
@@ -241,6 +241,15 @@ impl HostWorld {
             })
             .await
             .unwrap()
+    }
+
+    async fn files(&mut self, plugin: &str) -> Result<PluginFiles, String> {
+        self.client()
+            .request::<PluginsFiles>(&PluginFilesRequest {
+                plugin: plugin.into(),
+            })
+            .await
+            .map_err(|error| error.message)
     }
 
     async fn reload(&mut self, path: &Path) -> Vec<PluginInfo> {
@@ -639,6 +648,56 @@ async fn an_edited_page_file_reads_the_folder_again_and_is_served_at_the_new_rev
         (page.body.0.as_slice(), page.revision),
         (b"// third".as_slice(), only(&reloaded).revision)
     );
+    world.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_plugins_page_files_and_their_hash_outlive_the_host_and_follow_its_reads() {
+    let mut world = HostWorld::start().await;
+    // Its page is at the root, whose other files the folder's watch does not
+    // count: only a reload reads them again.
+    let manifest = manifest(
+        "kept",
+        "Kept",
+        r#""panels": { "main": { "title": "Main", "entry": "index.html" } }"#,
+    );
+    let folder = world.dirs.plugin_folder(
+        "kept pages",
+        &manifest,
+        &[("index.html", "<p>page</p>"), ("style.css", "p {}")],
+    );
+    let first = only(&world.add(&folder).await.plugins)
+        .content_hash
+        .clone()
+        .expect("a hash of its pages");
+    let listed = world.files("kept").await.unwrap();
+    assert_eq!(listed.content_hash, first);
+    let paths: Vec<&str> = listed.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["floti-plugin.json", "index.html", "style.css"]);
+    for file in &listed.files {
+        let served = world.file("kept", &file.path).await;
+        assert_eq!((served.status, served.total_bytes), (200, file.bytes));
+    }
+
+    world.restart().await;
+    assert_eq!(only(&world.list().await).content_hash, Some(first.clone()));
+
+    std::fs::write(folder.join("style.css"), "p { color: red }").unwrap();
+    assert_eq!(
+        only(&world.list().await).content_hash,
+        Some(first.clone()),
+        "a list is what the last read of the folder found"
+    );
+    let reloaded = only(&world.reload(&folder).await).content_hash.clone();
+    assert!(reloaded.is_some() && reloaded != Some(first));
+    assert_eq!(
+        Some(world.files("kept").await.unwrap().content_hash),
+        reloaded
+    );
+
+    world.switch(&folder, false).await;
+    let off = world.files("kept").await.unwrap_err();
+    assert!(off.contains("No plugin that is on"), "{off}");
     world.stop().await;
 }
 

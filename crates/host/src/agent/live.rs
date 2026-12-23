@@ -77,7 +77,12 @@ pub fn block(id: String, at: u64, body: BlockBody) -> ConversationBlock {
         BlockBody::Thinking { text } => BlockBody::Thinking { text: cut(text) },
         tool @ BlockBody::Tool { .. } => tool,
     };
-    ConversationBlock { id, at, body }
+    ConversationBlock {
+        id,
+        at,
+        body,
+        pictures: Vec::new(),
+    }
 }
 
 /// A tool call with no result yet, called `name` on `summary`, which is
@@ -94,6 +99,7 @@ pub fn tool_call(id: String, at: u64, name: &str, summary: &str) -> Conversation
             edits: Vec::new(),
             todos: Vec::new(),
         },
+        pictures: Vec::new(),
     }
 }
 

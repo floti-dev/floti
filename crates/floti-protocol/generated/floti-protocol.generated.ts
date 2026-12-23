@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 18 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 19 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -907,6 +907,28 @@ hash: string | null,
 problems: Array<AgentProblem>, };
 
 /**
+ * A picture in a block: what is known of it without its bytes. Added in
+ * 4.19.
+ */
+export type BlockPicture = { 
+/**
+ * Its media type, such as `image/png`.
+ */
+type: string, 
+/**
+ * Its whole size, where the agent's record tells it.
+ */
+bytes?: number, 
+/**
+ * In pixels, where it is known.
+ */
+width?: number, 
+/**
+ * In pixels, where it is known.
+ */
+height?: number, };
+
+/**
  * A project as the last scan left it.
  */
 export type CachedProject = { path: string, name: string, kind: ProjectKind, workspacePath: string | null, hasClaudeDir: boolean, inventory: ClaudeInventory, git: GitState | null, 
@@ -1126,7 +1148,12 @@ at: number, state: ClientMessageState,
 /**
  * Why it waits, while it is queued; null once it is not.
  */
-waitsFor: MessageWait | null, };
+waitsFor: MessageWait | null, 
+/**
+ * The `uploadId`s of the pictures that go with it. Left out when it has
+ * none. Added in 4.19.
+ */
+pictures?: Array<string>, };
 
 /**
  * Where a client's message stands.
@@ -1400,7 +1427,12 @@ id: string,
 /**
  * When it was recorded, in epoch milliseconds.
  */
-at: number, } & ({ "kind": "user", text: string, } | { "kind": "assistant", text: string, } | { "kind": "thinking", text: string, } | { "kind": "tool", name: string, 
+at: number, 
+/**
+ * The pictures in it, in order, which `conversation:picture` answers by
+ * their place here. Left out when it has none. Added in 4.19.
+ */
+pictures?: Array<BlockPicture>, } & ({ "kind": "user", text: string, } | { "kind": "assistant", text: string, } | { "kind": "thinking", text: string, } | { "kind": "tool", name: string, 
 /**
  * What it was called on, on one line: a path, a command, a pattern.
  * At most 200 characters, and empty when the call names nothing.
@@ -1439,6 +1471,19 @@ blocks: Array<ConversationBlock>,
  * Whether the conversation holds blocks before the first of these.
  */
 hasEarlier: boolean, };
+
+/**
+ * Names a piece of one picture of a conversation. Added in 4.19.
+ */
+export type ConversationPictureRequest = { hostSessionId: number, blockId: string, 
+/**
+ * The picture's place in the block's `pictures`, from 0.
+ */
+index: number, 
+/**
+ * Where in the picture to start.
+ */
+offset: number, };
 
 /**
  * A session's conversation as a subscription starts with it.
@@ -1726,7 +1771,13 @@ export type EnqueueMessageRequest = { hostSessionId: number,
 /**
  * The session's next turn, as the person wrote it.
  */
-text: string, };
+text: string, 
+/**
+ * The pictures that go with it, in order, each by the `uploadId` its
+ * bytes were sent under on `session:picture`. Left out when it has none.
+ * Added in 4.19.
+ */
+pictures?: Array<string>, };
 
 /**
  * A queued text, as `session:messages` lists it and `session:cancelQueued`
@@ -2679,6 +2730,21 @@ export type OpenBackgroundRequest = { backend: BackendId, jobId: string, cols: n
  */
 export type PermissionMode = "acceptEdits" | "auto" | "bypassPermissions" | "manual" | "dontAsk" | "plan";
 
+/**
+ * A picture, or the part of it from an offset. A client reads from
+ * `offset + body.length` until it holds `totalBytes`; an offset at or past
+ * the end answers an empty body. Added in 4.19.
+ */
+export type PicturePiece = { 
+/**
+ * Its media type, such as `image/png`.
+ */
+type: string, 
+/**
+ * The length of the whole picture.
+ */
+totalBytes: number, body: Uint8Array, };
+
 export type PinProfilesRequest = { 
 /**
  * The pinned profiles, in order.
@@ -2861,6 +2927,31 @@ path: string,
 offset: number, };
 
 /**
+ * The files a plugin's pages are made of: every file in the top folder of
+ * each panel's and tab's entry, or in the whole plugin's folder for a page
+ * at its root, `node_modules` and `.git` aside.
+ *
+ * `plugins:file` serves each of them. It may serve a page others, from
+ * elsewhere in the plugin's folder: a client keeps none of those for the
+ * `contentHash`, which does not cover them.
+ */
+export type PluginFiles = { 
+/**
+ * The hash of these files, as `plugins:list` gives it.
+ */
+contentHash: string, 
+/**
+ * At most 2,000, in the order of their paths.
+ */
+files: Array<PluginPageFile>, };
+
+export type PluginFilesRequest = { 
+/**
+ * The plugin's id.
+ */
+plugin: string, };
+
+/**
  * One registered plugin folder, as a client draws it.
  *
  * A folder whose manifest could not be read is still here, with `error`
@@ -2887,6 +2978,15 @@ error: string | null, warnings: Array<string>,
  * reloads.
  */
 revision: number, 
+/**
+ * SHA-256 over the paths and contents of its pages' files, the ones
+ * `plugins:files` names, as lowercase hex. The same files give the same
+ * hash after a restart of the host; a changed one gives another at the
+ * host's next read of the folder. Left out for a plugin that did not
+ * load, and for one whose files are too many or could not be read.
+ * Added in 4.19.
+ */
+contentHash?: string, 
 /**
  * The rail icon as a `data:` URL, drawn as a mask.
  */
@@ -2948,6 +3048,20 @@ memoryKb: number | null,
 cpuPercent: number | null, processes: number, };
 
 /**
+ * One file of a plugin's pages, as the host's read of the folder found it.
+ */
+export type PluginPageFile = { 
+/**
+ * The path `plugins:file` takes: under the plugin's folder, `/` between
+ * its parts, not percent-encoded.
+ */
+path: string, bytes: number, 
+/**
+ * The SHA-256 of its content, as lowercase hex.
+ */
+sha256: string, };
+
+/**
  * A declared secret's state as the plugin sees it. `missing` covers both
  * not stored and stored without permission for this plugin, which the
  * plugin is not told apart.
@@ -2977,7 +3091,12 @@ export type PluginPanelInfo = { title: string,
 /**
  * The page, on the plugin's own origin.
  */
-url: string, actions: Array<PluginPanelAction>, };
+url: string, actions: Array<PluginPanelAction>, 
+/**
+ * The plugin says this page works on a phone. Left out when it does
+ * not. Added in 4.19.
+ */
+mobile?: boolean, };
 
 export type PluginParamValue = boolean | number | string;
 
@@ -3122,7 +3241,12 @@ export type PluginSurfaceKind = "panel" | "tab" | "background";
  */
 export type PluginSwitchRequest = { path: string, enabled: boolean, };
 
-export type PluginTabInfo = { title: string, url: string, };
+export type PluginTabInfo = { title: string, url: string, 
+/**
+ * The plugin says this page works on a phone. Left out when it does
+ * not. Added in 4.19.
+ */
+mobile?: boolean, };
 
 /**
  * One tool as the manifest declares it.
@@ -3395,6 +3519,16 @@ export type PtermResizeRequest = { id: number, cols: number, rows: number, };
  * Which plain terminal a `pterm:data` stream carries.
  */
 export type PtermStreamOpen = { id: number, };
+
+/**
+ * How much of a picture the host holds. Added in 4.19.
+ */
+export type ReceivedPicture = { 
+/**
+ * The bytes it has from the picture's start: where the next piece
+ * starts, and `totalBytes` once it has them all.
+ */
+receivedBytes: number, };
 
 /**
  * The host's answer to a `hello` it cannot accept. Frozen across majors.
@@ -3891,6 +4025,27 @@ active?: boolean, };
 export type SessionGiveSizeRequest = { hostSessionId: number, };
 
 export type SessionInterruptRequest = { hostSessionId: number, };
+
+/**
+ * A piece of a picture for the session's next messages. Added in 4.19.
+ */
+export type SessionPictureRequest = { hostSessionId: number, 
+/**
+ * The client's own id for the picture, the same in each of its pieces.
+ */
+uploadId: string, 
+/**
+ * Where in the picture this piece starts.
+ */
+offset: number, 
+/**
+ * The length of the whole picture.
+ */
+totalBytes: number, 
+/**
+ * At most 4 MiB.
+ */
+body: Uint8Array, };
 
 /**
  * A listening socket held somewhere in a session's process tree.
@@ -5002,6 +5157,7 @@ export interface RequestChannels {
   "content:wikilink": { request: WikilinkRequest; response: WikilinkTarget; capability: "files" };
   "content:write": { request: WriteConfigRequest; response: WriteConfigResult; capability: "files" };
   "conversation:before": { request: ConversationBeforeRequest; response: ConversationPage; capability: null };
+  "conversation:picture": { request: ConversationPictureRequest; response: PicturePiece; capability: null };
   "devices:disconnect": { request: DisconnectDevice; response: null; capability: null };
   "discovery:cached": { request: null; response: Array<CachedProject>; capability: null };
   "discovery:scan": { request: ScanRequest; response: DiscoveryResult; capability: null };
@@ -5031,6 +5187,7 @@ export interface RequestChannels {
   "plugins:cancel": { request: PluginCancelRequest; response: null; capability: "pluginPages" };
   "plugins:command": { request: PluginCommandRequest; response: null; capability: null };
   "plugins:file": { request: PluginFileRequest; response: PluginFile; capability: "pluginPages" };
+  "plugins:files": { request: PluginFilesRequest; response: PluginFiles; capability: "pluginPages" };
   "plugins:list": { request: null; response: Array<PluginInfo>; capability: null };
   "plugins:log": { request: PluginPathRequest; response: Array<PluginLogLine>; capability: null };
   "plugins:metrics": { request: null; response: Array<PluginMetrics>; capability: null };
@@ -5072,6 +5229,7 @@ export interface RequestChannels {
   "session:list": { request: null; response: Array<SessionRecord>; capability: null };
   "session:notTaken": { request: NotTakenRequest; response: Array<WorkspacePart>; capability: null };
   "session:openBackground": { request: OpenBackgroundRequest; response: SessionRecord; capability: null };
+  "session:picture": { request: SessionPictureRequest; response: ReceivedPicture; capability: "terminal" };
   "session:remove": { request: RemoveSessionsRequest; response: RemovedSessions; capability: null };
   "session:rename": { request: RenameSessionRequest; response: SessionRecord; capability: null };
   "session:resize": { request: SessionResizeRequest; response: null; capability: "terminal" };
@@ -5191,6 +5349,7 @@ export const CHANNELS = [
   { name: "content:wikilink", kind: "request", capability: "files" },
   { name: "content:write", kind: "request", capability: "files" },
   { name: "conversation:before", kind: "request", capability: null },
+  { name: "conversation:picture", kind: "request", capability: null },
   { name: "devices:attached", kind: "event", capability: null },
   { name: "devices:disconnect", kind: "request", capability: null },
   { name: "discovery:cached", kind: "request", capability: null },
@@ -5228,6 +5387,7 @@ export const CHANNELS = [
   { name: "plugins:command", kind: "request", capability: null },
   { name: "plugins:deliver", kind: "event", capability: "pluginPages" },
   { name: "plugins:file", kind: "request", capability: "pluginPages" },
+  { name: "plugins:files", kind: "request", capability: "pluginPages" },
   { name: "plugins:list", kind: "request", capability: null },
   { name: "plugins:log", kind: "request", capability: null },
   { name: "plugins:metrics", kind: "request", capability: null },
@@ -5283,6 +5443,7 @@ export const CHANNELS = [
   { name: "session:notTaken", kind: "request", capability: null },
   { name: "session:notify", kind: "event", capability: null },
   { name: "session:openBackground", kind: "request", capability: null },
+  { name: "session:picture", kind: "request", capability: "terminal" },
   { name: "session:remove", kind: "request", capability: null },
   { name: "session:rename", kind: "request", capability: null },
   { name: "session:resize", kind: "request", capability: "terminal" },

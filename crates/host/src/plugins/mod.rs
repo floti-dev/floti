@@ -36,6 +36,7 @@
 //!   manifest names, so an edit reads it again.
 //! - [`pages`]: the files of a plugin's pages, a piece at a time, for the
 //!   client that draws them.
+//! - [`page_files`]: which files those are, and one hash over them all.
 //! - [`registry`]: every registered folder and what it is doing.
 
 pub mod background;
@@ -47,6 +48,7 @@ pub mod loader;
 pub mod log;
 pub mod manifest;
 pub mod net;
+pub mod page_files;
 pub mod pages;
 pub mod registry;
 pub mod runtime;

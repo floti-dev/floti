@@ -1749,6 +1749,46 @@
       ],
       "type": "object"
     },
+    "BlockPicture": {
+      "description": "A picture in a block: what is known of it without its bytes. Added in\n4.19.",
+      "properties": {
+        "bytes": {
+          "description": "Its whole size, where the agent's record tells it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "height": {
+          "description": "In pixels, where it is known.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "Its media type, such as `image/png`.",
+          "type": "string"
+        },
+        "width": {
+          "description": "In pixels, where it is known.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
     "Bytes": {
       "contentEncoding": "base64url",
       "description": "Raw bytes. On the wire this is a CBOR byte string (major type 2). JSON has no byte type, so a JSON rendering of it is base64url text, as RFC 8949 converts it.",
@@ -2333,6 +2373,13 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "pictures": {
+          "description": "The `uploadId`s of the pictures that go with it. Left out when it has\nnone. Added in 4.19.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "state": {
           "$ref": "#/$defs/ClientMessageState"
@@ -3390,6 +3437,13 @@
         "id": {
           "description": "Stays the block's own across snapshots, pages and host restarts.",
           "type": "string"
+        },
+        "pictures": {
+          "description": "The pictures in it, in order, which `conversation:picture` answers by\ntheir place here. Left out when it has none. Added in 4.19.",
+          "items": {
+            "$ref": "#/$defs/BlockPicture"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -3475,6 +3529,38 @@
       "required": [
         "blocks",
         "hasEarlier"
+      ],
+      "type": "object"
+    },
+    "ConversationPictureRequest": {
+      "description": "Names a piece of one picture of a conversation. Added in 4.19.",
+      "properties": {
+        "blockId": {
+          "type": "string"
+        },
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "index": {
+          "description": "The picture's place in the block's `pictures`, from 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "description": "Where in the picture to start.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "hostSessionId",
+        "blockId",
+        "index",
+        "offset"
       ],
       "type": "object"
     },
@@ -4367,6 +4453,13 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "pictures": {
+          "description": "The pictures that go with it, in order, each by the `uploadId` its\nbytes were sent under on `session:picture`. Left out when it has none.\nAdded in 4.19.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "text": {
           "description": "The session's next turn, as the person wrote it.",
@@ -6977,6 +7070,30 @@
       ],
       "type": "string"
     },
+    "PicturePiece": {
+      "description": "A picture, or the part of it from an offset. A client reads from\n`offset + body.length` until it holds `totalBytes`; an offset at or past\nthe end answers an empty body. Added in 4.19.",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Bytes"
+        },
+        "totalBytes": {
+          "description": "The length of the whole picture.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "type": {
+          "description": "Its media type, such as `image/png`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "totalBytes",
+        "body"
+      ],
+      "type": "object"
+    },
     "PinProfilesRequest": {
       "properties": {
         "ids": {
@@ -7556,6 +7673,39 @@
       ],
       "type": "object"
     },
+    "PluginFiles": {
+      "description": "The files a plugin's pages are made of: every file in the top folder of\neach panel's and tab's entry, or in the whole plugin's folder for a page\nat its root, `node_modules` and `.git` aside.\n\n`plugins:file` serves each of them. It may serve a page others, from\nelsewhere in the plugin's folder: a client keeps none of those for the\n`contentHash`, which does not cover them.",
+      "properties": {
+        "contentHash": {
+          "description": "The hash of these files, as `plugins:list` gives it.",
+          "type": "string"
+        },
+        "files": {
+          "description": "At most 2,000, in the order of their paths.",
+          "items": {
+            "$ref": "#/$defs/PluginPageFile"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "contentHash",
+        "files"
+      ],
+      "type": "object"
+    },
+    "PluginFilesRequest": {
+      "properties": {
+        "plugin": {
+          "description": "The plugin's id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "type": "object"
+    },
     "PluginInfo": {
       "description": "One registered plugin folder, as a client draws it.\n\nA folder whose manifest could not be read is still here, with `error`\nsaying why and every surface empty, so Settings can show it and offer\nReload. Only a plugin that is `enabled` with no `error` has surfaces on\nscreen.",
       "properties": {
@@ -7593,6 +7743,13 @@
             "$ref": "#/$defs/PluginCommandInfo"
           },
           "type": "array"
+        },
+        "contentHash": {
+          "description": "SHA-256 over the paths and contents of its pages' files, the ones\n`plugins:files` names, as lowercase hex. The same files give the same\nhash after a restart of the host; a changed one gives another at the\nhost's next read of the folder. Left out for a plugin that did not\nload, and for one whose files are too many or could not be read.\nAdded in 4.19.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "description": {
           "type": [
@@ -7828,6 +7985,30 @@
       ],
       "type": "object"
     },
+    "PluginPageFile": {
+      "description": "One file of a plugin's pages, as the host's read of the folder found it.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The path `plugins:file` takes: under the plugin's folder, `/` between\nits parts, not percent-encoded.",
+          "type": "string"
+        },
+        "sha256": {
+          "description": "The SHA-256 of its content, as lowercase hex.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes",
+        "sha256"
+      ],
+      "type": "object"
+    },
     "PluginPageSecretState": {
       "description": "A declared secret's state as the plugin sees it. `missing` covers both\nnot stored and stored without permission for this plugin, which the\nplugin is not told apart.",
       "enum": [
@@ -7882,6 +8063,10 @@
             "$ref": "#/$defs/PluginPanelAction"
           },
           "type": "array"
+        },
+        "mobile": {
+          "description": "The plugin says this page works on a phone. Left out when it does\nnot. Added in 4.19.",
+          "type": "boolean"
         },
         "title": {
           "type": "string"
@@ -8491,6 +8676,10 @@
     },
     "PluginTabInfo": {
       "properties": {
+        "mobile": {
+          "description": "The plugin says this page works on a phone. Left out when it does\nnot. Added in 4.19.",
+          "type": "boolean"
+        },
         "title": {
           "type": "string"
         },
@@ -9306,6 +9495,21 @@
       },
       "required": [
         "id"
+      ],
+      "type": "object"
+    },
+    "ReceivedPicture": {
+      "description": "How much of a picture the host holds. Added in 4.19.",
+      "properties": {
+        "receivedBytes": {
+          "description": "The bytes it has from the picture's start: where the next piece\nstarts, and `totalBytes` once it has them all.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "receivedBytes"
       ],
       "type": "object"
     },
@@ -10472,6 +10676,44 @@
       },
       "required": [
         "hostSessionId"
+      ],
+      "type": "object"
+    },
+    "SessionPictureRequest": {
+      "description": "A piece of a picture for the session's next messages. Added in 4.19.",
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Bytes",
+          "description": "At most 4 MiB."
+        },
+        "hostSessionId": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "offset": {
+          "description": "Where in the picture this piece starts.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalBytes": {
+          "description": "The length of the whole picture.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uploadId": {
+          "description": "The client's own id for the picture, the same in each of its pieces.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "hostSessionId",
+        "uploadId",
+        "offset",
+        "totalBytes",
+        "body"
       ],
       "type": "object"
     },
@@ -13321,6 +13563,17 @@
     },
     {
       "capability": null,
+      "kind": "request",
+      "name": "conversation:picture",
+      "request": {
+        "$ref": "#/$defs/ConversationPictureRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/PicturePiece"
+      }
+    },
+    {
+      "capability": null,
       "event": {
         "$ref": "#/$defs/AttachedDevices"
       },
@@ -13788,6 +14041,17 @@
       },
       "response": {
         "$ref": "#/$defs/PluginFile"
+      }
+    },
+    {
+      "capability": "pluginPages",
+      "kind": "request",
+      "name": "plugins:files",
+      "request": {
+        "$ref": "#/$defs/PluginFilesRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/PluginFiles"
       }
     },
     {
@@ -14463,6 +14727,17 @@
       }
     },
     {
+      "capability": "terminal",
+      "kind": "request",
+      "name": "session:picture",
+      "request": {
+        "$ref": "#/$defs/SessionPictureRequest"
+      },
+      "response": {
+        "$ref": "#/$defs/ReceivedPicture"
+      }
+    },
+    {
       "capability": null,
       "kind": "request",
       "name": "session:remove",
@@ -14913,5 +15188,5 @@
   ],
   "x-defaultInitialCredit": 262144,
   "x-maxFrameLen": 16777216,
-  "x-protocolVersion": "4.18"
+  "x-protocolVersion": "4.19"
 }

@@ -21,10 +21,12 @@ const STATE: ChannelKind = ChannelKind::Event { snapshot: true };
 const REQUEST: ChannelKind = ChannelKind::Request;
 const PAGES: Option<Capability> = Some(Capability::PluginPages);
 
-/// Every ipc.ts host channel in this domain, and `plugins:file`, which only
-/// a client's own protocol handler asks, as the protocol declares them.
+/// Every ipc.ts host channel in this domain, and `plugins:file` and
+/// `plugins:files`, which a client asks for the pages it draws, as the
+/// protocol declares them.
 const DECLARED: &[(&str, ChannelKind, Option<Capability>)] = &[
     ("plugins:file", REQUEST, PAGES),
+    ("plugins:files", REQUEST, PAGES),
     ("plugins:list", REQUEST, None),
     ("plugins:add", REQUEST, None),
     ("plugins:remove", REQUEST, None),
@@ -205,6 +207,7 @@ fn plugin() -> PluginInfo {
         error: None,
         warnings: vec!["`icon` is not square.".into()],
         revision: 9,
+        content_hash: Some("9f86d081".into()),
         icon: Some("data:image/svg+xml;base64,PHN2Zz4=".into()),
         rail: Some(PluginRail {
             title: "Factory".into(),
@@ -220,6 +223,7 @@ fn plugin() -> PluginInfo {
                     title: "Refresh".into(),
                     icon: PluginPanelActionIcon::Refresh,
                 }],
+                mobile: true,
             },
         )]),
         tabs: BTreeMap::from([(
@@ -227,6 +231,7 @@ fn plugin() -> PluginInfo {
             PluginTabInfo {
                 title: "Run".into(),
                 url: "floti-plugin://factory/dist/run.html".into(),
+                mobile: false,
             },
         )]),
         page_strip: true,
@@ -367,6 +372,7 @@ fn broken_plugin() -> PluginInfo {
         error: Some("There is no floti-plugin.json in this folder.".into()),
         warnings: vec![],
         revision: 1,
+        content_hash: None,
         icon: None,
         rail: None,
         panels: BTreeMap::new(),
@@ -450,6 +456,7 @@ fn plugin_page_deliveries_and_ui_requests_are_events_only_a_plugin_pages_client_
         "plugins:cancel",
         "plugins:answer",
         "plugins:file",
+        "plugins:files",
     ] {
         let decl = catalogue.get(name).unwrap();
         assert!(!decl.covered_by(&terminal_only), "{name}");
@@ -895,6 +902,23 @@ fn a_page_file_is_read_a_piece_at_a_time_with_its_status_type_version_and_revisi
     ]);
     let request: PluginFileRequest = from_payload(&bare).unwrap();
     assert_eq!(request.offset, 0);
+}
+
+#[test]
+fn a_plugins_page_files_are_named_with_their_sizes_and_hashes() {
+    exchange::<PluginsFiles>(
+        PluginFilesRequest {
+            plugin: "factory".into(),
+        },
+        PluginFiles {
+            content_hash: "9f86d081".into(),
+            files: vec![PluginPageFile {
+                path: "panel/my page.html".into(),
+                bytes: 3,
+                sha256: "2c26b46b".into(),
+            }],
+        },
+    );
 }
 
 #[test]

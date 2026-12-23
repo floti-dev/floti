@@ -38,7 +38,8 @@ pub const WATCH_DEBOUNCE: Duration = Duration::from_millis(400);
 /// every burst reads it again.
 pub const FINGERPRINT_FILES_MAX: usize = 5000;
 
-const SKIPPED: [&str; 2] = ["node_modules", ".git"];
+/// The folders whose files are never a plugin's own work.
+pub(super) const SKIPPED: [&str; 2] = ["node_modules", ".git"];
 
 /// Which paths under a plugin's folder count, by their first segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,10 +90,14 @@ impl Relevant {
 
 /// An entry's first segment, `./` and empty segments aside.
 fn top_segment(entry: &str) -> Option<String> {
+    segments(entry).next().map(str::to_owned)
+}
+
+/// The parts of an entry, `./` and empty ones aside.
+pub(super) fn segments(entry: &str) -> impl Iterator<Item = &str> {
     entry
         .split(['/', '\\'])
-        .find(|part| !part.is_empty() && *part != ".")
-        .map(str::to_owned)
+        .filter(|part| !part.is_empty() && *part != ".")
 }
 
 /// What the watched files under `dir` are: each one's path, size and

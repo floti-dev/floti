@@ -42,9 +42,10 @@ use tokio::sync::watch;
 use floti_protocol::Payload;
 use floti_protocol::channels::plugins::{
     PLUGIN_CHANNEL_POST, PluginAddResult, PluginBackgroundState, PluginChannelMessage,
-    PluginDelivery, PluginDeliveryTarget, PluginErrorCode, PluginFile, PluginInfo, PluginLogLine,
-    PluginLogStream, PluginMetrics, PluginPageSecretState, PluginSecretState, PluginSession,
-    PluginSettingSpec, PluginSettingValue, PluginStatusItem, PluginStatusTone, PluginSurfaceKind,
+    PluginDelivery, PluginDeliveryTarget, PluginErrorCode, PluginFile, PluginFiles, PluginInfo,
+    PluginLogLine, PluginLogStream, PluginMetrics, PluginPageSecretState, PluginSecretState,
+    PluginSession, PluginSettingSpec, PluginSettingValue, PluginStatusItem, PluginStatusTone,
+    PluginSurfaceKind,
 };
 
 use super::background::{
@@ -643,6 +644,25 @@ impl Registry {
         match found {
             Some((dir, version, revision)) => pages::read(&dir, path, offset, version, revision),
             None => pages::refusal(404, None, 0),
+        }
+    }
+
+    /// The files of the pages of `plugin`, while it is on, as the last read
+    /// of its folder found them.
+    pub fn files(&self, plugin: &str) -> Result<PluginFiles, String> {
+        let state = lock(&self.inner.state);
+        let loaded = by_id(&state, plugin)
+            .and_then(Entry::live)
+            .ok_or_else(|| format!("No plugin that is on has the id \"{plugin}\"."))?;
+        match &loaded.page_files {
+            Ok(pages) => Ok(PluginFiles {
+                content_hash: pages.content_hash.clone(),
+                files: pages.files.clone(),
+            }),
+            Err(why) => Err(format!(
+                "The files of {}'s pages cannot be listed: {why}.",
+                loaded.manifest.name
+            )),
         }
     }
 

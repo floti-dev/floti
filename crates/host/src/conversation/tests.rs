@@ -277,6 +277,7 @@ fn blocks_that_would_not_fit_a_message_are_fewer_or_split() {
         body: BlockBody::User {
             text: "x".repeat(MESSAGE_BYTES / 4),
         },
+        pictures: Vec::new(),
     };
     let mut window = Window::new(CONVERSATION_BLOCKS);
     (0..5).for_each(|n| window.push(big(n)));

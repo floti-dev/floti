@@ -11,12 +11,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::bytes::Bytes;
 use crate::channel::Catalogue;
 
 pub(super) fn declare(catalogue: &mut Catalogue) {
     catalogue
         .keyed_event::<SessionConversation>()
         .request::<ConversationBefore>()
+        .request::<ConversationPicture>()
+        .request::<SessionPicture>()
         .request::<SessionEnqueue>()
         .request::<SessionCancelQueued>()
         .keyed_event::<SessionMessages>();
@@ -36,6 +39,10 @@ pub const TOOL_OUTPUT_BYTES: usize = 16 * 1024;
 /// together.
 pub const EDIT_LINES_BYTES: usize = 32 * 1024;
 
+/// The most bytes of a picture one `conversation:picture` answer or one
+/// `session:picture` request carries: 4 MiB, as a `plugins:file` answer does.
+pub const PICTURE_PIECE_LEN: u64 = 4 * 1024 * 1024;
+
 event_channel! {
     /// One session's conversation as it is recorded: its latest blocks, then
     /// each new block and each change to one.
@@ -49,6 +56,21 @@ request_channel! {
     /// conversation the session is in now does not hold that block, or cannot
     /// be read.
     ConversationBefore = "conversation:before", ConversationBeforeRequest => ConversationPage
+}
+
+request_channel! {
+    /// One picture of a conversation's block, from `offset` on: at most
+    /// [`PICTURE_PIECE_LEN`] bytes of it. Fails with a sentence when the
+    /// conversation the session is in now holds no such picture, or it cannot
+    /// be read. Added in 4.19.
+    ConversationPicture = "conversation:picture", ConversationPictureRequest => PicturePiece
+}
+
+request_channel! {
+    /// Sends the host a piece of a picture that a message will carry
+    /// (`session:enqueue`'s `pictures`), under an id the client chose. Fails
+    /// with a sentence when the host does not take the picture. Added in 4.19.
+    SessionPicture = "session:picture", SessionPictureRequest => ReceivedPicture, needs Terminal
 }
 
 request_channel! {
@@ -133,6 +155,33 @@ pub struct ConversationBlock {
     pub at: u64,
     #[serde(flatten)]
     pub body: BlockBody,
+    /// The pictures in it, in order, which `conversation:picture` answers by
+    /// their place here. Left out when it has none. Added in 4.19.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<BlockPicture>>", optional)]
+    pub pictures: Vec<BlockPicture>,
+}
+
+/// A picture in a block: what is known of it without its bytes. Added in
+/// 4.19.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockPicture {
+    /// Its media type, such as `image/png`.
+    #[serde(rename = "type")]
+    pub media_type: String,
+    /// Its whole size, where the agent's record tells it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub bytes: Option<u64>,
+    /// In pixels, where it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub width: Option<u32>,
+    /// In pixels, where it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub height: Option<u32>,
 }
 
 /// What a block is.
@@ -288,6 +337,69 @@ pub struct EnqueueMessageRequest {
     pub host_session_id: u64,
     /// The session's next turn, as the person wrote it.
     pub text: String,
+    /// The pictures that go with it, in order, each by the `uploadId` its
+    /// bytes were sent under on `session:picture`. Left out when it has none.
+    /// Added in 4.19.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub pictures: Vec<String>,
+}
+
+/// Names a piece of one picture of a conversation. Added in 4.19.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ConversationPictureRequest {
+    #[ts(type = "number")]
+    pub host_session_id: u64,
+    pub block_id: String,
+    /// The picture's place in the block's `pictures`, from 0.
+    pub index: u32,
+    /// Where in the picture to start.
+    #[ts(type = "number")]
+    pub offset: u64,
+}
+
+/// A picture, or the part of it from an offset. A client reads from
+/// `offset + body.length` until it holds `totalBytes`; an offset at or past
+/// the end answers an empty body. Added in 4.19.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PicturePiece {
+    /// Its media type, such as `image/png`.
+    #[serde(rename = "type")]
+    pub media_type: String,
+    /// The length of the whole picture.
+    #[ts(type = "number")]
+    pub total_bytes: u64,
+    pub body: Bytes,
+}
+
+/// A piece of a picture for the session's next messages. Added in 4.19.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionPictureRequest {
+    #[ts(type = "number")]
+    pub host_session_id: u64,
+    /// The client's own id for the picture, the same in each of its pieces.
+    pub upload_id: String,
+    /// Where in the picture this piece starts.
+    #[ts(type = "number")]
+    pub offset: u64,
+    /// The length of the whole picture.
+    #[ts(type = "number")]
+    pub total_bytes: u64,
+    /// At most 4 MiB.
+    pub body: Bytes,
+}
+
+/// How much of a picture the host holds. Added in 4.19.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ReceivedPicture {
+    /// The bytes it has from the picture's start: where the next piece
+    /// starts, and `totalBytes` once it has them all.
+    #[ts(type = "number")]
+    pub received_bytes: u64,
 }
 
 /// A queued text, as `session:messages` lists it and `session:cancelQueued`
@@ -330,6 +442,11 @@ pub struct ClientMessage {
     pub state: ClientMessageState,
     /// Why it waits, while it is queued; null once it is not.
     pub waits_for: Option<MessageWait>,
+    /// The `uploadId`s of the pictures that go with it. Left out when it has
+    /// none. Added in 4.19.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub pictures: Vec<String>,
 }
 
 /// Where a client's message stands.

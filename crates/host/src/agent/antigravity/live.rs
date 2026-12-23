@@ -237,6 +237,7 @@ mod tests {
             id: id.to_owned(),
             at: 1_791_536_000_000,
             body,
+            pictures: Vec::new(),
         })
     }
 

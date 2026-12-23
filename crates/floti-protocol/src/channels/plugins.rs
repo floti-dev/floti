@@ -16,7 +16,9 @@
 //!   A client whose plugins are on the host asks the host for each file
 //!   instead, a piece of at most [`PLUGIN_FILE_PIECE_LEN`] bytes at a time,
 //!   and keeps it for the plugin's version and the host's revision of its
-//!   read.
+//!   read. A client that keeps the pages longer, past a restart of either,
+//!   keeps them for the plugin's [`content_hash`](PluginInfo::content_hash),
+//!   and `plugins:files` names what to fetch.
 //! - Fire-and-forget sends (`plugins:cancel`, `plugins:answer`) are requests,
 //!   so a client learns when one did not land.
 //! - A plugin's `BroadcastChannel`s span every client and its background, so
@@ -68,6 +70,7 @@ pub fn declare(catalogue: &mut Catalogue) {
         .request::<PluginsCancel>()
         .request::<PluginsAnswer>()
         .request::<PluginsFile>()
+        .request::<PluginsFiles>()
         .event::<PluginsChanged>()
         .event::<PluginsUi>()
         .event::<PluginsDeliver>()
@@ -160,6 +163,13 @@ request_channel! {
     /// with its status, not an error, so a frame sees the 403 and 404 it
     /// always has.
     PluginsFile = "plugins:file", PluginFileRequest => PluginFile, needs PluginPages
+}
+request_channel! {
+    /// The files a plugin's pages are made of, each with its size and hash,
+    /// for a client that fetches them ahead with `plugins:file`. Fails with a
+    /// sentence for a plugin that is not on, and for one with no
+    /// [`content_hash`](PluginInfo::content_hash). Added in 4.19.
+    PluginsFiles = "plugins:files", PluginFilesRequest => PluginFiles, needs PluginPages
 }
 event_channel! {
     /// Every plugin folder, after anything about any of them moved.
@@ -375,6 +385,45 @@ pub struct PluginFile {
     #[ts(type = "number")]
     pub total_bytes: u64,
     pub body: Bytes,
+}
+
+/// The most files one `plugins:files` answer names.
+pub const PLUGIN_FILES_MAX: usize = 2000;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginFilesRequest {
+    /// The plugin's id.
+    pub plugin: String,
+}
+
+/// The files a plugin's pages are made of: every file in the top folder of
+/// each panel's and tab's entry, or in the whole plugin's folder for a page
+/// at its root, `node_modules` and `.git` aside.
+///
+/// `plugins:file` serves each of them. It may serve a page others, from
+/// elsewhere in the plugin's folder: a client keeps none of those for the
+/// `contentHash`, which does not cover them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginFiles {
+    /// The hash of these files, as `plugins:list` gives it.
+    pub content_hash: String,
+    /// At most 2,000, in the order of their paths.
+    pub files: Vec<PluginPageFile>,
+}
+
+/// One file of a plugin's pages, as the host's read of the folder found it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginPageFile {
+    /// The path `plugins:file` takes: under the plugin's folder, `/` between
+    /// its parts, not percent-encoded.
+    pub path: String,
+    #[ts(type = "number")]
+    pub bytes: u64,
+    /// The SHA-256 of its content, as lowercase hex.
+    pub sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -611,6 +660,15 @@ pub struct PluginInfo {
     /// reloads.
     #[ts(type = "number")]
     pub revision: u64,
+    /// SHA-256 over the paths and contents of its pages' files, the ones
+    /// `plugins:files` names, as lowercase hex. The same files give the same
+    /// hash after a restart of the host; a changed one gives another at the
+    /// host's next read of the folder. Left out for a plugin that did not
+    /// load, and for one whose files are too many or could not be read.
+    /// Added in 4.19.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub content_hash: Option<String>,
     /// The rail icon as a `data:` URL, drawn as a mask.
     pub icon: Option<String>,
     pub rail: Option<PluginRail>,
@@ -660,6 +718,11 @@ pub struct PluginPanelInfo {
     /// The page, on the plugin's own origin.
     pub url: String,
     pub actions: Vec<PluginPanelAction>,
+    /// The plugin says this page works on a phone. Left out when it does
+    /// not. Added in 4.19.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub mobile: bool,
 }
 
 /// An icon button in a panel's header. A press arrives as the page's `action`
@@ -696,6 +759,11 @@ pub enum PluginPanelActionIcon {
 pub struct PluginTabInfo {
     pub title: String,
     pub url: String,
+    /// The plugin says this page works on a phone. Left out when it does
+    /// not. Added in 4.19.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub mobile: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]

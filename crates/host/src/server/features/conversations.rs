@@ -3,7 +3,9 @@
 //! in it, and `session:messages`, `session:enqueue` and
 //! `session:cancelQueued`, the texts clients queued for it, and
 //! `session:interrupt`, which stops its turn, and `session:answerPrompt`,
-//! which answers the prompt it waits on.
+//! which answers the prompt it waits on. The picture channels
+//! (`conversation:picture`, `session:picture`) and a message with pictures
+//! are refused with a sentence, and no block names a picture.
 //!
 //! **A conversation comes from the agent's own records**, read by
 //! [`crate::conversation`], and never from the session's screen. Which one a
@@ -25,9 +27,9 @@ use floti_protocol::ClientChannels;
 use floti_protocol::channel::Router;
 use floti_protocol::channels::sessions::{
     AnsweredPrompt, CancelledMessage, ClientMessage, ConversationBefore, ConversationEvent,
-    ConversationSnapshot, ConversationState, EnqueuedMessage, HostSessionKey, InterruptedSession,
-    SessionAnswerPrompt, SessionCancelQueued, SessionConversation, SessionEnqueue,
-    SessionInterrupt, SessionMessages,
+    ConversationPicture, ConversationSnapshot, ConversationState, EnqueuedMessage, HostSessionKey,
+    InterruptedSession, SessionAnswerPrompt, SessionCancelQueued, SessionConversation,
+    SessionEnqueue, SessionInterrupt, SessionMessages, SessionPicture,
 };
 use tokio::sync::Notify;
 
@@ -38,6 +40,9 @@ use crate::conversation::{self, Found, RecordWatch, Tail};
 use crate::server::hosted::{ConversationSource, Hosted};
 use crate::server::topics::{Followed, Topics};
 use crate::session::ClientId;
+
+const SHOWS_NO_PICTURES: &str = "This host cannot show a conversation's pictures yet.";
+const TAKES_NO_PICTURES: &str = "This host cannot send pictures to a session yet.";
 
 pub(crate) struct Conversations {
     hosted: Arc<Hosted>,
@@ -107,9 +112,15 @@ impl Feature for Conversations {
                     .ok_or_else(gone)
                 }
             })
+            .handle::<ConversationPicture>(|_| Err(SHOWS_NO_PICTURES.to_owned()))
+            .handle::<SessionPicture>(|_| Err(TAKES_NO_PICTURES.to_owned()))
             .handle_keyed::<SessionEnqueue, _, _, _>(&self.queued, move |request| {
                 let hosted = hosted();
                 ([request.host_session_id], move || {
+                    // Queued without them, the text would say something else.
+                    if !request.pictures.is_empty() {
+                        return Err(TAKES_NO_PICTURES.to_owned());
+                    }
                     hosted
                         .enqueue_from_client(request.host_session_id, &request.text)
                         .map(|message_id| EnqueuedMessage { message_id })

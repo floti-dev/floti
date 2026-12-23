@@ -567,6 +567,7 @@ impl Reader {
             .request::<SessionEnqueue>(&EnqueueMessageRequest {
                 host_session_id: self.session.host_session_id,
                 text: text.to_owned(),
+                pictures: Vec::new(),
             })
             .await
             .expect("the message is queued")
@@ -968,6 +969,18 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
         assert!(!page.has_earlier);
     }
 
+    // The host takes no pictures, and does not send the text without them.
+    let refused = reader
+        .client
+        .request::<SessionEnqueue>(&EnqueueMessageRequest {
+            host_session_id: session.id(),
+            text: "look at this".to_owned(),
+            pictures: vec!["one".to_owned()],
+        })
+        .await
+        .expect_err("a message with a picture");
+    assert!(refused.message.contains("pictures"), "{refused:?}");
+
     let turn = reader.enqueue("/busy hold").await;
     reader.stands(turn, ClientMessageState::Sent).await;
     let kept = reader.enqueue("kept").await;
@@ -1011,12 +1024,13 @@ pub async fn conversation_followed_and_messages_queued<S: Subject>() {
         .request::<SessionEnqueue>(&EnqueueMessageRequest {
             host_session_id: session.id(),
             text: "too late".to_owned(),
+            pictures: Vec::new(),
         })
         .await
         .expect_err("an ended session takes nothing");
     assert!(refused.message.contains("has ended"), "{refused:?}");
     let run = world.reread(&session);
-    for text in ["taken back", "never typed"] {
+    for text in ["taken back", "never typed", "look at this"] {
         assert!(
             !run.prompts.iter().any(|prompt| is_line(prompt, text)),
             "{text:?} was typed: {:?}",

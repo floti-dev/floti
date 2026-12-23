@@ -99,6 +99,8 @@ pub struct PanelSpec {
     pub title: String,
     pub entry: String,
     pub actions: Vec<PluginPanelAction>,
+    #[serde(default)]
+    pub mobile: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -106,6 +108,8 @@ pub struct PanelSpec {
 pub struct TabSpec {
     pub title: String,
     pub entry: String,
+    #[serde(default)]
+    pub mobile: bool,
 }
 
 /// A `network` entry, read. `origin` is its canonical spelling.
