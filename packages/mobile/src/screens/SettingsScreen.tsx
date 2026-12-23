@@ -6,11 +6,13 @@ import { HostRing } from '../components/Marks'
 import { TabPage } from '../components/Page'
 import { Text } from '../components/Text'
 import { useHostsNow } from '../hosts'
+import { notifying } from '../native/notifying'
 import { targetOf } from '../hosts/address'
 import { awayOf } from '../hosts/home'
 import type { HostState } from '../runtime/types'
 import { makeStyles, space } from '../theme'
 import { useAppNavigation } from '../navigation/types'
+import { Notifications } from '../notify/Notifications'
 
 export function SettingsScreen() {
   const styles = useStyles()
@@ -52,6 +54,7 @@ export function SettingsScreen() {
             mark={<Icon name="key" tone="fgMuted" />}
             onPress={() => navigation.navigate('Key')}
           />
+          {notifying.available && <Notifications />}
         </Island>
       </Section>
       <Text size="meta" tone="fgSubtle" mono style={styles.about}>

@@ -4,6 +4,7 @@ import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@
 import { useEffect, useMemo } from 'react'
 import { Linking } from 'react-native'
 import { useStore, useHosts } from '../hosts'
+import { readSessionLink } from '../notify/link'
 import { readLink } from '../plugins/address'
 import { pageKey } from '../plugins/open'
 import { AddPicturesSheet } from '../screens/AddPicturesSheet'
@@ -28,10 +29,12 @@ const Stack = createNativeStackNavigator<RootParams>()
 const Tab = createBottomTabNavigator<TabParams>()
 const navigation = createNavigationContainerRef<RootParams>()
 
-/** Opens the page a link names, as the home screen's do. Any app may send one, so it opens a page and does nothing in it. */
+/** Opens the page a link names, as the home screen's and the notifications' do. Any app may send one, so it opens a page and does nothing in it. */
 function follow(link: string | null | undefined) {
   const page = link ? readLink(link) : null
   if (page) navigation.navigate('Plugin', page)
+  const session = link ? readSessionLink(link) : null
+  if (session) navigation.navigate('Session', session)
 }
 
 export function Navigation() {

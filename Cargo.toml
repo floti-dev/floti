@@ -60,6 +60,8 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 # Local midnight in the host's own timezone. Default features: Windows bundles
 # the tz database, Unix reads the system zoneinfo.
 jiff = "0.2"
+# The phone app's Kotlin and its core, which meet over a few functions.
+jni = "0.22"
 # Directory junctions, which Windows lets any user make, where a symlink needs
 # elevation or developer mode.
 junction = "1.4"

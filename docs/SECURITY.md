@@ -161,6 +161,31 @@ together. The agent tools listener's token and origin rules are in
   when the app starts.
 - Pictures are held in memory alone, up to a limit, and are never logged.
 
+## Notifications on a phone
+
+- With **Notifications** on, which it is not until the user turns it on, an
+  Android service goes on with the app's connections while the app is behind.
+  With it off no service runs, and a connection the app has open is left as it
+  is.
+- The service runs without JavaScript, so it keeps a copy of what a login takes:
+  the hosts with their pinned keys, and the phone's device key. The copy is
+  sealed by a key of its own in the phone's keystore, in the app's folder that no
+  backup takes. It is replaced when a host or its keys change, a removed host
+  goes with it, and it is deleted with its key when the switch goes off. The
+  phone's SSH key stays in the keystore, and the service asks it to sign.
+- Beside it is a file of what was told, so nothing is told twice: ids, times and
+  states, and no name and no word of a session.
+- A notification says a session's name and its folder or what it waits on: a
+  command or a file's name, an agent's own line, and nothing else of the
+  conversation. It is private: a lock screen set to hide sensitive content shows
+  only that there is one. Titles and bodies are never logged.
+- It holds a host to its pinned keys, as the app does. A host that proves
+  another key, or refuses the login, is not tried again until the app is opened.
+  It starts no host and answers no prompt.
+- A tap opens a link that names a session, given to Floti alone. Another app may
+  send one too: it opens that session's page and does nothing in it. The
+  service and its receivers take nothing from other apps.
+
 ## The release signing key
 
 - Every file a release carries is signed with the project's minisign key

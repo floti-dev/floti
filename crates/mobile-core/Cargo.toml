@@ -29,11 +29,16 @@ base64.workspace = true
 bytes.workspace = true
 floti-protocol.workspace = true
 russh.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 uniffi.workspace = true
 zeroize.workspace = true
+
+# Android's service runs with no JavaScript, so its Kotlin calls the core itself.
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
 
 [dev-dependencies]
 floti-host = { path = "../host", features = ["testkit"] }

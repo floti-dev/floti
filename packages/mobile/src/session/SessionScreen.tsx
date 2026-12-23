@@ -14,6 +14,7 @@ import { calledOf, isLive } from '../hosts/home'
 import { PicturesContext } from '../pictures/context'
 import { useTakesPictures } from '../pictures/takes'
 import type { PageProps } from '../navigation/types'
+import { useSeen } from '../notify/useSeen'
 import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
 import { makeStyles, space, useReducedMotion, useTheme } from '../theme'
 import { Away } from './Away'
@@ -68,6 +69,7 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const awaySince = useAwaySince(state)
   // A page over this one leaves it mounted.
   const focused = useIsFocused()
+  useSeen(runtime.id, sessionId, focused)
   const [screen, setScreen] = useState<Held | null>(null)
   // A command has no agent, so nothing records what was said in it.
   const isCommand = session !== null && session.command !== null

@@ -21,6 +21,10 @@
 //! - [`steps`]: how long each step of connecting took.
 //! - [`packed`]: a payload as the app sends one and is given one.
 //! - [`listeners`]: what the app is told, and how it is given it.
+//! - `registry`: the one connection there is to each host, for the app and the
+//!   watch.
+//! - [`watch`]: what goes on while the app is behind, for its notifications.
+//! - `android`: the watch, as the app's service in Kotlin calls it.
 //! - [`error`]: what can go wrong, typed so the app can say what to do.
 //!
 //! The phone's SSH key never enters this crate. The OS keystore holds it, and
@@ -30,6 +34,8 @@
 //! A password is in it only while [`add_key()`] logs in with it once.
 
 pub mod add_key;
+#[cfg(target_os = "android")]
+mod android;
 pub mod authorized_keys;
 pub mod connection;
 pub mod error;
@@ -39,12 +45,14 @@ pub mod listeners;
 mod mailbox;
 pub mod packed;
 mod reach;
+mod registry;
 mod router;
 pub mod session;
 pub mod signature;
 pub mod ssh;
 pub mod steps;
 mod stream;
+pub mod watch;
 
 pub use add_key::{AddKeyOptions, add_key};
 pub use connection::{
@@ -58,6 +66,7 @@ pub use listeners::{
     CloseReason, ConnectionListener, ConnectionState, StreamListener, SubscriptionListener,
 };
 pub use packed::{BytesAt, Packed};
+pub use registry::held_connection;
 pub use router::{StreamEnd, SubscriptionEnd};
 pub use ssh::SshSigner;
 pub use steps::StepTimes;

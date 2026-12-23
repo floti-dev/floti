@@ -23,10 +23,6 @@ use crate::signature::ssh_blob;
 use crate::steps::{Step, Steps};
 use crate::stream::{HeldStream, Hold};
 
-/// How often a quiet connection asks the server whether it is still there. A
-/// connection three go unanswered on has ended.
-const KEEPALIVE: Duration = Duration::from_secs(20);
-
 /// How long saying goodbye to the server may take. One whose network has gone
 /// cannot be told.
 const FAREWELL: Duration = Duration::from_secs(1);
@@ -547,7 +543,6 @@ fn config(pinned: Option<&PublicKey>) -> client::Config {
     }
     client::Config {
         preferred,
-        keepalive_interval: Some(KEEPALIVE),
         nodelay: true,
         ..client::Config::default()
     }

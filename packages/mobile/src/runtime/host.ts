@@ -93,6 +93,7 @@ export class OneHost implements HostRuntime {
     this.#connector = new Connector({
       clock: ports.clock,
       dial: ports.dial,
+      held: ports.held,
       addKey: ports.addKey,
       phone,
       target: () => ({ host: this.host.get(), known: this.#known }),

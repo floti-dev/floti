@@ -349,7 +349,8 @@ means it is not showing.
 host up:
 
 - `crates/mobile-core` is its SSH client and its half of the protocol. It makes
-  one connection, once, and never tries again by itself.
+  one connection, once, and never tries again by itself, but for its `watch`,
+  which goes on while the app is behind.
 - `src/runtime` is plain TypeScript with no React, React Native or core in it;
   the core, the clock, the phone's network and its storage are passed in
   (`ports.ts`), so its rules are tested by stepping a clock. One `HostRuntime`
@@ -357,6 +358,8 @@ host up:
   screens read its stores and never call the core.
 - `src/native` is what is passed in: the core, the OS's secure storage, files,
   and the phone's network and app state.
+- `modules/watch` is Android's service for notifications, in Kotlin, and
+  `src/notify` its switch.
 
 A connection that ends is made again at once if it had lasted, then after 1 s
 doubling to 30 s. Another network, or the app coming to the front, tries at
@@ -366,6 +369,21 @@ later, begins a new one beside it: the first good one is kept. What only the
 user can put right (a refused key, a changed host key, no floti there, versions
 that do not match) waits for the user. A changed host key is never accepted in
 the app: the host is removed and added again.
+
+While the app is behind, notifications are the core's (`crates/mobile-core`,
+`watch`), as no JavaScript can be counted on there. Android's service only keeps
+the process running, wakes the core with an alarm every five minutes and on
+another network, and shows what it is told to; it calls the core itself, over a
+few JNI functions. The core's `registry` holds the one connection there is to
+each host, whoever made it. So the watch goes on with the app's, and makes one
+only where there is none; the app, back in front, takes the watch's and races it
+as it does its own. The watch asks whether a host is running before it connects,
+as `floti connect` may start one. What the app follows is paused behind, so a
+host sends only what the watch needs, and the 20 s keepalive runs in front
+alone. Which change is told, once, across a lost connection and the process's
+end, is `watch::rules`; when a host is tried again is `watch::pace`. With the
+switch off none of this happens: a connection the app has open is left as it is
+when the app goes behind.
 
 What is followed is subscribed again on each new connection, from a fresh
 snapshot, and an open stream is opened again. A request is sent once and never

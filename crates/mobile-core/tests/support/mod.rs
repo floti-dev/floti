@@ -17,7 +17,7 @@ use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::server::{HostConfig, HostRun, local_endpoint};
-use floti_host::testkit::{RunningHost, TestClient, TestDirs, node, path_without_agents};
+use floti_host::testkit::{PATIENCE, RunningHost, TestClient, TestDirs, node, path_without_agents};
 use floti_mobile_core::floti::SYSTEM_LINE;
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
@@ -25,7 +25,7 @@ use floti_protocol::channels::plugins::{
     PluginAddRequest, PluginRemoveRequest, PluginsAdd, PluginsRemove,
 };
 use floti_protocol::channels::sessions::{
-    EnqueueMessageRequest, SessionEnqueue, SessionStart, StartSessionRequest,
+    EnqueueMessageRequest, SessionEnqueue, SessionList, SessionStart, StartSessionRequest,
 };
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, Session, VerifiedPublicKey};
@@ -34,6 +34,7 @@ use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::process::ChildStdin;
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 /// The file in the world's folder holding the keys its SSH server accepts,
@@ -174,15 +175,30 @@ impl World {
     /// Says `text` to `session`: the fake answers what is typed, and not a
     /// prompt it starts with.
     pub async fn say(&self, session: &SessionRecord, text: &str) {
+        self.say_to(session.id, text).await;
+    }
+
+    /// [`World::say`], to the session with this number.
+    pub async fn say_to(&self, session: u64, text: &str) {
         self.client()
             .await
             .request::<SessionEnqueue>(&EnqueueMessageRequest {
-                host_session_id: session.id,
+                host_session_id: session,
                 text: text.to_owned(),
                 pictures: Vec::new(),
             })
             .await
             .expect("queue a message");
+    }
+
+    /// Presses `keys` in the terminal of the session with this number.
+    #[allow(dead_code, reason = "the proof host has it")]
+    pub async fn press(&self, session: u64, keys: &str) {
+        let mut client = self.client().await;
+        client.attach(1, session).await;
+        client.type_into(1, keys.as_bytes()).await;
+        // The host has read them once it answers what was asked after them.
+        client.request::<SessionList>(&()).await.expect("list");
     }
 
     async fn client(&self) -> TestClient {
@@ -440,6 +456,7 @@ pub struct SshServer {
     behaviour: Arc<Mutex<Behaviour>>,
     sign_in: Arc<Mutex<SignIn>>,
     given: Arc<Mutex<Vec<String>>>,
+    lines: Arc<watch::Sender<Vec<String>>>,
     stop: tokio::sync::oneshot::Sender<()>,
     serving: tokio::task::JoinHandle<()>,
 }
@@ -467,7 +484,9 @@ impl SshServer {
         let behaviour = Arc::new(Mutex::new(Behaviour::Ordinary));
         let sign_in = Arc::new(Mutex::new(SignIn::KeysOnly));
         let given = Arc::new(Mutex::new(Vec::new()));
+        let lines = Arc::new(watch::Sender::default());
         let login = {
+            let lines = Arc::clone(&lines);
             let behaviour = Arc::clone(&behaviour);
             let sign_in = Arc::clone(&sign_in);
             let given = Arc::clone(&given);
@@ -478,6 +497,7 @@ impl SshServer {
                 behaviour: Arc::clone(&behaviour),
                 sign_in: *sign_in.lock().unwrap(),
                 given: Arc::clone(&given),
+                lines: Arc::clone(&lines),
                 rounds: 0,
                 inputs: HashMap::new(),
                 programs: JoinSet::new(),
@@ -490,6 +510,7 @@ impl SshServer {
             behaviour,
             sign_in,
             given,
+            lines,
             stop,
             serving,
         }
@@ -518,10 +539,28 @@ impl SshServer {
         std::mem::take(&mut *self.given.lock().unwrap())
     }
 
+    /// Waits until it was asked to run a line ending in `what` that many
+    /// `times`.
+    pub async fn asked(&self, what: &str, times: usize) {
+        let mut lines = self.lines.subscribe();
+        let asked = lines.wait_for(|lines| count(lines, what) >= times);
+        let asked = tokio::time::timeout(PATIENCE, asked).await;
+        assert!(asked.is_ok(), "{what} was asked for {times} times");
+    }
+
+    /// How many times it was asked to run a line ending in `what`.
+    pub fn times_asked(&self, what: &str) -> usize {
+        count(&self.lines.borrow(), what)
+    }
+
     async fn stop(self) {
         let _ = self.stop.send(());
         self.serving.await.expect("the SSH server's task");
     }
+}
+
+fn count(lines: &[String], what: &str) -> usize {
+    lines.iter().filter(|line| line.ends_with(what)).count()
 }
 
 async fn serve(
@@ -557,6 +596,8 @@ struct Login {
     behaviour: Arc<Mutex<Behaviour>>,
     sign_in: SignIn,
     given: Arc<Mutex<Vec<String>>>,
+    /// Every line asked for, by any client.
+    lines: Arc<watch::Sender<Vec<String>>>,
     /// The rounds of prompts answered well.
     rounds: usize,
     inputs: HashMap<ChannelId, ChildStdin>,
@@ -636,6 +677,7 @@ impl server::Handler for Login {
         session: &mut Session,
     ) -> Result<(), Self::Error> {
         let line = String::from_utf8_lossy(line).into_owned();
+        self.lines.send_modify(|lines| lines.push(line.clone()));
         let behaviour = *self.behaviour.lock().unwrap();
         let mut command = match behaviour.with(&line) {
             Does::Runs(args) => (self.floti)(&args.iter().map(String::as_str).collect::<Vec<_>>()),

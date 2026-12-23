@@ -169,7 +169,7 @@ pub async fn say_hello(
         Ok(()) | Err(SendError::Ended) => {}
         Err(SendError::NoFrame(reason)) => return Err(failed(reason)),
     }
-    match incoming.next().await.map_err(failed)? {
+    match incoming.next(|| {}).await.map_err(failed)? {
         Some(Message::Welcome(welcome)) => Ok(welcome),
         Some(Message::Refused(refused)) => Err(ConnectError::VersionMismatch {
             at: at.to_owned(),
@@ -188,8 +188,9 @@ pub async fn say_hello(
 
 impl Incoming {
     /// The next message from the host, or `None` once the connection has
-    /// ended. An error is the end of it too.
-    pub async fn next(&mut self) -> Result<Option<Message>, String> {
+    /// ended. An error is the end of it too. `heard` is called for whatever
+    /// comes meanwhile: a long message takes a while.
+    pub async fn next(&mut self, heard: impl Fn()) -> Result<Option<Message>, String> {
         loop {
             if let Some(message) = self.decoder.next_message().map_err(|err| err.to_string())? {
                 return Ok(Some(message));
@@ -199,6 +200,7 @@ impl Incoming {
                 self.decoder.finish().map_err(|err| err.to_string())?;
                 return Ok(None);
             };
+            heard();
             let opened = self.opener.open(&data).map_err(|err| err.to_string())?;
             self.decoder.push(&opened);
         }
