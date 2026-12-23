@@ -3,6 +3,7 @@
 //! memory that answers in DER, as the OS's do.
 
 mod add_key;
+mod door;
 mod push;
 mod support;
 
@@ -11,7 +12,7 @@ use std::sync::Arc;
 use floti_host::testkit::PATIENCE;
 use floti_mobile_core::{
     BytesAt, CloseReason, ConnectError, ConnectOptions, Connected, Connection, ConnectionListener,
-    ConnectionState, ListenerError, Packed, Pins, RequestError, Route, SignError, SshSigner,
+    ConnectionState, ListenerError, Packed, Pins, Reach, RequestError, Route, SignError, SshSigner,
     StepTimes, StreamEnd, StreamListener, SubscriptionEnd, SubscriptionListener, authorized_key,
     new_device_key,
 };
@@ -191,17 +192,24 @@ impl Phone {
     /// What connects to the SSH server at `port` on loopback.
     fn options(&self, port: u16, pins: Pins) -> ConnectOptions {
         ConnectOptions {
-            host: "127.0.0.1".to_owned(),
-            port,
-            user: "me".to_owned(),
-            ssh_public_point: self.public_point(),
+            reach: self.over_ssh(port, None),
             device_key: self.device_key.clone(),
             device_name: Some("test phone".to_owned()),
             capabilities: vec!["terminal".to_owned()],
             pins,
-            floti_path: None,
-            route: None,
             host_id: None,
+        }
+    }
+
+    /// The SSH server at `port` on loopback, or by `route`.
+    fn over_ssh(&self, port: u16, route: Option<Route>) -> Reach {
+        Reach::Ssh {
+            host: "127.0.0.1".to_owned(),
+            port,
+            user: "me".to_owned(),
+            public_point: self.public_point(),
+            floti_path: None,
+            route,
         }
     }
 
@@ -288,7 +296,7 @@ async fn a_phone_lists_the_hosts_sessions_and_connects_again_by_its_pins() {
     );
     assert_eq!(
         fingerprints.ssh_host_key,
-        world.ssh().key().fingerprint(HashAlg::Sha256).to_string()
+        Some(world.ssh().key().fingerprint(HashAlg::Sha256).to_string())
     );
     let pinned = pins.floti_host_key.as_deref().unwrap();
     assert!(
@@ -449,10 +457,11 @@ async fn a_floti_off_the_logins_path_is_found_kept_and_found_again_once_moved() 
     connection.close().await;
 
     for kept in [INSTALLED, "/opt/gone/floti"] {
-        let (connection, _) = phone.connection_with(ConnectOptions {
-            floti_path: Some(kept.to_owned()),
-            ..phone.options(world.ssh().port(), found.pins.clone())
-        });
+        let mut options = phone.options(world.ssh().port(), found.pins.clone());
+        if let Reach::Ssh { floti_path, .. } = &mut options.reach {
+            *floti_path = Some(kept.to_owned());
+        }
+        let (connection, _) = phone.connection_with(options);
         let connected = connection.connect().await.unwrap();
         assert_eq!(connected.floti_path.as_deref(), Some(INSTALLED), "{kept}");
         connection.close().await;
@@ -549,7 +558,7 @@ async fn a_phone_comes_back_through_a_relay_by_the_address_the_host_told_it() {
         listener.local_addr().unwrap().port()
     };
     let away = |route: Route, pins: Pins| ConnectOptions {
-        route: Some(route),
+        reach: phone.over_ssh(nothing_there, Some(route)),
         ..phone.options(nothing_there, pins)
     };
     let (back, _) = phone.connection_with(away(route.clone(), connected.pins.clone()));

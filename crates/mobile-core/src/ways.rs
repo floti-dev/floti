@@ -6,6 +6,8 @@
 //! host has no other. A route that could be used at once is still the longer
 //! way round. It is also what decides where neither gets there: a route that
 //! leads to no use leaves it to go on alone.
+//!
+//! A host reached by its own door has the route alone.
 
 use std::future::Future;
 use std::pin::pin;
@@ -73,6 +75,21 @@ where
                 Err(error) => failed = Some(error),
             },
             () = sleep(PAUSE) => {}
+        }
+    }
+}
+
+/// Tries `route`, the only way there is, until it leads there. `None` when it
+/// never will.
+pub async fn until_there<T, R>(route: impl Fn() -> R) -> Option<T>
+where
+    R: Future<Output = Result<T, NotThrough>>,
+{
+    loop {
+        match timeout(TRY, route()).await {
+            Ok(Ok(reached)) => return Some(reached),
+            Ok(Err(NotThrough::Never)) => return None,
+            Ok(Err(NotThrough::Again)) | Err(_) => sleep(PAUSE).await,
         }
     }
 }
@@ -152,6 +169,22 @@ mod tests {
             }
         });
         assert_eq!(reached.await, Ok("route"));
+
+        // As the only way there is, too.
+        tries.set(0);
+        let alone = until_there(|| {
+            let this = tries.replace(tries.get() + 1);
+            async move {
+                match this {
+                    0 => Err(NotThrough::Again),
+                    1 => pending().await,
+                    _ => Ok("route"),
+                }
+            }
+        });
+        assert_eq!(alone.await, Some("route"));
+        let never = until_there(|| async { Err::<(), _>(NotThrough::Never) });
+        assert_eq!(never.await, None);
 
         tries.set(0);
         let over = || {

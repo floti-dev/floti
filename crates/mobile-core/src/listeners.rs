@@ -17,7 +17,8 @@ const TAKE: usize = 64 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ConnectionState {
     Connecting,
-    /// Connecting still: the SSH login is done, and floti is asked for there.
+    /// Connecting still: the computer is reached, over SSH the login is done,
+    /// and its Floti host is asked.
     LoggedIn,
     Ready,
     /// It has ended and stays ended: the app makes another to try again.
@@ -35,6 +36,9 @@ pub enum CloseReason {
     NotConnected { error: ConnectError },
     /// The host closed it, as one that stops or restarts does.
     HostClosed,
+    /// The host took the phone off its list of phones: it takes a new code to
+    /// come back.
+    Removed,
     /// It broke: the network went, or the SSH server ended it.
     Lost { reason: String },
 }

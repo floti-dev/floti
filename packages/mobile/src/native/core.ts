@@ -11,6 +11,7 @@ import {
   type ConnectionListener,
   ConnectionState_Tags,
   OutOfDate,
+  Reach,
   RequestError,
   RequestError_Tags,
   SignError,
@@ -72,6 +73,7 @@ function listenerOf(events: LinkEvents): ConnectionListener {
       if (state.tag !== ConnectionState_Tags.Closed) return
       const { reason } = state.inner
       if (reason.tag === CloseReason_Tags.HostClosed) events.closed({ kind: 'hostClosed' })
+      if (reason.tag === CloseReason_Tags.Removed) events.closed({ kind: 'lost', reason: 'this phone was removed there' })
       if (reason.tag === CloseReason_Tags.Lost) events.closed({ kind: 'lost', reason: reason.inner.reason })
     }
   }
@@ -85,7 +87,11 @@ function madeOf({ pins, fingerprints, flotiPath, welcomeJson }: Connected): { we
       sshHostKey: pins.sshHostKey ?? '',
       flotiHostKey: pins.flotiHostKey ?? '',
       flotiPath: flotiPath ?? null,
-      facts: { ...fingerprints, version: welcome.hostVersion }
+      facts: {
+        sshHostKey: fingerprints.sshHostKey ?? '',
+        flotiHostKey: fingerprints.flotiHostKey,
+        version: welcome.hostVersion
+      }
     }
   }
 }
@@ -108,10 +114,14 @@ class CoreLink implements Link {
       const { address } = this.host
       const connection = new Connection(
         {
-          host: address.host,
-          port: address.port,
-          user: address.user,
-          sshPublicPoint,
+          reach: new Reach.Ssh({
+            host: address.host,
+            port: address.port,
+            user: address.user,
+            publicPoint: sshPublicPoint,
+            flotiPath: this.known?.flotiPath ?? undefined,
+            route: this.known?.route ?? undefined
+          }),
           deviceKey: device,
           deviceName: undefined,
           capabilities: CAPABILITIES,
@@ -119,8 +129,6 @@ class CoreLink implements Link {
             sshHostKey: this.known?.sshHostKey ?? this.sshHostKey ?? undefined,
             flotiHostKey: this.known?.flotiHostKey
           },
-          flotiPath: this.known?.flotiPath ?? undefined,
-          route: this.known?.route ?? undefined,
           hostId: this.host.id
         },
         signer,
@@ -245,6 +253,10 @@ function problemOf(error: ConnectError): HostProblem {
       return { kind: 'hostKeyChanged', pinned: error.inner.pinned, offered: error.inner.offered }
     case ConnectError_Tags.VersionMismatch:
       return { kind: 'versionMismatch', update: error.inner.update === OutOfDate.App ? 'app' : 'host' }
+    case ConnectError_Tags.NotLetIn:
+      return { kind: 'failed', reason: 'the computer does not let this phone in' }
+    case ConnectError_Tags.CodeSpent:
+      return { kind: 'failed', reason: 'the code was used or is too old' }
     case ConnectError_Tags.SigningFailed:
       return { kind: 'signingFailed', reason: error.inner.reason }
     case ConnectError_Tags.Closed:
