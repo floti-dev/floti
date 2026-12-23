@@ -453,7 +453,12 @@ conversation or terminal output is written to the phone.
   tool call's result as the agent records it, and `conversation:before` for
   earlier ones. A tool call carries the files it changed as diffs
   (`agent/edits.rs`, at most 32 KB of lines a call) and the agent's whole
-  to-do list after a call that writes it, where the agent records them. A backend gives the files a conversation is kept in and a
+  to-do list after a call that writes it, where the agent records them. A block
+  says which pictures it has (type, size, and size in pixels where the record's
+  first bytes tell it), never their bytes: `conversation:picture` answers one by
+  its block and place, in pieces, from the record or the file the record names
+  (`conversation/picture.rs`), only a PNG, JPEG, GIF or WebP by content of at
+  most 10 MB, and never by a path from a client. A backend gives the files a conversation is kept in and a
   reader of their lines (`agent/live.rs`); the host reads what is added to the
   one last written (`conversation/`), once however many clients follow. A session that moves to
   another conversation sends a reset. Nothing recorded yet, and records that

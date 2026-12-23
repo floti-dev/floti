@@ -424,12 +424,28 @@ pub(super) fn item(payload: &Value, shown_prompts: bool) -> Option<(ArchiveRole,
     }
 }
 
-/// A message item's text parts, joined by blank lines.
+/// A message item's text parts, joined by blank lines. A picture among them
+/// has a text of Codex's own before it, which names its file, and one after
+/// it: neither is anybody's words.
 fn content_text(payload: &Value) -> Option<String> {
     let parts = payload.get("content")?.as_array()?;
+    let pictured = |at: Option<usize>| {
+        at.and_then(|at| parts.get(at)?.get("type")?.as_str()) == Some("input_image")
+    };
+    let around_picture = |at: usize, part: &Value| {
+        part.get("text")
+            .and_then(Value::as_str)
+            .is_some_and(|text| {
+                (text.starts_with("<image") && text.ends_with('>') && pictured(Some(at + 1)))
+                    || (text == "</image>" && pictured(at.checked_sub(1)))
+            })
+    };
     Some(
         parts
             .iter()
+            .enumerate()
+            .filter(|(at, part)| !around_picture(*at, part))
+            .map(|(_, part)| part)
             .filter(|part| {
                 matches!(
                     part.get("type").and_then(Value::as_str),

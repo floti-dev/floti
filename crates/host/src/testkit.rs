@@ -43,6 +43,7 @@ mod node;
 mod other_agent;
 #[path = "../testkit/owner.rs"]
 pub mod owner;
+pub mod pictures;
 mod process;
 
 pub use antigravity::{FakeAntigravity, OutsideAntigravity, fake_script as antigravity_script};

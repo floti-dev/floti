@@ -23,6 +23,11 @@
 //! edit the change as hunks. A call that failed has a sentence there. The
 //! to-do list is recorded whole only by `TodoWrite`; `TaskCreate` and
 //! `TaskUpdate` each record one change to it, so the list is kept here.
+//!
+//! **A picture is an `image` part** with its base64 in the row: in a
+//! `tool_result`'s content, or beside the text of what the person gave,
+//! where the text may hold a tag for each (`[Image #1]`). `SendUserFile`
+//! names the files the agent sent instead.
 
 use std::collections::{HashMap, HashSet};
 
@@ -34,9 +39,14 @@ use serde_json::Value;
 use super::history::{TurnRow, row_with, turn_row};
 use crate::agent::edits;
 use crate::agent::live::{
-    BlockChange, RecordReader, block, joined_texts, message_from, parse_line, prompt, report, todo,
-    todo_list, todo_state, tool_call, tool_result, tool_subject, with_edits, with_todos,
+    BlockChange, LineAt, RecordReader, block, joined_texts, message_from, parse_line, prompt,
+    report, tell, todo, todo_list, todo_state, tool_call, tool_result, tool_subject, with_edits,
+    with_todos,
 };
+use crate::agent::pictures::{self, Picture};
+
+/// Where an `image` part has its base64.
+const PICTURE_DATA: &str = "/source/data";
 
 /// What says what a tool was called on, the most telling first.
 const SUBJECT_KEYS: [&str; 12] = [
@@ -71,6 +81,8 @@ struct Call {
     block: ConversationBlock,
     /// What a call that writes the to-do list was given.
     todo: Option<TodoCall>,
+    /// The pictures it sends the person.
+    sends: Vec<Picture>,
 }
 
 struct TodoCall {
@@ -126,7 +138,7 @@ impl Reader {
 }
 
 impl RecordReader for Reader {
-    fn line(&mut self, _at: usize, line: &[u8], changes: &mut Vec<BlockChange>) {
+    fn line(&mut self, at: LineAt, line: &[u8], changes: &mut Vec<BlockChange>) {
         let Some(value) = parse_line(line) else {
             return;
         };
@@ -159,8 +171,18 @@ impl RecordReader for Reader {
             changes.push(BlockChange::New(sent));
             return;
         }
+        // Where the row's content is in the line, for the pictures in it.
+        let under = match value.get("type").and_then(Value::as_str) {
+            Some("attachment") => "/attachment/prompt",
+            _ => "/message/content",
+        };
+        let attached = match row.role {
+            ArchiveRole::User => pictures::recorded_in(row.content, under, PICTURE_DATA, at),
+            ArchiveRole::Assistant => Vec::new(),
+        };
         let said = |n: usize, text: &str| match row.role {
-            ArchiveRole::User => typed(id(n), row.at, text),
+            ArchiveRole::User if attached.is_empty() => typed(id(n), row.at, text),
+            ArchiveRole::User => typed(id(n), row.at, pictures::without_tags(text)),
             ArchiveRole::Assistant => {
                 let text = text.trim().to_owned();
                 (!text.is_empty()).then(|| block(id(n), row.at, BlockBody::Assistant { text }))
@@ -170,6 +192,7 @@ impl RecordReader for Reader {
             changes.extend(said(0, text).map(BlockChange::New));
             return;
         }
+        let first = changes.len();
         for (n, part) in row.content.as_array().into_iter().flatten().enumerate() {
             let field = |key: &str| part.get(key).and_then(Value::as_str);
             let new = match (field("type"), row.role) {
@@ -190,6 +213,7 @@ impl RecordReader for Reader {
                         let running = Call {
                             block: call.clone(),
                             todo: todo_call(name, part.get("input")),
+                            sends: sent_pictures(name, part.get("input")),
                         };
                         self.running.insert(named.to_owned(), running);
                     }
@@ -205,6 +229,10 @@ impl RecordReader for Reader {
                             Some(Value::Array(parts)) => joined_texts(parts),
                             _ => String::new(),
                         };
+                        let mut pictures = part.get("content").map_or_else(Vec::new, |parts| {
+                            let under = format!("{under}/{n}/content");
+                            pictures::recorded_in(parts, &under, PICTURE_DATA, at)
+                        });
                         let mut block = tool_result(call.block, failed, &output);
                         if !failed {
                             let result = value.get("toolUseResult").unwrap_or(&Value::Null);
@@ -214,8 +242,9 @@ impl RecordReader for Reader {
                             {
                                 block = with_todos(block, todos);
                             }
+                            pictures.extend(call.sends);
                         }
-                        changes.push(BlockChange::Changed(block));
+                        tell(BlockChange::Changed, block, pictures, changes);
                     }
                     None
                 }
@@ -223,7 +252,40 @@ impl RecordReader for Reader {
             };
             changes.extend(new.map(BlockChange::New));
         }
+        if attached.is_empty() {
+            return;
+        }
+        // They go with the row's first text, or stand alone where it has none.
+        let text = (first..changes.len())
+            .find(|&n| matches!(changes[n], BlockChange::New(_)))
+            .map(|n| changes.remove(n));
+        let block = match text {
+            Some(BlockChange::New(block)) => block,
+            _ => {
+                let parts = row.content.as_array().into_iter().flatten();
+                let place = parts
+                    .take_while(|part| part.pointer(PICTURE_DATA).is_none())
+                    .count();
+                let text = String::new();
+                block(id(place), row.at, BlockBody::User { text })
+            }
+        };
+        let after = changes.split_off(first);
+        tell(BlockChange::New, block, attached, changes);
+        changes.extend(after);
     }
+}
+
+/// The pictures among the files a call of the tool `name` with `input` sends
+/// the person.
+fn sent_pictures(name: &str, input: Option<&Value>) -> Vec<Picture> {
+    input
+        .filter(|_| name == "SendUserFile")
+        .and_then(|input| input.get("files")?.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|file| pictures::named(file.as_str()?))
+        .collect()
 }
 
 /// The call of the tool `name` with `input`, where it writes the to-do list.
@@ -560,12 +622,15 @@ fn unescaped(text: &str) -> String {
 mod tests {
     use std::slice;
 
-    use floti_protocol::channels::sessions::{ToolOutput, ToolState};
+    use base64::Engine as _;
+    use floti_protocol::channels::sessions::{BlockPicture, ToolOutput, ToolState};
     use serde_json::json;
 
     use super::*;
     use crate::agent::live::peer_message;
+    use crate::agent::pictures::PictureAt;
     use crate::session::SessionId;
+    use crate::testkit::pictures::png;
 
     fn row(kind: &str, uuid: &str, content: Value) -> Value {
         json!({
@@ -579,7 +644,7 @@ mod tests {
     fn read(reader: &mut Reader, rows: &[Value]) -> Vec<BlockChange> {
         let mut changes = Vec::new();
         for row in rows {
-            reader.line(0, row.to_string().as_bytes(), &mut changes);
+            reader.line(LineAt::default(), row.to_string().as_bytes(), &mut changes);
         }
         changes
     }
@@ -732,7 +797,11 @@ mod tests {
         );
         assert_eq!(read.len(), 1, "{read:?}");
         let mut changes = Vec::new();
-        Reader::default().line(0, b"{\"type\":\"user\", not json", &mut changes);
+        Reader::default().line(
+            LineAt::default(),
+            b"{\"type\":\"user\", not json",
+            &mut changes,
+        );
         assert!(changes.is_empty());
     }
 
@@ -1136,6 +1205,155 @@ mod tests {
                 new("u1:0", said("first")),
                 new("q1:0", said("second")),
                 new("q2:1", said("third")),
+            ]
+        );
+    }
+
+    fn image() -> Value {
+        let data = base64::prelude::BASE64_STANDARD.encode(png(8, 6));
+        json!({ "type": "image", "source": { "type": "base64", "media_type": "image/png", "data": data } })
+    }
+
+    fn shown() -> BlockPicture {
+        BlockPicture {
+            media_type: "image/png".to_owned(),
+            bytes: Some(png(8, 6).len() as u64),
+            width: Some(8),
+            height: Some(6),
+        }
+    }
+
+    /// A block told with `pictures`, whose bytes are at `at`.
+    fn pictured(
+        told: fn(ConversationBlock) -> BlockChange,
+        id: &str,
+        body: BlockBody,
+        pictures: Vec<BlockPicture>,
+        at: &[PictureAt],
+    ) -> [BlockChange; 2] {
+        [
+            BlockChange::Pictured {
+                id: id.to_owned(),
+                at: at.to_vec(),
+            },
+            told(ConversationBlock {
+                id: id.to_owned(),
+                at: 1_791_536_000_000,
+                body,
+                pictures,
+            }),
+        ]
+    }
+
+    fn recorded(pointer: &str) -> PictureAt {
+        PictureAt::Recorded {
+            line: LineAt::default(),
+            pointer: pointer.to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_pictures_a_person_gives_go_with_their_words() {
+        let read = read(
+            &mut Reader::default(),
+            &[
+                row(
+                    "user",
+                    "u1",
+                    json!([
+                        { "type": "text", "text": "[Image #1] [Image #2] which is newer?" },
+                        image(),
+                        image(),
+                        { "type": "text", "text": "and why?" },
+                    ]),
+                ),
+                queued("q1", json!([image()]), json!({ "kind": "human" })),
+            ],
+        );
+        let expected = [
+            pictured(
+                BlockChange::New,
+                "u1:0",
+                said("which is newer?"),
+                vec![shown(), shown()],
+                &[
+                    recorded("/message/content/1/source/data"),
+                    recorded("/message/content/2/source/data"),
+                ],
+            )
+            .to_vec(),
+            vec![new("u1:3", said("and why?"))],
+            pictured(
+                BlockChange::New,
+                "q1:0",
+                said(""),
+                vec![shown()],
+                &[recorded("/attachment/prompt/0/source/data")],
+            )
+            .to_vec(),
+        ]
+        .concat();
+        assert_eq!(read, expected);
+    }
+
+    #[test]
+    fn a_calls_pictures_are_those_in_its_result_or_the_files_it_sent() {
+        let dirs = crate::testkit::TestDirs::new();
+        let path = |name: &str| dirs.root().join(name).to_string_lossy().into_owned();
+        let files = json!({ "files": [path("a b.png"), path("page.html"), "c.png"] });
+        let call = |id: &str, name: &str, input: &Value| json!({ "type": "tool_use", "id": id, "name": name, "input": input });
+        let answered = |id: &str, failed: bool, content: Value| json!({ "type": "tool_result", "tool_use_id": id, "is_error": failed, "content": content });
+        let changes = read(
+            &mut Reader::default(),
+            &[
+                row(
+                    "assistant",
+                    "a1",
+                    json!([
+                        call("t1", "Read", &json!({ "file_path": "x.png" })),
+                        call("t2", "SendUserFile", &files),
+                        call("t3", "SendUserFile", &files),
+                    ]),
+                ),
+                row(
+                    "user",
+                    "u1",
+                    json!([
+                        answered(
+                            "t1",
+                            false,
+                            json!([{ "type": "text", "text": "one" }, image()])
+                        ),
+                        answered("t2", false, json!("sent")),
+                        answered("t3", true, json!("no such file")),
+                    ]),
+                ),
+            ],
+        );
+        let told: Vec<(&str, usize, Option<&[PictureAt]>)> = changes[3..]
+            .iter()
+            .map(|change| match change {
+                BlockChange::Pictured { id, at } => (id.as_str(), at.len(), Some(at.as_slice())),
+                BlockChange::Changed(block) => (block.id.as_str(), block.pictures.len(), None),
+                BlockChange::New(block) => panic!("nothing new: {block:?}"),
+            })
+            .collect();
+        assert_eq!(
+            told,
+            [
+                (
+                    "a1:0",
+                    1,
+                    Some(&[recorded("/message/content/0/content/1/source/data")][..])
+                ),
+                ("a1:0", 1, None),
+                (
+                    "a1:1",
+                    1,
+                    Some(&[PictureAt::File(path("a b.png").into())][..])
+                ),
+                ("a1:1", 1, None),
+                ("a1:2", 0, None),
             ]
         );
     }
