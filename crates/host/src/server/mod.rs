@@ -91,6 +91,7 @@ use crate::agent_definitions::seed::seed_agents;
 use crate::keeper::Keeper;
 use crate::keys::{load_or_create_key_pair, read_key_pair};
 use crate::phones::PHONES_FILE;
+use crate::platform::computer_name::{self, ComputerName};
 use crate::platform::folders::{self, Folders, UserEnv};
 use crate::platform::login_env::{self, LoginEnv};
 use crate::platform::node_runtime;
@@ -1096,6 +1097,7 @@ impl Identity {
                 .iter()
                 .map(|backend| backend.capabilities())
                 .collect(),
+            computer: computer_name::Native.read(),
         }
     }
 }

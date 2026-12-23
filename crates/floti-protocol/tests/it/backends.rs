@@ -54,6 +54,7 @@ fn welcome() -> Welcome {
         ],
         away: false,
         device: None,
+        computer: None,
     }
 }
 

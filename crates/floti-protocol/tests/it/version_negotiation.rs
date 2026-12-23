@@ -16,6 +16,7 @@ fn host(minor: u16) -> HostIdentity {
         protocol: ProtocolVersion::new(1, minor),
         host_version: "0.1.0".into(),
         backends: Vec::new(),
+        computer: None,
     }
 }
 
@@ -70,6 +71,7 @@ fn a_host_on_2_3_welcomes_a_client_on_2_2_and_speaks_2_2_to_it() {
         protocol: ProtocolVersion::new(2, 3),
         host_version: "2.5.0".into(),
         backends: Vec::new(),
+        computer: None,
     };
     for client in [ProtocolVersion::new(2, 2), ProtocolVersion::new(2, 3)] {
         match answer(&host, &hello(client.major, client.minor)) {

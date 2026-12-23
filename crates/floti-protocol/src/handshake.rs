@@ -15,6 +15,8 @@ pub struct HostIdentity {
     pub protocol: ProtocolVersion,
     pub host_version: String,
     pub backends: Vec<BackendDescriptor>,
+    /// The name the user knows this computer by.
+    pub computer: Option<String>,
 }
 
 impl HostIdentity {
@@ -38,6 +40,7 @@ impl HostIdentity {
                         .collect(),
                     away: false,
                     device: None,
+                    computer: self.computer.clone(),
                 };
                 (Message::Welcome(welcome), Some(capabilities))
             }
