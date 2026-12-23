@@ -15,8 +15,14 @@
 //!
 //! The Android emulator reaches it at 10.0.2.2. Every line on standard input
 //! is an `authorized_keys` line to let in, which is how the phone's key gets
-//! there, unless it is `plugin add <folder>` or `plugin remove <folder>`, which
-//! the host does; it stops, leaving nothing behind, when standard input closes.
+//! there, unless it is one of these. It stops, leaving nothing behind, when
+//! standard input closes.
+//!
+//! - `plugin add <folder>` and `plugin remove <folder>`, which the host does.
+//! - `say <session> <text>`, said to a session by its number, as a person at
+//!   the computer would, for what a phone in a pocket is to notice.
+//! - `key <session> <keys>`, pressed in its terminal, as `y` to a prompt.
+//! - `host stop`: the host ends, and its computer still answers.
 
 #[allow(dead_code, reason = "the tests use more of it")]
 #[path = "../tests/support/mod.rs"]
@@ -72,7 +78,7 @@ async fn main() {
     let port = std::env::args()
         .nth(1)
         .map_or(0, |port| port.parse().expect("a port number"));
-    let world = World::start(port).await;
+    let mut world = World::start(port).await;
     match std::env::args().nth(2).as_deref() {
         Some("none") => {}
         Some("many") => start_many(&world).await,
@@ -109,6 +115,30 @@ async fn main() {
         }
         if let Some(folder) = line.strip_prefix("plugin remove ") {
             world.remove_plugin(Path::new(folder)).await;
+            continue;
+        }
+        if line == "host stop" {
+            world.stop_host().await;
+            continue;
+        }
+        if let Some((session, text)) = line
+            .strip_prefix("say ")
+            .and_then(|said| said.split_once(' '))
+        {
+            match session.parse() {
+                Ok(session) => world.say_to(session, text).await,
+                Err(_) => println!("{session} is not a session's number"),
+            }
+            continue;
+        }
+        if let Some((session, keys)) = line
+            .strip_prefix("key ")
+            .and_then(|pressed| pressed.split_once(' '))
+        {
+            match session.parse() {
+                Ok(session) => world.press(session, keys).await,
+                Err(_) => println!("{session} is not a session's number"),
+            }
             continue;
         }
         let mut keys = std::fs::OpenOptions::new()

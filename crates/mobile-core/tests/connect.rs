@@ -4,6 +4,7 @@
 
 mod add_key;
 mod support;
+mod watch;
 
 use std::sync::Arc;
 
@@ -198,6 +199,7 @@ impl Phone {
             capabilities: vec!["terminal".to_owned()],
             pins,
             floti_path: None,
+            host_id: None,
         }
     }
 
