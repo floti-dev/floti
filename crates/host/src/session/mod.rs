@@ -53,7 +53,7 @@ pub use ledger::{
 };
 pub use live::{
     Attachment, ClientId, GRACE, LAST_LINES, Session, SessionExit, SessionHost, SessionOutput,
-    StartSession,
+    StartSession, Touched,
 };
 pub use report::{
     BlockedKind, MAX_MESSAGE_CHARS, ProgramStatus, ReportState, ReportedStatus, StatusReport,

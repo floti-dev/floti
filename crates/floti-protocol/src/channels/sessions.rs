@@ -943,11 +943,11 @@ pub struct SessionActivityState {
 }
 
 /// The most [`SessionPrompt::text`] holds, in bytes.
-pub const PROMPT_TEXT_BYTES: usize = 2 * 1024;
+pub const PROMPT_TEXT_BYTES: usize = 8 * 1024;
 
 /// The most of its edits' lines a prompt carries, in bytes, every file's
 /// together.
-pub const PROMPT_EDIT_LINES_BYTES: usize = 4 * 1024;
+pub const PROMPT_EDIT_LINES_BYTES: usize = 32 * 1024;
 
 /// A permission prompt an agent has open. Added in 4.18.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
@@ -958,7 +958,10 @@ pub struct SessionPrompt {
     pub action: PromptAction,
     /// The tool the agent asks to use, by the agent's name for it.
     pub tool: String,
-    /// The command, the path, or the tool's one-line summary: at most 2 KB.
+    /// The command, the path, or the tool's summary or input: at most 8 KB,
+    /// one that was cut ending in an ellipsis. A character that is not seen,
+    /// or that turns the text's direction, stands as its code, such as
+    /// `<U+202E>`, here and in `description` and `edits`.
     pub text: String,
     /// What the agent says the call is for, where it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -969,7 +972,8 @@ pub struct SessionPrompt {
     #[ts(optional)]
     pub edits: Option<Vec<FileEdit>>,
     /// The answers a client may give. Empty for a prompt that is answered in
-    /// the session's terminal only.
+    /// the session's terminal only, as is one with anything cut or shown as
+    /// its code: nobody allows what they cannot read.
     pub answers: Vec<PromptAnswer>,
 }
 

@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use floti_protocol::channels::common::PermissionMode;
 use serde_json::{Value, json};
 
+use super::request::{PromptRequest, kept_requests};
 use super::*;
 use crate::agent::claude_code::hook::ClaudeCodeFormat;
 use crate::agent::rules::{Decision, PathStyle, RuleSet, SessionFolders, Shell, WebAction};
@@ -1217,4 +1218,168 @@ fn a_rules_own_ask_leaves_codex_to_its_prompt() {
     );
     assert_eq!(codex_deny_at(&denied)["permissionDecision"], "deny");
     assert!(!ClaudeCodeFormat.refuses_when_undecided());
+}
+
+/// Claude Code's `event` for `tool` with `input`, asked by `agent`.
+fn claude_prompt_event(event: &str, tool: &str, input: &Value, agent: Option<&str>) -> Vec<u8> {
+    let mut value = json!({
+        "hook_event_name": event, "session_id": "c-1", "cwd": "/work",
+        "tool_name": tool, "tool_input": input
+    });
+    if let Some(agent) = agent {
+        value["agent_id"] = agent.into();
+    }
+    value.to_string().into_bytes()
+}
+
+/// What Claude Code's permission request for `tool` with `input` is kept as.
+fn claude_asks(tool: &str, input: &Value) -> PromptRequest {
+    match ClaudeCodeFormat.prompt(&claude_prompt_event("PermissionRequest", tool, input, None)) {
+        Some(PromptPoint::Asked { request, .. }) => request,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_request_claude_code_asks_about_is_told_by_what_its_tool_is_called_on() {
+    let cases = [
+        (
+            "Bash",
+            json!({ "command": "make", "description": "Build" }),
+            "make",
+        ),
+        (
+            "Edit",
+            json!({ "file_path": "/a", "old_string": "x", "new_string": "y" }),
+            "/a",
+        ),
+        (
+            "MultiEdit",
+            json!({ "file_path": "/a", "edits": [{ "old_string": "x", "new_string": "y" }] }),
+            "/a",
+        ),
+        ("Write", json!({ "file_path": "/a", "content": "y" }), "/a"),
+        (
+            "NotebookEdit",
+            json!({ "notebook_path": "/a", "new_source": "y", "edit_mode": "insert" }),
+            "/a",
+        ),
+        ("Read", json!({ "file_path": "/a" }), "/a"),
+        (
+            "WebFetch",
+            json!({ "url": "https://x.test/", "prompt": "Read it" }),
+            "https://x.test/",
+        ),
+        ("WebSearch", json!({ "query": "tokio" }), "tokio"),
+        ("mcp__docs__read", json!({ "page": 3 }), r#"{"page":3}"#),
+    ];
+    for (tool, input, text) in cases {
+        let asks = claude_asks(tool, &input);
+        assert_eq!((asks.tool.as_str(), asks.text.as_str()), (tool, text));
+        assert!(!asks.terminal_only, "{tool}");
+        assert_eq!(
+            asks.edits.map(|edits| edits[0].added),
+            (text == "/a" && tool != "Read").then_some(1),
+            "{tool}"
+        );
+    }
+}
+
+#[test]
+fn a_request_claude_code_does_not_tell_whole_is_for_the_terminal() {
+    let edit = json!({ "old_string": "x", "new_string": "y", "replace_all": true });
+    for (tool, input) in [
+        ("Bash", json!({})),
+        ("Bash", json!({ "command": 3 })),
+        (
+            "Bash",
+            json!({ "command": "make", "dangerouslyDisableSandbox": true }),
+        ),
+        ("Edit", json!({ "file_path": "/a", "old_string": "x" })),
+        (
+            "Edit",
+            json!({ "file_path": "/a", "old_string": "x", "new_string": "y", "replace_all": true }),
+        ),
+        ("MultiEdit", json!({ "file_path": "/a", "edits": [edit] })),
+        ("MultiEdit", json!({ "file_path": "/a", "edits": [] })),
+        ("Write", json!({ "file_path": "/a" })),
+        (
+            "NotebookEdit",
+            json!({ "notebook_path": "/a", "new_source": "", "edit_mode": "delete" }),
+        ),
+        (
+            "NotebookEdit",
+            json!({ "notebook_path": "/a", "new_source": "y", "edit_mode": "replace" }),
+        ),
+        (
+            "NotebookEdit",
+            json!({ "notebook_path": "/a", "new_source": "z" }),
+        ),
+        ("WebFetch", json!({ "url": null })),
+    ] {
+        assert!(claude_asks(tool, &input).terminal_only, "{tool} {input}");
+    }
+}
+
+#[test]
+fn a_request_left_to_the_agents_prompt_is_kept_until_its_tool_finishes() {
+    let dirs = crate::testkit::TestDirs::new();
+    let folder = dirs.folder("a launch");
+    let note = |input: &[u8], state: Option<HookState>| {
+        note_prompt(&ClaudeCodeFormat, input, &folder, state.as_ref(), 1_000);
+        kept_requests(&folder).unwrap()
+    };
+    let working = Some(HookState::Working);
+    let blocked = Some(HookState::Blocked(BlockedKind::Permission));
+    let make = json!({ "command": "make" });
+    let asked = claude_prompt_event("PermissionRequest", "Bash", &make, None);
+
+    assert_eq!(note(&asked, working.clone()), [], "the rules answered it");
+    let kept = note(&asked, blocked.clone());
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].at_ms, 1_000);
+    assert_eq!(kept[0].request, Some(claude_asks("Bash", &make)));
+
+    let subagents = claude_prompt_event("PermissionRequest", "Bash", &make, Some("a1"));
+    let kept = note(&subagents, blocked);
+    let terminal_only = |kept: &[request::KeptRequest]| -> Vec<bool> {
+        let mut only: Vec<bool> = kept
+            .iter()
+            .map(|kept| kept.request.as_ref().unwrap().terminal_only)
+            .collect();
+        only.sort_unstable();
+        only
+    };
+    assert_eq!(terminal_only(&kept), [false, true]);
+
+    let finished = claude_prompt_event("PostToolUse", "Bash", &make, None);
+    let kept = note(&finished, working.clone());
+    assert_eq!(
+        terminal_only(&kept),
+        [true],
+        "the subagent's is another call"
+    );
+    let failed = claude_prompt_event("PostToolUseFailure", "Bash", &make, Some("a1"));
+    assert_eq!(note(&failed, working), []);
+}
+
+#[test]
+fn a_request_the_hook_cannot_make_out_is_counted_among_the_prompts() {
+    let dirs = crate::testkit::TestDirs::new();
+    let folder = dirs.folder("a launch");
+    let format = crate::agent::codex::hook::CodexFormat;
+    let input = json!({
+        "hook_event_name": "PermissionRequest", "session_id": "s", "cwd": "/work",
+        "tool_name": "apply_patch", "tool_input": { "patch": 1 }
+    })
+    .to_string();
+    let read = format.read(input.as_bytes(), &|_| None);
+    assert!(read.is_err(), "{read:?}");
+    note_prompt(&format, input.as_bytes(), &folder, None, 1_000);
+    let kept = kept_requests(&folder).unwrap();
+    assert_eq!(kept.len(), 1);
+    assert!(kept[0].request.as_ref().unwrap().terminal_only);
+
+    // A folder that is gone keeps nothing, and stops nothing.
+    note_prompt(&format, input.as_bytes(), &folder.join("gone"), None, 1_000);
 }

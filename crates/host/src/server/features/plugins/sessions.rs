@@ -5,7 +5,7 @@
 //! **Nothing of a conversation.** What is kept of a session is its name, its
 //! folder, when it started and ended, and the word for what it is doing; the
 //! shape ([`PluginSession`]) has no field for argv, a conversation id or
-//! `waitingFor`, and nothing here reads them.
+//! `waitingFor` or an open prompt, and nothing here reads them.
 //!
 //! **One id per session, minted by the host.** The first time the host meets
 //! a session it started (its activity, its exit, or a call from it) it mints
@@ -236,6 +236,8 @@ pub(crate) fn now_ms() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use floti_protocol::channels::sessions::{PromptAction, SessionPrompt};
+
     use super::*;
 
     fn record(id: u64, name: &str, cwd: &str) -> SessionRecord {
@@ -277,7 +279,15 @@ mod tests {
             waiting_for: Some("Allow Bash?".to_owned()),
             message: None,
             conversation_id: Some("a-conversation".to_owned()),
-            prompt: None,
+            prompt: Some(SessionPrompt {
+                id: "a-prompt".to_owned(),
+                action: PromptAction::Run,
+                tool: "Bash".to_owned(),
+                text: "a-command".to_owned(),
+                description: None,
+                edits: None,
+                answers: Vec::new(),
+            }),
         }
     }
 
@@ -374,5 +384,6 @@ mod tests {
         assert!(!shown.contains("Allow Bash"), "{shown}");
         assert!(!shown.contains("a-conversation"), "{shown}");
         assert!(!shown.contains("secret-prompt"), "{shown}");
+        assert!(!shown.contains("a-command"), "{shown}");
     }
 }

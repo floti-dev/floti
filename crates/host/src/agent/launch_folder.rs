@@ -7,8 +7,9 @@
 //! the launch's rules into it (`rules.json`, [`LaunchFolder::write_rules`])
 //! before the agent starts; the hook, which finds the folder through
 //! `FLOTI_LAUNCH_DIR`, writes the session's status and conversation id into
-//! it (`status.json`, [`HookStatus`]), where the host reads them. Both files
-//! are written whole or not at all: to a temporary file beside them, then
+//! it (`status.json`, [`HookStatus`]), and each permission request it leaves
+//! to the agent's prompt ([`super::hook::request`]), where the host reads
+//! them. Every one is written whole or not at all: to a temporary file beside them, then
 //! renamed over them ([`write_whole`]), so a reader never sees half of one.
 //!
 //! The folder is removed when its session ends. One left by a crash is swept

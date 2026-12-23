@@ -172,7 +172,8 @@ pub fn activity_of_report(status: &ReportedStatus) -> Option<SessionActivity> {
 /// What one pass found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActivityPass {
-    /// Each hosted session's activity, in the order given.
+    /// Each hosted session's activity, in the order given. A pass reads no
+    /// prompt: the host adds the one a session has open.
     pub states: Vec<SessionActivityState>,
     /// Every live session on the machine, hosted first.
     pub overview: SessionsOverview,

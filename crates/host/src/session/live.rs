@@ -33,7 +33,7 @@ use tokio::sync::watch;
 
 use super::env::{login_launch_env, session_env};
 use super::ledger::{NewSessionRow, SessionId, SessionLedger, SessionOrigin};
-use super::person::is_a_person_typing;
+use super::person::{holds_the_mouse, is_a_person_typing};
 use super::report::{ProgramStatus, ReportedStatus};
 use super::screen::{Screen, TermSize};
 use super::sizes::Sizes;
@@ -313,6 +313,7 @@ impl SessionHost {
             }),
             ended: Condvar::new(),
             typed: watch::Sender::new(0),
+            touched: Mutex::default(),
             person_typed: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
@@ -409,6 +410,7 @@ impl SessionHost {
             }),
             ended: Condvar::new(),
             typed: watch::Sender::new(0),
+            touched: Mutex::default(),
             person_typed: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
@@ -518,6 +520,7 @@ impl SessionHost {
             }),
             ended: Condvar::new(),
             typed: watch::Sender::new(0),
+            touched: Mutex::default(),
             person_typed: AtomicU64::new(0),
             given_turn: AtomicU64::new(0),
             turn_signs: TurnSigns::default(),
@@ -601,6 +604,19 @@ impl Drop for TiedTree {
     }
 }
 
+/// What was sent into a session for as long as it has run in this host: by a
+/// person from any client, keys and the mouse alike, and by anyone. Unlike
+/// [`Session::person_typed`], nothing spends it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Touched {
+    /// How many times a person did.
+    pub count: u64,
+    /// The last time a person did, in milliseconds since the epoch.
+    pub at_ms: Option<u64>,
+    /// The last time anyone did, what the host types itself included.
+    pub input_at_ms: Option<u64>,
+}
+
 /// One running session.
 pub struct Session {
     id: SessionId,
@@ -617,6 +633,8 @@ pub struct Session {
     /// Counts the times a client has typed into it, so a wait on news can end
     /// at once when a person does.
     typed: watch::Sender<u64>,
+    /// What a person has sent into it. Set holding `pty` only.
+    touched: Mutex<Touched>,
     /// When a client last typed into it since its last turn ended, in
     /// milliseconds since the epoch, or 0 when none has
     /// ([`Session::person_typed`]). Only [`Session::input`] sets it.
@@ -898,8 +916,15 @@ impl Session {
         }
         let mut pty = lock(&self.pty);
         let pty = pty.as_mut().ok_or_else(|| self.has_ended())?;
-        pty.write(bytes)
-            .map_err(|err| Error::io(format!("type into session {}", self.id), err))?;
+        let written = pty.write(bytes);
+        if person || holds_the_mouse(bytes) {
+            // Timed once it is in, and counted even where it may not be.
+            let mut touched = lock(&self.touched);
+            touched.count += 1;
+            touched.at_ms = Some(now_ms());
+            touched.input_at_ms = touched.at_ms;
+        }
+        written.map_err(|err| Error::io(format!("type into session {}", self.id), err))?;
         if person {
             self.typed.send_modify(|typed| *typed += 1);
         }
@@ -918,8 +943,9 @@ impl Session {
         }
         let mut pty = lock(&self.pty);
         let pty = pty.as_mut().ok_or_else(|| self.has_ended())?;
-        pty.write(bytes)
-            .map_err(|err| Error::io(format!("type into session {}", self.id), err))
+        let written = pty.write(bytes);
+        lock(&self.touched).input_at_ms = Some(now_ms());
+        written.map_err(|err| Error::io(format!("type into session {}", self.id), err))
     }
 
     /// Whether a client has typed into the session since its last turn ended
@@ -929,6 +955,34 @@ impl Session {
     /// the prompt. It is set here, for the bytes a client sent, and nowhere else.
     pub fn person_typed(&self) -> bool {
         self.person_typed.load(Ordering::SeqCst) != 0
+    }
+
+    /// What a person has sent into the session, keys and the mouse alike, and
+    /// when anyone last did.
+    pub fn touched(&self) -> Touched {
+        *lock(&self.touched)
+    }
+
+    /// Presses `key`, which answers the agent's open prompt for a client,
+    /// unless a person has sent anything since [`Session::touched`] counted
+    /// `touches`: their keys or their mouse may have moved or answered the
+    /// prompt. Whether it was pressed. Nothing of a person's comes between
+    /// the look and the press. It is not a person's typing, and leaves the
+    /// size as it is.
+    pub fn press_untouched(&self, key: &[u8], touches: u64) -> Result<bool> {
+        if lock(&self.state).exit.is_some() {
+            return Err(self.has_ended());
+        }
+        let mut pty = lock(&self.pty);
+        let pty = pty.as_mut().ok_or_else(|| self.has_ended())?;
+        // `input` counts what it sends while it holds the pty.
+        if self.touched().count != touches {
+            return Ok(false);
+        }
+        let written = pty.write(key);
+        lock(&self.touched).input_at_ms = Some(now_ms());
+        written.map_err(|err| Error::io(format!("type into session {}", self.id), err))?;
+        Ok(true)
     }
 
     /// A parent's message is about to be typed into the session: until the

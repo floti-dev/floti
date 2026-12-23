@@ -70,6 +70,11 @@ macro_rules! contract_suite {
             }
 
             #[tokio::test(flavor = "multi_thread")]
+            async fn a_client_answers_a_prompt_once_and_only_the_one_that_is_open() {
+                scenarios::prompt_answered_by_a_client::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
             async fn a_session_that_moves_to_a_new_conversation_is_told_as_a_reset() {
                 scenarios::conversation_moved::<$subject>().await;
             }

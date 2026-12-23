@@ -19,7 +19,10 @@
 //! - at every point that says what the session is doing, writes the status,
 //!   the conversation id, the agent's process and the time into
 //!   `status.json` in the same folder, whole or not at all, where the host
-//!   reads them for a backend whose status comes from the hook.
+//!   reads them for a backend whose status comes from the hook;
+//! - keeps in the same folder what a permission request it leaves to the
+//!   agent's own prompt asks for ([`request`]), and takes it away once the
+//!   tool has finished. Its answer is the same whether or not it could.
 //!
 //! It fails closed: rules it cannot read, an event it does not understand,
 //! or a fault of its own (a panic) are answered ask, or deny in Don't ask,
@@ -34,6 +37,7 @@
 
 mod floti;
 mod launch;
+pub mod request;
 
 use std::io::{Read, Write};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -48,6 +52,7 @@ use crate::session::{BlockedKind, LAUNCH_DIR_ENV};
 
 pub use floti::FlotiFormat;
 pub use launch::{HookCommand, launch_rules};
+use request::PromptPoint;
 
 /// How `floti hook` is run, for its usage line.
 pub const USAGE: &str = "usage: floti hook <format>";
@@ -180,6 +185,14 @@ pub trait EventFormat: Send + Sync {
     /// one it does not take there is spelled as the nearest it does, never
     /// looser.
     fn reply(&self, answer: Answer, point: Option<&Point>) -> Reply;
+
+    /// What the event on `input` says of the agent's own permission prompts:
+    /// that it is about to ask a person, or that a tool it may have asked
+    /// about finished. Every request is told, one that cannot be shown whole
+    /// too, since a prompt nobody counted would be taken for another.
+    fn prompt(&self, _input: &[u8]) -> Option<PromptPoint> {
+        None
+    }
 
     /// Whether the agent's own modes stand for Floti's: launched in the same
     /// mode, it decides every action no rule of the launch names, so the
@@ -463,25 +476,47 @@ pub fn run(args: &[String]) -> u8 {
         input.clear();
     }
     let env = |name: &str| std::env::var(name).ok();
-    let outcome = handle_guarded(
-        format,
-        &input,
-        || Rules::read(folder.as_deref()),
-        &env,
-        now_ms(),
-    );
+    let now = now_ms();
+    let outcome = handle_guarded(format, &input, || Rules::read(folder.as_deref()), &env, now);
     if let Some(problem) = &outcome.problem {
         eprintln!("floti hook: {problem}");
     }
     // Before the answer, which is what lets the agent go on to its next
     // event.
-    if let (Some(folder), Some(status)) = (&folder, &outcome.status) {
-        let _ = write_status(folder, status);
+    if let Some(folder) = &folder {
+        let state = outcome.status.as_ref().map(|status| &status.state);
+        note_prompt(format, &input, folder, state, now);
+        if let Some(status) = &outcome.status {
+            let _ = write_status(folder, status);
+        }
     }
     let mut stdout = std::io::stdout().lock();
     let _ = stdout.write_all(&outcome.reply.stdout);
     let _ = stdout.flush();
     outcome.reply.code
+}
+
+/// Keeps the request in `input`, which came at `now_ms`, in `folder` unless
+/// `state` says the hook answered it, and takes one away whose tool finished.
+/// One the hook could not make out, which has no state, is kept too: the agent
+/// may ask it, and it has to be counted. Nothing that goes wrong here reaches
+/// the agent.
+fn note_prompt(
+    format: &dyn EventFormat,
+    input: &[u8],
+    folder: &Path,
+    state: Option<&HookState>,
+    now_ms: u64,
+) {
+    let _ = catch_unwind(AssertUnwindSafe(|| match format.prompt(input) {
+        Some(PromptPoint::Asked { call, request })
+            if state.is_none_or(|state| matches!(state, HookState::Blocked(_))) =>
+        {
+            request::keep_request(folder, &call, now_ms, request)
+        }
+        Some(PromptPoint::Finished { call }) => request::finish_request(folder, &call),
+        _ => Ok(()),
+    }));
 }
 
 fn now_ms() -> u64 {

@@ -1788,7 +1788,7 @@ added: number,
 removed: number, 
 /**
  * The changed lines with the lines around them, in the file's order. A
- * block carries at most 32 KB of lines, a prompt 4 KB.
+ * block carries at most 32 KB of lines, and so does a prompt.
  */
 hunks: Array<DiffHunk>, 
 /**
@@ -3953,7 +3953,10 @@ id: string, action: PromptAction,
  */
 tool: string, 
 /**
- * The command, the path, or the tool's one-line summary: at most 2 KB.
+ * The command, the path, or the tool's summary or input: at most 8 KB,
+ * one that was cut ending in an ellipsis. A character that is not seen,
+ * or that turns the text's direction, stands as its code, such as
+ * `<U+202E>`, here and in `description` and `edits`.
  */
 text: string, 
 /**
@@ -3966,7 +3969,8 @@ description?: string,
 edits?: Array<FileEdit>, 
 /**
  * The answers a client may give. Empty for a prompt that is answered in
- * the session's terminal only.
+ * the session's terminal only, as is one with anything cut or shown as
+ * its code: nobody allows what they cannot read.
  */
 answers: Array<PromptAnswer>, };
 

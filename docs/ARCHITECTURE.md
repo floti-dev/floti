@@ -467,6 +467,19 @@ conversation or terminal output is written to the phone.
   `session:interrupt` stops the session's turn with the agent's own stop key,
   pressed only while the agent's signals have it in a turn with no prompt
   open.
+- A client is shown the permission prompt a session waits on (`prompt` in
+  `session:activity`) and answers it on `session:answerPrompt`: allow once or
+  deny, with the agent's own key (`server/hosted/children/prompts.rs`). The
+  hook keeps each request it leaves to the agent's prompt as a file in the
+  launch folder. The host shows one only while it is the one request pending,
+  came with this wait and nobody has typed or used the mouse in the session
+  since, and once it is surely drawn, which its backend gives a time for; an
+  answer checks all of it again after a fresh read, presses one key and spends
+  the prompt. A backend declares its keys and the tools they hold for
+  (`PromptKeys` in `agent/input.rs`). Any other tool, a subagent's request and
+  one a client is not shown whole have no answers, and are answered in the
+  terminal, as is every prompt in doubt. What a prompt says is never logged and
+  reaches no agent tool.
 - A session has one size, which its clients share (`session/sizes.rs`): the one
   a client last asked for with `session:takeSize`, else that of the last to
   type of the clients attached, else that of the last whose terminal reported

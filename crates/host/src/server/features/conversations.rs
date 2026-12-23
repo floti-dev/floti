@@ -24,9 +24,10 @@ use std::sync::Arc;
 use floti_protocol::ClientChannels;
 use floti_protocol::channel::Router;
 use floti_protocol::channels::sessions::{
-    CancelledMessage, ClientMessage, ConversationBefore, ConversationEvent, ConversationSnapshot,
-    ConversationState, EnqueuedMessage, HostSessionKey, InterruptedSession, SessionAnswerPrompt,
-    SessionCancelQueued, SessionConversation, SessionEnqueue, SessionInterrupt, SessionMessages,
+    AnsweredPrompt, CancelledMessage, ClientMessage, ConversationBefore, ConversationEvent,
+    ConversationSnapshot, ConversationState, EnqueuedMessage, HostSessionKey, InterruptedSession,
+    SessionAnswerPrompt, SessionCancelQueued, SessionConversation, SessionEnqueue,
+    SessionInterrupt, SessionMessages,
 };
 use tokio::sync::Notify;
 
@@ -130,9 +131,16 @@ impl Feature for Conversations {
                         .map(|interrupted| InterruptedSession { interrupted })
                 })
             })
-            .handle_keyed::<SessionAnswerPrompt, _, _, _>(&self.queued, |request| {
-                ([request.host_session_id], || {
-                    Err("Answer this prompt in the session's terminal.".to_owned())
+            .handle_keyed::<SessionAnswerPrompt, _, _, _>(&self.queued, move |request| {
+                let hosted = hosted();
+                ([request.host_session_id], move || {
+                    hosted
+                        .answer_from_client(
+                            request.host_session_id,
+                            &request.prompt_id,
+                            request.answer,
+                        )
+                        .map(|()| AnsweredPrompt {})
                 })
             });
     }

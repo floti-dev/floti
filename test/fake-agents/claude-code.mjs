@@ -99,8 +99,14 @@
 //   /crash [code]  exit with code, 3 when none; a crash with a large code, such as
 //                  /crash -1073741819 (0xC0000005 on Windows), ends the way a
 //                  crashed Windows program does
-//   /wait        report status "waiting" until y or n is pressed; everything
+//   /wait        report status "waiting" at its permission prompt until it is
+//                answered: Enter or y is yes, Escape or n is no; everything
 //                else typed, pasted or pressed is ignored until then
+//   /wait two    the same with two prompts, each asked of the hook before the
+//                first is drawn: the second follows as the first is answered,
+//                and its record does not move between them
+//   /wait unhooked  the same with a prompt no hook runs for, as its prompts
+//                for the sandbox's network and for a folder's trust are
 //   /act <kind> <target>  one of its tools as a turn, its hooks and rules
 //                deciding: `read <path>` (Read), `write <path>` (Write),
 //                `edit <path>` (Edit, of what `write` wrote),
@@ -1538,9 +1544,19 @@ function run(line) {
   }
   if (command === '/wait') {
     asking = true
+    const request = (tool) => runHook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: tool } })
+    if (arg === 'two') {
+      request('fake tool')
+      request('other tool')
+      // The next is drawn as the one before it closes, its record unmoved.
+      pendingQuestion = () => {
+        asking = true
+        out('\r\nAllow fake tool? (y/n)')
+      }
+    }
     setStatus('waiting', 'permission prompt')
-    runHook('PermissionRequest', { tool_name: 'Bash', tool_input: { command: 'fake tool' } })
-    out('\r\nAllow fake tool? (y/n)')
+    if (arg === undefined) request('fake tool')
+    out(`\r\nAllow ${arg === 'two' ? 'other' : 'fake'} tool? (y/n)`)
     return
   }
   if (command === '/act') return act(line.trim().slice('/act'.length).trim())
@@ -1725,9 +1741,10 @@ function changeFile(kind, input) {
     : { oldString: input.old_string, newString: input.new_string, replaceAll: false, ...same }
 }
 
-/** Escape, Claude Code's stop key: it ends the oldest turn in progress. */
+/** Escape, Claude Code's stop key: no to its prompt, or the end of the oldest turn in progress. */
 function onStop() {
-  if (asking || runningTurns.length === 0) return
+  if (asking) return onKey('\x1b')
+  if (runningTurns.length === 0) return
   log.interrupts += 1
   saveLog()
   endTurn(runningTurns[0], 'Interrupted.')
@@ -1745,17 +1762,18 @@ function onPaste(text, withSubmit) {
 
 function onKey(key) {
   if (asking) {
-    if (key !== 'y' && key !== 'n') return
+    if (!['y', 'n', '\r', '\x1b'].includes(key)) return
+    const yes = key === 'y' || key === '\r'
     asking = false
     log.answers.push(key)
     saveLog()
     if (pendingQuestion !== null) {
       const answered = pendingQuestion
       pendingQuestion = null
-      return answered(key === 'y')
+      return answered(yes)
     }
     setStatus('idle')
-    answer(key === 'y' ? 'Allowed.' : 'Denied.')
+    answer(yes ? 'Allowed.' : 'Denied.')
     drainTurns()
     return drainQueue()
   }

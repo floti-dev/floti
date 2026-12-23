@@ -662,12 +662,13 @@ impl Activity {
 fn read_activity(hosted: &Hosted, tracker: &mut ActivityTracker) -> Activity {
     let views = hosted.views();
     let registries = hosted.registries();
-    let pass = tracker.pass(&views, &registries, now_ms());
+    let mut pass = tracker.pass(&views, &registries, now_ms());
     // A cleared conversation: the row has to know which one a crash would
     // have taken.
     for (id, conversation) in &pass.moved {
         hosted.note_conversation(*id, conversation);
     }
+    hosted.show_prompts(&mut pass.states, &pass.overview);
     // What each agent's child is doing is news for its parent.
     hosted.observe_activity(&views, &pass.states, &pass.overview);
     Activity {

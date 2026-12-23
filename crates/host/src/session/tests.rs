@@ -924,11 +924,29 @@ fn only_a_clients_keys_mark_a_person_typed_and_a_parents_text_and_a_terminals_re
     // Nor is what a client's terminal answers its program with.
     session.input(A, b"\x1b[12;40R\x1b[?62;4c\x1b[I").unwrap();
     assert!(!session.person_typed());
+    // Nor is the key that answers its prompt for a client.
+    let before = session.touched();
+    assert_eq!((before.count, before.at_ms), (0, None));
+    assert!(before.input_at_ms.is_some(), "the parent's text");
+    assert!(session.press_untouched(b"y", before.count).unwrap());
+    let pressed = session.touched();
+    assert_eq!((pressed.count, pressed.at_ms), (0, None));
+    assert!(pressed.input_at_ms >= before.input_at_ms);
+    // The mouse is no typing, and holds back an answer meant for before it.
+    session.input(A, b"\x1b[<0;10;5M").unwrap();
+    assert!(!session.person_typed());
+    let clicked = session.touched();
+    assert_eq!(clicked.count, 1);
+    assert!(clicked.at_ms.is_some());
+    assert!(!session.press_untouched(b"y", before.count).unwrap());
     // A key is, until the session's turn ends.
     session.input(A, b"x").unwrap();
     assert!(session.person_typed());
     session.turn_ended();
     assert!(!session.person_typed());
+    // It holds back an answer meant for what was there before it, even then.
+    assert_eq!(session.touched().count, 2);
+    assert!(!session.press_untouched(b"y", clicked.count).unwrap());
 
     session.end_now().unwrap();
     assert!(session.wait_exit(PATIENCE).is_some());

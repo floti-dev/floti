@@ -49,7 +49,7 @@ use super::{
     AgentBackend, AgentCommand, AgentInput, AgentToolServer, AgentTools, BackgroundSessions,
     Composition, ConfigSource, Conversation, Delivery, EventFormat, ExecutableFixes,
     ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch, LaunchFolder, LaunchRequest,
-    LaunchSpec, Permissions, PortableDelivery, PromptRecord, PromptTail, Registration,
+    LaunchSpec, Permissions, PortableDelivery, PromptKeys, PromptRecord, PromptTail, Registration,
     ResumeRequest, Resumer, SessionRef, SignIn, SignInCheck, StatusSource, TestedVersions,
     ToolRule, ToolSupport, Transcript, Version, VersionCheck,
 };
@@ -129,6 +129,29 @@ pub const INPUT_PAUSE_RECORDED_ON: &str = "2.1.319";
 /// end of one Escape stopped: a chosen default. Its record moves as a turn
 /// begins, so what takes longer is a loaded machine.
 pub const TURN_SHOWS_WITHIN: Duration = Duration::from_secs(2);
+
+/// What answers its permission prompt: Enter takes the first choice, yes to
+/// this one call, and Escape denies it.
+const PROMPT_KEYS: PromptKeys = PromptKeys {
+    allow_once: b"\r",
+    deny: b"\x1b",
+    tools: &[
+        "Bash",
+        "PowerShell",
+        "Edit",
+        "MultiEdit",
+        "Write",
+        "NotebookEdit",
+        "Read",
+        "WebFetch",
+        "WebSearch",
+        "mcp__*",
+    ],
+    // Its record says that it waits once the prompt is there,
+    // but for about 1.5 s after a key, while it is held back.
+    drawn_within: Duration::ZERO,
+    held_after_input: Duration::from_secs(2),
+};
 
 /// What a Claude Code parent is told of its own way to message a child.
 const CLAUDE_CODE_MESSAGING: &str = "A child on this computer can also be reached with your own SendMessage, by the name ListAgents shows for it, and reads it between its tool calls even mid-turn; Floti does not see such a message, so it is not queued and no delivered news comes for it.";
@@ -638,14 +661,17 @@ impl AgentBackend for ClaudeCodeBackend {
     }
 
     /// A bracketed paste, submitted by Enter (CR) after [`INPUT_PAUSE`], and
-    /// stopped by Escape; its turns show within [`TURN_SHOWS_WITHIN`].
+    /// stopped by Escape; its turns show within [`TURN_SHOWS_WITHIN`]. At its
+    /// permission prompt Enter takes the first choice, yes to this one call,
+    /// and Escape denies it. In a plan approval and a question the first
+    /// choice is something else, so neither is among the tools. No hook runs
+    /// for its other dialogs, the sandbox's for the network among them, and
+    /// its record waits on them under other words than a permission prompt's.
     fn input(&self) -> Option<AgentInput> {
-        Some(AgentInput::bracketed(
-            b"\r",
-            Some(b"\x1b"),
-            INPUT_PAUSE,
-            TURN_SHOWS_WITHIN,
-        ))
+        Some(
+            AgentInput::bracketed(b"\r", Some(b"\x1b"), INPUT_PAUSE, TURN_SHOWS_WITHIN)
+                .answering(Some(&PROMPT_KEYS)),
+        )
     }
 
     fn workspace(&self) -> WorkspaceSupport {
