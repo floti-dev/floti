@@ -95,6 +95,8 @@ export class Outbox implements ChannelListener<'session:messages'> {
   #trouble: string | null = null
   /** Why what is in the box came back to it, until it is sent or the box is emptied. */
   #returned: string | null = null
+  /** A reply that came to the box from a notification, for as long as it is there as it came. */
+  #restored: { readonly text: string; readonly above: string; readonly draft: string; readonly used: () => void } | null = null
   /** The last message that waits for pictures, until it is asked for. */
   #uploading: Promise<void> | null = null
   #sends = 0
@@ -134,7 +136,31 @@ export class Outbox implements ChannelListener<'session:messages'> {
     }
   }
 
+  /**
+   * Puts a reply that did not get there from a notification in the box, below what is being written there. `used`
+   * is called once the user sends it or changes the box: until then it is kept, should the app end.
+   */
+  restore(text: string, used: () => void): void {
+    if (this.#restored?.text === text) return
+    // Another one is kept with the one before, which is still in the box.
+    const above = this.#restored?.above ?? this.#draft.trim()
+    this.#draft = above === '' ? text : `${above}\n\n${text}`
+    this.#restored = { text, above, draft: this.#draft, used }
+    this.#trouble = 'Your reply was not sent.'
+    this.#returned = 'Not sent.'
+    this.#publish()
+    this.#keepReturned()
+  }
+
+  /** The reply from a notification is the user's again. */
+  #use(): void {
+    const restored = this.#restored
+    this.#restored = null
+    restored?.used()
+  }
+
   write(draft: string): void {
+    if (this.#restored && draft !== this.#restored.draft) this.#use()
     this.#draft = draft
     this.#trouble = null
     if (this.#isEmpty()) this.#returned = null
@@ -199,6 +225,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
     this.#pictures = []
     this.#trouble = null
     this.#returned = null
+    this.#use()
     this.#ask(text, pictures)
     return true
   }
@@ -279,6 +306,7 @@ export class Outbox implements ChannelListener<'session:messages'> {
   #keepReturned(): void {
     const reason = this.#returned
     if (reason === null || !this.#hasEnded()) return
+    this.#use()
     this.#mine.push({ ...this.#made(`kept ${++this.#kept}`, this.#draft.trim(), this.#pictures), fate: 'failed', reason })
     this.#draft = ''
     this.#pictures = []

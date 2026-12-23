@@ -39,6 +39,9 @@ const FIRST_ANSWERS = 9_000
 /** It doubles for each connection in a row it ended, as the way there may only be slow. After this many it is not limited. */
 const MOST_CUT = 3
 
+/** How long a host that is being removed has to hear that the phone is gone. */
+const FAREWELL = 2_000
+
 const NO_SESSIONS: HostSessions = { list: [], asOf: null }
 
 /** One host, connected and followed while the app is open. */
@@ -74,6 +77,8 @@ export class OneHost implements HostRuntime {
   /** What the cache holds, as it was written. */
   #cached: string | null = null
   #stopped = false
+  /** What the host was told of notifications last: one after another, so the newest is told last. */
+  #registering: Promise<unknown> = Promise.resolve()
 
   constructor(
     ports: Ports,
@@ -95,7 +100,6 @@ export class OneHost implements HostRuntime {
     this.#connector = new Connector({
       clock: ports.clock,
       dial: ports.dial,
-      held: ports.held,
       addKey: ports.addKey,
       phone,
       target: () => ({ host: this.host.get(), known: this.#known }),
@@ -121,6 +125,7 @@ export class OneHost implements HostRuntime {
         this.#followSessions()
         this.#followRoute()
         this.#list()
+        this.register()
       }
     })
   }
@@ -171,6 +176,43 @@ export class OneHost implements HostRuntime {
     this.#callOffLimit()
     this.#opening = null
     this.#connector.stop()
+  }
+
+  /**
+   * Tells the host where to send notifications, or to send none. It is told on
+   * each connection: it forgets a phone that does not come back, and may have
+   * been away when the switch went off.
+   */
+  register(): void {
+    const { push } = this.#ports
+    const { link } = this.#connector
+    if (!push || !link) return
+    this.#registering = this.#registering
+      .then(() => push.registration())
+      .then((registration) => {
+        if (this.#connector.link !== link) return
+        const told = registration ? link.request('push:register', registration) : link.request('push:unregister', null)
+        told.catch((error: unknown) => {
+          // An older host has no such channel, and one that went away is told the next time.
+          if (error instanceof RequestFailed && (error.kind === 'offline' || error.code === 'unknownChannel')) return
+          this.#ports.log('registering for notifications', error)
+        })
+      })
+      .catch((error: unknown) => this.#ports.log('reading the registration', error))
+  }
+
+  /** Has the host send this phone nothing more, as it is being removed. It is not waited for long. */
+  async unregister(): Promise<void> {
+    const { link } = this.#connector
+    if (!this.#ports.push || !link) return
+    await new Promise<void>((done) => {
+      const callOff = this.#ports.clock.after(FAREWELL, done)
+      const told = () => {
+        callOff()
+        done()
+      }
+      link.request('push:unregister', null).then(told, told)
+    })
   }
 
   async request<C extends RequestChannel>(channel: C, payload: RequestOf<C>): Promise<ResponseOf<C>> {

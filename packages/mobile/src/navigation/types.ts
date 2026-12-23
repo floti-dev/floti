@@ -14,8 +14,8 @@ export type TabParams = {
 /** The pages. Every one but the tabs is pushed over the tab bar. */
 export type RootParams = {
   Tabs: NavigatorScreenParams<TabParams> | undefined
-  /** One session: `sessionId` is its host's id for it. */
-  Session: { hostId: HostId; sessionId: number }
+  /** One session: `sessionId` is its host's id for it, and `view` where it opens, the chat by itself. */
+  Session: { hostId: HostId; sessionId: number; view?: 'terminal' }
   /** Starts a session, in a sheet. */
   NewSession: undefined
   /** What can be done with a session, in a sheet over its page. */

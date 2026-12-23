@@ -7,10 +7,9 @@ const given = vi.hoisted(() => ({ changed: (_: unknown) => {}, dial: vi.fn(), lo
 vi.mock('./core', () => ({
   addKey: vi.fn(),
   dial: given.dial,
-  held: () => null,
   networkChanged: given.networkChanged
 }))
-vi.mock('./notifying', () => ({ notifying: { hostsChanged: async () => {} } }))
+vi.mock('./notifying', () => ({ notifying: { hostsChanged: async () => {} }, pushSide: null }))
 vi.mock('./storage', () => ({
   hostBook: { load: given.load },
   sessionsCache: { load: async () => null }

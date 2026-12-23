@@ -1,5 +1,6 @@
-import { watch } from '../../modules/watch/src'
+import { push } from '../../modules/push/src'
 import { Notifying } from '../notify/notifying'
+import type { PushSide } from '../runtime/ports'
 import { CAPABILITIES } from './core'
 import { deviceKey, publicPoint } from './keys'
 import { hostBook } from './storage'
@@ -7,7 +8,7 @@ import { hostBook } from './storage'
 const numbers = (bytes: ArrayBuffer) => [...new Uint8Array(bytes)]
 
 export const notifying = new Notifying({
-  watch,
+  push,
   hosts: hostBook.load,
   login: async () => ({
     sshPublicPoint: numbers(await publicPoint()),
@@ -18,5 +19,16 @@ export const notifying = new Notifying({
   log: (what) => console.warn(`Failed ${what}`)
 })
 
-// Its own notification can turn it off.
-watch?.addListener('changed', () => notifying.look())
+// Its address comes on its own, and a reply is found not to have got there.
+push?.addListener('changed', () => notifying.told())
+
+/** What the hosts are told of it. */
+export const pushSide: PushSide | null = push && {
+  async registration() {
+    const registration = await push.registration()
+    if (!registration) return null
+    const { kind, value, key } = registration
+    return { address: { kind, value }, key }
+  },
+  subscribe: (changed) => void push.addListener('changed', changed)
+}

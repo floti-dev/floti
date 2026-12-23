@@ -5,18 +5,18 @@
 //! The core makes one connection and says how it ended; when to try again is
 //! the app's to decide, with another [`Connection`].
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
-use floti_protocol::channel::RequestChannel;
+use floti_protocol::channel::{RequestChannel, from_payload, to_payload};
 use floti_protocol::channels::host::HostPing;
 use floti_protocol::message::Welcome;
 use floti_protocol::noise::{KEY_LEN, KeyPair, PrivateKey, PublicKey};
 use floti_protocol::{Message, Payload};
 use floti_route::Way;
 use tokio::runtime::Runtime;
-use tokio::sync::{Notify, watch};
+use tokio::sync::Notify;
 use tokio::task::{AbortHandle, JoinHandle};
 use zeroize::Zeroizing;
 
@@ -29,9 +29,9 @@ use crate::listeners::{
 };
 use crate::mailbox::{Receiver, Sender, mailbox};
 use crate::packed::{Packed, from_json};
-use crate::registry::{Maker, OPEN};
+use crate::registry::OPEN;
 use crate::route::Route;
-use crate::router::{Router, Update};
+use crate::router::Router;
 use crate::session::{HostKey, Incoming, Outgoing, SendError, Unfinished, handshake, say_hello};
 use crate::ssh::{SshSession, SshSigner, SshTarget, fingerprint};
 use crate::steps::{Step, StepTimes, Steps};
@@ -45,9 +45,7 @@ const CONNECT_DEADLINE: Duration = Duration::from_secs(30);
 const GOODBYE: Duration = Duration::from_secs(2);
 
 /// How often a connection that is quiet asks the host whether it is still
-/// there, while the app is in front. One that three go unanswered on has
-/// ended. Behind, the watch asks when it is woken: a phone that sleeps keeps
-/// no time, and each ask would wake its radio.
+/// there. One that three go unanswered on has ended.
 const KEEPALIVE: Duration = Duration::from_secs(20);
 const MOST_UNANSWERED: u32 = 3;
 
@@ -119,9 +117,9 @@ pub struct ConnectOptions {
     /// Its host's address from anywhere, as the host said it on
     /// `route:state`, to try beside `host`. `None` when it said none.
     pub route: Option<Route>,
-    /// The app's own id for the host. The connection made is the one there is
-    /// to that host, for the app and the watch alike. `None` keeps it to
-    /// whoever made it.
+    /// The app's own id for the host. An answer given in a notification goes
+    /// over the connection made while it is open. `None` keeps it to whoever
+    /// made it.
     pub host_id: Option<String>,
 }
 
@@ -153,7 +151,7 @@ pub(crate) struct Shared {
     phase: Mutex<Phase>,
     /// Told when there may be something to send, or nothing more to.
     outgoing: Notify,
-    states: Mutex<Sender<ConnectionState>>,
+    states: Sender<ConnectionState>,
     /// Counts whatever comes from the host.
     heard: AtomicU64,
 }
@@ -165,7 +163,7 @@ impl Shared {
         let shared = Self {
             phase: Mutex::new(phase),
             outgoing: Notify::new(),
-            states: Mutex::new(states),
+            states,
             heard: AtomicU64::new(0),
         };
         (shared, waiting)
@@ -174,7 +172,7 @@ impl Shared {
     /// Tells the connection's listener. Called with the phase locked, so it is
     /// told in order.
     fn say(&self, state: ConnectionState) {
-        lock(&self.states).put(state);
+        self.states.put(state);
     }
 
     fn lock(&self) -> MutexGuard<'_, Phase> {
@@ -255,21 +253,11 @@ struct Tasks {
     asking: Option<AbortHandle>,
 }
 
-/// Tells one connection from another.
-static CONNECTIONS: AtomicU64 = AtomicU64::new(0);
-
-/// One connection to a host. Dropping it ends it, once the registry holds it
-/// for no host.
+/// One connection to a host. Dropping it ends it.
 #[derive(uniffi::Object)]
 pub struct Connection {
     me: Weak<Self>,
-    number: u64,
-    maker: Maker,
-    /// The app made it, or took it from the watch.
-    apps: AtomicBool,
     host_id: Option<String>,
-    /// What came of making it.
-    made: OnceLock<Connected>,
     /// Which way it goes, for one that may go through a relay.
     way: OnceLock<Way>,
     at: String,
@@ -290,7 +278,7 @@ impl Connection {
         signer: Arc<dyn SshSigner>,
         listener: Arc<dyn ConnectionListener>,
     ) -> Arc<Self> {
-        let (connection, waiting) = Self::to_make(options, signer, Maker::App);
+        let (connection, waiting) = Self::to_make(options, signer, false);
         RUNTIME.spawn(serve_states(waiting, listener));
         connection
     }
@@ -341,12 +329,8 @@ impl Connection {
         match made {
             Ok(open) => {
                 let connected = self.begin(open)?;
-                if let Some(host) = &self.host_id
-                    && let Some(me) = self.me.upgrade()
-                    && !OPEN.made(host, &me)
-                {
-                    self.close().await;
-                    return Err(self.closed());
+                if let Some(host) = &self.host_id {
+                    OPEN.made(host, Weak::clone(&self.me));
                 }
                 Ok(connected)
             }
@@ -359,27 +343,10 @@ impl Connection {
         }
     }
 
-    /// What making it came to, once it is made.
-    pub fn connected(&self) -> Option<Connected> {
-        self.made.get().cloned()
-    }
-
-    /// Whether it is made and has not ended, as far as is known: a path that
-    /// died says nothing. [`probe`](Self::probe) asks the host.
-    pub fn is_open(&self) -> bool {
-        matches!(*self.shared.lock(), Phase::Ready(_))
-    }
-
     /// Whether a relay passes it on now. That changes under it: one that began
     /// through a relay goes on directly once a way is found, and back.
     pub fn is_relayed(&self) -> bool {
         self.way.get().is_some_and(Way::is_relayed)
-    }
-
-    /// Has it ended from here on, before [`close`](Self::close) says goodbye:
-    /// nobody is given it any more.
-    pub fn leave(&self) {
-        self.shared.end(CloseReason::ByApp);
     }
 
     /// How long each step of connecting took, or has until now.
@@ -495,28 +462,20 @@ impl Connection {
 }
 
 impl Connection {
-    /// One for `maker` to make, and what its listener is to be told.
+    /// One to make, and what its listener is to be told. With `only_running`
+    /// it is made to a host that is running, and starts none.
     fn to_make(
         options: ConnectOptions,
         signer: Arc<dyn SshSigner>,
-        maker: Maker,
+        only_running: bool,
     ) -> (Arc<Self>, Receiver<ConnectionState>) {
         let (shared, waiting) = Shared::new(Phase::New);
         let connection = Arc::new_cyclic(|me| Self {
             me: Weak::clone(me),
-            number: CONNECTIONS.fetch_add(1, Ordering::Relaxed),
-            maker,
-            apps: AtomicBool::new(maker == Maker::App),
             host_id: options.host_id.clone(),
-            made: OnceLock::new(),
             way: OnceLock::new(),
             at: options.host.clone(),
-            setup: Mutex::new(Some(Setup::from_options(options, signer).map(|setup| {
-                Setup {
-                    only_running: maker == Maker::Watch,
-                    ..setup
-                }
-            }))),
+            setup: Mutex::new(Some(Setup::from_options(options, signer, only_running))),
             shared: Arc::new(shared),
             steps: Arc::default(),
             tasks: Mutex::default(),
@@ -524,53 +483,30 @@ impl Connection {
         (connection, waiting)
     }
 
-    /// One the watch makes, to a host that is running: nobody asked for it
-    /// now, so it starts none.
-    pub(crate) fn for_watch(options: ConnectOptions, signer: Arc<dyn SshSigner>) -> Arc<Self> {
-        Self::to_make(options, signer, Maker::Watch).0
+    /// One to answer from a notification over. Nobody is at the computer for
+    /// it, so it starts no host.
+    pub(crate) fn to_running(options: ConnectOptions, signer: Arc<dyn SshSigner>) -> Arc<Self> {
+        Self::to_make(options, signer, true).0
     }
 
-    pub(crate) fn maker(&self) -> Maker {
-        self.maker
+    /// Whether it is made and has not ended, as far as is known: a path that
+    /// died says nothing. [`probe`](Self::probe) asks the host.
+    pub(crate) fn is_open(&self) -> bool {
+        matches!(*self.shared.lock(), Phase::Ready(_))
     }
 
-    /// Whether the app has it, and not the watch alone.
-    pub(crate) fn is_the_apps(&self) -> bool {
-        self.apps.load(Ordering::Relaxed)
-    }
-
-    pub(crate) fn number(&self) -> u64 {
-        self.number
-    }
-
-    pub(crate) fn shared(&self) -> &Shared {
-        &self.shared
-    }
-
-    /// Follows `channel` for the watch, beside whatever the app follows.
-    pub(crate) fn follow(&self, channel: &str) -> Option<(u64, Receiver<Update>)> {
-        self.shared
-            .with(|router| router.follow(channel.to_owned()))?
-            .ok()
-    }
-
-    /// Hands it to an app that begins with it as it is. False when it has
-    /// ended.
-    pub(crate) fn hand_to(&self, listener: Arc<dyn ConnectionListener>) -> bool {
-        {
-            let mut phase = self.shared.lock();
-            let Phase::Ready(router) = &mut *phase else {
-                return false;
-            };
-            router.forget_app();
-            self.apps.store(true, Ordering::Relaxed);
-            let (states, waiting) = mailbox();
-            // The listener before is told nothing more.
-            *lock(&self.shared.states) = states;
-            RUNTIME.spawn(serve_states(waiting, listener));
-        }
-        self.shared.outgoing.notify_one();
-        true
+    /// [`request`](Self::request), for this crate.
+    pub(crate) async fn ask<C: RequestChannel>(
+        &self,
+        request: &C::Request,
+    ) -> Result<C::Response, RequestError> {
+        let payload = to_payload(request).map_err(|error| bad_payload(error.to_string()))?;
+        let answered = self
+            .shared
+            .with(|router| router.request(C::NAME.to_owned(), payload))
+            .ok_or(RequestError::Closed)?;
+        let answer = answered.await.map_err(|_| RequestError::Closed)??;
+        from_payload(&answer).map_err(bad_payload)
     }
 
     /// Reads and writes on tasks of their own, so an answer still arriving
@@ -595,9 +531,9 @@ impl Connection {
         let reading = RUNTIME.spawn(read(incoming, Arc::clone(shared)));
         tasks.reading = Some(reading.abort_handle());
         tasks.writing = Some(RUNTIME.spawn(write(ssh, outgoing, Arc::clone(shared))));
-        let asking = RUNTIME.spawn(keep_asking(Arc::downgrade(shared), OPEN.follow_front()));
+        let asking = RUNTIME.spawn(keep_asking(Arc::downgrade(shared)));
         tasks.asking = Some(asking.abort_handle());
-        Ok(self.made.get_or_init(|| connected).clone())
+        Ok(connected)
     }
 
     fn closed(&self) -> ConnectError {
@@ -610,7 +546,7 @@ impl Connection {
 #[cfg(test)]
 impl Connection {
     /// One that is open, to a host that says nothing.
-    pub(crate) fn opened(maker: Maker) -> Arc<Self> {
+    pub(crate) fn opened() -> Arc<Self> {
         struct NoKey;
         #[async_trait::async_trait]
         impl SshSigner for NoKey {
@@ -631,7 +567,7 @@ impl Connection {
             route: None,
             host_id: None,
         };
-        let (connection, _told) = Self::to_make(options, Arc::new(NoKey), maker);
+        let (connection, _told) = Self::to_make(options, Arc::new(NoKey), false);
         *connection.shared.lock() = Phase::Ready(Box::default());
         connection
     }
@@ -723,6 +659,7 @@ impl Setup {
     fn from_options(
         options: ConnectOptions,
         signer: Arc<dyn SshSigner>,
+        only_running: bool,
     ) -> Result<Self, ConnectError> {
         let ConnectOptions {
             host,
@@ -752,7 +689,7 @@ impl Setup {
             pinned_server: parse_pin(pins.ssh_host_key.as_deref(), "SSH host key")?,
             pinned_host: parse_pin(pins.floti_host_key.as_deref(), "Floti host key")?,
             floti: Floti::first(floti_path).map_err(invalid)?,
-            only_running: false,
+            only_running,
         })
     }
 }
@@ -966,15 +903,11 @@ async fn read(mut incoming: Incoming, shared: Arc<Shared>) {
     shared.end(reason);
 }
 
-/// Asks a host that has gone quiet whether it is still there, while the app is
-/// in front, and ends a connection it stops answering on.
-async fn keep_asking(connection: Weak<Shared>, mut front: watch::Receiver<bool>) {
+/// Asks a host that has gone quiet whether it is still there, and ends a
+/// connection it stops answering on.
+async fn keep_asking(connection: Weak<Shared>) {
     let mut unanswered = 0;
     loop {
-        // An error is a process that is ending.
-        if front.wait_for(|front| *front).await.is_err() {
-            return;
-        }
         let heard = |shared: &Shared| shared.heard.load(Ordering::Relaxed);
         let Some(before) = connection.upgrade().map(|shared| heard(&shared)) else {
             return;
@@ -983,7 +916,7 @@ async fn keep_asking(connection: Weak<Shared>, mut front: watch::Receiver<bool>)
         let Some(shared) = connection.upgrade() else {
             return;
         };
-        if heard(&shared) != before || !*front.borrow() {
+        if heard(&shared) != before {
             unanswered = 0;
             continue;
         }
@@ -1060,11 +993,10 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_host_that_stops_answering_in_front_is_given_up_after_three_asks() {
+    async fn a_host_that_stops_answering_is_given_up_after_three_asks() {
         let (shared, mut told) = silent();
         let start = Instant::now();
-        let front = watch::Sender::new(true);
-        keep_asking(Arc::downgrade(&shared), front.subscribe()).await;
+        keep_asking(Arc::downgrade(&shared)).await;
         assert_eq!(start.elapsed(), KEEPALIVE * (MOST_UNANSWERED + 1));
         let ended = told.next_if(|_| true);
         assert!(matches!(
@@ -1076,21 +1008,13 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_host_that_says_anything_is_kept_and_none_is_asked_while_the_app_is_behind() {
+    async fn a_host_that_says_anything_is_kept() {
         let (shared, _told) = silent();
-        let sent = |shared: &Shared| shared.with(Router::next_message).flatten().is_some();
-        let front = watch::Sender::new(true);
-        let asking = tokio::spawn(keep_asking(Arc::downgrade(&shared), front.subscribe()));
+        let asking = tokio::spawn(keep_asking(Arc::downgrade(&shared)));
         for _ in 0..20 {
             tokio::time::sleep(KEEPALIVE).await;
             shared.heard.fetch_add(1, Ordering::Relaxed);
         }
-        assert!(matches!(*shared.lock(), Phase::Ready(_)));
-        while sent(&shared) {}
-
-        front.send_replace(false);
-        tokio::time::sleep(KEEPALIVE * 100).await;
-        assert!(!sent(&shared));
         assert!(matches!(*shared.lock(), Phase::Ready(_)));
         asking.abort();
     }

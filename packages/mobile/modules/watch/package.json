@@ -1,8 +1,0 @@
-{
-  "name": "@floti/watch",
-  "version": "0.1.0",
-  "description": "Watches the hosts while the app is behind, and notifies",
-  "license": "Apache-2.0",
-  "private": true,
-  "main": "src/index.ts"
-}

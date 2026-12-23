@@ -227,6 +227,53 @@ it('keeps what was typed for each session while the app runs', () => {
   expect(outboxOf(host, 2).view.get().draft).toBe('')
 })
 
+describe('a reply that did not get there from a notification', () => {
+  const restored = (writing = '') => {
+    const opened = open()
+    opened.outbox.write(writing)
+    const used = vi.fn()
+    opened.outbox.restore('go on', used)
+    return { ...opened, used, draft: () => opened.outbox.view.get().draft }
+  }
+
+  it('is in the box below what is being written, once, until it is sent', () => {
+    const { outbox, used, draft, asked } = restored('half a')
+    expect(draft()).toBe('half a\n\ngo on')
+    expect(outbox.view.get().trouble).toBe('Your reply was not sent.')
+    outbox.restore('go on', vi.fn())
+    expect(draft()).toBe('half a\n\ngo on')
+    expect(used).not.toHaveBeenCalled()
+    outbox.send()
+    expect(used).toHaveBeenCalledTimes(1)
+    expect(asked.at(-1)).toMatchObject({ payload: { text: 'half a\n\ngo on' } })
+  })
+
+  it('is the user’s own once they change it', () => {
+    const { outbox, used } = restored()
+    outbox.write('go on')
+    expect(used).not.toHaveBeenCalled()
+    outbox.write('go on, please')
+    outbox.write('')
+    expect(used).toHaveBeenCalledTimes(1)
+  })
+
+  it('comes with the one before it, in its place', () => {
+    const { outbox, draft } = restored('half a')
+    outbox.restore('go on\n\nand stop', vi.fn())
+    expect(draft()).toBe('half a\n\ngo on\n\nand stop')
+  })
+
+  it('is shown as not sent where the session has ended', () => {
+    const { outbox, items, end } = open()
+    end()
+    const used = vi.fn()
+    outbox.restore('go on', used)
+    expect(outbox.view.get().draft).toBe('')
+    expect(items()).toMatchObject([{ text: 'go on', standing: 'failed', reason: 'Not sent.' }])
+    expect(used).toHaveBeenCalledTimes(1)
+  })
+})
+
 function picture(key: string, body: Uint8Array | null = new Uint8Array(10)) {
   return { key, thumb: new Cell(null), ready: Promise.resolve(body), drop: vi.fn() }
 }

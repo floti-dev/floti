@@ -17,7 +17,7 @@ use floti_host::agent::AgentBackend;
 use floti_host::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
 use floti_host::platform::process_tree::Native as NativeTree;
 use floti_host::server::{HostConfig, HostRun, local_endpoint};
-use floti_host::testkit::{PATIENCE, RunningHost, TestClient, TestDirs, node, path_without_agents};
+use floti_host::testkit::{RunningHost, TestClient, TestDirs, node, path_without_agents};
 use floti_mobile_core::floti::SYSTEM_LINE;
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::host::HostStopReason;
@@ -574,15 +574,6 @@ impl SshServer {
     /// The passwords it was sent since this was last asked, oldest first.
     pub fn passwords_given(&self) -> Vec<String> {
         std::mem::take(&mut *self.given.lock().unwrap())
-    }
-
-    /// Waits until it was asked to run a line ending in `what` that many
-    /// `times`.
-    pub async fn asked(&self, what: &str, times: usize) {
-        let mut lines = self.lines.subscribe();
-        let asked = lines.wait_for(|lines| count(lines, what) >= times);
-        let asked = tokio::time::timeout(PATIENCE, asked).await;
-        assert!(asked.is_ok(), "{what} was asked for {times} times");
     }
 
     /// How many times it was asked to run a line ending in `what`.

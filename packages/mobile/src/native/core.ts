@@ -7,21 +7,19 @@ import {
   ConnectError,
   ConnectError_Tags,
   Connection,
-  type ConnectionLike,
+  type Connected,
   type ConnectionListener,
   ConnectionState_Tags,
-  type Connected,
   OutOfDate,
   RequestError,
   RequestError_Tags,
   SignError,
   type SshSigner,
-  heldConnection,
   StreamEnd_Tags,
   SubscriptionEnd_Tags
 } from '../../modules/mobile-core/src'
 import { sshKey } from '../../modules/ssh-key/src'
-import { type AddKey, type Dial, type Held, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
+import { type AddKey, type Dial, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
 import type { StepTimes } from '../runtime/steps'
 import { type Host, type HostProblem, RequestFailed } from '../runtime/types'
 import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
@@ -45,13 +43,6 @@ const signer: SshSigner = {
 
 /** The core's connections, as the runtime holds them. */
 export const dial: Dial = (host, known, events, sshHostKey) => new CoreLink(host, known, events, sshHostKey)
-
-export const held: Held = (host, events) => {
-  const connection = heldConnection(host.id, listenerOf(events))
-  const connected = connection?.connected()
-  if (!connection || !connected) return null
-  return { link: new CoreLink(host, null, events, null, connection), ...madeOf(connected) }
-}
 
 export const addKey: AddKey = async ({ address }, sshHostKey, password, signal) => {
   try {
@@ -100,19 +91,15 @@ function madeOf({ pins, fingerprints, flotiPath, welcomeJson }: Connected): { we
 }
 
 class CoreLink implements Link {
-  #connection: ConnectionLike | null
+  #connection: Connection | null = null
   #closed = false
 
   constructor(
     private readonly host: Host,
     private readonly known: KnownHost | null,
     private readonly events: LinkEvents,
-    private readonly sshHostKey: string | null,
-    /** One that is made already. */
-    made: ConnectionLike | null = null
-  ) {
-    this.#connection = made
-  }
+    private readonly sshHostKey: string | null
+  ) {}
 
   async connect(): Promise<{ welcome: Welcome; known: KnownHost }> {
     try {
@@ -215,13 +202,11 @@ class CoreLink implements Link {
   close(): void {
     if (this.#closed) return
     this.#closed = true
-    // Before anything else asks which connection there is.
-    this.#connection?.leave()
     // It ends whether or not its last bytes could be sent.
     this.#connection?.close().catch(() => {})
   }
 
-  #made(): ConnectionLike {
+  #made(): Connection {
     if (!this.#connection || this.#closed) throw new RequestFailed('offline', null, 'the host is not connected')
     return this.#connection
   }

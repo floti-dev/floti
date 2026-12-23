@@ -1,0 +1,315 @@
+package dev.floti.push
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import org.json.JSONObject
+
+private const val NEEDS_YOU = "needs-you"
+private const val FINISHED = "finished"
+
+/** A session's own notification, by its tag. */
+private const val SESSION_ID = 2
+
+/** What stands for all of a computer's, by the host, until they are opened up. */
+private const val ALL_ID = 3
+
+/** A reply that did not get there and whose session has other news by now, by the session's tag. */
+private const val UNSENT_ID = 4
+
+/** What a notification was made of, for making it again with an answer in it. */
+private const val NOTE = "dev.floti.push.note"
+private const val SAID = "dev.floti.push.said"
+
+/** How long one stays that the person has answered, should the host's word that it is over be late. */
+private const val ANSWERED_MS = 30_000L
+
+/** An adaptive icon's side, and the mark's in it, in dp. */
+private const val ICON_DP = 108
+private const val MARK_DP = 44
+
+/** What the person answered in a notification, and how it went. */
+internal class Said(
+  /** In their words, or the button's. */
+  val text: String,
+  val status: String,
+  /** Why it did not get there, or null. */
+  val trouble: String? = null,
+  /** It got there. */
+  val done: Boolean = false,
+)
+
+/** An agent program Floti has a mark of, by the host's backend id. */
+private enum class Agent(val id: String, val title: String, val mark: Int) {
+  CLAUDE_CODE("claude-code", "Claude Code", R.drawable.agent_claude_code),
+  CODEX("codex", "Codex", R.drawable.agent_codex),
+  ANTIGRAVITY("antigravity", "Antigravity", R.drawable.agent_antigravity),
+}
+
+/**
+ * The app's notifications: a conversation for each session, grouped by
+ * computer. The lock screen shows none of their words where the person hides
+ * them. A `note` is the core's (`push::Note`), with whether the phone has
+ * `several` computers.
+ */
+internal class Shown(private val app: Context) {
+  private val manager = NotificationManagerCompat.from(app)
+
+  init {
+    fun channel(id: String, importance: Int, name: String) =
+      NotificationChannelCompat.Builder(id, importance).setName(name).build()
+    manager.createNotificationChannelsCompat(
+      listOf(
+        channel(NEEDS_YOU, NotificationManagerCompat.IMPORTANCE_HIGH, "Needs you"),
+        channel(FINISHED, NotificationManagerCompat.IMPORTANCE_DEFAULT, "Finished"),
+      )
+    )
+    // Version 0.1's, for the entry its service had.
+    manager.deleteNotificationChannel("watching")
+  }
+
+  val allowed: Boolean get() = manager.areNotificationsEnabled()
+
+  /** Does what the core made of a message (`push::Told`). */
+  fun told(told: JSONObject, several: Boolean) {
+    if (told.getString("is") == "takeDown") return takeDown(told.getString("host"), told.getLong("session"))
+    val note = told.getJSONObject("note").put("several", several)
+    val alert = told.getBoolean("alert")
+    if (!alert) {
+      // One the person swiped away does not come back to say more, nor over their answer.
+      val there = active(tagOf(note)) ?: return
+      if (there.extras.getBoolean(SAID)) return
+    }
+    post(note, null, alert)
+  }
+
+  /** Says how an answer to `note` goes, unless its session has other news by now. */
+  fun answered(note: JSONObject, said: Said, isReply: Boolean) {
+    val there = active(tagOf(note))?.extras?.getString(NOTE)?.let(::JSONObject)
+    when {
+      there?.getLong("atMs") == note.getLong("atMs") -> post(note, said, alert = said.trouble != null)
+      said.trouble != null && isReply -> post(note, said, alert = true, id = UNSENT_ID)
+    }
+  }
+
+  /** Without the permission the system shows none, and says nothing of it. */
+  @Suppress("MissingPermission")
+  fun post(note: JSONObject, said: Said?, alert: Boolean, id: Int = SESSION_ID) {
+    val tag = tagOf(note)
+    val host = note.getString("host")
+    val name = note.getString("name").ifBlank { "Session ${note.getLong("session")}" }
+    val computer = note.getString("computer").takeIf { note.getBoolean("several") }
+    val agent = agentOf(note.getString("agent"))
+    val opens = opens(host, note.getLong("session"))
+    val builder =
+      NotificationCompat.Builder(app, if (note.needsYou) NEEDS_YOU else FINISHED)
+        .setSmallIcon(R.drawable.floti_mark)
+        .setStyle(conversation(note, name, agent, said))
+        .setSubText(listOfNotNull(computer, said?.status).joinToString(" · ").ifEmpty { null })
+        .setWhen(note.getLong("atMs"))
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+        .setAllowSystemGeneratedContextualActions(false)
+        .setOnlyAlertOnce(!alert)
+        .setAutoCancel(true)
+        .setContentIntent(activity(opens))
+        .setDeleteIntent(Buttons.tidy(app, host))
+        .setGroup(groupOf(host))
+        .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+        .addExtras(
+          Bundle().apply {
+            putString(NOTE, note.toString())
+            putBoolean(SAID, said != null)
+          }
+        )
+    if (id == SESSION_ID) {
+      // Only what the launcher can be kept out of: a session's name is not for a home screen.
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        publish(tag, name, agent, opens)
+        builder.setShortcutId(tag)
+      }
+      actionsOf(note, said).forEach { builder.addAction(it) }
+      if (said?.done == true) builder.setTimeoutAfter(ANSWERED_MS)
+    }
+    manager.notify(tag, id, builder.build())
+    manager.notify(host, ALL_ID, all(host, note.getString("computer")))
+  }
+
+  /** What the agent said or asks, then what the person answered and what went wrong with it. */
+  private fun conversation(note: JSONObject, name: String, agent: Person, said: Said?): NotificationCompat.Style {
+    val now = System.currentTimeMillis()
+    // As a group's, whose title is the session's name and not the agent's.
+    val style =
+      NotificationCompat.MessagingStyle(Person.Builder().setName("You").build())
+        .setConversationTitle(name)
+        .setGroupConversation(true)
+        .addMessage(textOf(note), note.getLong("atMs"), agent)
+    if (said != null) style.addMessage(said.text, now, null as Person?)
+    if (said?.trouble != null) {
+      val floti = Person.Builder().setName("Floti").setIcon(icon(R.drawable.floti_mark)).build()
+      style.addMessage(said.trouble, now, floti)
+    }
+    return style
+  }
+
+  private fun textOf(note: JSONObject): String {
+    val text = if (note.isNull("text")) "" else note.getString("text")
+    if (text.isBlank()) return if (note.needsYou) "Needs you" else "Finished"
+    if (!note.getBoolean("cut")) return text
+    return if (note.needsYou) "$text…\n\nToo long to show in full." else "$text…"
+  }
+
+  private fun actionsOf(note: JSONObject, said: Said?): List<NotificationCompat.Action> {
+    // On its way, or answered.
+    if (said != null && said.trouble == null && !(said.done && !note.needsYou)) return emptyList()
+    fun action(label: String, what: String, ask: String) =
+      NotificationCompat.Action.Builder(0, label, Buttons.answer(app, note, what, ask))
+    if (!note.needsYou) {
+      val reply =
+        action("Reply", REPLY, "")
+          .addRemoteInput(RemoteInput.Builder(REPLY).setLabel("Reply").build())
+          .setAllowGeneratedReplies(false)
+          .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+          // What it says is run on the computer.
+          .setAuthenticationRequired(true)
+          .build()
+      return listOf(reply)
+    }
+    val prompt = note.optJSONObject("prompt")
+    val answers = prompt?.getJSONArray("answers")?.let { all -> List(all.length()) { all.getString(it) } }.orEmpty()
+    val terminal by lazy {
+      val opens = opens(note.getString("host"), note.getLong("session"), "/terminal")
+      NotificationCompat.Action.Builder(0, "Open terminal", activity(opens)).build()
+    }
+    return buildList {
+      if ("allowOnce" in answers) {
+        add(action("Allow", ALLOW, prompt!!.getString("id")).setAuthenticationRequired(true).build())
+      }
+      if ("deny" in answers) add(action("Deny", DENY, prompt!!.getString("id")).build())
+      if ("allowOnce" !in answers) add(terminal)
+    }
+  }
+
+  /**
+   * What stands for a computer's. The system makes one of its own where an app
+   * has none, and a tap on that takes every session's down.
+   */
+  private fun all(host: String, computer: String): Notification =
+    NotificationCompat.Builder(app, FINISHED)
+      .setSmallIcon(R.drawable.floti_mark)
+      .setSubText(computer)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+      .setGroup(groupOf(host))
+      .setGroupSummary(true)
+      .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
+      .setContentIntent(app.packageManager.getLaunchIntentForPackage(app.packageName)?.let(::activity))
+      .build()
+
+  /** The session was dealt with. A reply that did not get there still says so. */
+  fun takeDown(host: String, session: Long) = cancel(host, "$host/$session", SESSION_ID)
+
+  /** The person has the session on the screen, with any reply that did not get there in its box. */
+  fun seen(host: String, session: Long) {
+    cancel(host, "$host/$session", SESSION_ID)
+    cancel(host, "$host/$session", UNSENT_ID)
+  }
+
+  private fun cancel(host: String, tag: String, id: Int) {
+    manager.cancel(tag, id)
+    if (id == SESSION_ID && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      ShortcutManagerCompat.removeLongLivedShortcuts(app, listOf(tag))
+    }
+    // It may still be listed for a moment.
+    tidy(host) { it.tag == tag && it.id == id }
+  }
+
+  /** Takes down what stands for a computer's once there is none. */
+  fun tidy(host: String, but: (StatusBarNotification) -> Boolean = { false }) {
+    val left = manager.activeNotifications.any { it.id != ALL_ID && it.tag?.substringBefore('/') == host && !but(it) }
+    if (!left) manager.cancel(host, ALL_ID)
+  }
+
+  /** Takes down those of computers that are not among `hosts` any more. */
+  fun keepOnly(hosts: Set<String>) {
+    for (each in manager.activeNotifications) {
+      val host = each.tag?.substringBefore('/') ?: continue
+      if (host !in hosts) cancel(host, each.tag, each.id)
+    }
+  }
+
+  fun takeAllDown() {
+    keepOnly(emptySet())
+    manager.cancelAll()
+  }
+
+  private fun active(tag: String): Notification? =
+    manager.activeNotifications.find { it.id == SESSION_ID && it.tag == tag }?.notification
+
+  /** Makes the session a conversation to the system, which it takes from a shortcut. */
+  private fun publish(tag: String, name: String, agent: Person, opens: Intent) {
+    val shortcut =
+      ShortcutInfoCompat.Builder(app, tag)
+        .setShortLabel(name)
+        .setPerson(agent)
+        .apply { agent.icon?.let { setIcon(it) } }
+        .setIntent(opens)
+        .setLongLived(true)
+        .setExcludedFromSurfaces(ShortcutInfoCompat.SURFACE_LAUNCHER)
+        .build()
+    ShortcutManagerCompat.pushDynamicShortcut(app, shortcut)
+  }
+
+  private fun agentOf(id: String): Person {
+    val known = Agent.entries.find { it.id == id }
+    return Person.Builder()
+      .setKey(id)
+      .setName(known?.title ?: id.ifBlank { "Agent" })
+      .setIcon(known?.let { icon(it.mark) })
+      .build()
+  }
+
+  /** A mark on the app icon's ground, for the system to cut to its shape. */
+  private fun icon(mark: Int): IconCompat {
+    val density = app.resources.displayMetrics.density
+    val side = (ICON_DP * density).toInt()
+    val inset = ((ICON_DP - MARK_DP) / 2 * density).toInt()
+    val face = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(face)
+    canvas.drawColor(ContextCompat.getColor(app, R.color.mark_ground))
+    ContextCompat.getDrawable(app, mark)?.mutate()?.run {
+      setTint(ContextCompat.getColor(app, R.color.mark))
+      setBounds(inset, inset, side - inset, side - inset)
+      draw(canvas)
+    }
+    return IconCompat.createWithAdaptiveBitmap(face)
+  }
+
+  /** The link to a session's page. Only this app is given it, whatever else takes such a link. */
+  private fun opens(host: String, session: Long, view: String = "") =
+    Intent(Intent.ACTION_VIEW, Uri.parse("floti://session/$host/$session$view")).setPackage(app.packageName)
+
+  private fun activity(intent: Intent): PendingIntent =
+    PendingIntent.getActivity(app, 0, intent, PendingIntent.FLAG_IMMUTABLE)
+
+  private fun groupOf(host: String) = "sessions/$host"
+
+  private fun tagOf(note: JSONObject) = "${note.getString("host")}/${note.getLong("session")}"
+}
+
+private val JSONObject.needsYou: Boolean get() = getString("kind") == "needsYou"

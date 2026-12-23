@@ -13,7 +13,7 @@ import { useHost, useHostDetails, useHostSession, useHostState, useStore } from 
 import { calledOf, isLive } from '../hosts/home'
 import { PicturesContext } from '../pictures/context'
 import { useTakesPictures } from '../pictures/takes'
-import type { PageProps } from '../navigation/types'
+import type { PageProps, RootParams } from '../navigation/types'
 import { useSeen } from '../notify/useSeen'
 import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
 import { makeStyles, space, useReducedMotion, useTheme } from '../theme'
@@ -46,17 +46,19 @@ export function SessionScreen({ route }: PageProps<'Session'>) {
       </>
     )
   }
-  return <Session key={`${hostId}/${sessionId}`} runtime={runtime} host={host} state={state} sessionId={sessionId} />
+  return <Session key={`${hostId}/${sessionId}`} runtime={runtime} host={host} state={state} asked={route.params} />
 }
 
 interface SessionProps {
   runtime: HostRuntime
   host: Host
   state: HostState
-  sessionId: number
+  /** What opened the page, another each time something does. */
+  asked: RootParams['Session']
 }
 
-function Session({ runtime, host, state, sessionId }: SessionProps) {
+function Session({ runtime, host, state, asked }: SessionProps) {
+  const { sessionId } = asked
   const styles = useStyles()
   const reduced = useReducedMotion()
   const now = useHostSession(runtime, sessionId)
@@ -69,11 +71,16 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const awaySince = useAwaySince(state)
   // A page over this one leaves it mounted.
   const focused = useIsFocused()
-  useSeen(runtime.id, sessionId, focused)
+  useSeen(runtime.id, sessionId, focused, outbox)
   const [screen, setScreen] = useState<Held | null>(null)
   // A command has no agent, so nothing records what was said in it.
   const isCommand = session !== null && session.command !== null
-  const [chosen, setChosen] = useState<SessionView>('chat')
+  const [chosen, setChosen] = useState<SessionView>(asked.view ?? 'chat')
+  const [opened, setOpened] = useState(asked)
+  if (asked !== opened) {
+    setOpened(asked)
+    if (asked.view) setChosen(asked.view)
+  }
   const view = isCommand ? 'terminal' : chosen
   // Once looked at it stays, with its last screen, which an ended session cannot give again.
   const [looked, setLooked] = useState(false)
