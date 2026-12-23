@@ -37,6 +37,9 @@ export class Hosts implements HostsRuntime {
     )
     all.hosts.set(hosts)
     for (const host of hosts) host.start()
+    ports.push?.subscribe(() => {
+      for (const host of all.hosts.get()) host.register()
+    })
     return all
   }
 
@@ -81,6 +84,7 @@ export class Hosts implements HostsRuntime {
     const host = this.#find(id)
     if (!host) return
     await this.#write(async () => {
+      await host.unregister()
       // It stays one of the hosts until its keys are gone.
       await this.ports.book.remove(id)
       this.hosts.set(this.hosts.get().filter((each) => each !== host))

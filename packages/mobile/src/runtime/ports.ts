@@ -1,7 +1,7 @@
 /** What the runtime is given: the core, the clock, the phone and its storage. */
-import type { RouteAddress, Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { PushRegistration, RouteAddress, Welcome } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import type { StepTimes } from './steps'
-import type { Host, HostFacts, HostId, HostProblem, HostSessions, KeyFailure } from './types'
+import type { Host, HostFacts, HostId, HostProblem, HostSession, HostSessions, KeyFailure } from './types'
 
 export interface Clock {
   /** Epoch ms. */
@@ -74,19 +74,6 @@ export interface LinkEvents {
 /** `sshHostKey` is what a host not `known` yet is held to, once a login there has seen its key. */
 export type Dial = (host: Host, known: KnownHost | null, events: LinkEvents, sshHostKey: string | null) => Link
 
-/** A connection that is made already. */
-export interface Made {
-  readonly link: Link
-  readonly welcome: Welcome
-  readonly known: KnownHost
-}
-
-/**
- * The connection there is to `host` when the app has none of its own to it: what notifies made it while the app
- * was behind, or the app did before it was started again. Null when there is none.
- */
-export type Held = (host: Host, events: LinkEvents) => Made | null
-
 /**
  * Logs in to `host` with `password` and adds the phone's key. The password is
  * sent only to a computer that proves `sshHostKey`, and is kept nowhere.
@@ -125,11 +112,22 @@ export interface Network {
   readonly via: string
 }
 
+/** Where the hosts send this phone's notifications. */
+export interface PushSide {
+  /** Null with the switch off, and until the push service has given an address. */
+  registration(): Promise<PushRegistration | null>
+  /** Calls `changed` each time it may be another. */
+  subscribe(changed: () => void): void
+  /** How a host's sessions stood once it was connected to: a host that ran anew says nothing of what it told before. */
+  stand(host: HostId, sessions: readonly HostSession[]): void
+}
+
 export interface Ports {
   readonly clock: Clock
   readonly dial: Dial
-  readonly held: Held
   readonly addKey: AddKey
+  /** Null on a phone that has none. */
+  readonly push: PushSide | null
   readonly book: HostBook
   readonly cache: SessionsCache
   /** Told of what the app went on without, such as a list that was not saved. */

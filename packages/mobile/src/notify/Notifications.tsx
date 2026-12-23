@@ -1,39 +1,73 @@
 import { useEffect } from 'react'
-import { AppState, Pressable } from 'react-native'
+import { AppState, Pressable, View } from 'react-native'
+import { Row } from '../components/Island'
 import { Text } from '../components/Text'
 import { Toggle } from '../components/Toggle'
-import { useStore } from '../hosts'
+import { useHosts, useStore } from '../hosts'
 import { notifying } from '../native/notifying'
+import { useAppNavigation } from '../navigation/types'
+import type { HostRuntime } from '../runtime/types'
 import { makeStyles, space, TOUCH } from '../theme'
+import { LEVEL_NAMES } from './levels'
+import { useHostLevels } from './useHostLevels'
+import { missingFrom } from './notifying'
 
-/** The switch for notifications, with a line under it when the system stands in their way. */
+/** The switch for notifications, with a line under it when something stands in their way, and what each computer tells while it is on. */
 export function Notifications() {
   const styles = useStyles()
-  const { on, notifications, unrestricted } = useStore(notifying.allowed)
+  const state = useStore(notifying.state)
+  const hosts = useStore(useHosts().hosts)
   useEffect(() => {
     notifying.look()
     // Back from the system's own page or dialog.
     const listening = AppState.addEventListener('change', () => notifying.look())
     return () => listening.remove()
   }, [])
-  const missing = !on ? null : !notifications ? 'Blocked in Android settings.' : !unrestricted ? 'May be late while the phone sleeps.' : null
+  const missing = missingFrom(state)
+  // It can still be turned off where it cannot be turned on.
+  const stuck = !state.on && missing !== null
   return (
     <>
-      <Toggle label="Notifications" on={on} onChange={(next) => void notifying.turn(next)} />
+      <Toggle label="Notifications" on={state.on} disabled={stuck} onChange={(next) => void notifying.turn(next)} />
       {missing !== null && (
-        <Pressable accessibilityRole="button" onPress={() => notifying.putRight()} style={styles.missing}>
-          <Text size="meta" tone="warn">
-            {missing}{' '}
-            <Text size="meta" tone="accentText">
-              {notifications ? 'Allow in background' : 'Open settings'}
-            </Text>
+        <Pressable
+          accessibilityRole={missing.press === null ? 'text' : 'button'}
+          disabled={missing.press === null}
+          onPress={() => notifying.putRight()}
+          style={styles.missing}
+        >
+          <Text size="meta" tone={missing.press === null ? 'fgSubtle' : 'warn'}>
+            {missing.says}
+            {missing.press !== null && <Text size="meta" tone="accentText">{` ${missing.press}`}</Text>}
           </Text>
         </Pressable>
       )}
+      {state.on && hosts.map((host) => <Levels key={host.id} host={host} />)}
     </>
   )
 }
 
-const useStyles = makeStyles(() => ({
+/** What one computer tells by default, which a tap changes. Nothing for one that is away or has no levels. */
+function Levels({ host }: { host: HostRuntime }) {
+  const styles = useStyles()
+  const navigation = useAppNavigation()
+  const { name } = useStore(host.host)
+  const online = useStore(host.state).state === 'online'
+  const levels = useHostLevels(host)
+  if (!online || !levels) return null
+  return (
+    <View style={styles.levels}>
+      <Row
+        title={`Sessions on ${name}`}
+        detail={LEVEL_NAMES[levels.level]}
+        words
+        onPress={() => navigation.navigate('HostLevels', { hostId: host.id })}
+      />
+    </View>
+  )
+}
+
+const useStyles = makeStyles(({ colors }) => ({
+  levels: { borderTopWidth: 1, borderTopColor: colors.border },
   missing: { minHeight: TOUCH, justifyContent: 'center', paddingHorizontal: space.lg }
 }))

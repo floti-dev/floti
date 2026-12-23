@@ -15,7 +15,6 @@ import {
   type LinkEvents,
   type LinkReader,
   type LinkSubscriber,
-  type Made,
   NotConnected,
   type Ports,
   type SavedHost,
@@ -215,16 +214,8 @@ export class World {
     return link
   }
 
-  /** Whether a connection was made while the app was behind. The app is given it once. */
-  madeBehind = false
-
-  readonly held = (host: Host, events: LinkEvents): Made | null => {
-    if (!this.madeBehind) return null
-    this.madeBehind = false
-    const link = new FakeLink(host, KNOWN, events)
-    this.links.push(link)
-    return { link, welcome: WELCOME, known: KNOWN }
-  }
+  /** What a host is told of notifications. Null is a phone without. */
+  push: Ports['push'] = null
 
   readonly addKey: AddKey = (_host, sshHostKey, password, signal) => {
     const { promise, resolve, reject } = Promise.withResolvers<KeyFailure | null>()
@@ -259,8 +250,8 @@ export class World {
     return {
       clock: this.clock,
       dial: this.dial,
-      held: this.held,
       addKey: this.addKey,
+      push: this.push,
       book,
       cache,
       log: (what) => this.logged.push(what),

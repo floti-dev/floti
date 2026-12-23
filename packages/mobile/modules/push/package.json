@@ -1,0 +1,8 @@
+{
+  "name": "@floti/push",
+  "version": "0.1.0",
+  "description": "Shows what the hosts send through the phone's push service, and carries what is answered there",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "src/index.ts"
+}

@@ -2,16 +2,31 @@ import { useEffect } from 'react'
 import { AppState } from 'react-native'
 import { notifying } from '../native/notifying'
 import type { HostId } from '../runtime/types'
+import type { Outbox } from '../session/chat/outbox'
 
-/** Takes down the notification of a session once its page is on the screen of a phone someone looks at. */
-export function useSeen(host: HostId, session: number, focused: boolean): void {
+/**
+ * Once the page of a session is on the screen of a phone someone looks at, takes down its notification, and puts
+ * a reply that did not get there from one in the session's box.
+ */
+export function useSeen(host: HostId, session: number, focused: boolean, outbox: Outbox): void {
   useEffect(() => {
     if (!focused) return
     const look = () => {
-      if (AppState.currentState === 'active') notifying.seen(host, session)
+      if (AppState.currentState !== 'active') return
+      notifying.seen(host, session)
+      notifying.unsent(host, session).then(
+        (unsent) => unsent && outbox.restore(unsent.text, unsent.used),
+        // It stays where it is kept, for the next time.
+        () => {}
+      )
     }
     look()
     const listening = AppState.addEventListener('change', look)
-    return () => listening.remove()
-  }, [host, session, focused])
+    const stop = notifying.news.subscribe(look)
+    return () => {
+      listening.remove()
+      stop()
+      notifying.left(host, session)
+    }
+  }, [host, session, focused, outbox])
 }

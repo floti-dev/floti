@@ -23,10 +23,10 @@
 //! - [`steps`]: how long each step of connecting took.
 //! - [`packed`]: a payload as the app sends one and is given one.
 //! - [`listeners`]: what the app is told, and how it is given it.
-//! - `registry`: the one connection there is to each host, for the app and the
-//!   watch.
-//! - [`watch`]: what goes on while the app is behind, for its notifications.
-//! - `android`: the watch, as the app's service in Kotlin calls it.
+//! - `registry`: the app's open connection to each host.
+//! - [`push`]: a message a host sent through the phone's push service opened,
+//!   and what is answered from its notification.
+//! - `android`: that, as the app's Kotlin calls it where no JavaScript runs.
 //! - [`error`]: what can go wrong, typed so the app can say what to do.
 //!
 //! The phone's SSH key never enters this crate. The OS keystore holds it, and
@@ -46,6 +46,7 @@ mod keys;
 pub mod listeners;
 mod mailbox;
 pub mod packed;
+pub mod push;
 mod reach;
 mod registry;
 pub mod route;
@@ -55,7 +56,6 @@ pub mod signature;
 pub mod ssh;
 pub mod steps;
 mod stream;
-pub mod watch;
 mod ways;
 
 pub use add_key::{AddKeyOptions, add_key};
@@ -70,7 +70,6 @@ pub use listeners::{
     CloseReason, ConnectionListener, ConnectionState, StreamListener, SubscriptionListener,
 };
 pub use packed::{BytesAt, Packed};
-pub use registry::held_connection;
 pub use route::{Route, network_changed};
 pub use router::{StreamEnd, SubscriptionEnd};
 pub use ssh::SshSigner;

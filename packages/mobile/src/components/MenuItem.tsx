@@ -6,13 +6,15 @@ import { Text } from './Text'
 interface MenuItemProps {
   icon: IconName
   label: string
+  /** What it is now, at its right. */
+  value?: string | undefined
   tone?: 'fg' | 'danger'
   off?: boolean
   onPress: () => void
 }
 
 /** One thing a menu's sheet does. */
-export function MenuItem({ icon, label, tone = 'fg', off = false, onPress }: MenuItemProps) {
+export function MenuItem({ icon, label, value, tone = 'fg', off = false, onPress }: MenuItemProps) {
   const styles = useStyles()
   return (
     <Pressable
@@ -24,6 +26,11 @@ export function MenuItem({ icon, label, tone = 'fg', off = false, onPress }: Men
     >
       <Icon name={icon} tone={tone} />
       <Text tone={tone}>{label}</Text>
+      {value !== undefined && (
+        <Text size="secondary" tone="fgMuted" numberOfLines={1} style={styles.value}>
+          {value}
+        </Text>
+      )}
     </Pressable>
   )
 }
@@ -38,6 +45,7 @@ const useStyles = makeStyles(({ colors }) => ({
     borderRadius: radius.island,
     overflow: 'hidden'
   },
+  value: { flex: 1, textAlign: 'right' },
   off: { opacity: 0.4 },
   pressed: { backgroundColor: colors.hover }
 }))

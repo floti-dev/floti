@@ -1,22 +1,24 @@
-import type { Allowed, Watch } from '../../modules/watch/src'
+import type { Push, PushState } from '../../modules/push/src'
 import type { SavedHost } from '../runtime/ports'
 import { Cell } from '../runtime/store'
-import type { HostId } from '../runtime/types'
+import type { HostId, HostSession } from '../runtime/types'
 
 interface Parts {
   /** Null on a phone that has none. */
-  readonly watch: Watch | null
+  readonly push: Push | null
   readonly hosts: () => Promise<readonly SavedHost[]>
   /** What a login takes, as the plan has it. */
   readonly login: () => Promise<{ sshPublicPoint: number[]; deviceKey: number[]; capabilities: readonly string[] }>
   readonly log: (what: string, error: unknown) => void
 }
 
-const OFF: Allowed = { on: false, notifications: true, unrestricted: true }
+const NONE: PushState = { on: false, notifications: true, push: 'ready' }
 
 /** The switch for notifications, and what is handed over for them while it is on. */
 export class Notifying {
-  readonly allowed: Cell<Allowed>
+  readonly state: Cell<PushState>
+  /** Counts what the phone's own part had to tell, such as a reply that did not get there. */
+  readonly news = new Cell(0)
   readonly #parts: Parts
   /** What was handed over last. */
   #plan: string | null = null
@@ -25,64 +27,85 @@ export class Notifying {
 
   constructor(parts: Parts) {
     this.#parts = parts
-    this.allowed = new Cell(parts.watch?.allowed() ?? OFF)
+    this.state = new Cell(parts.push?.state() ?? NONE)
   }
 
   get available(): boolean {
-    return this.#parts.watch !== null
+    return this.#parts.push !== null
   }
 
   /** The user, or the system, may have changed it elsewhere. */
   look(): void {
-    const now = this.#parts.watch?.allowed() ?? OFF
-    const was = this.allowed.get()
-    if (now.on !== was.on || now.notifications !== was.notifications || now.unrestricted !== was.unrestricted) {
-      this.allowed.set(now)
-    }
+    const now = this.#parts.push?.state() ?? NONE
+    const was = this.state.get()
+    if (now.on !== was.on || now.notifications !== was.notifications || now.push !== was.push) this.state.set(now)
   }
 
-  /** The user turned it on or off. On, the system asks them for what is missing. */
+  /** The phone's own part has something to tell. */
+  told(): void {
+    this.look()
+    this.news.set(this.news.get() + 1)
+  }
+
+  /** The user turned it on or off. On, the system asks them whether the app may notify. */
   async turn(on: boolean): Promise<void> {
-    const { watch } = this.#parts
-    if (!watch) return
+    const { push } = this.#parts
+    if (!push) return
     await this.#change('turning notifications on or off', async () => {
       this.#plan = null
-      if (on) await this.#handOver(watch)
-      else await watch.off()
+      if (on) await this.#handOver(push)
+      else await push.off()
     })
     this.look()
-    if (!this.allowed.get().on) return
-    if (!this.allowed.get().notifications) await watch.askToNotify()
+    const { on: isOn, notifications } = this.state.get()
+    if (!isOn || notifications) return
+    await push.askToNotify()
     this.look()
-    const { notifications, unrestricted } = this.allowed.get()
-    if (notifications && !unrestricted) watch.askToRun()
   }
 
   /** A host was added, changed or removed, or its keys were learned. */
   hostsChanged(): Promise<void> {
-    const { watch } = this.#parts
-    if (!watch) return Promise.resolve()
+    const { push } = this.#parts
+    if (!push) return Promise.resolve()
     return this.#change('handing over the hosts', async () => {
-      if (watch.allowed().on) await this.#handOver(watch)
+      if (push.state().on) await this.#handOver(push)
     })
   }
 
   /** The user has a session on the screen. */
   seen(host: HostId, session: number): void {
-    this.#parts.watch?.seen(host, session)
+    this.#parts.push?.seen(host, session)
   }
 
-  /** Opens what puts right what is missing. */
+  /** The user left its page. */
+  left(host: HostId, session: number): void {
+    this.#parts.push?.left(host, session)
+  }
+
+  /** A reply to a session that did not get there from its notification, and how to say it was used. */
+  async unsent(host: HostId, session: number): Promise<{ text: string; used: () => void } | null> {
+    const { push } = this.#parts
+    const text = (await push?.unsent(host, session)) ?? null
+    if (!push || text === null) return null
+    const used = () => {
+      push.drop(host, session, text).catch((error: unknown) => this.#parts.log('dropping a reply that was used', error))
+    }
+    return { text, used }
+  }
+
+  /** Puts right what stands in the way, or opens where the user can. */
   putRight(): void {
-    if (!this.allowed.get().notifications) this.#parts.watch?.openNotifications()
-    else this.#parts.watch?.askToRun()
+    const { push } = this.#parts
+    const { notifications } = this.state.get()
+    if (notifications) push?.again()
+    else push?.openNotifications()
   }
 
-  async #handOver(watch: Watch): Promise<void> {
+  async #handOver(push: Push): Promise<void> {
     const [hosts, login] = await Promise.all([this.#parts.hosts(), this.#parts.login()])
     const plan = JSON.stringify({ ...login, hosts: hosts.flatMap(hostOf) })
     if (plan === this.#plan) return
-    await watch.watch(plan)
+    await push.use(plan)
     this.#plan = plan
   }
 
@@ -91,6 +114,24 @@ export class Notifying {
     this.#changing = changed
     return changed
   }
+}
+
+/** The sessions whose notification still says how they are, by what it says. One whose state is not known keeps it. */
+export function standing(sessions: readonly HostSession[]): { needsYou: number[]; finished: number[] } {
+  const ids = (still: (state: HostSession['state']) => boolean) => sessions.filter(({ state }) => still(state)).map(({ id }) => id)
+  return {
+    needsYou: ids((state) => state === 'waiting' || state === 'unknown'),
+    finished: ids((state) => state !== 'working')
+  }
+}
+
+/** What keeps notifications from coming, and what the user can press for it, or null. */
+export function missingFrom({ on, notifications, push }: PushState): { says: string; press: string | null } | null {
+  if (push === 'notSetUp') return { says: 'Push is not set up in this build.', press: null }
+  if (push === 'noPlayServices') return { says: 'They need Google Play services, which this phone does not have.', press: null }
+  if (!on) return null
+  if (!notifications) return { says: 'Blocked in Android settings.', press: 'Open settings' }
+  return push === 'unreachable' ? { says: 'Google could not be reached.', press: 'Try again' } : null
 }
 
 /** A host whose keys are not known yet is left out: only the user's first connection there pins them. */

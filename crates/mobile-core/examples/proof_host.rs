@@ -27,6 +27,8 @@
 //! - `key <session> <keys>`, pressed in its terminal, as `y` to a prompt.
 //! - `host stop` and `host start`: the host ends, and its computer still
 //!   answers; and it runs again.
+//! - `relay <url>`: the host sends what is for a phone's notifications to
+//!   that, a stand-in for the relay on loopback.
 //! - `new address`, for the way to it from anywhere, as another phone or the
 //!   computer would ask for one.
 
@@ -123,6 +125,10 @@ async fn main() {
         }
         if let Some(folder) = line.strip_prefix("plugin remove ") {
             world.remove_plugin(Path::new(folder)).await;
+            continue;
+        }
+        if let Some(url) = line.strip_prefix("relay ") {
+            world.push_through(url).await;
             continue;
         }
         match line.as_str() {

@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.floti.push'
+version = '0.1.0'
+
+android {
+  namespace 'dev.floti.push'
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.16.0'
+  implementation 'com.google.firebase:firebase-messaging:26.0.3'
+  // What firebase-messaging has and does not pass on: whether the phone has
+  // Google Play services, and the type its answers come in.
+  implementation 'com.google.android.gms:play-services-basement:18.9.0'
+  implementation 'com.google.android.gms:play-services-tasks:18.4.1'
+  testImplementation 'junit:junit:4.13.2'
+  // The tests run on this computer, where Android's own is a stub.
+  testImplementation 'org.json:json:20240303'
+}

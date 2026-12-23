@@ -70,16 +70,7 @@ pub enum StreamEnd {
 
 pub(crate) type Answer = Result<Payload, RequestError>;
 
-/// Who follows a channel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Follower {
-    App,
-    /// The watch, which goes on while the app is paused.
-    Watch,
-}
-
 struct Subscription {
-    follower: Follower,
     /// The number the host knows it by, a new one each time it is made, so
     /// what was still on its way for the last one is told apart.
     number: Option<u64>,
@@ -108,9 +99,6 @@ pub(crate) struct Router {
     streams: HashMap<u64, Stream>,
     /// Streams the app has closed with bytes still to send.
     closing: Vec<u64>,
-    /// The app is behind: nothing is sent for it. Holds how many bytes of each
-    /// stream its listener is done with since.
-    paused: Option<HashMap<u64, usize>>,
     outbox: Outbox,
 }
 
@@ -146,20 +134,6 @@ impl Router {
         channel: String,
         key: Option<Payload>,
     ) -> Result<(u64, Receiver<Update>), RequestError> {
-        self.subscribe_for(Follower::App, channel, key)
-    }
-
-    /// Follows `channel` for the watch.
-    pub fn follow(&mut self, channel: String) -> Result<(u64, Receiver<Update>), RequestError> {
-        self.subscribe_for(Follower::Watch, channel, None)
-    }
-
-    fn subscribe_for(
-        &mut self,
-        follower: Follower,
-        channel: String,
-        key: Option<Payload>,
-    ) -> Result<(u64, Receiver<Update>), RequestError> {
         let state = match CATALOGUE.get(&channel).map(|decl| decl.kind()) {
             Some(ChannelKind::Event { snapshot }) => snapshot,
             Some(_) => return Err(misused(ErrorCode::NotAnEvent, &channel, "an event channel")),
@@ -170,7 +144,6 @@ impl Router {
         self.subscriptions.insert(
             handle,
             Subscription {
-                follower,
                 number: None,
                 channel,
                 key,
@@ -183,14 +156,9 @@ impl Router {
         Ok((handle, receiver))
     }
 
-    /// Subscribes `handle` with the host, afresh if it was already. The app's
-    /// wait while it is paused.
+    /// Subscribes `handle` with the host, afresh if it was already.
     pub fn start(&mut self, handle: u64) {
         self.stop(handle);
-        let follower = self.subscriptions.get(&handle).map(|each| each.follower);
-        if self.paused.is_some() && follower == Some(Follower::App) {
-            return;
-        }
         let number = self.next();
         let Some(subscription) = self.subscriptions.get_mut(&handle) else {
             return;
@@ -223,56 +191,6 @@ impl Router {
     pub fn unsubscribe(&mut self, handle: u64) {
         self.stop(handle);
         self.subscriptions.remove(&handle);
-    }
-
-    /// Every subscription of the app's.
-    fn app_subscriptions(&self) -> Vec<u64> {
-        let of_app = |(handle, subscription): (&u64, &Subscription)| {
-            (subscription.follower == Follower::App).then_some(*handle)
-        };
-        self.subscriptions.iter().filter_map(of_app).collect()
-    }
-
-    /// Has the host send nothing more for the app, which is behind and shows
-    /// nobody anything. What it asked for is still answered.
-    pub fn pause_app(&mut self) {
-        if self.paused.is_some() {
-            return;
-        }
-        self.paused = Some(HashMap::new());
-        for handle in self.app_subscriptions() {
-            self.stop(handle);
-        }
-    }
-
-    /// Goes on where [`pause_app`](Self::pause_app) stopped: from a fresh
-    /// snapshot, or for a channel without state, told that it missed some.
-    pub fn resume_app(&mut self) {
-        let Some(taken) = self.paused.take() else {
-            return;
-        };
-        for handle in self.app_subscriptions() {
-            let subscription = self.subscriptions.get(&handle);
-            if let Some(subscription) = subscription.filter(|each| !each.state) {
-                subscription.updates.put(Update::Missed);
-            }
-            self.start(handle);
-        }
-        for (stream, bytes) in taken {
-            self.taken(stream, bytes);
-        }
-    }
-
-    /// Ends all the app had here, telling it nothing: another begins.
-    pub fn forget_app(&mut self) {
-        for handle in self.app_subscriptions() {
-            self.unsubscribe(handle);
-        }
-        let streams: Vec<u64> = self.streams.keys().copied().collect();
-        for stream in streams {
-            self.close_stream(stream);
-        }
-        self.paused = None;
     }
 
     pub fn open_stream(
@@ -312,10 +230,6 @@ impl Router {
     /// The listener is done with `bytes` of `stream`: the host may send as
     /// many more.
     pub fn taken(&mut self, stream: u64, bytes: usize) {
-        if let Some(taken) = &mut self.paused {
-            *taken.entry(stream).or_default() += bytes;
-            return;
-        }
         if let Some(open) = self.streams.get_mut(&stream) {
             let credit = open.credit.grant(bytes as u64);
             self.outbox.push(Message::StreamCredit(credit));
@@ -627,60 +541,6 @@ mod tests {
         let again = number(&sent(&mut router));
         receive(&mut router, [snapshot(again, 900)]);
         assert_eq!(waiting(&mut updates), [Update::Snapshot(state(900))]);
-    }
-
-    #[test]
-    fn while_the_app_is_behind_only_the_watch_is_sent_anything_and_the_app_starts_over_after() {
-        let mut router = Router::default();
-        let (_, mut app) = router.subscribe(STATE.to_owned(), None).unwrap();
-        let of_app = number(&sent(&mut router));
-        let (_, mut exits) = router.subscribe(STATELESS.to_owned(), None).unwrap();
-        let of_exits = number(&sent(&mut router));
-        let (_, mut watch) = router.follow(STATE.to_owned()).unwrap();
-        let of_watch = number(&sent(&mut router));
-        receive(&mut router, [snapshot(of_app, 1), snapshot(of_watch, 1)]);
-        waiting(&mut app);
-        waiting(&mut watch);
-
-        router.pause_app();
-        let mut stopped: Vec<u64> = sent(&mut router)
-            .into_iter()
-            .map(|message| match message {
-                Message::Unsubscribe(Unsubscribe { subscription }) => subscription,
-                other => panic!("{other:?}"),
-            })
-            .collect();
-        stopped.sort_unstable();
-        assert_eq!(stopped, [of_app, of_exits]);
-        receive(&mut router, [event(of_app, 2), event(of_watch, 2)]);
-        assert_eq!(waiting(&mut app), []);
-        assert_eq!(waiting(&mut watch), [Update::Event(state(2))]);
-
-        // One the app asks for only now waits too.
-        let (_, _late) = router.subscribe(STATE.to_owned(), None).unwrap();
-        assert!(sent(&mut router).is_empty());
-
-        router.resume_app();
-        let again = sent(&mut router);
-        assert_eq!(again.len(), 3);
-        assert_eq!(waiting(&mut exits), [Update::Missed]);
-        assert_eq!(waiting(&mut watch), []);
-    }
-
-    #[test]
-    fn a_stream_is_given_its_credit_once_the_app_is_back() {
-        let mut router = Router::default();
-        let (stream, _incoming) = router.open_stream(STREAM.to_owned(), state(1)).unwrap();
-        sent(&mut router);
-        router.pause_app();
-        router.taken(stream, 10);
-        router.taken(stream, 5);
-        assert!(sent(&mut router).is_empty());
-        router.resume_app();
-        assert!(matches!(
-            sent(&mut router)[..],
-            [Message::StreamCredit(StreamCredit { bytes: 15, .. })]
-        ));
     }
 
     #[test]

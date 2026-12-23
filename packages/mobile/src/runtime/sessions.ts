@@ -63,7 +63,8 @@ export function sessionsOf(
       state: doing ? STATES[doing] : 'unknown',
       since: sinceMs === null ? null : sinceMs + ahead,
       detail: (doing === 'waiting' ? now?.waitingFor : doing === 'error' ? now?.message : null) ?? null,
-      prompt: doing === 'waiting' ? now?.prompt : undefined
+      prompt: doing === 'waiting' ? now?.prompt : undefined,
+      ...(record.notify && { notify: record.notify })
     }
   })
   return parentsFirst(sessions)

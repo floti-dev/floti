@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- In a debug build alone: messages without Google, so notifications can be worked on. -->
+  <application>
+    <!-- adb shell am broadcast -n dev.floti.mobile/dev.floti.push.PretendMessage -e m MESSAGE -->
+    <receiver
+      android:name=".PretendMessage"
+      android:exported="true" />
+  </application>
+</manifest>

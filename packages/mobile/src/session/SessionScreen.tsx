@@ -5,6 +5,7 @@ import Animated, { FadeIn } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Button } from '../components/Button'
 import { Empty } from '../components/Empty'
+import { Icon } from '../components/Icon'
 import { Loading } from '../components/Loading'
 import { STATE_TONES, STATE_WORDS } from '../components/Marks'
 import { PageHeader } from '../components/PageHeader'
@@ -13,7 +14,8 @@ import { useHost, useHostDetails, useHostSession, useHostState, useStore } from 
 import { calledOf, isLive } from '../hosts/home'
 import { PicturesContext } from '../pictures/context'
 import { useTakesPictures } from '../pictures/takes'
-import type { PageProps } from '../navigation/types'
+import type { PageProps, RootParams } from '../navigation/types'
+import { LEVEL_NAMES } from '../notify/levels'
 import { useSeen } from '../notify/useSeen'
 import type { Host, HostRuntime, HostSession, HostState } from '../runtime/types'
 import { makeStyles, space, useReducedMotion, useTheme } from '../theme'
@@ -46,17 +48,19 @@ export function SessionScreen({ route }: PageProps<'Session'>) {
       </>
     )
   }
-  return <Session key={`${hostId}/${sessionId}`} runtime={runtime} host={host} state={state} sessionId={sessionId} />
+  return <Session key={`${hostId}/${sessionId}`} runtime={runtime} host={host} state={state} asked={route.params} />
 }
 
 interface SessionProps {
   runtime: HostRuntime
   host: Host
   state: HostState
-  sessionId: number
+  /** What opened the page, another each time something does. */
+  asked: RootParams['Session']
 }
 
-function Session({ runtime, host, state, sessionId }: SessionProps) {
+function Session({ runtime, host, state, asked }: SessionProps) {
+  const { sessionId } = asked
   const styles = useStyles()
   const reduced = useReducedMotion()
   const now = useHostSession(runtime, sessionId)
@@ -69,11 +73,16 @@ function Session({ runtime, host, state, sessionId }: SessionProps) {
   const awaySince = useAwaySince(state)
   // A page over this one leaves it mounted.
   const focused = useIsFocused()
-  useSeen(runtime.id, sessionId, focused)
+  useSeen(runtime.id, sessionId, focused, outbox)
   const [screen, setScreen] = useState<Held | null>(null)
   // A command has no agent, so nothing records what was said in it.
   const isCommand = session !== null && session.command !== null
-  const [chosen, setChosen] = useState<SessionView>('chat')
+  const [chosen, setChosen] = useState<SessionView>(asked.view ?? 'chat')
+  const [opened, setOpened] = useState(asked)
+  if (asked !== opened) {
+    setOpened(asked)
+    if (asked.view) setChosen(asked.view)
+  }
   const view = isCommand ? 'terminal' : chosen
   // Once looked at it stays, with its last screen, which an ended session cannot give again.
   const [looked, setLooked] = useState(false)
@@ -222,21 +231,27 @@ function NoConversation({ phase, online, live, ended, session, onTerminal }: NoC
   )
 }
 
-/** Where a session is, after a dot for what it is doing: null for one that is not known as it is now. */
+/**
+ * Where a session is, after a dot for what it is doing, and before a bell where the user chose how much of it their
+ * phones are told: null for one that is not known as it is now.
+ */
 function Place({ session, children }: { session: HostSession | null; children: string }) {
   const styles = useStyles()
   const { colors } = useTheme()
   const tone = session && (session.command === null ? STATE_TONES[session.state] : 'success')
+  const chosen = session?.notify && !session.notify.isDefault ? session.notify.level : null
+  const words = [session && STATE_WORDS[session.state], children, chosen && `Notifications: ${LEVEL_NAMES[chosen]}`]
   return (
     <View
       accessible
-      accessibilityLabel={session ? `${STATE_WORDS[session.state]}, ${children}` : children}
+      accessibilityLabel={words.filter(Boolean).join(', ')}
       style={styles.place}
     >
       {tone && <View style={[styles.dot, { backgroundColor: colors[tone] }]} />}
       <Text size="meta" tone="fgSubtle" numberOfLines={1} style={styles.placeText}>
         {children}
       </Text>
+      {chosen && <Icon name={chosen === 'off' ? 'bellOff' : 'bell'} size={12} tone="fgSubtle" />}
     </View>
   )
 }

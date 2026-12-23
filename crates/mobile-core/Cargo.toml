@@ -37,7 +37,8 @@ tokio.workspace = true
 uniffi.workspace = true
 zeroize.workspace = true
 
-# Android's service runs with no JavaScript, so its Kotlin calls the core itself.
+# A notification comes where no JavaScript runs, so Android's Kotlin calls the
+# core itself.
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true
 
@@ -45,5 +46,6 @@ jni.workspace = true
 floti-host = { path = "../host", features = ["testkit"] }
 floti-route = { workspace = true, features = ["testkit"] }
 p256.workspace = true
+tempfile.workspace = true
 # `test-util` steps time.
 tokio = { workspace = true, features = ["test-util"] }

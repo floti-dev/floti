@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import type { RouteState, SessionPrompt, SessionRecord } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import type { PushRegistration, RouteState, SessionPrompt, SessionRecord } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { Hosts } from './hosts'
 import { calledOf } from '../hosts/home'
 import { type FakeLink, HOST, KNOWN, live, LOST, record, settle, START, UNREACHABLE, World } from './testkit'
@@ -214,6 +214,27 @@ test('a session renamed here has its new name at once, and its own title back fo
   expect(called()).toEqual(['Paging', 'session 2'])
 })
 
+test('how much of a session is told shows at once where it was chosen, and at the next list where it was not', async () => {
+  const world = new World()
+  saved(world)
+  const { host } = await open(world)
+  await world.link.succeed()
+  const every = { level: 'every', isDefault: true, defaultLevel: 'every' } as const
+  const chosen = { level: 'needsMe', isDefault: false, defaultLevel: 'every' } as const
+  await say(world.link, [record(1, { notify: every }), record(2)])
+  await world.link.list([record(1, { notify: every }), record(2)])
+  const told = () => host.sessions.get().list.map(({ notify }) => notify)
+  expect(told()).toEqual([every, undefined])
+  const choosing = host.setNotify(1, 'needsMe')
+  const asked = world.link.asked.shift()
+  expect(asked).toMatchObject({ channel: 'session:setNotify', payload: { session: 1, level: 'needsMe' } })
+  asked?.answer(record(1, { notify: chosen }))
+  await choosing
+  expect(told()).toEqual([chosen, undefined])
+  await world.link.list([record(1, { notify: every }), record(2)])
+  expect(told()).toEqual([every, undefined])
+})
+
 test('a connection says how long each step took once its sessions are listed', async () => {
   const world = new World()
   saved(world)
@@ -409,6 +430,112 @@ test('a removed host is closed and forgotten', async () => {
   expect(world.link.closed).toBe(true)
   expect(hosts.hosts.get()).toEqual([])
   expect([world.book.size, world.cache.size]).toEqual([0, 0])
+})
+
+const REGISTRATION: PushRegistration = { address: { kind: 'fcm', value: 'phone' }, key: new Uint8Array(32) }
+
+/** What a host is told of notifications. */
+const told = (link: FakeLink) => link.asked.filter(({ channel }) => channel.startsWith('push:')).map(({ channel, payload }) => [channel, payload])
+
+test('a host is told on each connection where notifications go, and at once when that changes', async () => {
+  const world = new World()
+  saved(world)
+  let registration: PushRegistration | null = REGISTRATION
+  let changed = () => {}
+  world.push = { registration: async () => registration, subscribe: (listener) => void (changed = listener), stand: () => {} }
+  await open(world)
+  await world.link.succeed()
+  expect(told(world.link)).toEqual([['push:register', REGISTRATION]])
+  registration = null
+  changed()
+  await settle()
+  expect(told(world.link)).toEqual([['push:register', REGISTRATION], ['push:unregister', null]])
+  await world.link.lose()
+  await world.clock.step(1_000)
+  await world.link.succeed()
+  expect(world.links).toHaveLength(2)
+  expect(told(world.link)).toEqual([['push:unregister', null]])
+  // One that is older than notifications.
+  world.link.asked.find(({ channel }) => channel === 'push:unregister')?.fail(new RequestFailed('refused', 'unknownChannel', 'not served'))
+  await settle()
+  expect(world.logged).toEqual([])
+})
+
+test('notifications are held against the sessions once on each connection, when it has listed them', async () => {
+  const world = new World()
+  saved(world)
+  const stood: unknown[] = []
+  world.push = {
+    registration: async () => null,
+    subscribe: () => {},
+    stand: (host, sessions) => void stood.push([host, sessions.map(({ id, state }) => [id, state])])
+  }
+  await open(world)
+  await world.link.succeed()
+  expect(stood).toEqual([])
+  await say(world.link, [record(1), record(2)], { id: 2, waitingFor: 'Run it?' })
+  const first = [HOST.id, [[1, 'working'], [2, 'waiting']]]
+  world.link.subscriber('session:activity').snapshot([])
+  await settle()
+  expect(stood).toEqual([first])
+  await world.link.lose()
+  await world.clock.step(1_000)
+  await world.link.succeed()
+  await say(world.link, [record(1)])
+  expect(stood).toEqual([first, [HOST.id, [[1, 'working']]]])
+})
+
+test('a host is told once each time the app comes to the front, on the connection there is or the next', async () => {
+  const world = new World()
+  saved(world)
+  world.push = { registration: async () => null, subscribe: () => {}, stand: () => {} }
+  const { hosts } = await open(world)
+  const used = (link: FakeLink) => link.asked.filter(({ channel }) => channel === 'client:used')
+  const move = async (inFront: boolean, via = 'wifi') => {
+    hosts.phoneChanged({ inFront, network: { connected: true, via } })
+    await settle()
+  }
+  await world.link.succeed()
+  expect(used(world.link)).toHaveLength(1)
+  // Its connection ended before the answer.
+  used(world.link)[0]?.fail(new RequestFailed('offline', null, 'gone'))
+  await world.link.lose()
+  await world.clock.step(1_000)
+  await world.link.succeed()
+  expect(world.links).toHaveLength(2)
+  expect(used(world.link)).toHaveLength(1)
+  used(world.link)[0]?.answer(null)
+  await settle()
+
+  // Made again while nobody came to the app, it says nothing.
+  await world.link.lose()
+  await world.clock.step(2_000)
+  await world.link.succeed()
+  expect(world.links).toHaveLength(3)
+  expect(used(world.link)).toHaveLength(0)
+  await move(false)
+  expect(used(world.link)).toHaveLength(0)
+  await move(true)
+  expect(used(world.links.at(-1) as FakeLink)).toHaveLength(1)
+  // An older host.
+  used(world.link)[0]?.fail(new RequestFailed('refused', 'unknownChannel', 'not served'))
+  await settle()
+  expect(world.logged).toEqual([])
+})
+
+test('a removed host is told to send nothing more, and not waited for when it is silent', async () => {
+  const world = new World()
+  saved(world)
+  world.push = { registration: async () => REGISTRATION, subscribe: () => {}, stand: () => {} }
+  const { hosts } = await open(world)
+  await world.link.succeed()
+  const removing = hosts.remove(HOST.id)
+  await settle()
+  expect(told(world.link).at(-1)).toEqual(['push:unregister', null])
+  expect(world.link.closed).toBe(false)
+  await world.clock.step(2_000)
+  await removing
+  expect(world.link.closed).toBe(true)
 })
 
 test('a host says where it is from anywhere, and that is kept for the next connection until it says otherwise', async () => {

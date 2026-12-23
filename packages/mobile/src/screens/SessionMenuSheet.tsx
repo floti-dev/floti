@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { NotifyLevel } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { ScrollView, useWindowDimensions, View } from 'react-native'
 import { Button } from '../components/Button'
 import { Field } from '../components/Field'
@@ -11,10 +12,15 @@ import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
 import { calledOf } from '../hosts/home'
 import { type Ending, endingOf, listed } from '../launch/ending'
+import { Options } from '../launch/Options'
 import { whyAway, whyFailed } from '../launch/reasons'
 import type { PageProps } from '../navigation/types'
+import { LEVEL_NAMES, levelsOf } from '../notify/levels'
 import type { Host, HostRuntime, HostSession } from '../runtime/types'
 import { makeStyles, radius, space } from '../theme'
+
+/** What the menu goes on to ask. */
+type Asking = 'end' | 'rename' | 'notify'
 
 /** What can be done with a session, from its page. */
 export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>) {
@@ -24,7 +30,7 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
   const now = useHostSession(runtime, sessionId)
   // It stays while the sheet closes over a session that is gone.
   const [session] = useState(now)
-  const [asking, setAsking] = useState<'end' | 'rename' | null>(null)
+  const [asking, setAsking] = useState<Asking | null>(null)
   const close = () => navigation.goBack()
   if (!runtime || !host || !session) {
     return (
@@ -42,6 +48,20 @@ export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>
         gone={now === null}
         onCancel={close}
         onRenamed={() => {
+          if (navigation.isFocused()) close()
+        }}
+      />
+    )
+  }
+  if (asking === 'notify') {
+    return (
+      <SessionLevel
+        runtime={runtime}
+        host={host}
+        session={now ?? session}
+        gone={now === null}
+        onBack={() => setAsking(null)}
+        onChosen={() => {
           if (navigation.isFocused()) close()
         }}
       />
@@ -70,7 +90,7 @@ interface MenuProps {
   host: Host
   session: HostSession
   gone: boolean
-  onAsk: (what: 'end' | 'rename') => void
+  onAsk: (what: Asking) => void
 }
 
 function Menu({ runtime, host, session, gone, onAsk }: MenuProps) {
@@ -87,6 +107,15 @@ function Menu({ runtime, host, session, gone, onAsk }: MenuProps) {
       </Island>
       <View>
         <MenuItem icon="pencil" label="Rename" off={off} onPress={() => onAsk('rename')} />
+        {session.notify && (
+          <MenuItem
+            icon="bell"
+            label="Notifications"
+            value={LEVEL_NAMES[session.notify.level]}
+            off={off}
+            onPress={() => onAsk('notify')}
+          />
+        )}
         <MenuItem icon="stop" label="End session" tone="danger" off={off} onPress={() => onAsk('end')} />
         {off && (
           <Text size="small" tone="fgMuted" style={styles.why}>
@@ -94,6 +123,47 @@ function Menu({ runtime, host, session, gone, onAsk }: MenuProps) {
           </Text>
         )}
       </View>
+    </Sheet>
+  )
+}
+
+interface SessionLevelProps extends Omit<MenuProps, 'onAsk'> {
+  onBack: () => void
+  onChosen: () => void
+}
+
+/** How much of the session the user's phones are told. */
+function SessionLevel({ runtime, host, session, gone, onBack, onChosen }: SessionLevelProps) {
+  const state = useHostState(runtime)
+  const [saving, setSaving] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const away = state && whyAway(state, host)
+  const { notify } = session
+  const problem = gone ? 'This session has ended.' : (away ?? refusal)
+  if (!notify) return null
+  const choose = (level: NotifyLevel) => {
+    // The default's row has it follow the default again, whatever that comes to be.
+    const next = level === notify.defaultLevel ? null : level
+    if (next === null ? notify.isDefault : !notify.isDefault && level === notify.level) return onChosen()
+    setSaving(true)
+    setRefusal(null)
+    runtime.setNotify(session.id, next).then(onChosen, (error: unknown) => {
+      setSaving(false)
+      setRefusal(whyFailed(error, host))
+    })
+  }
+  return (
+    <Sheet title="Notifications" detail="For this session, on all your phones" onBack={onBack}>
+      <Options
+        options={levelsOf(notify.defaultLevel, saving || gone || away !== null)}
+        chosen={notify.level}
+        onChoose={choose}
+      />
+      {problem !== null && (
+        <Text size="secondary" tone={gone || away ? 'warn' : 'danger'} accessibilityLiveRegion="polite" selectable>
+          {problem}
+        </Text>
+      )}
     </Sheet>
   )
 }

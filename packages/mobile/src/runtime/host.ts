@@ -1,5 +1,6 @@
 import type {
   LiveSession,
+  NotifyLevel,
   RouteState,
   SessionActivityState,
   SessionRecord,
@@ -39,6 +40,9 @@ const FIRST_ANSWERS = 9_000
 /** It doubles for each connection in a row it ended, as the way there may only be slow. After this many it is not limited. */
 const MOST_CUT = 3
 
+/** How long a host that is being removed has to hear that the phone is gone. */
+const FAREWELL = 2_000
+
 const NO_SESSIONS: HostSessions = { list: [], asOf: null }
 
 /** One host, connected and followed while the app is open. */
@@ -64,16 +68,22 @@ export class OneHost implements HostRuntime {
   /** How many connections in a row were ended for being silent too long. */
   #cut = 0
   #inFront: boolean
+  /** The user came to the app, and the host has not heard of it. */
+  #used: boolean
   /** A list is being asked for, and whether another is wanted after it. */
   #listing: 'no' | 'once' | 'again' = 'no'
   /** The last list asked for on this connection was given, and how many in a row were not. */
   #listed = false
+  /** The notifications were held against the list of this connection. */
+  #stood = false
   #failures = 0
   #callOffList = () => {}
   #followed: Subscription[] = []
   /** What the cache holds, as it was written. */
   #cached: string | null = null
   #stopped = false
+  /** What the host was told of notifications last: one after another, so the newest is told last. */
+  #registering: Promise<unknown> = Promise.resolve()
 
   constructor(
     ports: Ports,
@@ -88,6 +98,7 @@ export class OneHost implements HostRuntime {
     this.#ports = ports
     this.id = saved.host.id
     this.#inFront = phone.inFront
+    this.#used = phone.inFront
     this.host = new Cell(saved.host)
     this.#known = saved.known
     this.facts = new Cell(saved.known?.facts ?? null)
@@ -95,7 +106,6 @@ export class OneHost implements HostRuntime {
     this.#connector = new Connector({
       clock: ports.clock,
       dial: ports.dial,
-      held: ports.held,
       addKey: ports.addKey,
       phone,
       target: () => ({ host: this.host.get(), known: this.#known }),
@@ -121,6 +131,8 @@ export class OneHost implements HostRuntime {
         this.#followSessions()
         this.#followRoute()
         this.#list()
+        this.register()
+        this.#sayUsed()
       }
     })
   }
@@ -146,9 +158,11 @@ export class OneHost implements HostRuntime {
   }
 
   phoneChanged(phone: Phone): void {
+    if (phone.inFront !== this.#inFront) this.#used = phone.inFront
     this.#inFront = phone.inFront
     this.#connector.phoneChanged(phone)
     this.#limit()
+    this.#sayUsed()
     // The app may be ended while it is behind, without being told.
     if (!phone.inFront) this.#save()
   }
@@ -173,6 +187,59 @@ export class OneHost implements HostRuntime {
     this.#connector.stop()
   }
 
+  /**
+   * Tells the host where to send notifications, or to send none. It is told on
+   * each connection: it forgets a phone that does not come back, and may have
+   * been away when the switch went off.
+   */
+  register(): void {
+    const { push } = this.#ports
+    const { link } = this.#connector
+    if (!push || !link) return
+    this.#registering = this.#registering
+      .then(() => push.registration())
+      .then((registration) => {
+        if (this.#connector.link !== link) return
+        const told = registration ? link.request('push:register', registration) : link.request('push:unregister', null)
+        told.catch((error: unknown) => {
+          // An older host has no such channel, and one that went away is told the next time.
+          if (error instanceof RequestFailed && (error.kind === 'offline' || error.code === 'unknownChannel')) return
+          this.#ports.log('registering for notifications', error)
+        })
+      })
+      .catch((error: unknown) => this.#ports.log('reading the registration', error))
+  }
+
+  /**
+   * Says once, each time the app comes to the front, that the user is at this
+   * phone: a host tells phones of its sessions only while they are.
+   */
+  #sayUsed(): void {
+    const { link } = this.#connector
+    if (!this.#ports.push || !link || !this.#used) return
+    this.#used = false
+    link.request('client:used', null).catch((error: unknown) => {
+      // The next connection says it, unless the user left meanwhile.
+      if (error instanceof RequestFailed && error.kind === 'offline') this.#used = this.#inFront
+      // An older host tells them wherever the user is.
+      else if (!(error instanceof RequestFailed && error.code === 'unknownChannel')) this.#ports.log('saying that the app is used', error)
+    })
+  }
+
+  /** Has the host send this phone nothing more, as it is being removed. It is not waited for long. */
+  async unregister(): Promise<void> {
+    const { link } = this.#connector
+    if (!this.#ports.push || !link) return
+    await new Promise<void>((done) => {
+      const callOff = this.#ports.clock.after(FAREWELL, done)
+      const told = () => {
+        callOff()
+        done()
+      }
+      link.request('push:unregister', null).then(told, told)
+    })
+  }
+
   async request<C extends RequestChannel>(channel: C, payload: RequestOf<C>): Promise<ResponseOf<C>> {
     const { link } = this.#connector
     if (!link) throw new RequestFailed('offline', null, 'the host is not connected')
@@ -183,13 +250,22 @@ export class OneHost implements HostRuntime {
     return this.#connector.link?.relayed() ?? false
   }
 
-  async rename(sessionId: number, name: string): Promise<void> {
+  rename(sessionId: number, name: string): Promise<void> {
+    // Its children name it too, which the list then says.
+    return this.#change('session:rename', { id: sessionId, label: name.trim() || null })
+  }
+
+  setNotify(sessionId: number, level: NotifyLevel | null): Promise<void> {
+    return this.#change('session:setNotify', { session: sessionId, level })
+  }
+
+  /** Changes a session, which shows at once, and lists them again. */
+  async #change<C extends 'session:rename' | 'session:setNotify'>(channel: C, change: RequestOf<C>): Promise<void> {
     const { link } = this.#connector
-    const renamed = await this.request('session:rename', { id: sessionId, label: name.trim() || null })
+    const changed: SessionRecord = await this.request(channel, change)
     if (this.#connector.link !== link || !this.#records) return
-    this.#records = this.#records.map((record) => (record.id === renamed.id ? renamed : record))
+    this.#records = this.#records.map((record) => (record.id === changed.id ? changed : record))
     this.#publish()
-    // Its children name it too.
     this.#list()
   }
 
@@ -329,6 +405,7 @@ export class OneHost implements HostRuntime {
     this.#live = null
     this.#listing = 'no'
     this.#listed = false
+    this.#stood = false
     this.#failures = 0
     // What is shown was so for as long as that connection was good.
     const { list, asOf, current } = this.sessions.get()
@@ -346,6 +423,9 @@ export class OneHost implements HostRuntime {
       this.sessions.set({ list, asOf, current })
     }
     if (first) this.#save()
+    if (!current || this.#stood) return
+    this.#stood = true
+    this.#ports.push?.stand(this.id, list)
   }
 
   #save(): void {
