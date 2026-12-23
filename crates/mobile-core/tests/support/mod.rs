@@ -27,6 +27,7 @@ use floti_protocol::channels::sessions::{
 use russh::keys::{Algorithm, PrivateKey, PublicKey};
 use russh::server::{self, Auth, Msg, Session, VerifiedPublicKey};
 use russh::{Channel, ChannelId, MethodKind, MethodSet};
+use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::process::ChildStdin;
@@ -98,6 +99,19 @@ impl World {
     /// The folder of the user who signs in, and the computer's `ProgramData`.
     pub fn key_folders(&self) -> [PathBuf; 2] {
         [self.dirs.home.clone(), program_data(self.dirs.root())]
+    }
+
+    /// The folder of a plugin with `manifest` and `files`, for a host to add.
+    pub fn plugin_folder(&self, manifest: &Value, files: &[(&str, &[u8])]) -> PathBuf {
+        let name = manifest["id"].as_str().expect("a plugin's id");
+        let folder = self.dirs.plugin_folder(name, &manifest.to_string(), &[]);
+        for (path, content) in files {
+            let path = folder.join(path);
+            std::fs::create_dir_all(path.parent().expect("a file's folder"))
+                .expect("create a plugin's folder");
+            std::fs::write(path, content).expect("write a plugin's file");
+        }
+        folder
     }
 
     /// Starts a session of the fake Claude Code in a folder named `folder`.

@@ -20,7 +20,8 @@ import { sshKey } from '../../modules/ssh-key/src'
 import { type AddKey, type Dial, type KnownHost, type Link, type LinkEvents, NotConnected } from '../runtime/ports'
 import type { StepTimes } from '../runtime/steps'
 import { type Host, type HostProblem, RequestFailed } from '../runtime/types'
-import { buffer, deviceKey, KEY_COMMENT, publicPoint } from './keys'
+import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
+import { buffer, pack, unpack } from '../runtime/packed'
 
 /** What the app draws, by the protocol's names. */
 const CAPABILITIES = ['terminal']
@@ -136,7 +137,7 @@ class CoreLink implements Link {
 
   async request(channel: string, payload: unknown): Promise<unknown> {
     try {
-      return JSON.parse(await this.#made().request(channel, JSON.stringify(payload)))
+      return unpack(await this.#made().request(channel, pack(payload)))
     } catch (error) {
       throw requestFailed(error)
     }
@@ -145,8 +146,8 @@ class CoreLink implements Link {
   subscribe(...[channel, key, subscriber]: Parameters<Link['subscribe']>): () => void {
     try {
       const subscription = this.#made().subscribe(channel, key === null ? undefined : JSON.stringify(key), {
-        snapshot: async (json) => subscriber.snapshot(JSON.parse(json)),
-        event: async (json) => subscriber.event(JSON.parse(json)),
+        snapshot: async (state) => subscriber.snapshot(unpack(state)),
+        event: async (payload) => subscriber.event(unpack(payload)),
         missed: async () => subscriber.missed(),
         ended: async (end) => {
           switch (end.tag) {

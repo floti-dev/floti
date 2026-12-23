@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store'
 import { authorizedKey, keyFingerprint, newDeviceKey } from '../../modules/mobile-core/src'
 import { sshKey } from '../../modules/ssh-key/src'
+import { buffer } from '../runtime/packed'
 
 const DEVICE_KEY = 'device-key'
 
@@ -36,11 +37,6 @@ export const deviceKey = once(async (): Promise<ArrayBuffer> => {
   await SecureStore.setItemAsync(DEVICE_KEY, JSON.stringify([...new Uint8Array(made)]), THIS_PHONE_ONLY)
   return made
 })
-
-/** `bytes` alone, whatever larger buffer they are a view of. */
-export function buffer(bytes: Uint8Array): ArrayBuffer {
-  return new Uint8Array(bytes).buffer
-}
 
 /** Hosts connect at the same time, and must not each make the key. One that failed is made again. */
 function once<T>(make: () => Promise<T>): () => Promise<T> {

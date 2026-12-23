@@ -4,11 +4,10 @@
 
 use std::sync::{Arc, Weak};
 
-use floti_protocol::Payload;
-
 use crate::connection::Shared;
 use crate::error::{ConnectError, ListenerError};
 use crate::mailbox::Receiver;
+use crate::packed::Packed;
 use crate::router::{Incoming, StreamEnd, SubscriptionEnd, Update};
 
 /// The most bytes a stream's listener is given at once.
@@ -47,17 +46,17 @@ pub trait ConnectionListener: Send + Sync {
     async fn state_changed(&self, state: ConnectionState) -> Result<(), ListenerError>;
 }
 
-/// Given one subscription's state and events, as JSON.
+/// Given one subscription's state and events.
 #[uniffi::export(with_foreign)]
 #[async_trait::async_trait]
 pub trait SubscriptionListener: Send + Sync {
     /// The channel's whole state, in place of everything given before. A
     /// channel that carries state starts with one, and gives another after
     /// events were missed.
-    async fn snapshot(&self, state_json: String) -> Result<(), ListenerError>;
+    async fn snapshot(&self, state: Packed) -> Result<(), ListenerError>;
 
     /// The next event.
-    async fn event(&self, payload_json: String) -> Result<(), ListenerError>;
+    async fn event(&self, payload: Packed) -> Result<(), ListenerError>;
 
     /// Events were missed on a channel that carries no state to give again:
     /// whatever is kept from them is to be asked for afresh.
@@ -100,13 +99,13 @@ pub(crate) async fn serve_subscription(
 ) {
     while let Some(update) = updates.next().await {
         let given = match update {
-            Update::Snapshot(state) => match to_json(&state) {
-                Ok(json) => listener.snapshot(json).await,
-                Err(err) => Err(err),
+            Update::Snapshot(state) => match Packed::of(state) {
+                Ok(state) => listener.snapshot(state).await,
+                Err(reason) => Err(ListenerError::Threw { reason }),
             },
-            Update::Event(payload) => match to_json(&payload) {
-                Ok(json) => listener.event(json).await,
-                Err(err) => Err(err),
+            Update::Event(payload) => match Packed::of(payload) {
+                Ok(payload) => listener.event(payload).await,
+                Err(reason) => Err(ListenerError::Threw { reason }),
             },
             Update::Missed => listener.missed().await,
             Update::Behind => {
@@ -166,10 +165,4 @@ pub(crate) async fn serve_stream(
             connection.with(|router| router.taken(stream, len));
         }
     }
-}
-
-fn to_json(payload: &Payload) -> Result<String, ListenerError> {
-    serde_json::to_string(payload).map_err(|err| ListenerError::Threw {
-        reason: err.to_string(),
-    })
 }
