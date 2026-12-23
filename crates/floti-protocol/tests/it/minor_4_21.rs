@@ -1,6 +1,6 @@
 //! A client on 4.20 and a host on 4.21 talk as before: protocol 4.21 adds a
 //! phone's registration for messages, the relay they go through, what a phone is
-//! told of each session and a mark that makes a queued text safe to send again,
+//! told of each session, the device last used and a mark that makes a queued text safe to send again,
 //! and changes nothing else.
 
 use floti_protocol::channel::{from_payload, to_payload};
@@ -27,7 +27,7 @@ fn record_text(version: ProtocolVersion) -> String {
 }
 
 #[test]
-fn protocol_4_21_adds_registrations_levels_and_once_and_changes_nothing_else() {
+fn protocol_4_21_adds_registrations_levels_the_last_used_and_once_and_changes_nothing_else() {
     assert!(PROTOCOL_VERSION >= V4_21);
     let differences = differences(&record_text(V4_20), &record_text(V4_21)).unwrap();
     let named = |part: Part, change: Change| {
@@ -41,7 +41,12 @@ fn protocol_4_21_adds_registrations_levels_and_once_and_changes_nothing_else() {
     };
     assert_eq!(
         named(Part::Channel, Change::Added),
-        ["push:register", "push:unregister", "session:setNotify"]
+        [
+            "client:used",
+            "push:register",
+            "push:unregister",
+            "session:setNotify"
+        ]
     );
     assert_eq!(
         named(Part::Type, Change::Added),
@@ -63,7 +68,7 @@ fn protocol_4_21_adds_registrations_levels_and_once_and_changes_nothing_else() {
             "SessionRecord"
         ]
     );
-    assert_eq!(differences.len(), 12);
+    assert_eq!(differences.len(), 13);
 }
 
 #[test]
@@ -87,16 +92,18 @@ fn a_4_20_hosts_settings_read_as_the_relay_there_is() {
     .unwrap();
     assert_eq!(older.push_relay, "https://push.floti.dev");
     assert_eq!(older.notify_default, NotifyLevel::Every);
+    assert!(!older.notify_from_computer);
 
     let patch = HostSettingsPatch {
         push_relay: Some("https://push.example".into()),
         notify_default: Some(NotifyLevel::NeedsMe),
+        notify_from_computer: Some(true),
         ..HostSettingsPatch::default()
     };
     let wire: Value = from_payload(&to_payload(&patch).unwrap()).unwrap();
     assert_eq!(
         wire,
-        json!({ "pushRelay": "https://push.example", "notifyDefault": "needsMe" })
+        json!({ "pushRelay": "https://push.example", "notifyDefault": "needsMe", "notifyFromComputer": true })
     );
 }
 

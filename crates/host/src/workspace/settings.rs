@@ -105,6 +105,7 @@ pub fn defaults() -> HostSettings {
         reach_relay: String::new(),
         push_relay: DEFAULT_PUSH_RELAY.to_owned(),
         notify_default: NotifyLevel::default(),
+        notify_from_computer: false,
     }
 }
 

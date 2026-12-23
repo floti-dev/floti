@@ -2428,7 +2428,13 @@ pushRelay: string,
  * What the user's phones are told of a session nobody chose a level for
  * (`session:setNotify`). A host before protocol 4.21 sends none.
  */
-notifyDefault: NotifyLevel, };
+notifyDefault: NotifyLevel, 
+/**
+ * Whether the user's phones are told of sessions also while Floti was
+ * last used on a computer (`client:used`). A host before protocol 4.21
+ * sends none.
+ */
+notifyFromComputer: boolean, };
 
 /**
  * A change to some settings. A field left out is unchanged; a nullable
@@ -2438,7 +2444,7 @@ export type HostSettingsPatch = { scanRoots?: Array<string>, pinnedProjects?: Ar
 /**
  * Replaces the whole map.
  */
-backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, };
+backendPaths?: { [key in BackendId]?: string }, terminalShell?: string | null, transcriptArchiveMaxBytes?: number, browserMcp?: boolean, browserMcpLocalOnly?: boolean, sessionMcp?: boolean, desktopMcp?: boolean, restoreWithoutAsking?: boolean, sessionAgents?: boolean, agentChildrenPerParent?: number, agentSessionsPerHost?: number, agentDepth?: number, agentStartsPerParent?: number, agentCommandsPerParent?: number, updateCheck?: boolean, defaultBackend?: BackendId, reachAnywhere?: boolean, reachSshPort?: number, reachRelay?: string, pushRelay?: string, notifyDefault?: NotifyLevel, notifyFromComputer?: boolean, };
 
 /**
  * Why the host is being stopped, which decides what its sessions become.
@@ -5293,6 +5299,7 @@ export interface RequestChannels {
   "carry:names": { request: CarriedSessionNames; response: CarryMerged; capability: null };
   "carry:status": { request: null; response: CarryStatus; capability: null };
   "carry:usage": { request: CarriedUsageRows; response: CarryMerged; capability: null };
+  "client:used": { request: null; response: null; capability: null };
   "config:effective": { request: EffectiveViewRequest; response: EffectiveView; capability: null };
   "config:scopes": { request: null; response: Array<ConfigScope>; capability: null };
   "config:tree": { request: ConfigScopeRef; response: ConfigTree; capability: null };
@@ -5490,6 +5497,7 @@ export const CHANNELS = [
   { name: "carry:names", kind: "request", capability: null },
   { name: "carry:status", kind: "request", capability: null },
   { name: "carry:usage", kind: "request", capability: null },
+  { name: "client:used", kind: "request", capability: null },
   { name: "config:effective", kind: "request", capability: null },
   { name: "config:scopes", kind: "request", capability: null },
   { name: "config:tree", kind: "request", capability: null },

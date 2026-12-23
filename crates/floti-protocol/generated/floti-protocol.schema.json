@@ -5840,6 +5840,11 @@
           "default": "every",
           "description": "What the user's phones are told of a session nobody chose a level for\n(`session:setNotify`). A host before protocol 4.21 sends none."
         },
+        "notifyFromComputer": {
+          "default": false,
+          "description": "Whether the user's phones are told of sessions also while Floti was\nlast used on a computer (`client:used`). A host before protocol 4.21\nsends none.",
+          "type": "boolean"
+        },
         "pinnedProjects": {
           "description": "Projects lifted out of their workspace group into Pinned, by path.",
           "items": {
@@ -6016,6 +6021,12 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "notifyFromComputer": {
+          "type": [
+            "boolean",
+            "null"
           ]
         },
         "pinnedProjects": {
@@ -13648,6 +13659,17 @@
       },
       "response": {
         "$ref": "#/$defs/CarryMerged"
+      }
+    },
+    {
+      "capability": null,
+      "kind": "request",
+      "name": "client:used",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
       }
     },
     {

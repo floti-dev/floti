@@ -257,6 +257,16 @@
         "$ref": "#/$defs/CarryMerged"
       }
     },
+    "client:used": {
+      "capability": null,
+      "kind": "request",
+      "request": {
+        "type": "null"
+      },
+      "response": {
+        "type": "null"
+      }
+    },
     "config:effective": {
       "capability": null,
       "kind": "request",
@@ -7240,6 +7250,10 @@
           "$ref": "#/$defs/NotifyLevel",
           "default": "every"
         },
+        "notifyFromComputer": {
+          "default": false,
+          "type": "boolean"
+        },
         "pinnedProjects": {
           "items": {
             "type": "string"
@@ -7402,6 +7416,12 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "notifyFromComputer": {
+          "type": [
+            "boolean",
+            "null"
           ]
         },
         "pinnedProjects": {

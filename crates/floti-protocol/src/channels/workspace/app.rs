@@ -170,6 +170,11 @@ pub struct HostSettings {
     /// (`session:setNotify`). A host before protocol 4.21 sends none.
     #[serde(default)]
     pub notify_default: NotifyLevel,
+    /// Whether the user's phones are told of sessions also while Floti was
+    /// last used on a computer (`client:used`). A host before protocol 4.21
+    /// sends none.
+    #[serde(default)]
+    pub notify_from_computer: bool,
 }
 
 /// What an agents setting reads as when nobody has set it, and when a host
@@ -321,6 +326,9 @@ pub struct HostSettingsPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub notify_default: Option<NotifyLevel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notify_from_computer: Option<bool>,
 }
 
 /// What setup found for each agent backend the host can run.

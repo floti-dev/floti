@@ -227,6 +227,7 @@ fn settings() -> HostSettings {
         reach_relay: "https://relay.example".into(),
         push_relay: "https://push.example".into(),
         notify_default: NotifyLevel::NeedsMe,
+        notify_from_computer: true,
     }
 }
 
