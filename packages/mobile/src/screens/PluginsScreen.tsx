@@ -25,7 +25,7 @@ export function PluginsScreen() {
       ))}
       {none && (
         <Text size="small" tone="fgSubtle" style={styles.note}>
-          None of your hosts has a plugin page for the phone. A plugin’s page shows here when the plugin marks it for the phone.
+          No plugin on your hosts has a page for the phone.
         </Text>
       )}
     </TabPage>

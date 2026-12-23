@@ -3,7 +3,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import type { PageAddress } from '../plugins/address'
 import type { Params } from '../plugins/calls'
 import type { PictureOf } from '../pictures/of'
-import type { RouteChange } from '../screens/ChangeRouteSheet'
 import type { HostAddress, HostCode, HostId } from '../runtime/types'
 
 export type TabParams = {
@@ -41,8 +40,8 @@ export type RootParams = {
   EditHost: { hostId: HostId }
   /** Asks before a host is removed, in a sheet. */
   RemoveHost: { hostId: HostId }
-  /** Asks before a host is reached from anywhere no more, or by another address, in a sheet. */
-  ChangeRoute: { hostId: HostId; change: RouteChange }
+  /** Asks before a host this phone reaches in no other way is reached from anywhere no more, in a sheet. */
+  RouteOff: { hostId: HostId }
   /** What a host tells phones by default, in a sheet over the settings. */
   HostLevels: { hostId: HostId }
   Key: undefined

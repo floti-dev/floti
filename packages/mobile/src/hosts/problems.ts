@@ -4,7 +4,7 @@ import type { Host, HostProblem, KeyFailure } from '../runtime/types'
 export interface Explained {
   /** What is wrong, in one line. */
   readonly title: string
-  /** What the user can do, or what Floti does by itself, where the title does not say it. */
+  /** What the user can do, where the title does not say it. */
   readonly todo?: string
   /** A command to run on that computer. */
   readonly command?: string
@@ -24,7 +24,7 @@ export function explain(problem: HostProblem, host: Host, retries = true): Expla
   const user = host.address?.user ?? 'you'
   switch (problem.kind) {
     case 'noNetwork':
-      return { title: 'No network', todo: retries ? 'Floti connects when it’s back.' : 'Connect this phone, then try again.' }
+      return { title: 'No network', ...(!retries && { todo: 'Connect this phone, then try again.' }) }
     case 'unreachable':
       return {
         title: `${name} didn’t answer`,
@@ -54,7 +54,7 @@ export function explain(problem: HostProblem, host: Host, retries = true): Expla
     case 'routeElsewhere':
       return {
         title: `${name} didn’t answer`,
-        todo: `From anywhere, the SSH port in Settings leads to another server. Set the right one in Floti on ${name}, under Hosts.`
+        todo: `The SSH port set in Floti on ${name}, in Settings › Hosts, leads to another server.`
       }
     case 'hostKeyChanged':
       return {
@@ -82,7 +82,7 @@ export function explain(problem: HostProblem, host: Host, retries = true): Expla
     case 'signingFailed':
       return { title: 'This phone couldn’t use its key', todo: 'Unlock it, then try again.', reason: problem.reason }
     case 'hostClosed':
-      return { title: `Floti stopped on ${name}`, todo: 'It connects again when Floti runs there.' }
+      return { title: `Floti stopped on ${name}`, todo: 'Open it there.' }
     case 'lost':
       return { title: `Lost the connection to ${name}`, todo: 'Reconnecting.', reason: problem.reason }
     case 'failed':

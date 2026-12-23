@@ -2,14 +2,14 @@ import { useIsFocused } from '@react-navigation/native'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { type LayoutChangeEvent, Pressable, ScrollView, type ScrollViewInstance, View } from 'react-native'
 import { Icon } from '../components/Icon'
-import { STATE_TONES, STATE_WORDS } from '../components/Marks'
+import { STATE_WORDS, StateDot } from '../components/Marks'
 import { Text } from '../components/Text'
 import { useStore } from '../hosts'
 import { familyOf } from '../hosts/family'
 import { calledOf } from '../hosts/home'
 import { useOpenInFamily } from '../navigation/family'
 import type { HostRuntime, HostSession } from '../runtime/types'
-import { makeStyles, radius, space, TOUCH, useReducedMotion, useTheme } from '../theme'
+import { makeStyles, radius, space, TOUCH, useReducedMotion } from '../theme'
 
 interface FamilyStripProps {
   runtime: HostRuntime
@@ -59,10 +59,8 @@ interface ChipProps {
 
 function Chip({ session, current, live, onPress }: ChipProps) {
   const styles = useStyles()
-  const { colors } = useTheme()
   const isCommand = session.command !== null
   const name = calledOf(session)
-  const tone = STATE_TONES[session.state]
   return (
     <Pressable
       accessibilityRole="button"
@@ -76,7 +74,7 @@ function Chip({ session, current, live, onPress }: ChipProps) {
           {isCommand ? (
             <Icon name="terminal" size={14} tone="fgMuted" />
           ) : (
-            tone && <View style={[styles.dot, { backgroundColor: colors[tone] }]} />
+            <StateDot session={session} />
           )}
           <Text size="small" tone={current ? 'fg' : 'fgMuted'} mono={isCommand} numberOfLines={1} style={styles.name}>
             {name}
@@ -148,6 +146,5 @@ const useStyles = makeStyles(({ colors }) => ({
   },
   current: { borderColor: colors.borderStrong, backgroundColor: colors.surfaceRaised },
   pressed: { backgroundColor: colors.hover },
-  dot: { width: 6, height: 6, borderRadius: 3 },
   name: { flexShrink: 1 }
 }))

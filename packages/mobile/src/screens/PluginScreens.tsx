@@ -188,7 +188,7 @@ function Page({ plugins, host, state, route, plugin, page, current }: PageOnHost
             <Empty title="This phone can’t show plugin pages">Update Android System WebView, then reopen Floti.</Empty>
           ) : opening === null ? (
             away && kept === null ? (
-              <Empty title="This page isn’t on your phone yet">{`It opens when ${host.name} is back.`}</Empty>
+              <Empty title="This page isn’t on your phone yet">{`${host.name} is not connected.`}</Empty>
             ) : (
               <Loading />
             )
