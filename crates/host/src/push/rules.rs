@@ -44,12 +44,19 @@ pub type Phones = BTreeSet<PublicKey>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Doing {
     Working,
-    /// At its prompt with work of its own still running. It has not finished,
-    /// and works again only in a new turn.
+    /// At its prompt with work of its own still running. Its turn has ended,
+    /// and it works again only in a new one.
     Behind,
     Waiting,
     Idle,
     Failing,
+}
+
+impl Doing {
+    /// It is at its prompt, its turn over.
+    fn rests(self) -> bool {
+        matches!(self, Self::Idle | Self::Behind)
+    }
 }
 
 /// One running session as a pass found it.
@@ -239,15 +246,15 @@ impl Rules {
                 continue;
             }
             let was = mark.now.doing;
-            if doing != Doing::Idle && !matches!(was, Some(Doing::Working | Doing::Waiting)) {
+            if !doing.rests() && !matches!(was, Some(Doing::Working | Doing::Waiting)) {
                 mark.began = now.since.unwrap_or(self.looked);
             }
             let already =
                 std::mem::take(&mut mark.unseen) && now.since.is_none_or(|since| since < started);
             let news = match doing {
                 Doing::Waiting if !already => Some(PushKind::NeedsYou),
-                // From waiting to idle, the person who was asked broke it off.
-                Doing::Idle if matches!(was, Some(Doing::Working | Doing::Behind)) => {
+                // From waiting to rest, the person who was asked broke it off.
+                Doing::Idle | Doing::Behind if was == Some(Doing::Working) => {
                     Some(PushKind::Finished)
                 }
                 _ => None,
@@ -517,13 +524,14 @@ impl Mark {
 }
 
 /// Whether `now` is the same turn, wait or rest as `before`, and not another
-/// of its kind.
+/// of its kind. The end of what ran on behind a turn is more of the same rest.
 fn goes_on(before: &Now, now: &Now) -> bool {
     let same_time = match (before.since, now.since) {
         (Some(before), Some(now)) => before == now,
         _ => true,
     };
-    before.doing == now.doing
+    let rests = |now: &Now| now.doing.is_some_and(Doing::rests);
+    (before.doing == now.doing || rests(before) && rests(now))
         && match (now.doing, &before.prompt, &now.prompt) {
             (Some(Doing::Waiting), Some(before), Some(now)) => before.id == now.id,
             (Some(Doing::Waiting), _, _) => same_time,
@@ -931,6 +939,33 @@ mod tests {
         assert!(world.sees(asks("c", 7)).is_empty());
         world.sees(does(Doing::Working, 8));
         assert_eq!(world.sees(asks("d", 9)), needs_you("Wants to run do d"));
+    }
+
+    #[test]
+    fn a_turn_ends_though_work_of_its_own_runs_on_and_the_end_of_that_is_no_news() {
+        let mut world = World::new(Some(Doing::Working));
+        let finished = |text| told(&[1, 2], PushKind::Finished, Some(text));
+        assert_eq!(world.sees(does(Doing::Behind, 2)).len(), 1, "a read");
+        // The work may end while the turn's last text is still looked for.
+        assert!(world.sees(does(Doing::Idle, 3)).is_empty());
+        assert_eq!(world.text(1, "It runs."), finished("It runs."));
+        assert!(world.sees(does(Doing::Behind, 4)).is_empty());
+        assert!(world.sees(does(Doing::Idle, 5)).is_empty());
+
+        // Work that wakes the agent begins a turn, which ends as any does.
+        world.sees(does(Doing::Working, 6));
+        world.sees(does(Doing::Behind, 7));
+        assert_eq!(world.text(3, "Watching."), finished("Watching."));
+        assert_eq!(world.sees(does(Doing::Working, 8)), gone());
+        let read = world.sees(does(Doing::Idle, 9));
+        assert_eq!(read, [Said::Read { turn: 5, from: 8 }]);
+        assert_eq!(world.text(5, "It passed."), finished("It passed."));
+
+        // Broken off at a question, it has finished nothing.
+        world.sees(does(Doing::Working, 10));
+        world.sees(asks("a", 11));
+        assert_eq!(world.sees(does(Doing::Behind, 12)), gone());
+        assert!(world.sees(does(Doing::Idle, 13)).is_empty());
     }
 
     #[test]

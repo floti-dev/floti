@@ -29,7 +29,7 @@
 use std::sync::Arc;
 
 use floti_protocol::Bytes;
-use floti_protocol::channels::common::SessionStatus;
+use floti_protocol::channels::common::{SessionRecord, SessionStatus};
 use floti_protocol::channels::sessions::{
     ClientMessage, ClientMessageState, ENQUEUE_ONCE_LEN, MessageWait, SessionPictureRequest,
 };
@@ -67,6 +67,15 @@ pub(crate) struct ConversationSource {
 }
 
 impl Hosted {
+    /// Session `session`'s row and the name of the agent it runs.
+    ///
+    /// # Errors
+    ///
+    /// A sentence when there is no such session.
+    pub(crate) fn known(&self, session: u64) -> Result<(SessionRecord, String), String> {
+        self.describe(session).ok_or_else(|| unknown(session))
+    }
+
     /// Where session `session`'s conversation is read.
     ///
     /// # Errors

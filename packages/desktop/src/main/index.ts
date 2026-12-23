@@ -56,7 +56,7 @@ import {
   type BrowserHost
 } from './browser'
 import { createBrowserMcp, type BrowserMcpHost } from './browser-mcp'
-import { createLastUse } from './lastUse'
+import { createLastUse, followInput } from './lastUse'
 import { createMenuLayer } from './menuLayer'
 import { browserAvailability, readAppArmorRestricts, withBrowserAvailability } from './browser-sandbox'
 import { installIpcRecorder } from './ipc-recorder'
@@ -800,9 +800,7 @@ function startApp(options: AppOptions = {}): void {
       emit(win, 'browser:pointerCommand', { command, at: { x: pointer.x - content.x, y: pointer.y - content.y } })
     })
     shellWindow.on('focus', () => lastUse.front())
-    // Before the page has them, so a plugin's frame counts as well.
-    shellWindow.webContents.on('before-input-event', (_event, input) => lastUse.input(input.type))
-    shellWindow.webContents.on('before-mouse-event', (_event, mouse) => lastUse.input(mouse.type))
+    followInput(shellWindow.webContents, (type) => lastUse.input(type))
 
     shellWindow.on('resize', scheduleBoundsPersist)
     shellWindow.on('move', scheduleBoundsPersist)

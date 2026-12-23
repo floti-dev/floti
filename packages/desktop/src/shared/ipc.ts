@@ -809,6 +809,9 @@ export interface BrowserOpened {
 /** How many browser tabs may be open at once. `window.open` is capped by it. */
 export const BROWSER_TABS_MAX = 10
 
+/** How often it is said that Floti is used in the window (`window:used`), and how long that holds for a host that connects. */
+export const USED_EVERY_MS = 60_000
+
 /**
  * What opening a desktop page's own connection to a host answered: main started
  * a bridge for the page, whose frames travel on `hostLink:*` under this
@@ -2218,7 +2221,8 @@ export interface IpcEvents {
   'power:resumed': null
   /**
    * Somebody is using Floti in this window: a key, a press or the wheel, while it is in front. At most once a minute,
-   * and at once when it came to the front (`main/lastUse.ts`). The window tells every host it is connected to.
+   * and at once when it came to the front (`main/lastUse.ts`). The window tells every host it is connected to, and one
+   * that connects within `USED_EVERY_MS`.
    */
   'window:used': null
   /**

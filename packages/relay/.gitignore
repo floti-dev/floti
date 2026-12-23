@@ -1,4 +1,4 @@
-# Wrangler's local state, and the files it would read a secret from.
-/.wrangler/
+# What cf builds and its local state, and the files it would read a secret from.
+/.cloudflare/
 .dev.vars*
 .env*

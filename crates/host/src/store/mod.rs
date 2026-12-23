@@ -17,10 +17,11 @@ mod tests;
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 pub use migrations::{MIGRATIONS, Migration, MigrationOutcome};
 
@@ -38,6 +39,7 @@ pub struct Store {
     conn: Connection,
     file: PathBuf,
     migrations: MigrationOutcome,
+    prompts_taken: Arc<AtomicU64>,
 }
 
 impl Store {
@@ -59,6 +61,7 @@ impl Store {
             conn,
             file,
             migrations,
+            prompts_taken: Arc::default(),
         })
     }
 
@@ -70,6 +73,17 @@ impl Store {
     /// What opening it applied.
     pub fn migrations(&self) -> &MigrationOutcome {
         &self.migrations
+    }
+
+    /// How many times prompts were taken out of the history index since it
+    /// opened: until this moves, the index has only gained rows.
+    pub fn prompts_taken(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.prompts_taken)
+    }
+
+    /// Prompts were taken out of the history index.
+    pub fn took_prompts(&self) {
+        self.prompts_taken.fetch_add(1, Ordering::SeqCst);
     }
 
     pub fn connection(&self) -> &Connection {
@@ -134,6 +148,17 @@ pub async fn close_when_released(mut store: Arc<Mutex<Store>>, within: Duration)
 /// Today's pragmas. WAL lets a read go ahead while a write is in flight;
 /// NORMAL syncs at checkpoints, where losing the last transaction to a power
 /// cut costs one rescan.
+/// A connection of its own to the open store's `file`, to read what may take
+/// long without holding the store.
+pub fn reader(file: &Path) -> Result<Connection> {
+    Connection::open_with_flags(
+        file,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .and_then(|conn| conn.busy_timeout(BUSY_TIMEOUT).map(|()| conn))
+    .map_err(|err| Error::path("read", file, io::Error::other(err)))
+}
+
 fn configure(conn: &Connection) -> Result<()> {
     let mode: String = conn
         .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))

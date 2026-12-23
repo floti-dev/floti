@@ -66,6 +66,7 @@
 
 pub mod argv;
 pub mod catalogs;
+mod commands;
 mod config;
 pub mod history;
 pub mod hook;
@@ -99,6 +100,7 @@ use super::{
     TestedVersions, ToolRule, Transcript, Version, VersionCheck,
 };
 use crate::agent::ask;
+use crate::agent::commands::AgentCommands;
 use crate::agent::live::{LiveConversations, RecordReader};
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{Native as NativeShell, ShellFamily};
@@ -754,6 +756,10 @@ impl AgentBackend for CodexBackend {
     }
 
     fn config(&self) -> Option<&dyn ConfigSource> {
+        Some(self)
+    }
+
+    fn commands(&self) -> Option<&dyn AgentCommands> {
         Some(self)
     }
 }

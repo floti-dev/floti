@@ -1,18 +1,19 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { FakeConnection, fakeReach, reconnectingReach, unusableReach } from '../../../../../test/fake-connection'
 import { CLAUDE_CODE_BACKEND } from '../../../../shared/host/backend'
 import { HostRefusedError, type HostConnection } from '../../../../shared/host/client'
 import type * as P from '../../../../shared/host/protocol'
-import type {
-  EventChannel,
-  EventPayload,
-  DesktopBridge,
-  RequestChannel,
-  RequestPayload,
-  RequestResult,
-  SendChannel,
-  SendPayload,
-  SessionConfirmRequest
+import {
+  USED_EVERY_MS,
+  type EventChannel,
+  type EventPayload,
+  type DesktopBridge,
+  type RequestChannel,
+  type RequestPayload,
+  type RequestResult,
+  type SendChannel,
+  type SendPayload,
+  type SessionConfirmRequest
 } from '../../../../shared/ipc'
 import type { HostAdapter } from './router'
 import { HOST_UNUSABLE_FOR_ACTIONS } from './link'
@@ -495,6 +496,27 @@ describe('sessions over the window’s own connection', () => {
       await ask(adapters, 'session:list')
       bridge.push('window:used', null)
       expect(connection.payloads('client:used')).toEqual(told)
+    }
+  })
+
+  it('tells a host that connects within a minute of a use, and none that connects later', async () => {
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      for (const [after, told] of [
+        [USED_EVERY_MS - 1, [null]],
+        [USED_EVERY_MS, []]
+      ] as const) {
+        const { adapters, connection, bridge } = world({
+          connection: new FakeConnection(['terminal', 'desktop'], { major: 4, minor: 21 })
+        })
+        clock.mockReturnValue(1_000)
+        bridge.push('window:used', null)
+        clock.mockReturnValue(1_000 + after)
+        await ask(adapters, 'session:list')
+        expect(connection.payloads('client:used')).toEqual(told)
+      }
+    } finally {
+      clock.mockRestore()
     }
   })
 

@@ -23,6 +23,7 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use floti_protocol::BackendId;
 use floti_protocol::channels::workspace::{
     ConfigScope, ConfigScopeKind, ConfigTree, EffectiveView, EffectiveViewRequest,
 };
@@ -56,10 +57,12 @@ pub struct AgentConfig {
     pub own_commands: Vec<String>,
 }
 
-/// Claude Code with its config folder under `dirs`, for this module's tests;
-/// nothing here runs it.
+/// Claude Code with its config folder under `dirs`, for tests that
+/// read it and never run it.
 #[cfg(test)]
-fn test_backend(dirs: &crate::testkit::TestDirs) -> crate::agent::claude_code::ClaudeCodeBackend {
+pub(crate) fn test_backend(
+    dirs: &crate::testkit::TestDirs,
+) -> crate::agent::claude_code::ClaudeCodeBackend {
     use crate::agent::claude_code::{ClaudeCodeBackend, ClaudeCodeSettings};
     let config_dir = dirs.home.join(".claude");
     std::fs::create_dir_all(&config_dir).unwrap();
@@ -189,18 +192,25 @@ impl ConfigReader {
     /// launch on the agent the request names would be given it (the first
     /// with config files when it names none).
     pub fn effective(&self, request: &EffectiveViewRequest) -> Result<EffectiveView, String> {
-        let agent = self.agents.agent(request.backend.as_ref())?;
-        let input = match request.profile_id {
+        // Which agent is settled first: one that is not here is what is wrong.
+        self.agents.agent(request.backend.as_ref())?;
+        self.view(request.backend.as_ref(), &self.composition(request)?)
+    }
+
+    /// What `request` asks a view of: its profile as it is saved now, or
+    /// its folder and overlays.
+    pub fn composition(&self, request: &EffectiveViewRequest) -> Result<EffectiveInput, String> {
+        match request.profile_id {
             Some(id) => {
                 let profile = self
                     .profile(id)?
                     .ok_or_else(|| "That profile no longer exists.".to_owned())?;
-                EffectiveInput {
+                Ok(EffectiveInput {
                     cwd: profile.root,
                     overlays: profile.overlays,
                     profile_id: Some(profile.id),
                     profile_name: Some(profile.name),
-                }
+                })
             }
             None => {
                 let cwd = request.cwd.as_deref().map(str::trim).unwrap_or_default();
@@ -210,18 +220,28 @@ impl ConfigReader {
                             .to_owned(),
                     );
                 }
-                EffectiveInput {
+                Ok(EffectiveInput {
                     cwd: PathBuf::from(cwd),
                     overlays: request.overlays.iter().map(PathBuf::from).collect(),
                     profile_id: None,
                     profile_name: None,
-                }
+                })
             }
-        };
+        }
+    }
+
+    /// The effective view of `input` on `backend`, the first agent with
+    /// config files when none is named.
+    pub fn view(
+        &self,
+        backend: Option<&BackendId>,
+        input: &EffectiveInput,
+    ) -> Result<EffectiveView, String> {
+        let agent = self.agents.agent(backend)?;
         agent
             .backend
             .config()
-            .and_then(|source| source.effective_view(&input))
+            .and_then(|source| source.effective_view(input))
             .ok_or_else(|| {
                 format!(
                     "{} has no config files Floti can read.",

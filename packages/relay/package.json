@@ -12,13 +12,16 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "wrangler deploy --dry-run --outdir dist"
+    "cf": "node --env-file=cf.env node_modules/cf/bin/cf",
+    "build": "pnpm cf deploy --dry-run"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.2.3",
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@cloudflare/workers-types": "^5.20261217.1",
+    "cf": "1.4.0",
     "typescript": "6.0.3",
-    "vitest": "^5.1.2",
-    "wrangler": "^4.177.0"
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   }
 }

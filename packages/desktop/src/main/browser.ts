@@ -314,6 +314,13 @@ interface View {
    */
   agentInput: number
   /**
+   * How many wheel events an agent's scrolls still have to raise. Electron
+   * hands Chromium each wheel sent with `sendInputEvent` as two, its begin and
+   * its end, and the second is raised after the call returns (measured on
+   * 43.8.10), with nothing on it that tells it from a person's.
+   */
+  agentWheels: number
+  /**
    * Set while the page has the whole screen (`requestFullscreen`): what sizes
    * the view to the window, kept so it can be unhooked from the window's
    * `resize` when the page lets go.
@@ -1268,6 +1275,7 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       openerEnded: false,
       sharedWith: null,
       agentInput: 0,
+      agentWheels: 0,
       fullscreen: null,
       placed: null,
       icon: null,
@@ -1531,6 +1539,13 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       if (entry.agentInput > 0) return
       options.onPageInput?.(mouse.type)
       if (mouse.type === 'mouseDown') options.onPagePress?.()
+    })
+
+    // The wheel raises neither event above.
+    wc.on('input-event', (_event, input) => {
+      if (input.type !== 'mouseWheel') return
+      if (entry.agentWheels > 0) entry.agentWheels -= 1
+      else options.onPageInput?.(input.type)
     })
 
     wc.on('enter-html-full-screen', () => enterFullscreen(entry))
@@ -2466,6 +2481,8 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
       if (live === null) return
       const at = { x: Math.round(x), y: Math.round(y) }
       const wc = live.wc
+      // Bounded, so that wheels a page never took leave few of the user's unread.
+      live.entry.agentWheels = Math.min(live.entry.agentWheels + 2, AGENT_WHEELS_MAX)
       // The pointer goes there first: a wheel scrolls what is under it.
       asAgent(live.entry, () => {
         wc.sendInputEvent({ type: 'mouseMove', ...at })
@@ -2528,6 +2545,9 @@ export function createBrowserHost(options: BrowserHostOptions): BrowserHost {
   app.once('will-quit', () => hosts.delete(host))
   return host
 }
+
+/** The most wheel events of an agent's that are waited for in one page. */
+const AGENT_WHEELS_MAX = 20
 
 /**
  * Long enough for the page to have run its handler.

@@ -26,7 +26,7 @@ import {
 } from '../../../../shared/host/records'
 import { createHostResources } from '../../../../shared/host/resources'
 import { createTerminalStreams } from '../../../../shared/host/streams'
-import type { DesktopBridge, SessionConfirmRequest, StartSessionRequest } from '../../../../shared/ipc'
+import { USED_EVERY_MS, type DesktopBridge, type SessionConfirmRequest, type StartSessionRequest } from '../../../../shared/ipc'
 import { createLocalEvents } from './events'
 import { forAction, type HostReach } from './history'
 import type { HostAdapter } from './router'
@@ -340,13 +340,25 @@ export function createSessionsAdapters(deps: SessionsAdapterDeps): SessionsAdapt
   deps.front.onChange(sendFocus)
 
   // Whether its user's phones are told of sessions turns on where Floti was last used.
-  own.on('window:used', () => {
+  // A host that is not connected then is told as it connects, while that is still so.
+  let untold: number | null = null
+  const tellUse = (): void => {
     const connection = current
-    if (connection === null || !hearsOfUse(connection.welcome.protocol)) return
-    connection.request('client:used', null).catch((error: unknown) => {
-      log(`host: client:used was not taken (${(error as Error).message})`)
-    })
+    const at = untold
+    if (connection === null || at === null || !hearsOfUse(connection.welcome.protocol)) return
+    if (Math.abs(Date.now() - at) >= USED_EVERY_MS) return
+    connection.request('client:used', null).then(
+      () => {
+        if (untold === at) untold = null
+      },
+      (error: unknown) => log(`host: client:used was not taken (${(error as Error).message})`)
+    )
+  }
+  own.on('window:used', () => {
+    untold = Date.now()
+    tellUse()
   })
+  link.onConnected(tellUse)
 
   // Questions asked in the window, each answered once, by the id it was asked
   // with. `keep` is the quit question's Quit and keep sessions running.

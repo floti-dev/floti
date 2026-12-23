@@ -2,7 +2,7 @@ import type * as main from './index'
 
 declare global {
   namespace Cloudflare {
-    /** What wrangler.jsonc binds. */
+    /** What cloudflare.config.ts binds. */
     interface Env {
       /** The Firebase service account's JSON, as Google's console gives it. */
       FCM_SERVICE_ACCOUNT: string

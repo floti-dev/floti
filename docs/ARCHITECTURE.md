@@ -460,9 +460,10 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   has Only when it needs me in place of Every response. A lower level takes away
   what it leaves out.
 - Each activity pass goes through `rules.rs`: a session that starts to wait
-  needs its user, and one that went from working to idle has finished, once the
-  work it left running has ended too. What was
-  already so when the host started is not told.
+  needs its user, and one whose turn ends has finished, also with work of its
+  own still running in the background. That work's end tells nothing more, and a
+  turn it wakes the agent for ends as any other. What was already so when the
+  host started is not told.
 - Phones are told only while Floti was last used on one of them, or on nothing
   yet. Each device says so on `client:used`: a phone when the app comes to the
   front, a computer with a key, a press or the wheel in Floti's window while it
@@ -609,6 +610,18 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   one a client is not shown whole have no answers, and are answered in the
   terminal, as is every prompt in doubt. What a prompt says is never logged and
   reaches no agent tool.
+- `session:commands` answers what a session takes behind a `/`, best first
+  (`server/features/commands.rs`): what its user types most, by how often and
+  how lately, then the agent's built-in commands, then the rest A to Z. Each
+  backend declares its CLI's own commands and which open a screen in the
+  terminal (`agent/<backend>/commands.rs`), taken from the CLI's reference for
+  the versions Floti is tested with; its files add theirs, less a skill marked
+  as not for the user. A command's aliases are answered with it, and a use by
+  one is its own. Uses are counted from the history index and the texts sent
+  through Floti (`history/command_use.rs`), which keeps and gives out only the
+  names of commands it was asked about. The counts are kept, and a request reads
+  only the rows added since, on a connection of its own; they are begun again
+  once a history pass has taken prompts out.
 - A session has one size, which its clients share (`session/sizes.rs`): the one
   a client last asked for with `session:takeSize`, else that of the last to
   type of the clients attached, else that of the last whose terminal reported

@@ -1,5 +1,8 @@
+import { EventEmitter } from 'node:events'
 import { describe, expect, it } from 'vitest'
-import { createLastUse, USED_EVERY_MS } from './lastUse'
+import type { WebContents } from 'electron'
+import { USED_EVERY_MS } from '../shared/ipc'
+import { createLastUse, followInput } from './lastUse'
 
 function world() {
   const state = { at: 1_000, inFront: true, used: 0 }
@@ -24,6 +27,20 @@ describe('the last use of Floti on this computer', () => {
     state.at += 1
     use.input('mouseWheel')
     expect(state.used).toBe(2)
+  })
+
+  it('is read from a window’s keys, presses and wheel, each once', () => {
+    const contents = new EventEmitter()
+    const heard: string[] = []
+    followInput(contents as unknown as WebContents, (type) => heard.push(type))
+    // As Electron raises them: every event as an `input-event`, and all but the wheel as another before it.
+    contents.emit('before-input-event', {}, { type: 'keyDown' })
+    contents.emit('input-event', {}, { type: 'rawKeyDown' })
+    contents.emit('before-mouse-event', {}, { type: 'mouseDown' })
+    contents.emit('input-event', {}, { type: 'mouseDown' })
+    contents.emit('input-event', {}, { type: 'mouseWheel' })
+    contents.emit('input-event', {}, { type: 'gestureScrollBegin' })
+    expect(heard).toEqual(['keyDown', 'mouseDown', 'mouseWheel'])
   })
 
   it('is said at once with input after the window came to the front, and not by its coming there', () => {

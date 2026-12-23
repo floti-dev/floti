@@ -22,6 +22,7 @@ use floti_host::testkit::{PATIENCE, RunningHost, TestClient, TestDirs};
 use floti_protocol::BackendId;
 use floti_protocol::channel::to_payload;
 use floti_protocol::channels::host::HostStopReason;
+use floti_protocol::channels::sessions::{HostSessionKey, SessionCommands};
 use floti_protocol::channels::workspace::{
     ConfigFileKind, ConfigScopeKind, ConfigScopeRef, EffectiveViewRequest, ListConfigScopes,
     McpScope, ReadConfigTree, ReadEffectiveView, SettingsLayerKind,
@@ -663,5 +664,75 @@ async fn a_host_whose_agents_have_no_config_files_says_so_on_every_config_channe
     for refused in [scopes, tree, view] {
         assert_eq!(refused.message, NO_AGENT_CONFIG, "{refused:?}");
     }
+    served.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_client_reads_the_commands_a_session_takes_with_the_most_used_first() {
+    let served = Served::start();
+    let db = served.db();
+    let profile = add_profile(&db, "Work", &served.project, &[&served.other]);
+    put(
+        &served.other.join(".claude/skills/tidy/SKILL.md"),
+        "---\nname: tidy\ndescription: Tidies up.\n---\n",
+    );
+    put(
+        &served.project.join(".claude/skills/quiet-facts/SKILL.md"),
+        "---\nname: quiet-facts\nuser-invocable: false\n---\n",
+    );
+    let session = |backend: &str, profile: Option<u64>| {
+        db.execute(
+            "INSERT INTO sessions (name, cwd, argv, status, backend, profile_id) \
+             VALUES ('s', ?1, '[]', 'exited', ?2, ?3)",
+            rusqlite::params![
+                served.project.display().to_string(),
+                backend,
+                profile.map(|id| i64::try_from(id).unwrap())
+            ],
+        )
+        .unwrap();
+        db.last_insert_rowid()
+    };
+    let at_work = session("claude-code", Some(profile));
+    let orphaned = session("claude-code", Some(profile + 7));
+    let shell = session("shell", None);
+    db.execute(
+        "INSERT INTO agent_messages (child_session_id, text, delivered_at) \
+         VALUES (?1, '/someone-else:tidy the kitchen', strftime('%Y-%m-%dT%H:%M:%fZ','now')), \
+                (?1, '/continue', strftime('%Y-%m-%dT%H:%M:%fZ','now', '-9 days'))",
+        [at_work],
+    )
+    .unwrap();
+
+    let mut client = served.client().await;
+    let key = |id: i64| HostSessionKey {
+        host_session_id: u64::try_from(id).unwrap(),
+    };
+    let commands = client
+        .request::<SessionCommands>(&key(at_work))
+        .await
+        .unwrap();
+    assert_eq!(commands[0].name, "someone-else:tidy");
+    assert_eq!(commands[0].description.as_deref(), Some("Tidies up."));
+    assert!(commands[1].name == "resume" && commands[1].opens_screen);
+    assert_eq!(commands[1].aliases, ["continue"], "and was typed by it");
+    assert_eq!(commands[2].name, "add-dir", "then the built-in ones");
+    assert!(commands.iter().all(|one| !one.name.contains("quiet-facts")));
+
+    // Its profile is gone, so its folder says, with none of the overlays.
+    let commands = client
+        .request::<SessionCommands>(&key(orphaned))
+        .await
+        .unwrap();
+    assert_eq!(commands[0].name, "resume");
+
+    for (id, why) in [(shell, "no commands"), (9_999, "No session 9999")] {
+        let refused = client
+            .request::<SessionCommands>(&key(id))
+            .await
+            .unwrap_err();
+        assert!(refused.message.contains(why), "{refused:?}");
+    }
+    drop(db);
     served.stop().await;
 }

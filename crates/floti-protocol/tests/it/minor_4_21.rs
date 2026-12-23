@@ -1,7 +1,7 @@
 //! A client on 4.20 and a host on 4.21 talk as before: protocol 4.21 adds a
 //! phone's registration for messages, the relay they go through, what a phone is
-//! told of each session, the device last used and a mark that makes a queued text safe to send again,
-//! and changes nothing else.
+//! told of each session, the device last used, a mark that makes a queued text safe
+//! to send again and the commands a session takes, and changes nothing else.
 
 use floti_protocol::channel::{from_payload, to_payload};
 use floti_protocol::channels::common::{NotifyLevel, SessionNotifyLevel};
@@ -27,7 +27,8 @@ fn record_text(version: ProtocolVersion) -> String {
 }
 
 #[test]
-fn protocol_4_21_adds_registrations_levels_the_last_used_and_once_and_changes_nothing_else() {
+fn protocol_4_21_adds_registrations_levels_the_last_used_once_and_commands_and_changes_nothing_else()
+ {
     assert!(PROTOCOL_VERSION >= V4_21);
     let differences = differences(&record_text(V4_20), &record_text(V4_21)).unwrap();
     let named = |part: Part, change: Change| {
@@ -45,6 +46,7 @@ fn protocol_4_21_adds_registrations_levels_the_last_used_and_once_and_changes_no
             "client:used",
             "push:register",
             "push:unregister",
+            "session:commands",
             "session:setNotify"
         ]
     );
@@ -54,6 +56,7 @@ fn protocol_4_21_adds_registrations_levels_the_last_used_and_once_and_changes_no
             "NotifyLevel",
             "PushAddress",
             "PushRegistration",
+            "SessionCommand",
             "SessionNotifyLevel",
             "SetNotifyRequest"
         ]
@@ -68,7 +71,7 @@ fn protocol_4_21_adds_registrations_levels_the_last_used_and_once_and_changes_no
             "SessionRecord"
         ]
     );
-    assert_eq!(differences.len(), 13);
+    assert_eq!(differences.len(), 15);
 }
 
 #[test]
