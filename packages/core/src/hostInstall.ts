@@ -191,18 +191,18 @@ export function describeUnsettledUpdate(ended: UnsettledUpdate, host: string): {
   if (ended === 'upToDate') {
     return {
       title: `The Floti host on ${host} is up to date on its channel`,
-      fix: `Nothing was replaced and no session ended. To use the host version included with this app instead, install it on ${host}.`
+      fix: `To use this app’s version instead, install it on ${host}.`
     }
   }
   if (ended === 'stoppedWaiting') {
     return {
       title: `Floti stopped waiting for the update on ${host}`,
-      fix: `The update may still be running. Check the version in Settings > Hosts when ${host} reconnects.`
+      fix: `The update may still be running. Check the version in Settings › Hosts when ${host} reconnects.`
     }
   }
   return {
     title: `Floti couldn’t confirm the update on ${host}`,
-    fix: `Check the version in Settings > Hosts. To see all of the update’s output, run floti update in a terminal on ${host}.`
+    fix: `Check the version in Settings › Hosts, or run floti update in a terminal on ${host}.`
   }
 }
 
@@ -232,7 +232,7 @@ export function parseProtocol(text: string): ProtocolVersionNumbers | null {
  * computer whose floti is older than this desktop's, naming both versions.
  */
 export function olderHostSentence(name: string, hostVersion: string, carriedVersion: string): string {
-  return `The Floti host on ${name} is version ${hostVersion}. This app includes ${carriedVersion}.`
+  return `${name} runs host ${hostVersion}. This app includes ${carriedVersion}.`
 }
 
 /**
@@ -246,13 +246,13 @@ export function flotiUpdateWorkingLine(name: string, offer: InstallOffer): strin
   const from = offer.found === null ? '' : ` from ${offer.found.version}`
   const to =
     offer.updatesTo !== undefined && offer.updatesTo !== null
-      ? `${offer.updatesTo}, the newest on its channel`
-      : 'the newest on its channel'
+      ? offer.updatesTo
+      : 'the newest version'
   const ends =
     offer.sessions !== null && offer.sessions > 0
-      ? `, ending ${String(offer.sessions)} session${offer.sessions === 1 ? '' : 's'}, which are offered back when it starts`
+      ? `, ending ${String(offer.sessions)} session${offer.sessions === 1 ? '' : 's'}`
       : ''
-  return `Updating the Floti host on ${name}${from} to ${to}${ends}…`
+  return `Updating the host on ${name}${from} to ${to}${ends}…`
 }
 
 /**
@@ -413,30 +413,28 @@ export function hostUpdatePlan(
   target: { path: string; versionLine: string | null },
   clientProtocol: ProtocolVersionNumbers
 ): HostUpdatePlan {
-  const ours = formatProtocol(clientProtocol)
   if (refused?.update === 'client') {
     return {
       kind: 'cannot',
-      sentence: `The host on this computer speaks protocol ${formatProtocol(refused.host)}, newer than this Floti desktop (${ours}), so restarting it would not help. Update the Floti desktop app on this computer.`
+      sentence: 'This PC’s host is newer than this Floti desktop. Update Floti desktop.'
     }
   }
   const found = target.versionLine === null ? null : parseVersionLine(target.versionLine)
   if (found === null) {
-    const why = target.versionLine === null ? 'could not be run to say' : 'did not say'
     return {
       kind: 'cannot',
-      sentence: `Floti did not restart the host on this computer: the floti at ${target.path} ${why} which protocol it speaks.`
+      sentence: `Floti did not restart this PC’s host, because it could not read the version of ${target.path}.`
     }
   }
   const judged = judgeProtocol(found.protocolNumbers, clientProtocol)
   if (judged === 'ok') return { kind: 'restart', to: found.version }
-  const named = `Floti did not restart the host on this computer: the floti at ${target.path} is ${found.version} and speaks protocol ${found.protocol}`
+  const named = `Floti did not restart this PC’s host: ${target.path} is ${found.version}`
   return {
     kind: 'cannot',
     sentence:
       judged === 'tooOld'
-        ? `${named}, older than this Floti desktop (${ours}), so a host it starts would refuse it too. Put a floti that speaks protocol ${ours} there.`
-        : `${named}, newer than this Floti desktop (${ours}), so a host it starts would refuse this Floti desktop. Update the Floti desktop app on this computer.`
+        ? `${named}, older than this Floti desktop. Update it there.`
+        : `${named}, newer than this Floti desktop. Update Floti desktop.`
   }
 }
 
@@ -513,22 +511,13 @@ export function welcomedHostUpdatePlan(facts: WelcomedHostFacts): WelcomedHostUp
   return { kind: 'restart', to: target.to }
 }
 
-/** `floti 2.4.0`, or `Floti protocol 2.0` for a side named by its protocol. */
-function sideName(side: string): string {
-  return side.startsWith('protocol ') ? `Floti ${side}` : `floti ${side}`
-}
-
 /** The sentence Settings > Hosts and the status bar's hover say about this PC's host's version, naming both sides. */
 export function localHostVersionsSentence(versions: LocalHostVersions): string {
-  const host = sideName(versions.host)
-  const desktop = sideName(versions.desktop)
+  const { host, desktop } = versions
   if (versions.older === 'desktop') {
-    return `The host on this computer runs ${host}, newer than this Floti desktop (${desktop}), so Floti cannot connect to it. Update the Floti desktop app on this computer.`
+    return `This PC’s host is ${host}, newer than this Floti desktop (${desktop}), so Floti cannot connect. Update Floti desktop.`
   }
-  if (versions.beforeRestart) {
-    return `The host on this computer runs ${host}. This app includes ${desktop}. Restart the host to update it. Your sessions and terminals will stay open.`
-  }
-  return `The host on this computer runs ${host}. This app includes ${desktop}. Restart the host to review which sessions will end before it updates.`
+  return `This PC’s host is ${host}. Restart it to update to ${desktop}.`
 }
 
 /** What restarting this PC's host on the floti this desktop carries does, asked before anything happens. */
@@ -554,8 +543,8 @@ export interface LocalHostRestartOffer {
 
 /** The question before restarting this PC's host, naming what it ends. */
 export function restartHostQuestion(offer: LocalHostRestartOffer, carriedVersion: string): string {
-  if (offer.ends === 0) return `Update the host on this computer to ${carriedVersion}? No session ends.`
-  return `Update the host on this computer to ${carriedVersion} and end ${String(offer.ends)} session${offer.ends === 1 ? '' : 's'}?`
+  if (offer.ends === 0) return `Update this PC’s host to ${carriedVersion}?`
+  return `Update this PC’s host to ${carriedVersion} and end ${String(offer.ends)} session${offer.ends === 1 ? '' : 's'}?`
 }
 
 /** The restart question's confirm button: the danger one only when the restart ends a session. */
@@ -563,17 +552,13 @@ export function restartHostConfirmTone(offer: LocalHostRestartOffer): 'danger' |
   return offer.ends > 0 ? 'danger' : 'primary'
 }
 
-/** What the restart question says beneath it. */
-export function restartHostDetail(offer: LocalHostRestartOffer): string {
+/** What the restart question says beneath it; null when it ends nothing. */
+export function restartHostDetail(offer: LocalHostRestartOffer): string | null {
   if (offer.sessions === null) {
-    return `The host runs Floti ${offer.hostVersion}, from before host restarts could be asked for, so Floti ends its process as a crash would. Sessions and terminals keep running in their tabs and the new host takes them over. Any it can’t take over come back in their own tabs to resume.`
+    return 'Any session or terminal the new host cannot take over ends.'
   }
-  if (offer.ends === 0) {
-    return offer.sessions === 0
-      ? 'No session is running in it. Floti starts the new host and connects to it.'
-      : 'Every session and terminal keeps running, with its screen, and the new host takes them over.'
-  }
-  return `Version ${offer.hostVersion} can’t keep these sessions running during the update. After the restart you get one chance to resume them.`
+  if (offer.ends === 0) return null
+  return `Version ${offer.hostVersion} cannot keep these sessions running.`
 }
 
 /** The version `floti --version` names (`floti 0.1.0`), for a floti too old to have `floti version`. */
@@ -755,7 +740,7 @@ export function chooseSource(options: {
   if (sha256 === undefined) {
     return {
       how: 'none',
-      reason: `Floti ${options.version} has no published host to send, and the host included with this app isn’t for ${system.label}.`
+      reason: `No Floti host ${options.version} is published for ${system.label}.`
     }
   }
   return { how: 'download', file, sha256 }
@@ -794,29 +779,29 @@ export function describeInstallFailure(
   if (step === 'install' && detail.version !== undefined && saysDownloadNotFound(detail.said ?? detail.lastLine ?? '')) {
     return {
       title: `The Floti host ${detail.version} has no published build to download`,
-      fix: 'Update the Floti desktop app on this computer, then try again.'
+      fix: 'Update Floti desktop, then try again.'
     }
   }
   if (step === 'update') {
     return {
       title: `The host update failed on ${host}`,
-      fix: `Nothing is replaced until every download has passed its checks, and its sessions keep running. To see all of the update’s output, run floti update in a terminal on ${host}, then try again.`
+      fix: `Run floti update in a terminal on ${host} to see why.`
     }
   }
   if (step === 'stop') {
     return {
       title: `Floti could not stop the host on ${host} for the update`,
-      fix: `Nothing was replaced and its sessions are still running. Try again, or run floti update-stop --stop on ${host}.`
+      fix: `Try again, or run floti update-stop --stop on ${host}.`
     }
   }
   if (step === 'setup') {
     return {
       title: `The Floti host is installed on ${host}, but its setup failed`,
-      fix: `To see all of the setup’s output, run floti setup in a terminal on ${host}, then try again.`
+      fix: `Run floti setup in a terminal on ${host} to see why, then try again.`
     }
   }
   return {
     title: `Installing the Floti host on ${host} failed`,
-    fix: `Nothing replaced the host that was there. Check that ${folder} on ${host} can be written to, then try again.`
+    fix: `Check that ${folder} on ${host} can be written to, then try again.`
   }
 }

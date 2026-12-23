@@ -87,7 +87,7 @@ export function PluginFrame({ spec, pluginName, onOpenSettings, className }: Plu
 export function PluginsUnavailable({ reason, className }: { reason: string; className?: string | undefined }): JSX.Element {
   return (
     <div data-plugins-unavailable className={cn('bg-surface', className)}>
-      <EmptyState name="plugins-unavailable" icon={<WarnIcon width={18} height={18} />} title="The local host could not be reached">
+      <EmptyState name="plugins-unavailable" icon={<WarnIcon width={18} height={18} />} title="Could not reach this PC’s host">
         {reason}
       </EmptyState>
     </div>

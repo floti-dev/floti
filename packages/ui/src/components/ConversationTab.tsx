@@ -286,8 +286,6 @@ export function ConversationTab(props: ConversationTabProps): JSX.Element {
             <span title={conversation.capturedAt}>archived {historyMoment(Date.parse(conversation.capturedAt))}</span>
           </>
         )}
-        <span className="flex-1" />
-        <span>Opened from History · Ctrl+H</span>
       </footer>
     </div>
   )
@@ -309,7 +307,7 @@ function Family({
   if ('error' in family) {
     return (
       <p role="alert" data-conversation-family className="mb-3.5 text-[12px] text-danger">
-        What it started could not be read: {family.error}
+        Could not load the sessions it started. {family.error}
       </p>
     )
   }
@@ -403,8 +401,8 @@ function Body({
   if (conversation === null || conversation.state !== 'archived') {
     const why =
       conversation?.state === 'evicted'
-        ? 'Floti dropped this conversation to stay under the limit in Settings › Archive. What you typed is kept.'
-        : 'Floti has no archive of this conversation. What you typed is kept.'
+        ? 'Deleted to stay under the limit in Settings › Archive. Only what you typed is left.'
+        : 'Not archived. Only what you typed is left.'
     return (
       <div className="flex flex-col gap-3">
         <p className="text-[12px] text-fg-muted">{why}</p>

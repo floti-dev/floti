@@ -31,12 +31,12 @@ describe('the peek', () => {
     const dialog = screen.getByRole('dialog', { name: 'reviewer' })
     expect(within(dialog).getByText('working').getAttribute('data-peek-state')).toBe('working')
     const facts = dialog.querySelector('dl')
-    expect(facts?.textContent).toBe('RolereviewerFolderflotiBranchmainModeplan')
+    expect(facts?.textContent).toBe('RolereviewerFolderflotiBranchmainPermissionsplan')
     expect(within(dialog).getByText('floti').getAttribute('title')).toBe('C:\\work\\floti')
     expect(within(dialog).getByTestId('screen')).toBeTruthy()
     const report = dialog.querySelector('[data-peek-report]')
     expect(report?.textContent).toBe('Last report · doneReviewed the diff; two nits.')
-    expect(within(dialog).getByText('Preview only. Open it as a tab to type.')).toBeTruthy()
+    expect(within(dialog).getByText('Open it as a tab to type.')).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: 'Stop' })).toBeTruthy()
     expect(within(dialog).getByRole('button', { name: 'Open as tab' })).toBeTruthy()
   })
@@ -44,7 +44,7 @@ describe('the peek', () => {
   it('S1: says none for a child started with no agent, and has no report block when it told nothing', () => {
     render(<ChildPeek {...peek({ agent: null, branch: null, mode: null })} />)
     const dialog = screen.getByRole('dialog')
-    expect(dialog.querySelector('dl')?.textContent).toBe('RolenoneFolderflotiBranchnoneModedefault')
+    expect(dialog.querySelector('dl')?.textContent).toBe('RolenoneFolderflotiBranchnonePermissionsdefault')
     expect(dialog.querySelector('[data-peek-report]')).toBeNull()
   })
 
@@ -202,7 +202,7 @@ describe('the peek', () => {
 
   it('an ended child that sent no screen to this window says so', () => {
     render(<ChildPeek {...peek({ ended: true, screenSeen: false })} />)
-    expect(screen.getByText('Session ended. This window captured no output.')).toBeTruthy()
+    expect(screen.getByText('Session ended. No output to show.')).toBeTruthy()
     expect(screen.queryByText('Session ended. Open the tab to see its last screen.')).toBeNull()
   })
 
@@ -219,7 +219,7 @@ describe('the peek', () => {
     render(<ChildPeek {...props} />)
     await userEvent.keyboard('{Escape}')
     expect(props.onClose).toHaveBeenCalledTimes(1)
-    await userEvent.click(screen.getByRole('button', { name: 'Close peek' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(props.onClose).toHaveBeenCalledTimes(2)
   })
 
@@ -228,7 +228,7 @@ describe('the peek', () => {
     document.body.append(opener)
     opener.focus()
     const view = render(<ChildPeek {...peek()} />)
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close peek' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }))
     view.unmount()
     expect(document.activeElement).toBe(opener)
     opener.remove()
@@ -273,7 +273,7 @@ describe('the peek', () => {
     expect(asTab.nextElementSibling).toBe(open)
     expect(open.className).toContain('border-accent')
     expect(asTab.className).toContain('border-border-strong')
-    expect(screen.getByText('Preview only. Open it to type.')).toBeTruthy()
+    expect(screen.getByText('Open it to type.')).toBeTruthy()
     await userEvent.click(open)
     expect(onOpen).toHaveBeenCalledTimes(1)
     expect(props.onOpenAsTab).not.toHaveBeenCalled()

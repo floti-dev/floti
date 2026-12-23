@@ -14,9 +14,9 @@ export function waitsOnSentence(text: string): string {
   return text.toLowerCase().startsWith('waiting') ? `It is ${text}.` : `It says: ${text}`
 }
 
-/** The toast's sentence: what the child waits on and who started it, which has been told of it too. */
+/** The toast's sentence: what the child waits on and who started it. */
 export function toastDetail(toast: Pick<NeedsYouToastView, 'waitsOn' | 'startedBy'>): string {
-  return `${waitsOnSentence(toast.waitsOn)} Started by ${toast.startedBy}, which has been told.`
+  return `${waitsOnSentence(toast.waitsOn)} Started by ${toast.startedBy}.`
 }
 
 /** The clock time a notice began, as the list says it ("03:12"). */
@@ -52,7 +52,7 @@ export function awayTitle(notice: StandingNotice): string {
 /** The sentence under it. */
 export function awayDetail(notice: StandingNotice): string {
   if (notice.kind !== 'needs-you') return notice.text
-  return `${waitsOnLine(notice.text)} since ${clockTime(notice.since)}. Started by ${notice.parentName}, which Floti notified.`
+  return `${waitsOnLine(notice.text)} since ${clockTime(notice.since)}. Started by ${notice.parentName}.`
 }
 
 export interface AwayActions {
@@ -75,7 +75,7 @@ export function awayRows(away: readonly StandingNotice[], actions: AwayActions):
       actions:
         notice.kind === 'needs-you' && childId !== null
           ? [
-              { label: 'Peek', onPress: () => actions.show(childId) },
+              { label: 'Preview', onPress: () => actions.show(childId) },
               { label: 'Open as tab', onPress: () => actions.open(childId) }
             ]
           : [{ label: 'Dismiss', onPress: () => actions.dismiss(notice.id) }]
@@ -98,14 +98,14 @@ export function limitSentence(notice: StandingNotice): string {
   switch (notice.limit) {
     case 'children': {
       const ordinal = ORDINALS[n - 1]
-      return `At ${at}, ${notice.parentName} asked for ${ordinal === undefined ? 'another' : `a ${ordinal}`} agent, but a session can run only ${limit} agents at once.`
+      return `${notice.parentName} asked for ${ordinal === undefined ? 'another' : `a ${ordinal}`} agent at ${at}. A session can run ${limit} at once.`
     }
     case 'sessions':
-      return `At ${at}, ${notice.parentName} couldn’t start another agent. This host can run only ${limit} agent sessions at once.`
+      return `${notice.parentName} could not start an agent at ${at}. This host can run ${limit} at once.`
     case 'starts':
-      return `At ${at}, ${notice.parentName} asked for another agent but has used all ${limit} starts a session gets. Agents that finished count too.`
+      return `${notice.parentName} could not start an agent at ${at}. It has used all ${limit} starts.`
     case 'depth':
-      return `At ${at}, ${notice.parentName} couldn’t start an agent at this level. Agents can nest only ${limit} levels deep.`
+      return `${notice.parentName} could not start an agent at ${at}. Agents can go ${limit} levels deep.`
     case null:
       return notice.text
   }

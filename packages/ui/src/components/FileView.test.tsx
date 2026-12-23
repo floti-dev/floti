@@ -156,7 +156,7 @@ describe('FileActions', () => {
     render(<FileActions path={'C:\\p\\a.ts'} onOpenInEditor={null} onReveal={vi.fn()} onCopyPath={vi.fn(() => Promise.resolve(true))} />)
     const button = screen.getByRole('button', { name: 'Open in VS Code' }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
-    expect(button.title).toBe('VS Code is not installed on this machine')
+    expect(button.title).toBe('VS Code is not installed on this PC')
   })
 })
 

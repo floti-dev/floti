@@ -59,7 +59,7 @@ describe('what the peek says of a child', () => {
     expect(peekFacts(child({ permissionMode: 'acceptEdits' }), 'idle', { glyph: 'dot', state: 'idle' }).mode).toBe(
       'accept edits'
     )
-    expect(peekFacts(child({ permissionMode: 'manual' }), 'idle', { glyph: 'dot', state: 'idle' }).mode).toBe('manual')
+    expect(peekFacts(child({ permissionMode: 'manual' }), 'idle', { glyph: 'dot', state: 'idle' }).mode).toBe('ask first')
     expect(peekState('waiting')).toEqual({ label: 'needs you', tone: 'needs' })
     expect(peekState('shell')).toEqual({ label: 'idle', tone: 'idle' })
     expect(peekState('running')).toEqual({ label: 'running', tone: 'idle' })

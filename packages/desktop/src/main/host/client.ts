@@ -54,7 +54,7 @@ export function streamTransport(input: Readable, output: Writable): ByteTranspor
   const open = (): boolean => !output.writableEnded && !output.destroyed
   return {
     start(receiver) {
-      const failed = (error: Error): void => receiver.end(`The connection to the local host failed: ${error.message}`)
+      const failed = (error: Error): void => receiver.end(`The connection to this PC’s host failed: ${error.message}`)
       input.on('data', (chunk: Uint8Array) => receiver.data(chunk))
       input.once('end', () => receiver.end(null))
       input.once('close', () => receiver.end(null))

@@ -29,7 +29,7 @@ describe('PaneActions split', () => {
   it('offers a lone pane’s front tab a pane of its own', async () => {
     const { onSplit } = renderActions('new')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Split: move this tab to a pane of its own (Ctrl+\\)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Move this tab to its own pane (Ctrl+\\)' }))
 
     expect(onSplit).toHaveBeenCalledTimes(1)
   })
@@ -37,7 +37,7 @@ describe('PaneActions split', () => {
   it('offers to move the front tab to the pane beside it when there is one', async () => {
     const { onSplit } = renderActions('other')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Move this tab to the pane beside it (Ctrl+\\)' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Move this tab to the next pane (Ctrl+\\)' }))
 
     expect(onSplit).toHaveBeenCalledTimes(1)
   })

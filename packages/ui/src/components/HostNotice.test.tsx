@@ -62,14 +62,14 @@ describe('HostNotice', () => {
     const { button } = show({ kind: 'updating', to: '3.0.0-preview.2' })
     expect(screen.getByRole('status').getAttribute('data-host-notice')).toBe('updating')
     expect(screen.getByRole('status').textContent).toBe(
-      'Updating this PC’s host to floti 3.0.0-preview.2… Its sessions carry over.'
+      'Updating this PC’s host to 3.0.0-preview.2…'
     )
     expect(button).toBeNull()
   })
 
   it('says this PC’s host stopped and that Floti is starting it again, when Floti starts it', () => {
     const { button } = show({ kind: 'lost', restarts: true })
-    expect(screen.getByRole('status').textContent).toBe('This PC’s host stopped. Starting it again…')
+    expect(screen.getByRole('status').textContent).toBe('Starting this PC’s host…')
     expect(button).toBeNull()
   })
 

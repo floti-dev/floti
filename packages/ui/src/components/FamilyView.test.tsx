@@ -114,7 +114,7 @@ describe('FamilyKids', () => {
       <FamilyKids axis="column" cardCount={0} cards={null} headers={<span>headers</span>} headersMax={52} />
     )
     expect(container.querySelector('[data-family-cards]')).toBeNull()
-    expect(screen.getByText('Press a header to show that child here.')).toBeTruthy()
+    expect(screen.getByText('Select one above to show it here.')).toBeTruthy()
     expect(screen.getByText('headers')).toBeTruthy()
   })
 })

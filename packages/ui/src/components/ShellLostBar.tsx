@@ -29,7 +29,6 @@ export function ShellLostBar({ hostName, onNewShell }: ShellLostBarProps): JSX.E
         <button
           type="button"
           onClick={onNewShell}
-          title="Start a new shell in this folder, in this pane"
           className={cn(
             'flex items-center gap-1 rounded px-1.5 py-0.5',
             'text-fg-subtle transition hover:bg-hover hover:text-fg'

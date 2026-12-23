@@ -104,7 +104,7 @@ describe('browserReachAllows', () => {
     const scheme = browserReachAllows('file:///C:/x.html', 'web')
     expect(scheme.problem).toContain('http and https')
     const reach = browserReachAllows('http://example.com/', 'local')
-    expect(reach.problem).toContain('example.com')
+    expect(reach.problem).toContain('Localhost only')
     expect(reach.problem).toContain('Settings')
   })
 
@@ -179,7 +179,7 @@ describe('resolveBrowserAddress', () => {
     for (const typed of ['floti desktop shell', 'hello', 'what is a webcontentsview', 'c++: a tutorial']) {
       const answer = resolveBrowserAddress(typed)
       expect(answer.url, typed).toBeNull()
-      expect(answer.problem, typed).toContain('searching from the address bar is off')
+      expect(answer.problem, typed).toContain('Searching from the address bar is off')
     }
   })
 
@@ -211,7 +211,7 @@ describe('resolveBrowserAddress', () => {
   it('refuses a scheme the pane cannot open, naming it', () => {
     const answer = resolveBrowserAddress('file:///C:/tmp/report.html')
     expect(answer.url).toBeNull()
-    expect(answer.problem).toContain('file')
+    expect(answer.problem).toBe('Floti opens only http and https pages.')
   })
 
   it('asks for something rather than nothing when the bar is empty', () => {

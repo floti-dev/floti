@@ -241,8 +241,8 @@ export function launchSentence(options: {
   const other = backend.id !== CLAUDE_CODE_BACKEND ? backend : null
   const reopening = (): SentencePart[] =>
     backend.resumeCommand === undefined
-      ? [{ text: `Reopens “${resume ?? ''}” on ${backend.name}` }]
-      : [{ text: `Reopens “${resume ?? ''}” with ` }, { text: backend.resumeCommand, mono: true }]
+      ? [{ text: `Resumes “${resume ?? ''}” on ${backend.name}` }]
+      : [{ text: `Resumes “${resume ?? ''}” with ` }, { text: backend.resumeCommand, mono: true }]
   const parts: SentencePart[] =
     resume !== null
       ? reopening()
@@ -298,9 +298,9 @@ export function launchSentence(options: {
   if (prompt) parts.push({ text: ' It opens by saying ' }, { text: prompt, mono: true }, { text: '.' })
   if (agent !== null) {
     if (rules === 'flags') {
-      parts.push({ text: " Its instructions go in after the project's; nothing is typed into the terminal." })
+      parts.push({ text: ' Its instructions go in after the project’s.' })
     }
-    parts.push({ text: agent.canStart ? ' It can start agents of its own.' : ' It gets no floti-agents tools.' })
+    if (agent.canStart) parts.push({ text: ' It can start agents of its own.' })
   }
   return parts
 }

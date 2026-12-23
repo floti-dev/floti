@@ -33,7 +33,7 @@ describe('what the notices say', () => {
     expect(waitsOnSentence('waiting for you')).toBe('It is waiting for you.')
     expect(waitsOnSentence('Pick a branch')).toBe('It says: Pick a branch')
     expect(toastDetail({ waitsOn: 'permission prompt', startedBy: 'api-refactor' })).toBe(
-      'It is waiting on a permission prompt. Started by api-refactor, which has been told.'
+      'It is waiting on a permission prompt. Started by api-refactor.'
     )
   })
 
@@ -44,7 +44,7 @@ describe('what the notices say', () => {
       'docs-check ended in error'
     )
     expect(awayDetail(notice({ kind: 'needs-you', childName: 'worker-2', text: 'permission prompt' }))).toMatch(
-      /^Waiting on a permission prompt since \d\d:\d\d\. Started by api-refactor, which Floti notified\.$/
+      /^Waiting on a permission prompt since \d\d:\d\d\. Started by api-refactor\.$/
     )
     expect(awayDetail(notice())).toBe('The limit of 4 starts per parent holds.')
   })
@@ -72,7 +72,7 @@ describe('what the notices say', () => {
       actions
     )
     expect(rows.map((row) => row.actions.map((action) => action.label))).toEqual([
-      ['Peek', 'Open as tab'],
+      ['Preview', 'Open as tab'],
       ['Dismiss'],
       ['Dismiss']
     ])
@@ -100,7 +100,7 @@ describe('what the notices say', () => {
     expect(notices.get(1)).toEqual({
       key: 'host\nnew',
       text: expect.stringMatching(
-        /^At \d\d:\d\d, api-refactor asked for another agent but has used all 4 starts a session gets\. Agents that finished count too\.$/
+        /^api-refactor could not start an agent at \d\d:\d\d\. It has used all 4 starts\.$/
       ) as string,
       detail: 'The limit of 4 starts per parent holds.',
       allowMore: 16
@@ -112,13 +112,13 @@ describe('what the notices say', () => {
     const said = (overrides: Partial<StandingNotice>): string => limitSentence(notice(overrides))
     const at = '\\d\\d:\\d\\d'
     expect(said({ limit: 'children', text: 'The limit of 4 running agents per parent holds: x.' })).toMatch(
-      new RegExp(`^At ${at}, api-refactor asked for a fifth agent, but a session can run only 4 agents at once\\.$`)
+      new RegExp(`^api-refactor asked for a fifth agent at ${at}\\. A session can run 4 at once\\.$`)
     )
     expect(said({ limit: 'sessions', text: 'The limit of 8 agent sessions running on this host holds.' })).toMatch(
-      new RegExp(`^At ${at}, api-refactor couldn’t start another agent\\. This host can run only 8 agent sessions at once\\.$`)
+      new RegExp(`^api-refactor could not start an agent at ${at}\\. This host can run 8 at once\\.$`)
     )
     expect(said({ limit: 'depth', text: 'The depth limit of 2 holds.' })).toMatch(
-      new RegExp(`^At ${at}, api-refactor couldn’t start an agent at this level\\. Agents can nest only 2 levels deep\\.$`)
+      new RegExp(`^api-refactor could not start an agent at ${at}\\. Agents can go 2 levels deep\\.$`)
     )
     expect(said({ limit: 'children', text: 'A sentence with no number.' })).toBe('A sentence with no number.')
   })

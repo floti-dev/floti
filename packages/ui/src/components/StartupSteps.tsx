@@ -65,22 +65,22 @@ interface Row {
 
 /** What each step says it is waiting on once it has run past `LONG_STEP_MS`. */
 const WAITING_ON: Record<RowKey, string> = {
-  preparing: 'Installing the local host',
+  preparing: 'Installing this PC’s host',
   connecting: 'Waiting for this PC’s host to answer',
-  starting: 'Waiting for floti host to start',
+  starting: 'Waiting for this PC’s host to start',
   updating: 'Waiting for the old host to hand over its sessions'
 }
 
 function labelOf(key: RowKey, to: string | null): string {
   switch (key) {
     case 'preparing':
-      return 'Preparing floti'
+      return 'Installing this PC’s host'
     case 'connecting':
       return 'Connecting to this PC’s host'
     case 'starting':
-      return 'Starting floti host'
+      return 'Starting this PC’s host'
     case 'updating':
-      return to === null ? 'Updating this PC’s host' : `Updating this PC’s host to floti ${to}`
+      return to === null ? 'Updating this PC’s host' : `Updating this PC’s host to ${to}`
   }
 }
 
@@ -172,7 +172,6 @@ export function StartupWaiting({ hostName }: StartupWaitingProps): JSX.Element {
     >
       <div role="status" className="max-w-xs text-center">
         <p className="text-[13px] text-fg-muted">Waiting for {hostName}&hellip;</p>
-        <p className="mt-1 text-[12px] text-fg-subtle">Your projects and sessions will appear when the host connects.</p>
       </div>
     </div>
   )

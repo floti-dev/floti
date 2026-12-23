@@ -123,7 +123,7 @@ async function showsTheArchivedConversation(window: Page): Promise<void> {
   await expect(row).toBeVisible()
   await row.click()
   await expect(palette.locator('[data-history-preview]')).toContainText(
-    'Floti kept the conversation, so it can be read but not resumed.'
+    'You can read Floti’s copy, but not resume it.'
   )
   await window.keyboard.press('Enter')
   await expect(palette).toHaveCount(0)

@@ -15,7 +15,7 @@ export interface NeedsYouToastProps {
   /** What it waits on and who started it, in a sentence. */
   detail: string
   /** The one thing besides Open as tab: Show swaps a header into the family view, Peek opens the peek. */
-  action: { label: 'Show' | 'Peek'; onPress: () => void }
+  action: { label: 'Show' | 'Preview'; onPress: () => void }
   onOpen: () => void
   onClose: () => void
 }

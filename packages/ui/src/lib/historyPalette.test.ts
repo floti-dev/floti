@@ -58,7 +58,7 @@ describe('the one word a row needs', () => {
     expect(folderLabel(outside.project)).toBe('Unknown')
     expect(folderLabel('C:\\code\\atlas-api')).toBe('C:\\code\\atlas-api')
     expect(unresumableSentence('folder unknown', '', 'Antigravity')).toBe(
-      'Floti does not know which folder this Antigravity conversation ran in, so it can’t be resumed.'
+      'Floti does not know which folder it ran in, so it cannot be resumed.'
     )
   })
 

@@ -144,8 +144,8 @@ export function useStoppedGroup({
     raiseUndo(
       "Stopped sessions dismissed",
       count === 0
-        ? "Floti couldn’t load the interrupted sessions. They are no longer pinned at the top of History."
-        : `${String(count)} ${count === 1 ? "session" : "sessions"} the stop took ${count === 1 ? "is" : "are"} no longer at the top of History.`,
+        ? "They are no longer at the top of History."
+        : `${String(count)} ${count === 1 ? "session" : "sessions"} no longer at the top of History.`,
       async () => {
         if (was !== null) {
           const sessions = was.sessions.filter(

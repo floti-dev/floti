@@ -20,7 +20,7 @@ function show(overrides: Partial<HostReach> = {}) {
 
 it('off, it is one switch and says what a relay sees', async () => {
   const reach = show({ anywhere: false, joined: false })
-  expect(screen.getByText(/relay passes the traffic on and cannot read it/)).toBeTruthy()
+  expect(screen.getByText(/The relay cannot read the traffic/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'New address' })).toBeNull()
   await userEvent.click(screen.getByRole('checkbox', { name: 'Reach this computer from anywhere, on build-box' }))
   expect(reach.onChange).toHaveBeenCalledWith({ reachAnywhere: true })
@@ -31,7 +31,7 @@ it('on, it says how it stands and takes a new address, a relay and a port', asyn
   expect(screen.getByText('Connected to a relay')).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'New address' }))
   expect(reach.onNewAddress).toHaveBeenCalledTimes(1)
-  await userEvent.type(screen.getByRole('textbox', { name: /^Your own relay/ }), ' https://relay.example {Enter}')
+  await userEvent.type(screen.getByRole('textbox', { name: /^Relay/ }), ' https://relay.example {Enter}')
   expect(reach.onChange).toHaveBeenCalledWith({ reachRelay: 'https://relay.example' })
   const port = screen.getByRole('textbox', { name: /^SSH port/ })
   await userEvent.clear(port)
@@ -43,5 +43,5 @@ it('says what is in its way, and why a change was not kept', async () => {
   show({ joined: false, problem: 'No socket.', onNewAddress: async () => 'The disk is full.' })
   expect(screen.getByText('No socket.')).toBeTruthy()
   await userEvent.click(screen.getByRole('button', { name: 'New address' }))
-  expect((await screen.findByRole('alert')).textContent).toBe('The change was not kept: The disk is full.')
+  expect((await screen.findByRole('alert')).textContent).toBe('The change was not saved: The disk is full.')
 })

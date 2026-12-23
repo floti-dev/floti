@@ -11,9 +11,7 @@ export interface DeleteProfileDialogProps {
 }
 
 /** What the question says under the name, wherever a profile is deleted from. */
-const DELETE_PROFILE_DETAIL =
-  'This cannot be undone. Sessions already launched from it keep running, and ' +
-  'exporting it first writes a YAML file you can import back.'
+const DELETE_PROFILE_DETAIL = 'This cannot be undone.'
 
 /**
  * The question before a profile is deleted.

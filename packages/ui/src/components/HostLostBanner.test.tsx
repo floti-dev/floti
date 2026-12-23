@@ -8,14 +8,13 @@ describe('HostLostBanner', () => {
     render(
       <HostLostBanner
         hostName="build-box"
-        sessionName="deploy"
         lastLine={null}
         tryLine="ssh build-box floti connect"
         onReconnect={onReconnect}
       />
     )
     const banner = screen.getByRole('status')
-    expect(banner.textContent).toBe('Lost the connection to build-box. deploy keeps running there.Reconnect now')
+    expect(banner.textContent).toBe('Lost the connection to build-box.Reconnect now')
     // Only trying again: no failure line to show.
     expect(banner.querySelector('[data-host-lost-failed]')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect now' }))
@@ -27,7 +26,6 @@ describe('HostLostBanner', () => {
     render(
       <HostLostBanner
         hostName="build-box"
-        sessionName="deploy"
         lastLine={line}
         tryLine="ssh me@build-box floti connect"
         onReconnect={() => undefined}

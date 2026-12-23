@@ -121,8 +121,8 @@ export function BrowserPages({
       page.url !== ''
         ? page.url
         : page.refusedUrl !== null
-          ? `${page.refusedUrl}\nBlocked address. No page loaded.`
-          : 'A browser tab with no address yet'
+          ? `${page.refusedUrl} was blocked`
+          : 'No address yet'
     const badge = page.openedBy ?? (page.sharedWith === null ? undefined : 'shared')
     return {
       id: tabId(page.id),

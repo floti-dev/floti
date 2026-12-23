@@ -239,7 +239,7 @@ export function ProjectPane({
             </button>
           )}
           <span className="text-[11px] text-fg-subtle">
-            {`Runs ${backends[0]?.name ?? 'the default program'} with this folder as the working directory.`}
+            {`Runs ${backends[0]?.name ?? 'the default program'} in this folder.`}
           </span>
           {/* Pushed to the far end, and a ghost rather than an outline: it goes
               somewhere, the two on the left do something. One more bordered
@@ -284,7 +284,7 @@ export function ProjectPane({
                 </dl>
               </div>
             ) : (
-              <Muted>Not a git repository.</Muted>
+              <Muted>Not a Git repository</Muted>
             )}
           </Panel>
 
@@ -292,7 +292,7 @@ export function ProjectPane({
             {inventory.backends === undefined || inventory.backends === null ? (
               <ClaudeShapeFlags hasClaudeDir={project.hasClaudeDir} inventory={inventory} />
             ) : inventory.backends.length === 0 ? (
-              <Muted>No program keeps anything in this folder.</Muted>
+              <Muted>No program has configuration here.</Muted>
             ) : (
               <div className="flex flex-col gap-3">
                 {inventory.backends.map((kept) => (
@@ -493,7 +493,6 @@ function AlreadyRunning({ sessions }: { sessions: readonly LiveSession[] }): JSX
   if (sessions.length === 0) return null
 
   const named = sessions.map((session) => session.name ?? `pid ${String(session.pid)}`)
-  const outside = sessions.filter((session) => session.hostSessionId === null).length
 
   return (
     <p
@@ -506,23 +505,8 @@ function AlreadyRunning({ sessions }: { sessions: readonly LiveSession[] }): JSX
     >
       <WarnIcon width={13} height={13} className="mt-[2px] shrink-0" />
       <span className="min-w-0">
-        {sessions.length === 1 ? 'A session is' : `${String(sessions.length)} sessions are`} already
-        running in this folder: <span className="text-fg">{named.join(', ')}</span>.
-        {outside > 0 && (
-          <>
-            {' '}
-            {outside === sessions.length
-              ? outside === 1
-                ? 'It was not started by Floti, so it has no tab here.'
-                : 'None of them was started by Floti, so they have no tabs here.'
-              : outside === 1
-                ? 'One of them was not started by Floti, so it has no tab here.'
-                : `${String(outside)} of them were not started by Floti, so they have no tabs here.`}
-          </>
-        )}{' '}
-        <span className="text-fg-muted">
-          Both sessions could edit the same files.
-        </span>
+        Already running here: <span className="text-fg">{named.join(', ')}</span>.{' '}
+        <span className="text-fg-muted">Another one could edit the same files.</span>
       </span>
     </p>
   )
@@ -607,15 +591,6 @@ function ScannedFolder({
           <CloseIcon width={12} height={12} />
           Remove from Floti
         </button>
-        {/* `basis-80` rather than `flex-1`, so the sentence takes its own line
-            the moment the row cannot hold both. Left to flex-1 it kept its
-            place beside the button and turned into a six-line column 180px
-            wide - which is what a docked pane at 370px does to it. */}
-        <p className="min-w-0 grow basis-80 text-[11px] leading-[1.55] text-fg-subtle">
-          Floti scans this folder. Removing it hides this folder and the projects Floti found inside
-          it from the launcher. <span className="text-fg-muted">Nothing on disk is deleted</span>
-          , and adding it again brings them back.
-        </p>
       </div>
     </Panel>
   )

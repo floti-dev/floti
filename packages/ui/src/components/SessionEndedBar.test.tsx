@@ -101,9 +101,9 @@ describe('SessionEndedBar', () => {
       />
     )
     const bar = screen.getByRole('status')
-    expect(bar.textContent).toBe('Session lost on this PC’s hostRestoreClose tab')
+    expect(bar.textContent).toBe('Session lost on this PC’s hostResumeClose tab')
     // Not yet offered: the host has not come back.
-    expect(screen.getByRole('button', { name: 'Restore' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Resume' })).toHaveProperty('disabled', true)
 
     rerender(
       <SessionEndedBar
@@ -113,7 +113,7 @@ describe('SessionEndedBar', () => {
         lost={{ hostName: 'this PC’s host', restoreReady: true, onRestore }}
       />
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
     expect(onRestore).toHaveBeenCalledTimes(1)
     await userEvent.click(screen.getByRole('button', { name: 'Close tab' }))
     expect(onClose).toHaveBeenCalledTimes(1)

@@ -551,7 +551,7 @@ describe('sessions through the local host', () => {
       expect.objectContaining({
         kind: 'quit',
         message: 'Quitting Floti ends 2 sessions on build-box.',
-        detail: expect.stringContaining('Choose whether to end them or leave them running. This applies to this quit only.'),
+        detail: 'This applies to this quit only.',
         confirmLabel: 'End sessions and quit',
         keepLabel: 'Quit and keep sessions running',
         sessions: [],
@@ -561,7 +561,7 @@ describe('sessions through the local host', () => {
     expect(quitQuestion([], [lab])).toEqual(
       expect.objectContaining({
         message: 'Quitting Floti ends 1 session on lab.',
-        detail: expect.stringContaining('Choose whether to end it or leave it running. This applies to this quit only.'),
+        detail: 'This applies to this quit only.',
         otherNames: ['notes on lab']
       })
     )

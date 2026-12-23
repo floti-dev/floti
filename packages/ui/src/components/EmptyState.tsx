@@ -19,7 +19,7 @@ export interface EmptyStateProps {
   icon: ReactNode
   /** What is empty, in a few words: "No sessions running". */
   title: string
-  /** One sentence on what fills it, or why it is empty. */
+  /** One sentence, only when it says what to do or why it could not look. */
   children?: ReactNode | undefined
   /** The way on: the one button that fills the surface. */
   action?: EmptyStateAction | undefined
@@ -37,11 +37,8 @@ export interface EmptyStateProps {
 /**
  * What a page or a list says when it has nothing to show (DESIGN.md 5, "Empty
  * states"): the destination's icon in a small well, a title saying what is
- * empty, one sentence, and the way on as a button where there is one.
- *
- * Short on purpose. The empty states this replaced were two paragraphs each,
- * explaining the feature to somebody looking at nothing - and a paragraph in an
- * empty pane is read once and skipped every time after.
+ * empty, a sentence only when it says what to do, and the way on as a button
+ * where there is one.
  */
 export function EmptyState({ icon, title, children, action, actions, size = 'page', name }: EmptyStateProps): JSX.Element {
   return (

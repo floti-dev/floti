@@ -200,9 +200,9 @@ export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
         if (open.has(session.sessionId)) {
           const kids = children.get(session.sessionId)
           if (kids === undefined || kids === null) {
-            out.push({ kind: 'note', key: `${session.sessionId}-reading`, text: 'Loading sessions this session started…' })
+            out.push({ kind: 'note', key: `${session.sessionId}-reading`, text: 'Loading the sessions it started…' })
           } else if ('error' in kids) {
-            out.push({ kind: 'note', key: `${session.sessionId}-error`, text: `Couldn’t load the sessions this session started. ${kids.error}` })
+            out.push({ kind: 'note', key: `${session.sessionId}-error`, text: `Could not load the sessions it started. ${kids.error}` })
           } else {
             kids.sessions.forEach((child, at) =>
               push({
@@ -416,7 +416,7 @@ export function HistoryPalette(props: HistoryPaletteProps): JSX.Element {
 
       {typed && props.foldersError !== null && props.foldersError !== undefined && (
         <p data-history-folders-error className="px-[13px] pt-1.5 text-[11px] text-warn">
-          Folders could not be read: {props.foldersError}. A folder’s name is searched for as a word.
+          Folders could not be read: {props.foldersError}.
         </p>
       )}
 
@@ -665,9 +665,7 @@ function BlockedBody({
             icon={<HistoryIcon width={18} height={18} />}
             title="No history yet"
             action={onNewSession === undefined ? undefined : { label: 'New session', onClick: onNewSession }}
-          >
-            Your past sessions show up here.
-          </EmptyState>
+          />
         </div>
       )
     case 'unreadable':
@@ -680,7 +678,7 @@ function BlockedBody({
       return body(
         'The archive could not be searched',
         <>
-          Database error: {state.message}. Titles and prompts were searched instead. Press Tab to see them.
+          {state.message}. Press Tab for titles and prompts.
         </>
       )
     case 'failed':
@@ -902,7 +900,7 @@ function ItemRow({
         <button
           type="button"
           tabIndex={-1}
-          aria-label={unfolded ? 'Fold its children' : 'Show its children'}
+          aria-label={unfolded ? 'Fold its agents' : 'Show its agents'}
           aria-expanded={unfolded}
           onMouseDown={keepFocus}
           onClick={(event) => {
@@ -918,7 +916,7 @@ function ItemRow({
       <BackendMark backend={session.backend} />
       {title}
       {session.agent !== undefined && <AgentTag name={session.agent} gone={gone} />}
-      {kids > 0 && <span className="shrink-0 text-[11px] text-fg-subtle">{kids === 1 ? '1 child' : `${String(kids)} children`}</span>}
+      {kids > 0 && <span className="shrink-0 text-[11px] text-fg-subtle">{kids === 1 ? '1 agent' : `${String(kids)} agents`}</span>}
       <span className="ml-auto flex shrink-0 items-center gap-2.5 text-[11px] text-fg-subtle">
         {word !== null && <span className={WORD_TONE[word.tone]}>{word.text}</span>}
         <span className="font-mono">{folderLabel(session.projectName)}</span>
@@ -957,16 +955,16 @@ function Foot({
   if (!typed) {
     if (recent !== null && !('error' in recent) && recent.sessions.length > 0) {
       const shown = Math.min(recent.sessions.length, RECENT)
-      text = `The ${shown === 1 ? 'one' : String(shown)} you worked in last${where}.${total === null ? '' : ` Type to search all ${String(total)}.`}`
+      text = `The ${shown === 1 ? '' : `${String(shown)} `}most recent${where}.${total === null ? '' : ` Type to search all ${String(total)}.`}`
     }
   } else {
     const count = (answer: HistoryAnswer): number | null => (answer === null || 'error' in answer ? null : answer.total)
     const t = count(titles)
     const c = count(conversations)
     if (list === 'conversations' && c !== null && c > 0) {
-      text = `${c === 1 ? 'One matching conversation' : `${String(c)} matching conversations`}, newest first.${t === null ? '' : ` Press Tab for ${String(t)} matching ${t === 1 ? 'session' : 'sessions'}.`}`
+      text = `${c === 1 ? 'One matching conversation' : `${String(c)} matching conversations`}.${t === null ? '' : ` Press Tab for ${String(t)} matching ${t === 1 ? 'session' : 'sessions'}.`}`
     } else if (list === 'titles' && t !== null && t > 0) {
-      text = `${t === 1 ? 'One matching session' : `${String(t)} matching sessions`}, newest first.${c === null ? '' : ` Press Tab for ${String(c)} matching ${c === 1 ? 'conversation' : 'conversations'}.`}`
+      text = `${t === 1 ? 'One matching session' : `${String(t)} matching sessions`}.${c === null ? '' : ` Press Tab for ${String(c)} matching ${c === 1 ? 'conversation' : 'conversations'}.`}`
     }
   }
   if (text === null) return null
@@ -1010,7 +1008,7 @@ function Preview({
       <>
         <p className="text-warn">{item.message}</p>
         <p className="text-[11px] text-fg-subtle">
-          Press Enter to check again for sessions you can reopen.
+          Press Enter to try again.
         </p>
       </>
     )
@@ -1025,7 +1023,7 @@ function Preview({
           <p className="text-warn">{item.lost.agentProblem} Enter resumes it without the role.</p>
         )}
         <p className="text-[11px] text-fg-subtle">
-          Enter resumes {listed(names)}, each in its own folder{item.kind === 'stopped' && item.lost.agentProblem !== undefined ? '' : ' with its role'}, in a new tab.
+          Enter resumes {listed(names)} in {names.length === 1 ? 'a new tab' : 'new tabs'}.
         </p>
       </>
     )
@@ -1045,7 +1043,6 @@ function Preview({
   const sentence = launchSentence(session, { profile, withoutAgent: gone, hostName: props.hostName, resume })
   const parent = item.kind === 'child' ? item.parent : null
   const ended = item.kind === 'child' ? endedWord(session) : null
-  const name = paletteName(session)
   return box(
     <>
       <div className="flex min-w-0 flex-wrap gap-x-1.5 font-mono text-[10.5px]">
@@ -1075,11 +1072,11 @@ function Preview({
       )}
       {renaming ? (
         <p className="text-[11px] text-fg-subtle">
-          Your name replaces {name.quoted ? `${name.text}, the first line of its first prompt` : `“${name.text}”`}, here and in its tab when it is resumed. A program’s title never overwrites it. Leave it empty to go back.
+          Leave it empty to go back to its own title.
         </p>
       ) : running !== null ? (
         <p className="text-[11px] text-fg-subtle">
-          It runs now{props.hostName === undefined ? '' : ` on ${props.hostName}`}. Enter {running.here ? 'shows its tab' : 'opens it in a tab here'}; Floti shows no part of a running conversation in History.
+          It is running{props.hostName === undefined ? '' : ` on ${props.hostName}`}. Enter {running.here ? 'shows its tab' : 'opens it in a tab here'}.
         </p>
       ) : word !== null ? (
         <p className="text-[11px] text-fg-subtle">
@@ -1090,8 +1087,7 @@ function Preview({
           {gone && <p className="text-warn">The {session.agent} role is gone. Enter resumes it without the role.</p>}
           <p className="text-[11px] text-fg-subtle">
             {item.kind === 'line' ? `${shortcutLabel('Enter')} opens this conversation read-only at ${clock(item.line.at)}. Enter resumes it: ` : 'Enter runs '}
-            <LaunchSentence sentence={sentence} command={resume.command} folder={session.project} />, in a new tab
-            {parent !== null ? '. Its parent is not told; a lead resumes its own children itself.' : '.'}
+            <LaunchSentence sentence={sentence} command={resume.command} folder={session.project} />, in a new tab.
           </p>
         </>
       )}
@@ -1174,7 +1170,7 @@ function Keys({
         </KeyButton>
         <span className="flex-1" />
         <KeyButton keys="Esc" onClick={onLeave}>
-          Leave it as it was
+          Cancel
         </KeyButton>
       </>
     )
@@ -1214,7 +1210,7 @@ function Keys({
       )}
       {blocked === null && (item?.kind === 'child' || (item?.kind === 'session' && (session?.children ?? 0) > 0)) && (
         <KeyButton keys={unfolded ? '←' : '→'} onClick={onFold}>
-          {unfolded ? 'Fold' : 'Children'}
+          {unfolded ? 'Fold' : 'Agents'}
         </KeyButton>
       )}
       {blocked === null && session !== null && item?.kind !== 'line' && (

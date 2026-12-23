@@ -202,9 +202,9 @@ describe('FilesTree', () => {
 describe('FilesStatusNote', () => {
   it('tells "could not ask git" apart from "no repository", and says nothing for a repository git answered', () => {
     const { rerender, container } = render(<FilesStatusNote status={{ ...STATUS, files: null, error: 'no git' }} />)
-    expect(container.textContent).toBe('Could not read git status: no git')
+    expect(container.textContent).toBe('Could not read Git status')
     rerender(<FilesStatusNote status={{ ...STATUS, repo: null, files: {} }} />)
-    expect(container.textContent).toBe('Not a git repository - no changes to mark')
+    expect(container.textContent).toBe('Not a Git repository')
     rerender(<FilesStatusNote status={STATUS} />)
     expect(container.textContent).toBe('')
   })
@@ -277,7 +277,6 @@ describe('FilesEmpty', () => {
     render(<FilesEmpty roots={[]} onNewWorkspace={onNewWorkspace} />)
     const empty = document.querySelector<HTMLElement>('[data-empty-state="files"]')!
     expect(within(empty).getByText('No workspaces yet')).toBeTruthy()
-    expect(within(empty).getByText('Notes and docs from your workspaces show up here.')).toBeTruthy()
     fireEvent.click(within(empty).getByRole('button', { name: 'New workspace' }))
     expect(onNewWorkspace).toHaveBeenCalledOnce()
   })

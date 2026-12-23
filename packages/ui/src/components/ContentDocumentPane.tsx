@@ -182,12 +182,11 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
               ? 'This file changed on disk after you opened it'
               : 'This file was removed from disk after you opened it'}
           </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-fg-muted">
-            Choose which version to keep before saving.{' '}
-            {dirty
-              ? 'Reloading replaces your unsaved edits with the file on disk.'
-              : 'Reload to pick up what changed.'}
-          </p>
+          {dirty && (
+            <p className="mt-1 text-[11px] leading-relaxed text-fg-muted">
+              Reloading replaces your unsaved edits with the file on disk.
+            </p>
+          )}
           <div className="mt-2 flex items-center gap-2">
             <button
               type="button"
@@ -217,7 +216,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
           data-content-render-error
           className="shrink-0 border-b border-danger/30 bg-danger/10 px-5 py-2 text-[11px] text-danger"
         >
-          This file could not be rendered: {loaded.error}
+          This file could not be shown: {loaded.error}
         </p>
       )}
 
@@ -277,10 +276,6 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
                 <span data-content-words={loaded.rendered.words}>
                   {loaded.rendered.words.toLocaleString()} words
                 </span>
-                <span aria-hidden>·</span>
-                <span data-content-render-ms={loaded.rendered.tookMs}>
-                  rendered in {loaded.rendered.tookMs} ms
-                </span>
               </>
             )}
             {/* Why the editor has no colour in it. The same ceiling the
@@ -290,10 +285,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
             {editing && status?.tooLarge === true && (
               <>
                 <span aria-hidden>·</span>
-                <span
-                  data-editor-degraded
-                  title="This file is too large for syntax highlighting, line numbers and highlighted matches. You can still edit, search and go to a line."
-                >
+                <span data-editor-degraded>
                   plain text: too large to highlight
                 </span>
               </>
@@ -341,7 +333,7 @@ export function ContentDocumentPane(props: ContentDocumentPaneProps): JSX.Elemen
                 data-content-save
                 onClick={() => onSave(draft)}
                 disabled={!canSave}
-                title={external !== null ? 'The file changed on disk; decide above first' : 'Save file'}
+                title={external !== null ? 'Choose a version above first' : undefined}
                 className={cn(
                   'flex h-5 items-center gap-1 rounded-xs px-1.5 text-[11px] transition-colors',
                   canSave ? 'text-accent-text hover:bg-accent-soft' : 'cursor-default text-fg-subtle opacity-60'
@@ -403,7 +395,7 @@ function Header({
       {broken > 0 && (
         <span
           data-broken-links={broken}
-          title="These links point to notes that have not been created yet."
+          title="Links to notes that do not exist yet"
           className="flex shrink-0 items-center gap-1 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 text-[10px] text-warn"
         >
           <LinkIcon width={10} height={10} />
@@ -515,7 +507,7 @@ function ArtifactFrame({
       <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface-sunken px-4 py-1.5">
         <ArtifactIcon width={12} height={12} className="shrink-0 text-fg-subtle" />
         <span className="text-[11px] text-fg-subtle">
-          Isolated preview · no Node.js or network access
+          Preview · no network access
         </span>
         <span className="flex-1" />
         {/*
@@ -586,7 +578,7 @@ function ArtifactFrame({
         entries={entries}
         open={consoleOpen}
         onToggle={() => setConsoleOpen((current) => !current)}
-        note="You can read log messages here. Running commands in the preview is disabled."
+        note="Read only."
       />
     </div>
   )
@@ -633,7 +625,7 @@ function History({
             type="button"
             data-content-restore={snapshot.id}
             onClick={() => onRestore(snapshot)}
-            title="Restore this version and save a copy of the current file first"
+            title="The current file is saved as a version first"
             className="flex shrink-0 items-center gap-1 rounded border border-border px-1.5 py-0.5 text-[10px] text-fg-muted transition-colors hover:bg-hover hover:text-fg"
           >
             <RestoreIcon width={10} height={10} />

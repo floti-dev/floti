@@ -28,10 +28,10 @@ export function OwnDataBanner({ reason, onDismiss }: OwnDataBannerProps): JSX.El
       )}
     >
       <WarnIcon width={13} height={13} className="shrink-0" />
-      {/* What happens next before why, so a narrow window cuts the reason, which the tooltip still has. */}
+      {/* The reason last, so a narrow window cuts it, which the tooltip still has. */}
       <span className="min-w-0 flex-1 truncate" title={reason}>
-        Floti couldn’t finish copying history, usage and configuration versions to the local host. It will try again
-        at the next start. <span className="text-warn/80">({reason.replace(/\.$/, '')})</span>
+        Floti could not copy history, usage and configuration versions to this PC’s host:{' '}
+        <span className="text-warn/80">{reason.replace(/\.$/, '')}.</span>
       </span>
       <button
         type="button"

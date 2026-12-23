@@ -62,19 +62,15 @@ function when(text: string): string {
 /** Where a device is, from the host's side. */
 function whereFrom(away: boolean, host: SettingsDevicesHost): string {
   if (away) return 'From another computer'
-  return host.thisComputer ? 'On this computer' : 'On the host’s computer'
+  return host.thisComputer ? 'On this PC' : 'On the host’s computer'
 }
 
 export function DevicesSettings({ hosts, onDisconnect }: DevicesSettingsProps): JSX.Element {
   return (
-    <Group
-      name="devices"
-      title="Devices"
-      hint="The devices connected to each host. Disconnecting a device closes its connections to that host. Its sessions keep running."
-    >
+    <Group name="devices" title="Devices">
       {hosts.length === 0 && (
         <p data-settings-devices-none className="py-1.5 text-[12px] text-fg-muted">
-          No host is connected now.
+          No host is connected.
         </p>
       )}
       {hosts.map((host, index) => (

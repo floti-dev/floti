@@ -54,8 +54,8 @@ export function BrowserOff({ command, onCopy, onReadMore }: BrowserOffProps): JS
       }
     >
       {command === null
-        ? 'The browser and its agent tools are off because Chromium’s sandbox is disabled. Restart Floti with the sandbox enabled.'
-        : 'The browser and its agent tools are off because Chromium’s sandbox is disabled. Run this once in a terminal, then start Floti again:'}
+        ? 'Chromium’s sandbox is disabled. Restart Floti with the sandbox enabled.'
+        : 'Chromium’s sandbox is disabled. Run this once in a terminal, then start Floti again:'}
     </EmptyState>
   )
 }

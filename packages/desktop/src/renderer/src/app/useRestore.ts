@@ -51,8 +51,6 @@ export interface RestoreState {
 export interface RestoreOptions {
   /** Nobody was asked (`restoreWithoutAsking`), so the report says it happened. */
   unasked?: boolean
-  /** The host the sessions went with, as the window names it; absent when they went with the desktop. */
-  lostWith?: string
 }
 
 const plural = (count: number, one: string, many: string): string =>
@@ -66,31 +64,25 @@ const plural = (count: number, one: string, many: string): string =>
  */
 export function restoreReport(
   result: RestoreSessionsResult,
-  unasked: boolean,
-  lostWith?: string
+  unasked: boolean
 ): { text: string; failed: boolean } | null {
   const parts: string[] = []
   if (result.failed.length > 0) {
-    const reasons = result.failed.map(({ name, reason }) => `“${name}” could not be reopened: ${reason}`)
+    const reasons = result.failed.map(({ name, reason }) => `“${name}” could not be resumed: ${reason}`)
     const back =
       result.restored.length === 0
         ? ''
-        : `Reopened ${plural(result.restored.length, 'session', 'sessions')}. `
+        : `Resumed ${plural(result.restored.length, 'session', 'sessions')}. `
     parts.push(back + reasons.join(' '))
   } else {
     const warnings = result.restored.flatMap((restored) => restored.launched.warnings)
     if (warnings.length > 0) parts.push(warnings.join(' '))
   }
   for (const { session } of result.running ?? []) {
-    parts.push(`“${sessionLabel(session)}” was already running, so it is shown instead of being reopened.`)
+    parts.push(`“${sessionLabel(session)}” was already running.`)
   }
   if (parts.length === 0 && unasked && result.restored.length > 0) {
-    const reopened = `Reopened ${plural(result.restored.length, 'session', 'sessions')}`
-    parts.push(
-      lostWith === undefined
-        ? `${reopened} Floti was running when it closed.`
-        : `${reopened} ${lostWith} was running when it stopped.`
-    )
+    parts.push(`Resumed ${plural(result.restored.length, 'session', 'sessions')}.`)
   }
   return parts.length === 0 ? null : { text: parts.join(' '), failed: result.failed.length > 0 }
 }
@@ -166,7 +158,7 @@ export function useRestore(reconnects = 0): RestoreState {
       setReport(null)
       try {
         const result = await desktop.invoke('session:restore', { sessions: picks })
-        setReport(restoreReport(result, options.unasked === true, options.lostWith))
+        setReport(restoreReport(result, options.unasked === true))
         return result
       } catch (err: unknown) {
         setReport({ text: readable(err), failed: true })
