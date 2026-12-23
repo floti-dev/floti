@@ -441,7 +441,9 @@ conversation or terminal output is written to the phone.
   session, so it can follow several at once: a snapshot of the latest blocks
   (a prompt, an answer, thinking, a tool call), then each new block and each
   tool call's result as the agent records it, and `conversation:before` for
-  earlier ones. A backend gives the files a conversation is kept in and a
+  earlier ones. A tool call carries the files it changed as diffs
+  (`agent/edits.rs`, at most 32 KB of lines a call) and the agent's whole
+  to-do list after a call that writes it, where the agent records them. A backend gives the files a conversation is kept in and a
   reader of their lines (`agent/live.rs`); the host reads what is added to the
   one last written (`conversation/`), once however many clients follow. A session that moves to
   another conversation sends a reset. Nothing recorded yet, and records that

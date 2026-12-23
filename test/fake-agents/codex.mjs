@@ -109,12 +109,15 @@
 //                PermissionRequest hook
 //   /act <kind> <target>  one of its tools as its model would call it:
 //                `read <path>` (a Bash `cat`), `write <path>` (apply_patch
-//                adding the file), `run <command line>` (Bash) or `fetch <url>`
+//                adding the file), `edit <path>` (apply_patch updating what
+//                `write` wrote), `run <command line>` (Bash) or `fetch <url>`
 //                (Bash `curl`, which needs the network). Logged in `actions`
 //                as `{ kind, target, answer, outcome, asked }`: `answer` is
 //                `deny` from its PreToolUse hook, else what its
 //                PermissionRequest hook answered, else `none`; `outcome` is
 //                `ran`, `refused`, `allowed` (by a person) or `declined`.
+//   /todo <text>  a turn that marks its last to-do done and starts one named
+//                <text>, recorded as an update_plan call
 //   /mcp <server> <tool> [json]  a tool of a server its config named, by the
 //                Floti name (`floti-browser`, its key `floti_browser`) or the
 //                key; logged in `mcpCalls`.
@@ -1017,6 +1020,7 @@ function useTool({ toolName, toolInput, needsEscalation, entry, perform, settle 
   const finish = (outcome) => {
     const carried = outcome === 'ran' || outcome === 'allowed'
     const close = (result) => {
+      if (toolName === 'apply_patch') recordFileChange(entry, carried && result?.failed === undefined, carried)
       recordToolOutput(toolName, toolUseId, carried ? (result?.failed ?? result?.text ?? 'Done.') : 'Refused.')
       if (carried) runHook('PostToolUse', { tool_name: toolName, tool_input: toolInput, tool_use_id: toolUseId })
       toolTurn = false
@@ -1073,11 +1077,15 @@ function act(rest) {
   const calls = {
     read: ['Bash', { command: `cat ${quoted}` }],
     write: ['apply_patch', { command: `*** Begin Patch\n*** Add File: ${target}\n+written by codex\n*** End Patch\n` }],
+    edit: [
+      'apply_patch',
+      { command: `*** Begin Patch\n*** Update File: ${target}\n@@\n-written by codex\n+edited by codex\n*** End Patch\n` }
+    ],
     run: ['Bash', { command: target }],
     fetch: ['Bash', { command: `curl ${target}` }]
   }
   const call = calls[kind]
-  if (call === undefined || target === '') return answer('usage: /act read|write|run|fetch <target>')
+  if (call === undefined || target === '') return answer('usage: /act read|write|edit|run|fetch <target>')
   const entry = { kind, target, answer: null, outcome: null, asked: false }
   log.actions.push(entry)
   saveLog()
@@ -1088,6 +1096,7 @@ function act(rest) {
     entry,
     perform: () => {
       if (kind === 'write') writeFileSync(resolve(cwd, target), `written by ${BACKEND}\n`)
+      if (kind === 'edit') writeFileSync(resolve(cwd, target), `edited by ${BACKEND}\n`)
       return null
     },
     settle: (outcome) => {
@@ -1206,6 +1215,7 @@ function run(line) {
     return ask('Would you like to run fake-tool?', settle)
   }
   if (command === '/act') return act(rest)
+  if (command === '/todo') return todo(trimmed, rest)
   if (command === '/mcp') return mcp(rest)
   if (command === '/shell') {
     runShell(rest, log, saveLog, (ran) => answer(`shell ${String(ran.code)}`))
@@ -1233,10 +1243,18 @@ function run(line) {
   prompt(line)
 }
 
-/** A tool call as its rollout keeps it: `apply_patch` is a custom tool, the rest functions. */
+/**
+ * A tool call as its rollout keeps it: a patch is a line of the script its
+ * custom tool `exec` runs, the rest are functions.
+ */
 function recordToolCall(toolName, toolInput, callId) {
   if (toolName === 'apply_patch') {
-    appendRollout('response_item', { type: 'custom_tool_call', name: 'apply_patch', input: toolInput.command ?? '', call_id: callId })
+    appendRollout('response_item', {
+      type: 'custom_tool_call',
+      name: 'exec',
+      input: `await tools.apply_patch(${JSON.stringify(toolInput.command ?? '')})`,
+      call_id: callId
+    })
   } else {
     const name = toolName === 'Bash' ? 'shell_command' : toolName
     appendRollout('response_item', { type: 'function_call', name, arguments: JSON.stringify(toolInput), call_id: callId })
@@ -1246,6 +1264,42 @@ function recordToolCall(toolName, toolInput, callId) {
 function recordToolOutput(toolName, callId, output) {
   const type = toolName === 'apply_patch' ? 'custom_tool_call_output' : 'function_call_output'
   appendRollout('response_item', { type, call_id: callId, output: String(output) })
+}
+
+/** What a patch came to, as its rollout keeps it: an item whose id is no call's. */
+function recordFileChange({ kind, target }, completed, carried) {
+  const change =
+    kind === 'edit'
+      ? { type: 'update', unified_diff: `@@ -1 +1 @@\n-written by ${BACKEND}\n+edited by ${BACKEND}\n`, move_path: null }
+      : { type: 'add', content: `written by ${BACKEND}\n` }
+  appendRollout('event_msg', {
+    type: 'item_completed',
+    item: {
+      type: 'FileChange',
+      id: `exec-${randomUUID()}`,
+      changes: { [resolve(cwd, target)]: change },
+      status: completed ? 'completed' : carried ? 'failed' : 'declined',
+      stdout: completed ? 'Done.' : '',
+      stderr: ''
+    }
+  })
+}
+
+/** The to-dos `/todo` made. */
+const todos = []
+
+/** `/todo <text>`: the last to-do is done and one named `text` is begun. */
+function todo(line, text) {
+  if (text === '') return answer('usage: /todo <text>')
+  todos.push(text)
+  const plan = todos.map((step, n) => ({ step, status: n === todos.length - 1 ? 'in_progress' : 'completed' }))
+  const callId = `call-${randomUUID()}`
+  turnBegan()
+  appendRollout('event_msg', { type: 'user_message', message: line, images: [] })
+  recordToolCall('update_plan', { plan }, callId)
+  recordToolOutput('update_plan', callId, 'Plan updated')
+  answer('Done.')
+  turnEnded()
 }
 
 /** A prompt, as a turn: working, recorded in the rollout as Codex records one, answered, done. */

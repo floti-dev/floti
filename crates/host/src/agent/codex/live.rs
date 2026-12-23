@@ -10,16 +10,26 @@
 //!
 //! **A tool call** runs until the output item with its `call_id`. A web
 //! search has no output item: Codex records it once it has been made.
+//!
+//! **A patch is told by an event** (`FileChange`, or `patch_apply_end` in an
+//! older rollout) that holds each file's change. Codex applies one inside a
+//! script it runs, so the event names no recorded call and is a block of its
+//! own, called `apply_patch`; where it does name one, the change is that
+//! call's, and so is its failure, whichever of the event and the call's
+//! output comes first.
 
 use std::collections::HashMap;
 
-use floti_protocol::channels::sessions::{ArchiveRole, BlockBody, ConversationBlock};
+use floti_protocol::channels::sessions::{
+    ArchiveRole, BlockBody, ConversationBlock, EditChange, FileEdit, TodoItem,
+};
 use serde_json::Value;
 
 use super::history::{item, kind, shown_prompt};
+use crate::agent::edits;
 use crate::agent::live::{
-    BlockChange, RecordReader, block, joined_texts, parse_line, prompt, tool_call, tool_result,
-    tool_subject,
+    BlockChange, RecordReader, block, joined_texts, parse_line, prompt, todo_list, tool_call,
+    tool_failed, tool_result, tool_subject, with_edits, with_todos,
 };
 use crate::agent::transcript::parse_instant;
 
@@ -44,7 +54,20 @@ pub(super) struct Reader {
     /// An item that reads as a prompt, until the next line.
     held: Option<ConversationBlock>,
     /// The calls with no output yet, by `call_id`.
-    running: HashMap<String, ConversationBlock>,
+    running: HashMap<String, Call>,
+    /// The `apply_patch` calls answered before any event of their patch.
+    answered: HashMap<String, ConversationBlock>,
+}
+
+/// A call with no output yet.
+struct Call {
+    block: ConversationBlock,
+    /// It is a call of `apply_patch` itself.
+    patches: bool,
+    /// What the event of its patch said it changed, and whether it failed.
+    patched: Option<(Vec<FileEdit>, bool)>,
+    /// The to-do list it writes.
+    todos: Vec<TodoItem>,
 }
 
 impl Reader {
@@ -54,6 +77,7 @@ impl Reader {
             shown: false,
             held: None,
             running: HashMap::new(),
+            answered: HashMap::new(),
         }
     }
 }
@@ -92,6 +116,24 @@ impl RecordReader for Reader {
             changes.extend(said(ArchiveRole::User, false, &text).map(BlockChange::New));
             return;
         }
+        if let Some(patch) = patch(&line) {
+            if let Some(call) = patch.id.and_then(|named| self.running.get_mut(named)) {
+                call.patched = Some((patch.edits, patch.failed));
+                return;
+            }
+            if let Some(call) = patch.id.and_then(|named| self.answered.remove(named)) {
+                changes.push(BlockChange::Changed(if patch.failed {
+                    tool_failed(call)
+                } else {
+                    with_edits(call, patch.edits)
+                }));
+                return;
+            }
+            let call = tool_call(id, when, "apply_patch", &patch.files);
+            let told = tool_result(call, patch.failed, patch.output);
+            changes.push(BlockChange::New(with_edits(told, patch.edits)));
+            return;
+        }
         if kind(&line) != Some("response_item") {
             return;
         }
@@ -107,7 +149,13 @@ impl RecordReader for Reader {
                 };
                 let call = tool_call(id.clone(), when, name, &subject);
                 if let Some(named) = field("call_id") {
-                    self.running.insert(named.to_owned(), call.clone());
+                    let running = Call {
+                        block: call.clone(),
+                        patches: name == "apply_patch",
+                        patched: None,
+                        todos: planned(payload).unwrap_or_default(),
+                    };
+                    self.running.insert(named.to_owned(), running);
                 }
                 changes.push(BlockChange::New(call));
             }
@@ -120,9 +168,21 @@ impl RecordReader for Reader {
             Some(
                 "function_call_output" | "custom_tool_call_output" | "local_shell_call_output",
             ) => {
-                if let Some(call) = field("call_id").and_then(|named| self.running.remove(named)) {
+                if let Some((named, call)) =
+                    field("call_id").and_then(|named| self.running.remove_entry(named))
+                {
                     let (output, failed) = answered(payload.get("output").unwrap_or(&Value::Null));
-                    changes.push(BlockChange::Changed(tool_result(call, failed, &output)));
+                    let told = call.patched.is_some();
+                    let (edits, declined) = call.patched.unwrap_or_default();
+                    let failed = failed || declined;
+                    let mut block = with_edits(tool_result(call.block, failed, &output), edits);
+                    if call.patches && !told {
+                        self.answered.insert(named, block.clone());
+                    }
+                    if !failed {
+                        block = with_todos(block, call.todos);
+                    }
+                    changes.push(BlockChange::Changed(block));
                 }
             }
             _ => {
@@ -138,6 +198,84 @@ impl RecordReader for Reader {
             }
         }
     }
+}
+
+/// What the event of a patch says of it.
+struct Patch<'a> {
+    id: Option<&'a str>,
+    /// The files it names, on one line.
+    files: String,
+    /// One a file, or none where one of them cannot be read.
+    edits: Vec<FileEdit>,
+    /// It was not applied, or was declined.
+    failed: bool,
+    output: &'a str,
+}
+
+/// The patch a rollout's `line` is the event of, or `None` for any other
+/// line.
+fn patch(line: &Value) -> Option<Patch<'_>> {
+    if kind(line) != Some("event_msg") {
+        return None;
+    }
+    let payload = line.get("payload")?;
+    let (told, id) = match payload.get("type")?.as_str()? {
+        "item_completed" => {
+            let item = payload.get("item")?;
+            if item.get("type")?.as_str()? != "FileChange" {
+                return None;
+            }
+            (item, "id")
+        }
+        "patch_apply_end" => (payload, "call_id"),
+        _ => return None,
+    };
+    let field = |key: &str| told.get(key).and_then(Value::as_str);
+    let changes = told.get("changes")?.as_object()?;
+    let failed = matches!(field("status"), Some("failed" | "declined"))
+        || told.get("success").and_then(Value::as_bool) == Some(false);
+    let said = |key: &str| field(key).filter(|text| !text.trim().is_empty());
+    let output = if failed {
+        said("stderr").or(said("stdout"))
+    } else {
+        said("stdout")
+    };
+    Some(Patch {
+        id: field(id),
+        files: changes
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", "),
+        edits: changes
+            .iter()
+            .map(|(path, change)| file_edit(path, change))
+            .collect::<Option<_>>()
+            .unwrap_or_default(),
+        failed,
+        output: output.unwrap_or_default(),
+    })
+}
+
+/// One file's change, as Codex records it.
+fn file_edit(path: &str, change: &Value) -> Option<FileEdit> {
+    let text = |key: &str| change.get(key).and_then(Value::as_str);
+    let whole = |of| Some(edits::of_content(path, of, text("content")?));
+    match text("type")? {
+        "add" => whole(EditChange::Added),
+        "delete" => whole(EditChange::Deleted),
+        "update" => edits::of_unified(path, text("move_path"), text("unified_diff")?),
+        _ => None,
+    }
+}
+
+/// The to-do list a call of `update_plan` writes.
+fn planned(call: &Value) -> Option<Vec<TodoItem>> {
+    if call.get("name")?.as_str()? != "update_plan" {
+        return None;
+    }
+    let arguments: Value = serde_json::from_str(call.get("arguments")?.as_str()?).ok()?;
+    todo_list(arguments.get("plan")?, "step")
 }
 
 /// What a call names: its `arguments`, a JSON object as text, or its
@@ -222,11 +360,11 @@ fn says_failed(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use floti_protocol::channels::sessions::ToolState;
+    use floti_protocol::channels::sessions::{TodoState, ToolState};
     use serde_json::json;
 
     use super::*;
-    use crate::agent::live::peer_message;
+    use crate::agent::live::{peer_message, todo};
     use crate::session::SessionId;
 
     fn line(kind: &str, payload: Value) -> Value {
@@ -412,6 +550,153 @@ mod tests {
             ])
         );
         assert!(matches!(&read[2], BlockChange::Changed(_)));
+    }
+
+    /// A patch's event, new and old, with `id`, `changes` and `status`.
+    fn patched(id: &str, changes: Value, status: &str) -> [Value; 2] {
+        let mut item = json!({ "type": "FileChange", "id": id, "changes": changes,
+            "status": status, "stdout": "Success.", "stderr": "" });
+        let new = line(
+            "event_msg",
+            json!({ "type": "item_completed", "item": item.clone() }),
+        );
+        item["type"] = json!("patch_apply_end");
+        item["call_id"] = item["id"].take();
+        item["success"] = json!(status == "completed");
+        [new, line("event_msg", item)]
+    }
+
+    fn tool(change: &BlockChange) -> (&str, ToolState, &[FileEdit], &[TodoItem]) {
+        let (BlockChange::New(block) | BlockChange::Changed(block)) = change;
+        match &block.body {
+            BlockBody::Tool {
+                summary,
+                state,
+                edits,
+                todos,
+                ..
+            } => (summary, *state, edits, todos),
+            other => panic!("{other:?} is no tool call"),
+        }
+    }
+
+    #[test]
+    fn a_patch_is_a_block_of_its_own_with_an_edit_a_file() {
+        let changes = json!({
+            "a.rs": { "type": "update", "unified_diff": "@@ -3 +3 @@\n-one\n+two\n", "move_path": null },
+            "b.rs": { "type": "add", "content": "new\n" },
+            "c.rs": { "type": "delete", "content": "old\n" },
+            "d.rs": { "type": "update", "unified_diff": "", "move_path": "e.rs" },
+        });
+        let edits = [
+            edits::of_unified("a.rs", None, "@@ -3 +3 @@\n-one\n+two\n").unwrap(),
+            edits::of_content("b.rs", EditChange::Added, "new"),
+            edits::of_content("c.rs", EditChange::Deleted, "old"),
+            edits::of_unified("d.rs", Some("e.rs"), "").unwrap(),
+        ];
+        for event in patched("exec-1", changes, "completed") {
+            let read = read(&mut Reader::new("c"), 4, &[event]);
+            let summary = "apply_patch(a.rs, b.rs, c.rs, d.rs) Done Some(\"Success.\")";
+            assert_eq!(told(&read), told_as(&[("c:4", summary)]));
+            assert!(matches!(read[0], BlockChange::New(_)));
+            assert_eq!(tool(&read[0]).2, edits);
+        }
+    }
+
+    #[test]
+    fn a_patch_declined_or_failed_is_a_failed_block() {
+        let changes = json!({ "b.rs": { "type": "add", "content": "new\n" } });
+        for status in ["failed", "declined"] {
+            for event in patched("exec-1", changes.clone(), status) {
+                let read = read(&mut Reader::new("c"), 0, &[event]);
+                let (_, state, edits, _) = tool(&read[0]);
+                assert_eq!((state, edits), (ToolState::Failed, &[][..]), "{status}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_patch_with_a_change_not_known_here_keeps_its_block_and_no_edit() {
+        let changes = json!({
+            "a.rs": { "type": "update", "unified_diff": "no diff" },
+            "b.rs": { "type": "add", "content": "new\n" },
+        });
+        for event in patched("exec-1", changes, "completed") {
+            let read = read(&mut Reader::new("c"), 0, &[event]);
+            let (summary, state, edits, _) = tool(&read[0]);
+            assert_eq!((summary, state), ("a.rs, b.rs", ToolState::Done));
+            assert_eq!(edits, []);
+        }
+        let other = json!({ "type": "item_completed", "item": { "type": "Plan", "id": "1" } });
+        assert_eq!(
+            read(&mut Reader::new("c"), 0, &[line("event_msg", other)]),
+            []
+        );
+    }
+
+    #[test]
+    fn a_patch_that_names_a_recorded_call_is_that_calls_whichever_record_comes_first() {
+        let changes = json!({ "b.rs": { "type": "add", "content": "new\n" } });
+        let call = json!({ "type": "custom_tool_call", "name": "apply_patch", "call_id": "7",
+            "input": "*** Begin Patch\n*** Add File: b.rs\n+new\n*** End Patch" });
+        for (status, said, state, edits) in [
+            ("completed", "ok", ToolState::Done, 1),
+            ("declined", "patch rejected by user", ToolState::Failed, 0),
+            ("failed", "patch did not apply", ToolState::Failed, 0),
+            // The output alone says it failed.
+            (
+                "completed",
+                "aborted by user after 1s",
+                ToolState::Failed,
+                0,
+            ),
+        ] {
+            let output =
+                json!({ "type": "custom_tool_call_output", "call_id": "7", "output": said });
+            let output = line("response_item", output);
+            for event in patched("7", changes.clone(), status) {
+                for records in [[event.clone(), output.clone()], [output.clone(), event]] {
+                    let mut reader = Reader::new("c");
+                    let called = read(&mut reader, 0, &[line("response_item", call.clone())]);
+                    assert_eq!(
+                        told(&called),
+                        told_as(&[("c:0", "apply_patch(b.rs) Running None")])
+                    );
+                    let read = read(&mut reader, 1, &records);
+                    let last = format!("apply_patch(b.rs) {state:?} Some({said:?})");
+                    assert_eq!(told(&read[read.len() - 1..]), told_as(&[("c:0", &last)]));
+                    assert!(read.iter().all(|c| matches!(c, BlockChange::Changed(_))));
+                    assert_eq!(tool(read.last().unwrap()).2.len(), edits, "{status}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_plan_is_the_to_do_list_once_it_is_taken() {
+        let todos_after = |arguments: Value, output: &str| {
+            let call = json!({ "type": "function_call", "name": "update_plan", "call_id": "1",
+                "arguments": arguments.to_string() });
+            let output =
+                json!({ "type": "function_call_output", "call_id": "1", "output": output });
+            let read = read(
+                &mut Reader::new("c"),
+                0,
+                &[line("response_item", call), line("response_item", output)],
+            );
+            assert_eq!(read.len(), 2);
+            tool(&read[1]).3.to_vec()
+        };
+        let plan = json!({ "explanation": "Two steps", "plan": [
+            { "step": "Read", "status": "completed" },
+            { "step": "Write", "status": "in_progress" },
+        ] });
+        assert_eq!(
+            todos_after(plan.clone(), "Plan updated"),
+            [todo("Read", TodoState::Done), todo("Write", TodoState::Now)]
+        );
+        assert_eq!(todos_after(plan, "aborted by user after 1s"), []);
+        assert_eq!(todos_after(json!({ "plan": "Read" }), "Plan updated"), []);
     }
 
     #[test]

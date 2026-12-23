@@ -7,15 +7,23 @@
 //! results are joined to calls by that order. A call that has no result when
 //! the next prompt or answer is written never ran: it was declined, or the
 //! turn was interrupted.
+//!
+//! What an edit changes and the to-do list are in the arguments of their
+//! calls. An edit's are the text it replaces and the new one, with no line
+//! numbers.
 
 use std::collections::VecDeque;
 
-use floti_protocol::channels::sessions::{BlockBody, ConversationBlock};
+use floti_protocol::channels::sessions::{
+    BlockBody, ConversationBlock, EditChange, FileEdit, TodoItem,
+};
 use serde_json::Value;
 
 use super::history::{asked, tool_name};
+use crate::agent::edits;
 use crate::agent::live::{
-    BlockChange, RecordReader, block, parse_line, prompt, tool_call, tool_result, tool_subject,
+    BlockChange, RecordReader, block, parse_line, prompt, todo_list, tool_call, tool_result,
+    tool_subject, with_edits, with_todos,
 };
 use crate::agent::transcript::parse_instant;
 
@@ -35,7 +43,14 @@ const SUBJECT_KEYS: [&str; 9] = [
 pub(super) struct Reader {
     id: String,
     /// The last answer's calls that have no result yet, in order.
-    running: VecDeque<ConversationBlock>,
+    running: VecDeque<Call>,
+}
+
+/// A call with no result yet.
+struct Call {
+    block: ConversationBlock,
+    /// The to-do list it writes.
+    todos: Vec<TodoItem>,
 }
 
 impl Reader {
@@ -51,7 +66,7 @@ impl Reader {
         changes.extend(
             self.running
                 .drain(..)
-                .map(|call| BlockChange::Changed(tool_result(call, true, ""))),
+                .map(|call| BlockChange::Changed(tool_result(call.block, true, ""))),
         );
     }
 }
@@ -96,9 +111,19 @@ impl RecordReader for Reader {
                 let calls = step.get("tool_calls").and_then(Value::as_array);
                 for (n, call) in calls.into_iter().flatten().enumerate() {
                     let name = tool_name(call).unwrap_or_else(|| "tool".to_owned());
-                    let call = tool_call(format!("{id}.{n}"), when, &name, &called_on(call));
-                    self.running.push_back(call.clone());
-                    changes.push(BlockChange::New(call));
+                    let args = call.get("args").unwrap_or(&Value::Null);
+                    let todos = args.get("steps").filter(|_| name == "update_steps");
+                    let block = with_edits(
+                        tool_call(format!("{id}.{n}"), when, &name, &called_on(call)),
+                        edited(&name, args).into_iter().collect(),
+                    );
+                    self.running.push_back(Call {
+                        block: block.clone(),
+                        todos: todos
+                            .and_then(|steps| todo_list(steps, "title"))
+                            .unwrap_or_default(),
+                    });
+                    changes.push(BlockChange::New(block));
                 }
             }
             Some("GENERIC") => {
@@ -110,11 +135,48 @@ impl RecordReader for Reader {
                         "" => field("error").unwrap_or_default(),
                         output => output,
                     };
-                    changes.push(BlockChange::Changed(tool_result(call, failed, output)));
+                    let mut block = tool_result(call.block, failed, output);
+                    if !failed {
+                        block = with_todos(block, call.todos);
+                    }
+                    changes.push(BlockChange::Changed(block));
                 }
             }
             _ => {}
         }
+    }
+}
+
+/// What a call of the tool `name` changes, from its arguments. `None` for a
+/// tool that edits no file.
+fn edited(name: &str, args: &Value) -> Option<FileEdit> {
+    fn text<'a>(of: &'a Value, key: &str) -> Option<&'a str> {
+        of.get(key)?.as_str()
+    }
+    let path = text(args, "Path")?;
+    match name {
+        "edit_file" => {
+            let replaced = |edit| Some((text(edit, "Target")?, text(edit, "Replacement")?));
+            let replaced = match args.get("Edits") {
+                Some(edits) => edits
+                    .as_array()?
+                    .iter()
+                    .map(replaced)
+                    .collect::<Option<Vec<_>>>()?,
+                None => vec![replaced(args)?],
+            };
+            Some(edits::of_texts(path, &replaced))
+        }
+        "write_file" => {
+            // A write that may take the place of a file does not say whether
+            // there was one.
+            let change = match args.get("Overwrite").and_then(Value::as_bool) {
+                Some(true) => EditChange::Changed,
+                _ => EditChange::Added,
+            };
+            Some(edits::of_content(path, change, text(args, "Content")?))
+        }
+        _ => None,
     }
 }
 
@@ -142,11 +204,13 @@ fn past_times(content: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use floti_protocol::channels::sessions::{ToolOutput, ToolState};
+    use std::slice;
+
+    use floti_protocol::channels::sessions::{TodoState, ToolOutput, ToolState};
     use serde_json::json;
 
     use super::*;
-    use crate::agent::live::peer_message;
+    use crate::agent::live::{peer_message, todo};
     use crate::session::SessionId;
 
     fn step(kind: &str, extra: Value) -> Value {
@@ -267,6 +331,95 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// The blocks of one call of `name`, before and after its result.
+    fn carried_out(name: &str, args: Value, status: &str) -> [(Vec<FileEdit>, Vec<TodoItem>); 2] {
+        let changes = read(&[
+            step(
+                "PLANNER_RESPONSE",
+                json!({ "tool_calls": [{ "name": name, "args": args }] }),
+            ),
+            step("GENERIC", json!({ "status": status, "content": "ok" })),
+        ]);
+        let [BlockChange::New(called), BlockChange::Changed(answered)] = changes.as_slice() else {
+            panic!("a call and its result, not {changes:?}");
+        };
+        [called, answered].map(|block| match &block.body {
+            BlockBody::Tool { edits, todos, .. } => (edits.clone(), todos.clone()),
+            other => panic!("{other:?} is no tool call"),
+        })
+    }
+
+    #[test]
+    fn an_edits_arguments_are_its_change_from_the_call_on() {
+        let one = json!({ "Path": "a.rs", "Target": "one", "Replacement": "two" });
+        let many = json!({ "Path": "a.rs", "Edits": [
+            { "Target": "one", "Replacement": "two" }, { "Target": "three", "Replacement": "" },
+        ] });
+        let new = json!({ "Path": "a.rs", "Content": "one\n" });
+        let over = json!({ "Path": "a.rs", "Content": "one\n", "Overwrite": true });
+        for (name, args, edit) in [
+            ("edit_file", one, edits::of_texts("a.rs", &[("one", "two")])),
+            (
+                "edit_file",
+                many,
+                edits::of_texts("a.rs", &[("one", "two"), ("three", "")]),
+            ),
+            (
+                "write_file",
+                new,
+                edits::of_content("a.rs", EditChange::Added, "one"),
+            ),
+            (
+                "write_file",
+                over,
+                edits::of_content("a.rs", EditChange::Changed, "one"),
+            ),
+        ] {
+            let [called, answered] = carried_out(name, args.clone(), "DONE");
+            assert_eq!(called.0, slice::from_ref(&edit));
+            assert_eq!(answered.0, slice::from_ref(&edit));
+            assert_eq!(carried_out(name, args, "ERROR")[1].0, []);
+        }
+    }
+
+    #[test]
+    fn a_call_whose_arguments_are_no_edit_is_a_plain_block() {
+        for (name, args) in [
+            ("read_file", json!({ "Path": "a.rs", "Content": "x" })),
+            ("write_file", json!({ "Path": "a.rs" })),
+            ("edit_file", json!({ "Path": "a.rs", "Target": "one" })),
+            (
+                "edit_file",
+                json!({ "Path": "a.rs", "Edits": [{ "Target": "one" }] }),
+            ),
+        ] {
+            assert_eq!(carried_out(name, args, "DONE")[1].0, [], "{name}");
+        }
+    }
+
+    #[test]
+    fn the_steps_are_the_to_do_list_once_they_are_taken() {
+        let steps = json!({ "steps": [
+            { "title": "Read", "status": "done" },
+            { "title": "Write", "status": "in_progress" },
+            { "title": "Check", "status": "pending" },
+        ] });
+        let [called, answered] = carried_out("update_steps", steps.clone(), "DONE");
+        assert_eq!(called.1, []);
+        use TodoState::{Done, Now, Pending};
+        assert_eq!(
+            answered.1,
+            [
+                todo("Read", Done),
+                todo("Write", Now),
+                todo("Check", Pending)
+            ]
+        );
+        assert_eq!(carried_out("update_steps", steps, "ERROR")[1].1, []);
+        let unread = json!({ "steps": [{ "title": "Read", "status": "later" }] });
+        assert_eq!(carried_out("update_steps", unread, "DONE")[1].1, []);
     }
 
     #[test]

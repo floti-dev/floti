@@ -10,10 +10,12 @@
 use std::path::PathBuf;
 
 use floti_protocol::channels::sessions::{
-    BlockBody, ConversationBlock, TOOL_OUTPUT_BYTES, TOOL_SUMMARY_CHARS, ToolOutput, ToolState,
+    BlockBody, ConversationBlock, EDIT_LINES_BYTES, FileEdit, TOOL_OUTPUT_BYTES,
+    TOOL_SUMMARY_CHARS, TodoItem, TodoState, ToolOutput, ToolState,
 };
 use serde_json::Value;
 
+use super::edits;
 use crate::Result;
 use crate::session::SessionId;
 
@@ -104,17 +106,73 @@ pub fn tool_result(mut call: ConversationBlock, failed: bool, output: &str) -> C
         ..
     } = &mut call.body
     {
-        *state = if failed {
-            ToolState::Failed
-        } else {
-            ToolState::Done
-        };
+        *state = ToolState::Done;
         *answered = (!output.trim().is_empty()).then(|| {
             let (text, truncated) = cut_to(output, TOOL_OUTPUT_BYTES);
             ToolOutput { text, truncated }
         });
     }
+    if failed { tool_failed(call) } else { call }
+}
+
+/// `call` as one that failed or was declined. It changed nothing, so it
+/// carries no edits.
+pub fn tool_failed(mut call: ConversationBlock) -> ConversationBlock {
+    if let BlockBody::Tool { state, edits, .. } = &mut call.body {
+        *state = ToolState::Failed;
+        edits.clear();
+    }
     call
+}
+
+/// `call` with what it changed in files, cut to what a block carries. One
+/// that failed stays without.
+pub fn with_edits(mut call: ConversationBlock, changed: Vec<FileEdit>) -> ConversationBlock {
+    if let BlockBody::Tool { state, edits, .. } = &mut call.body
+        && *state != ToolState::Failed
+    {
+        *edits = edits::cut(changed, EDIT_LINES_BYTES);
+    }
+    call
+}
+
+/// `call` with the agent's whole to-do list as it stands after it.
+pub fn with_todos(mut call: ConversationBlock, list: Vec<TodoItem>) -> ConversationBlock {
+    if let BlockBody::Tool { todos, .. } = &mut call.body {
+        *todos = list;
+    }
+    call
+}
+
+/// The to-do an agent calls `text`, brought to one line.
+pub fn todo(text: &str, state: TodoState) -> TodoItem {
+    TodoItem {
+        text: one_line(text),
+        state,
+    }
+}
+
+/// Where a to-do stands, by the word an agent records for it.
+pub fn todo_state(word: &str) -> Option<TodoState> {
+    match word {
+        "pending" => Some(TodoState::Pending),
+        "in_progress" => Some(TodoState::Now),
+        "completed" | "done" => Some(TodoState::Done),
+        _ => None,
+    }
+}
+
+/// A whole to-do list as an agent records one: entries with a `status` and,
+/// under `text_key`, a text. `None` where an entry is anything else.
+pub fn todo_list(entries: &Value, text_key: &str) -> Option<Vec<TodoItem>> {
+    entries
+        .as_array()?
+        .iter()
+        .map(|entry| {
+            let field = |key: &str| entry.get(key)?.as_str();
+            Some(todo(field(text_key)?, todo_state(field("status")?)?))
+        })
+        .collect()
 }
 
 /// What stands between a sender's number and its words in the line another
@@ -246,6 +304,7 @@ pub fn joined_texts(parts: &[Value]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use floti_protocol::channels::sessions::EditChange;
     use serde_json::json;
 
     use super::*;
@@ -283,6 +342,42 @@ mod tests {
         assert_eq!(cut.text.len(), TOOL_OUTPUT_BYTES - 1);
         assert!(cut.truncated);
         assert_eq!(output(" \n"), None);
+    }
+
+    #[test]
+    fn a_calls_edits_are_cut_to_thirty_two_kilobytes_and_keep_their_counts() {
+        let content = "x\n".repeat(EDIT_LINES_BYTES);
+        let edit = edits::of_content("a", EditChange::Added, &content);
+        let call = with_edits(tool_call("a".into(), 1, "Write", "a"), vec![edit]);
+        let BlockBody::Tool { edits, .. } = call.body else {
+            unreachable!()
+        };
+        assert!(edits[0].truncated);
+        assert_eq!(edits[0].added as usize, EDIT_LINES_BYTES);
+        // "+x" and the line's end.
+        assert_eq!(edits[0].hunks[0].lines.len(), EDIT_LINES_BYTES / 3);
+    }
+
+    #[test]
+    fn a_to_do_list_is_read_whole_or_not_at_all() {
+        let entry = |status: &str| json!({ "step": "Read\nit", "status": status });
+        let states = ["pending", "in_progress", "completed", "done"].map(entry);
+        use TodoState::{Done, Now, Pending};
+        assert_eq!(
+            todo_list(&json!(states), "step"),
+            Some(
+                [Pending, Now, Done, Done]
+                    .map(|state| todo("Read", state))
+                    .into()
+            )
+        );
+        for unread in [
+            json!([entry("pending"), entry("paused")]),
+            json!([{ "title": "Read it", "status": "pending" }]),
+            json!("Read it"),
+        ] {
+            assert_eq!(todo_list(&unread, "step"), None, "{unread}");
+        }
     }
 
     #[test]

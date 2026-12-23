@@ -60,6 +60,11 @@ macro_rules! contract_suite {
             }
 
             #[tokio::test(flavor = "multi_thread")]
+            async fn a_client_reads_an_edit_as_a_diff_and_the_whole_to_do_list_after_each_change() {
+                scenarios::edits_and_todos::<$subject>().await;
+            }
+
+            #[tokio::test(flavor = "multi_thread")]
             async fn a_client_stops_a_turn_with_the_agents_own_key_and_types_nothing_otherwise() {
                 scenarios::interrupted_by_a_client::<$subject>().await;
             }
