@@ -194,12 +194,12 @@ impl ConfigReader {
     pub fn effective(&self, request: &EffectiveViewRequest) -> Result<EffectiveView, String> {
         // Which agent is settled first: one that is not here is what is wrong.
         self.agents.agent(request.backend.as_ref())?;
-        self.view(request.backend.as_ref(), &self.input(request)?)
+        self.view(request.backend.as_ref(), &self.composition(request)?)
     }
 
     /// What `request` asks a view of: its profile as it is saved now, or
     /// its folder and overlays.
-    pub fn input(&self, request: &EffectiveViewRequest) -> Result<EffectiveInput, String> {
+    pub fn composition(&self, request: &EffectiveViewRequest) -> Result<EffectiveInput, String> {
         match request.profile_id {
             Some(id) => {
                 let profile = self

@@ -79,9 +79,9 @@ fn commands_of(
     // The profile may have been deleted since the session began.
     let input = match record.profile_id {
         Some(profile) => reader
-            .input(&request(Some(profile)))
-            .or_else(|_| reader.input(&request(None))),
-        None => reader.input(&request(None)),
+            .composition(&request(Some(profile)))
+            .or_else(|_| reader.composition(&request(None))),
+        None => reader.composition(&request(None)),
     }?;
     let all = lists.of(session, commands, &input, || {
         reader.view(Some(&record.backend), &input)
