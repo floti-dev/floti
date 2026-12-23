@@ -187,8 +187,16 @@ describe('the settings table', () => {
     }
     expect(narrows('restoreWithoutAsking', true, false)).toBe(true)
     expect(narrows('restoreWithoutAsking', false, true)).toBe(false)
-    // What names a program to run, and what would drop archived conversations, only the user changes.
-    for (const key of ['backendPaths', 'terminalShell', 'transcriptArchiveMaxBytes'] as const) {
+    // What names a program to run, what would drop archived conversations, and what decides whether and through whom
+    // a phone is notified, only the user changes.
+    for (const key of [
+      'backendPaths',
+      'terminalShell',
+      'transcriptArchiveMaxBytes',
+      'pushRelay',
+      'notifyDefault',
+      'notifyFromComputer'
+    ] as const) {
       expect(settingEntry(key).session).toBe('nothing')
       expect(settingEntry(key).why).toBeTruthy()
     }

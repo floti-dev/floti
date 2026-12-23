@@ -304,8 +304,8 @@ and [PLUGINS.md](PLUGINS.md) how a plugin offers tools.
   launch, each a rule of its own (`mcp__floti-sessions__sessions_send`,
   `Bash(floti session send:*)`); a user's deny rule still wins, and with the
   family off there is no route, entry or tool.
-- `notify_user` (`floti session notify [--asked] <text>` from the shell) sends the user's
-  phones a notification from the caller, of at most 500 characters. Any session
+- `notify_user` (`floti session notify [--asked] <text>` from the shell) sends
+  the user's phones a notification from the caller, of at most 500 characters. Any session
   may call it, a child included. When to is in its description alone, which puts
   what the user said first and Floti's own rule after. `asked` says that the
   user told the agent to notify them of this, and it then goes to the phone

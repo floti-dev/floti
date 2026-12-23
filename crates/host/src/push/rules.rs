@@ -44,6 +44,9 @@ pub type Phones = BTreeSet<PublicKey>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Doing {
     Working,
+    /// At its prompt with work of its own still running. It has not finished,
+    /// and works again only in a new turn.
+    Behind,
     Waiting,
     Idle,
     Failing,
@@ -170,7 +173,7 @@ struct Mark {
     now: Now,
     /// It ran when the host started, and what it did then was not known yet.
     unseen: bool,
-    /// When it last stopped being idle.
+    /// When the turn it is in began, or the last one it was in.
     began: u64,
     /// When what it does now began, by the messages' clock: each change has a
     /// higher one than the one before.
@@ -244,7 +247,9 @@ impl Rules {
             let news = match doing {
                 Doing::Waiting if !already => Some(PushKind::NeedsYou),
                 // From waiting to idle, the person who was asked broke it off.
-                Doing::Idle if was == Some(Doing::Working) => Some(PushKind::Finished),
+                Doing::Idle if matches!(was, Some(Doing::Working | Doing::Behind)) => {
+                    Some(PushKind::Finished)
+                }
                 _ => None,
             };
             mark.now = now;
@@ -926,6 +931,27 @@ mod tests {
         assert!(world.sees(asks("c", 7)).is_empty());
         world.sees(does(Doing::Working, 8));
         assert_eq!(world.sees(asks("d", 9)), needs_you("Wants to run do d"));
+    }
+
+    #[test]
+    fn a_turn_begun_with_work_still_running_is_a_new_one() {
+        let mut world = World::new(Some(Doing::Idle));
+        world.sees(does(Doing::Working, 10_500));
+        assert_eq!(world.writes("Look."), Ok(message("Look.")));
+        // Handed back, its command goes on and ends: the same turn, told of.
+        assert!(world.sees(does(Doing::Behind, 12_500)).is_empty());
+        assert!(world.sees(does(Doing::Idle, 13_500)).is_empty());
+
+        world.sees(does(Doing::Working, 14_500));
+        assert_eq!(world.writes("Look."), Ok(message("Look.")));
+        world.sees(does(Doing::Behind, 16_500));
+        // The user gives it another, which ends with nothing written.
+        assert!(world.sees(does(Doing::Working, 17_500)).is_empty());
+        let read = world.sees(does(Doing::Idle, 18_500));
+        assert!(
+            matches!(read[..], [Said::Read { from: 17_500, .. }]),
+            "it is read from where it began"
+        );
     }
 
     #[test]

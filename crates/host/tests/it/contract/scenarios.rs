@@ -1181,6 +1181,9 @@ pub async fn agent_notifies_its_user<S: Subject>() {
         (PushKind::Finished, Some("And more."))
     );
 
+    // Another client hears of the level, and of the default, as it changes.
+    let mut other = world.client().await;
+    other.subscribe_on(ACTIVITY, "session:activity").await;
     let chosen = watcher
         .request::<SessionSetNotify>(&SetNotifyRequest {
             session: session.id(),
@@ -1190,7 +1193,19 @@ pub async fn agent_notifies_its_user<S: Subject>() {
         .expect("the level is kept");
     let level = SessionNotifyLevel::of(Some(NotifyLevel::NeedsMe), NotifyLevel::Every, true);
     assert_eq!(chosen.notify, Some(level));
-    let listed = phones[0].client.request::<SessionList>(&()).await.unwrap();
+    next_states(&mut other, |_| true).await;
+    let listed = other.request::<SessionList>(&()).await.unwrap();
+    assert_eq!(listed[0].notify, Some(level));
+    watcher
+        .request::<WriteSettings>(&HostSettingsPatch {
+            notify_default: Some(NotifyLevel::Off),
+            ..HostSettingsPatch::default()
+        })
+        .await
+        .expect("the default is kept");
+    next_states(&mut other, |_| true).await;
+    let listed = other.request::<SessionList>(&()).await.unwrap();
+    let level = SessionNotifyLevel::of(Some(NotifyLevel::NeedsMe), NotifyLevel::Off, true);
     assert_eq!(listed[0].notify, Some(level));
     assert_eq!(next_told(&mut relay, &phones).await.1.kind, PushKind::Gone);
 

@@ -280,7 +280,6 @@ export interface DiscoveryResult {
  */
 export type SessionStatus = 'running' | 'exited' | 'lost'
 
-/** One hosted `claude` process, from spawn to exit. */
 /** How much of a session the user's phones are told, most first. */
 export const NOTIFY_LEVELS = ['every', 'needsMe', 'off'] as const
 export type NotifyLevel = (typeof NOTIFY_LEVELS)[number]
@@ -301,6 +300,7 @@ export interface SessionNotifyLevel {
   defaultLevel: NotifyLevel
 }
 
+/** One hosted `claude` process, from spawn to exit. */
 export interface SessionRecord {
   id: number
   /** The `-n` name handed to the CLI, so the session is identifiable in

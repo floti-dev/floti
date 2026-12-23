@@ -163,9 +163,8 @@ pub(super) fn sessions_now(
     let now = |state: &SessionActivityState| Now {
         id: state.id,
         doing: state.activity.as_ref().map(|activity| match activity {
-            // One that handed back with work of its own still running has not
-            // ended its turn.
-            SessionActivity::Busy | SessionActivity::Shell => Doing::Working,
+            SessionActivity::Busy => Doing::Working,
+            SessionActivity::Shell => Doing::Behind,
             SessionActivity::Waiting => Doing::Waiting,
             SessionActivity::Idle => Doing::Idle,
             SessionActivity::Error => Doing::Failing,
