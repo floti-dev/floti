@@ -1,0 +1,8 @@
+{
+  "name": "@floti/plugin-page",
+  "version": "0.1.0",
+  "description": "A WebView for a plugin's page, whose every request the app answers",
+  "license": "Apache-2.0",
+  "private": true,
+  "main": "src/index.ts"
+}

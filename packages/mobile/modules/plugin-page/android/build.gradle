@@ -1,0 +1,17 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'dev.floti.pluginpage'
+version = '0.1.0'
+
+android {
+  namespace 'dev.floti.pluginpage'
+}
+
+dependencies {
+  implementation 'androidx.core:core-ktx:1.16.0'
+  implementation 'androidx.webkit:webkit:1.14.0'
+  implementation 'com.caverock:androidsvg-aar:1.4'
+}
