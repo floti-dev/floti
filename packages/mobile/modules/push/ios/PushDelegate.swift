@@ -44,8 +44,13 @@ private final class Answered: NSObject, UNUserNotificationCenterDelegate {
   ) {
     defer { done() }
     let content = response.notification.request.content
-    guard let keys = Opening.keys(), let note = Note(of: content, keys: keys) ?? opened(content, keys) else { return }
-    switch Button(rawValue: response.actionIdentifier) {
+    let button = Button(rawValue: response.actionIdentifier)
+    guard let keys = Opening.keys() else {
+      if let button, button != .terminal { Answers.shared.unread(response.notification.request) }
+      return
+    }
+    guard let note = Note(of: content, keys: keys) ?? opened(content, keys) else { return }
+    switch button {
     case .terminal: Push.shared.open("\(note.link)/terminal")
     case let button?: Answers.shared.given(note, button, reply: (response as? UNTextInputNotificationResponse)?.userText)
     case nil:

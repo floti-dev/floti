@@ -5,9 +5,14 @@ import XCTest
 @testable import Push
 
 private final class Memory: Store {
+  private struct Refused: Error {}
   var data: Data?
+  var takesNone = false
   func read() -> Data? { data }
-  func write(_ data: Data) { self.data = data }
+  func write(_ data: Data) throws {
+    if takesNone { throw Refused() }
+    self.data = data
+  }
   func delete() { data = nil }
 }
 
@@ -88,14 +93,33 @@ final class ContentTests: XCTestCase {
   func testAFailedAnswerSaysHowItWentBeforeWhatWasAsked() {
     let went = Went(how: "notSent", reason: "Can’t reach studio.")
     let deny = Answer(note: note(answers: ["allowOnce", "deny"]), ask: Ask(kind: "prompt", promptId: "ab"), said: "Deny")
-    let again = deny.failed(went, hasNews: false, keys: keys())
+    let again = deny.failed(went, isKept: true, hasNews: false, keys: keys())
     XCTAssertEqual(again?.body, "Deny: Not sent. Can’t reach studio.\n\nWants to run ls")
     XCTAssertEqual(again?.categoryIdentifier, "allow+deny")
-    XCTAssertNil(deny.failed(went, hasNews: true, keys: keys()))
+    XCTAssertNil(deny.failed(went, isKept: true, hasNews: true, keys: keys()))
     let reply = Answer(note: note("finished"), ask: Ask(kind: "text", text: "go on"), said: "go on")
-    let kept = reply.failed(Went(how: "unknown", reason: "It may not have arrived."), hasNews: true, keys: keys())
+    let unknown = Went(how: "unknown", reason: "It may not have arrived.")
+    let kept = reply.failed(unknown, isKept: true, hasNews: true, keys: keys())
     XCTAssertEqual(kept?.body, "It may not have arrived. Your reply is kept in the session.")
     XCTAssertEqual(kept?.categoryIdentifier, "none")
+    XCTAssertEqual(reply.failed(unknown, isKept: false, hasNews: false, keys: keys())?.body, "It may not have arrived.")
+  }
+
+  func testAnAnswerToWhatCannotBeReadSaysThatItWasNotSent() {
+    let again = notSent(note(answers: ["allowOnce", "deny"]).content(.quiet, keys: keys()), "The keychain could not be read.")
+    XCTAssertEqual([again.title, again.body], ["checkout", "Not sent. The keychain could not be read.\n\nWants to run ls"])
+    XCTAssertEqual(again.categoryIdentifier, "none")
+    XCTAssertNotNil(again.sound)
+  }
+
+  func testAHostByItsOwnDoorIsAmongThoseMessagesAreOpenedFor() throws {
+    let plan = """
+      {"sshPublicPoint":[4],"deviceKey":[7],"capabilities":[],"messageKey":[1],"hosts":[
+      {"id":"laptop","name":"Laptop","flotiHostKey":"k","door":{"endpoint":"ab","relays":["r"]}},
+      {"id":"studio","name":"Studio","host":"studio.example","port":22,"user":"dev","sshHostKey":"s","flotiHostKey":"h","flotiPath":null,"route":null}]}
+      """
+    let hosts = try JSONDecoder().decode(Keys.self, from: Data(plan.utf8)).hosts
+    XCTAssertEqual(hosts, [.init(id: "laptop", name: "Laptop", flotiHostKey: "k"), .init(id: "studio", name: "Studio", flotiHostKey: "h")])
   }
 }
 
@@ -152,6 +176,14 @@ final class LedgerTests: XCTestCase {
     XCTAssertEqual(ledger.unsent("studio/7"), "one\n\nthree")
     try ledger.drop("studio/7", "one\n\nthree")
     XCTAssertNil(memory.data)
+  }
+
+  func testAReplyThatCouldNotBeKeptIsNotSaidToBe() throws {
+    _ = try ledger.begin("1", reply("one"))
+    _ = try ledger.begin("2", reply("two"))
+    XCTAssertEqual(ledger.end("1", lost)?.isKept, true)
+    memory.takesNone = true
+    XCTAssertEqual(ledger.end("2", lost)?.isKept, false)
   }
 
   func testOnlyTheNewestPromptsAreRemembered() throws {

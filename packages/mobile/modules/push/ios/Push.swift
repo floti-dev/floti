@@ -20,8 +20,8 @@ final class Push: @unchecked Sendable {
 
   private let kept = Item("kept")
   private let lock = NSRecursiveLock()
-  /** The system shows the app's notifications, as it last said. */
-  private var allowed = false
+  /** The person does not let the app notify, as the system last said. */
+  private var isBlocked = false
   private var way = "ready"
   /** The session whose page the app has open, `host/session`, or empty. */
   private var page = ""
@@ -44,7 +44,7 @@ final class Push: @unchecked Sendable {
 
   var on: Bool { lock.withLock { read() != nil } }
 
-  func state() -> [String: Any] { lock.withLock { ["on": read() != nil, "notifications": allowed, "push": way] } }
+  func state() -> [String: Any] { lock.withLock { ["on": read() != nil, "notifications": !isBlocked, "push": way] } }
 
   /** What the core is given, or null with the switch off. */
   func forCore() -> Data? { lock.withLock { try? kept.read() } }
@@ -69,6 +69,7 @@ final class Push: @unchecked Sendable {
     }
     Task { await Delivered.takeDown { !hosts.contains($0.host) } }
     settle()
+    look()
   }
 
   /** The switch is off: nothing of it stays here. */
@@ -144,14 +145,24 @@ final class Push: @unchecked Sendable {
     await allows()
   }
 
-  /** The user may have changed it in the system's settings. */
-  func look() { Task { await allows() } }
+  /**
+   * The user may have changed it in the system's settings. With the switch on
+   * they are asked where they never were: the switch may outlive the app's
+   * removal, and what they let it do does not.
+   */
+  func look() {
+    Task {
+      let isUnasked = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .notDetermined
+      let isInFront = await MainActor.run { UIApplication.shared.applicationState == .active }
+      if isUnasked && isInFront && on { await ask() } else { await allows() }
+    }
+  }
 
   private func allows() async {
-    let now = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .authorized
+    let now = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     let isAnother = lock.withLock {
-      defer { allowed = now }
-      return allowed != now
+      defer { isBlocked = now }
+      return isBlocked != now
     }
     if isAnother { changed() }
   }

@@ -1,6 +1,6 @@
 import * as SplashScreen from 'expo-splash-screen'
 import { useEffect, useState } from 'react'
-import { View } from 'react-native'
+import { AppState, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
@@ -17,7 +17,8 @@ import { space, ThemeProvider } from './theme'
 
 // The splash stays until the saved hosts are read, so no page is drawn twice.
 void SplashScreen.preventAutoHideAsync()
-const starting = startHosts().then((hosts) => ({ hosts, plugins: startPlugins(hosts) }))
+const start = () => startHosts().then((hosts) => ({ hosts, plugins: startPlugins(hosts) }))
+const starting = start()
 
 export function App() {
   return (
@@ -37,12 +38,23 @@ function Started() {
   const [started, setStarted] = useState<{ hosts: HostsRuntime; plugins: Plugins } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   useEffect(() => {
-    starting
-      .then(setStarted, (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)))
-      .finally(() => void SplashScreen.hideAsync())
+    let failed = false
+    const open = (opening: typeof starting) => {
+      failed = false
+      const fail = (error: unknown) => {
+        failed = true
+        setFailure(error instanceof Error ? error.message : String(error))
+      }
+      opening.then(setStarted, fail).finally(() => void SplashScreen.hideAsync())
+    }
+    open(starting)
+    // The phone may have been locked.
+    const listening = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && failed) open(start())
+    })
+    return () => listening.remove()
   }, [])
-  if (failure !== null) return <CouldNotStart reason={failure} />
-  if (!started) return null
+  if (!started) return failure === null ? null : <CouldNotStart reason={failure} />
   return (
     <HostsProvider hosts={started.hosts}>
       <PluginsProvider plugins={started.plugins}>

@@ -92,8 +92,8 @@ final class Ledger: @unchecked Sendable {
     }
   }
 
-  /** The answer is over, as it `went`. Answers it and how that is to be told, or null when it was over before. */
-  func end(_ id: String, _ went: Went) -> (Answer, Went)? {
+  /** The answer is over, as it `went`. Answers it, how that is to be told and whether that was kept, or null when it was over before. */
+  func end(_ id: String, _ went: Went) -> (Answer, Went, isKept: Bool)? {
     lock.withLock {
       guard var all = try? read(), let answer = all.going.removeValue(forKey: id) else { return nil }
       inHand.remove(id)
@@ -106,8 +106,7 @@ final class Ledger: @unchecked Sendable {
         // Below one that is still there.
         all.unsent[answer.note.page] = [all.unsent[answer.note.page], answer.ask.text].compactMap { $0 }.joined(separator: "\n\n")
       }
-      try? write(all)
-      return (answer, told)
+      return (answer, told, isKept: (try? write(all)) != nil)
     }
   }
 

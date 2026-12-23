@@ -14,6 +14,7 @@ final class Answers: @unchecked Sendable {
   static let shared = Answers()
 
   private static let own = "answer"
+  private static let locked = "The phone’s keychain could not be read."
   private let ledger = Ledger(Item("answers"))
   private let work = DispatchQueue(label: "dev.floti.push.answers", attributes: .concurrent)
 
@@ -45,7 +46,7 @@ final class Answers: @unchecked Sendable {
     do {
       guard try ledger.begin(id, answer) else { return time.end() }
     } catch {
-      tell(answer, Went(how: "notSent", reason: "The phone’s keychain could not be read."))
+      tell(answer, Went(how: "notSent", reason: Answers.locked), isKept: false)
       return time.end()
     }
     work.async {
@@ -69,8 +70,8 @@ final class Answers: @unchecked Sendable {
   }
 
   private func settle(_ id: String, _ went: Went) {
-    guard let (answer, told) = ledger.end(id, went), told.how != "done" else { return }
-    tell(answer, told)
+    guard let (answer, told, isKept) = ledger.end(id, went), told.how != "done" else { return }
+    tell(answer, told, isKept: isKept)
     if answer.isReply { Push.shared.changed() }
   }
 
@@ -82,17 +83,29 @@ final class Answers: @unchecked Sendable {
   }
 
   /** Says that an answer did not get there, or may not have. */
-  private func tell(_ answer: Answer, _ went: Went) {
+  private func tell(_ answer: Answer, _ went: Went, isKept: Bool) {
     guard let keys = Opening.keys() else { return }
-    // It is waited for, as the app may be suspended once this returns.
+    show("answer/\(answer.note.page)") {
+      let hasNews = await Delivered.all(keys).contains { $0.note.isInPlaceOf(answer.note) && $0.note.atMs > answer.note.atMs }
+      return answer.failed(went, isKept: isKept, hasNews: hasNews, keys: keys)
+    }
+  }
+
+  /** The person answered `request`, and there are no keys to know it by. */
+  func unread(_ request: UNNotificationRequest) {
+    // There are none once the switch is off, which takes all of them down.
+    do { if try sharedKeys.read() == nil { return } } catch {}
+    show("answer/\(request.identifier)") { notSent(request.content, Answers.locked) }
+  }
+
+  /** It is waited for, as the app may be suspended once this returns. */
+  private func show(_ id: String, _ make: @escaping () async -> UNMutableNotificationContent?) {
     let told = DispatchSemaphore(value: 0)
     Task {
       defer { told.signal() }
-      let hasNews = await Delivered.all(keys).contains { $0.note.isInPlaceOf(answer.note) && $0.note.atMs > answer.note.atMs }
-      guard let content = answer.failed(went, hasNews: hasNews, keys: keys) else { return }
+      guard let content = await make() else { return }
       content.userInfo[Answers.own] = true
-      let request = UNNotificationRequest(identifier: "answer/\(answer.note.page)", content: content, trigger: nil)
-      try? await UNUserNotificationCenter.current().add(request)
+      try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     }
     _ = told.wait(timeout: .now() + 2)
   }

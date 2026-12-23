@@ -1,6 +1,6 @@
 import type { Phone } from '../runtime/connection'
 import { Hosts } from '../runtime/hosts'
-import type { Network, Ports } from '../runtime/ports'
+import type { Ports } from '../runtime/ports'
 import type { HostsRuntime } from '../runtime/types'
 import { addKey, dial, networkChanged } from './core'
 import { notifying, pushSide } from './notifying'
@@ -42,21 +42,29 @@ const ports: Ports = {
   newId: () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
 }
 
-/** Opens the user's hosts, and keeps them told of the phone. Called once. */
+let hosts: Hosts | null = null
+/** The phone as it was last told of. It is followed once. */
+let phone: Phone | null = null
+let following: Promise<Phone> | null = null
+
+function phoneChanged(now: Phone): void {
+  // Before the hosts are asked over what they have: that finds its way anew.
+  if (phone && now.network.connected && phone.network !== now.network) networkChanged()
+  phone = now
+  hosts?.phoneChanged(now)
+}
+
+/**
+ * Opens the user's hosts, and keeps them told of the phone. It throws where they
+ * cannot be read, as before the phone's first unlock, and may then be called again.
+ */
 export async function startHosts(): Promise<HostsRuntime> {
-  let hosts: Hosts | null = null
-  let missed: Phone | null = null
-  let on: Network | null = null
-  const phone = await followPhone((now) => {
-    // Before the hosts are asked over what they have: that finds its way anew.
-    if (on && now.network.connected && on !== now.network) networkChanged()
-    on = now.network
-    if (hosts) hosts.phoneChanged(now)
-    else missed = now
-  })
-  on ??= phone.network
-  hosts = await Hosts.open(ports, phone)
-  if (missed) hosts.phoneChanged(missed)
+  following ??= followPhone(phoneChanged)
+  const first = await following
+  phone ??= first
+  const then = phone
+  hosts = await Hosts.open(ports, then)
+  if (phone !== then) hosts.phoneChanged(phone)
   // What notifies keeps a copy, which an earlier version of the app may have written.
   void notifying.hostsChanged()
   return hosts
