@@ -50,7 +50,7 @@ export interface Link {
   connect(): Promise<{ welcome: Welcome; known: KnownHost }>
   /** How long each step of connecting took, or has until now. */
   steps(): StepTimes
-  /** Rejects with `RequestFailed`. */
+  /** Rejects with `RequestFailed`. Bytes are `Uint8Array`s, in what is sent and what comes, here and in what is followed. */
   request(channel: string, payload: unknown): Promise<unknown>
   /** Answers how to end it. */
   subscribe(channel: string, key: unknown, subscriber: LinkSubscriber): () => void

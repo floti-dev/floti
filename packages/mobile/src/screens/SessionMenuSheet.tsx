@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { ScrollView, useWindowDimensions, View } from 'react-native'
 import { Button } from '../components/Button'
 import { Field } from '../components/Field'
-import { BackendMark, Icon, type IconName } from '../components/Icon'
+import { BackendMark, Icon } from '../components/Icon'
 import { Fact, Island } from '../components/Island'
 import { STATE_TONES, STATE_WORDS } from '../components/Marks'
+import { MenuItem } from '../components/MenuItem'
 import { Sheet } from '../components/Sheet'
 import { Text } from '../components/Text'
 import { useHost, useHostDetails, useHostSession, useHostState, useStore } from '../hosts'
@@ -13,7 +14,7 @@ import { type Ending, endingOf, listed } from '../launch/ending'
 import { whyAway, whyFailed } from '../launch/reasons'
 import type { PageProps } from '../navigation/types'
 import type { Host, HostRuntime, HostSession } from '../runtime/types'
-import { makeStyles, radius, space, TOUCH } from '../theme'
+import { makeStyles, radius, space } from '../theme'
 
 /** What can be done with a session, from its page. */
 export function SessionMenuSheet({ navigation, route }: PageProps<'SessionMenu'>) {
@@ -85,8 +86,8 @@ function Menu({ runtime, host, session, gone, onAsk }: MenuProps) {
         {session.branch !== null && <Fact label="Branch" value={session.branch} />}
       </Island>
       <View>
-        <Act icon="pencil" label="Rename" off={off} onPress={() => onAsk('rename')} />
-        <Act icon="stop" label="End session" tone="danger" off={off} onPress={() => onAsk('end')} />
+        <MenuItem icon="pencil" label="Rename" off={off} onPress={() => onAsk('rename')} />
+        <MenuItem icon="stop" label="End session" tone="danger" off={off} onPress={() => onAsk('end')} />
         {off && (
           <Text size="small" tone="fgMuted" style={styles.why}>
             {away ?? 'This session has ended.'}
@@ -94,30 +95,6 @@ function Menu({ runtime, host, session, gone, onAsk }: MenuProps) {
         )}
       </View>
     </Sheet>
-  )
-}
-
-interface ActProps {
-  icon: IconName
-  label: string
-  tone?: 'fg' | 'danger'
-  off: boolean
-  onPress: () => void
-}
-
-function Act({ icon, label, tone = 'fg', off, onPress }: ActProps) {
-  const styles = useStyles()
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled: off }}
-      disabled={off}
-      onPress={onPress}
-      style={({ pressed }) => [styles.act, off && styles.off, pressed && styles.pressed]}
-    >
-      <Icon name={icon} tone={tone} />
-      <Text tone={tone}>{label}</Text>
-    </Pressable>
   )
 }
 
@@ -262,17 +239,6 @@ function Ends({ session }: { session: HostSession }) {
 }
 
 const useStyles = makeStyles(({ colors }) => ({
-  act: {
-    minHeight: TOUCH,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.md,
-    paddingHorizontal: space.md,
-    borderRadius: radius.island,
-    overflow: 'hidden'
-  },
-  off: { opacity: 0.4 },
-  pressed: { backgroundColor: colors.hover },
   why: { paddingHorizontal: space.md },
   ends: { gap: 6 },
   ending: {

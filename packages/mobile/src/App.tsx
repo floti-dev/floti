@@ -7,14 +7,17 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { Details } from './components/Details'
 import { Text } from './components/Text'
 import { HostsProvider } from './hosts'
+import { startPlugins } from './native/plugins'
 import { startHosts } from './native/start'
 import { Navigation } from './navigation'
+import { PluginsProvider } from './plugins'
+import type { Plugins } from './plugins/plugins'
 import type { HostsRuntime } from './runtime/types'
 import { space, ThemeProvider } from './theme'
 
 // The splash stays until the saved hosts are read, so no page is drawn twice.
 void SplashScreen.preventAutoHideAsync()
-const starting = startHosts()
+const starting = startHosts().then((hosts) => ({ hosts, plugins: startPlugins(hosts) }))
 
 export function App() {
   return (
@@ -31,18 +34,20 @@ export function App() {
 }
 
 function Started() {
-  const [hosts, setHosts] = useState<HostsRuntime | null>(null)
+  const [started, setStarted] = useState<{ hosts: HostsRuntime; plugins: Plugins } | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   useEffect(() => {
     starting
-      .then(setHosts, (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)))
+      .then(setStarted, (error: unknown) => setFailure(error instanceof Error ? error.message : String(error)))
       .finally(() => void SplashScreen.hideAsync())
   }, [])
   if (failure !== null) return <CouldNotStart reason={failure} />
-  if (!hosts) return null
+  if (!started) return null
   return (
-    <HostsProvider hosts={hosts}>
-      <Navigation />
+    <HostsProvider hosts={started.hosts}>
+      <PluginsProvider plugins={started.plugins}>
+        <Navigation />
+      </PluginsProvider>
     </HostsProvider>
   )
 }

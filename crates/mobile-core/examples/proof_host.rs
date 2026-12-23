@@ -10,17 +10,20 @@
 //! and some waiting for the user; with `none` it runs none.
 //!
 //! A phone it does not know signs in with the password it prints, unless its
-//! third argument is `keys`: then it takes keys alone.
+//! third argument is `keys`: then it takes keys alone. Every argument after
+//! that is the folder of a plugin for the host to run.
 //!
 //! The Android emulator reaches it at 10.0.2.2. Every line on standard input
 //! is an `authorized_keys` line to let in, which is how the phone's key gets
-//! there; it stops, leaving nothing behind, when standard input closes.
+//! there, unless it is `plugin add <folder>` or `plugin remove <folder>`, which
+//! the host does; it stops, leaving nothing behind, when standard input closes.
 
 #[allow(dead_code, reason = "the tests use more of it")]
 #[path = "../tests/support/mod.rs"]
 mod support;
 
 use std::io::Write;
+use std::path::Path;
 
 use support::{PASSWORD, SignIn, World};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -82,6 +85,9 @@ async fn main() {
                 .await;
         }
     }
+    for folder in std::env::args().skip(4) {
+        world.add_plugin(Path::new(&folder)).await;
+    }
     if std::env::args().nth(3).as_deref() != Some("keys") {
         world.ssh().signs_in(SignIn::Password { enough: true });
         println!("the password is {PASSWORD}");
@@ -97,6 +103,14 @@ async fn main() {
     );
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     while let Ok(Some(line)) = lines.next_line().await {
+        if let Some(folder) = line.strip_prefix("plugin add ") {
+            world.add_plugin(Path::new(folder)).await;
+            continue;
+        }
+        if let Some(folder) = line.strip_prefix("plugin remove ") {
+            world.remove_plugin(Path::new(folder)).await;
+            continue;
+        }
         let mut keys = std::fs::OpenOptions::new()
             .create(true)
             .append(true)

@@ -19,6 +19,7 @@
 //! - `router`: which request, subscription or stream each message is
 //!   for, with the gaps and the credit.
 //! - [`steps`]: how long each step of connecting took.
+//! - [`packed`]: a payload as the app sends one and is given one.
 //! - [`listeners`]: what the app is told, and how it is given it.
 //! - [`error`]: what can go wrong, typed so the app can say what to do.
 //!
@@ -36,6 +37,7 @@ pub mod floti;
 mod keys;
 pub mod listeners;
 mod mailbox;
+pub mod packed;
 mod reach;
 mod router;
 pub mod session;
@@ -55,6 +57,7 @@ pub use keys::{authorized_key, key_fingerprint, new_device_key};
 pub use listeners::{
     CloseReason, ConnectionListener, ConnectionState, StreamListener, SubscriptionListener,
 };
+pub use packed::{BytesAt, Packed};
 pub use router::{StreamEnd, SubscriptionEnd};
 pub use ssh::SshSigner;
 pub use steps::StepTimes;
