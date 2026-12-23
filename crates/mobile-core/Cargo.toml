@@ -43,6 +43,10 @@ zeroize.workspace = true
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true
 
+# An iPhone app's Swift opens messages by the function its extension has.
+[target.'cfg(target_os = "ios")'.dependencies]
+floti-push-open = { workspace = true, features = ["c"] }
+
 [dev-dependencies]
 floti-host = { path = "../host", features = ["testkit"] }
 floti-route = { workspace = true, features = ["testkit"] }

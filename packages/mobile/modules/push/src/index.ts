@@ -6,8 +6,9 @@ export interface PushState {
   /** The system shows the app's notifications. */
   readonly notifications: boolean
   /**
-   * Whether messages can come to the phone. `notSetUp`: the build names no push service. `noPlayServices`: the
-   * phone has no Google Play services. `unreachable`: Google could not be asked for the phone's address.
+   * Whether messages can come to the phone. `notSetUp`: the build names no push service, or may not use Apple's.
+   * `noPlayServices`: the phone has no Google Play services. `unreachable`: Google or Apple could not be asked for
+   * the phone's address.
    */
   readonly push: 'ready' | 'notSetUp' | 'noPlayServices' | 'unreachable'
 }
@@ -43,10 +44,12 @@ export interface Push {
   /** A reply to the session that did not get there, or null. It is kept until it is dropped. */
   unsent(host: string, session: number): Promise<string | null>
   drop(host: string, session: number, text: string): Promise<void>
+  /** On an iPhone, the link of a notification that was tapped, once. Android opens it as any other link. */
+  tapped?(): string | null
 }
 
-/** `changed`: the state, the registration or an unsent reply may be another. */
-declare class FlotiPush extends NativeModule<{ changed: () => void }> {}
+/** `changed`: the state, the registration or an unsent reply may be another. `opened`: `tapped` has a link. */
+declare class FlotiPush extends NativeModule<{ changed: () => void; opened: () => void }> {}
 
-/** Android's notifications. Null on an iPhone. */
+/** The phone's notifications. Null in a build without them. */
 export const push = requireOptionalNativeModule<FlotiPush & Push>('FlotiPush')

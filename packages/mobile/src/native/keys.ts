@@ -5,9 +5,13 @@ import { buffer } from '../runtime/packed'
 
 const DEVICE_KEY = 'device-key'
 
-/** On iOS an item stays on this phone: it is never synced or restored to another one. */
+/**
+ * On iOS an item stays on this phone: it is never synced or restored to another
+ * one. It is readable from the first unlock after a start, as iOS may start the
+ * app for a notification while the phone is locked.
+ */
 export const THIS_PHONE_ONLY: SecureStore.SecureStoreOptions = {
-  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY
 }
 
 /** The public half of the phone's SSH key, as the user meets it. */

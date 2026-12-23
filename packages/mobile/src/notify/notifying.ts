@@ -126,12 +126,12 @@ export function standing(sessions: readonly HostSession[]): { needsYou: number[]
 }
 
 /** What keeps notifications from coming, and what the user can press for it, or null. */
-export function missingFrom({ on, notifications, push }: PushState): { says: string; press: string | null } | null {
+export function missingFrom({ on, notifications, push }: PushState, os: string): { says: string; press: string | null } | null {
   if (push === 'notSetUp') return { says: 'Push is not set up in this build.', press: null }
   if (push === 'noPlayServices') return { says: 'They need Google Play services, which this phone does not have.', press: null }
   if (!on) return null
-  if (!notifications) return { says: 'Blocked in Android settings.', press: 'Open settings' }
-  return push === 'unreachable' ? { says: 'Google could not be reached.', press: 'Try again' } : null
+  if (!notifications) return { says: `Blocked in ${os === 'ios' ? 'iPhone' : 'Android'} settings.`, press: 'Open settings' }
+  return push === 'unreachable' ? { says: `${os === 'ios' ? 'Apple' : 'Google'} could not be reached.`, press: 'Try again' } : null
 }
 
 /** A host whose keys are not known yet is left out: only the user's first connection there pins them. */

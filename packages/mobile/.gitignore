@@ -9,6 +9,8 @@ expo-env.d.ts
 /modules/mobile-core/ios/floti_mobile_core.xcframework/
 /modules/mobile-core/ios/ubrn.config.yaml
 /modules/mobile-core/src/generated/
+/modules/push/ios/core/
+/targets/notifications/lib/
 
 # Gradle's output for the modules.
 /modules/*/android/build/
@@ -16,5 +18,5 @@ expo-env.d.ts
 # CocoaPods, as scripts/ios-simulator.mjs installs it.
 /vendor/
 
-# SwiftPM's output for the pictures module's tests.
+# SwiftPM's output for the modules' tests.
 /modules/*/ios/.build/

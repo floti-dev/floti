@@ -8,7 +8,7 @@ export interface SessionPage {
   readonly view?: 'terminal'
 }
 
-/** The session a notification opens (`Shown.kt` writes the link), or null. Any app may send a link, so it names a page and nothing more. */
+/** The session a notification opens (`Shown.kt` and `Note.swift` write the link), or null. Any app may send a link, so it names a page and nothing more. */
 export function readSessionLink(link: string): SessionPage | null {
   const [, hostId, session, terminal] = /^floti:\/\/session\/([^/?#]+)\/([1-9]\d{0,14})(\/terminal)?$/.exec(link) ?? []
   if (!isHostId(hostId)) return null

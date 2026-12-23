@@ -139,8 +139,8 @@ test('a phone without it has no switch', async () => {
 })
 
 test('what stands in the way is said, and pressed where the user can put it right', () => {
-  const said = (state: Partial<PushState>) => {
-    const missing = missingFrom({ on: true, notifications: true, push: 'ready', ...state })
+  const said = (state: Partial<PushState>, os = 'android') => {
+    const missing = missingFrom({ on: true, notifications: true, push: 'ready', ...state }, os)
     return missing && [missing.says, missing.press]
   }
   expect(said({})).toBeNull()
@@ -149,6 +149,8 @@ test('what stands in the way is said, and pressed where the user can put it righ
   expect(said({ on: false, push: 'noPlayServices' })).toEqual(['They need Google Play services, which this phone does not have.', null])
   expect(said({ notifications: false, push: 'unreachable' })).toEqual(['Blocked in Android settings.', 'Open settings'])
   expect(said({ push: 'unreachable' })).toEqual(['Google could not be reached.', 'Try again'])
+  expect(said({ notifications: false }, 'ios')).toEqual(['Blocked in iPhone settings.', 'Open settings'])
+  expect(said({ push: 'unreachable' }, 'ios')).toEqual(['Apple could not be reached.', 'Try again'])
 })
 
 test('a notification stands while its session still waits, or is at rest', () => {

@@ -27,14 +27,28 @@
     "ios": {
       "bundleIdentifier": "dev.floti.mobile",
       "deploymentTarget": "16.4",
+      "entitlements": {
+        "aps-environment": "development",
+        "com.apple.developer.usernotifications.communication": true,
+        "com.apple.security.application-groups": [
+          "group.dev.floti.mobile"
+        ]
+      },
       "infoPlist": {
         "NSCameraUsageDescription": "To scan a code, or take a picture for a session.",
-        "NSLocalNetworkUsageDescription": "To connect to your computers on this network."
+        "NSLocalNetworkUsageDescription": "To connect to your computers on this network.",
+        "NSUserActivityTypes": [
+          "INSendMessageIntent"
+        ],
+        "UIBackgroundModes": [
+          "remote-notification"
+        ]
       }
     },
     "plugins": [
       "./plugins/with-cmake.mjs",
       "./plugins/with-links.mjs",
+      "./plugins/with-notifications.mjs",
       "./plugins/with-scanner.mjs",
       [
         "expo-camera",

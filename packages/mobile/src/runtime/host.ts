@@ -79,7 +79,7 @@ export class OneHost implements HostRuntime {
   #listing: 'no' | 'once' | 'again' = 'no'
   /** The last list asked for on this connection was given, and how many in a row were not. */
   #listed = false
-  /** The notifications were held against the list of this connection. */
+  /** The notifications were held against the list, on this connection and since the app came to the front. */
   #stood = false
   #failures = 0
   #callOffList = () => {}
@@ -236,7 +236,14 @@ export class OneHost implements HostRuntime {
     const { link } = this.#connector
     if (!this.#ports.push || !link || !this.#used) return
     this.#used = false
-    link.request('client:used', null).catch((error: unknown) => {
+    const said = link.request('client:used', null).then(() => {
+      if (this.#connector.link !== link) return
+      // What the host told while the app was behind came before this, so the list
+      // is as it is now. Not every phone hears of all that is over.
+      this.#stood = false
+      this.#publish()
+    })
+    said.catch((error: unknown) => {
       if (error instanceof RequestFailed && error.kind === 'offline') {
         // The next connection says it, unless the user left meanwhile. It may
         // be there already, as one that is dead is found out late.

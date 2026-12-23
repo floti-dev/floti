@@ -35,6 +35,19 @@ test('a network that comes while the hosts are being read is not missed', async 
   expect(world.links).toHaveLength(1)
 })
 
+test('hosts that could not be read are read again, with the phone as it is by then', async () => {
+  const world = new World()
+  given.dial.mockImplementation(world.dial)
+  given.load.mockRejectedValueOnce(new Error('locked'))
+  vi.resetModules()
+  const { startHosts } = await import('./start')
+  await expect(startHosts()).rejects.toThrow('locked')
+  given.changed(world.phone)
+  given.load.mockResolvedValue([{ host: HOST, known: KNOWN }])
+  await startHosts()
+  expect(world.links).toHaveLength(1)
+})
+
 test('the way through a relay is told when the phone is on another network, and of nothing else', async () => {
   given.load.mockResolvedValue([])
   const { startHosts } = await import('./start')

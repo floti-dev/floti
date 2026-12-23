@@ -1,6 +1,10 @@
 {
-  "platforms": ["android"],
+  "platforms": ["android", "apple"],
   "android": {
     "modules": ["dev.floti.push.PushModule"]
+  },
+  "apple": {
+    "modules": ["PushModule"],
+    "appDelegateSubscribers": ["PushDelegate"]
   }
 }

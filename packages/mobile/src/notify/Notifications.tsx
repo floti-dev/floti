@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { AppState, Pressable, View } from 'react-native'
+import { AppState, Platform, Pressable, View } from 'react-native'
 import { Row } from '../components/Island'
 import { Text } from '../components/Text'
 import { Toggle } from '../components/Toggle'
@@ -23,7 +23,7 @@ export function Notifications() {
     const listening = AppState.addEventListener('change', () => notifying.look())
     return () => listening.remove()
   }, [])
-  const missing = missingFrom(state)
+  const missing = missingFrom(state, Platform.OS)
   // It can still be turned off where it cannot be turned on.
   const stuck = !state.on && missing !== null
   return (

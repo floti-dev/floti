@@ -1,5 +1,5 @@
 <resources>
   <!-- The app icon's ground (`app.json`), under an agent's mark. -->
-  <color name="mark_ground">#3c5964</color>
+  <color name="mark_ground">#12131f</color>
   <color name="mark">#ffffff</color>
 </resources>

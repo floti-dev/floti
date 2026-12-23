@@ -4,6 +4,7 @@ import { createNativeStackNavigator, type NativeStackNavigationOptions } from '@
 import { useEffect, useMemo } from 'react'
 import { Linking } from 'react-native'
 import { useStore, useHosts } from '../hosts'
+import { onTapped, tapped } from '../native/tapped'
 import { readSessionLink } from '../notify/link'
 import { readLink } from '../plugins/address'
 import { pageKey } from '../plugins/open'
@@ -48,7 +49,13 @@ export function Navigation() {
     const listening = Linking.addEventListener('url', ({ url }) => {
       if (navigation.isReady()) follow(url)
     })
-    return () => listening.remove()
+    const stop = onTapped(() => {
+      if (navigation.isReady()) follow(tapped())
+    })
+    return () => {
+      listening.remove()
+      stop()
+    }
   }, [])
   const sheet: NativeStackNavigationOptions = {
     presentation: 'formSheet',
@@ -61,8 +68,11 @@ export function Navigation() {
     <NavigationContainer
       ref={navigation}
       theme={look}
-      // The link the app was started with.
-      onReady={() => void Linking.getInitialURL().then(follow, () => {})}
+      // The link the app was started with, and the notification.
+      onReady={() => {
+        void Linking.getInitialURL().then(follow, () => {})
+        follow(tapped())
+      }}
     >
       <Stack.Navigator
         screenOptions={{
