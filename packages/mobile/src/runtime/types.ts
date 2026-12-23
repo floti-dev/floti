@@ -53,6 +53,12 @@ export type HostProblem =
   /** `offered` is the key the host is known by now, where it said so. */
   | { readonly kind: 'hostKeyChanged'; readonly pinned: string; readonly offered?: string | undefined }
   | { readonly kind: 'versionMismatch'; readonly update: 'app' | 'host' }
+  /** The host does not know the phone, or has removed it, even while it was connected. */
+  | { readonly kind: 'notLetIn' }
+  /** The code the phone came with was used, or is too old. */
+  | { readonly kind: 'codeSpent' }
+  /** The host has as many connections as it takes. */
+  | { readonly kind: 'hostFull' }
   | { readonly kind: 'signingFailed'; readonly reason: string }
   | { readonly kind: 'hostClosed' }
   | { readonly kind: 'lost'; readonly reason: string }

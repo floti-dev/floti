@@ -41,6 +41,45 @@ impl Phone {
     }
 }
 
+/// A phone that expects another key at the door is told so, and neither goes in
+/// nor uses up the code.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_door_is_gone_through_only_to_the_pinned_key() {
+    let relay = Relay::start().await;
+    let world = World::start(0).await;
+    world.be_reached(Some(relay.url())).await;
+    let (asked_by, code) = world.phone_code().await;
+    let code = read_code(&code).unwrap();
+    let phone = Phone::new(1);
+
+    let another = KeyPair::generate().unwrap().public();
+    let to_another = phone.at_the_door(&code.door, &another.to_hex(), Some(&code.secret));
+    let (held, _) = phone.connection_with(to_another.clone());
+    let changed = ConnectError::HostKeyChanged {
+        at: "the computer".to_owned(),
+        pinned: another.fingerprint(),
+        offered: None,
+    };
+    assert_eq!(held.connect().await.err(), Some(changed));
+
+    let (unheld, _) = phone.connection_with(ConnectOptions {
+        pins: Pins::default(),
+        ..to_another
+    });
+    let refused = unheld.connect().await.err();
+    assert!(
+        matches!(refused, Some(ConnectError::InvalidOptions { .. })),
+        "{refused:?}"
+    );
+
+    let right = phone.at_the_door(&code.door, &code.floti_host_key, Some(&code.secret));
+    let (first, _) = phone.connection_with(right);
+    first.connect().await.unwrap();
+    first.close().await;
+    drop(asked_by);
+    world.stop().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_is_added_by_a_code_and_comes_back_by_its_key_until_it_is_removed() {
     let relay = Relay::start().await;

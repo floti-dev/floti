@@ -4,8 +4,8 @@ import type { Host, HostProblem, KeyFailure } from '../runtime/types'
 export interface Explained {
   /** What is wrong, in one line. */
   readonly title: string
-  /** What the user can do, or what Floti does by itself. */
-  readonly todo: string
+  /** What the user can do, or what Floti does by itself, where the title does not say it. */
+  readonly todo?: string
   /** A command to run on that computer. */
   readonly command?: string
   /** The key a host had before and the one it has now, to compare. */
@@ -67,6 +67,12 @@ export function explain(problem: HostProblem, host: Host, retries = true): Expla
       return problem.update === 'app'
         ? { title: 'This app needs an update', todo: `${name} runs a newer Floti.` }
         : { title: `Floti on ${name} needs an update`, todo: 'Run this there, then try again.', command: 'floti update' }
+    case 'notLetIn':
+      return { title: 'This phone was removed' }
+    case 'codeSpent':
+      return { title: 'This code was used or is too old' }
+    case 'hostFull':
+      return { title: `${name} has too many connections` }
     case 'signingFailed':
       return { title: 'This phone couldn’t use its key', todo: 'Unlock it, then try again.', reason: problem.reason }
     case 'hostClosed':

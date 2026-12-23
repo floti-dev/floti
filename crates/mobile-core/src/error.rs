@@ -83,6 +83,11 @@ pub enum ConnectError {
     #[error("the code was used or is too old")]
     CodeSpent { at: String },
 
+    /// The host has as many connections as it takes. It may let the phone in at
+    /// another try.
+    #[error("{at} has as many connections as it takes")]
+    HostFull { at: String },
+
     /// The phone's keystore did not sign.
     #[error("the phone's SSH key could not sign: {reason}")]
     SigningFailed { reason: String },

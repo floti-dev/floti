@@ -176,6 +176,10 @@ pub enum DoorRefusal {
     /// It may be let in at another try.
     #[error("the computer has as many connections as it takes")]
     Full,
+    /// It could not read what the phone said first, which only the key the
+    /// phone has pinned reads.
+    #[error("the computer holds another Floti key")]
+    OtherKey,
 }
 
 /// How a connection to the host's door ended, for whoever no longer has its
@@ -197,6 +201,7 @@ impl Closing {
             HostWire::NOT_LET_IN => Some(DoorRefusal::NotLetIn),
             HostWire::CODE_SPENT => Some(DoorRefusal::CodeSpent),
             HostWire::FULL => Some(DoorRefusal::Full),
+            HostWire::OTHER_KEY => Some(DoorRefusal::OtherKey),
             _ => None,
         }
     }
@@ -335,6 +340,12 @@ mod tests {
                 vec![HostWire::KNOWN],
                 HostWire::FULL,
                 Some(DoorRefusal::Full),
+            ),
+            (
+                None,
+                vec![HostWire::KNOWN],
+                HostWire::OTHER_KEY,
+                Some(DoorRefusal::OtherKey),
             ),
             (None, vec![HostWire::KNOWN], 0, None),
         ] {

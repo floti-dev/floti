@@ -83,6 +83,15 @@ impl Output {
         }
     }
 
+    /// Whether the host says that it could not read the first message. Over SSH
+    /// it only closes.
+    fn holds_another_key(&self) -> bool {
+        match self {
+            Self::Program(_) => false,
+            Self::Door(output) => output.holds_another_key(),
+        }
+    }
+
     /// Why it ended before the host had answered.
     fn failure(&self, at: &str) -> ConnectError {
         match self {
@@ -152,7 +161,8 @@ pub enum Unfinished {
     /// key does, since it cannot read the first message, and so does one that
     /// is stopping or restarting: only its key tells them apart.
     ClosedByHost,
-    /// Its answer was not one the key it is held to could make.
+    /// Its answer was not one the key it is held to could make, or it said that
+    /// it holds another.
     NotProven,
     Failed(ConnectError),
 }
@@ -184,6 +194,8 @@ pub async fn handshake(
         let Some(data) = output.next().await else {
             return Err(if output.closed_by_host() {
                 Unfinished::ClosedByHost
+            } else if output.holds_another_key() {
+                Unfinished::NotProven
             } else {
                 output.failure(at).into()
             });

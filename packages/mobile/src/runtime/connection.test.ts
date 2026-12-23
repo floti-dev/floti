@@ -85,7 +85,9 @@ const FOR_THE_USER: HostProblem[] = [
   { kind: 'hostKeyChanged', pinned: 'a' },
   { kind: 'flotiNotFound' },
   { kind: 'versionMismatch', update: 'app' },
-  { kind: 'noCommonAlgorithm', reason: 'none' }
+  { kind: 'noCommonAlgorithm', reason: 'none' },
+  { kind: 'notLetIn' },
+  { kind: 'codeSpent' }
 ]
 test.each(FOR_THE_USER)('$kind waits for the user, whatever the phone does', async (problem) => {
   const { world, connector, clock, state } = begin()
@@ -100,9 +102,20 @@ test.each(FOR_THE_USER)('$kind waits for the user, whatever the phone does', asy
   expect(world.links).toHaveLength(2)
 })
 
-test('a route that leads to another server does not stop the tries', async () => {
+test('a phone that is removed while it is connected is not brought back by itself', async () => {
+  const { world, clock, state, carried, first } = await online()
+  await clock.step(10_000)
+  await first.lose({ kind: 'notLetIn' })
+  await clock.step(600_000)
+  expect(world.links).toHaveLength(1)
+  expect(carried.at(-1)).toBeNull()
+  expect(state()).toEqual({ state: 'offline', problem: { kind: 'notLetIn' }, retries: false })
+})
+
+const NOT_FOR_THE_USER: HostProblem[] = [{ kind: 'routeElsewhere' }, { kind: 'hostFull' }]
+test.each(NOT_FOR_THE_USER)('$kind does not stop the tries', async (problem) => {
   const { world, clock, state } = begin()
-  await world.link.fail({ kind: 'routeElsewhere' })
+  await world.link.fail(problem)
   expect(state()).toMatchObject({ state: 'offline', retries: true })
   await clock.step(1_000)
   expect(world.links).toHaveLength(2)

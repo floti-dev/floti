@@ -30,9 +30,11 @@ export function ProblemCard({ problem, host, retries, children }: ProblemCardPro
         <Icon name="offline" tone="warn" />
         <View style={styles.text}>
           <Text size="strong">{title}</Text>
-          <Text size="secondary" tone="fgMuted">
-            {todo}
-          </Text>
+          {todo !== undefined && (
+            <Text size="secondary" tone="fgMuted">
+              {todo}
+            </Text>
+          )}
         </View>
       </View>
       {command !== undefined && <CopyBlock text={command} what="Command" />}

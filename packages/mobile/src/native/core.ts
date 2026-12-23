@@ -73,7 +73,7 @@ function listenerOf(events: LinkEvents): ConnectionListener {
       if (state.tag !== ConnectionState_Tags.Closed) return
       const { reason } = state.inner
       if (reason.tag === CloseReason_Tags.HostClosed) events.closed({ kind: 'hostClosed' })
-      if (reason.tag === CloseReason_Tags.Removed) events.closed({ kind: 'lost', reason: 'this phone was removed there' })
+      if (reason.tag === CloseReason_Tags.Removed) events.closed({ kind: 'notLetIn' })
       if (reason.tag === CloseReason_Tags.Lost) events.closed({ kind: 'lost', reason: reason.inner.reason })
     }
   }
@@ -254,9 +254,11 @@ function problemOf(error: ConnectError): HostProblem {
     case ConnectError_Tags.VersionMismatch:
       return { kind: 'versionMismatch', update: error.inner.update === OutOfDate.App ? 'app' : 'host' }
     case ConnectError_Tags.NotLetIn:
-      return { kind: 'failed', reason: 'the computer does not let this phone in' }
+      return { kind: 'notLetIn' }
     case ConnectError_Tags.CodeSpent:
-      return { kind: 'failed', reason: 'the code was used or is too old' }
+      return { kind: 'codeSpent' }
+    case ConnectError_Tags.HostFull:
+      return { kind: 'hostFull' }
     case ConnectError_Tags.SigningFailed:
       return { kind: 'signingFailed', reason: error.inner.reason }
     case ConnectError_Tags.Closed:
