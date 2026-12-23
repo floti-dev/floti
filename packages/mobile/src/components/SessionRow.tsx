@@ -6,7 +6,7 @@ import type { HostSession } from '../runtime/types'
 import { wantsLine } from '../session/prompt'
 import { makeStyles, radius, space } from '../theme'
 import { BackendMark, Icon } from './Icon'
-import { STATE_TONES } from './Marks'
+import { StateDot } from './Marks'
 import { Text } from './Text'
 import { useAppNavigation } from '../navigation/types'
 
@@ -29,7 +29,6 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
   const { host, session, live, child, startedBy } = row
   const small = child !== false
   const isCommand = session.command !== null
-  const dot = STATE_TONES[session.state]
   const place = [folderName(session.folder), session.branch].filter((part) => part !== null).join(' · ')
   const wants = session.prompt ? wantsLine(session.prompt) : null
   const waitsOn = session.detail !== null && session.state === 'waiting' ? waitsOnLine(session.detail) : session.detail
@@ -69,7 +68,11 @@ export const SessionRow = memo(function SessionRow({ row, backend, now, namesHos
         ) : (
           <BackendMark backend={session.backend} size={small ? 14 : 16} />
         )}
-        {dot && <View style={[styles.dot, styles[session.state]]} />}
+        {session.state !== 'unknown' && (
+          <View style={styles.dot}>
+            <StateDot session={session} />
+          </View>
+        )}
       </View>
       <View style={styles.text}>
         <View style={styles.names}>
@@ -151,17 +154,10 @@ const useStyles = makeStyles(({ colors }) => ({
     position: 'absolute',
     right: -3,
     bottom: -3,
-    width: 10,
-    height: 10,
+    padding: 2,
     borderRadius: 5,
-    borderWidth: 2,
-    borderColor: colors.surface
+    backgroundColor: colors.surface
   },
-  working: { backgroundColor: colors.accent },
-  waiting: { backgroundColor: colors.warn },
-  idle: { backgroundColor: colors.success },
-  error: { backgroundColor: colors.danger },
-  unknown: {},
   text: { flex: 1, minWidth: 0 },
   names: { flexDirection: 'row', alignItems: 'baseline', gap: space.sm },
   name: { flexShrink: 1 },

@@ -1659,7 +1659,8 @@ hand and a small screen need:
   `Direct` or `Through a relay`, in fg-subtle.
 - **A session's row** has its program's mark with the state's dot on it, its
   name and title, where it runs in mono, and at its right how long it has been
-  in its state. A row whose host is away is at half strength and says no
+  in its state. One whose turn is over while a background task runs is idle, its
+  dot a ring, wherever its state shows. A row whose host is away is at half strength and says no
   state: what is not live never looks live.
 - **A host that is away** reads Reconnecting… with a turning ring while it is
   tried, and has Try again in the ring's place once nothing has been under way

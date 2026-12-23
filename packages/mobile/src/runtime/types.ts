@@ -139,7 +139,7 @@ export interface HostSession {
   /** The command line it runs, for a command a session started; null for an agent. */
   readonly command: string | null
   readonly state: SessionState
-  /** It is `working` with its turn over: only work it left running goes on. */
+  /** It is `idle`, and work it left running in the background goes on. */
   readonly behind?: boolean | undefined
   /** When it came to `state`, epoch ms, or null where its agent does not say. */
   readonly since: number | null
