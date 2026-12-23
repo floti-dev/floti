@@ -134,8 +134,8 @@ export function Composer({ host, sessionId, session, agent, outbox, takesPicture
             multiline
             value={draft}
             onChangeText={(text) => outbox.write(text)}
-            accessibilityLabel="Message"
-            placeholder={session ? `Message ${calledOf(session)}` : 'Message'}
+            accessibilityLabel={session ? `Message ${calledOf(session)}` : 'Message'}
+            placeholder="Message"
             placeholderTextColor={styles.placeholder.color}
             cursorColor={styles.caret.color}
             selectionHandleColor={styles.caret.color}
