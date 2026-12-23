@@ -116,6 +116,7 @@ impl World {
     }
 
     /// Has the host run the plugin in `folder`.
+    #[allow(dead_code, reason = "the proof host uses it")]
     pub async fn add_plugin(&self, folder: &Path) {
         let added = self
             .client()
