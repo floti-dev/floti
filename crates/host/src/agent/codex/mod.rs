@@ -38,10 +38,10 @@
 //!   OS starts is refused before it starts, naming the instructions' length
 //!   and the overlays they came from
 //!   ([`AgentBackend::command_line_too_long`]); nothing is dropped to fit.
-//! - Its status is the OSC 7501 reports it writes itself
-//!   ([`StatusOrigin::OwnReports`]); the hook's record names its
-//!   conversation, which Codex picks and the hook's `SessionStart` reports.
-//!   The sessions it runs on this machine, whoever started them, are the
+//! - Its status is the OSC 7501 reports it writes itself, `idle` once its
+//!   composer is up the first ([`StatusOrigin::OwnReports`]); the hook's
+//!   record names its conversation, which Codex picks and the hook's
+//!   `SessionStart` reports. The sessions it runs on this machine, whoever started them, are the
 //!   threads its server holds a lock for ([`registry`]).
 //! - A conversation reopens with `codex resume <id> -C <folder>` and this
 //!   launch's options, and History reads Codex's rollouts ([`history`]).
@@ -113,13 +113,14 @@ use crate::{Error, Result};
 pub const ID: &str = "codex";
 
 /// The versions this backend was tested against: 0.174.0, the version the
-/// proof was recorded on, through 0.177.3, on which a child started by a
-/// Claude Code session ran its task and `pnpm codex-check` found every flag,
-/// the sign-in line, the catalog's fields and the `-c` overrides Floti uses
-/// (0.177.3 calls `-c` deprecated, and still applies it).
+/// proof was recorded on, through 0.180.0. On 0.177.3 a child started by a
+/// Claude Code session ran its task. On 0.180.0 `pnpm codex-check` found every
+/// flag, the sign-in line, the catalog's fields and the `-c` overrides Floti
+/// uses (Codex calls `-c` deprecated since 0.177.3, and still applies it),
+/// and it reported itself idle at its composer, as 0.178.0 does.
 pub const TESTED_VERSIONS: TestedVersions = TestedVersions {
     min: Version(0, 174, 0),
-    below: Version(0, 178, 0),
+    below: Version(0, 181, 0),
 };
 
 /// The events `floti hook` is run at: the session's start, which names its

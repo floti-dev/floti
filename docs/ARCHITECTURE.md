@@ -751,7 +751,8 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   7501 reports fill in only while it says nothing, and a session with none of
   them shows the plain tab. For Claude Code the source is
   `~/.claude/sessions/<pid>.json`. An agent that writes OSC 7501 itself
-  (`StatusOrigin::OwnReports`, Codex) is what it reports; its hook's record
+  (`StatusOrigin::OwnReports`, Codex and Antigravity) is what it reports, from
+  the `idle` it writes once it takes input; its hook's record
   names its conversation and agent pid, and says its state only until the
   agent has reported anything. Stale records are filtered by liveness at
   read time (a hook's record by the agent's pid it names), and anything that
@@ -973,10 +974,13 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
     (`AgentBackend::efforts_of`, hidden models included) is refused before
     anything starts, in a sentence naming the model, the level and what the
     model takes.
-  - Version: `codex --version` against `TESTED_VERSIONS` (0.174.0), kept for
-    the executable and the file it runs (`agent/kept_version.rs`), asked
-    again once that file changes; outside it the launch goes ahead with no
-    warning, and Settings, setup and doctor say so.
+  - Version: `codex --version` against `TESTED_VERSIONS` (0.174.0 through
+    0.180), kept for the executable and the file it runs
+    (`agent/kept_version.rs`), asked again once that file changes;
+    outside it the launch goes ahead with no warning, and Settings, setup and
+    doctor say so. Every launch, a resume included, passes `-c check_for_update_on_startup=false`: the menu Codex
+    otherwise opens on when there is a newer one installs it and ends the
+    session at the first Enter.
   - Sign-in: what `codex login status` says ("Logged in using …" is signed
     in, "Not logged in" is not, anything else Unknown). It names the way it
     signed in only for a way Floti knows (ChatGPT, an API key), and says just

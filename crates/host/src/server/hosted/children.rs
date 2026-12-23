@@ -651,7 +651,7 @@ impl Hosted {
             .map_or_else(|| folder.clone(), |made| made.folder.clone());
         let outlive = request.outlive;
         let backend_id = backend.id().clone();
-        let keeps_records = backend.status().is_some();
+        let tells_its_start = backend.status_origin().tells_its_start();
         let remote_control = compose::inherited_remote_control(
             facts.remote_control_name.as_deref(),
             &name,
@@ -714,7 +714,7 @@ impl Hosted {
         };
 
         self.end_with_gone_parent(parent, outlive, launched.session.id)?;
-        self.child_launched(launched.session.id, keeps_records);
+        self.child_launched(launched.session.id, tells_its_start);
         // A start of that name that failed before is behind it.
         self.launch_notices_of_started(parent, &name);
         Ok(ChildStarted {
@@ -933,7 +933,7 @@ impl Hosted {
         let no_remote_control = remote_control
             .backend_has_none
             .then(|| backend.name().to_owned());
-        let keeps_records = backend.status().is_some();
+        let tells_its_start = backend.status_origin().tells_its_start();
         let launched = self.run(
             Plan {
                 backend,
@@ -993,7 +993,7 @@ impl Hosted {
             }
         };
         self.end_with_gone_parent(parent, child.outlive, launched.session.id)?;
-        self.child_launched(launched.session.id, keeps_records);
+        self.child_launched(launched.session.id, tells_its_start);
         // Resumed, it is its running row: the stopped rows of its name are
         // no longer kept.
         let earlier: Vec<SessionId> = existing

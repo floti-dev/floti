@@ -192,6 +192,14 @@ fn a_backend_without_commands_or_subagents_names_them_and_its_launch_lists_what_
 }
 
 #[test]
+fn only_an_agent_with_records_or_reports_of_its_own_tells_that_it_started() {
+    assert!(StatusOrigin::Records.tells_its_start());
+    assert!(StatusOrigin::OwnReports.tells_its_start());
+    assert!(!StatusOrigin::Hook.tells_its_start());
+    assert!(!StatusOrigin::Reports.tells_its_start());
+}
+
+#[test]
 fn a_version_inside_the_range_is_tested_and_one_outside_is_untested_naming_it() {
     let range = TestedVersions {
         min: Version(2, 1, 277),

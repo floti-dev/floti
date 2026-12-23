@@ -116,10 +116,12 @@ pub struct Argv<'a> {
 }
 
 /// The arguments, in order: for a resume `resume <id> -C <folder>`, then
-/// the folders, the project root's markers, the developer instructions, the
-/// tools, the mode, the model and its effort, then the opening prompt, or a
-/// resume's next turn, as the last positional argument. The hook's overrides come after,
-/// where Codex reads them as well as before it.
+/// Codex's update check off, since the menu it opens on when there is a newer
+/// Codex installs that one and ends at the first Enter, then the folders,
+/// the project root's markers, the developer instructions, the tools, the
+/// mode, the model and its effort, then the opening prompt, or a resume's
+/// next turn, as the last positional argument. The hook's overrides come
+/// after, where Codex reads them as well as before it.
 pub fn build(argv: &Argv<'_>) -> Vec<OsString> {
     let mut args: Vec<OsString> = Vec::new();
     if let Some(resume) = argv.resume {
@@ -128,6 +130,7 @@ pub fn build(argv: &Argv<'_>) -> Vec<OsString> {
         args.push("-C".into());
         args.push(resume.folder.as_os_str().to_owned());
     }
+    args.extend(config("check_for_update_on_startup", false));
     for folder in argv.extra_folders {
         args.push("--add-dir".into());
         args.push(folder.clone().into_os_string());
@@ -261,6 +264,8 @@ mod tests {
         assert_eq!(
             words,
             [
+                "-c",
+                "check_for_update_on_startup=false",
                 "--add-dir",
                 "/shared notes",
                 "-c",
@@ -311,6 +316,8 @@ mod tests {
                 "0190aaaa-0000-7000-8000-000000000001",
                 "-C",
                 "/work/it's & done",
+                "-c",
+                "check_for_update_on_startup=false",
                 "-s",
                 "workspace-write",
                 "-a",

@@ -17,6 +17,13 @@
 //! prompt), and no dialog is open (Floti answers none). An interrupt does not
 //! wait for the turn to end, and still waits for the rest.
 //!
+//! **A session that is starting is not typed into.** An agent may open on a
+//! menu of its own, where the submit key would choose. One that reports its
+//! own status from its start ([`StatusOrigin::OwnReports`]) takes its first
+//! message, an interrupt too, only once it has reported. One the host took
+//! back from the keeper reported to an earlier host and says nothing more
+//! until its next turn, so it is not waited for ([`tells_its_turns`]).
+//!
 //! **When a message is delivered.** A send tries at once, and answers that the
 //! text was sent when it was typed then; otherwise it answers that the text is
 //! queued, and why, and the parent hears delivered news when it is typed. The
@@ -390,6 +397,18 @@ where
 /// writes, `hook`).
 fn confirm_within(input: &AgentInput, signals: bool, hook: bool) -> Option<Duration> {
     input.turn_shows_within.filter(|_| signals || hook)
+}
+
+/// Whether anything tells the turns of a session whose backend's status comes
+/// from `origin`: the backend's records, a report its program has made
+/// (`reported`), or, for a program that reports from its start, the first
+/// report still to come (`first_word_due`).
+fn tells_its_turns(origin: StatusOrigin, reported: bool, first_word_due: bool) -> bool {
+    match origin {
+        StatusOrigin::Records => true,
+        StatusOrigin::OwnReports => reported || first_word_due,
+        StatusOrigin::Hook | StatusOrigin::Reports => reported,
+    }
 }
 
 /// What a second look at a child found, once no turn showed for the message
@@ -887,8 +906,13 @@ impl Hosted {
         let backend = self.find_backend(&record.backend)?;
         let input = backend.input()?;
         let records = backend.status().is_some();
-        let signals = records || session.reported_status().is_some();
-        let hook = backend.status_origin() == StatusOrigin::Hook;
+        let origin = backend.status_origin();
+        let signals = tells_its_turns(
+            origin,
+            session.reported_status().is_some(),
+            self.children.news.first_word_due(child),
+        );
+        let hook = origin == StatusOrigin::Hook;
         Some(Recipient {
             session,
             input,
@@ -1514,6 +1538,20 @@ mod tests {
             .expect("it takes turns");
         type_turn(&child, &plain, "instead", true).await.unwrap();
         assert_eq!(child.at(1) - child.at(0), plain.pause);
+    }
+
+    #[test]
+    fn only_a_program_that_reports_from_its_start_is_waited_for_before_it_has_reported() {
+        assert!(tells_its_turns(StatusOrigin::OwnReports, false, true));
+        // Taken back from the keeper: it is not waited for until it reports.
+        assert!(!tells_its_turns(StatusOrigin::OwnReports, false, false));
+        assert!(tells_its_turns(StatusOrigin::OwnReports, true, false));
+        assert!(tells_its_turns(StatusOrigin::Records, false, false));
+        // A program that may never report is waited for only once it has.
+        for origin in [StatusOrigin::Hook, StatusOrigin::Reports] {
+            assert!(!tells_its_turns(origin, false, true), "{origin:?}");
+            assert!(tells_its_turns(origin, true, false), "{origin:?}");
+        }
     }
 
     #[test]

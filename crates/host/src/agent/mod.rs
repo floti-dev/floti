@@ -483,6 +483,14 @@ impl StatusOrigin {
     pub fn reads_hook(self) -> bool {
         matches!(self, Self::Hook | Self::OwnReports)
     }
+
+    /// Whether the agent says it has started: a session that has said nothing
+    /// yet is still starting, or stopped on a prompt of its start-up. A
+    /// program whose status may never come cannot be told from one that has
+    /// started.
+    pub fn tells_its_start(self) -> bool {
+        matches!(self, Self::Records | Self::OwnReports)
+    }
 }
 
 /// How `floti hook` binds to one agent.

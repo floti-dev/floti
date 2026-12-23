@@ -16,27 +16,30 @@ use floti_host::fake_agent;
 use floti_host::platform::launcher::{self, ProgramLauncher};
 use floti_host::platform::process_tree::{Native as NativeTree, ProcessTree};
 use floti_host::platform::socket::Endpoint;
-use floti_host::server::HostConfig;
+use floti_host::server::{HostConfig, HostRun};
+use floti_host::testkit::pictures::png;
 use floti_host::testkit::{
     FAKE_AGENT_LOG_VAR, FakeAgent, FakeAntigravity, FakeCodex, OtherAgent, OtherAgentBackend,
-    PATIENCE, RunningHost, TestClient, TestDirs,
+    PATIENCE, RunningHost, TestClient, TestDirs, eventually, floti_exe,
 };
 use floti_protocol::channel::EventChannel;
 use floti_protocol::channel::from_payload;
 use floti_protocol::channels::common::{EndedBy, PermissionMode, SessionRecord, SessionStatus};
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::sessions::{
-    BackgroundSession, BackgroundSessionRequest, CloseSessionRequest, EffortLevel, HistoryResume,
-    LaunchProfileRequest, LaunchSessionRequest, LiveSession, OpenBackgroundRequest, ProfileLaunch,
-    PtermClose, PtermCloseRequest, PtermOpen, PtermOpenRequest, PtermResize, PtermResizeRequest,
-    PtermShells, PtermStreamOpen, RenameSessionRequest, ResumeSessionRequest, SessionActivity,
-    SessionActivityState, SessionClose, SessionConfirmAnswer, SessionConfirmKind,
-    SessionConfirmRequest, SessionConfirmed, SessionExit, SessionFocus, SessionFocusRequest,
-    SessionLaunch, SessionList, SessionNotify, SessionOpenBackground, SessionRename, SessionStart,
+    BackgroundSession, BackgroundSessionRequest, ClientMessage, ClientMessageState,
+    CloseSessionRequest, EffortLevel, EnqueueMessageRequest, HistoryResume, HostSessionKey,
+    LaunchProfileRequest, LaunchSessionRequest, LiveSession, MessageWait, OpenBackgroundRequest,
+    ProfileLaunch, PtermClose, PtermCloseRequest, PtermOpen, PtermOpenRequest, PtermResize,
+    PtermResizeRequest, PtermShells, PtermStreamOpen, RenameSessionRequest, ResumeSessionRequest,
+    SessionActivity, SessionActivityState, SessionClose, SessionConfirmAnswer, SessionConfirmKind,
+    SessionConfirmRequest, SessionConfirmed, SessionEnqueue, SessionExit, SessionFocus,
+    SessionFocusRequest, SessionLaunch, SessionList, SessionMessages, SessionNotify,
+    SessionOpenBackground, SessionPicture, SessionPictureRequest, SessionRename, SessionStart,
     SessionStopBackground, SessionsOverview, StartSessionRequest,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, ReadSetupStatus, WriteSettings};
-use floti_protocol::{BackendId, Knowable, Message};
+use floti_protocol::{BackendId, Bytes, Knowable, Message};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
@@ -1970,6 +1973,158 @@ async fn a_codex_session_started_outside_floti_is_listed_by_its_thread_until_cod
     })
     .await;
     host.stop(HostStopReason::Stop).await;
+}
+
+/// Starts a session on `backend` in `folder`, with no opening prompt.
+async fn start_on(client: &mut TestClient, backend: &str, folder: &Path) -> u64 {
+    client
+        .request::<SessionStart>(&StartSessionRequest {
+            backend: Some(BackendId::new(backend)),
+            cwd: text(folder),
+            cols: 80,
+            rows: 24,
+            ..StartSessionRequest::default()
+        })
+        .await
+        .unwrap()
+        .id
+}
+
+/// Queues `text` with `pictures` for `session`, as a phone does. The
+/// message's id.
+async fn enqueue(client: &mut TestClient, session: u64, text: &str, pictures: &[&str]) -> u64 {
+    client
+        .request::<SessionEnqueue>(&EnqueueMessageRequest {
+            host_session_id: session,
+            text: text.to_owned(),
+            pictures: pictures.iter().map(|&id| id.to_owned()).collect(),
+        })
+        .await
+        .unwrap()
+        .message_id
+}
+
+/// The update menu's first choice installs the new Codex and ends this one,
+/// so the submit key of a message typed there would lose the session and the
+/// message. A message with a picture waits until a person has skipped the
+/// menu and Codex is at its composer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_message_sent_while_codex_is_on_its_update_menu_waits_and_is_typed_once_it_is_ready() {
+    let world = ClaudeWorld::new();
+    let codex = FakeCodex::install(&world.dirs);
+    codex.open_on_update_menu();
+    let mut config = todays_backends(&world.dirs, &world.endpoint, &world.config);
+    config.backends = vec![Arc::new(codex.backend()) as Arc<dyn AgentBackend>];
+    let host = RunningHost::start(config);
+    let mut client = world.client().await;
+    let session = start_on(&mut client, "codex", &world.folder("update menu")).await;
+    loop_until_log(&codex, |log| log["updateMenu"].is_array()).await;
+
+    let key = HostSessionKey {
+        host_session_id: session,
+    };
+    client.subscribe_keyed::<SessionMessages>(9, &key).await;
+    let picture = png(3, 2);
+    client
+        .request::<SessionPicture>(&SessionPictureRequest {
+            host_session_id: session,
+            upload_id: "one".to_owned(),
+            offset: 0,
+            total_bytes: picture.len() as u64,
+            body: Bytes(picture),
+        })
+        .await
+        .unwrap();
+    let message = enqueue(&mut client, session, "look at this", &["one"]).await;
+    let stands = |messages: &Vec<ClientMessage>, state| {
+        messages
+            .iter()
+            .find(|each| each.id == message && each.state == state)
+            .map(|each| each.waits_for)
+    };
+    let waiting = next_on(&mut client, 9, |messages| {
+        stands(messages, ClientMessageState::Queued).is_some()
+    })
+    .await;
+    assert_eq!(
+        stands(&waiting, ClientMessageState::Queued),
+        Some(Some(MessageWait::NotStarted))
+    );
+
+    client.attach(1, session).await;
+    client.type_into(1, b"2").await;
+    next_on(&mut client, 9, |messages| {
+        stands(messages, ClientMessageState::Sent).is_some()
+    })
+    .await;
+    let log = loop_until_log(&codex, |log| {
+        log["prompts"]
+            .as_array()
+            .is_some_and(|prompts| !prompts.is_empty())
+    })
+    .await;
+    assert_eq!(
+        log["updateMenu"],
+        json!(["2"]),
+        "the menu read the person's key alone"
+    );
+    assert_eq!(log["updated"], false);
+    let prompts = log["prompts"].as_array().unwrap();
+    assert_eq!(prompts.len(), 1, "{prompts:?}");
+    assert!(
+        prompts[0].as_str().unwrap().contains("look at this"),
+        "{prompts:?}"
+    );
+    assert_eq!(
+        log["pastes"].as_array().map(Vec::len),
+        Some(2),
+        "the picture, then the text"
+    );
+    host.stop(HostStopReason::Stop).await;
+}
+
+/// An agent that reported itself ready to a host that has gone reports
+/// nothing more until its next turn, so the next host waits for no report
+/// before it types.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_taken_back_after_a_host_restart_takes_a_message_though_it_has_not_reported_since()
+ {
+    let world = ClaudeWorld::new();
+    let codex = FakeCodex::install(&world.dirs);
+    let agy = FakeAntigravity::install(&world.dirs);
+    let start_host = || {
+        let mut config = todays_backends(&world.dirs, &world.endpoint, &world.config);
+        config.run = HostRun {
+            keeper: floti_exe(),
+            ..HostRun::default()
+        };
+        config.backends = vec![Arc::new(codex.backend()), Arc::new(agy.backend())];
+        RunningHost::start(config)
+    };
+    let first = start_host();
+    let mut client = world.client().await;
+    let on_codex = start_on(&mut client, "codex", &world.folder("kept codex")).await;
+    let on_agy = start_on(&mut client, "antigravity", &world.folder("kept agy")).await;
+    loop_until_log(&codex, |log| log["listening"] == true).await;
+    agy_log(&agy, |log| log["listening"] == true).await;
+    drop(client);
+    first.crash().await;
+
+    let second = start_host();
+    let mut client = world.client().await;
+    for session in [on_codex, on_agy] {
+        enqueue(&mut client, session, "carry on", &[]).await;
+    }
+    let took = |log: &Value| {
+        log["prompts"]
+            .as_array()
+            .is_some_and(|prompts| prompts.iter().any(|prompt| prompt == "carry on"))
+    };
+    eventually("both to take their message", || {
+        (codex.logs().iter().any(took) && agy.logs().iter().any(took)).then_some(())
+    })
+    .await;
+    second.stop(HostStopReason::Stop).await;
 }
 
 /// The Antigravity sessions an overview lists.
