@@ -94,6 +94,7 @@ pub mod carry;
 pub mod common;
 pub mod devices;
 pub mod host;
+pub mod phones;
 pub mod plugins;
 pub mod push;
 pub mod route;
@@ -121,4 +122,5 @@ pub fn declare(catalogue: &mut Catalogue) {
     update::declare(catalogue);
     route::declare(catalogue);
     push::declare(catalogue);
+    phones::declare(catalogue);
 }

@@ -1,7 +1,7 @@
 // Generated from the floti-protocol crate by `cargo run -p floti-protocol --bin generate`. Do not edit.
 
 /** The protocol version these declarations describe. */
-export const PROTOCOL_VERSION = { major: 4, minor: 21 } as const;
+export const PROTOCOL_VERSION = { major: 4, minor: 22 } as const;
 
 /** The link version of the session keeper a host of this build takes back. */
 export const KEEPER_LINK_VERSION = 1;
@@ -11,6 +11,31 @@ export const MAX_FRAME_LEN = 16777216;
 
 /** Credit each direction of a new stream starts with, in bytes. */
 export const DEFAULT_INITIAL_CREDIT = 262144;
+
+/**
+ * A phone that was added by a code.
+ */
+export type AddedPhone = { 
+/**
+ * Its device key's fingerprint, as `devices:attached` gives it.
+ */
+id: string, 
+/**
+ * The name it gave when it last connected.
+ */
+name: string, 
+/**
+ * When it was added, by the host's clock, as RFC 3339 text.
+ */
+addedAt: string, 
+/**
+ * When it was last connected by the host's door, in the same form.
+ */
+lastSeenAt: string, 
+/**
+ * Whether it is connected by that door now.
+ */
+connected: boolean, };
 
 /**
  * What a browser tool call came to.
@@ -3626,6 +3651,12 @@ client: ProtocolVersion, update: UpdateSide,
  */
 message: string, };
 
+export type RemovePhone = { 
+/**
+ * The phone's id, as `phones:state` gives it.
+ */
+id: string, };
+
 /**
  * The stopped children a person removes, by row id.
  */
@@ -4569,6 +4600,26 @@ export type SharedName = { name: string, invocations: Array<string>, };
 export type ShippedAgent = { name: string, description: string, };
 
 /**
+ * A code as the host shows it. Never logged: its `Debug` says only when it
+ * ends.
+ */
+export type ShownCode = { 
+/**
+ * The code as text, for pasting.
+ */
+text: string, 
+/**
+ * The same as a QR code: a row of modules each, from the top, `1` for a
+ * dark module and `0` for a light one. The light margin around it is not
+ * in them.
+ */
+rows: Array<string>, 
+/**
+ * When it stops working, by the host's clock, as RFC 3339 text.
+ */
+expiresAt: string, };
+
+/**
  * The whole current state of a channel that carries state, sent first on
  * every subscription.
  */
@@ -5357,6 +5408,9 @@ export interface RequestChannels {
   "host:stop": { request: HostStopRequest; response: null; capability: null };
   "notices:allowMore": { request: AllowMoreStartsRequest; response: AllowMoreStartsResult; capability: null };
   "notices:dismiss": { request: DismissNoticeRequest; response: null; capability: null };
+  "phones:code": { request: null; response: ShownCode; capability: null };
+  "phones:codeEnd": { request: null; response: null; capability: null };
+  "phones:remove": { request: RemovePhone; response: null; capability: null };
   "plugins:add": { request: PluginAddRequest; response: PluginAddResult; capability: null };
   "plugins:answer": { request: PluginAnswerRequest; response: null; capability: "pluginPages" };
   "plugins:call": { request: PluginCallRequest; response: PluginCallOutcome; capability: "pluginPages" };
@@ -5460,6 +5514,7 @@ export interface EventChannels {
   "git:updated": { event: { [key in string]?: GitState | null }; snapshot: { [key in string]?: GitState | null }; capability: null };
   "history:changed": { event: HistorySummary; snapshot: HistorySummary; capability: null };
   "notices:changed": { event: Array<StandingNotice>; snapshot: Array<StandingNotice>; capability: null };
+  "phones:state": { event: Array<AddedPhone>; snapshot: Array<AddedPhone>; capability: null };
   "plugins:changed": { event: Array<PluginInfo>; snapshot: Array<PluginInfo>; capability: null };
   "plugins:deliver": { event: PluginDelivery; snapshot: null; capability: "pluginPages" };
   "plugins:ui": { event: PluginUiRequest; snapshot: null; capability: "pluginPages" };
@@ -5562,6 +5617,10 @@ export const CHANNELS = [
   { name: "notices:allowMore", kind: "request", capability: null },
   { name: "notices:changed", kind: "event", capability: null },
   { name: "notices:dismiss", kind: "request", capability: null },
+  { name: "phones:code", kind: "request", capability: null },
+  { name: "phones:codeEnd", kind: "request", capability: null },
+  { name: "phones:remove", kind: "request", capability: null },
+  { name: "phones:state", kind: "event", capability: null },
   { name: "plugins:add", kind: "request", capability: null },
   { name: "plugins:answer", kind: "request", capability: "pluginPages" },
   { name: "plugins:call", kind: "request", capability: "pluginPages" },

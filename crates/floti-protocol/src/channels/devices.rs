@@ -12,7 +12,7 @@
 //! closes every open connection of its key at once, ends none of its
 //! sessions and remembers nothing, so the device may connect again. Keeping
 //! a device out for good is the login's job (its ssh key taken out of
-//! `authorized_keys`), not the host's.
+//! `authorized_keys`), and `phones:remove`'s for a phone added by a code.
 //!
 //! Nothing here carries a key: a device is named by its key's fingerprint
 //! and the name its client gave.

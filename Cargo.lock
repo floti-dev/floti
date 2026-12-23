@@ -1813,6 +1813,7 @@ dependencies = [
 name = "floti-protocol"
 version = "1.0.0"
 dependencies = [
+ "base64 0.22.1",
  "ciborium",
  "getrandom 0.4.3",
  "schemars",

@@ -1,6 +1,7 @@
 //! The way to a Floti host from anywhere, through a relay, on iroh. This is
 //! what its two ends share: the host's, which answers (`floti-host`'s `route`),
-//! and the phone's, which dials ([`dial`]).
+//! and the phone's, which dials the computer's SSH server ([`dial`]) or the
+//! host itself ([`dial_host`]).
 //!
 //! - It contacts the relays of the address it is given, and nothing else.
 //!   Nothing is published or looked up, no port mapping is asked of a router,
@@ -21,6 +22,8 @@ mod names;
 #[cfg(feature = "testkit")]
 pub mod testkit;
 
-pub use dial::{DialError, RouteStream, Way, dial, network_changed};
+pub use dial::{
+    Closing, DialError, DoorRefusal, RouteStream, Way, dial, dial_host, network_changed,
+};
 pub use endpoint::{BadAddress, Host, bind_host, public_relays, relay_problem, trust};
 pub use iroh::endpoint::{Connection, Incoming, RecvStream, SendStream};

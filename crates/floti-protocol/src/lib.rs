@@ -25,6 +25,8 @@
 //! - [`flow`]: credit-based flow control for byte streams.
 //! - [`push`]: the sealed message a host sends a phone that is not connected.
 //!   Not in the generated schema either.
+//! - [`phone_code`]: the code a host shows to add a phone. Not in the
+//!   generated schema.
 //! - [`generate`]: the JSON Schema and TypeScript that clients build against.
 //!
 //! Changes follow one rule: additions in a minor version, removals only in a
@@ -44,6 +46,7 @@ pub mod generate;
 pub mod handshake;
 pub mod message;
 pub mod noise;
+pub mod phone_code;
 pub mod push;
 pub mod record;
 pub mod subscription;

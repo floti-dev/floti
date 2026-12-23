@@ -41,9 +41,11 @@ fn entry_covers(entry: &str, channel: &str) -> bool {
     }
 }
 
-/// Every channel not served yet, by the feature that will serve it. Empty:
-/// the host serves every channel the protocol declares.
-pub const NOT_YET_SERVED: &[Later] = &[];
+/// Every channel not served yet, by the feature that will serve it.
+pub const NOT_YET_SERVED: &[Later] = &[Later {
+    feature: "phones added by a code",
+    channels: &["phones:*"],
+}];
 
 /// The entry that lists `channel`, when it is not served yet.
 pub fn later(channel: &str) -> Option<&'static Later> {
@@ -217,13 +219,13 @@ mod tests {
     }
 
     #[test]
-    fn the_host_serves_every_channel_the_protocol_declares() {
+    fn the_host_serves_every_channel_the_protocol_declares_but_the_phones() {
         let catalogue = Catalogue::protocol();
         assert!(
             catalogue
                 .channels()
-                .all(|decl| later(decl.name()).is_none()),
-            "nothing is left on the list"
+                .all(|decl| later(decl.name()).is_some() == decl.name().starts_with("phones:")),
+            "nothing else is left on the list"
         );
     }
 
