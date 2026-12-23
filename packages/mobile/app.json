@@ -37,6 +37,7 @@
       "infoPlist": {
         "NSCameraUsageDescription": "To scan a code, or take a picture for a session.",
         "NSLocalNetworkUsageDescription": "To connect to your computers on this network.",
+        "NSPhotoLibraryUsageDescription": "To choose a picture for a session.",
         "NSUserActivityTypes": [
           "INSendMessageIntent"
         ],
@@ -48,12 +49,13 @@
     "plugins": [
       "./plugins/with-cmake.mjs",
       "./plugins/with-links.mjs",
+      "./plugins/with-release.mjs",
       "./plugins/with-notifications.mjs",
       "./plugins/with-scanner.mjs",
       [
         "expo-camera",
         {
-          "microphonePermission": false,
+          "microphonePermission": "Floti does not record sound.",
           "recordAudioAndroid": false
         }
       ],

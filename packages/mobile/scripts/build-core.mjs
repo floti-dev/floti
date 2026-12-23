@@ -67,6 +67,11 @@ function ios() {
     config.replace('$IOS_DEPLOYMENT_TARGET', () => deploymentTarget)
   )
   ubrn(module, 'build', 'jsi2', 'ios', '--config', 'ios/ubrn.config.yaml', '--release')
+  // Apple asks each library an app carries what it uses some functions for.
+  for (const slice of ['ios-arm64', 'ios-arm64-simulator']) {
+    const framework = join(module, 'ios', `${LIBRARY}.xcframework`, slice, `${LIBRARY}.framework`)
+    copyFileSync(join(module, 'PrivacyInfo.xcprivacy'), join(framework, 'PrivacyInfo.xcprivacy'))
+  }
   const target = resolve(root, process.env.CARGO_TARGET_DIR ?? 'target')
   opener(target, deploymentTarget)
   return join(target, 'aarch64-apple-ios-sim', 'release', `lib${LIBRARY}.dylib`)

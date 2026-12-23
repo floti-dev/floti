@@ -9,6 +9,7 @@
   "scripts": {
     "core:android": "node scripts/build-core.mjs android",
     "core:ios": "node scripts/build-core.mjs ios",
+    "ios:release": "node scripts/ios-release.mjs",
     "ios:simulator": "node scripts/ios-simulator.mjs",
     "prebuild": "expo prebuild --no-install",
     "start": "expo start --dev-client",

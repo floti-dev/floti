@@ -15,7 +15,10 @@ expo-env.d.ts
 # Gradle's output for the modules.
 /modules/*/android/build/
 
-# CocoaPods, as scripts/ios-simulator.mjs installs it.
+# The Apple team that signs the app, as scripts/ios-release.mjs keeps it.
+/.apple-team
+
+# CocoaPods, as scripts/ios-steps.mjs installs it.
 /vendor/
 
 # SwiftPM's output for the modules' tests.

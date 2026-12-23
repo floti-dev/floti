@@ -20,7 +20,7 @@ export default function withNotifications(config) {
     // From `ios`, where the project is.
     const every = (kind) => shared.filter((name) => name.endsWith(kind)).map((name) => `../${SHARED}/${name}`)
     const sources = ['../targets/notifications/NotificationService.swift', ...every('.swift')]
-    const pictures = every('.png')
+    const resources = ['../targets/notifications/PrivacyInfo.xcprivacy', ...every('.png')]
 
     // The library takes these two to be there, and makes no dependency without them.
     const { objects } = project.hash.project
@@ -28,9 +28,9 @@ export default function withNotifications(config) {
     objects.PBXContainerItemProxy ??= {}
     const target = project.addTarget(NAME, 'app_extension', NAME, `${config.ios.bundleIdentifier}.notifications`)
     project.addBuildPhase(sources, 'PBXSourcesBuildPhase', 'Sources', target.uuid)
-    project.addBuildPhase(pictures, 'PBXResourcesBuildPhase', 'Resources', target.uuid)
+    project.addBuildPhase(resources, 'PBXResourcesBuildPhase', 'Resources', target.uuid)
     project.addBuildPhase([], 'PBXFrameworksBuildPhase', 'Frameworks', target.uuid)
-    const group = project.addPbxGroup([...sources, ...pictures], NAME, '"."')
+    const group = project.addPbxGroup([...sources, ...resources], NAME, '"."')
     project.addToPbxGroup(group.uuid, project.getFirstProject().firstProject.mainGroup)
 
     const configurations = project.pbxXCBuildConfigurationSection()
@@ -40,6 +40,8 @@ export default function withNotifications(config) {
         APPLICATION_EXTENSION_API_ONLY: 'YES',
         CODE_SIGN_ENTITLEMENTS: '"../targets/notifications/notifications.entitlements"',
         CODE_SIGN_STYLE: 'Automatic',
+        // The app's, which signs it with the same team.
+        ...(config.ios.appleTeamId && { DEVELOPMENT_TEAM: config.ios.appleTeamId }),
         CURRENT_PROJECT_VERSION: `"${config.ios.buildNumber ?? '1'}"`,
         INFOPLIST_FILE: '"../targets/notifications/Info.plist"',
         IPHONEOS_DEPLOYMENT_TARGET: `"${config.ios.deploymentTarget}"`,
