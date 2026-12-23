@@ -25,7 +25,8 @@
       ]
     },
     "ios": {
-      "bundleIdentifier": "dev.floti.mobile"
+      "bundleIdentifier": "dev.floti.mobile",
+      "deploymentTarget": "16.4"
     },
     "plugins": [
       "./plugins/with-cmake.mjs",

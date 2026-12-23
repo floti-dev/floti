@@ -4,9 +4,14 @@
 .expo/
 expo-env.d.ts
 
-# `pnpm core:android` builds these from crates/mobile-core.
+# `pnpm core:android` and `pnpm core:ios` build these from crates/mobile-core.
 /modules/mobile-core/android/src/main/jniLibs/
+/modules/mobile-core/ios/floti_mobile_core.xcframework/
+/modules/mobile-core/ios/ubrn.config.yaml
 /modules/mobile-core/src/generated/
 
 # Gradle's output for the modules.
 /modules/*/android/build/
+
+# CocoaPods, as scripts/ios-simulator.mjs installs it.
+/vendor/
