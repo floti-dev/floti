@@ -314,6 +314,8 @@ export interface SettingsPaneProps {
   /** What a phone is told of a session nobody chose a level for, kept on the shown host. */
   notifyDefault: NotifyLevel
   onNotifyDefaultChange: (next: NotifyLevel) => void
+  notifyFromComputer: boolean
+  onNotifyFromComputerChange: (next: boolean) => void
   /** Reopen what a crash took without asking. Also ticked from the offer itself. */
   restoreWithoutAsking: boolean
   onRestoreWithoutAskingChange: (next: boolean) => void
@@ -494,6 +496,8 @@ export function SettingsPane({
   onDefaultBackendChange,
   notifyDefault,
   onNotifyDefaultChange,
+  notifyFromComputer,
+  onNotifyFromComputerChange,
   restoreWithoutAsking,
   onRestoreWithoutAskingChange,
   quitSessions,
@@ -647,6 +651,8 @@ export function SettingsPane({
           onDefaultBackendChange={onDefaultBackendChange}
           notifyDefault={notifyDefault}
           onNotifyDefaultChange={onNotifyDefaultChange}
+          notifyFromComputer={notifyFromComputer}
+          onNotifyFromComputerChange={onNotifyFromComputerChange}
           restore={restoreWithoutAsking}
           onRestoreChange={onRestoreWithoutAskingChange}
           inParentTab={showChildrenInParentTab}
@@ -2021,8 +2027,8 @@ export function defaultBackendChoices(
 /**
  * What this desktop does with the sessions it starts: after a crash, in a
  * parent's tab, and when it quits; and this PC's host, which they run in.
- * Its first two rows, the default agent CLI and phone notifications, are the
- * shown host's own.
+ * Its first three rows, the default agent CLI and the phone's notifications,
+ * are the shown host's own.
  */
 function SessionsGroup({
   agents,
@@ -2030,6 +2036,8 @@ function SessionsGroup({
   onDefaultBackendChange,
   notifyDefault,
   onNotifyDefaultChange,
+  notifyFromComputer,
+  onNotifyFromComputerChange,
   restore,
   onRestoreChange,
   inParentTab,
@@ -2044,6 +2052,8 @@ function SessionsGroup({
   onDefaultBackendChange: (next: string) => void
   notifyDefault: NotifyLevel
   onNotifyDefaultChange: (next: NotifyLevel) => void
+  notifyFromComputer: boolean
+  onNotifyFromComputerChange: (next: boolean) => void
   restore: boolean
   onRestoreChange: (next: boolean) => void
   inParentTab: boolean
@@ -2082,6 +2092,15 @@ function SessionsGroup({
             </option>
           ))}
         </Select>
+      </Row>
+      <Row label={labelOf('notifyFromComputer')} hint={hintOf('notifyFromComputer')}>
+        <span data-settings-notify-from-computer={String(notifyFromComputer)}>
+          <Checkbox
+            checked={notifyFromComputer}
+            onChange={() => onNotifyFromComputerChange(!notifyFromComputer)}
+            label={labelOf('notifyFromComputer')}
+          />
+        </span>
       </Row>
       <Row label={labelOf('restoreWithoutAsking')} hint={hintOf('restoreWithoutAsking', restore)}>
         <span data-settings-restore-without-asking={String(restore)}>

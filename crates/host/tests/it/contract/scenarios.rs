@@ -25,7 +25,7 @@ use floti_protocol::channels::common::{
 };
 use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
-use floti_protocol::channels::push::{PushAddress, PushRegister, PushRegistration};
+use floti_protocol::channels::push::{ClientUsed, PushAddress, PushRegister, PushRegistration};
 use floti_protocol::channels::sessions::{
     AnswerPromptRequest, BlockBody, CancelQueuedRequest, ClientMessage, ClientMessageState,
     CloseSessionRequest, ConversationBefore, ConversationBeforeRequest, ConversationBlock,
@@ -1143,7 +1143,8 @@ pub async fn told_on_a_phone<S: Subject>() {
 /// What a session's agent writes with `notify_user` reaches the phone, and the
 /// turn it wrote in ends without another message. Set to tell only when it
 /// needs its user, which every client then lists, the session takes back that
-/// it finished, ends its next turn unsaid and still says that it asks.
+/// it finished, ends its next turn unsaid and still says that it asks. While
+/// Floti was last used on a computer it says only what its user asked for.
 pub async fn agent_notifies_its_user<S: Subject>() {
     let world = World::<S>::new();
     let host = world.host().await;
@@ -1192,6 +1193,26 @@ pub async fn agent_notifies_its_user<S: Subject>() {
     let listed = phones[0].client.request::<SessionList>(&()).await.unwrap();
     assert_eq!(listed[0].notify, Some(level));
     assert_eq!(next_told(&mut relay, &phones).await.1.kind, PushKind::Gone);
+
+    // The user is at the computer the watcher is on: only what they asked for
+    // is sent, until they are at the phone again.
+    watcher.request::<ClientUsed>(&()).await.unwrap();
+    world.type_line(&session, "/wait").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Waiting)).await;
+    let arguments = json!({ "text": "By myself." });
+    let answer = session.sessions("notify_user", arguments).await;
+    assert!(
+        answer.failed && answer.blocks[0].contains("at a computer"),
+        "{answer:?}"
+    );
+    let arguments = json!({ "text": "As you asked.", "asked": true });
+    session.sessions("notify_user", arguments).await;
+    let (_, asked) = next_told(&mut relay, &phones).await;
+    assert_eq!(asked.text.as_deref(), Some("As you asked."));
+    world.press(&session, "y").await;
+    next_state(&mut watcher, session.id(), is(SessionActivity::Idle)).await;
+    phones[0].client.request::<ClientUsed>(&()).await.unwrap();
+
     turn(&world, &session, &mut watcher, "Unsaid.").await;
     world.type_line(&session, "/wait").await;
     assert_eq!(

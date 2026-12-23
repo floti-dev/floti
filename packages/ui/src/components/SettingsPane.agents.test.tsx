@@ -105,6 +105,8 @@ function paneProps(overrides: Partial<SettingsPaneProps> = {}): SettingsPaneProp
     onDefaultBackendChange: vi.fn(),
     notifyDefault: 'every',
     onNotifyDefaultChange: vi.fn(),
+    notifyFromComputer: false,
+    onNotifyFromComputerChange: vi.fn(),
     restoreWithoutAsking: false,
     onRestoreWithoutAskingChange: vi.fn(),
     quitSessions: 'end',
@@ -328,6 +330,10 @@ describe('SettingsPane - Sessions: Default program', () => {
     ])
     await userEvent.selectOptions(picker, 'Only when it needs me')
     expect(props.onNotifyDefaultChange).toHaveBeenCalledWith('needsMe')
+    await userEvent.click(
+      screen.getByRole('checkbox', { name: 'Also notify my phone when I last used Floti on a computer' })
+    )
+    expect(props.onNotifyFromComputerChange).toHaveBeenCalledWith(true)
   })
 
   it('says so when the one chosen is not installed on the host, and names it alone before the agents are read', () => {

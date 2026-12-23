@@ -632,6 +632,7 @@ export const SETTING_VALIDATORS: SettingValidators = {
   pushRelay: (value) => (typeof value === 'string' && isPushRelay(value) ? null : 'expected a relay’s https:// address'),
 
   notifyDefault: oneOf(NOTIFY_LEVELS),
+  notifyFromComputer: (value) => (typeof value === 'boolean' ? null : 'must be a boolean'),
 
   browserReach: oneOf(BROWSER_REACH_MODES),
   browserSearch: oneOf(BROWSER_SEARCH_ENGINES),

@@ -450,6 +450,13 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 - Each activity pass goes through `rules.rs`: a session that starts to wait
   needs its user, and one that went from working to idle has finished. What was
   already so when the host started is not told.
+- Phones are told only while Floti was last used on one of them, or on nothing
+  yet. Each device says so on `client:used`: a phone when the app comes to the
+  front, a computer with a key, a press or the wheel in Floti's window while it
+  is in front (`main/lastUse.ts`), at most once a minute. The host keeps the
+  last device alone, in `push.phones`. While that is a computer nothing is told
+  or held for later, but `gone` still is, and so is what the user asked an agent
+  to notify them of (`asked`). `notifyFromComputer` has phones told either way.
 - What an agent writes with `notify_user` is a message with a place of its own
   on the phone: only a later one takes it, and the user opening the session ends
   it. It goes to every registered phone, and a turn it was written in ends
@@ -457,8 +464,7 @@ came to, through a relay (`pushRelay`) and the phone's push service.
 - A session that waits is told of with its prompt, waited for up to 1.5 s; one
   that comes later follows as another message. One that finished is told of
   with its turn's last text from the agent's record, waited for up to 2 s.
-- A phone with the session on its screen is not told. A computer that shows it
-  holds nothing back.
+- A phone with the session on its screen is not told.
 - Once a session told of works again, has ended or was dealt with, `gone`
   follows, which takes the notification away. What was told is kept in memory: a
   host that starts again takes away nothing it told of before.

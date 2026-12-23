@@ -410,16 +410,19 @@ fn being_reached_from_anywhere_is_off_until_turned_on_and_keeps_its_port_and_rel
 }
 
 #[test]
-fn a_phone_is_told_of_every_response_until_another_default_is_chosen() {
+fn a_phone_is_told_of_every_response_and_only_while_it_is_used_until_that_is_changed() {
     let world = World::new();
     world.raw("notifyDefault", "\"loud\"");
     assert_eq!(world.stored().notify_default, NotifyLevel::Every);
+    assert!(!world.stored().notify_from_computer);
     let patch = HostSettingsPatch {
         notify_default: Some(NotifyLevel::NeedsMe),
+        notify_from_computer: Some(true),
         ..Default::default()
     };
     let written = world.service.write(&patch).unwrap();
     assert_eq!(written.notify_default, NotifyLevel::NeedsMe);
+    assert!(written.notify_from_computer);
     assert_eq!(world.stored(), written);
 }
 

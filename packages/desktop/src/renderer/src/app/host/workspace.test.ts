@@ -46,6 +46,7 @@ const hostSettings = (patch: Partial<P.HostSettings> = {}): P.HostSettings => ({
   reachRelay: '',
   pushRelay: 'https://push.floti.dev',
   notifyDefault: 'every',
+  notifyFromComputer: false,
   restoreWithoutAsking: false,
   ...patch
 })

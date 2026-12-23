@@ -198,6 +198,7 @@ describe('settings over IPC', () => {
       reachRelay: 'https://relay.example',
       pushRelay: 'https://push.example',
       notifyDefault: 'off',
+      notifyFromComputer: true,
       desktopMcp: false,
       sessionAgents: false,
       agentChildrenPerParent: 6,

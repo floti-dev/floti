@@ -162,9 +162,10 @@ pub(crate) trait SessionsWorld: Send + Sync + 'static {
     /// was refused.
     fn send(&self, sender: u64, request: SendPeer) -> SendFuture<'_>;
 
-    /// Sends `text` from the host's session `sender` to its user's phones, or
-    /// says why it was not sent. Blocking: it reads the store.
-    fn notify(&self, sender: u64, text: String) -> Result<(), Unsent>;
+    /// Sends `text` from the host's session `sender` to its user's phones,
+    /// who `asked` for it or not, or says why it was not sent. Blocking: it
+    /// reads the store.
+    fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent>;
 
     /// Whether a call by the host's session `sender` may hold, from its
     /// shell (`shell`) or its agent's own tool call: its agent waits in the
@@ -454,18 +455,19 @@ async fn notify(
     let Some(me) = me else {
         return problem(NO_LIVE_SESSION);
     };
-    let asked = arguments.get("text").and_then(Value::as_str);
-    let Some(asked) = asked.map(str::trim).filter(|text| !text.is_empty()) else {
+    let given = arguments.get("text").and_then(Value::as_str);
+    let Some(given) = given.map(str::trim).filter(|text| !text.is_empty()) else {
         return problem("Give the notification in text: what the user is to know.");
     };
-    let length = asked.chars().count();
+    let length = given.chars().count();
     if length > NOTIFY_MAX {
         return problem(&format!(
             "That text is {length} characters; a notification is at most {NOTIFY_MAX}. Say it shorter."
         ));
     }
-    let asked = asked.to_owned();
-    match tokio::task::spawn_blocking(move || world.notify(me, asked)).await {
+    let given = given.to_owned();
+    let asked = arguments.get("asked").and_then(Value::as_bool) == Some(true);
+    match tokio::task::spawn_blocking(move || world.notify(me, given, asked)).await {
         Ok(Ok(())) => text("Sent to the user's phone.".to_owned()),
         Ok(Err(why)) => problem(&describe_unsent(why)),
         Err(_) => problem(STILL_STARTING),
@@ -478,6 +480,7 @@ fn describe_unsent(why: Unsent) -> String {
         Unsent::NoSession => NO_LIVE_SESSION.to_owned(),
         Unsent::Off => "Not sent: the user has notifications off for this session, and only they can turn them on. If they asked you for this one, tell them so here.".to_owned(),
         Unsent::NoPhone => "Not sent: no phone is set up for notifications on this computer. If the user asked you for this one, tell them so here.".to_owned(),
+        Unsent::AtComputer => "Not sent: the user is at a computer, and what you say here reaches them there. If they told you to notify them of this, send it again with asked (`--asked` in the shell).".to_owned(),
         Unsent::TooMany(wait) => {
             let seconds = wait.div_ceil(1_000);
             let wait = if seconds < 120 {
@@ -652,8 +655,8 @@ impl SessionsWorld for HostWorld {
         })
     }
 
-    fn notify(&self, sender: u64, text: String) -> Result<(), Unsent> {
-        self.activity.push().write(sender, text)
+    fn notify(&self, sender: u64, text: String, asked: bool) -> Result<(), Unsent> {
+        self.activity.push().write(sender, text, asked)
     }
 
     fn holds(&self, sender: u64, shell: bool) -> bool {
