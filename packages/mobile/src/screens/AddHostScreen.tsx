@@ -27,6 +27,7 @@ export function AddHostScreen({ navigation }: PageProps<'AddHost'>) {
   useFocusEffect(
     useCallback(() => {
       going.current = false
+      setSaid(null)
     }, [])
   )
   const read = (text: string) => {
@@ -90,6 +91,7 @@ const useStyles = makeStyles(({ colors }) => ({
   page: { flex: 1, width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: space.lg, paddingTop: space.md },
   camera: {
     flex: 1,
+    justifyContent: 'center',
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: colors.border,
