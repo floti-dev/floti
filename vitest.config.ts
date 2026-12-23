@@ -57,6 +57,7 @@ export default defineConfig({
         'packages/ui/src/test-setup.ts',
         // The phone app: no project here runs React Native.
         'packages/mobile/**',
+        'packages/relay/**', // Runs in the Workers runtime, with tests of its own.
         'packages/core/src/store/migrations.generated.ts',
         // The diagnostic drivers and the spike page they drive are tools, not
         // app code (docs/TESTING.md).

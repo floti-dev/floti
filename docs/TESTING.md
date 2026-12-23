@@ -67,6 +67,9 @@ cargo run -p floti-protocol --bin generate            # regenerate protocol sche
 pnpm vitest run src/runtime/<file>                    # its runtime, on a stepped clock; no phone
 pnpm typecheck                                        # reads the core's bindings: `pnpm core:android` first
 
+# The push relay, in packages/relay (a pnpm workspace of its own)
+pnpm vitest run test/<file>                           # in the Workers runtime, with a stand-in for Google
+
 # Speed budgets & leftover check
 pnpm test:speed                                       # TS then Rust speed budgets (local, on request only)
 node scripts/test-leftovers.mjs <test command>        # fails if run left temp dirs or processes behind

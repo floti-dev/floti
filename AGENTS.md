@@ -38,6 +38,7 @@ packages/
 ├── ui/       # React components
 ├── desktop/  # Electron main, preload and renderer
 ├── mobile/   # the phone app: React Native on Expo, a pnpm workspace of its own
+├── relay/    # the push relay: a Cloudflare Worker that hands sealed notifications to Google, a pnpm workspace of its own
 └── plugin-sdk/ # manifest validator, bridge types, floti-plugin CLI, authoring guide
 examples/sample-plugin/  # every plugin surface; the plugin the E2E tests drive
 crates/

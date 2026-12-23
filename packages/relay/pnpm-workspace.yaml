@@ -1,0 +1,9 @@
+# The relay is a workspace of its own, outside the repository's: it runs on
+# Cloudflare, and nothing of the desktop's is in it. Run pnpm in this folder.
+packages:
+  - .
+
+# Both ship their binary in a package of its own and run without a script.
+ignoredBuiltDependencies:
+  - esbuild
+  - workerd
