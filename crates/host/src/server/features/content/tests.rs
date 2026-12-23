@@ -165,8 +165,7 @@ async fn a_scope_that_is_neither_a_content_scope_nor_a_known_root_is_refused() {
     let stranger = world.dirs.folder("stranger");
     std::fs::write(stranger.join("note.md"), "# Private\n").unwrap();
     let stranger_scope = stranger.display().to_string();
-    let refusal =
-        format!("{stranger_scope} is not a folder Floti knows, so it will not list or read it.");
+    let refusal = format!("{stranger_scope} is not a folder Floti knows.");
 
     let note = stranger.join("note.md");
     assert_eq!(

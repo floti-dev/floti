@@ -208,7 +208,7 @@ fn lists_a_template_as_the_writer_would_write_it_manifest_first() {
             "notes/"
         ]
     );
-    assert!(preview.note.contains("Demo"), "{}", preview.note);
+    assert_eq!(preview.note, "");
     assert!(preview.problems.is_empty(), "{:?}", preview.problems);
 }
 

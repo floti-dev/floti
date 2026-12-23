@@ -210,7 +210,7 @@ fn a_chosen_executable_wins_and_one_that_has_gone_is_missing_not_replaced() {
     assert_eq!(
         missing.reason(cli.name()),
         Some(format!(
-            "The Some CLI executable chosen for this host, {}, is no longer there",
+            "The Some CLI program chosen for this host, {}, is no longer there",
             gone.display()
         ))
     );

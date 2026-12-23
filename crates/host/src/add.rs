@@ -482,7 +482,7 @@ impl Adder<'_> {
                 }
             }
             Err(line) => self.say(&format!(
-                "{} could not put its floti and Node in place now ({line}); it does when it next starts.",
+                "{} could not put its floti and Node in place now ({line}).",
                 app.name
             )),
         }

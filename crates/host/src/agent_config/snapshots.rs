@@ -76,7 +76,7 @@ pub fn insert(conn: &Connection, row: &NewSnapshot<'_>) -> Result<u64, String> {
     )
     .map_err(|err| {
         format!(
-            "Floti could not take a snapshot of {} before changing it, so it left the file as it was: {err}",
+            "{} was not changed, because Floti could not keep a copy of it first: {err}",
             row.file_path
         )
     })?;
@@ -110,11 +110,11 @@ pub fn list(
              FROM config_snapshots WHERE project_path = ?1 AND file_path = ?2
              ORDER BY created_at DESC, id DESC LIMIT ?3",
         )
-        .map_err(|err| format!("Floti could not read the snapshot history: {err}"))?;
+        .map_err(|err| format!("Floti could not read the earlier versions: {err}"))?;
     statement
         .query_map(params![scope_path, file_path, LIST_LIMIT], meta)
         .and_then(Iterator::collect)
-        .map_err(|err| format!("Floti could not read the snapshot history: {err}"))
+        .map_err(|err| format!("Floti could not read the earlier versions: {err}"))
 }
 
 /// One version with its bytes, or `None` when there is no such row.
@@ -134,5 +134,5 @@ pub fn read(conn: &Connection, id: u64) -> Result<Option<Snapshot>, String> {
         },
     )
     .optional()
-    .map_err(|err| format!("Floti could not read the snapshot history: {err}"))
+    .map_err(|err| format!("Floti could not read the earlier versions: {err}"))
 }

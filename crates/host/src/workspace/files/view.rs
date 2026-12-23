@@ -54,7 +54,7 @@ pub fn read_file_view(root: &Path, path: &Path) -> FileView {
     if !is_inside_root(&base, &absolute) {
         return FileView {
             error: Some(format!(
-                "{} is not inside {}, and Floti reads only inside the project.",
+                "{} is not inside {}.",
                 absolute.display(),
                 base.display()
             )),

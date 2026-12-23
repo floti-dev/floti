@@ -68,7 +68,7 @@ impl Repository {
     ///
     /// # Errors
     ///
-    /// A sentence when `folder` is not in a git repository, or the repository
+    /// A sentence when `folder` is not in a Git repository, or the repository
     /// has no working tree.
     pub(crate) fn of(folder: &Path) -> Result<Self, String> {
         let listed = run_git(folder, &["worktree", "list", "--porcelain"], GIT_TIMEOUT)
@@ -100,7 +100,7 @@ impl Repository {
             .filter(|_| !listed.lines().any(|line| line == "bare"))
             .ok_or_else(|| {
                 format!(
-                    "{} is in a git repository that has no working tree, so no worktree can be made there.",
+                    "{} is in a Git repository that has no working tree, so no worktree can be made there.",
                     folder.display()
                 )
             })?;
@@ -253,7 +253,7 @@ impl Made {
 /// Whether `problem` (from [`run_git`]) says git could not be run or did not
 /// answer, rather than what git itself said about a folder.
 fn git_did_not_run(problem: &str) -> bool {
-    problem.starts_with("Floti could not run git") || problem.starts_with("git did not answer")
+    problem.starts_with("Floti could not run Git") || problem.starts_with("Git did not answer")
 }
 
 /// The sentence for a folder git says is no repository, or git that did not
@@ -263,7 +263,7 @@ fn not_a_repository(folder: &Path, problem: &str) -> String {
         return format!("{problem} No worktree was made.");
     }
     format!(
-        "{} is not in a git repository, so no worktree can be made there.",
+        "{} is not in a Git repository, so no worktree can be made there.",
         folder.display()
     )
 }
@@ -526,7 +526,7 @@ pub(crate) fn remove(
     };
     let Some(repository) = Repository::find(project)? else {
         return refused(format!(
-            "{} is not in a git repository, so it has no agent worktrees.",
+            "{} is not in a Git repository, so it has no agent worktrees.",
             project.display()
         ));
     };
@@ -659,7 +659,7 @@ mod tests {
     fn a_folder_outside_a_repository_is_refused_in_a_sentence() {
         let dirs = TestDirs::new();
         let refused = Repository::of(&dirs.folder("plain")).expect_err("no repository");
-        assert!(refused.contains("not in a git repository"), "{refused}");
+        assert!(refused.contains("not in a Git repository"), "{refused}");
     }
 
     #[test]

@@ -395,7 +395,7 @@ async fn a_located_executable_is_stored_and_reports_its_own_version_and_a_pick_t
         })
         .await
         .unwrap_err();
-    assert_eq!(unknown.message, "This Floti host has no program `nobody`.");
+    assert_eq!(unknown.message, "This host has no program nobody.");
     assert!(
         world.settings().await.backend_paths.is_empty(),
         "a refused pick keeps nothing"

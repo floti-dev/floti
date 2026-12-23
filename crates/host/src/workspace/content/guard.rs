@@ -112,7 +112,7 @@ impl ContentGuard {
             Some(segments) if !segments.is_empty() => segments,
             _ => {
                 return Err(format!(
-                    "Refusing to write {}: it is not inside {}.",
+                    "{} was not saved: it is not inside {}.",
                     absolute.display(),
                     base.display()
                 ));
@@ -138,7 +138,7 @@ impl ContentGuard {
         // included; bytes it cannot read it will not rewrite.
         if content_file_kind(name) == ContentFileKind::Binary {
             return Err(format!(
-                "Refusing to write {}: the content viewer edits text, not binary files.",
+                "{} was not saved: it is not a text file.",
                 absolute.display()
             ));
         }
@@ -195,7 +195,7 @@ mod tests {
             ContentGuard::default()
                 .check(&v, &binary)
                 .unwrap_err()
-                .contains("binary")
+                .contains("not a text file")
         );
     }
 }

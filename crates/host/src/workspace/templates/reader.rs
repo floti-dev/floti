@@ -132,7 +132,7 @@ pub fn list_templates(dir: &Path) -> TemplateListing {
     for entry in entries {
         if entry.link {
             problems.push(format!(
-                "\"{}\" is a link rather than a folder, so it was not offered.",
+                "\"{}\" is a link, so it is not listed.",
                 entry.name
             ));
             continue;
@@ -142,7 +142,7 @@ pub fn list_templates(dir: &Path) -> TemplateListing {
         }
         if is_built_in(&entry.name) {
             problems.push(format!(
-                "\"{}\" is the name of Floti's built-in Starter template, so the folder of that name was not offered.",
+                "\"{}\" is the name of the built-in Starter template, so that folder is not listed.",
                 entry.name
             ));
             continue;
@@ -254,9 +254,8 @@ fn walk(template_dir: &Path, relative: &str, plan: &mut Plan) {
             continue;
         }
         if entry.link {
-            plan.problems.push(format!(
-                "\"{source_rel}\" is a link and was not written. A template may only contain real files and folders."
-            ));
+            plan.problems
+                .push(format!("\"{source_rel}\" is a link and was not written."));
             continue;
         }
         let target_rel = source_rel
@@ -303,7 +302,7 @@ fn walk(template_dir: &Path, relative: &str, plan: &mut Plan) {
             // `template:` is the provenance the launcher reads back. A
             // `harness.yaml` would make a second one, so it is refused too.
             plan.problems.push(format!(
-                "\"{source_rel}\" was skipped: Floti writes {WORKSPACE_MANIFEST}, so a template cannot supply a manifest."
+                "\"{source_rel}\" was skipped, because Floti writes {WORKSPACE_MANIFEST} itself."
             ));
             continue;
         }
@@ -399,11 +398,11 @@ pub fn preview_template(
         let (entries, note): (&[&str], &str) = match mode {
             WorkspaceMode::New => (
                 &[WORKSPACE_MANIFEST, "AGENTS.md", "repos/"],
-                "Nothing else. AGENTS.md holds the basics of working here, with the workspace's name filled in; edit it to say what programs working here should know.",
+                "AGENTS.md holds the basics of working here. Edit it to fit.",
             ),
             WorkspaceMode::Convert => (
                 &[WORKSPACE_MANIFEST],
-                "Nothing else: the folder's own instructions stay as they are. Without a repos/ folder, the manifest records repos: \".\" so the repositories already in it stay visible.",
+                "The folder's own instructions stay as they are.",
             ),
         };
         return TemplatePreview {
@@ -429,11 +428,6 @@ pub fn preview_template(
             };
         }
     };
-    let label = list_templates(templates_dir)
-        .templates
-        .into_iter()
-        .find(|choice| choice.id == template)
-        .map_or_else(|| template.to_owned(), |choice| choice.label);
     let plan = plan_template(&dir);
     let mut entries: Vec<String> = plan
         .entries
@@ -448,7 +442,7 @@ pub fn preview_template(
     TemplatePreview {
         template: template.to_owned(),
         entries,
-        note: format!("Written from the {label} template, laid out as its own folder is."),
+        note: String::new(),
         problems: plan.problems,
     }
 }

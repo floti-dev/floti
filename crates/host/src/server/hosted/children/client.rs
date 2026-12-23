@@ -60,8 +60,8 @@ const WAITING_BYTES: usize = 1024 * 1024;
 /// The most pictures clients may have waiting for one session in its queue.
 const WAITING_PICTURES: i64 = 30;
 
-const NOT_AN_AGENT: &str = "The session takes no messages: it is not an agent.";
-const TAKES_NO_PICTURES: &str = "The session's agent takes no pictures from Floti.";
+const NOT_AN_AGENT: &str = "This session is not an agent, so it takes no messages.";
+const TAKES_NO_PICTURES: &str = "This agent takes no pictures.";
 
 /// Where a session's conversation is read.
 pub(crate) struct ConversationSource {
@@ -215,7 +215,7 @@ impl Hosted {
                 .get(id)
                 .is_some_and(|session| session.exit().is_none());
         if !running {
-            return Err("The session has ended, so it takes nothing more.".to_owned());
+            return Err("The session has ended.".to_owned());
         }
         Ok(self
             .find_backend(&record.backend)
@@ -305,23 +305,21 @@ fn push(
 ) -> Result<i64, String> {
     if text.len() > TEXT_BYTES {
         return Err(format!(
-            "The message is too long: at most {} KB is sent at once.",
+            "The message is too long. The most is {} KB.",
             TEXT_BYTES / 1024
         ));
     }
     let (waiting, waiting_pictures) =
         queue::waiting_from_clients(store, id).map_err(|err| err.to_string())?;
     if usize::try_from(waiting).unwrap_or(usize::MAX) > WAITING_BYTES - text.len() {
-        return Err(format!(
-            "Too much is waiting for this session: at most {} KB of messages wait at once. \
-             Take one back, or send this when some have been sent.",
-            WAITING_BYTES / 1024
-        ));
+        return Err(
+            "Too many messages are waiting for this session. Remove one, or wait until some are sent."
+                .to_owned(),
+        );
     }
     if !pictures.is_empty() && waiting_pictures + pictures.len() as i64 > WAITING_PICTURES {
         return Err(format!(
-            "Too many pictures are waiting for this session: at most {WAITING_PICTURES} wait at \
-             once. Take a message back, or send this when some have been sent."
+            "Too many pictures are waiting for this session. The most is {WAITING_PICTURES}."
         ));
     }
     queue::push_from_client(store, id, text, pictures, once).map_err(|err| err.to_string())
@@ -341,15 +339,15 @@ fn takes_pictures(input: Option<&AgentInput>) -> Result<(), String> {
 /// whose `input` has no key that stops a turn.
 fn can_be_stopped(command: bool, input: Option<&AgentInput>) -> Result<(), String> {
     match input {
-        _ if command => Err("The session runs a command, which has no turn to stop.".to_owned()),
-        None => Err("The session has no turn to stop: it is not an agent.".to_owned()),
+        _ if command => Err("This session runs a command, so it has no turn to stop.".to_owned()),
+        None => Err("This session is not an agent, so it has no turn to stop.".to_owned()),
         Some(input) if input.stop.is_none() => Err(NO_STOP_KEY.to_owned()),
         Some(_) => Ok(()),
     }
 }
 
 pub(super) fn unknown(session: u64) -> String {
-    format!("No session {session} is known to Floti on this host.")
+    format!("This host does not know session {session}.")
 }
 
 /// `message` as its client is told it, in a session that holds its messages
@@ -401,7 +399,7 @@ mod tests {
             .map(|_| push(&store, id, &longest, &[], None).unwrap())
             .collect();
         let refused = push(&store, id, "x", &[], None).unwrap_err();
-        assert!(refused.contains("Too much is waiting"), "{refused}");
+        assert!(refused.contains("Too many messages"), "{refused}");
         push(&store, SessionId(6), "x", &[], None).expect("another session has its own room");
         queue::delivered(&store, queued[0]).unwrap();
         push(&store, id, "x", &[], None).expect("one sent makes room");

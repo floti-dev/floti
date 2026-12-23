@@ -92,12 +92,9 @@ impl AgentFolder {
     /// commands where it has some.
     fn edited_by(&self) -> String {
         match self.commands.as_slice() {
-            [] => format!(
-                "It is {agent}'s own config, which {agent} edits itself.",
-                agent = self.agent
-            ),
+            [] => format!("{agent} edits its own config.", agent = self.agent),
             commands => format!(
-                "It is {agent}'s own config, which {agent} edits itself: {}, or ask the session.",
+                "{agent} edits its own config: {}, or ask the session.",
                 spoken_list(commands),
                 agent = self.agent
             ),
@@ -190,7 +187,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{} is the agent's", held.display()));
             assert_eq!(
                 said,
-                "It is Claude Code's own config, which Claude Code edits itself: \
+                "Claude Code edits its own config: \
                  /config, /mcp, /hooks and /agents, or ask the session."
             );
         }
@@ -318,7 +315,7 @@ mod tests {
         };
         assert_eq!(
             folders.holding(Path::new("/x/.agent/a.md")).as_deref(),
-            Some("It is Other's own config, which Other edits itself.")
+            Some("Other edits its own config.")
         );
         assert_eq!(AgentConfigFolders::default().holding(Path::new("/x")), None);
     }

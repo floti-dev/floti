@@ -639,7 +639,7 @@ async fn a_client_imports_a_skill_from_the_user_scope_as_its_whole_folder() {
     assert_eq!(
         refused.problems,
         [format!(
-            "{} is not in User any more. Re-read the scope and try again.",
+            "{} is no longer in User. Choose the source again.",
             gone.display()
         )]
     );

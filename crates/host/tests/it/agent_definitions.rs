@@ -3247,10 +3247,7 @@ async fn s19_a_host_that_writes_no_config_lists_reads_and_watches_its_agents_and
         .read_only
         .clone()
         .expect("the host says it is read-only");
-    assert!(
-        sentence.contains("does not change its config folder"),
-        "{sentence}"
-    );
+    assert!(sentence.contains("development or check run"), "{sentence}");
     assert_eq!(listed_names(&listing), ["default", "reviewer"]);
     let read = client
         .request::<ReadAgent>(&AgentName {
@@ -3899,8 +3896,8 @@ async fn an_agent_that_works_in_a_worktree_starts_in_a_new_one_named_after_the_s
         .await
         .expect_err("not in a git repository");
     assert!(
-        refused.contains("builder works in a worktree of its own")
-            && refused.contains("is not in a git repository"),
+        refused.contains("builder works in its own worktree")
+            && refused.contains("is not in a Git repository"),
         "{refused}"
     );
     assert_eq!(world.run_count(), runs);
@@ -3980,7 +3977,7 @@ async fn history_names_a_conversations_agent_and_resuming_composes_it_from_its_f
         .expect_err("the agent is gone");
     assert!(
         refused.contains("The role research-lead no longer exists on this host")
-            && refused.ends_with("Resume without the role; nothing was started."),
+            && refused.ends_with("Resume it without the role."),
         "{refused}"
     );
     assert_eq!(world.run_count(), runs);
@@ -4383,7 +4380,7 @@ async fn a_resume_as_an_agent_that_does_not_allow_the_backend_or_whose_profile_i
     assert!(
         refused.contains("elsewhere")
             && refused.contains("claude-code")
-            && refused.ends_with("Resume without the role; nothing was started."),
+            && refused.ends_with("Resume it without the role."),
         "{refused}"
     );
     let refused = world
@@ -4392,7 +4389,7 @@ async fn a_resume_as_an_agent_that_does_not_allow_the_backend_or_whose_profile_i
         .expect_err("its profile is gone");
     assert!(
         refused.contains("profiled.md names a profile that cannot be used")
-            && refused.ends_with("Resume without the role; nothing was started."),
+            && refused.ends_with("Resume it without the role."),
         "{refused}"
     );
     let refused = world
@@ -4400,7 +4397,7 @@ async fn a_resume_as_an_agent_that_does_not_allow_the_backend_or_whose_profile_i
         .await
         .expect_err("there is no such agent");
     assert!(
-        refused.ends_with("Resume without the role; nothing was started."),
+        refused.ends_with("Resume it without the role."),
         "{refused}"
     );
     assert_eq!(world.run_count(), runs, "nothing ran");

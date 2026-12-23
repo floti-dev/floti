@@ -243,8 +243,8 @@ fn a_backend_whose_own_setup_is_unfinished_is_never_taken_and_says_what_to_run()
     );
     assert_eq!(
         chosen(&only, Starter::Child).unwrap_err(),
-        "No backend that can run it can run here now: Claude Code has not finished its own setup on this host \
-         (run cli once there to finish its setup); Codex is not installed on this host, so no agent was started."
+        "No backend that can run it can run here now: Claude Code is not set up on this host \
+         (run cli once there); Codex is not installed on this host, so no agent was started."
     );
     let codex = Cli(BackendId::new("codex"), "Codex");
     assert!(named(&codex, &state(NotSetUp)).is_err());

@@ -812,9 +812,7 @@ fn a_running_app_is_waited_for_and_replaced_once_it_has_quit() {
     );
     assert_eq!(run.pauses, vec![APP_POLL; 3]);
     assert_eq!(
-        run.out
-            .matches("Waiting for Floti to quit; it is updated once it has.")
-            .count(),
+        run.out.matches("Waiting for Floti to quit.").count(),
         1,
         "{}",
         run.out
@@ -855,8 +853,7 @@ fn a_release_with_no_desktop_for_this_computer_still_updates_floti() {
     let installs = world.installs(true);
     let run = world.update(&installs, 0, None);
     assert!(
-        run.out
-            .contains("floti 2.1.0 has no Floti for linux-x64, so Floti stays as it is."),
+        run.out.contains("floti 2.1.0 has no Floti for linux-x64."),
         "{}",
         run.out
     );
@@ -1200,9 +1197,7 @@ fn once_floti_is_replaced_this_computer_s_host_is_asked_to_start_it_in_its_place
         .unwrap();
     let relaunched = run
         .out
-        .find(
-            "This computer's host is starting floti 2.1.0 in its place; its sessions keep running.",
-        )
+        .find("This computer's host is starting floti 2.1.0.")
         .unwrap_or_else(|| panic!("{}", run.out));
     let app = run.out.find("Floti is updated to 2.1.0.").unwrap();
     assert!(replaced < relaunched && relaunched < app, "{}", run.out);
@@ -1302,7 +1297,7 @@ fn the_host_s_own_update_leaves_floti_while_this_computer_s_app_is_older() {
         );
         assert!(
             run.out.contains(&format!(
-                "floti 2.1.0 is not put in place alone: {named} on this computer is older"
+                "floti 2.1.0 was not installed: {named} on this computer is older"
             )),
             "{}",
             run.out
@@ -1479,7 +1474,7 @@ fn what_an_earlier_install_left_beside_the_app_is_removed_once_its_process_has_e
     );
 }
 
-const WAITING: &str = "Waiting for Floti to quit; it is updated once it has.";
+const WAITING: &str = "Waiting for Floti to quit.";
 
 #[test]
 fn the_run_file_says_the_update_waits_for_the_app_while_it_does() {

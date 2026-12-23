@@ -1436,14 +1436,14 @@ impl Hosted {
                 return Ok((
                     None,
                     Some(format!(
-                        "The agent {agent_name} no longer exists, so the session reopened without its instructions and rules."
+                        "The agent {agent_name} no longer exists, so the session was resumed without its instructions and rules."
                     )),
                 ));
             }
         };
         let as_agent = self
             .as_agent(&agent, backend, profile, mode)
-            .map_err(|reason| format!("{reason}, so the session was not reopened."))?;
+            .map_err(|reason| format!("{reason}, so the session was not resumed."))?;
         Ok((Some(as_agent), None))
     }
 

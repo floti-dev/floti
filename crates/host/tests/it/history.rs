@@ -1262,7 +1262,7 @@ async fn an_antigravity_conversation_is_listed_in_its_folder_archived_and_resume
         .expect_err("no folder to reopen it in");
     assert!(
         format!("{refused:?}").contains(
-            "Floti does not know which folder this Antigravity conversation ran in, so it cannot be reopened."
+            "Floti does not know which folder this Antigravity conversation ran in, so it cannot be resumed."
         ),
         "{refused:?}"
     );

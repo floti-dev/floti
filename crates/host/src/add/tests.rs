@@ -834,7 +834,9 @@ fn the_new_app_s_own_floti_runs_install_self_where_its_installer_does_not() {
     let run = world.run();
     assert!(run.result.is_ok(), "a failed install-self stops nothing");
     assert!(
-        run.out.contains("Floti could not put its floti and Node in place now (floti install-self: no room); it does when it next starts."),
+        run.out.contains(
+            "Floti could not put its floti and Node in place now (floti install-self: no room)."
+        ),
         "{}",
         run.out
     );

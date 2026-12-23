@@ -50,17 +50,6 @@ impl Reason {
             _ => Self::Replace,
         }
     }
-
-    /// What the change did to the file, as a past participle: "deleted".
-    pub fn done(self) -> &'static str {
-        match self {
-            Self::Create => "created",
-            Self::Replace => "saved",
-            Self::Rename => "renamed",
-            Self::Delete => "deleted",
-            Self::AddShipped => "added",
-        }
-    }
 }
 
 /// Where a rename wrote the file it renamed.
@@ -117,7 +106,7 @@ pub fn keep(conn: &Connection, folder: &str, version: &Version) -> Result<i64, S
     )
     .map_err(|err| {
         format!(
-            "Floti could not keep the text of {} before changing it, so it left the file as it was: {err}",
+            "{} was not changed, because Floti could not keep a copy of it first: {err}",
             version.file
         )
     })?;

@@ -652,11 +652,10 @@ fn a_launch_the_hook_tips_past_windows_limit_is_refused_naming_what_to_shorten()
             .to_string();
         let over = length(&hooked) - limit;
         for part in [
-            "Codex cannot start with this session",
-            &format!("{} characters", length(&hooked)),
+            "Codex cannot start this session",
             "instructions",
-            &format!("the overlays {}", hooked.overlays.join(", ")),
-            &format!("by at least {over} characters"),
+            &format!("the projects {}", hooked.overlays.join(", ")),
+            &format!("{over} characters too long"),
         ] {
             assert!(
                 refused.contains(part),

@@ -146,15 +146,12 @@ pub fn asked(running: usize) -> Outcome {
 /// The installer's question when installing would end `running` sessions,
 /// one or more.
 pub fn question(running: usize) -> String {
-    let (count, them) = if running == 1 {
-        ("1 session".to_owned(), "it")
+    let count = if running == 1 {
+        "1 session".to_owned()
     } else {
-        (format!("{running} sessions"), "them")
+        format!("{running} sessions")
     };
-    format!(
-        "Installing this update stops the local host on this PC, ending {count}. \
-         Floti offers {them} back when it next starts."
-    )
+    format!("Installing this update stops this PC's host, ending {count}.")
 }
 
 /// Runs `step` for `asker`, prints what it says, and answers its exit
@@ -521,22 +518,16 @@ mod tests {
     }
 
     #[test]
-    fn with_sessions_running_it_asks_saying_how_many_end_and_that_floti_offers_them_back() {
+    fn with_sessions_running_it_asks_saying_how_many_end() {
         let outcome = asked(3);
         assert_eq!(outcome.code(), 0);
         assert_eq!(
             outcome.printed().as_deref(),
-            Some(
-                "Installing this update stops the local host on this PC, ending 3 sessions. \
-                 Floti offers them back when it next starts."
-            )
+            Some("Installing this update stops this PC's host, ending 3 sessions.")
         );
         assert_eq!(
             asked(1).printed().as_deref(),
-            Some(
-                "Installing this update stops the local host on this PC, ending 1 session. \
-                 Floti offers it back when it next starts."
-            )
+            Some("Installing this update stops this PC's host, ending 1 session.")
         );
     }
 

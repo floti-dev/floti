@@ -4411,7 +4411,7 @@ async fn s19_the_hosts_close_question_names_who_ends_and_who_outlives_and_agreei
     assert!(
         question
             .detail
-            .contains("2 sessions it started, which end with it:"),
+            .contains("It also ends the 2 sessions it started:"),
         "{}",
         question.detail
     );
@@ -6740,9 +6740,7 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
     )
     .await;
     assert!(
-        refused
-            .refused()
-            .contains("not inside a folder Floti knows"),
+        refused.refused().contains("not in a folder Floti knows"),
         "{refused:?}"
     );
     let calling = tokio::spawn({
@@ -6796,7 +6794,7 @@ async fn desktop_open_goes_to_the_window_showing_the_callers_tab_with_its_path_r
         .await;
     assert_eq!(ran.code, Some(1), "{ran:?}");
     assert!(
-        ran.stderr.contains("not inside a folder Floti knows"),
+        ran.stderr.contains("not in a folder Floti knows"),
         "{ran:?}"
     );
     assert!(!ran.stderr.contains(&token), "{ran:?}");

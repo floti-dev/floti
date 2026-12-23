@@ -145,7 +145,7 @@ impl KnownRoots {
         })?
         .ok_or_else(|| {
             format!(
-                "{} is not in a project or workspace Floti found, so there is no project page to open for it.",
+                "{} is not in a project or workspace Floti found.",
                 path.display()
             )
         })
@@ -169,13 +169,13 @@ impl KnownRoots {
 
 /// The sentence for a folder the host does not know.
 pub fn refusal(root: &str) -> String {
-    format!("{root} is not a folder Floti knows, so it will not list or read it.")
+    format!("{root} is not a folder Floti knows.")
 }
 
 /// The sentence for a path under no folder the host knows.
 pub fn outside_refusal(path: &Path) -> String {
     format!(
-        "{} is not inside a folder Floti knows (a workspace or project it found, a profile's folder, or a running session's folder), so it will not open it.",
+        "{} is not in a folder Floti knows, so Floti will not open it.",
         path.display()
     )
 }
@@ -476,10 +476,7 @@ mod tests {
             .join("not known")
             .join("x.txt");
         let refused = world.roots.holding(&climbing).unwrap_err();
-        assert!(
-            refused.contains("not inside a folder Floti knows"),
-            "{refused}"
-        );
+        assert!(refused.contains("not in a folder Floti knows"), "{refused}");
         assert_eq!(
             world.roots.holding(&elsewhere.join("x.txt")),
             Err(outside_refusal(&elsewhere.join("x.txt")))
@@ -489,7 +486,7 @@ mod tests {
                 .roots
                 .project_holding(&elsewhere)
                 .unwrap_err()
-                .contains("no project page")
+                .contains("not in a project or workspace")
         );
     }
 }

@@ -406,7 +406,7 @@ impl ClaudeCodeBackend {
 
         let overlays: Vec<PathBuf> = existing(&composition.overlays, |path| {
             warnings.push(format!(
-                "Overlay skipped - {} is not there any more.",
+                "Project skipped: {} is not there any more.",
                 path.display()
             ));
         });
@@ -426,10 +426,7 @@ impl ClaudeCodeBackend {
                     .iter()
                     .all(|overlay| overlay.project.instruction_files().next().is_none());
                 if !built.overlays.is_empty() && none_had_any {
-                    warnings.push(
-                        "No overlay had a CLAUDE.md or AGENTS.md, so no project instructions were composed."
-                            .to_owned(),
-                    );
+                    warnings.push("None of the projects has a CLAUDE.md or AGENTS.md.".to_owned());
                 }
                 None
             }
@@ -443,7 +440,7 @@ impl ClaudeCodeBackend {
 
         let extra_folders = existing(&composition.extra_folders, |path| {
             warnings.push(format!(
-                "Access directory skipped - {} is not there any more.",
+                "Folder skipped: {} is not there any more.",
                 path.display()
             ));
         });
