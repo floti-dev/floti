@@ -44,6 +44,7 @@ fn every_kind_of_message() -> Vec<Message> {
             )],
             away: true,
             device: Some("0123456789abcdef".to_owned()),
+            computer: Some("Build box".to_owned()),
         }),
         Message::Request(Request {
             id: 1,

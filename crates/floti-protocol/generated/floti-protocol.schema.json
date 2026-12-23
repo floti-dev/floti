@@ -13077,6 +13077,13 @@
           },
           "type": "array"
         },
+        "computer": {
+          "description": "The name the user knows the host's computer by, such as \"Build box\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "device": {
           "description": "The fingerprint of the device this connection proved, as\n`devices:attached` names it, so a client can tell its own row.",
           "type": [

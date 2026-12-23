@@ -157,7 +157,7 @@ function base(): SettingsPaneProps {
     onHostQuitChange: vi.fn(),
     hostInstall: { check: vi.fn(), install: vi.fn(), cancel: vi.fn() },
     onHostInstalled: vi.fn(),
-    devices: { hosts: [], onDisconnect: vi.fn() }
+    devices: { hosts: [], onDisconnect: vi.fn(), onRemovePhone: vi.fn(), renderAddPhone: () => null }
   }
 }
 

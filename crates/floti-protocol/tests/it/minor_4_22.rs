@@ -1,5 +1,6 @@
 //! A client on 4.21 and a host on 4.22 talk as before: protocol 4.22 adds the
-//! phones added by a code, and changes nothing else.
+//! phones added by a code and the computer's name in `welcome`, and changes
+//! nothing else.
 
 use floti_protocol::channel::{from_payload, to_payload};
 use floti_protocol::channels::phones::{AddedPhone, RemovePhone, ShownCode};
@@ -20,7 +21,7 @@ fn record_text(version: ProtocolVersion) -> String {
 }
 
 #[test]
-fn protocol_4_22_adds_the_phones_added_by_a_code_and_changes_nothing_else() {
+fn protocol_4_22_adds_the_phones_added_by_a_code_and_the_computers_name() {
     assert!(PROTOCOL_VERSION >= V4_22);
     assert_eq!(negotiate(V4_22, V4_21), Ok(V4_21));
     let differences = differences(&record_text(V4_21), &record_text(V4_22)).unwrap();
@@ -46,7 +47,13 @@ fn protocol_4_22_adds_the_phones_added_by_a_code_and_changes_nothing_else() {
         added(Part::Type),
         ["AddedPhone", "RemovePhone", "ShownCode"]
     );
-    assert_eq!(differences.len(), 7);
+    let changed: Vec<&str> = differences
+        .iter()
+        .filter(|difference| difference.change == Change::Changed)
+        .map(|difference| difference.name.as_str())
+        .collect();
+    assert_eq!(changed, ["Welcome"]);
+    assert_eq!(differences.len(), 8);
 }
 
 #[test]

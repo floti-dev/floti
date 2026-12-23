@@ -1580,7 +1580,7 @@ export interface IpcRequests {
   /** Sessions, messages and bytes against the ceiling. What Settings states. */
   'archive:stats': { request: void; response: ArchiveStats }
 
-  /** Gives the host another address to be reached by from anywhere; the one before ends for every phone. */
+  /** Gives the host another address to be reached by from anywhere; the one before ends for every phone that came by it. */
   'route:newAddress': { request: void; response: void }
 
   /**

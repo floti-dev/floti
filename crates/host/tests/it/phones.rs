@@ -18,6 +18,7 @@ use floti_host::agent_cli::{SESSIONS_URL_VAR, TOKEN_VAR, URL_VAR};
 use floti_host::client::{ClientError, ClientKeys, Connection};
 use floti_host::fake_agent;
 use floti_host::phones::PHONES_FILE;
+use floti_host::platform::computer_name::{self, ComputerName};
 use floti_host::push::PUSH_PHONES_FILE;
 use floti_host::route::UNPROVEN_MAX;
 use floti_host::server::{HostConfig, Occupancy, local_endpoint};
@@ -220,6 +221,7 @@ async fn a_code_lets_one_phone_in_which_then_comes_back_without_it_and_nobody_el
 
     let (mut inside, _) = pixel.gets_in(true).await;
     assert!(inside.welcome.away);
+    assert_eq!(inside.welcome.computer, computer_name::Native.read());
     assert!(inside.request::<SessionList>(&()).await.unwrap().is_empty());
     world.until_listed(&[("Pixel", true)]).await;
     assert_eq!(

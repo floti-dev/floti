@@ -5173,7 +5173,11 @@ away?: boolean,
  * The fingerprint of the device this connection proved, as
  * `devices:attached` names it, so a client can tell its own row.
  */
-device?: string, };
+device?: string, 
+/**
+ * The name the user knows the host's computer by, such as "Build box".
+ */
+computer?: string, };
 
 export type WikilinkRequest = { scopePath: string, target: string, 
 /**
