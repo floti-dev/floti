@@ -62,14 +62,14 @@ describe('the link to the local host', () => {
       start: () => {
         attempts += 1
         return attempts === 1
-          ? Promise.reject(new LocalHostError('No local host answered on its socket; turn it off.'))
+          ? Promise.reject(new LocalHostError('This PC’s host is not running; turn it off.'))
           : Promise.resolve(fakeLocalHost(connection))
       },
       log: () => undefined,
       ...steppedTimers()
     })
 
-    await expect(link.connection()).rejects.toThrow('No local host answered on its socket')
+    await expect(link.connection()).rejects.toThrow('This PC’s host is not running')
     await expect(link.settled()).resolves.toBeUndefined()
     await expect(link.connection()).resolves.toBe(connection.asConnection())
     expect(attempts).toBe(2)
@@ -314,13 +314,13 @@ describe('the link to the local host', () => {
       const first = new FakeConnection()
       const link = createHostLink({
         start: () => Promise.resolve(fakeLocalHost(first, true)),
-        restart: () => Promise.reject(new LocalHostError('No local host answered on its socket')),
+        restart: () => Promise.reject(new LocalHostError('This PC’s host is not running')),
         log: () => undefined,
         ...steppedTimers()
       })
       await link.connection()
 
-      await expect(link.restartHost()).rejects.toThrow('No local host answered')
+      await expect(link.restartHost()).rejects.toThrow('This PC’s host is not running')
       expect(link.restarting()).toBe(false)
       expect(link.current()).toBe(first.asConnection())
     })
@@ -388,7 +388,7 @@ describe('the link to the local host', () => {
         log: () => undefined,
         ...steppedTimers()
       })
-      await expect(link.restartHost()).rejects.toThrow('Floti does not restart the local host.')
+      await expect(link.restartHost()).rejects.toThrow('Floti does not restart this PC’s host.')
     })
   })
 

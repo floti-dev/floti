@@ -118,11 +118,9 @@ export interface SettingsHostView {
   remote: boolean
   /**
    * Why its settings are not known, and the host sections show Unknown in
-   * their place, never defaults: it cannot be reached (`failedAt` is when its
-   * link failed, as the window shows a time, or null when not seen), or it has
-   * not answered yet. Null once they are known.
+   * their place, never defaults: it cannot be reached, or it has not answered yet. Null once they are known.
    */
-  unknown: { kind: 'away'; failedAt: string | null } | { kind: 'reading' } | null
+  unknown: { kind: 'away' } | { kind: 'reading' } | null
 }
 
 const THIS_PC: SettingsHostView = { name: 'This PC', remote: false, unknown: null }
@@ -523,7 +521,7 @@ export function SettingsPane({
   // These hold more than one group each and keep their headings; every other
   // section is one group, whose title is the page's and whose hint is the line
   // under it.
-  const sole = !['workspace', 'agents', 'programs', 'tools', 'browser'].includes(section)
+  const sole = !['workspace', 'agents', 'programs', 'browser'].includes(section)
 
   return (
     <SettingsPage
@@ -548,13 +546,12 @@ export function SettingsPane({
       {onHost && host.unknown?.kind === 'away' && (
         <ReachNotice
           name={host.name}
-          failedAt={host.unknown.failedAt}
           onShowHosts={onShowSection === undefined ? undefined : () => onShowSection('hosts')}
         />
       )}
 
       {section === 'general' && (
-        <Group name="walkthrough" title="Walkthrough" hint="The steps Floti opened with the first time.">
+        <Group name="walkthrough" title="Walkthrough">
           <Actions>
             <Action data-settings-show-walkthrough onClick={onShowWalkthrough}>
               Show the walkthrough
@@ -576,7 +573,6 @@ export function SettingsPane({
             onClearOverride={onClearAgentOverride}
           />
           <ShellGroup
-            host={host}
             unknown={unknown}
             shell={terminalShell}
             onChange={onTerminalShellChange}
@@ -668,7 +664,6 @@ export function SettingsPane({
         <>
           <AgentsGroup overview={agentsOverview} />
           <AgentLimitsGroup
-            hostName={host.name}
             unknown={unknown}
             limits={agentLimits}
             onLimitsChange={onAgentLimitsChange}
@@ -834,7 +829,7 @@ function AgentBlock({
           found
             ? overridden
               ? 'Set by you'
-              : `Found on ${host.remote ? host.name : 'this machine'}`
+              : `Found on ${host.remote ? host.name : 'this PC'}`
             : agent.path !== null
               ? (agent.error ?? 'Found, but it did not report its version.')
               : `Not installed. ${agent.error ?? ''}`.trim()
@@ -861,8 +856,8 @@ function AgentBlock({
           data-settings-version-warning
           className="mt-3 rounded-well border border-warn/30 bg-warn/10 px-3 py-2 text-[11.5px] leading-[1.55] text-warn"
         >
-          Floti was tested with {agent.name} {agent.testedRange.min} up to (not including) {agent.testedRange.max}.{' '}
-          {agent.semver ?? agent.version} is outside that range, so some options may not work. Nothing is blocked.
+          Floti is tested with {agent.name} {agent.testedRange.min} up to {agent.testedRange.max}. Some options may not
+          work with this version.
         </p>
       )}
 
@@ -871,13 +866,9 @@ function AgentBlock({
           data-settings-locate
           onClick={() => onLocate?.(agent.id)}
           disabled={onLocate === undefined || checking}
-          title={
-            onLocate === undefined
-              ? `The file picker only shows files on this PC, so it cannot choose a program on ${host.name}`
-              : `Choose the ${agent.name} program yourself`
-          }
+          title={onLocate === undefined ? `The file picker cannot browse ${host.name}` : undefined}
         >
-          Locate manually…
+          Locate…
         </Action>
         <Action
           data-settings-clear-agent
@@ -885,7 +876,7 @@ function AgentBlock({
           disabled={!overridden}
           title={
             overridden
-              ? 'Use the program Floti detects instead of the one you chose'
+              ? 'Use the program Floti found'
               : 'Already using the detected program'
           }
         >
@@ -898,7 +889,6 @@ function AgentBlock({
 
 /** The shell a project pane opens on the picked host: one it found, one chosen by hand, or detect. */
 function ShellGroup({
-  host,
   unknown,
   shell,
   onChange,
@@ -906,7 +896,6 @@ function ShellGroup({
   onLocate,
   onShellPath
 }: {
-  host: SettingsHostView
   unknown: boolean
   shell: string | null
   onChange: (path: string | null) => void
@@ -919,12 +908,12 @@ function ShellGroup({
   // setting that is doing no such thing.
   const shellOptions =
     shell !== null && !shells.some((each) => sameFile(each.path, shell))
-      ? [...shells, { path: shell, name: fileName(shell), label: 'Chosen by you', args: [] }]
+      ? [...shells, { path: shell, name: fileName(shell), label: 'Set by you', args: [] }]
       : shells
   return (
     <Group name="shell" title={labelOf('terminalShell')} hint={hintOf('terminalShell')}>
       {unknown ? (
-        <Row label="Default shell">
+        <Row label={labelOf('terminalShell')}>
           <UnknownValue />
         </Row>
       ) : (
@@ -932,7 +921,7 @@ function ShellGroup({
           <div className="flex items-center gap-2">
             <Select
               value={shell ?? ''}
-              label="Default shell"
+              label={labelOf('terminalShell')}
               data-settings-terminal-shell={shell ?? ''}
               onChange={(value) => onChange(value === '' ? null : value)}
             >
@@ -951,7 +940,7 @@ function ShellGroup({
           </div>
           <TypedPathField
             label="Shell path"
-            placeholder={host.remote ? `Or type the full path to a shell on ${host.name}` : 'Or type the full path to a shell'}
+            placeholder="Or type the full path to a shell"
             action="Use"
             mark="data-settings-terminal-shell"
             onPath={onShellPath}
@@ -1039,7 +1028,7 @@ function ToolsGroup({
     }
   ]
   return (
-    <Group name="tools" title={`What sessions on ${hostName} get`}>
+    <Group name="tools" title="Tools">
       {rows.map((row) =>
         unknown ? (
           <UnknownCheckRow key={row.key} label={labelOf(row.key)} />
@@ -1086,7 +1075,7 @@ function WorkspaceGroup({
   return (
     <Group
       name="workspace"
-      title="Workspace"
+      title="Folders"
       hint={
         unknown
           ? undefined
@@ -1131,11 +1120,6 @@ function WorkspaceGroup({
         </ul>
       )}
 
-      <p className="mt-2.5 text-[11px] leading-[1.55] text-fg-subtle">
-        A <em>workspace</em> is a folder with a <code className="font-mono">workspace.yaml</code>, and lets one session
-        compose several repos&rsquo; skills. Removing a folder only stops Floti scanning it.
-      </p>
-
       {!unknown &&
         (host.remote && onAddRootPath !== undefined ? (
           <div className="mt-3">
@@ -1165,13 +1149,12 @@ function WorkspaceGroup({
           sidebar cannot be: its Pinned section shows a vanished folder as
           one row saying so, and a list of the paths is what says *which*
           path, in a form that can be compared with what is on disk. */}
-      <p className="text-[12.5px] text-fg">{labelOf('pinnedProjects')}</p>
-      <p className="mt-0.5 mb-2 text-[11px] leading-[1.55] text-fg-subtle">{hintOf('pinnedProjects')}</p>
+      <p className="mb-2 text-[12.5px] text-fg">{labelOf('pinnedProjects')}</p>
 
       {unknown ? (
         <UnknownValue />
       ) : pinnedProjects.length === 0 ? (
-        <p className="text-[12px] text-fg-subtle">Nothing is pinned.</p>
+        <p className="text-[12px] text-fg-subtle">Star a project in the sidebar to pin it.</p>
       ) : (
         <ul className="overflow-hidden rounded-well border border-border bg-surface-sunken">
           {pinnedProjects.map((path) => (
@@ -1278,11 +1261,7 @@ function AppearanceGroup({
   ]
 
   return (
-    <Group
-      name="appearance"
-      title="Appearance"
-      hint="The theme changes Floti’s interface. Terminal colors stay the same."
-    >
+    <Group name="appearance" title="Appearance">
       <div
         role="radiogroup"
         aria-label={labelOf('theme')}
@@ -1312,8 +1291,7 @@ function AppearanceGroup({
           mark="data-settings-theme-follow"
         />
         <span>
-          Uses {light?.name ?? 'the light theme'} when the system is light and{' '}
-          {dark?.name ?? 'the dark theme'} when it is dark
+          Match the system: {light?.name ?? 'the light theme'} or {dark?.name ?? 'the dark theme'}
         </span>
       </label>
 
@@ -1335,7 +1313,7 @@ function AppearanceGroup({
         <div className="min-w-[220px] flex-1">
           <p className="text-[12.5px] text-fg">Your own themes</p>
           <p className="mt-0.5 text-[11px] leading-[1.5] text-fg-subtle">
-            Each theme is one JSON file of colors. Floti updates as soon as you save one.
+            Each is a JSON file in this folder.
           </p>
           {/* Its own line, truncated from the left of nothing: a path wrapped
               mid-sentence breaks at whichever backslash the width lands on. */}
@@ -1625,9 +1603,7 @@ function TemplatesGroup({
       hint={total === 0 ? 'none yet' : count(total, 'template')}
     >
       <p className="pb-1 text-[12px] leading-[1.55] text-fg-muted">
-        A template is a folder here; creating a workspace from one copies it in. The New Workspace
-        dialog picks between them, and the built-in <em>Starter</em> template is always the first
-        row whatever is in this folder.
+        A new workspace starts as a copy of one of these folders.
       </p>
 
       <button
@@ -1639,11 +1615,6 @@ function TemplatesGroup({
       >
         {dir === '' ? NOTHING : dir}
       </button>
-      <p className="mt-1.5 text-[11px] leading-[1.55] text-fg-subtle">
-        Edited in your own editor, not in Floti - these are plain files, and most people keep them
-        in git. Deleting the folder puts the shipped README and example back at the next start,
-        which is the whole of &ldquo;reset&rdquo;.
-      </p>
 
       <Actions>
         <Action data-settings-manage-templates onClick={onManage} primary={total === 0}>
@@ -1720,7 +1691,7 @@ function ArchiveGroup({
     <Group
       name="archive"
       title="Transcript archive"
-      hint="Programs delete transcripts on their own schedule. Floti keeps a compressed copy of each one first, and never writes to a program's files."
+      hint="Copies of conversations, kept after a program deletes its own."
     >
       <div className="pb-1">
         <Verdict
@@ -1751,7 +1722,7 @@ function ArchiveGroup({
               {unknown ? NOTHING : `${formatBytes(used)} of ${formatBytes(maxBytes)} (${percentText})`}
             </span>
           </Fact>
-          <Fact label="Removed from archive">
+          <Fact label="Removed">
             <span data-settings-archive-evicted={String(stats?.evictedSessions ?? 0)}>
               {unknown ? NOTHING : count(stats?.evictedSessions ?? 0, 'session')}
             </span>
@@ -1824,13 +1795,12 @@ export interface UpdateOutcome {
 export function updateOutcome(
   update: UpdateView | null,
   checking: boolean,
-  appVersion: string | null,
   error: string | null = null
 ): UpdateOutcome {
   if (update === null) {
     return error === null
-      ? { state: 'unheard', tone: 'todo', text: "Waiting to hear from this PC's host." }
-      : { state: 'unheard', tone: 'todo', text: `Could not hear from this PC's host - ${error}.` }
+      ? { state: 'unheard', tone: 'todo', text: 'Waiting for this PC’s host.' }
+      : { state: 'unheard', tone: 'todo', text: `Could not reach this PC’s host: ${error}.` }
   }
   if (update.unavailable === 'readOnly') {
     return {
@@ -1847,28 +1817,28 @@ export function updateOutcome(
     }
   }
   if (update.installing !== null) return { state: 'installing', tone: 'todo', text: update.installing.line }
-  if (checking) return { state: 'checking', tone: 'todo', text: 'Looking for a newer release…' }
+  if (checking) return { state: 'checking', tone: 'todo', text: 'Checking for updates…' }
   if (update.installFailed !== null) {
-    return { state: 'installFailed', tone: 'warn', text: `The update did not finish - ${update.installFailed}` }
+    return { state: 'installFailed', tone: 'warn', text: `The update did not finish: ${update.installFailed}` }
   }
-  if (error !== null) return { state: 'unreachable', tone: 'todo', text: `Could not ask this PC's host - ${error}.` }
+  if (error !== null) return { state: 'unreachable', tone: 'todo', text: `Could not reach this PC’s host: ${error}.` }
   if (update.failed !== null) {
-    return { state: 'unreachable', tone: 'todo', text: `Could not check for a newer release - ${update.failed}` }
+    return { state: 'unreachable', tone: 'todo', text: `Could not check for updates: ${update.failed}` }
   }
   if (update.newest === null) {
-    return { state: 'unasked', tone: 'todo', text: "No update checks yet." }
+    return { state: 'unasked', tone: 'todo', text: 'Not checked yet.' }
   }
   if (update.newer) {
     return {
       state: 'newer',
       tone: 'todo',
-      text: `${update.newest} is available. This build is ${appVersion ?? 'unknown'}.`
+      text: `${update.newest} is available.`
     }
   }
   return {
     state: 'current',
     tone: 'ok',
-    text: `${appVersion ?? update.newest} is the newest release. Checked ${checkedWhen(update.checkedAt)}.`
+    text: `Up to date. Checked ${checkedWhen(update.checkedAt)}.`
   }
 }
 
@@ -1894,7 +1864,7 @@ function checkedWhen(checkedAt: string | null): string {
  */
 function FilesGroup({ wrap, onWrapChange }: { wrap: boolean; onWrapChange: (wrap: boolean) => void }): JSX.Element {
   return (
-    <Group name="files" title="Files" hint="How a file read from the Files view is shown.">
+    <Group name="files" title="Files">
       <Row label={labelOf('filesWrap')} hint={hintOf('filesWrap')}>
         <span data-settings-files-wrap={String(wrap)}>
           <Checkbox checked={wrap} onChange={() => onWrapChange(!wrap)} label="Wrap long lines in files" />
@@ -1951,7 +1921,7 @@ function BrowserGroup({
             onChange={(value) => onReachChange(value as BrowserReach)}
           >
             <option value="web">All sites</option>
-            <option value="local">This machine only</option>
+            <option value="local">Localhost only</option>
           </Select>
         </Row>
 
@@ -1979,7 +1949,7 @@ function BrowserGroup({
             is a control whose state people stop trusting. */}
         <CheckRow
           label={labelOf('browserMcpLocalOnly')}
-          hint={hintOf('browserMcpLocalOnly', mcpLocalOnly) ?? settingEntry('browserMcpLocalOnly').description}
+          hint={hintOf('browserMcpLocalOnly', mcpLocalOnly)}
         >
           <span data-settings-browser-mcp-local={String(mcpLocalOnly)}>
             <Checkbox
@@ -1993,7 +1963,7 @@ function BrowserGroup({
           data-settings-browser-tools-pointer
           className="mt-2 border-t border-border pt-2 text-[11.5px] leading-[1.5] text-fg-muted"
         >
-          Whether a host’s sessions get the browser tools at all is set on that host:{' '}
+          To turn the browser tools off, see{' '}
           {onShowTools === undefined ? (
             'Floti host › Tools'
           ) : (
@@ -2064,7 +2034,7 @@ function SessionsGroup({
   hostLogFile: string | null
 }): JSX.Element {
   return (
-    <Group name="sessions" title="Sessions" hint="What this desktop does with the sessions it starts.">
+    <Group name="sessions" title="Sessions">
       <Row label={labelOf('defaultBackend')} hint={hintOf('defaultBackend')}>
         <Select
           value={defaultBackend}
@@ -2111,7 +2081,7 @@ function SessionsGroup({
           />
         </span>
       </Row>
-      <Row label={labelOf('showChildrenInParentTab')} hint={settingEntry('showChildrenInParentTab').description}>
+      <Row label={labelOf('showChildrenInParentTab')} hint={hintOf('showChildrenInParentTab')}>
         <span data-settings-children-in-parent-tab={String(inParentTab)}>
           <Checkbox
             checked={inParentTab}
@@ -2128,14 +2098,11 @@ function SessionsGroup({
           data-settings-quit-sessions={quit}
           onChange={(value) => onQuitChange(value === 'keep' ? 'keep' : 'end')}
         >
-          <option value="end">End sessions started by Floti</option>
+          <option value="end">End sessions started from this PC</option>
           <option value="keep">Keep sessions running</option>
         </Select>
       </Row>
-      <Row
-        label="This PC’s host"
-        hint="Stopping this host ends all its sessions, including those started on other devices. Floti asks first and restarts the host when needed."
-      >
+      <Row label="This PC’s host">
         <Action data-settings-stop-host onClick={onStopHost}>
           Stop host
         </Action>
@@ -2143,7 +2110,7 @@ function SessionsGroup({
       {hostLogFile !== null && (
         <Row
           label="Log file"
-          hint="Where this PC’s host logs its activity and crashes. The log holds no keys, code, prompts or session output."
+          hint="Holds no keys, code, prompts or session output."
         >
           <span
             data-settings-host-log
@@ -2169,9 +2136,7 @@ function AgentsGroup({ overview }: { overview: AgentsOverview | undefined }): JS
             ? `Roles on ${overview.hostName}`
             : `${overview.count} ${overview.count === 1 ? 'role' : 'roles'} on ${overview.hostName}`
         }
-        hint={`Roles set the instructions and permissions a session runs with, such as lead, worker or reviewer.${
-          overview.folder === null ? '' : ` Kept as files in ${overview.folder}.`
-        }`}
+        hint={`Instructions and permissions for a session.${overview.folder === null ? '' : ` Files in ${overview.folder}.`}`}
       >
         <span data-settings-agents-open>
           <Action onClick={overview.onOpen}>Open Roles</Action>
@@ -2203,12 +2168,10 @@ const LIMIT_ROWS: readonly {
  * to the nearest end rather than refused by the host after the fact.
  */
 function AgentLimitsGroup({
-  hostName,
   unknown,
   limits,
   onLimitsChange
 }: {
-  hostName: string
   unknown: boolean
   limits: AgentLimitSettings
   onLimitsChange: (patch: Partial<AgentLimitSettings>) => void
@@ -2217,7 +2180,7 @@ function AgentLimitsGroup({
     <Group
       name="agent-limits"
       title="Limits"
-      hint={`${hostName} applies these limits even when no window is open. Sessions you start yourself do not count.`}
+      hint="Sessions you start yourself do not count."
     >
       {LIMIT_ROWS.map(({ key, bounds, mark }, at) => (
         <div key={key}>
@@ -2287,7 +2250,7 @@ function UpdatesGroup({
   onUpdateCheckChange: (next: boolean) => void
   onShowHosts: (() => void) | undefined
 }): JSX.Element {
-  const outcome = updateOutcome(update, checking, appVersion, error)
+  const outcome = updateOutcome(update, checking, error)
   const updates = update !== null && update.unavailable === null
   const installing = update !== null && update.installing !== null
   const tick = (
@@ -2308,14 +2271,10 @@ function UpdatesGroup({
 
   if (host.remote) {
     return (
-      <Group
-        name="updates"
-        title="Updates"
-        hint={`${host.name} makes the only request Floti makes there on its own: once a day it reads floti.dev's signed list of releases.`}
-      >
+      <Group name="updates" title="Updates">
         {tick}
         <p data-settings-update-elsewhere className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
-          Where {host.name}’s floti stands, and Update floti, are in{' '}
+          Update {host.name} in{' '}
           {onShowHosts === undefined ? (
             'Settings › Hosts'
           ) : (
@@ -2330,13 +2289,7 @@ function UpdatesGroup({
   }
 
   return (
-    // The posture belongs to the group rather than to the tick: it is true of
-    // everything in here, the buttons included.
-    <Group
-      name="updates"
-      title="Updates"
-      hint="This PC's host makes the only request Floti makes on its own: once a day it reads floti.dev's signed list of releases. Floti itself contacts nothing."
-    >
+    <Group name="updates" title="Updates">
       <div className="pb-1">
         <Verdict data-settings-update-outcome={outcome.state} tone={outcome.tone} text={outcome.text} />
         <dl className="mt-2.5 space-y-1.5">
@@ -2363,7 +2316,7 @@ function UpdatesGroup({
             primary
             onClick={onInstall}
             disabled={installing}
-            title="Replaces floti and Floti. Floti closes when the update is ready and opens again; every session keeps running."
+            title="Floti closes to update."
           >
             Update to {update.newest}
           </Action>
@@ -2433,11 +2386,7 @@ function TerminalGroup({
   fontStack: string
 }): JSX.Element {
   return (
-    <Group
-      name="terminal"
-      title="Terminal"
-      hint="Applies to every open terminal as you change it."
-    >
+    <Group name="terminal" title="Terminal">
       <FontRow terminal={terminal} onChange={onChange} />
 
       <Divider />
@@ -2624,8 +2573,8 @@ function FontRow({
             data-settings-terminal-font-missing={terminal.terminalFontFamily}
             className="max-w-[280px] text-right text-[11px] leading-[1.5] text-warn"
           >
-            {terminal.terminalFontFamily} is not installed on this machine, so terminals use the
-            default fonts.
+            {terminal.terminalFontFamily} is not installed on this PC. Terminals use the default
+            fonts.
           </p>
         )}
       </div>

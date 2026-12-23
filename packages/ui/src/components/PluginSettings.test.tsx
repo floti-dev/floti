@@ -75,7 +75,7 @@ describe('PluginsPage', () => {
   it('says the local host could not be reached and why, rather than that there are no plugins', () => {
     const why = 'Floti could not reach the local host (it is not running); turn it off.'
     render(<PluginsPage plugins={null} unavailable={why} addError={null} onAdd={vi.fn()} onOpen={vi.fn()} />)
-    expect(screen.getByText('The local host could not be reached')).toBeTruthy()
+    expect(screen.getByText('Could not reach this PC’s host')).toBeTruthy()
     expect(screen.getByText(why)).toBeTruthy()
     expect(document.querySelector('[data-empty-state="plugins"]')).toBeNull()
   })
@@ -138,7 +138,7 @@ describe('PluginPage: what it is', () => {
 
   it('is off: says so, and says nothing of what it uses', () => {
     renderPage({ plugin: plugin({ enabled: false }) })
-    expect(document.querySelector('[data-plugin-verdict="off"]')?.textContent).toContain('Turned off')
+    expect(document.querySelector('[data-plugin-verdict="off"]')?.textContent).toContain('Off')
     expect(group('plugin-status').textContent).not.toContain('Uses')
     expect(screen.getByRole('button', { name: 'Turn on' })).toBeTruthy()
   })
@@ -169,7 +169,7 @@ describe('PluginPage: what it is', () => {
       })
     })
     expect(document.querySelector('[data-plugin-background="crashed"]')?.textContent).toBe(
-      'The background service stopped: the module ended unexpectedly. Reload the plugin to restart it.'
+      'Its background stopped: the module ended unexpectedly. Reload the plugin to restart it.'
     )
   })
 
@@ -193,7 +193,7 @@ describe('PluginPage: what it may reach', () => {
 
   it('says None when it has no origins', () => {
     renderPage({ plugin: plugin({ network: [] }) })
-    expect(group('plugin-network').textContent).toContain('None. It makes no requests.')
+    expect(group('plugin-network').textContent).toContain('None')
   })
 
   it('says what it may do with sessions only as far as its manifest declares', () => {
@@ -227,7 +227,7 @@ describe('PluginPage: what it may reach', () => {
       })
     })
     const programs = group('plugin-programs')
-    expect(within(programs).getByText('Programs run with your account’s permissions on this computer.')).toBeTruthy()
+    expect(within(programs).getByText('Programs run with your account’s permissions on this PC.')).toBeTruthy()
     expect(programs.querySelector('[data-plugin-exec] li')?.textContent).toBe('echonode programs/echo.mjs')
     const service = programs.querySelector('[data-plugin-service="crashed"]')!
     expect(service.textContent).toContain('service/main.mjs')
@@ -240,7 +240,7 @@ describe('PluginPage: what it may reach', () => {
 
   it('has no programs group for a plugin that runs nothing', () => {
     renderPage()
-    expect(screen.queryByText('Programs run with your account’s permissions on this computer.')).toBeNull()
+    expect(screen.queryByText('Programs run with your account’s permissions on this PC.')).toBeNull()
   })
 })
 
@@ -262,9 +262,6 @@ describe('PluginPage: its tools for sessions', () => {
       'list_itemsread-onlyLists the items.',
       'create_itemAdds an item.'
     ])
-    expect(tools.querySelector('[data-plugin-tools-state]')?.textContent).toBe(
-      'Sessions use these tools through floti-plugin-sample. Turning them off removes them from running sessions too.'
-    )
     expect(within(tools).getByRole<HTMLInputElement>('checkbox', { name: 'Allow sessions to use these tools' }).checked).toBe(true)
   })
 
@@ -274,7 +271,7 @@ describe('PluginPage: its tools for sessions', () => {
     expect([...tools.querySelectorAll('[data-plugin-tool-read-only]')].map((mark) => mark.closest('li')?.dataset['pluginTool'])).toEqual([
       'list_items'
     ])
-    expect(tools.textContent).toContain('Read-only ones run without asking; the others ask first.')
+    expect(tools.textContent).toContain('Read-only tools run without asking. The others ask first.')
 
     document.body.innerHTML = ''
     renderPage({ plugin: plugin({ agent: { ...agent, tools: agent.tools.map((tool) => ({ ...tool, readOnly: false })) } }) })
@@ -288,14 +285,11 @@ describe('PluginPage: its tools for sessions', () => {
     expect(props.onSetTools).toHaveBeenCalledWith(false)
   })
 
-  it('says no session has them when they are off, or when the plugin is', () => {
+  it('shows its switch off when the tools are off', () => {
     renderPage({ plugin: plugin({ agent: { ...agent, enabled: false } }) })
-    expect(document.querySelector('[data-plugin-tools-state]')?.textContent).toBe('No session gets them.')
-    document.body.innerHTML = ''
-    renderPage({ plugin: plugin({ enabled: false, agent }) })
-    expect(document.querySelector('[data-plugin-tools-state]')?.textContent).toBe(
-      'The plugin is turned off, so no session has them.'
-    )
+    expect(
+      within(group('plugin-tools')).getByRole<HTMLInputElement>('checkbox', { name: 'Allow sessions to use these tools' }).checked
+    ).toBe(false)
   })
 
   it('has no tools group for a plugin that offers none, or one that did not load', () => {

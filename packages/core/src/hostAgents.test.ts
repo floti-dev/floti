@@ -40,7 +40,7 @@ describe('the agents on a host being added', () => {
   it('S23: not signed in names its login command', () => {
     expect(describeAgents({ 'claude-code': installed({ state: 'known', value: false }) }, 'linux')[0]).toMatchObject({
       signIn: 'notSignedIn',
-      fix: 'Sign in by running claude there once, in a terminal. Floti never handles its sign-in.'
+      fix: 'Run claude there once, in a terminal.'
     })
   })
 
@@ -61,7 +61,7 @@ describe('the agents on a host being added', () => {
       version: 'agy 1.6.0',
       installed: true,
       signIn: 'notSignedIn',
-      fix: 'Sign in by running agy login there once, in a terminal. Floti never handles its sign-in.'
+      fix: 'Run agy login there once, in a terminal.'
     })
     expect(describeAgents({ antigravity: missing }, 'windows')[0]?.fix).toBe(
       'Install it there with irm https://antigravity.google/cli/install.ps1 | iex'

@@ -99,7 +99,7 @@ describe('desktop_settings in the window', () => {
     const depth = listed.settings.find((each) => each.name === 'agentDepth')
     expect(depth).toEqual({
       name: 'agentDepth',
-      label: 'Delegation depth',
+      label: 'Levels of agents',
       section: 'agents',
       description: settingsTable().find((entry) => entry.key === 'agentDepth')!.description,
       values: 'a whole number from 1 to 8',
@@ -127,7 +127,7 @@ describe('desktop_settings in the window', () => {
     ])
     // The words a person reads: every setting by name, with what it is and takes.
     expect(sentence).toContain(`agentDepth ${LOCAL_HOST_KEY}: 3 · ${BUILD_BOX}: 2`)
-    expect(sentence).toContain('Delegation depth (Agents, kept per host; narrow only')
+    expect(sentence).toContain('Levels of agents (Agents, kept per host; narrow only')
     // This device's own: one value.
     expect(sentence).toContain('browserMcpLocalOnly = false')
     expect(sentence).toContain('Takes a whole number from 1 to 8. Default 2.')
@@ -252,7 +252,7 @@ describe('desktop_set in the window', () => {
     expect(result.isError).toBe(true)
     const [sentence] = texts(result)
     expect(sentence).toContain('theme (Theme) takes one of system, light, dark; "purple" is not one.')
-    expect(sentence).toContain('agentDepth (Delegation depth) takes a whole number from 1 to 8; 99 is not one.')
+    expect(sentence).toContain('agentDepth (Levels of agents) takes a whole number from 1 to 8; 99 is not one.')
     expect(sentence).toContain('terminalCursorBlink (Blink the cursor) takes true or false; "yes" is not one.')
     expect(sentence).toContain('paneLayout is not a setting but something Floti remembers')
     expect(sentence).toContain('nonsense is not one of Floti’s settings')
@@ -277,7 +277,7 @@ describe('desktop_set in the window', () => {
     ])
     expect(w.toasts[0]?.title).toBe('build-box:7 changed 2 settings')
     expect(texts(onBuildBox)[0]).toContain(
-      'Changed for Build box (build-box): When you quit Floti: End sessions started by Floti (quitSessions) on this device, for Build box; Folders Floti scans: none (scanRoots) on Build box.'
+      'Changed for Build box (build-box): When you quit Floti: End sessions started from this PC (quitSessions) on this device, for Build box; Folders Floti scans: none (scanRoots) on Build box.'
     )
 
     // A session on the build box turns agents off there, and only there.

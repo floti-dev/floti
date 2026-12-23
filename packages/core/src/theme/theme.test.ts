@@ -232,7 +232,7 @@ describe('parseThemeFile', () => {
     ['no kind', 'x.json', '{ "colors": {} }', /dark or a light/],
     ['a bad kind', 'x.json', '{ "kind": "dusk" }', /"dark" or "light"/],
     ['extending a file', 'x.json', '{ "extends": "warm" }', /built-in theme/],
-    ['a built-in id', 'Graphite.json', '{ "kind": "dark" }', /built-in theme's name/],
+    ['a built-in id', 'Graphite.json', '{ "kind": "dark" }', /built-in theme’s name/],
     ['no id', '___.json', '{ "kind": "dark" }', /no letters or digits/]
   ])('skips a file with %s', (_what, file, text, message) => {
     const parsed = parseThemeFile(file, text)

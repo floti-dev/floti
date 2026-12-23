@@ -179,7 +179,7 @@ describe('installing floti on a host’s computer, from the desktop', () => {
   it('S12: a build with no published floti offers nothing for a computer its own floti does not fit', async () => {
     const w = world([NO_FLOTI, [SYSTEM_LINE, { stdout: 'Darwin arm64\n' }]], { sums: async () => null })
     const check = await w.installer.check({ transport: SSH })
-    expect(check).toMatchObject({ kind: 'noBuild', reason: expect.stringContaining('no published host') })
+    expect(check).toMatchObject({ kind: 'noBuild', reason: expect.stringContaining('No Floti host 2.6.0 is published') })
   })
 
   it('a floti where the install script puts it, off the login’s PATH, is ready and kept by its full path', async () => {
@@ -960,7 +960,7 @@ describe('updating an added host’s floti from the desktop', () => {
     expect(u.said).toEqual([
       'Downloading floti-2.6.0-linux-x64.',
       'floti is updated from 2.5.0 to 2.6.0.',
-      'The host there is starting the new floti; waiting for it to connect again.'
+      'Waiting for the host to connect…'
     ])
     expect(u.host.subscriptions.has('update:state')).toBe(false)
     expect(u.timers.waiting(PATIENCE)).toBe(false)
@@ -995,7 +995,7 @@ describe('updating an added host’s floti from the desktop', () => {
     await expect(u.outcome).resolves.toEqual({
       ok: null,
       ended: 'unconfirmed',
-      lastLine: 'The host there connected again on floti 2.5.0.'
+      lastLine: 'The host connected again as 2.5.0.'
     })
   })
 
@@ -1006,7 +1006,7 @@ describe('updating an added host’s floti from the desktop', () => {
       )
       u.host.push('update:state', step('floti is updated from 2.5.0 to 2.6.0.'))
       u.host.close()
-      await vi.waitFor(() => expect(u.said.at(-1)).toContain('waiting for it to connect again'))
+      await vi.waitFor(() => expect(u.said.at(-1)).toContain('Waiting for the host to connect'))
       if (how === 'cancel') u.installer.cancel('offer-1')
       else u.timers.pass(PATIENCE)
       await expect(u.outcome).resolves.toEqual({

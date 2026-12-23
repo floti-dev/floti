@@ -479,7 +479,7 @@ describe('the window’s workspace over its own connection', () => {
     await ask(adapter, 'settings:write', { sessionAgents: false })
     expect(connection.payloads('settings:write')).toEqual([{ sessionAgents: false }])
     expect(own.writes).toEqual([])
-    await expect(ask(adapter, 'setup:locateBackend', { backend: 'claude-code' })).rejects.toThrow(/cannot choose the programs build-box runs/)
+    await expect(ask(adapter, 'setup:locateBackend', { backend: 'claude-code' })).rejects.toThrow(/The file picker cannot browse build-box/)
   })
 
   it('finishes setup and accepts a scan root in the host', async () => {

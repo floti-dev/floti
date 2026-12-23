@@ -70,7 +70,7 @@ beforeEach(() => {
 describe('the setup window', () => {
   it('opens on the step it was closed on, and writes every move so closing resumes there', async () => {
     openAt({ step: 3, workspace: null })
-    expect(await screen.findByRole('heading', { name: 'The host on this computer' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'This PC’s host' })).toBeTruthy()
     await userEvent.click(screen.getByRole('button', { name: 'Back' }))
     expect(await screen.findByRole('heading', { name: 'Programs' })).toBeTruthy()
     await waitFor(() => expect(lastStep()).toEqual({ step: 2, workspace: null }), PATIENCE)
@@ -236,7 +236,7 @@ describe('the setup window', () => {
       for (const listener of listeners) listener()
     })
     expect(await screen.findByText('Running')).toBeTruthy()
-    expect(await screen.findByText('floti 3.0.0')).toBeTruthy()
+    expect(await screen.findByText('Host 3.0.0')).toBeTruthy()
   })
 
   it('opens the add-a-host dialog from step 3, and cancelling it adds no host', async () => {
@@ -254,9 +254,9 @@ describe('the setup window', () => {
 
   it('sets what quitting does on this PC, End until changed', async () => {
     openAt({ step: 3, workspace: null })
-    const end = await screen.findByRole('radio', { name: /End my sessions/ })
+    const end = await screen.findByRole('radio', { name: /End sessions/ })
     expect(end.getAttribute('aria-checked')).toBe('true')
-    expect(await screen.findByText('floti 3.0.0')).toBeTruthy()
+    expect(await screen.findByText('Host 3.0.0')).toBeTruthy()
     await userEvent.click(screen.getByRole('radio', { name: /Keep sessions running/ }))
     await waitFor(() => expect(written().at(-1)).toEqual({ quitSessions: { local: 'keep' } }), PATIENCE)
   })

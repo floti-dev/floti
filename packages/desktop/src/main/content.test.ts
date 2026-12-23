@@ -65,7 +65,7 @@ describe('the artifact scheme', () => {
     serveArtifactsFrom((url) => {
       asked.push(url)
       if (url.endsWith('/missing.js')) return Promise.resolve({ status: 404, headers: [], body: new Uint8Array() })
-      if (url.endsWith('/broken.js')) return Promise.reject(new Error('The connection to the local host was closed.'))
+      if (url.endsWith('/broken.js')) return Promise.reject(new Error('The connection to the host was closed.'))
       return Promise.resolve({
         status: 200,
         headers: [

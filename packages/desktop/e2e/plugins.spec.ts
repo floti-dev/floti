@@ -486,7 +486,7 @@ test("a session calls the plugin's tools, its background module answers, and tur
   await expect(group.locator('[data-plugin-tool="list_items"] [data-plugin-tool-read-only]')).toHaveText('read-only')
   await expect(group.locator('[data-plugin-tool="create_item"] [data-plugin-tool-read-only]')).toHaveCount(0)
   await group.getByRole('checkbox', { name: 'Allow sessions to use these tools' }).click()
-  await expect(group.locator('[data-plugin-tools-state]')).toHaveText('No session gets them.')
+  await expect(group.getByRole('checkbox', { name: 'Allow sessions to use these tools' })).not.toBeChecked()
   expect((await rpc(tools.url, token, 'tools/list')).status).toBe(404)
   // The desktop's own tools are another family, and stay.
   const browser = config.mcpServers['floti-browser']
@@ -662,7 +662,7 @@ test('a plugin page opens a link in the Browser tab from a click, held to the re
     await expect(ui.getByRole('combobox', { name: 'Address' })).toHaveValue(`${fixture.httpsLoopback}/two`)
     await expect(item.locator('[data-sample-link-error]')).toHaveCount(0)
 
-    // "This machine only" refuses it on its own tab, as it would a typed address.
+    // "Localhost only" refuses it on its own tab, as it would a typed address.
     await ui.evaluate(() => (window as unknown as FlotiWindow).__flotiRouted.invoke('settings:write', { browserReach: 'local' }))
     await ui.getByRole('tab', { name: /^Second item/ }).click()
     await item.locator('[data-sample-link-address]').fill(`${fixture.httpsNamed}/two`)
@@ -670,7 +670,7 @@ test('a plugin page opens a link in the Browser tab from a click, held to the re
     // read on the clock main measures it by.
     await expect.poll(() => desktop.app.evaluate(() => Date.now())).toBeGreaterThanOrEqual(opened + 1000)
     await item.locator('[data-sample-link-open]').click()
-    await expect(ui.getByRole('status').filter({ hasText: 'This machine only' })).toContainText(
+    await expect(ui.getByRole('status').filter({ hasText: 'Localhost only' })).toContainText(
       fixture.httpsNamed.replace('https://', '')
     )
     await expect(browserPages.getByRole('tab')).toHaveCount(2)

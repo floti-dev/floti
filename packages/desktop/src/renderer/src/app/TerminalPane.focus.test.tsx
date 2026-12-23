@@ -162,7 +162,7 @@ describe('TerminalPane', () => {
     expect(screen.getByRole('status').textContent).toContain('Session lost on this PC’s host')
     expect(container.querySelector('[data-terminal-lost]')?.className).toContain('opacity-60')
 
-    await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Resume' }))
     expect(onRestore).toHaveBeenCalledTimes(1)
   })
 
@@ -200,7 +200,7 @@ describe('TerminalPane', () => {
     expect(terminal.term.blur).toHaveBeenCalled()
     expect(terminal.term.focus).not.toHaveBeenCalled()
     expect(container.querySelector('[data-terminal-waiting]')?.className).toContain('opacity-60')
-    expect(screen.getByRole('status').textContent).toContain('Lost the connection to build-box. deploy keeps running there.')
+    expect(screen.getByRole('status').textContent).toContain('Lost the connection to build-box.')
     await userEvent.click(screen.getByRole('button', { name: 'Reconnect now' }))
     expect(onReconnect).toHaveBeenCalledTimes(1)
 

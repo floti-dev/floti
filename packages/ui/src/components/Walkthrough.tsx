@@ -258,7 +258,7 @@ export function WelcomeStep({ onSkipSetup, onGetStarted }: WelcomeStepProps): JS
       foot={<Foot skip="Skip setup" onSkip={onSkipSetup} primary="Get started" onPrimary={onGetStarted} />}
     >
       <p className="text-[13px] text-fg-muted">
-        Run coding sessions side by side on this computer or another one.
+        Run coding sessions side by side, on this PC or another.
       </p>
     </StepFrame>
   )
@@ -472,9 +472,9 @@ export interface HostStepProps {
   onContinue: () => void
 }
 
-const HOST_QUIT: readonly { value: WalkthroughQuit; title: string; detail: string }[] = [
-  { value: 'end', title: 'End my sessions', detail: 'Quitting Floti stops the sessions you started here.' },
-  { value: 'keep', title: 'Keep sessions running', detail: 'Pick them up when you open Floti again.' }
+const HOST_QUIT: readonly { value: WalkthroughQuit; title: string }[] = [
+  { value: 'end', title: 'End sessions started from this PC' },
+  { value: 'keep', title: 'Keep sessions running' }
 ]
 
 export function HostStep({
@@ -496,7 +496,7 @@ export function HostStep({
   return (
     <StepFrame
       step={3}
-      title="The host on this computer"
+      title="This PC’s host"
       lead="Your sessions run in the background on this PC."
       foot={<Foot onSkip={onSkip} onBack={onBack} primary="Continue" onPrimary={onContinue} />}
     >
@@ -507,7 +507,7 @@ export function HostStep({
             data-walkthrough-host-state={host.state}
             icon={<MonitorIcon width={14} height={14} />}
             name="This PC"
-            detail={host.state === 'running' ? `floti ${host.version}` : host.state === 'unknown' ? host.reason : null}
+            detail={host.state === 'running' ? `Host ${host.version}` : host.state === 'unknown' ? host.reason : null}
             end={<Chip tone={chip.tone}>{chip.label}</Chip>}
           />
         </Rows>
@@ -519,13 +519,11 @@ export function HostStep({
               data-walkthrough-quit={option.value}
               on={quit === option.value}
               title={option.title}
-              detail={option.detail}
               {...(option.value === 'end' ? { marker: 'Default' } : {})}
               onPick={() => onQuit(option.value)}
             />
           ))}
         </div>
-        <p className="text-[11.5px] text-fg-subtle">You can change this in Settings.</p>
         <span className={dialogLabel}>Other computers</span>
         {others.length > 0 && (
           <Rows>
@@ -544,7 +542,7 @@ export function HostStep({
           </Rows>
         )}
         <div className="flex items-center gap-1.5">
-          <span className="flex-1 text-[11.5px] text-fg-subtle">Optional: run sessions on a server or another PC.</span>
+          <span className="flex-1 text-[11.5px] text-fg-subtle">Run sessions on a server or another PC.</span>
           <button
             type="button"
             data-walkthrough-add-host
@@ -589,9 +587,9 @@ export interface WorkspaceStepProps {
 }
 
 const WORKSPACE_CHOICES: readonly { value: WorkspaceChoice; title: string; detail: string }[] = [
-  { value: 'new', title: 'Create a new one', detail: 'A fresh folder, ready for your repositories.' },
+  { value: 'new', title: 'Create a new one', detail: 'A new folder for your repositories.' },
   { value: 'convert', title: 'Use a folder I have', detail: 'Nothing in it moves or changes.' },
-  { value: 'find', title: 'Find the ones I have', detail: 'Point Floti at where they are.' }
+  { value: 'find', title: 'Find the ones I have', detail: 'Choose the folders they are in.' }
 ]
 
 /** What step 4's action says for each choice. */

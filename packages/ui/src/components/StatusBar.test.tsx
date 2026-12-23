@@ -196,10 +196,10 @@ describe("StatusBar: the hosts sessions run in", () => {
       ],
     });
     const item = screen.getByRole("button", {
-      name: "This PC · older host",
+      name: "This PC · update available",
     });
     expect(item.getAttribute("data-status-host")).toBe("older");
-    expect(item.getAttribute("title")).toContain("floti 2.4.0. This app includes floti 2.4.1");
+    expect(item.getAttribute("title")).toContain("This PC’s host is 2.4.0. Restart it to update to 2.4.1.");
     item.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
@@ -218,11 +218,10 @@ describe("StatusBar: the hosts sessions run in", () => {
       ],
     });
     const item = screen.getByRole("button", {
-      name: "This PC · older host",
+      name: "This PC · update available",
     });
     const title = item.getAttribute("title") ?? "";
-    expect(title).toContain("Floti protocol 1.4. This app includes Floti protocol 2.0");
-    expect(title).toContain("Your sessions and terminals will stay open");
+    expect(title).toContain("This PC’s host is protocol 1.4. Restart it to update to protocol 2.0.");
     expect(title).not.toMatch(/History|notification-area|Stop host/);
     item.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
@@ -246,9 +245,7 @@ describe("StatusBar: the hosts sessions run in", () => {
     const item = document.querySelector('[data-status-host-id="local"]') as HTMLElement;
     expect(item.getAttribute("data-status-host")).toBe("updating");
     expect(item.textContent).toBe("This PC · updating host…");
-    expect(item.getAttribute("title")).toBe(
-      "Floti is updating the host on This PC to its own floti. Its sessions carry over.",
-    );
+    expect(item.getAttribute("title")).toBeNull();
     expect(item.className).not.toContain("text-warn");
     item.click();
     expect(onOpen).not.toHaveBeenCalled();
@@ -266,8 +263,8 @@ describe("StatusBar: the hosts sessions run in", () => {
         },
       ],
     });
-    const item = screen.getByRole("button", { name: "This PC · update Floti" });
-    expect(item.getAttribute("title")).toContain("Update the Floti desktop app on this computer.");
+    const item = screen.getByRole("button", { name: "This PC · host is newer" });
+    expect(item.getAttribute("title")).toContain("Update Floti desktop.");
   });
 
   it("S10: with the same floti there is no offer", () => {
@@ -343,10 +340,10 @@ describe("StatusBar: the hosts sessions run in", () => {
       ],
     });
     const item = screen.getByRole("button", {
-      name: "build-box · not connected, retrying",
+      name: "build-box · reconnecting",
     });
     expect(item.getAttribute("data-status-host")).toBe("retrying");
-    expect(item.getAttribute("title")).toContain("keeps running");
+    expect(item.getAttribute("title")).toContain("keeps the sessions");
     expect(item.className).toContain("text-warn");
   });
 
@@ -362,7 +359,7 @@ describe("StatusBar: the hosts sessions run in", () => {
           name: "build-box",
           quitEnds: false,
           retrying: true,
-          unreachable: { lastLine, tryLine: "ssh build-box floti connect" },
+          unreachable: { lastLine },
           onOpen,
         },
       ],
@@ -372,8 +369,7 @@ describe("StatusBar: the hosts sessions run in", () => {
     });
     expect(item.getAttribute("data-status-host")).toBe("unreachable");
     const title = item.getAttribute("title") ?? "";
-    expect(title.split("\n")).toContain(lastLine);
-    expect(title.split("\n")).toContain("ssh build-box floti connect");
+    expect(title.split("\n")).toContain(`Floti cannot reach build-box: ${lastLine}`);
     expect(title).not.toMatch(/password/i);
     item.click();
     expect(onOpen).toHaveBeenCalledTimes(1);
@@ -411,9 +407,9 @@ describe("StatusBar: the hosts sessions run in", () => {
     });
     expect(build.getAttribute("data-status-round-trip")).toBe("42");
     expect(build.getAttribute("title")).toContain(
-      "A keystroke typed into a session on build-box takes 42 ms to come back.",
+      "Typing on build-box takes 42 ms to show.",
     );
-    expect(build.getAttribute("title")).toContain("keeps running");
+    expect(build.getAttribute("title")).toContain("keeps the sessions");
     // This PC's own host is no network away: no figure, whatever it is given.
     const local = screen.getByRole("button", {
       name: "This PC · quit ends sessions",
@@ -421,7 +417,7 @@ describe("StatusBar: the hosts sessions run in", () => {
     expect(local.hasAttribute("data-status-round-trip")).toBe(false);
     expect(
       screen
-        .getByRole("button", { name: "lab · not connected, retrying" })
+        .getByRole("button", { name: "lab · reconnecting" })
         .hasAttribute("data-status-round-trip"),
     ).toBe(false);
   });

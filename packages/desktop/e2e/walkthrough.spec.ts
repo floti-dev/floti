@@ -44,9 +44,9 @@ test('a first start walks from Welcome to the home screen with a new Starter wor
   await setup.getByRole('button', { name: 'Continue' }).click()
 
   // Step 3: the host Floti started answers, and quitting ends sessions by default.
-  await expect(setup.getByRole('heading', { name: 'The host on this computer' })).toBeVisible()
+  await expect(setup.getByRole('heading', { name: 'This PC’s host' })).toBeVisible()
   await expect(setup.locator('[data-walkthrough-host="local"]').getByText('Running')).toBeVisible()
-  await expect(setup.getByRole('radio', { name: /End my sessions/ })).toHaveAttribute('aria-checked', 'true')
+  await expect(setup.getByRole('radio', { name: /End sessions/ })).toHaveAttribute('aria-checked', 'true')
   await setup.getByRole('button', { name: 'Continue' }).click()
 
   // Step 4: a new workspace from Starter, inside the folder the picker gave.

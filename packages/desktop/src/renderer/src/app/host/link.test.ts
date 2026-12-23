@@ -269,7 +269,7 @@ describe('a Floti page’s own connection to the local host', () => {
     const w = world()
     const first = await w.link.connection()
     w.main.end(1, null)
-    expect(await first.ended).toBe('The connection to the local host ended.')
+    expect(await first.ended).toBe('The connection to the host ended.')
     const second = await w.link.connection()
     expect(second).not.toBe(first)
     expect(w.main.opens).toHaveLength(2)

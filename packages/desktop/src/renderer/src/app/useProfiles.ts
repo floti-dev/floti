@@ -150,7 +150,7 @@ export function useProfiles(host: string = LOCAL_HOST_KEY): ProfilesState {
       setNotice(
         result.renamedTo === undefined
           ? `Imported “${result.profile?.name ?? ''}”.`
-          : `Imported as “${result.renamedTo}” — that name was taken.`
+          : `Imported as “${result.renamedTo}”, because that name was taken.`
       )
     } catch (err: unknown) {
       setError(readable(err))
@@ -169,23 +169,19 @@ export function useProfiles(host: string = LOCAL_HOST_KEY): ProfilesState {
         // What the composition actually turned into. Worth saying once, because
         // the alternative is a session that silently has fewer skills in it
         // than the profile claims and no way to tell from the terminal.
-        //
-        // The namespaces are named with their colons because that is how they
-        // are typed at a `/` prompt - `<overlay>:think` - so the notice doubles
-        // as the answer to "what do I call these now".
         const parts: string[] = []
         if (result.overlays.length > 0) {
-          const names = result.overlays.map((name) => `${name}:`)
+          const names = result.overlays
           const listed =
             names.length === 1
               ? names[0]
               : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`
-          parts.push(`Composed ${listed}`)
-          if (result.composedInstructions) parts.push('with their instructions')
+          parts.push(`With tools from ${listed}`)
+          if (result.composedInstructions) parts.push('and their instructions')
         }
         const summary = parts.join(' ')
         const warnings = result.warnings.join(' ')
-        if (summary || warnings) setNotice([summary, warnings].filter(Boolean).join(' — '))
+        if (summary || warnings) setNotice([summary, warnings].filter(Boolean).join('. '))
 
         return result.session
       } catch (err: unknown) {

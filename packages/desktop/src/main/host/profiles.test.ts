@@ -271,7 +271,7 @@ describe('profiles in the local host', () => {
     it('is not recorded as done when the host stops answering partway, so the next start finishes it', async () => {
       const w = world({ own: [own(7, 'web', 0), own(8, 'api', 1)] })
       w.connection.answer('profile:save', () => {
-        throw new HostRequestError('profile:save', 'unavailable', 'The connection to the local host was closed.')
+        throw new HostRequestError('profile:save', 'unavailable', 'The connection to the host was closed.')
       })
       await w.link.connect()
       expect(w.marks).toEqual([])

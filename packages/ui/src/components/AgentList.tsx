@@ -54,7 +54,7 @@ export function AgentList({ listing, error, hostName, remote, selected, onOpen, 
             // A folder Floti cannot write to takes no new agent; the foot says why.
             action={onNew === undefined || listing.readOnly !== null ? undefined : { label: 'New role', onClick: onNew }}
           >
-            A role with its own instructions, ready to start.
+            Instructions and permissions for a session.
           </EmptyState>
         )}
         <ul className="m-0 list-none p-0">
@@ -131,7 +131,7 @@ export function AgentList({ listing, error, hostName, remote, selected, onOpen, 
       </div>
       <p data-agents-folder className="m-0 border-t border-border px-3.5 py-2 text-[10.5px] leading-relaxed text-fg-subtle">
         Files in <span className="font-mono">{listing.folder}</span> on{' '}
-        <span className={cn(remote && 'font-mono')}>{hostName}</span>, read afresh on every start.
+        <span className={cn(remote && 'font-mono')}>{hostName}</span>.
         {listing.readOnly !== null && <span className="mt-1 block text-warn">{listing.readOnly}</span>}
       </p>
     </div>

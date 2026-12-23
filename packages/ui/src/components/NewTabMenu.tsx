@@ -232,7 +232,7 @@ export function NewTabMenu({
       label: 'Profile session',
       icon: <LayersIcon width={13} height={13} />,
       disabled: sorted.length === 0,
-      title: sorted.length === 0 ? 'No profiles yet. Make one from Profiles on the rail.' : undefined
+      title: sorted.length === 0 ? 'No profiles yet. Make one in Profiles.' : undefined
     },
     {
       kind: 'item',

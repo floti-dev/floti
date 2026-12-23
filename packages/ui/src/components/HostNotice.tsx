@@ -34,16 +34,16 @@ export interface HostNoticeProps {
 }
 
 /** The sentence a notice says, as its strip shows it. */
-function noticeText(notice: HostNoticeState, hostName: string, host: string): string {
+function noticeText(notice: HostNoticeState, hostName: string): string {
   switch (notice.kind) {
     case 'updating':
-      return `Updating ${hostName} to floti ${notice.to}… Its sessions carry over.`
+      return `Updating ${hostName} to ${notice.to}…`
     case 'refused':
       return notice.sentence
     case 'unreachable':
       return `Floti could not reach ${hostName}. ${notice.reason}`
     case 'lost':
-      return notice.restarts ? `${host} stopped. Starting it again…` : `Reconnecting to ${hostName}…`
+      return notice.restarts ? `Starting ${hostName}…` : `Reconnecting to ${hostName}…`
   }
 }
 
@@ -55,16 +55,15 @@ function noticeText(notice: HostNoticeState, hostName: string, host: string): st
  * no close.
  */
 export function HostNotice({ hostName, notice, onTryAgain, onUpdateFloti }: HostNoticeProps): JSX.Element {
-  const host = hostName.charAt(0).toUpperCase() + hostName.slice(1)
   const action =
     notice.kind === 'refused' && notice.fix === 'update-floti'
-      ? { label: 'Update Floti…', run: onUpdateFloti, busy: false, title: 'Opens Settings > Hosts' }
+      ? { label: 'Update Floti…', run: onUpdateFloti, busy: false, title: 'Opens Settings › Hosts' }
       : notice.kind === 'refused' || notice.kind === 'unreachable'
         ? {
             label: notice.retrying ? 'Trying again…' : 'Try again',
             run: onTryAgain,
             busy: notice.retrying,
-            title: `Connect to ${hostName} now, rather than after the wait`
+            title: undefined
           }
         : null
   return (
@@ -79,7 +78,7 @@ export function HostNotice({ hostName, notice, onTryAgain, onUpdateFloti }: Host
       <WarnIcon width={13} height={13} className="shrink-0" />
       {/* It wraps rather than truncates: a refusal's sentence is the fix. */}
       <span data-host-notice-text className="min-w-0 flex-1 leading-[1.45] break-words">
-        {noticeText(notice, hostName, host)}
+        {noticeText(notice, hostName)}
       </span>
       {action !== null && (
         <button

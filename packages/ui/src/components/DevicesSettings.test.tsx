@@ -73,7 +73,7 @@ describe('Settings > Devices', () => {
       'On the host’s computer'
     )
     expect(row('local', ME.fingerprint)?.querySelector('[data-settings-attached-where]')?.textContent).toBe(
-      'On this computer'
+      'On this PC'
     )
   })
 
@@ -94,7 +94,7 @@ describe('Settings > Devices', () => {
   it('S12: lists only the hosts it is given, and says so when none is connected', () => {
     renderDevices({ hosts: [] })
     expect(document.querySelector('[data-settings-devices-host]')).toBeNull()
-    expect(document.querySelector('[data-settings-devices-none]')?.textContent).toBe('No host is connected now.')
+    expect(document.querySelector('[data-settings-devices-none]')?.textContent).toBe('No host is connected.')
   })
 
   it('S13: a device that attaches or leaves appears or goes as the list it is given changes', () => {

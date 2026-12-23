@@ -24,8 +24,8 @@ describe('Settings > Hosts: this PC’s host on another floti than this Floti', 
     const onRestart = renderNotice({ older: 'host', host: '2.4.0', desktop: '2.4.1', beforeRestart: false })
     const notice = screen.getByRole('group', { name: 'This PC' })
     expect(notice.getAttribute('data-settings-local-host')).toBe('host')
-    expect(notice.textContent).toContain('Older host')
-    expect(notice.textContent).toContain('runs floti 2.4.0. This app includes floti 2.4.1.')
+    expect(notice.textContent).toContain('Update available')
+    expect(notice.textContent).toContain('This PC’s host is 2.4.0. Restart it to update to 2.4.1.')
     await userEvent.click(screen.getByRole('button', { name: 'Restart host to update' }))
     expect(onRestart).toHaveBeenCalledTimes(1)
   })
@@ -33,7 +33,7 @@ describe('Settings > Hosts: this PC’s host on another floti than this Floti', 
   it('S7: a host refused for being behind names both protocols and offers the restart', () => {
     renderNotice({ older: 'host', host: 'protocol 2.0', desktop: 'protocol 2.1', beforeRestart: false })
     expect(screen.getByRole('group', { name: 'This PC' }).textContent).toContain(
-      'runs Floti protocol 2.0. This app includes Floti protocol 2.1'
+      'This PC’s host is protocol 2.0. Restart it to update to protocol 2.1.'
     )
     expect(screen.getByRole('button', { name: 'Restart host to update' })).toBeTruthy()
   })
@@ -41,8 +41,7 @@ describe('Settings > Hosts: this PC’s host on another floti than this Floti', 
   it('S17: a host on protocol 1.x names both versions, says every session and terminal keeps running, and offers Restart host to update', async () => {
     const onRestart = renderNotice({ older: 'host', host: 'protocol 1.4', desktop: 'protocol 2.0', beforeRestart: true })
     const text = screen.getByRole('group', { name: 'This PC' }).textContent ?? ''
-    expect(text).toContain('runs Floti protocol 1.4. This app includes Floti protocol 2.0.')
-    expect(text).toContain('Your sessions and terminals will stay open.')
+    expect(text).toContain('This PC’s host is protocol 1.4. Restart it to update to protocol 2.0.')
     expect(text).not.toMatch(/History|notification-area|Stop host/)
     await userEvent.click(screen.getByRole('button', { name: 'Restart host to update' }))
     expect(onRestart).toHaveBeenCalledTimes(1)
@@ -51,8 +50,8 @@ describe('Settings > Hosts: this PC’s host on another floti than this Floti', 
   it('S8: a Floti behind its host is told to update Floti on this PC, with no restart offered', () => {
     renderNotice({ older: 'desktop', host: 'protocol 2.2', desktop: 'protocol 2.0' })
     const notice = screen.getByRole('group', { name: 'This PC' })
-    expect(notice.textContent).toContain('Update Floti')
-    expect(notice.textContent).toContain('Update the Floti desktop app on this computer.')
+    expect(notice.textContent).toContain('Host is newer')
+    expect(notice.textContent).toContain('Update Floti desktop.')
     expect(screen.queryByRole('button', { name: 'Restart host to update' })).toBeNull()
   })
 

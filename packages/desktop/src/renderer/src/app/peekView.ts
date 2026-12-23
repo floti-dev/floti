@@ -66,9 +66,9 @@ export function commandPeekState(session: {
   return { label: commandWord(session), tone: tone[commandState(session)] }
 }
 
-/** A permission mode as the peek's Mode row says it, in lower case, as the frame sets it in mono. */
+/** A permission mode as the peek's Permissions row says it, in lower case, as the frame sets it in mono. */
 const MODE_WORDS: Readonly<Record<PermissionMode, string>> = {
-  manual: 'manual',
+  manual: 'ask first',
   plan: 'plan',
   acceptEdits: 'accept edits',
   auto: 'auto',

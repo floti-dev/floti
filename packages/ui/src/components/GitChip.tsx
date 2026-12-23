@@ -35,7 +35,7 @@ export function GitChip({ git, dense = false, className }: GitChipProps): JSX.El
         dense={dense}
         className={className}
       >
-        git error
+        Git error
       </Chip>
     )
   }

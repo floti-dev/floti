@@ -170,7 +170,7 @@ export function createPortForwards(deps: PortForwardsDeps): PortForwards {
     const server = make()
     // The same number when it is free here, another free one when not.
     if (!(await listenAt(server, port)) && !(await listenAt(server, 0))) {
-      throw new Error('This PC has no free port on its loopback address to forward to.')
+      throw new Error('This PC has no free port to forward to.')
     }
     const address = server.address()
     const local = typeof address === 'object' && address !== null ? address.port : port
@@ -228,7 +228,7 @@ export function createPortForwards(deps: PortForwardsDeps): PortForwards {
       const attached = hosts.get(host)
       if (attached === undefined || attached.stopped) return Promise.reject(new Error('This PC has no such host.'))
       if (attached.link.current() === null) {
-        return Promise.reject(new Error('That host is not connected; its port is forwarded once it is.'))
+        return Promise.reject(new Error('That host is not connected.'))
       }
       const made = listen(host, session, port).finally(() => opening.delete(key))
       opening.set(key, made)

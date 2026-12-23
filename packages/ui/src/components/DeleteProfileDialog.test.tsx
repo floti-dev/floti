@@ -17,7 +17,7 @@ describe('DeleteProfileDialog', () => {
     renderDialog()
     expect(within(dialog()).getByRole('heading').textContent).toBe('Delete “hub dev”?')
     expect(dialog().textContent).toContain(
-      'This cannot be undone. Sessions already launched from it keep running, and exporting it first writes a YAML file you can import back.'
+      'This cannot be undone.'
     )
   })
 

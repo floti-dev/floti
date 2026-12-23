@@ -116,7 +116,7 @@ export function stoppedText(session: {
     case 'parent':
       return typeof session.parentName === 'string' && session.parentName !== ''
         ? `Stopped by ${session.parentName}`
-        : 'Stopped by its parent'
+        : 'Stopped by the session that started it'
     case 'floti':
       return 'Stopped by Floti'
     case 'person':

@@ -55,10 +55,10 @@ export interface ModeChoice {
  */
 export const MODE_CHOICES: readonly ModeChoice[] = [
   { mode: 'plan', label: 'Plan' },
-  { mode: 'manual', label: 'Ask' },
+  { mode: 'manual', label: 'Ask first' },
   { mode: 'acceptEdits', label: 'Accept edits' },
   { mode: 'dontAsk', label: 'Don’t ask' },
-  { mode: 'bypassPermissions', label: 'Bypass' }
+  { mode: 'bypassPermissions', label: 'Bypass permissions' }
 ]
 
 /** Auto, offered after the five for a backend whose own judge decides. */
@@ -252,9 +252,7 @@ function plainTab(command: string): ResolvedLaunch {
  * it runs as a plain tab and gets none of what a session on an agent
  * backend gets.
  */
-export function plainTabNote(agent: string): string {
-  return `${agent} runs its command line as a plain tab: no tools, rules, history or workspace parts.`
-}
+export const PLAIN_TAB_NOTE = 'Runs as a plain tab, with no tools, rules or history.'
 
 /**
  * The line that says, before a launch on a backend whose sandbox decides
@@ -276,16 +274,14 @@ export function sandboxNote(backend: InstalledBackend | null, mode: PermissionMo
 
 /**
  * The line under the pickers that says whose their values are: "Model,
- * effort, permissions and profile are research-lead's. Change any of them
- * before starting." None when the agent set none of them.
+ * effort, permissions and profile come from research-lead." None when the agent set none of them.
  */
 export function agentValuesNote(agent: string, fields: readonly AgentField[]): string | null {
   if (fields.length === 0) return null
   const first = fields[0]!
   const named = listed(fields)
   const plural = fields.length > 1 || first === 'permissions'
-  const change = fields.length > 1 ? 'any of them' : plural ? 'them' : 'it'
-  return `${named.charAt(0).toUpperCase()}${named.slice(1)} ${plural ? 'are' : 'is'} ${agent}'s. Change ${change} before starting.`
+  return `${named.charAt(0).toUpperCase()}${named.slice(1)} ${plural ? 'come' : 'comes'} from ${agent}.`
 }
 
 /** `a`, `a and b`, `a, b and c`. */
@@ -317,7 +313,7 @@ export function worktreePlan(
   if (project.git === null) {
     return {
       kind: 'refused',
-      reason: `${agent.name} works in a worktree of its own, and ${folderShown} is not in a git repository. Pick a folder in one, or No role.`
+      reason: `${agent.name} needs a Git repository, and ${folderShown} is not in one. Pick another folder, or No role.`
     }
   }
   const separator = project.path.includes('\\') && !project.path.includes('/') ? '\\' : '/'

@@ -77,7 +77,7 @@ export const ownSettingsElsewhere = (host: string): string =>
 
 /** Why a host on another computer's agent programs are not located from this PC's file picker. */
 export const pickerElsewhere = (host: string): string =>
-  `This PC’s file picker browses this PC, so it cannot choose the programs ${host} runs.`
+  `The file picker cannot browse ${host}.`
 
 export interface WorkspaceAdapter extends HostAdapter {
   /** The workspaces and projects on the sidebar: the host's last scan, or its cached one before any. */

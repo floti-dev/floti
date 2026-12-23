@@ -212,11 +212,11 @@ describe('copying Floti’s own data into the local host', () => {
     expect(copy.state()).toEqual({
       state: 'unfinished',
       copied: { conversations: 1, messages: 3, usageRows: 5, sessionNames: 2 },
-      reason: 'the connection to the local host ended'
+      reason: 'the connection to this PC’s host ended'
     })
     expect(logged.at(-1)).toBe(
       "host: copying Floti's own data into the local host did not finish after 1 conversations (3 messages), 5 usage rows " +
-        'and 2 session names (the connection to the local host ended)'
+        'and 2 session names (the connection to this PC’s host ended)'
     )
     expect(logged.join('\n')).not.toContain(PRIVATE)
 
@@ -241,7 +241,7 @@ describe('copying Floti’s own data into the local host', () => {
     await link.connect()
     await copy.settled()
 
-    expect(copy.state()).toMatchObject({ state: 'unfinished', reason: 'the local host refused a batch of conversations (failed)' })
+    expect(copy.state()).toMatchObject({ state: 'unfinished', reason: 'this PC’s host refused a batch of conversations (failed)' })
     expect(logged.join('\n')).not.toContain(PRIVATE)
   })
 

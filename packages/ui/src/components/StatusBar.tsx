@@ -64,7 +64,7 @@ export interface StatusHostItem {
    * unedited, and the line to try by hand in a terminal. The item says the
    * host is not reachable, and its hover text holds both lines.
    */
-  unreachable?: { lastLine: string; tryLine: string } | null | undefined;
+  unreachable?: { lastLine: string } | null | undefined;
   /**
    * How long the window's last ping to a connected host on another computer
    * took to come back, in milliseconds: what a keystroke there costs. Null
@@ -162,7 +162,7 @@ export function StatusBar({
         <button
           type="button"
           data-update-available={update.latest}
-          title={`Floti ${update.latest} is available. Open Settings > Updates to install it.`}
+          title="Opens Settings › Updates"
           onClick={() => onOpenUpdate()}
           className={cn(
             "-mx-1 shrink-0 rounded px-1 text-accent underline decoration-dotted",
@@ -198,7 +198,7 @@ export function StatusBar({
               type="button"
               data-status-sessions="waiting"
               onClick={onShowWaiting}
-              title="Show the session that is waiting on you"
+              title="Show the session that needs you"
               className="-mx-1 flex shrink-0 items-center gap-1.5 rounded px-1 text-warn transition-colors hover:bg-hover"
             >
               <span aria-hidden className="size-1.5 rounded-full bg-warn" />
@@ -258,7 +258,6 @@ export function StatusBar({
               <span
                 data-status-host="updating"
                 data-status-host-id={host.id}
-                title={`Floti is updating the host on ${host.name} to its own floti. Its sessions carry over.`}
                 className="flex shrink-0 items-center gap-1.5"
               >
                 <span
@@ -290,7 +289,7 @@ export function StatusBar({
                   className="size-1.5 rounded-full border-[1.5px] border-warn"
                 />
                 {host.name} ·{" "}
-                {versions.older === "desktop" ? "update Floti" : "older host"}
+                {versions.older === "desktop" ? "host is newer" : "update available"}
               </button>
             </Fragment>
           );
@@ -314,22 +313,9 @@ export function StatusBar({
               onClick={host.onOpen}
               title={
                 unreachable !== null
-                  ? `Floti cannot reach ${host.name}. It said:
-${unreachable.lastLine}
-
-` +
-                    `Try it by hand in a terminal:
-${unreachable.tryLine}
-
-` +
-                    "Nothing running there ended, and Floti keeps trying. Opens Settings."
-                  : (away
-                      ? `Floti lost its connection to ${host.name} and is trying again. Nothing running there ended. `
-                      : `Sessions run in the host on ${host.name}. ` +
-                        (roundTrip === null
-                          ? ""
-                          : `A keystroke typed into a session on ${host.name} takes ${String(roundTrip)} ms to come back. `)) +
-                    `Quitting Floti ${host.quitEnds ? "ends" : "keeps running"} the ones it started there. Opens Settings.`
+                  ? `Floti cannot reach ${host.name}: ${unreachable.lastLine}\nOpens Settings.`
+                  : (away || roundTrip === null ? "" : `Typing on ${host.name} takes ${String(roundTrip)} ms to show. `) +
+                    `Quitting Floti ${host.quitEnds ? "ends" : "keeps"} the sessions started from this PC. Opens Settings.`
               }
               className={cn(
                 "-mx-1 flex shrink-0 items-center gap-1.5 rounded px-1 transition-colors hover:bg-hover hover:text-fg",
@@ -346,7 +332,7 @@ ${unreachable.tryLine}
               {unreachable !== null
                 ? "not reachable"
                 : away
-                  ? "not connected, retrying"
+                  ? "reconnecting"
                   : `${roundTrip === null ? "" : `${String(roundTrip)} ms · `}quit ${host.quitEnds ? "ends" : "keeps"} sessions`}
             </button>
           </Fragment>

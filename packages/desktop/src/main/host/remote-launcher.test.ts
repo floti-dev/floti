@@ -397,7 +397,7 @@ describe('a bridge whose connection stopped answering', () => {
     expect(ended).toEqual([main?.pid])
     await main?.inputClosed()
     // The connection ends at once, not when the transport notices.
-    await expect(host.connection.ended).resolves.toBe('The connection to the local host was closed.')
+    await expect(host.connection.ended).resolves.toBe('The connection to the host was closed.')
     expect(pageChild?.running).toBe(true)
 
     page.kill?.()

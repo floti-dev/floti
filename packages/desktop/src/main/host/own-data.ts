@@ -69,8 +69,8 @@ const NOTHING_COPIED: OwnDataCopied = {
 
 /** Why a copy stopped, in words that never carry what was sent. */
 function stoppedBecause(error: unknown, what: string): string {
-  if (error instanceof HostConnectionEnded) return 'the connection to the local host ended'
-  if (error instanceof HostRequestError) return `the local host refused ${what} (${error.code})`
+  if (error instanceof HostConnectionEnded) return 'the connection to this PC’s host ended'
+  if (error instanceof HostRequestError) return `this PC’s host refused ${what} (${error.code})`
   // Anything else is the desktop's own: reading its database, which names no row.
   return error instanceof Error ? error.message : String(error)
 }

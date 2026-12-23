@@ -149,7 +149,7 @@ describe('SessionTree with hosts on other computers', () => {
     expect(header().getAttribute('data-host-state')).toBe('reconnecting')
     const word = within(header()).getByText('reconnecting')
     expect(word.className).toContain('text-warn')
-    expect(word.getAttribute('title')).toBe('Lost the connection to build-box. Reconnecting. Its sessions are still running.')
+    expect(word.getAttribute('title')).toBe('Reconnecting to build-box…')
     expect(remote().querySelector('[data-host-phase="reconnecting"]')?.textContent).toBe('Reconnecting to build-box…')
     expect(remote().querySelector('[data-host-rows]')?.getAttribute('data-host-rows')).toBe('dimmed')
     expect(within(remote()).getByTitle('/home/you/work/infra/repos/api')).toBeTruthy()
@@ -181,7 +181,7 @@ describe('SessionTree with hosts on other computers', () => {
     const { view } = renderTree({
       hosts: [
         buildBox({
-          phase: { kind: 'connecting', note: 'Its floti starts when somebody next signs in there.' },
+          phase: { kind: 'connecting', note: 'Its host starts at the next sign-in there.' },
           discovery: null,
           sessionsByPath: new Map()
         })
@@ -190,10 +190,10 @@ describe('SessionTree with hosts on other computers', () => {
     })
     const remote = group(view.container, 'h1')
     expect(remote.querySelector('[data-host-phase="connecting"]')?.textContent).toBe(
-      'Connecting to build-box…Its floti starts when somebody next signs in there.'
+      'Connecting to build-box…Its host starts at the next sign-in there.'
     )
     expect(within(remote).getByText('connecting').getAttribute('title')).toBe(
-      'Connecting to build-box: Its floti starts when somebody next signs in there.'
+      'Connecting to build-box: Its host starts at the next sign-in there.'
     )
   })
 
@@ -205,7 +205,7 @@ describe('SessionTree with hosts on other computers', () => {
     const remote = (): HTMLElement => group(view.container, 'h1')
     const header = (): HTMLElement => remote().querySelector('[data-host-header]') as HTMLElement
     expect(header().getAttribute('data-host-state')).toBe('loading')
-    expect(within(header()).getByText('loading').getAttribute('title')).toBe('Connected to build-box; reading its sessions')
+    expect(within(header()).getByText('loading').getAttribute('title')).toBe('Connected to build-box. Reading its sessions…')
     expect(remote().querySelector('[data-host-phase="loading"]')?.textContent).toBe('Loading sessions…')
     // What it has read of its folders is real and stays readable.
     expect(remote().querySelector('[data-host-rows]')?.getAttribute('data-host-rows')).toBe('live')
@@ -239,12 +239,12 @@ describe('SessionTree with hosts on other computers', () => {
     expect(header.getAttribute('data-host-state')).toBe('unreachable')
     const word = within(header).getByText('unreachable')
     expect(word.className).toContain('text-danger')
-    expect(word.getAttribute('title')).toBe('Can’t reach build-box. Floti keeps trying.')
+    expect(word.getAttribute('title')).toBe('Can’t reach build-box.')
     const line = remote.querySelector('[data-host-phase="unreachable"]') as HTMLElement
     // All of the line is the plain fg-subtle of "Scanning…".
     expect(line.className).toContain('text-fg-subtle')
     expect(line.querySelector('.text-fg-muted')).toBeNull()
-    expect(line.querySelector('[data-host-reason]')?.textContent).toBe('Can’t reach build-box. Floti keeps trying.')
+    expect(line.querySelector('[data-host-reason]')?.textContent).toBe('Can’t reach build-box.')
     expect(line.querySelector('[data-host-last-line]')?.textContent).toBe(TIMED_OUT)
     expect(remote.querySelector('[data-empty-state]')).toBeNull()
     await userEvent.click(within(line).getByRole('button', { name: 'Try again' }))
@@ -376,7 +376,7 @@ describe('SessionTree with hosts on other computers', () => {
     const header = local().querySelector('[data-host-header]') as HTMLElement
     expect(header.getAttribute('data-host-state')).toBe('updating')
     expect(local().querySelector('[data-host-phase="updating"]')?.textContent).toBe(
-      'Updating the host on This PC…Its sessions carry over.'
+      'Updating the host on This PC…'
     )
     expect(view.container.querySelector('[data-empty-state="host-unlisted:local"]')).toBeNull()
     expect(view.container.querySelector('[data-host-phase="loading"]')).toBeNull()
@@ -402,7 +402,7 @@ describe('SessionTree with hosts on other computers', () => {
     expect(header.getAttribute('data-host-state')).toBe('waiting')
     expect(header.textContent).toContain('waiting')
     expect(local().querySelector('[data-host-phase="waiting"]')?.textContent).toBe(
-      'Waiting for the host on This PC…Its sessions will appear when the host connects.'
+      'Waiting for the host on This PC…'
     )
     // The notice says why, once: the tree repeats no refusal and offers no fix of its own.
     expect(view.container.querySelector('[data-empty-state="host-unlisted:local"]')).toBeNull()
@@ -428,14 +428,14 @@ describe('SessionTree with hosts on other computers', () => {
       local().querySelector('[data-host-header]')?.getAttribute('data-host-state')
     const line = (): string | null | undefined => local().querySelector('[data-host-phase="connecting"]')?.textContent
     expect(state()).toBe('connecting')
-    expect(line()).toBe('Connecting to This PC…Preparing floti.')
+    expect(line()).toBe('Connecting to This PC…Installing the host…')
 
     rerender({ localHostStarting: 'connecting' })
     expect(state()).toBe('connecting')
     expect(line()).toBe('Connecting to This PC…')
 
     rerender({ localHostStarting: 'starting' })
-    expect(line()).toBe('Connecting to This PC…Starting its host.')
+    expect(line()).toBe('Connecting to This PC…Starting the host…')
 
     // A host that cannot be used says it waits, through main's retries, never connecting or reading its sessions.
     rerender({ localHostStarting: 'connecting', localHostWaiting: true })
@@ -470,8 +470,8 @@ describe('SessionTree with hosts on other computers', () => {
       hostActions
     })
     const header = group(view.container, 'h1').querySelector('[data-host-header]') as HTMLElement
-    const older = within(header).getByRole('button', { name: 'Host is older: update the host on build-box' })
-    expect(older.textContent).toBe('Host is older')
+    const older = within(header).getByRole('button', { name: 'Update available: update the host on build-box' })
+    expect(older.textContent).toBe('Update available')
     expect(older.getAttribute('title')).toBe('The host runs 2.4.0; this app includes 2.5.0. Press to update the host on build-box.')
     expect(header.getAttribute('data-host-state')).toBe('live')
     await userEvent.click(older)
@@ -495,7 +495,7 @@ describe('SessionTree with hosts on other computers', () => {
     rerender({ hosts: [buildBox({ phase: refused, floti: { verdict: 'newer', host: '4.0', client: '3.2' } })] })
     const newer = within(header()).getByText('Host is newer')
     expect(newer.tagName).toBe('SPAN')
-    expect(newer.getAttribute('title')).toBe('The host speaks protocol 4.0; this Floti desktop speaks 3.2. Update the desktop app on this computer.')
+    expect(newer.getAttribute('title')).toBe('The host is newer than this Floti desktop. Update Floti desktop.')
     expect(header().querySelector('[data-host-phase-word]')).toBeNull()
   })
 
@@ -528,7 +528,6 @@ describe('SessionTree with hosts on other computers', () => {
     const remote = group(view.container, 'h1')
     expect(remote.querySelector('[data-empty-state="host-empty:h1"]')).not.toBeNull()
     expect(within(remote).getByText('No workspaces on build-box yet')).toBeTruthy()
-    expect(within(remote).getByText('Its sessions run on build-box.')).toBeTruthy()
     await userEvent.click(within(remote).getByRole('button', { name: 'New workspace' }))
     expect(hostActions.onNewWorkspace).toHaveBeenCalledWith('h1')
   })
@@ -538,7 +537,6 @@ describe('SessionTree with hosts on other computers', () => {
     const { props, view } = renderTree({ discovery: none, sessionsByPath: new Map() })
     const empty = view.container.querySelector('[data-empty-state="sessions-empty"]') as HTMLElement
     expect(within(empty).getByText('No sessions yet')).toBeTruthy()
-    expect(within(empty).getByText('Start a session in one of your workspaces.')).toBeTruthy()
     const button = within(empty).getByRole('button', { name: 'New session' })
     expect(button.textContent).toMatch(/(Ctrl\+|⌘)N$/)
     await userEvent.click(button)

@@ -192,9 +192,9 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
         'newer',
         cause.by === 'version'
           ? `The Floti host on ${name} is version ${cause.host}, newer than this Floti desktop (${cause.ours})`
-          : `The Floti host on ${name} speaks protocol ${cause.host}, newer than this Floti desktop (${cause.ours})`,
+          : `The Floti host on ${name} is newer than this Floti desktop`,
         'Host is newer',
-        `Update the Floti desktop app on this computer to connect to ${name}, then try again.`,
+        'Update Floti desktop, then try again.',
         'floti said'
       )
     case 'tooOld':
@@ -202,7 +202,7 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
         'tooOld',
         `The Floti host on ${name} is too old for this Floti desktop`,
         'Host too old',
-        `Update the Floti host on ${name} and try again. Host protocol ${cause.host} · Desktop protocol ${cause.ours}.`,
+        `Update the Floti host on ${name}, then try again.`,
         'floti said'
       )
     case 'noBuild':
@@ -295,8 +295,8 @@ export function classifyHostFailure(input: HostFailureInput): HostFailure {
     return failure(
       'missing',
       `The Floti host isn’t installed on ${name}`,
-      'Host not found',
-      'Try again. Floti will check and offer to install the host there.'
+      'Host not installed',
+      'Try again to install it.'
     )
   }
   return failure(

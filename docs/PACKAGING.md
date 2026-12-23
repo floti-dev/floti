@@ -303,9 +303,10 @@ signature covers the file as changed. Neither rebuilds anything, and both do
 nothing on Windows and Linux.
 
 The icon is `build/icon.icns`, rendered by `pnpm icon` from the same artwork
-as the .ico (`assets/brand/mark-colour-circle.svg`) and committed beside it.
-Its large sizes sit on Apple's icon grid (the artwork in the middle 824px of
-1024) so the mark stands the size of the icons around it in the Dock.
+as the .ico (the dragon of `assets/brand/mark-colour.svg`) and committed beside
+it, on a rounded square where the .ico has a circle. Its large sizes sit on
+Apple's icon grid (the artwork in the middle 824px of 1024) so it stands the
+size of the icons around it in the Dock.
 
 `pnpm verify:mac-artifact` opens the dmg and the zip a person downloads and
 checks the Floti.app in each: an arm64 executable, a signature that verifies and

@@ -34,7 +34,6 @@ describe('PluginSessionDialog', () => {
   it('names the agent CLI the host said it runs on, and its command, never Claude Code for another', () => {
     renderDialog({ runsOn: { backend: 'codex', name: 'Codex', program: 'codex' } })
     const dialog = screen.getByRole('alertdialog', { name: 'Trackr wants to start a session' })
-    expect(dialog.textContent).toContain('Codex will open in this folder')
     expect(dialog.querySelector('[data-plugin-session-field="command"] dd')?.textContent).toBe(
       'codex "work on FLOTI-2"'
     )
@@ -44,7 +43,7 @@ describe('PluginSessionDialog', () => {
   it('names Claude Code when the host does not say, as a host before it ran it', () => {
     renderDialog({ runsOn: null })
     const dialog = screen.getByRole('alertdialog', { name: 'Trackr wants to start a session' })
-    expect(dialog.textContent).toContain('Claude Code will open in this folder')
+    expect(dialog.querySelector('[data-plugin-session-field="command"] dd')?.textContent).toMatch(/^claude /)
   })
 
   it('puts the focus on Cancel, so an Enter meant for something else starts nothing', async () => {

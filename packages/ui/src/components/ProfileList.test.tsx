@@ -50,7 +50,7 @@ describe('ProfileList', () => {
     renderList()
     const list = screen.getByRole('list', { name: 'Saved profiles' })
     expect(within(list).getAllByRole('listitem')).toHaveLength(2)
-    expect(within(row(/^hub dev/)).getByText('1 composed · 1 access')).toBeTruthy()
+    expect(within(row(/^hub dev/)).getByText('tools from 1 · files of 1')).toBeTruthy()
     expect(within(row(/^hub dev/)).getByText('hub')).toBeTruthy()
     expect(within(row(/^plain/)).getByText(HUB)).toBeTruthy()
   })
@@ -95,7 +95,7 @@ describe('ProfileList on a host', () => {
     renderList({ profiles: [], host: { id: 'h1', name: 'build-box', remote: true, connected: false, onNew } })
     const empty = document.querySelector<HTMLElement>('[data-empty-state="profiles:h1"]')!
     expect(within(empty).getByText('No profiles on build-box yet')).toBeTruthy()
-    expect(screen.getByText('retrying')).toBeTruthy()
+    expect(screen.getByText('reconnecting')).toBeTruthy()
     await userEvent.click(within(empty).getByRole('button', { name: 'New profile' }))
     expect(onNew).toHaveBeenCalledOnce()
   })

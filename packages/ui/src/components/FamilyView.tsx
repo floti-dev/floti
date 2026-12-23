@@ -106,7 +106,7 @@ export function FamilyKids({ axis, cards, cardCount, headers, headersMax }: Fami
         </div>
       ) : (
         <div className="grid min-h-0 flex-1 basis-0 place-items-center p-3 text-center text-[11.5px] text-fg-subtle">
-          Press a header to show that child here.
+          Select one above to show it here.
         </div>
       )}
       <div data-family-headers className="shrink-0 overflow-y-auto" style={{ maxHeight: headersMax }}>

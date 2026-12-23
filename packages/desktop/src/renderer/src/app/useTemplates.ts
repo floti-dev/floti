@@ -380,7 +380,7 @@ export function useTemplates(): TemplatesState {
           setSavePreview(null)
           setSelected(result.template)
           setNotice(
-            `${result.template ?? 'The template'} was written - ${String(result.fileCount)} ${
+            `${result.template ?? 'The template'} was created with ${String(result.fileCount)} ${
               result.fileCount === 1 ? 'file' : 'files'
             }.`
           )

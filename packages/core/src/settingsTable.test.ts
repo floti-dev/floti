@@ -218,17 +218,17 @@ describe('the settings table', () => {
 
   it('gives the page a hint per value where the page has one, and none where it shows none', () => {
     expect(settingHint('browserMcp', false)).toMatch(/^Off\./)
-    expect(settingHint('browserSearch', 'duckduckgo')).toContain('DuckDuckGo')
+    expect(settingHint('browserSearch', 'duckduckgo')).toBeUndefined()
     expect(settingHint('terminalCursorStyle')).toBeUndefined()
     expect(settingHint('sessionAgents')).toBe(settingEntry('sessionAgents').description)
     expect(() => settingEntry('paneLayout')).toThrow()
     expect(findSettingEntry('paneLayout')).toBeNull()
-    expect(findSettingEntry('agentDepth')?.label).toBe('Delegation depth')
+    expect(findSettingEntry('agentDepth')?.label).toBe('Levels of agents')
   })
 
   it('says a value as the page would', () => {
     expect(settingValueWords(settingEntry('sessionAgents').values, false)).toBe('off')
-    expect(settingValueWords(settingEntry('browserReach').values, 'local')).toBe('This machine only')
+    expect(settingValueWords(settingEntry('browserReach').values, 'local')).toBe('Localhost only')
     expect(settingValueWords(settingEntry('accentColor').values, null)).toBe('the theme’s own')
     expect(settingValueWords(settingEntry('scanRoots').values, [])).toBe('none')
     expect(settingValueWords(settingEntry('agentDepth').values, 3)).toBe('3')

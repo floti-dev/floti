@@ -171,7 +171,7 @@ function renderPane(overrides: Partial<SettingsPaneProps> = {}): SettingsPanePro
 const OVERVIEW = { count: 5, hostName: 'This PC', folder: '~/.config/floti/agents', onOpen: vi.fn() }
 
 const group = (): HTMLElement => screen.getByRole('region', { name: 'Roles' })
-const tools = (host = 'This PC'): HTMLElement => screen.getByRole('region', { name: `What sessions on ${host} get` })
+const tools = (): HTMLElement => screen.getByRole('region', { name: 'Tools' })
 const limits = (): HTMLElement => screen.getByRole('region', { name: 'Limits' })
 const limit = (name: string): HTMLInputElement =>
   within(limits()).getByRole('textbox', { name }) as HTMLInputElement
@@ -212,11 +212,11 @@ describe('SettingsPane - Tools', () => {
       host: { name: 'buildbox', remote: true, unknown: null },
       sessionAgents: false
     })
-    expect(tools('buildbox').textContent).toContain(
+    expect(tools().textContent).toContain(
       'Sessions on buildbox cannot start other agents, whichever window started them.'
     )
     expect(document.querySelector('[data-settings-host-line="buildbox"]')?.textContent).toBe(
-      'On buildbox. Every window attached to it shows the same values.'
+      'On buildbox.'
     )
   })
 
@@ -331,7 +331,7 @@ describe('SettingsPane - Sessions: Default program', () => {
     await userEvent.selectOptions(picker, 'Only when it needs me')
     expect(props.onNotifyDefaultChange).toHaveBeenCalledWith('needsMe')
     await userEvent.click(
-      screen.getByRole('checkbox', { name: 'Also notify my phone when I last used Floti on a computer' })
+      screen.getByRole('checkbox', { name: 'Notify my phone while I use a computer' })
     )
     expect(props.onNotifyFromComputerChange).toHaveBeenCalledWith(true)
   })
@@ -361,14 +361,14 @@ describe('SettingsPane - Agents', () => {
     const onOpen = vi.fn()
     renderPane({ agentsOverview: { ...OVERVIEW, onOpen } })
     expect(within(group()).getByText('5 roles on This PC')).toBeTruthy()
-    expect(within(group()).getByText(/Kept as files in ~\/\.config\/floti\/agents\./)).toBeTruthy()
+    expect(within(group()).getByText(/Files in ~\/\.config\/floti\/agents\./)).toBeTruthy()
     await userEvent.click(within(group()).getByRole('button', { name: 'Open Roles' }))
     expect(onOpen).toHaveBeenCalledOnce()
   })
 
   it('says the host Settings shows enforces the limits', () => {
     renderPane({ host: { name: 'buildbox', remote: true, unknown: null } })
-    expect(limits().textContent).toContain('buildbox applies these limits even when no window is open.')
+    expect(limits().textContent).toContain('Sessions you start yourself do not count.')
   })
 
   it('S16: shows each limit with its default', () => {
@@ -378,7 +378,7 @@ describe('SettingsPane - Agents', () => {
     expect(limit('Concurrent agents per session').value).toBe('4')
     expect(limit('Concurrent commands per session').value).toBe('4')
     expect(limit('Concurrent agents on this host').value).toBe('8')
-    expect(limit('Delegation depth').value).toBe('2')
+    expect(limit('Levels of agents').value).toBe('2')
     expect(limit('Total agent starts per session').value).toBe('16')
   })
 
@@ -395,7 +395,7 @@ describe('SettingsPane - Agents', () => {
     expect(limit('Concurrent agents per session').value).toBe('6')
     expect(limit('Concurrent commands per session').value).toBe('9')
     expect(limit('Concurrent agents on this host').value).toBe('12')
-    expect(limit('Delegation depth').value).toBe('3')
+    expect(limit('Levels of agents').value).toBe('3')
     expect(limit('Total agent starts per session').value).toBe('40')
   })
 
@@ -409,7 +409,7 @@ describe('SettingsPane - Agents', () => {
     await enter('Concurrent agents per session', '6')
     await enter('Concurrent commands per session', '3')
     await enter('Concurrent agents on this host', '20')
-    await enter('Delegation depth', '3')
+    await enter('Levels of agents', '3')
     await enter('Total agent starts per session', '50')
 
     expect(vi.mocked(props.onAgentLimitsChange).mock.calls).toEqual([
@@ -423,7 +423,7 @@ describe('SettingsPane - Agents', () => {
 
   it('S16: keeps a value on leaving the field, and writes nothing for a value that did not change', async () => {
     const props = renderPane()
-    const field = limit('Delegation depth')
+    const field = limit('Levels of agents')
     await userEvent.clear(field)
     await userEvent.type(field, '4')
     await userEvent.tab()
@@ -444,7 +444,7 @@ describe('SettingsPane - Agents', () => {
     }
     await enter('Concurrent agents per session', '0')
     await enter('Concurrent commands per session', '500')
-    await enter('Delegation depth', '99')
+    await enter('Levels of agents', '99')
     await enter('Total agent starts per session', '5000')
     expect(vi.mocked(props.onAgentLimitsChange).mock.calls).toEqual([
       [{ agentChildrenPerParent: 1 }],
@@ -453,7 +453,7 @@ describe('SettingsPane - Agents', () => {
       [{ agentStartsPerParent: 1000 }]
     ])
     expect(limit('Concurrent agents per session').value).toBe('1')
-    expect(limit('Delegation depth').value).toBe('8')
+    expect(limit('Levels of agents').value).toBe('8')
 
     await enter('Concurrent agents on this host', 'many')
     expect(limit('Concurrent agents on this host').value).toBe('8')
@@ -470,7 +470,7 @@ describe('SettingsPane - Agents', () => {
       'Concurrent agents per session',
       'Concurrent commands per session',
       'Concurrent agents on this host',
-      'Delegation depth',
+      'Levels of agents',
       'Total agent starts per session'
     ])
     expect(limits().textContent).not.toMatch(/heavy/i)
@@ -480,7 +480,7 @@ describe('SettingsPane - Agents', () => {
   it('S20: shows Concurrent commands per session at 4, says it is counted apart from the agent limits, and keeps a new number', async () => {
     const props = renderPane()
     expect(limit('Concurrent commands per session').value).toBe('4')
-    expect(within(limits()).getByText(/counted separately/)).toBeTruthy()
+    expect(within(limits()).getByText(/Commands run with floti agent run/)).toBeTruthy()
 
     const field = limit('Concurrent commands per session')
     await userEvent.clear(field)
