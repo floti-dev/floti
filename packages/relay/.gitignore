@@ -1,0 +1,4 @@
+# Wrangler's local state, and the files it would read a secret from.
+/.wrangler/
+.dev.vars*
+.env*

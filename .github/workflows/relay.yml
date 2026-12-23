@@ -1,0 +1,67 @@
+name: Relay
+
+# The push relay: its type check, its tests in the Workers runtime, and a
+# bundle made as a deploy makes it. None of it needs an account or a secret.
+# Deploying is by hand (packages/relay/README.md).
+#
+# It runs on a push to main and on a pull request, each when the change touches
+# the relay, and by hand on any branch
+# (`gh workflow run relay.yml --ref <branch>`).
+on:
+  # The two path lists are the same; keep them so.
+  push:
+    branches: [main]
+    paths:
+      - "packages/relay/**"
+      - "tsconfig.base.json"
+      - ".github/workflows/relay.yml"
+  pull_request:
+    paths:
+      - "packages/relay/**"
+      - "tsconfig.base.json"
+      - ".github/workflows/relay.yml"
+  workflow_dispatch:
+
+# A newer run on the same ref replaces an older one: this workflow publishes
+# nothing.
+concurrency:
+  group: relay-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: packages/relay
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          # The relay is a pnpm workspace of its own, with its own `packageManager`.
+          package_json_file: packages/relay/package.json
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: packages/relay/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Bundle
+        run: pnpm build
