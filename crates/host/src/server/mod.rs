@@ -15,10 +15,12 @@
 //! reaches the socket, which only the host's OS user can open, and completes
 //! the handshake is served in full: on the host's computer, or through that
 //! user's own ssh login or command running `floti connect`, which opens the
-//! relay endpoint. There is no pairing, approval, role or presence; the login
-//! is the access. A connection that fails the handshake or does not finish it
-//! within [`HANDSHAKE_DEADLINE`] is closed without a byte written, and the
-//! host's log (its stderr) gets one line saying why. Inside the session
+//! relay endpoint. There is no approval, role or presence; the login
+//! is the access. A phone the user added by a code ([`crate::phones`]) comes
+//! by the host's own door instead ([`HostDoor`]), and is let in by its key. A
+//! connection that fails the handshake or does not finish it within
+//! [`HANDSHAKE_DEADLINE`] is closed without a byte written, and the host's log
+//! (its stderr) gets one line saying why. Inside the session
 //! clients speak `floti-protocol`, starting at `hello`, every frame sealed;
 //! one that has not said `hello` within [`HELLO_DEADLINE`] of the host's
 //! answer is closed the same way, logged by its device's fingerprint. Every
@@ -68,7 +70,7 @@ use std::ffi::OsString;
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::Duration;
 
 use floti_protocol::channels::host::HostStopReason;
@@ -88,6 +90,7 @@ use crate::agent_definitions::folder::{
 use crate::agent_definitions::seed::seed_agents;
 use crate::keeper::Keeper;
 use crate::keys::{load_or_create_key_pair, read_key_pair};
+use crate::phones::PHONES_FILE;
 use crate::platform::folders::{self, Folders, UserEnv};
 use crate::platform::login_env::{self, LoginEnv};
 use crate::platform::node_runtime;
@@ -96,14 +99,14 @@ use crate::platform::process_tree::{self, ProcessTree};
 use crate::platform::socket::{self, Endpoint, LocalListener, LocalSocket};
 use crate::platform::wsl::{self, WslProgram, WslSide};
 use crate::push::PUSH_PHONES_FILE;
-use crate::route::ROUTE_KEY_FILE;
+use crate::route::{Arrival, Door, ROUTE_KEY_FILE, Serving};
 use crate::session::ClientId;
 use crate::store::{self, Released, Store};
 use crate::update;
 use crate::{Error, Result};
 
 use agent_tools::HostAgentTools;
-use connection::{Admission, ConnectionContext};
+use connection::{Admission, AtDoor, Came, ConnectionContext};
 use desktop_tools::HostDesktopWorld;
 use features::Features;
 use hosted::Hosted;
@@ -563,6 +566,7 @@ impl Host {
                 HOST_KEY_FILE,
                 ROUTE_KEY_FILE,
                 PUSH_PHONES_FILE,
+                PHONES_FILE,
                 RETIRED_FILES[0],
                 RETIRED_FILES[1],
             ],
@@ -666,12 +670,15 @@ impl Host {
             stopper: stopper.clone(),
             shutdown: shutdown_rx,
         };
+        features
+            .route()
+            .open_door(Arc::new(HostDoor::new(&accepted)));
         let accepting = tokio::spawn({
             let relayed = accepted.clone();
             async move {
                 tokio::join!(
-                    accept(listener, false, accepted),
-                    accept(relay, true, relayed)
+                    accept(listener, || Came::Here, accepted),
+                    accept(relay, || Came::Away, relayed)
                 );
             }
         });
@@ -749,6 +756,7 @@ impl Host {
             }
         };
         self.accepting.abort();
+        self.features.route().close_door();
         let _ = (&mut self.accepting).await;
         // Before the sessions end: no session's tools answer once the host
         // is going, and none is answered while its session is being ended.
@@ -981,6 +989,77 @@ struct Accepted {
     shutdown: watch::Receiver<bool>,
 }
 
+impl Accepted {
+    fn context(&self) -> ConnectionContext {
+        ConnectionContext {
+            features: Arc::clone(&self.features),
+            hosted: Arc::clone(&self.hosted),
+            admission: self.admission.clone(),
+            identity: Arc::clone(&self.identity),
+            stopper: self.stopper.clone(),
+            shutdown: self.shutdown.clone(),
+        }
+    }
+}
+
+/// The host's own door, by which the phones added by a code come. The features
+/// hold what holds this, so it holds them weakly.
+struct HostDoor {
+    features: Weak<Features>,
+    hosted: Weak<Hosted>,
+    admission: Admission,
+    identity: Arc<Identity>,
+    stopper: Stopper,
+    shutdown: watch::Receiver<bool>,
+}
+
+impl HostDoor {
+    fn new(accepted: &Accepted) -> Self {
+        Self {
+            features: Arc::downgrade(&accepted.features),
+            hosted: Arc::downgrade(&accepted.hosted),
+            admission: accepted.admission.clone(),
+            identity: Arc::clone(&accepted.identity),
+            stopper: accepted.stopper.clone(),
+            shutdown: accepted.shutdown.clone(),
+        }
+    }
+}
+
+impl Door for HostDoor {
+    fn serve(&self, arrival: Arrival) -> Serving {
+        let (Some(features), Some(hosted)) = (self.features.upgrade(), self.hosted.upgrade())
+        else {
+            return Box::pin(std::future::ready(()));
+        };
+        let came = Came::Door(AtDoor {
+            phones: features.phones().clone(),
+            secret: arrival.secret,
+            entrance: arrival.entrance,
+        });
+        let context = ConnectionContext {
+            features,
+            hosted,
+            admission: self.admission.clone(),
+            identity: Arc::clone(&self.identity),
+            stopper: self.stopper.clone(),
+            shutdown: self.shutdown.clone(),
+        };
+        Box::pin(connection::serve(
+            arrival.stream,
+            next_client(),
+            came,
+            context,
+        ))
+    }
+}
+
+/// The number of the next client, whichever way it comes.
+fn next_client() -> ClientId {
+    static NEXT_CLIENT: AtomicU64 = AtomicU64::new(1);
+    ClientId(NEXT_CLIENT.fetch_add(1, Ordering::Relaxed))
+}
+
 /// What the host says of itself in a welcome, read again for each client:
 /// an agent's choices that had to be read from the agent are offered once
 /// they have been.
@@ -1021,27 +1100,14 @@ impl Identity {
     }
 }
 
-/// Accepts clients on `listener` until the host stops; `away` says it is
-/// the relay endpoint, whose clients reached the host from another computer.
-async fn accept(mut listener: socket::Listener, away: bool, accepted: Accepted) {
-    static NEXT_CLIENT: AtomicU64 = AtomicU64::new(1);
+/// Accepts clients on `listener` until the host stops; `came` is how whoever
+/// comes there reached the host.
+async fn accept(mut listener: socket::Listener, came: fn() -> Came, accepted: Accepted) {
     loop {
         match listener.accept().await {
             Ok(stream) => {
-                let client = ClientId(NEXT_CLIENT.fetch_add(1, Ordering::Relaxed));
-                tokio::spawn(connection::serve(
-                    stream,
-                    client,
-                    away,
-                    ConnectionContext {
-                        features: Arc::clone(&accepted.features),
-                        hosted: Arc::clone(&accepted.hosted),
-                        admission: accepted.admission.clone(),
-                        identity: Arc::clone(&accepted.identity),
-                        stopper: accepted.stopper.clone(),
-                        shutdown: accepted.shutdown.clone(),
-                    },
-                ));
+                let context = accepted.context();
+                tokio::spawn(connection::serve(stream, next_client(), came(), context));
             }
             Err(err) => {
                 log_line!("floti host: {err}");

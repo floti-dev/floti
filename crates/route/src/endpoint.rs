@@ -4,7 +4,7 @@ use std::fmt;
 use std::net::{IpAddr, Ipv4Addr};
 use std::str::FromStr;
 
-use floti_protocol::channels::route::{RouteAddress, RouteWire};
+use floti_protocol::channels::route::{HostWire, RouteAddress, RouteWire};
 use iroh::endpoint::{
     Builder, Connection, Incoming, NetReportConfig, PortmapperConfig, QuicTransportConfig,
     QuicTransportConfigBuilder, VarInt, presets,
@@ -79,7 +79,7 @@ pub(crate) fn transport() -> QuicTransportConfigBuilder {
 }
 
 /// What the host takes of a caller, in bytes, before it is trusted: the
-/// secret, and little more.
+/// secret and a first handshake message, and little more.
 const STRANGERS_WINDOW: u32 = 1024;
 
 /// Lets who `connection` is from send as much as they like from now on.
@@ -128,8 +128,9 @@ impl fmt::Debug for Host {
     }
 }
 
-/// The host's end, proving the key made of `key` and joined to one of
-/// `relays`. The error is what the system answered.
+/// The host's end, proving the key made of `key`, joined to one of `relays`,
+/// and taking who comes for its SSH server ([`RouteWire`]) and who comes for
+/// the host itself ([`HostWire`]). The error is what the system answered.
 pub async fn bind_host(key: &[u8; 32], relays: &[String]) -> Result<Host, String> {
     let relays = relay_urls(relays).map_err(|error| error.to_string())?;
     let transport = transport()
@@ -137,7 +138,10 @@ pub async fn bind_host(key: &[u8; 32], relays: &[String]) -> Result<Host, String
         .receive_window(VarInt::from_u32(STRANGERS_WINDOW));
     let endpoint = builder(relays, transport)
         .secret_key(SecretKey::from_bytes(key))
-        .alpns(vec![RouteWire::PROTOCOL.to_vec()])
+        .alpns(vec![
+            RouteWire::PROTOCOL.to_vec(),
+            HostWire::PROTOCOL.to_vec(),
+        ])
         .bind()
         .await
         .map_err(|error| error.to_string())?;
@@ -149,10 +153,15 @@ impl Host {
     /// joined to.
     pub fn address(key: &[u8; 32], secret: &[u8; 32], relays: Vec<String>) -> RouteAddress {
         RouteAddress {
-            key: to_hex(SecretKey::from_bytes(key).public().as_bytes()),
+            key: to_hex(&Self::public_key(key)),
             secret: to_hex(secret),
             relays,
         }
+    }
+
+    /// The public key it proves, made of `key`.
+    pub fn public_key(key: &[u8; 32]) -> [u8; 32] {
+        *SecretKey::from_bytes(key).public().as_bytes()
     }
 
     /// The next connection somebody begins, or `None` once it is closed.

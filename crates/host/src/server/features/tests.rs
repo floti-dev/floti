@@ -82,6 +82,7 @@ const FROM_MEMORY: &[(&str, &str)] = &[
         "records the stop asked for, which the connection carries out after it answers",
     ),
     ("host:ping", "answers nothing, reading nothing"),
+    ("phones:codeEnd", "ends a code held in memory"),
 ];
 
 #[tokio::test(flavor = "multi_thread")]

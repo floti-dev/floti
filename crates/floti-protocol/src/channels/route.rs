@@ -6,9 +6,11 @@
 //! that takes is its [`RouteAddress`]. A phone is told it over a connection it
 //! has made another way, and keeps it with the computer.
 //!
-//! The route ends at the computer's own SSH server and at nothing else. So an
-//! address lets nobody in: whoever comes that way signs in over SSH as on any
-//! other. It is still a secret, as without it nobody gets as far as SSH.
+//! The host's end takes two protocols. [`RouteWire`]'s ends at the computer's
+//! own SSH server and at nothing else. So an address lets nobody in: whoever
+//! comes that way signs in over SSH as on any other. It is still a secret, as
+//! without it nobody gets as far as SSH. [`HostWire`]'s ends at the host
+//! itself, for a phone that was added by a code (`phones:code`).
 
 use std::fmt;
 
@@ -31,10 +33,10 @@ event_channel! {
 }
 
 request_channel! {
-    /// Gives the host another address and answers it. The one before reaches
-    /// nothing from then on, and what came by it is ended after the few
-    /// seconds a phone needs to be told the new one. Refused while
-    /// `reachAnywhere` is off.
+    /// Gives the host's address another secret and answers it. The one before
+    /// reaches nothing from then on, and what came by it is ended after the few
+    /// seconds a phone needs to be told the new one. The key stays, so a phone
+    /// added by a code keeps its way. Refused while `reachAnywhere` is off.
     RouteNewAddress = "route:newAddress", () => RouteState
 }
 
@@ -92,6 +94,34 @@ impl RouteWire {
     pub const NO_SSH: u32 = 2;
     /// The address is no longer the host's, or the setting went off.
     pub const ENDED: u32 = 3;
+}
+
+/// What a phone and the host's own door say to each other before the protocol
+/// does.
+///
+/// A phone opens one stream on each connection and starts it with
+/// [`KNOWN`](Self::KNOWN), or with [`CODE`](Self::CODE) and the
+/// [`CODE_SECRET_LEN`](crate::phone_code::CODE_SECRET_LEN) bytes of a code's
+/// secret. The Noise handshake follows at once ([`crate::noise`]), and the
+/// host's answer to it is what says that the phone is let in. A host that does
+/// not let it in answers nothing and closes the connection with one of the
+/// codes below. Closed with any other, a phone may try again.
+pub struct HostWire;
+
+impl HostWire {
+    /// What the two ends agree they speak (ALPN).
+    pub const PROTOCOL: &'static [u8] = b"floti/host/1";
+    /// The phone was added before.
+    pub const KNOWN: u8 = 0;
+    /// A code's secret follows.
+    pub const CODE: u8 = 1;
+    /// The phone is not on the host's list, or was taken off it.
+    pub const NOT_LET_IN: u32 = 1;
+    /// The code was used, is too old or was ended, and the phone is not on
+    /// the list.
+    pub const CODE_SPENT: u32 = 2;
+    /// The host has as many connections as it takes.
+    pub const FULL: u32 = 3;
 }
 
 #[cfg(test)]

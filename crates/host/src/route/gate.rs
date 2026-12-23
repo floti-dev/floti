@@ -4,11 +4,12 @@
 use std::future::Future;
 use std::io;
 
-use floti_protocol::channels::route::RouteWire;
+use floti_protocol::channels::route::{HostWire, RouteWire};
+use floti_protocol::phone_code::CODE_SECRET_LEN;
 use subtle::ConstantTimeEq;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional};
 use tokio::time::{Instant, timeout, timeout_at};
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 use super::SSH_WAIT;
 
@@ -27,6 +28,41 @@ where
     let same = bool::from(said.ct_eq(secret));
     said.zeroize();
     matches!(read, Ok(Ok(_))) && same
+}
+
+/// Who somebody at the host's own door says they are, before the handshake
+/// that proves it.
+#[derive(PartialEq, Eq)]
+pub enum Caller {
+    /// A phone the host is to know, or one with the secret of a code.
+    Phone(Option<Zeroizing<[u8; CODE_SECRET_LEN]>>),
+    /// Nothing a phone says.
+    Stranger,
+    /// They went, or had not said it by the deadline.
+    Silent,
+}
+
+/// What `stream` opens with at the host's own door, by `deadline`. Nothing
+/// past it is read, and nothing is answered.
+pub async fn caller<S>(stream: &mut S, deadline: Instant) -> Caller
+where
+    S: AsyncRead + Unpin,
+{
+    let said = async {
+        Ok::<_, io::Error>(match stream.read_u8().await? {
+            HostWire::KNOWN => Caller::Phone(None),
+            HostWire::CODE => {
+                let mut secret = Zeroizing::new([0; CODE_SECRET_LEN]);
+                stream.read_exact(&mut *secret).await?;
+                Caller::Phone(Some(secret))
+            }
+            _ => Caller::Stranger,
+        })
+    };
+    match timeout_at(deadline, said).await {
+        Ok(Ok(caller)) => caller,
+        _ => Caller::Silent,
+    }
 }
 
 /// Passes `stream` on to the connection `ssh` makes, once that is made, until
@@ -70,6 +106,36 @@ mod tests {
         let mut rest = [0; 13];
         host.read_exact(&mut rest).await.unwrap();
         assert_eq!(&rest, b"SSH-2.0-phone");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_phone_at_the_hosts_door_says_whether_it_has_a_code_and_nothing_past_it_is_read() {
+        let coded = [&[HostWire::CODE][..], &SECRET].concat();
+        for (said, meant) in [
+            (&[HostWire::KNOWN][..], Caller::Phone(None)),
+            (&coded, Caller::Phone(Some(Zeroizing::new(SECRET)))),
+            (b"SSH-2.0-phone", Caller::Stranger),
+        ] {
+            let (mut phone, mut host) = duplex(256);
+            phone.write_all(said).await.unwrap();
+            phone.write_all(b"noise").await.unwrap();
+            let heard = caller(&mut host, deadline()).await;
+            let stranger = heard == Caller::Stranger;
+            assert!(heard == meant, "{said:?}");
+            if !stranger {
+                let mut rest = [0; 5];
+                host.read_exact(&mut rest).await.unwrap();
+                assert_eq!(&rest, b"noise");
+            }
+        }
+        // One who breaks off, and one who waits.
+        let (mut phone, mut host) = duplex(256);
+        phone.write_all(&coded[..20]).await.unwrap();
+        let started = Instant::now();
+        assert!(caller(&mut host, deadline()).await == Caller::Silent);
+        assert_eq!(started.elapsed(), DEADLINE);
+        drop(phone);
+        assert!(caller(&mut host, deadline()).await == Caller::Silent);
     }
 
     #[tokio::test]

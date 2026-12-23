@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use floti_protocol::channel::Router;
 use floti_protocol::channels::push::{ClientUsed, PushRegister, PushUnregister};
 use floti_protocol::channels::sessions::{SessionActivity, SessionActivityState, SessionsOverview};
+use floti_protocol::noise::PublicKey;
 
 use super::blocking::{BlockingRoutes, Ordered};
 use super::sessions::Focus;
@@ -27,7 +28,7 @@ pub(super) struct PushChannels {
     push: Push,
     hosted: Arc<Hosted>,
     /// The registrations and the devices used, in the order they were routed.
-    changes: Ordered,
+    changes: Arc<Ordered>,
 }
 
 impl PushChannels {
@@ -67,12 +68,27 @@ impl PushChannels {
         Ok(Self {
             push,
             hosted: Arc::clone(&context.hosted),
-            changes: Ordered::default(),
+            changes: Arc::default(),
         })
     }
 
     pub fn push(&self) -> &Push {
         &self.push
+    }
+
+    /// Forgets the device it is called with, after everything asked for before.
+    pub fn forgets(&self) -> impl Fn(PublicKey) + Send + Sync + 'static {
+        let (push, changes) = (self.push.clone(), Arc::clone(&self.changes));
+        move |device| {
+            let push = push.clone();
+            changes.spawn(move || {
+                if let Err(err) = push.unregister(&device) {
+                    log_line!(
+                        "floti host: a removed phone is still in the list of phones to tell: {err}"
+                    );
+                }
+            });
+        }
     }
 }
 

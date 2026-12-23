@@ -92,7 +92,10 @@
 //! is up to date: what another computer's desktop runs over the login.
 //! `--from-desktop` is what a host runs for the desktop's Update
 //! (`update:install`): progress as JSON lines, and the app opened again once
-//! it is replaced.
+//! it is replaced. `floti phone add` shows a code that adds one phone, until
+//! it is used, its time is over or the command ends; `floti phone list` and
+//! `floti phone remove <name>` are for the phones added so
+//! ([`floti_host::phone_cli`]).
 
 mod end_old_host;
 mod update_stop;
@@ -113,7 +116,7 @@ use floti_host::platform::startup::at_desktop;
 use floti_host::version;
 use floti_host::{ALREADY_RUNNING_EXIT, DesktopCommand, Error, HostOptions, log_line};
 
-const USAGE: &str = "usage: floti host [--desktop <program> [--desktop-arg <arg>]...] [--after <pid>]\n       floti bridge <client folder>\n       floti bridge <client folder> [--floti <path>] [--as-written] -- <program> [<arg>...]\n       floti connect [--host-key]\n       floti keep-awake\n       floti doctor [--record]\n       floti version\n       floti setup [--linger | --no-linger] [--desktop | --no-desktop]\n       floti install-self [--force]\n       floti add [desktop]\n       floti update [--channel <name>] [--from-desktop | --floti-only]\n       floti update --desktop-to-floti\n       floti uninstall [--purge]\n       floti update-stop [<client folder>] --ask | --stop\n       floti end-old-host <client folder>\n       floti wait-host-exit\n       floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--outlive] [--can-start] [--json]\n       floti agent stop [--keep] [--json] <name>\n       floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session notify [--asked] [--] <text>\n       floti hook <format>\n       floti desktop open <file|folder|project|history|settings> ... [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value>... [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--json]";
+const USAGE: &str = "usage: floti host [--desktop <program> [--desktop-arg <arg>]...] [--after <pid>]\n       floti bridge <client folder>\n       floti bridge <client folder> [--floti <path>] [--as-written] -- <program> [<arg>...]\n       floti connect [--host-key]\n       floti keep-awake\n       floti doctor [--record]\n       floti version\n       floti setup [--linger | --no-linger] [--desktop | --no-desktop]\n       floti install-self [--force]\n       floti add [desktop]\n       floti update [--channel <name>] [--from-desktop | --floti-only]\n       floti update --desktop-to-floti\n       floti uninstall [--purge]\n       floti update-stop [<client folder>] --ask | --stop\n       floti end-old-host <client folder>\n       floti wait-host-exit\n       floti phone add\n       floti phone list\n       floti phone remove <name>\n       floti agent start --task <text> [--agent <name>] [--backend <id>] [--folder <path>] [--profile <name>] [--name <name>] [--outlive] [--can-start] [--json]\n       floti agent stop [--keep] [--json] <name>\n       floti session title <text>\n       floti session send [--wait] <session number> [--] <text>\n       floti session notify [--asked] [--] <text>\n       floti hook <format>\n       floti desktop open <file|folder|project|history|settings> ... [--json]\n       floti desktop settings [--json]\n       floti desktop set <name> <value>... [--host <id>] [--json]\n       floti desktop status [--json]\n       floti desktop log [<word>] [--lines <n>] [--json]";
 
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
@@ -198,6 +201,10 @@ fn main() -> ExitCode {
                 options,
                 &update_stop::stop_for_uninstall,
             )),
+            None => usage(),
+        },
+        ["phone", ..] => match floti_host::phone_cli::parse(&args[1..]) {
+            Some(command) => ExitCode::from(floti_host::phone_cli::run(&command)),
             None => usage(),
         },
         ["agent", ..] => agent(&args[1..]),

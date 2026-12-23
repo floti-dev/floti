@@ -59,8 +59,8 @@ use crate::keeper::{HeldKind, Keeper};
 use crate::platform::launcher::{self, ProgramLauncher as _};
 use crate::platform::process_tree::{self, ProcessTree};
 use crate::session::{
-    ClientId, HostedView, LAUNCH_DIR_ENV, Session, SessionHost, SessionId, SessionOrigin,
-    StartSession, TermSize, Terminals,
+    ClientId, HostedView, LAUNCH_DIR_ENV, SESSION_ENV, Session, SessionHost, SessionId,
+    SessionOrigin, StartSession, TermSize, Terminals,
 };
 use crate::store::Store;
 use crate::workspace::discovery::git::read_git_branch;
@@ -1335,7 +1335,8 @@ impl Hosted {
     /// ends; a launch that never started removes it here. A backend with a
     /// hook binding has the rules `hook_rules` builds for the folder written
     /// into it before the agent starts, is given the hook, and finds the
-    /// folder in `FLOTI_LAUNCH_DIR`.
+    /// folder in `FLOTI_LAUNCH_DIR`. Every launch, a command child's too, is
+    /// marked as a session's by `FLOTI_SESSION`.
     #[allow(clippy::too_many_arguments)]
     fn launch_in_folder(
         &self,
@@ -1352,6 +1353,7 @@ impl Hosted {
             .give_hook(backend.as_ref(), hook_rules, &launch_folder)
             .and_then(|given| {
                 let mut launch = compose(&launch_folder)?;
+                launch.spec.env.push((SESSION_ENV.into(), "1".into()));
                 if let Some(given) = given {
                     launch.spec.args.extend(given.args);
                     launch.spec.env.extend(given.env);

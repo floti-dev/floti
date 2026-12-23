@@ -2,7 +2,7 @@
 //! requests, subscriptions and session terminals, until the client goes, its
 //! device is disconnected or the host stops.
 //!
-//! Whatever reaches the host's socket is served in full once its handshake
+//! Whatever reaches the host's sockets is served in full once its handshake
 //! completes: the socket only the host's OS user can open, on the host's
 //! computer or through that user's own ssh login or command running `floti
 //! connect`, is the access. The handshake runs on the raw stream within the
@@ -14,7 +14,16 @@
 //! that ends or that runs out of time is closed without a byte written, and
 //! the host's log gets one line naming the client, the reason and, where
 //! there is one, the key's fingerprint. Never key material, never the
-//! client's bytes. From the host's answer on every frame is sealed on the way
+//! client's bytes.
+//!
+//! A phone that comes by the host's own door ([`AtDoor`]) has no such login
+//! behind it. The key its first message proves must be one the phones added by
+//! a code let in ([`Phones`]), before the host answers it. Refused, it is told
+//! why as its connection closes, and the log says nothing: anybody may come
+//! there. Once it is in it is served as any other client from another
+//! computer, until it is removed.
+//!
+//! From the host's answer on every frame is sealed on the way
 //! out and opened on the way in; one that does not open ends the connection.
 //!
 //! A connection whose device key is the host's own has proven it can read
@@ -62,6 +71,7 @@ use floti_protocol::channel::{RequestChannel, Routed, Router};
 use floti_protocol::channels::common::SessionRecord;
 use floti_protocol::channels::devices::DevicesDisconnect;
 use floti_protocol::channels::host::{HostPing, HostStop, HostStopReason};
+use floti_protocol::channels::route::HostWire;
 use floti_protocol::channels::sessions::SessionList;
 use floti_protocol::message::{
     ClientInfo, ClientKind, ErrorCode, ErrorReply, Event, Hello, Refused, Request, RestartState,
@@ -87,7 +97,9 @@ use super::features::{
 use super::hosted::Hosted;
 use super::stopper::ReservedStop;
 use super::{CATALOGUE, Stopper, unserved};
+use crate::phones::{Inside, NotLetIn, Phones, Secret};
 use crate::platform::socket::LocalStream;
+use crate::route::Entrance;
 use crate::session::{ClientId, SessionOutput};
 
 mod streams;
@@ -178,6 +190,58 @@ pub(crate) struct Admitted {
     pub device: PublicKey,
     /// What it was let in as.
     pub entry: Entry,
+    /// The phone's place, when it came by the host's own door.
+    inside: Option<Inside>,
+}
+
+/// How a client reached the host.
+pub(crate) enum Came {
+    /// On this computer, over the local endpoint.
+    Here,
+    /// From another computer, over the relay endpoint that `floti connect`
+    /// opens there.
+    Away,
+    /// By the host's own door.
+    Door(AtDoor),
+}
+
+/// Somebody at the host's own door, and who decides whether they get in.
+pub(crate) struct AtDoor {
+    pub phones: Phones,
+    /// The secret of the code they came with.
+    pub secret: Option<Secret>,
+    pub entrance: Entrance,
+}
+
+impl AtDoor {
+    /// Lets the phone that proved `key` in as `client`, or tells it why not.
+    async fn admit(&mut self, key: PublicKey, client: ClientId) -> Option<Inside> {
+        // Before its code is spent.
+        let Some(room) = self.entrance.room() else {
+            self.entrance.refuse(HostWire::FULL);
+            return None;
+        };
+        let (phones, secret) = (self.phones.clone(), self.secret.take());
+        let deciding = tokio::task::spawn_blocking(move || {
+            phones.let_in(key, secret.as_ref(), client, jiff::Timestamp::now())
+        });
+        match deciding.await {
+            Ok(Ok(mut inside)) => {
+                self.entrance.open(room, inside.removed());
+                Some(inside)
+            }
+            Ok(Err(NotLetIn::Unknown)) => {
+                self.entrance.refuse(HostWire::NOT_LET_IN);
+                None
+            }
+            Ok(Err(NotLetIn::CodeSpent)) => {
+                self.entrance.refuse(HostWire::CODE_SPENT);
+                None
+            }
+            // Closed with no reason: it may try again.
+            Ok(Err(NotLetIn::NotKept)) | Err(_) => None,
+        }
+    }
 }
 
 /// What a connection was let in as.
@@ -192,6 +256,8 @@ pub(crate) enum Entry {
 /// Why a connection was closed before `hello`, as the host's log says it.
 enum Refusal {
     Failed(NoiseError),
+    /// The host's own door did not let it in.
+    NotLetIn,
     TimedOut(Duration),
     /// The device finished the handshake and said no `hello` within the
     /// deadline.
@@ -204,6 +270,7 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Failed(err) => write!(f, "failed handshake: {err}"),
+            Self::NotLetIn => write!(f, "it was not let in"),
             Self::TimedOut(deadline) => {
                 write!(f, "the handshake did not finish in time ({deadline:?})")
             }
@@ -240,26 +307,39 @@ struct OpenStream {
 }
 
 /// Serves one client until it goes, its device is disconnected or the host
-/// stops. `away` says it was accepted on the relay endpoint: it reached the
-/// host from another computer.
+/// stops. `came` says how it reached the host.
 pub(crate) async fn serve(
     mut stream: LocalStream,
     client: ClientId,
-    away: bool,
+    came: Came,
     context: ConnectionContext,
 ) {
     let mut shutdown = context.shutdown;
-    let admitted = admit_within_deadline(&mut stream, &context.admission, &mut shutdown).await;
+    let away = !matches!(came, Came::Here);
+    let mut door = match came {
+        Came::Here | Came::Away => None,
+        Came::Door(door) => Some((door, client)),
+    };
+    let admitted = admit_within_deadline(
+        &mut stream,
+        &context.admission,
+        door.as_mut(),
+        &mut shutdown,
+    )
+    .await;
     let Admitted {
         transport,
         rest,
         device,
         entry,
+        inside,
     } = match admitted {
         Ok(admitted) => admitted,
         Err(refusal) => {
             // A host stopping closes a handshake in flight without a word.
-            if let Some(refusal) = refusal {
+            if let Some(refusal) = refusal
+                && door.is_none()
+            {
                 log_line!("floti host: refused client {}: {refusal}", client.0);
             }
             return;
@@ -321,6 +401,9 @@ pub(crate) async fn serve(
     else {
         return;
     };
+    if let Some(inside) = &inside {
+        let _ = tokio::task::spawn_blocking(inside.naming(name.clone())).await;
+    }
     let mut attachment = connection
         .features
         .attached()
@@ -334,24 +417,30 @@ pub(crate) async fn serve(
     // Last: a host that exits once nobody is attached hears it only when
     // everything the client held has been let go.
     context.hosted.detach_client(client);
+    // After everything the phone asked for has been routed.
+    drop(inside);
 }
 
 /// [`admit`], cut off at the admission's deadline.
 async fn admit_within_deadline(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     admission: &Admission,
+    door: Option<&mut (AtDoor, ClientId)>,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<Admitted, Option<Refusal>> {
-    tokio::time::timeout(admission.deadline, admit(stream, admission, shutdown))
+    let admitting = admit(stream, admission, door, shutdown);
+    tokio::time::timeout(admission.deadline, admitting)
         .await
         .unwrap_or(Err(Some(Refusal::TimedOut(admission.deadline))))
 }
 
 /// The responder's half of the handshake, on the raw stream. The error is why
-/// the device was refused, or `None` when the host is stopping.
+/// the device was refused, or `None` when the host is stopping. One at the
+/// host's own `door` is let in by it before it is answered.
 async fn admit(
     stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
     admission: &Admission,
+    mut door: Option<&mut (AtDoor, ClientId)>,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<Admitted, Option<Refusal>> {
     let mut responder =
@@ -371,6 +460,13 @@ async fn admit(
             Ok(ResponderStep::Pending(next)) => responder = next,
             Ok(ResponderStep::Received { device, used }) => {
                 let key = device.device_key();
+                let inside = match door.as_deref_mut() {
+                    Some((door, client)) => {
+                        let inside = door.admit(key, *client).await;
+                        Some(inside.ok_or(Some(Refusal::NotLetIn))?)
+                    }
+                    None => None,
+                };
                 let entry = if key == admission.host_key.public() {
                     // Only a process that can read the host's key file holds it.
                     Entry::Shell
@@ -388,9 +484,15 @@ async fn admit(
                     rest: buf[used..n].to_vec(),
                     device: key,
                     entry,
+                    inside,
                 });
             }
-            Err(err) => return Err(Some(Refusal::Failed(err))),
+            Err(err) => {
+                if let Some((door, _)) = &door {
+                    door.entrance.refuse(HostWire::NOT_LET_IN);
+                }
+                return Err(Some(Refusal::Failed(err)));
+            }
         }
     }
 }
@@ -688,13 +790,15 @@ fn device_name(hello: &Hello) -> String {
 }
 
 /// A read error that is the client having gone: what a pipe reports on
-/// Windows where a Unix socket reads as ended.
+/// Windows where a Unix socket reads as ended, and what a phone's connection
+/// by the host's own door reports.
 fn is_closed(err: &std::io::Error) -> bool {
     matches!(
         err.kind(),
         std::io::ErrorKind::BrokenPipe
             | std::io::ErrorKind::ConnectionReset
             | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::NotConnected
     )
 }
 

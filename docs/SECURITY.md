@@ -210,15 +210,16 @@ together. The agent tools listener's token and origin rules are in
   until the user turns it on, can be connected to through a relay
   (`crates/host/src/route`). Off, it opens no socket, contacts no relay and
   looks nothing up.
-- It leads to one place, `127.0.0.1` at the port in the host's own settings,
-  where the computer's SSH server is. Nothing a caller sends names a port or an
-  address.
-- Whoever connects opens with a 256-bit secret, compared in constant time.
-  Until it has proven right the host reads nothing beyond it, takes no more
-  than a kilobyte, and does not connect to the SSH server. A caller has 10
-  seconds for it. 16 may be at it at once, and one more takes the place of the
-  oldest, so callers who say nothing do not keep a phone out. A wrong secret
-  ends the connection.
+- It leads to two places: `127.0.0.1` at the port in the host's own settings,
+  where the computer's SSH server is, and the host itself, for
+  [a phone added by a code](#a-phone-added-by-a-code). Nothing a caller sends
+  names a port or an address.
+- Whoever comes for SSH opens with a 256-bit secret, compared in constant time.
+  Until it has proven right the host reads nothing beyond it and does not
+  connect to the SSH server. A wrong secret ends the connection.
+- Whoever has not proven themselves yet, for either place, can send no more than
+  a kilobyte and has 10 seconds. 16 may be at it at once, and one more takes the
+  place of the oldest, so callers who say nothing do not keep a phone out.
 - iroh does send UDP packets before that: as the two ends look for a direct way,
   the host probes the addresses a connected caller names as its own, 32 at most.
   They carry no data, and open no connection.
@@ -227,16 +228,16 @@ together. The agent tools listener's token and origin rules are in
   them too, and a penalty for failed logins falls on all of them together.
 - That secret only keeps strangers away from SSH. Who gets in is decided there,
   as on any other way: the phone signs in with its key and checks the pinned
-  SSH host key and Floti host key. The host keeps no list of phones and asks
-  nobody.
+  SSH host key and Floti host key.
 - The address is a public key, the secret and the relays' URLs. The host keeps
   the key's private half and the secret in one owner-only file (`route.key`).
   It tells the address to clients that are logged in, over the protocol, and to
   nobody else. A phone learns it on a connection it made another way, and keeps
   it with the host's pinned keys, sealed as they are. It is never logged, and
   the desktop app does not pass it on to its window's components or tools.
-- **New address** makes another key and secret. The old one reaches nothing from
-  then on, and what came by it ends within a few seconds.
+- **New address** makes another secret. The old one opens nothing from then on,
+  and what came by it ends within a few seconds. The key stays, so the phones
+  added by a code still find the host. They are ended by removing them.
 - A relay sees the addresses that talk through it, when and how much. What it
   passes on is encrypted between the phone and the computer by iroh, and SSH is
   inside that.
@@ -247,6 +248,47 @@ together. The agent tools listener's token and origin rules are in
   through a relay. Either can make the host tell them the network addresses it
   might be reached at directly, which iroh exchanges before the secret is due.
   They reach nothing by that.
+
+## A phone added by a code
+
+A phone can reach the host with no SSH server and no login: the user has the
+host show a code and scans it (`crates/host/src/phones`, the door in
+`crates/host/src/route/door.rs`).
+
+- Such a phone comes to the host's own door on the route, where the host serves
+  it as any other device once it is let in. The Noise handshake proves both
+  ends: the phone holds the host to the key in the code, and the host lets the
+  phone in by the key it proves.
+- A key is let in there only when it is on the host's list, or when it comes
+  with the secret of a live code, which puts it on the list and spends the code
+  in one step. Anybody else's connection is closed before the host has answered
+  the handshake. The host's own key is not let in there.
+- This holds for that door alone. The local socket and `floti connect` let in
+  any key, as [the login](#access-keys-and-devices) decides there.
+- A code holds the public key of the route, the host's public key, a 256-bit
+  secret and the user's own relay where there is one. It works once, for 10
+  minutes, and only while the connection that asked for it is open. Asking again
+  ends the one before. The host holds it in memory only and compares it in
+  constant time.
+- Whoever sees a code while it works can add their own phone with it, and an
+  added phone may do all that the user's other devices may. So it is never
+  logged or printed by `Debug`, and shown only on the desktop's page and by
+  `floti phone add`. A phone that was added is on the list for the user to see.
+- `floti phone add` and `floti phone remove` refuse inside a session, whose
+  records would keep the code. The host marks every session it starts with
+  `FLOTI_SESSION` (`session/env.rs`), a command an agent runs with `agents_run`
+  too, and takes the mark out of what it inherited itself. A plain terminal has
+  none, so the user runs them there. `floti phone list` runs anywhere: it shows
+  no code and changes nothing. This keeps an agent from it by accident: one that
+  clears its environment, or speaks to the local socket itself, runs as the user
+  and is let in as the user is.
+- The list is an owner-only file in the host's data folder (`phones.json`): each
+  phone's public key, name, when it was added and when it was last here. One
+  that cannot be read lets nobody in.
+- Removing a phone takes it off the list, ends its connections by the door at
+  once, also one that has not said `hello` yet, and forgets where its
+  notifications go. It needs a new code to come back. Its sessions keep running.
+- Asking for a code turns **Reach this computer from anywhere** on.
 
 ## Notifications sent to a phone
 
@@ -338,9 +380,10 @@ preview.
   handshake completes: a client on the host's computer, or one that comes
   through `floti connect` over the user's own ssh or command. Every such
   device is served every channel, as the user could at the host; Floti adds
-  no approval, code, role or prompt of its own, and keeps no list of allowed
-  devices. The host keeps its host key (`host.key`) in its data folder and
-  no device list; at start it deletes any `devices.json` and `enrolment.json`
+  no approval, role or prompt of its own, and lets every key in there. Only
+  [the phones added by a code](#a-phone-added-by-a-code), which come with no
+  login, are on a list. The host keeps its host key (`host.key`) in its data
+  folder; at start it deletes any `devices.json` and `enrolment.json`
   in its data folder (`RETIRED_FILES` in `server/mod.rs`). Each client
   keeps its device key (`device.key`) and the host key it pinned
   (`host.pub`) at its first connection, and refuses a host that proves

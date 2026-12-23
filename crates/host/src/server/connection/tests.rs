@@ -94,7 +94,7 @@ impl Fixture {
         let (mut client, mut host) = duplex(PIPE);
         client.write_all(first).await.unwrap();
         let mut shutdown = self.shutdown.subscribe();
-        let admitted = admit_within_deadline(&mut host, &self.admission, &mut shutdown).await;
+        let admitted = admit_within_deadline(&mut host, &self.admission, None, &mut shutdown).await;
         drop(host);
         (admitted, written(&mut client).await)
     }
@@ -130,7 +130,7 @@ async fn a_connection_that_says_nothing_is_refused_at_the_deadline() {
     let mut shutdown = fx.shutdown.subscribe();
 
     let started = Instant::now();
-    let refused = admit_within_deadline(&mut host, &fx.admission, &mut shutdown).await;
+    let refused = admit_within_deadline(&mut host, &fx.admission, None, &mut shutdown).await;
 
     assert_eq!(started.elapsed(), HANDSHAKE_DEADLINE);
     assert_eq!(timed_out_at(&refused), Some(HANDSHAKE_DEADLINE));
@@ -144,7 +144,7 @@ async fn a_connection_that_stops_partway_through_its_first_message_is_refused_at
     let mut shutdown = fx.shutdown.subscribe();
 
     let started = Instant::now();
-    let refused = admit_within_deadline(&mut host, &fx.admission, &mut shutdown).await;
+    let refused = admit_within_deadline(&mut host, &fx.admission, None, &mut shutdown).await;
 
     assert_eq!(started.elapsed(), HANDSHAKE_DEADLINE);
     assert_eq!(timed_out_at(&refused), Some(HANDSHAKE_DEADLINE));
@@ -162,7 +162,7 @@ async fn a_device_that_finishes_just_inside_the_deadline_is_admitted() {
         client.write_all(&first).await.unwrap();
     };
     let (admitted, ()) = tokio::join!(
-        admit_within_deadline(&mut host, &fx.admission, &mut shutdown),
+        admit_within_deadline(&mut host, &fx.admission, None, &mut shutdown),
         send_late
     );
 
@@ -209,7 +209,7 @@ impl Fixture {
         let (mut client, mut host) = duplex(PIPE);
         client.write_all(first).await.unwrap();
         let mut shutdown = self.shutdown.subscribe();
-        let admitted = admit_within_deadline(&mut host, &self.admission, &mut shutdown)
+        let admitted = admit_within_deadline(&mut host, &self.admission, None, &mut shutdown)
             .await
             .unwrap_or_else(|_| panic!("the device was refused"));
         let (_, opener) = admitted.transport.split();
@@ -530,7 +530,7 @@ impl Fixture {
         let (mut client, mut host) = duplex(PIPE);
         client.write_all(first).await.unwrap();
         let mut shutdown = self.shutdown.subscribe();
-        let admitted = admit_within_deadline(&mut host, &self.admission, &mut shutdown)
+        let admitted = admit_within_deadline(&mut host, &self.admission, None, &mut shutdown)
             .await
             .unwrap_or_else(|_| panic!("the device was refused"));
         assert_eq!(admitted.entry, entry);
