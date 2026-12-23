@@ -39,7 +39,7 @@ export function HostFacts({ host }: { host: HostRuntime }) {
         </View>
       )}
       {took && (
-        <Text size="small" tone="fgSubtle" style={styles.took}>
+        <Text size="meta" tone="fgSubtle" style={styles.took}>
           {took}
         </Text>
       )}
