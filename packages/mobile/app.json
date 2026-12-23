@@ -34,9 +34,26 @@
           "group.dev.floti.mobile"
         ]
       },
+      "privacyManifests": {
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": ["C617.1"]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": ["35F9.1"]
+          }
+        ]
+      },
       "infoPlist": {
         "NSCameraUsageDescription": "To scan a code, or take a picture for a session.",
         "NSLocalNetworkUsageDescription": "To connect to your computers on this network.",
+        "NSPhotoLibraryUsageDescription": "To choose a picture for a session.",
         "NSUserActivityTypes": [
           "INSendMessageIntent"
         ],
@@ -48,12 +65,13 @@
     "plugins": [
       "./plugins/with-cmake.mjs",
       "./plugins/with-links.mjs",
+      "./plugins/with-release.mjs",
       "./plugins/with-notifications.mjs",
       "./plugins/with-scanner.mjs",
       [
         "expo-camera",
         {
-          "microphonePermission": false,
+          "microphonePermission": "Floti does not record sound.",
           "recordAudioAndroid": false
         }
       ],

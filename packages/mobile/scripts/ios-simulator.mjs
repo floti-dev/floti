@@ -13,41 +13,21 @@
  * Bundler, and says which of them is missing. The app is a release build with
  * its JavaScript in it, at `ios/build/Build/Products/Release-iphonesimulator`.
  */
-import { spawnSync } from 'node:child_process'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { parseArgs } from 'node:util'
+import { join } from 'node:path'
+import { answers, app, checkTools, makeProject, optionsOf, step } from './ios-steps.mjs'
 
-const TARGETS = ['aarch64-apple-ios', 'aarch64-apple-ios-sim']
 const BUNDLE_ID = 'dev.floti.mobile'
-const app = dirname(dirname(fileURLToPath(import.meta.url)))
-const root = join(app, '..', '..')
 const built = join(app, 'ios', 'build', 'Build', 'Products', 'Release-iphonesimulator', 'Floti.app')
 
-const { run, device, jobs } = options()
-const env = {
-  // CocoaPods fails in any other encoding, which is what a shell over SSH has.
-  LANG: 'en_US.UTF-8',
-  LC_ALL: 'en_US.UTF-8',
-  EXPO_NO_TELEMETRY: '1',
-  ...process.env,
-  BUNDLE_GEMFILE: join(app, 'Gemfile'),
-  BUNDLE_PATH: join(app, 'vendor', 'bundle'),
-  BUNDLE_FROZEN: 'true',
-  ...(jobs && { CARGO_BUILD_JOBS: jobs })
-}
-
-const missing = whatIsMissing()
-if (missing.length > 0) {
-  console.error(['The iPhone app cannot be built here:', ...missing.map((each) => `- ${each}`)].join('\n'))
-  process.exit(1)
-}
-
-step('Packages', 'pnpm', 'install', '--frozen-lockfile')
-step('Rust core', process.execPath, join(app, 'scripts', 'build-core.mjs'), 'ios')
-step('Xcode project', 'pnpm', 'exec', 'expo', 'prebuild', '--no-install', '--platform', 'ios')
-step('CocoaPods', 'bundle', 'install')
-step('Pods', 'bundle', 'exec', 'pod', 'install', '--project-directory=ios')
+const { run, device, jobs } = optionsOf(
+  { run: { type: 'boolean' }, device: { type: 'string' }, jobs: { type: 'string' } },
+  'node scripts/ios-simulator.mjs [--run [--device <name or id>]] [--jobs <n>]',
+  (values) => {
+    if (values.device !== undefined && !values.run) throw new Error('--device goes with --run')
+  }
+)
+checkTools()
+makeProject({ jobs })
 step(
   'App',
   ...['xcodebuild', 'build', '-quiet', '-workspace', 'ios/Floti.xcworkspace', '-scheme', 'Floti'],
@@ -58,64 +38,6 @@ step(
 )
 console.warn(`\nBuilt ${built}`)
 if (run) start()
-
-function options() {
-  try {
-    const { values } = parseArgs({
-      options: { run: { type: 'boolean' }, device: { type: 'string' }, jobs: { type: 'string' } }
-    })
-    if (values.device !== undefined && !values.run) throw new Error('--device goes with --run')
-    if (values.jobs !== undefined && !/^[1-9]\d*$/.test(values.jobs)) throw new Error('--jobs takes a number')
-    return values
-  } catch (error) {
-    console.error(`${error.message}\nusage: node scripts/ios-simulator.mjs [--run [--device <name or id>]] [--jobs <n>]`)
-    process.exit(2)
-  }
-}
-
-function whatIsMissing() {
-  if (process.platform !== 'darwin' || process.arch !== 'arm64') return ['It takes a Mac with Apple Silicon.']
-  const found = []
-  if (!works('xcodebuild', '-version')) {
-    found.push('Xcode: install it from the App Store, then `sudo xcode-select -s /Applications/Xcode.app`.')
-  } else if (!works('xcodebuild', '-checkFirstLaunchStatus')) {
-    found.push('Xcode’s own components: `sudo xcodebuild -runFirstLaunch`.')
-  } else if (!works('xcrun', '--sdk', 'iphonesimulator', '--show-sdk-path')) {
-    found.push('The iOS platform of Xcode: `xcodebuild -downloadPlatform iOS`.')
-  }
-  if (!works('pnpm', '--version')) found.push('pnpm: `corepack enable pnpm`.')
-  // The Ruby that macOS comes with is too old for CocoaPods, and has a Bundler all the same.
-  if (!works('ruby', '-e', 'exit(RUBY_VERSION.to_i >= 3)') || !works('bundle', '--version')) {
-    found.push('CocoaPods needs Ruby 3 or later with Bundler: `brew install ruby`, and put it on PATH.')
-  }
-  if (!works('cargo', '--version')) {
-    found.push('Rust: install rustup from https://rustup.rs, and put cargo on PATH.')
-  } else {
-    const installed = answers('rustup', 'target', 'list', '--installed')?.split(/\s+/) ?? []
-    const targets = TARGETS.filter((target) => !installed.includes(target))
-    if (targets.length > 0) found.push(`The Rust targets: \`rustup target add ${targets.join(' ')}\`, in this repository.`)
-  }
-  return found
-}
-
-/** Whether a program is there and succeeds, saying anything or nothing. */
-function works(program, ...args) {
-  return answers(program, ...args) !== null
-}
-
-/** What a program says, or null when it is not there or fails. Rust's answer by the folder's toolchain. */
-function answers(program, ...args) {
-  const { status, stdout } = spawnSync(program, args, { cwd: root, env, encoding: 'utf8' })
-  return status === 0 ? stdout : null
-}
-
-function step(name, program, ...args) {
-  console.warn(`\n== ${name}`)
-  const { status, error } = spawnSync(program, args, { cwd: app, env, stdio: 'inherit' })
-  if (status === 0) return
-  console.error(`${name} failed${error ? `: ${error.message}` : ''}`)
-  process.exit(status ?? 1)
-}
 
 function start() {
   const id = simulator()
