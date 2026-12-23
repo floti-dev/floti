@@ -25,7 +25,10 @@
 //! - `say <session> <text>`, said to a session by its number, as a person at
 //!   the computer would, for what a phone in a pocket is to notice.
 //! - `key <session> <keys>`, pressed in its terminal, as `y` to a prompt.
-//! - `host stop`: the host ends, and its computer still answers.
+//! - `host stop` and `host start`: the host ends, and its computer still
+//!   answers; and it runs again.
+//! - `new address`, for the way to it from anywhere, as another phone or the
+//!   computer would ask for one.
 
 #[allow(dead_code, reason = "the tests use more of it")]
 #[path = "../tests/support/mod.rs"]
@@ -122,9 +125,20 @@ async fn main() {
             world.remove_plugin(Path::new(folder)).await;
             continue;
         }
-        if line == "host stop" {
-            world.stop_host().await;
-            continue;
+        match line.as_str() {
+            "host stop" => {
+                world.stop_host().await;
+                continue;
+            }
+            "host start" => {
+                world.start_host();
+                continue;
+            }
+            "new address" => {
+                world.new_address().await;
+                continue;
+            }
+            _ => {}
         }
         if let Some((session, text)) = line
             .strip_prefix("say ")

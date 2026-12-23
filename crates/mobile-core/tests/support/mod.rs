@@ -24,6 +24,7 @@ use floti_protocol::channels::host::HostStopReason;
 use floti_protocol::channels::plugins::{
     PluginAddRequest, PluginRemoveRequest, PluginsAdd, PluginsRemove,
 };
+use floti_protocol::channels::route::RouteNewAddress;
 use floti_protocol::channels::sessions::{
     EnqueueMessageRequest, SessionEnqueue, SessionList, SessionStart, StartSessionRequest,
 };
@@ -60,16 +61,7 @@ impl World {
         let dirs = TestDirs::new();
         let root = dirs.root();
         let floti = built("floti");
-        let host = RunningHost::start(HostConfig {
-            run: HostRun {
-                node: Some(node().to_path_buf()),
-                ..HostRun::default()
-            },
-            folders: dirs.folders(),
-            endpoint: local_endpoint(&dirs.folders()),
-            backends: vec![Arc::new(claude_code(&dirs)) as Arc<dyn AgentBackend>],
-            inherited_env: isolated_env(&dirs),
-        });
+        let host = running_host(&dirs);
         let command = {
             let env = dirs.floti_command(&floti);
             Arc::new(move |args: &[&str]| copy_of(&env, args))
@@ -228,11 +220,39 @@ impl World {
         }
     }
 
+    /// Starts the host again, over the same folders.
+    #[allow(dead_code, reason = "the proof host uses it")]
+    pub fn start_host(&mut self) {
+        let dirs = &self.dirs;
+        self.host.get_or_insert_with(|| running_host(dirs));
+    }
+
+    /// Gives the host another address to be reached by from anywhere.
+    #[allow(dead_code, reason = "the proof host uses it")]
+    pub async fn new_address(&self) {
+        let mut client = self.client().await;
+        let made = client.request::<RouteNewAddress>(&()).await;
+        made.expect("make a new address");
+    }
+
     pub async fn stop(mut self) {
         self.stop_host().await;
         self.ssh.stop().await;
         drop(self.dirs);
     }
+}
+
+fn running_host(dirs: &TestDirs) -> RunningHost {
+    RunningHost::start(HostConfig {
+        run: HostRun {
+            node: Some(node().to_path_buf()),
+            ..HostRun::default()
+        },
+        folders: dirs.folders(),
+        endpoint: local_endpoint(&dirs.folders()),
+        backends: vec![Arc::new(claude_code(dirs)) as Arc<dyn AgentBackend>],
+        inherited_env: isolated_env(dirs),
+    })
 }
 
 /// Claude Code as the host runs it, on the fake `claude` with a config folder
