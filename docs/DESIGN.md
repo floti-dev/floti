@@ -938,11 +938,16 @@ screen. What agents read is written for them and is not held to this.
   the shields and waves close up. A filled mark in accent is a glyph, not a
   flood: at 24px it lays about 210px² of ink, under the 256 a checked 16px
   checkbox fills solid, so it sits on the near side of §1's line as the
-  `busy` dot does. The app icon is the colour mark in its
-  circle (slate, sky and ember), the same for every theme because the
-  taskbar is not Floti's to theme. Those three colours are the artwork's,
-  kept with it in `assets/brand/`, and are not tokens: no component draws
-  in them. The lockup (the mark and the word) heads the README and is not
+  `busy` dot does.
+- **The app icon** is the ship's dragon alone, white with its ember eye on
+  `#12131f`, its neck running off the bottom edge: on a circle on Windows,
+  Linux and Android, and on a square its system rounds on macOS and iPhone
+  (`icon-dragon-circle.svg` and `icon-dragon.svg` in `assets/brand/`). At 16
+  and 24px it is closer on the head. It is the same for every theme because
+  the taskbar is not Floti's to theme. `pnpm icon` cuts it from the colour
+  mark and renders every size, the phone's splash included; nothing is drawn
+  for it. The ship stays the mark inside the app and in the lockup. The
+  artwork's colours are not tokens: no component draws in them. The lockup (the mark and the word) heads the README and is not
   used in the app's chrome.
 - **The rail**: 48px of 40px icon buttons on the canvas, `rounded-well`, each
   a 20px glyph (`RAIL_ICON`) drawn with a stroke thinned to keep the 1.6px line
