@@ -34,7 +34,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use floti_protocol::channels::sessions::{
-    BlockBody, CONVERSATION_BLOCKS, ConversationBlock, ConversationPage, ToolState,
+    BlockBody, CONVERSATION_BLOCKS, ConversationBlock, ConversationPage, DiffHunk, FileEdit,
+    ToolState,
 };
 
 use crate::agent::AgentBackend;
@@ -61,6 +62,12 @@ const SEARCH_EVERY: Duration = Duration::from_secs(30);
 /// names of its fields.
 const BLOCK_OVERHEAD: usize = 256;
 
+/// What an edit, a hunk of one or a to-do takes besides its texts.
+const PART_OVERHEAD: usize = 96;
+
+/// What a line of a hunk takes besides its text.
+const LINE_OVERHEAD: usize = 3;
+
 /// About how many bytes `block` takes in a message.
 fn weight(block: &ConversationBlock) -> usize {
     let texts = match &block.body {
@@ -70,11 +77,33 @@ fn weight(block: &ConversationBlock) -> usize {
         BlockBody::Tool {
             name,
             summary,
+            state: _,
             output,
-            ..
-        } => name.len() + summary.len() + output.as_ref().map_or(0, |output| output.text.len()),
+            edits,
+            todos,
+        } => {
+            name.len()
+                + summary.len()
+                + output.as_ref().map_or(0, |output| output.text.len())
+                + edits.iter().map(edit_weight).sum::<usize>()
+                + todos
+                    .iter()
+                    .map(|todo| PART_OVERHEAD + todo.text.len())
+                    .sum::<usize>()
+        }
     };
     BLOCK_OVERHEAD + block.id.len() + texts
+}
+
+fn edit_weight(edit: &FileEdit) -> usize {
+    let hunk = |hunk: &DiffHunk| {
+        let lines = hunk.lines.iter().map(|line| LINE_OVERHEAD + line.len());
+        PART_OVERHEAD + lines.sum::<usize>()
+    };
+    PART_OVERHEAD
+        + edit.path.len()
+        + edit.moved_to.as_ref().map_or(0, String::len)
+        + edit.hunks.iter().map(hunk).sum::<usize>()
 }
 
 /// `blocks` in order, in runs that each fit a message.

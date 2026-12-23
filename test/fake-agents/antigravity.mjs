@@ -119,9 +119,12 @@
 //   /wait        a turn that asks at its own prompt
 //   /act <kind> <target>  one of its tools as its model would call it:
 //                `read <path>` (read_file), `write <path>` (write_file),
+//                `edit <path>` (edit_file, of what `write` wrote),
 //                `run <command line>` (run_command) or `fetch <query>`
 //                (search_web). Logged in `actions` as
 //                `{ kind, target, answer, outcome, asked }`.
+//   /todo <text>  a turn that marks its last to-do done and starts one named
+//                <text>, recorded as an update_steps call
 //   /mcp <server> <tool> [json]  call_mcp_tool on a server its
 //                `mcp_config.json` named; logged in `mcpCalls`.
 //   anything else  a prompt: a turn, recorded and answered
@@ -1025,11 +1028,15 @@ function act(line, rest) {
   const calls = {
     read: { name: 'read_file', args: { Path: target } },
     write: { name: 'write_file', args: { Path: target, Content: 'written by antigravity\n', Overwrite: true } },
+    edit: {
+      name: 'edit_file',
+      args: { Path: target, Target: `written by ${BACKEND}`, Replacement: `edited by ${BACKEND}` }
+    },
     run: { name: 'run_command', args: { CommandLine: target, WaitMsBeforeAsync: 5000, toolSummary: 'Run a command' } },
     fetch: { name: 'search_web', args: { query: target } }
   }
   const call = calls[kind]
-  if (call === undefined || target === '') return answer('usage: /act read|write|run|fetch <target>')
+  if (call === undefined || target === '') return answer('usage: /act read|write|edit|run|fetch <target>')
   const entry = { kind, target, answer: null, outcome: null, asked: false }
   log.actions.push(entry)
   saveLog()
@@ -1039,6 +1046,7 @@ function act(line, rest) {
     entry,
     perform: () => {
       if (kind === 'write') writeFileSync(resolve(cwd, target), `written by ${BACKEND}\n`)
+      if (kind === 'edit') writeFileSync(resolve(cwd, target), `edited by ${BACKEND}\n`)
       return null
     },
     settle: (outcome) => {
@@ -1153,6 +1161,7 @@ function run(line) {
     })
   }
   if (command === '/act') return act(line, rest)
+  if (command === '/todo') return todo(line, rest)
   if (command === '/mcp') return mcp(line, rest)
   if (command === '/shell') {
     runShell(rest, log, saveLog, (ran) => answer(`shell ${String(ran.code)}`))
@@ -1177,6 +1186,22 @@ function run(line) {
   log.prompts.push(line)
   saveLog()
   prompt(line)
+}
+
+/** The to-dos `/todo` made. */
+const todos = []
+
+/** `/todo <text>`: the last to-do is done and one named `text` is begun. */
+function todo(line, text) {
+  if (text === '') return answer('usage: /todo <text>')
+  todos.push(text)
+  const steps = todos.map((title, n) => ({ title, status: n === todos.length - 1 ? 'in_progress' : 'done' }))
+  turnBegan(line)
+  recordStep('USER_INPUT', 'DONE', wrapped(line))
+  recordStep('PLANNER_RESPONSE', 'DONE', '', { tool_calls: [{ name: 'update_steps', args: { steps } }] })
+  recordStep('GENERIC', 'DONE', 'Steps updated.')
+  answer('Done.')
+  turnEnded()
 }
 
 /** A prompt, as a turn: working, answered, done. */

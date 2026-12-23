@@ -25,11 +25,11 @@ use floti_protocol::channels::plugins::{PluginAddRequest, PluginsAdd};
 use floti_protocol::channels::sessions::{
     BlockBody, CancelQueuedRequest, ClientMessage, ClientMessageState, CloseSessionRequest,
     ConversationBefore, ConversationBeforeRequest, ConversationBlock, ConversationEvent,
-    ConversationSnapshot, ConversationState, EffortLevel, EnqueueMessageRequest, HostSessionKey,
-    LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait, RenameSessionRequest,
-    SessionActivity, SessionActivityState, SessionCancelQueued, SessionClose, SessionConversation,
-    SessionEnqueue, SessionInterrupt, SessionInterruptRequest, SessionLaunch, SessionList,
-    SessionMessages, SessionRename, ToolState,
+    ConversationSnapshot, ConversationState, EditChange, EffortLevel, EnqueueMessageRequest,
+    FileEdit, HostSessionKey, LaunchChoices, LaunchSessionRequest, LaunchedSession, MessageWait,
+    RenameSessionRequest, SessionActivity, SessionActivityState, SessionCancelQueued, SessionClose,
+    SessionConversation, SessionEnqueue, SessionInterrupt, SessionInterruptRequest, SessionLaunch,
+    SessionList, SessionMessages, SessionRename, TodoItem, TodoState, ToolState,
 };
 use floti_protocol::channels::workspace::{HostSettingsPatch, WriteSettings};
 use floti_protocol::{BackendFeature, BackendId, Payload};
@@ -582,6 +582,50 @@ impl Reader {
         .await
     }
 
+    /// Waits for a call that is done and whose one edit has `line`.
+    async fn edit_with(&mut self, line: &str) -> FileEdit {
+        self.until(&format!("an edit with {line:?}"), |reader| {
+            reader
+                .conversation
+                .blocks
+                .iter()
+                .find_map(|block| match &block.body {
+                    BlockBody::Tool {
+                        state: ToolState::Done,
+                        edits,
+                        ..
+                    } => match edits.as_slice() {
+                        [edit] => edit
+                            .hunks
+                            .iter()
+                            .any(|hunk| hunk.lines.iter().any(|held| held == line))
+                            .then(|| edit.clone()),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+        })
+        .await
+    }
+
+    /// Waits until the latest to-do list a call gave is `list`.
+    async fn todos(&mut self, list: &[TodoItem]) {
+        self.until(&format!("the to-dos {list:?}"), |reader| {
+            let latest =
+                reader
+                    .conversation
+                    .blocks
+                    .iter()
+                    .rev()
+                    .find_map(|block| match &block.body {
+                        BlockBody::Tool { todos, .. } if !todos.is_empty() => Some(todos),
+                        _ => None,
+                    })?;
+            (latest == list).then_some(())
+        })
+        .await;
+    }
+
     /// Waits until the user is recorded saying `text`.
     async fn said(&mut self, text: &str) {
         self.until(&format!("{text:?} said"), |reader| {
@@ -599,6 +643,61 @@ fn snapshot<T: DeserializeOwned>(started: Message) -> T {
         Message::Snapshot(snapshot) => from_payload(&snapshot.state).expect("a snapshot"),
         other => panic!("a snapshot, not {other:?}"),
     }
+}
+
+/// A client reads what a tool call changed as a diff on its block, and the
+/// agent's whole to-do list on the block of each call that changes it.
+pub async fn edits_and_todos<S: Subject>() {
+    let world = World::<S>::new();
+    let backend = world.backend();
+    if backend.live_conversations().is_none() {
+        skipped::<S>("edits and to-dos", "Floti reads no conversation of it");
+        return;
+    }
+    let by = |did: &str, sign: char| format!("{sign}{did} by {}", S::ID);
+    let host = world.host().await;
+    let session = world
+        .launch(world.launch_request(
+            &world.project("edited"),
+            "edited",
+            RULED,
+            PermissionMode::BypassPermissions,
+        ))
+        .await;
+    let mut reader = Reader::follow(&world, &session).await;
+
+    reader.enqueue("begin").await;
+    reader.said("begin").await;
+    reader.enqueue("/act write notes.txt").await;
+    let written = reader.edit_with(&by("written", '+')).await;
+    assert!(written.path.ends_with("notes.txt"), "{written:?}");
+    assert_eq!((written.added, written.removed), (1, 0));
+
+    reader.enqueue("/act edit notes.txt").await;
+    let edited = reader.edit_with(&by("edited", '+')).await;
+    assert!(edited.path.ends_with("notes.txt"), "{edited:?}");
+    assert_eq!(edited.change, EditChange::Changed);
+    assert_eq!((edited.added, edited.removed), (1, 1));
+    assert_eq!(
+        edited.hunks[0].lines,
+        [by("written", '-'), by("edited", '+')]
+    );
+    assert!(!edited.truncated);
+
+    let todo = |text: &str, state| TodoItem {
+        text: text.to_owned(),
+        state,
+    };
+    reader.enqueue("/todo Read it").await;
+    reader.todos(&[todo("Read it", TodoState::Now)]).await;
+    reader.enqueue("/todo Write it").await;
+    reader
+        .todos(&[
+            todo("Read it", TodoState::Done),
+            todo("Write it", TodoState::Now),
+        ])
+        .await;
+    host.stop(HostStopReason::Stop).await;
 }
 
 /// A client stops a turn in progress with the key the agent stops on, once.

@@ -5,9 +5,12 @@
 use std::fs::OpenOptions;
 use std::io::Write as _;
 
+use floti_protocol::channels::sessions::{EditChange, TodoState};
 use serde_json::json;
 
 use super::*;
+use crate::agent::edits;
+use crate::agent::live::{todo, tool_call, with_edits, with_todos};
 use crate::agent::{ClaudeCodeBackend, claude_code::ClaudeCodeSettings};
 use crate::platform::process_tree::Native as NativeTree;
 use crate::testkit::TestDirs;
@@ -294,4 +297,35 @@ fn blocks_that_would_not_fit_a_message_are_fewer_or_split() {
         payload: floti_protocol::channel::to_payload(&window.blocks).unwrap(),
     });
     assert!(floti_protocol::encode_frame(&snapshot).is_ok());
+}
+
+#[test]
+fn blocks_with_edits_and_to_dos_are_split_so_each_message_is_under_its_limit() {
+    // As many lines as a block carries, which is where their encoding
+    // weighs the most against their text, and as many files and to-dos.
+    let lines = vec![edits::of_content(
+        "a.rs",
+        EditChange::Added,
+        &"\n".repeat(64 * 1024),
+    )];
+    let files = vec![edits::of_content("b.rs", EditChange::Added, "x"); 400];
+    let list = vec![todo("t", TodoState::Now); 400];
+    let blocks: Vec<ConversationBlock> = (0..600)
+        .map(|n| {
+            let call = tool_call(n.to_string(), 1, "Edit", "a.rs");
+            match n % 3 {
+                0 => with_edits(call, lines.clone()),
+                1 => with_edits(call, files.clone()),
+                _ => with_todos(call, list.clone()),
+            }
+        })
+        .collect();
+    let runs = in_messages(blocks.clone());
+    assert!(runs.len() > 1);
+    for run in &runs {
+        let mut encoded = Vec::new();
+        ciborium::into_writer(run, &mut encoded).unwrap();
+        assert!(encoded.len() <= MESSAGE_BYTES, "{} bytes", encoded.len());
+    }
+    assert_eq!(runs.concat(), blocks);
 }

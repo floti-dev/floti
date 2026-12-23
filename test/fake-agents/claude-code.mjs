@@ -103,6 +103,7 @@
 //                else typed, pasted or pressed is ignored until then
 //   /act <kind> <target>  one of its tools as a turn, its hooks and rules
 //                deciding: `read <path>` (Read), `write <path>` (Write),
+//                `edit <path>` (Edit, of what `write` wrote),
 //                `notebook <path>` (NotebookEdit), `run <command line>`
 //                (Bash) or `fetch <url>` (WebFetch). Carried out, a write
 //                or a notebook edit writes the file and the rest reach
@@ -110,6 +111,8 @@
 //                its prompt as `/wait` does and y carries it out. Each is
 //                logged in `actions` as `{ kind, target, answer, outcome, asked }`,
 //                the outcome `ran`, `refused`, `allowed` or `declined`.
+//   /todo <text>  a turn that marks its last to-do done and starts one named
+//                <text>, recorded as TaskCreate and TaskUpdate calls
 //   /busy <ms>   report status "busy" for that long, or until Escape
 //   /busy hold   report status "busy" until `/idle` is typed or Escape is
 //                pressed, so a test ends the turn when it means to and not
@@ -1044,8 +1047,11 @@ function recordPrompt(text) {
   recordRow('assistant', [{ type: 'text', text: `You said: ${text}` }])
 }
 
-/** One row of the conversation's transcript, as the CLI writes one. */
-function recordRow(role, content) {
+/**
+ * One row of the conversation's transcript, as the CLI writes one. The row of
+ * a tool's result holds what the tool answered in `toolUseResult` too.
+ */
+function recordRow(role, content, toolUseResult) {
   const answered = {
     model: 'claude-opus-5',
     usage: { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }
@@ -1056,10 +1062,35 @@ function recordRow(role, content) {
     sessionId,
     cwd,
     timestamp: new Date().toISOString(),
-    message: { role, content, ...(role === 'assistant' ? answered : {}) }
+    message: { role, content, ...(role === 'assistant' ? answered : {}) },
+    ...(toolUseResult !== undefined ? { toolUseResult } : {})
   }
   mkdirSync(dirname(transcriptFile), { recursive: true })
   appendFileSync(transcriptFile, JSON.stringify(row) + '\n')
+}
+
+/** The to-dos `/todo` made: the id of each is its place, from 1. */
+let todosMade = 0
+
+/** `/todo <text>`: the last to-do is done and one named `text` is begun. */
+function todo(line, text) {
+  if (text === '') return answer('usage: /todo <text>')
+  const call = (name, input, result) => {
+    const id = `toolu_${randomUUID()}`
+    recordRow('assistant', [{ type: 'tool_use', id, name, input }])
+    recordRow('user', [{ type: 'tool_result', tool_use_id: id, content: 'Done.' }], result)
+  }
+  const update = (taskId, status) =>
+    call('TaskUpdate', { taskId, status }, { success: true, taskId, updatedFields: ['status'] })
+  setStatus('busy')
+  recordRow('user', line)
+  if (todosMade > 0) update(String(todosMade), 'completed')
+  todosMade += 1
+  const id = String(todosMade)
+  call('TaskCreate', { subject: text, description: text }, { task: { id, subject: text } })
+  update(id, 'in_progress')
+  setStatus('idle')
+  answer('Done.')
 }
 
 /**
@@ -1513,6 +1544,7 @@ function run(line) {
     return
   }
   if (command === '/act') return act(line.trim().slice('/act'.length).trim())
+  if (command === '/todo') return todo(line.trim(), line.trim().slice('/todo'.length).trim())
   if (command === '/busy') {
     working += 1
     setStatus('busy')
@@ -1601,7 +1633,8 @@ function run(line) {
 
 /**
  * `/act <kind> <target>`: one of its own tools as its model would call it, as
- * a turn. `read <path>` is Read, `write <path>` Write, `notebook <path>`
+ * a turn. `read <path>` is Read, `write <path>` Write, `edit <path>` Edit of
+ * what `write` wrote, `notebook <path>`
  * NotebookEdit, `run <command line>` Bash and `fetch <url>` WebFetch. Its hooks and rules decide
  * (`decideTool`): carried out, a write writes the file, and a read, a run
  * and a fetch are recorded and reach nothing; refused, it answers
@@ -1616,6 +1649,15 @@ function act(rest) {
   const calls = {
     read: ['Read', { file_path: resolve(cwd, target) }],
     write: ['Write', { file_path: resolve(cwd, target), content: `written by ${BACKEND}\n` }],
+    edit: [
+      'Edit',
+      {
+        file_path: resolve(cwd, target),
+        old_string: `written by ${BACKEND}`,
+        new_string: `edited by ${BACKEND}`,
+        replace_all: false
+      }
+    ],
     notebook: [
       'NotebookEdit',
       { notebook_path: resolve(cwd, target), new_source: `written by ${BACKEND}\n` }
@@ -1624,7 +1666,7 @@ function act(rest) {
     fetch: ['WebFetch', { url: target, prompt: 'Read the page' }]
   }
   const call = calls[kind]
-  if (call === undefined || target === '') return answer('usage: /act read|write|notebook|run|fetch <target>')
+  if (call === undefined || target === '') return answer('usage: /act read|write|edit|notebook|run|fetch <target>')
   const [tool, input] = call
   const entry = { kind, target, answer: null, outcome: null, asked: false }
   log.actions.push(entry)
@@ -1638,12 +1680,13 @@ function act(rest) {
   const finish = (outcome) => {
     entry.outcome = outcome
     const carried = outcome === 'ran' || outcome === 'allowed'
-    if (carried && kind === 'write') writeFileSync(input.file_path, input.content)
+    let result = carried ? {} : 'Error: Refused.'
+    if (carried && (kind === 'write' || kind === 'edit')) result = changeFile(kind, input)
     if (carried && kind === 'notebook') writeFileSync(input.notebook_path, input.new_source)
     if (carried) runHook('PostToolUse', { tool_name: tool, tool_input: input, tool_response: {} })
     recordRow('user', [
       { type: 'tool_result', tool_use_id: callId, content: carried ? 'Done.' : 'Refused.', is_error: !carried }
-    ])
+    ], result)
     runHook('Stop', { stop_hook_active: false })
     working -= 1
     setStatus(working === 0 ? 'idle' : 'busy')
@@ -1661,6 +1704,25 @@ function act(rest) {
   setStatus('waiting', 'permission prompt')
   runHook('PermissionRequest', { tool_name: tool, tool_input: input })
   out(`\r\nAllow ${tool}? (y/n)`)
+}
+
+/**
+ * Carries out the Write or Edit `input`, and answers what the CLI records of
+ * it: the file's one line changed, or for a file it creates its content and no
+ * patch.
+ */
+function changeFile(kind, input) {
+  const { file_path: filePath } = input
+  const originalFile = existsSync(filePath) ? readFileSync(filePath, 'utf8') : null
+  const content = kind === 'write' ? input.content : (originalFile ?? '').replace(input.old_string, input.new_string)
+  writeFileSync(filePath, content)
+  const lines = [`-${(originalFile ?? '').trimEnd()}`, `+${content.trimEnd()}`]
+  const structuredPatch =
+    originalFile === null ? [] : [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines }]
+  const same = { filePath, structuredPatch, originalFile, userModified: false }
+  return kind === 'write'
+    ? { type: originalFile === null ? 'create' : 'update', content, ...same }
+    : { oldString: input.old_string, newString: input.new_string, replaceAll: false, ...same }
 }
 
 /** Escape, Claude Code's stop key: it ends the oldest turn in progress. */

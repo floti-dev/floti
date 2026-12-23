@@ -18,16 +18,24 @@
 //! tool call with its result ([`report`]), though the agent called no tool.
 //! A record with no `origin`, from an older Claude Code, is a notice when its
 //! text is one and nothing else.
+//!
+//! **What a call did is on its result's row**, in `toolUseResult`: for an
+//! edit the change as hunks. A call that failed has a sentence there. The
+//! to-do list is recorded whole only by `TodoWrite`; `TaskCreate` and
+//! `TaskUpdate` each record one change to it, so the list is kept here.
 
 use std::collections::{HashMap, HashSet};
 
-use floti_protocol::channels::sessions::{ArchiveRole, BlockBody, ConversationBlock};
+use floti_protocol::channels::sessions::{
+    ArchiveRole, BlockBody, ConversationBlock, DiffHunk, EditChange, FileEdit, TodoItem, TodoState,
+};
 use serde_json::Value;
 
 use super::history::{TurnRow, row_with, turn_row};
+use crate::agent::edits;
 use crate::agent::live::{
-    BlockChange, RecordReader, block, joined_texts, message_from, parse_line, prompt, report,
-    tool_call, tool_result, tool_subject,
+    BlockChange, RecordReader, block, joined_texts, message_from, parse_line, prompt, report, todo,
+    todo_list, todo_state, tool_call, tool_result, tool_subject, with_edits, with_todos,
 };
 
 /// What says what a tool was called on, the most telling first.
@@ -53,7 +61,68 @@ pub(super) struct Reader {
     /// id as well is taken once.
     seen: HashSet<String>,
     /// The calls with no result yet, by the id a result names.
-    running: HashMap<String, ConversationBlock>,
+    running: HashMap<String, Call>,
+    /// The to-dos `TaskCreate` made, each by its id, as they stand now.
+    tasks: Vec<(String, TodoItem)>,
+}
+
+/// A call with no result yet.
+struct Call {
+    block: ConversationBlock,
+    /// What a call that writes the to-do list was given.
+    todo: Option<TodoCall>,
+}
+
+struct TodoCall {
+    tool: TodoTool,
+    input: Value,
+}
+
+enum TodoTool {
+    /// `TodoWrite`: the whole list.
+    Write,
+    /// `TaskCreate`: one more, whose id is in the result.
+    Create,
+    /// `TaskUpdate`: a change to one.
+    Update,
+}
+
+impl Reader {
+    /// The to-do list once `call` was carried out with `result`, or `None`
+    /// where either is not as Claude Code records it.
+    fn todos_after(&mut self, call: &TodoCall, result: &Value) -> Option<Vec<TodoItem>> {
+        let given = |key: &str| call.input.get(key).and_then(Value::as_str);
+        match call.tool {
+            TodoTool::Write => return todo_list(call.input.get("todos")?, "content"),
+            TodoTool::Create => {
+                let id = result.get("task")?.get("id")?.as_str()?;
+                let made = todo(given("subject")?, TodoState::Pending);
+                match self.tasks.iter_mut().find(|(held, _)| held == id) {
+                    Some((_, task)) => *task = made,
+                    None => self.tasks.push((id.to_owned(), made)),
+                }
+            }
+            TodoTool::Update => {
+                let id = given("taskId")?;
+                let at = self.tasks.iter().position(|(held, _)| held == id)?;
+                if result.get("success").and_then(Value::as_bool) == Some(false) {
+                    return None;
+                }
+                if given("status") == Some("deleted") {
+                    self.tasks.remove(at);
+                } else {
+                    let task = &mut self.tasks[at].1;
+                    if let Some(status) = given("status") {
+                        task.state = todo_state(status)?;
+                    }
+                    if let Some(subject) = given("subject") {
+                        *task = todo(subject, task.state);
+                    }
+                }
+            }
+        }
+        Some(self.tasks.iter().map(|(_, task)| task.clone()).collect())
+    }
 }
 
 impl RecordReader for Reader {
@@ -115,9 +184,14 @@ impl RecordReader for Reader {
                 (Some("tool_use"), ArchiveRole::Assistant) => {
                     let subject =
                         tool_subject(part.get("input").unwrap_or(&Value::Null), &SUBJECT_KEYS);
-                    let call = tool_call(id(n), row.at, field("name").unwrap_or("tool"), &subject);
+                    let name = field("name").unwrap_or("tool");
+                    let call = tool_call(id(n), row.at, name, &subject);
                     if let Some(named) = field("id") {
-                        self.running.insert(named.to_owned(), call.clone());
+                        let running = Call {
+                            block: call.clone(),
+                            todo: todo_call(name, part.get("input")),
+                        };
+                        self.running.insert(named.to_owned(), running);
                     }
                     Some(call)
                 }
@@ -131,7 +205,17 @@ impl RecordReader for Reader {
                             Some(Value::Array(parts)) => joined_texts(parts),
                             _ => String::new(),
                         };
-                        changes.push(BlockChange::Changed(tool_result(call, failed, &output)));
+                        let mut block = tool_result(call.block, failed, &output);
+                        if !failed {
+                            let result = value.get("toolUseResult").unwrap_or(&Value::Null);
+                            block = with_edits(block, edited(result).into_iter().collect());
+                            if let Some(todos) =
+                                call.todo.and_then(|call| self.todos_after(&call, result))
+                            {
+                                block = with_todos(block, todos);
+                            }
+                        }
+                        changes.push(BlockChange::Changed(block));
                     }
                     None
                 }
@@ -140,6 +224,54 @@ impl RecordReader for Reader {
             changes.extend(new.map(BlockChange::New));
         }
     }
+}
+
+/// The call of the tool `name` with `input`, where it writes the to-do list.
+fn todo_call(name: &str, input: Option<&Value>) -> Option<TodoCall> {
+    let tool = match name {
+        "TodoWrite" => TodoTool::Write,
+        "TaskCreate" => TodoTool::Create,
+        "TaskUpdate" => TodoTool::Update,
+        _ => return None,
+    };
+    Some(TodoCall {
+        tool,
+        input: input?.clone(),
+    })
+}
+
+/// What a call changed, from its `toolUseResult`. A file it created has its
+/// content there and no hunks. `None` for a result that is no edit's.
+fn edited(result: &Value) -> Option<FileEdit> {
+    let text = |key: &str| result.get(key)?.as_str();
+    let path = text("filePath")?;
+    let hunks = result
+        .get("structuredPatch")?
+        .as_array()?
+        .iter()
+        .map(hunk)
+        .collect::<Option<Vec<_>>>()?;
+    let created = text("type") == Some("create");
+    if created && hunks.is_empty() {
+        return Some(edits::of_content(path, EditChange::Added, text("content")?));
+    }
+    let mut edit = edits::of_hunks(path, hunks)?;
+    if created {
+        edit.change = EditChange::Added;
+    }
+    Some(edit)
+}
+
+fn hunk(recorded: &Value) -> Option<DiffHunk> {
+    let start = |key: &str| u32::try_from(recorded.get(key)?.as_u64()?).ok();
+    let lines = recorded.get("lines")?.as_array()?.iter();
+    Some(DiffHunk {
+        old_start: start("oldStart"),
+        new_start: start("newStart"),
+        lines: lines
+            .map(|line| line.as_str().map(str::to_owned))
+            .collect::<Option<_>>()?,
+    })
 }
 
 /// Who sent what a row gives, with the record's `origin` where it has one.
@@ -426,6 +558,8 @@ fn unescaped(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use floti_protocol::channels::sessions::{ToolOutput, ToolState};
     use serde_json::json;
 
@@ -613,6 +747,196 @@ mod tests {
                 "source_uuid": format!("{uuid}-queued"),
             },
         })
+    }
+
+    /// The block of the call of `name` with `input` once its result's row
+    /// says `result`, `failed` or not.
+    fn answered(
+        reader: &mut Reader,
+        n: usize,
+        (name, input): (&str, Value),
+        failed: bool,
+        result: Value,
+    ) -> (Vec<FileEdit>, Vec<TodoItem>) {
+        let call =
+            json!([{ "type": "tool_use", "id": n.to_string(), "name": name, "input": input }]);
+        let said = json!([
+            { "type": "tool_result", "tool_use_id": n.to_string(), "content": "ok", "is_error": failed },
+        ]);
+        let mut answer = row("user", &format!("r{n}"), said);
+        answer["toolUseResult"] = result;
+        let changes = read(reader, &[row("assistant", &format!("a{n}"), call), answer]);
+        match changes.as_slice() {
+            [BlockChange::New(_), BlockChange::Changed(block)] => match &block.body {
+                BlockBody::Tool {
+                    state,
+                    output,
+                    edits,
+                    todos,
+                    ..
+                } => {
+                    let wanted = if failed {
+                        ToolState::Failed
+                    } else {
+                        ToolState::Done
+                    };
+                    assert_eq!(*state, wanted);
+                    assert_eq!(output.as_ref().unwrap().text, "ok");
+                    (edits.clone(), todos.clone())
+                }
+                other => panic!("{other:?} is no tool call"),
+            },
+            other => panic!("a call and its result, not {other:?}"),
+        }
+    }
+
+    fn edits_of(failed: bool, result: Value) -> Vec<FileEdit> {
+        answered(
+            &mut Reader::default(),
+            1,
+            ("Edit", json!({})),
+            failed,
+            result,
+        )
+        .0
+    }
+
+    #[test]
+    fn an_edits_hunks_come_with_its_result() {
+        let patch = json!([{
+            "oldStart": 4, "oldLines": 2, "newStart": 5, "newLines": 2,
+            "lines": [" fn a() {", "-    1", "+    2", "\\ No newline at end of file"],
+        }]);
+        let hunk = DiffHunk {
+            old_start: Some(4),
+            new_start: Some(5),
+            lines: vec![" fn a() {".into(), "-    1".into(), "+    2".into()],
+        };
+        let changed = FileEdit {
+            path: "C:\\a b\\x.rs".into(),
+            change: EditChange::Changed,
+            moved_to: None,
+            added: 1,
+            removed: 1,
+            hunks: vec![hunk],
+            truncated: false,
+        };
+        let edit = json!({ "filePath": "C:\\a b\\x.rs", "oldString": "1", "newString": "2",
+            "originalFile": null, "structuredPatch": patch, "replaceAll": false });
+        assert_eq!(edits_of(false, edit), slice::from_ref(&changed));
+        let written = json!({ "type": "update", "filePath": "C:\\a b\\x.rs", "content": "all of it",
+            "structuredPatch": patch });
+        assert_eq!(edits_of(false, written), [changed]);
+    }
+
+    #[test]
+    fn a_file_a_write_created_is_all_added() {
+        let created = json!({ "type": "create", "filePath": "x.rs", "content": "one\ntwo\n",
+            "structuredPatch": [], "originalFile": null });
+        assert_eq!(
+            edits_of(false, created),
+            [edits::of_content("x.rs", EditChange::Added, "one\ntwo\n")]
+        );
+    }
+
+    #[test]
+    fn a_failed_call_and_a_result_that_is_no_edit_give_the_plain_block() {
+        assert_eq!(
+            edits_of(true, json!("Error: String to replace not found")),
+            []
+        );
+        for result in [
+            Value::Null,
+            json!({ "type": "text", "file": { "filePath": "x.rs" } }),
+            json!({ "filePath": "x.rs", "structuredPatch": [{ "lines": [7] }] }),
+            json!({ "filePath": "x.rs", "structuredPatch": [{ "lines": ["no sign"] }] }),
+            json!({ "type": "create", "filePath": "x.rs", "structuredPatch": [] }),
+        ] {
+            assert_eq!(edits_of(false, result.clone()), [], "{result}");
+        }
+    }
+
+    #[test]
+    fn the_to_do_list_is_whole_after_each_task_call() {
+        let mut reader = Reader::default();
+        let mut n = 0;
+        let mut after = |name: &str, input: Value, failed: bool, result: Value| {
+            n += 1;
+            answered(&mut reader, n, (name, input), failed, result).1
+        };
+        let made = |id: &str| json!({ "task": { "id": id, "subject": "as the result has it" } });
+        let changed = json!({ "success": true });
+        use TodoState::{Done, Now, Pending};
+
+        let one = json!({ "subject": "Read", "description": "Read it all" });
+        assert_eq!(
+            after("TaskCreate", one, false, made("1")),
+            [todo("Read", Pending)]
+        );
+        let two = json!({ "subject": "Write", "description": "" });
+        assert_eq!(
+            after("TaskCreate", two, false, made("2")),
+            [todo("Read", Pending), todo("Write", Pending)]
+        );
+        let update = json!({ "taskId": "1", "status": "in_progress" });
+        assert_eq!(
+            after("TaskUpdate", update, false, changed.clone()),
+            [todo("Read", Now), todo("Write", Pending)]
+        );
+        // Calls that change nothing give a plain block.
+        for (input, failed, result) in [
+            (
+                json!({ "taskId": "1", "status": "completed" }),
+                true,
+                json!("Error: no"),
+            ),
+            (
+                json!({ "taskId": "1", "status": "completed" }),
+                false,
+                json!({ "success": false }),
+            ),
+            (
+                json!({ "taskId": "9", "status": "completed" }),
+                false,
+                changed.clone(),
+            ),
+            (
+                json!({ "taskId": "1", "status": "paused" }),
+                false,
+                changed.clone(),
+            ),
+        ] {
+            assert_eq!(after("TaskUpdate", input, failed, result), []);
+        }
+        let update = json!({ "taskId": "1", "status": "completed", "subject": "Read all" });
+        assert_eq!(
+            after("TaskUpdate", update, false, changed.clone()),
+            [todo("Read all", Done), todo("Write", Pending)]
+        );
+        let update = json!({ "taskId": "1", "status": "deleted" });
+        assert_eq!(
+            after("TaskUpdate", update, false, changed),
+            [todo("Write", Pending)]
+        );
+    }
+
+    #[test]
+    fn a_todo_write_gives_its_whole_list() {
+        let input = json!({ "todos": [
+            { "content": "Read", "status": "completed", "activeForm": "Reading" },
+            { "content": "Write", "status": "in_progress", "activeForm": "Writing" },
+        ] });
+        let (_, todos) = answered(
+            &mut Reader::default(),
+            1,
+            ("TodoWrite", input),
+            false,
+            json!({ "oldTodos": [], "newTodos": [] }),
+        );
+        assert_eq!(
+            todos,
+            [todo("Read", TodoState::Done), todo("Write", TodoState::Now)]
+        );
     }
 
     fn from(mut row: Value, origin: Value) -> Value {
