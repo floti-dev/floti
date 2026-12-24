@@ -14,6 +14,57 @@ A version with no section here does not release: the workflow fails rather than
 publishing an empty body, because the step a person can skip is the step that
 gets skipped.
 
+## 3.5.0
+
+**Ready for the phone app**
+
+- This release has everything a computer needs for Floti's phone app: see and
+  start sessions, read them as a chat, send messages and pictures, answer
+  permission prompts, and open plugin pages. The app itself is not published
+  yet; it comes to Android and iPhone separately.
+- Settings > Devices > Add a phone shows a code. Scan it with the app and the
+  phone is connected, with no SSH server, address or password to set up. The
+  same page lists your phones and removes them, and `floti phone add`, `list`
+  and `remove` do it from a terminal.
+- "Reach this computer from anywhere" lets your phone connect from any
+  network. It is off until you turn it on or add a phone by a code. The
+  traffic goes directly or through a relay, which cannot read it, and you can
+  use a relay of your own.
+- Your phone can be notified when a session needs you or finishes, with Reply,
+  Allow and Deny in the notification. Choose the level for all sessions in
+  Settings, or for one by right-clicking its tab. By default your phone is
+  notified only while it is where you last used Floti.
+- Ask an agent to notify you, for example when the tests pass, and it does.
+
+**Remote computers**
+
+- Opening a computer you have connected to before takes one login's wait
+  instead of two.
+- After a sleep, an unlock or a change of network, Floti reconnects at once,
+  and otherwise waits at most 15 seconds between tries.
+
+**Sessions**
+
+- A message to a Codex or Antigravity session that is still starting waits
+  until the session is ready, instead of answering its start-up menu.
+- Codex and Antigravity sessions no longer show as working after the host
+  restarts while they are idle.
+
+**Updates on Windows**
+
+- A small window shows the update's progress while Floti is closed for it, and
+  Floti opens when it is done.
+
+**Look and wording**
+
+- Floti has a new icon: the dragon, white on dark.
+- Labels, descriptions, dialogs and errors are shorter and plainer.
+
+**Also**
+
+- History writes far less to the disk while Floti is open.
+- Plugins can mark a page as made for the phone, with plugin SDK 2.1.0.
+
 ## 3.4.0
 
 **Antigravity**
