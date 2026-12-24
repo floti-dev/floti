@@ -1,0 +1,130 @@
+name: Mobile release
+
+# Publishes the Android app: the APK of one Mobile run on main, the same bytes
+# that were tried on a phone. It builds nothing.
+#
+#   gh workflow run mobile-release.yml -f run=<id of the Mobile run>
+#
+# on main. The release is `mobile-v<version>`, at the run's commit, with the
+# version read from the APK, and is never `latest`: the desktop's updater, its
+# releases page and floti.dev follow /releases/latest. release.yml looks only at
+# tags that start with `v`.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The id of the Mobile run on main whose APK to publish
+        required: true
+        type: string
+
+# One at a time, and never cancelled halfway.
+concurrency:
+  group: mobile-release
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  publish:
+    name: publish the APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      # To read the run and download its APK.
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ inputs.run }}
+
+    steps:
+      - name: Confirm this is main and the input is a run's id
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REF == refs/heads/main ]] || { echo "::error::This workflow publishes from main only, not from $GITHUB_REF."; exit 1; }
+          [[ $RUN_ID =~ ^[0-9]+$ ]]            || { echo "::error::The input is a run's id, all digits."; exit 1; }
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      # A run whose iPhone job was cancelled for want of a Mac will do.
+      - name: Check the run
+        id: run
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" >"$RUNNER_TEMP/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" >"$RUNNER_TEMP/jobs.json"
+          node packages/mobile/scripts/android-release.mjs run "$RUNNER_TEMP/run.json" "$RUNNER_TEMP/jobs.json" >>"$GITHUB_OUTPUT"
+
+      - name: Fetch the run's APK
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: floti-android
+          path: ${{ runner.temp }}/apk
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+
+      - name: Check the APK
+        id: apk
+        run: |
+          set -euo pipefail
+          node packages/mobile/scripts/android-release.mjs apk "$RUNNER_TEMP/apk/app-release.apk" >>"$GITHUB_OUTPUT"
+
+      - name: Publish
+        env:
+          COMMIT: ${{ steps.run.outputs.commit }}
+          VERSION: ${{ steps.apk.outputs.version }}
+          CERTIFICATE: ${{ steps.apk.outputs.certificate }}
+        run: |
+          set -euo pipefail
+          tag="mobile-v$VERSION"
+          name="floti-mobile-$VERSION.apk"
+
+          existing=$(git ls-remote --tags origin "refs/tags/$tag")
+          [[ -z $existing ]] || { echo "::error::$tag exists already: a new release needs a new version in packages/mobile/app.json."; exit 1; }
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+
+          mkdir "$RUNNER_TEMP/release"
+          cp "$RUNNER_TEMP/apk/app-release.apk" "$RUNNER_TEMP/release/$name"
+          (cd "$RUNNER_TEMP/release" && sha256sum "$name" >SHA256SUMS)
+
+          # A run that failed partway leaves a draft, which has no tag yet.
+          if gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null | grep -qx true; then
+            echo "Deleting a leftover draft for $tag from an earlier run."
+            gh release delete "$tag" --yes
+          fi
+
+          # A draft first, so the tag and both files appear in the same
+          # instant. GitHub lets no workflow's token put a tag on a commit that
+          # changes a workflow, unless a branch or tag is there already.
+          {
+            gh release create "$tag" \
+              --draft --latest=false \
+              --target "$COMMIT" \
+              --title "Floti for Android $VERSION" \
+              --notes "The Android app, to install directly. Its signing certificate has the SHA-256 \`$CERTIFICATE\`." \
+              "$RUNNER_TEMP/release/$name" "$RUNNER_TEMP/release/SHA256SUMS" &&
+            gh release edit "$tag" --draft=false --latest=false
+          } || {
+            echo "::error::GitHub did not publish $tag at $COMMIT. If it refused the token, that commit changes a workflow and main has moved on: run Mobile on main again and publish that run."
+            exit 1
+          }
+
+          release=$(gh release view "$tag" --json isDraft,assets)
+          assets=$(jq -r '[.assets[].name] | sort | join(", ")' <<<"$release")
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)
+          now=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ $(jq -r .isDraft <<<"$release") == false ]] || { echo "::error::$tag is still a draft"; exit 1; }
+          [[ $assets == "SHA256SUMS, $name" ]]           || { echo "::error::assets are [$assets], expected [SHA256SUMS, $name]"; exit 1; }
+          [[ $commit == "$COMMIT" ]]                     || { echo "::error::$tag is at $commit, expected $COMMIT"; exit 1; }
+          [[ $now == "$latest" ]]                        || { echo "::error::/releases/latest answered $latest before and answers $now now"; exit 1; }
+
+          {
+            echo "**Released [\`$tag\`](https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag)** from run $RUN_ID."
+            echo
+            echo "- \`/releases/latest\` still answers \`$latest\`"
+            echo "- Signed by the certificate with SHA-256 \`$CERTIFICATE\`"
+          } >>"$GITHUB_STEP_SUMMARY"
