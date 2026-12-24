@@ -115,7 +115,7 @@ test('quitting asks first, and End sessions and quit ends every session, everyth
   await expect(tree.locator(`[data-tree-pid="${String(child)}"]`)).toBeVisible()
   // The host looked and the child listens on nothing: said so, not Unknown.
   await expect(window.getByRole('region', { name: 'Listening ports' })).toContainText(
-    'Nothing in this session’s process tree is listening.'
+    'No process in this session is listening on a port.'
   )
 
   await startSession(window, 'beta')

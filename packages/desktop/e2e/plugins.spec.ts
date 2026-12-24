@@ -226,8 +226,8 @@ test("Floti's shortcuts work from inside a plugin page, and its commands run fro
   await ui.keyboard.press('ControlOrMeta+Shift+P')
   const palette = ui.getByRole('dialog', { name: 'Run a command' })
   await expect(palette).toBeVisible()
-  // The desktop's own History is listed with the plugin's two commands.
-  await expect(palette.getByRole('option')).toHaveText([/History/, /New item/, /Refresh items/])
+  // The desktop's own two commands are listed before the plugin's two.
+  await expect(palette.getByRole('option')).toHaveText([/History/, /Redraw terminal/, /New item/, /Refresh items/])
 
   await ui.keyboard.type('new')
   await ui.keyboard.press('Enter')
@@ -670,9 +670,10 @@ test('a plugin page opens a link in the Browser tab from a click, held to the re
     // read on the clock main measures it by.
     await expect.poll(() => desktop.app.evaluate(() => Date.now())).toBeGreaterThanOrEqual(opened + 1000)
     await item.locator('[data-sample-link-open]').click()
-    await expect(ui.getByRole('status').filter({ hasText: 'Localhost only' })).toContainText(
-      fixture.httpsNamed.replace('https://', '')
+    await expect(ui.getByRole('status').filter({ hasText: 'Localhost only' })).toHaveText(
+      'Allowed sites is set to “Localhost only”. Change it in Settings › Browser.'
     )
+    await expect(ui.getByRole('combobox', { name: 'Address' })).toHaveValue(`${fixture.httpsNamed}/two`)
     await expect(browserPages.getByRole('tab')).toHaveCount(2)
     expect(fixture.requests.filter((request) => request.startsWith(fixture.httpsNamed))).toEqual([])
   } finally {
