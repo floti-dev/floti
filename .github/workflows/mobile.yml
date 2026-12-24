@@ -4,6 +4,11 @@ name: Mobile
 # the iPhone simulator. Its Rust core's own tests run with the workspace's in
 # host.yml.
 #
+# On main the APK is signed with Floti's own key, from the repository's secrets
+# ANDROID_KEYSTORE (the PKCS12 keystore as base64) and ANDROID_KEYSTORE_PASSWORD.
+# Anywhere else it is signed with the debug key of Expo's template, and no step
+# is given the secrets. mobile-release.yml publishes the APK of a run on main.
+#
 # It runs on a push to main and on a pull request, each when the change
 # touches the core, the protocol, the app, what the app takes from the
 # desktop's packages or what the workspace builds them with, and by hand on any
@@ -85,6 +90,7 @@ jobs:
         run: pnpm test
 
   android:
+    # mobile-release.yml finds the job by this name.
     name: APK (Android)
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -93,6 +99,8 @@ jobs:
       NDK: "27.1.12297006"
       CMAKE: "3.31.6"
       EXPO_NO_TELEMETRY: "1"
+      # A later build installs over an earlier one.
+      FLOTI_VERSION_CODE: ${{ github.run_number }}
     defaults:
       run:
         working-directory: packages/mobile
@@ -144,14 +152,46 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
-      # A release build: its JavaScript is in it, and it has no dev client. It
-      # is signed with the debug key of Expo's template, which is no secret and
-      # only lets a phone install it.
-      - name: Test the notifications and build the APK
+      - name: Make the project and test the notifications
         run: |
           pnpm prebuild --platform android
           cd android
-          ./gradlew :floti-push:testDebugUnitTest :app:assembleRelease --no-daemon --console=plain
+          ./gradlew :floti-push:testDebugUnitTest --no-daemon --console=plain
+
+      # A release build: its JavaScript is in it, and it has no dev client. The
+      # debug key is no secret and only lets a phone install it.
+      - name: Build the APK with the debug key
+        if: github.ref != 'refs/heads/main'
+        working-directory: packages/mobile/android
+        run: ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      # The one step that is given the secrets. The keystore is a file only
+      # while it runs, however it ends.
+      - name: Build the APK with Floti's key
+        if: github.ref == 'refs/heads/main'
+        working-directory: packages/mobile/android
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          FLOTI_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE FLOTI_ANDROID_KEYSTORE_PASSWORD; do
+            [[ -n ${!name} ]] || { echo "::error::The repository secret ${name#FLOTI_} is not set."; exit 1; }
+          done
+          export FLOTI_ANDROID_KEYSTORE="$RUNNER_TEMP/floti.p12"
+          trap 'rm -f "$FLOTI_ANDROID_KEYSTORE"' EXIT
+          # The secret may hold line breaks, which base64 would refuse.
+          (umask 077; printf '%s' "$ANDROID_KEYSTORE" | tr -d '[:space:]' | base64 --decode >"$FLOTI_ANDROID_KEYSTORE")
+          unset ANDROID_KEYSTORE
+          ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      - name: Check the APK's signature
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          checked=$(node scripts/android-release.mjs apk android/app/build/outputs/apk/release/app-release.apk)
+          certificate=$(sed -n 's/^certificate=//p' <<<"$checked")
+          echo "The APK is signed by the certificate with SHA-256 \`$certificate\`." >>"$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:

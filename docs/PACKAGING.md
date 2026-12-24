@@ -910,6 +910,30 @@ secret:
 The site's Pages settings serve `main` from its root with HTTPS enforced, on
 the domain `CNAME` names.
 
+### The Android app
+
+The phone app is released apart from the desktop, on the version in
+`packages/mobile/app.json`:
+
+1. Every Mobile run on `main` (`mobile.yml`) makes an APK signed with Floti's
+   own key and keeps it as the artifact `floti-android`. The key is the
+   repository secrets `ANDROID_KEYSTORE`, a PKCS12 keystore as base64 with the
+   alias `floti`, and `ANDROID_KEYSTORE_PASSWORD`. A run anywhere else signs
+   with the debug key of Expo's template and is given no secret.
+2. That APK is tried on a phone.
+3. `gh workflow run mobile-release.yml -f run=<id of the run>` on `main`
+   publishes the same file as `mobile-v<version>`. It is never `latest`, which
+   the desktop's updater and floti.dev follow.
+
+Android installs an update only when it is signed with the key of the app that
+is there, so the key cannot be replaced: without it, everybody would have to
+uninstall the app first. The keystore is kept outside GitHub too, which never
+gives a secret back.
+
+GitHub refuses a workflow's token a release at a commit that changes a workflow
+file, unless that commit is a branch's or tag's head. Where such a commit is no
+longer the head of `main`, run Mobile on `main` again and publish that run.
+
 ### A dry run
 
 A push to a branch named `release-dry-run/<name>`, or a preview dispatched with
