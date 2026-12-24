@@ -80,6 +80,13 @@ The app isn't signed with a paid certificate, so the first launch shows a warnin
 Every release is built in CI from its tagged commit, with minisign signatures
 and GitHub build attestations.
 
+### Android app
+
+Download the APK from
+[Floti for Android 0.1.0](https://github.com/floti-dev/floti/releases/tag/mobile-v0.1.0)
+on your phone and open it. Then, on your computer, open **Settings > Devices >
+Add a phone** and scan the code with the app.
+
 ## Getting started
 
 The first time Floti opens, a short walkthrough checks Claude Code, sets up a
