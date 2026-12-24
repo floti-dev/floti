@@ -113,13 +113,13 @@ const copyState = (window: Page): Promise<OwnDataCopyState> =>
   )
 
 /**
- * History names the session as it was named in the desktop, says its transcript is
- * gone but the conversation was kept, and Enter reads it from the archive in a
- * tab named the same.
+ * History names the session as it was named in the desktop, after the mark of
+ * the agent CLI that ran it, says its transcript is gone but the conversation
+ * was kept, and Enter reads it from the archive in a tab named the same.
  */
 async function showsTheArchivedConversation(window: Page): Promise<void> {
   const palette = await openHistory(window)
-  const row = palette.getByRole('option', { name: new RegExp(`^${NAME}`) })
+  const row = palette.getByRole('option', { name: new RegExp(`^Claude Code ${NAME}`) })
   await expect(row).toBeVisible()
   await row.click()
   await expect(palette.locator('[data-history-preview]')).toContainText(

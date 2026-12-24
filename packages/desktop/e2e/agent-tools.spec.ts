@@ -141,7 +141,9 @@ test('a session drives a browser tab of its own through its tools, and loses the
 
     // The session tools know which session is asking.
     const listing = await callTool(sessions.url, token, 'sessions_list')
-    expect(listing.text).toContain(`#${String(run.pid)}  "alpha"  (this session)`)
+    expect(listing.text).toMatch(
+      new RegExp(`^session [0-9a-f]{10}  "alpha"  \\(this session\\)\\n    pid          ${String(run.pid)}$`, 'm')
+    )
 
     // The session ends: its token is refused, and its tab stays, still under its name.
     await window.getByRole('tab', { name: /^alpha, / }).click()

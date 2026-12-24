@@ -21,7 +21,7 @@ test('the gear opens Settings as a tab with its sections beside it, Ctrl+Tab wal
   await expect(window.getByRole('heading', { level: 1, name: 'General' })).toBeVisible()
   await section(window, 'Terminal').click()
   await expect(window.getByRole('heading', { level: 1, name: 'Terminal' })).toBeVisible()
-  const strip = ['alpha, ready', 'beta, ready', 'Settings']
+  const strip = ['alpha, ready, on Claude Code', 'beta, ready, on Claude Code', 'Settings']
   await expect(window.getByRole('tab')).toHaveCount(strip.length)
   for (const [at, name] of strip.entries()) {
     await expect(window.getByRole('tab').nth(at)).toHaveAccessibleName(name)
@@ -30,7 +30,7 @@ test('the gear opens Settings as a tab with its sections beside it, Ctrl+Tab wal
   // Bound in capture on the window, so a terminal with the focus does not eat it.
   await window.getByRole('tab', { name: 'alpha, ready' }).click()
   await window.getByRole('region', { name: 'First pane' }).getByRole('textbox', { name: 'Terminal input' }).focus()
-  for (const next of ['beta, ready', 'Settings', 'alpha, ready']) {
+  for (const next of ['beta, ready, on Claude Code', 'Settings', 'alpha, ready, on Claude Code']) {
     await window.keyboard.press('Control+Tab')
     await expect(window.getByRole('tab', { selected: true })).toHaveAccessibleName(next)
   }
