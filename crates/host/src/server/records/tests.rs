@@ -1,14 +1,15 @@
 //! A session's row read back as the protocol's record: a child names its
 //! parent and its agent, a session with neither says none.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use floti_protocol::BackendId;
 use rusqlite::params;
 
 use super::*;
 use crate::session::{NewSessionRow, ParentLink, SessionOrigin};
-use crate::testkit::TestDirs;
+use crate::testkit::{PATIENCE, TestDirs};
 
 struct World {
     store: Mutex<Store>,
@@ -639,4 +640,39 @@ fn a_command_has_no_level() {
     assert!(!set_notify(&store, SessionId(9_999), None).unwrap());
     drop(store);
     assert_eq!(world.record(tests).notify, None);
+}
+
+/// A client reading the restore offer holds it and then takes the store. A
+/// session lost at that moment waits for the offer, and must not keep the
+/// store from the reader while it does: each would wait on the other for
+/// good, and with them everything else that needs the store.
+#[test]
+fn a_session_lost_while_the_restore_offer_is_read_leaves_the_store_to_the_reader() {
+    let world = World::new();
+    let id = world.start("lead", None);
+    let World { store, dirs: _dirs } = world;
+    let ledger = Arc::new(HostLedger::new(Arc::new(store)));
+
+    let reading = ledger.offer();
+    let losing = std::thread::spawn({
+        let ledger = Arc::clone(&ledger);
+        move || ledger.lost(id)
+    });
+    let store = ledger.shared_store();
+    let deadline = Instant::now() + PATIENCE;
+    while !store
+        .try_lock()
+        .is_ok_and(|store| running_ids(&store).unwrap().is_empty())
+    {
+        assert!(
+            Instant::now() < deadline,
+            "the store is held by the lost session, which waits for the offer"
+        );
+        std::thread::yield_now();
+    }
+    drop(reading);
+
+    losing.join().unwrap().unwrap();
+    let offered: Vec<_> = ledger.offer().iter().flatten().map(|row| row.id).collect();
+    assert_eq!(offered, [id]);
 }
