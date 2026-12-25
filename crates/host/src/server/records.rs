@@ -74,7 +74,8 @@ pub(crate) struct ExitNotice {
 pub(crate) struct HostLedger {
     store: Arc<Mutex<Store>>,
     /// What was lost, a crash's or an update's at the start and a keeper's
-    /// since, until a client answers the offer.
+    /// since, until a client answers the offer. A reader takes the store while
+    /// it holds this, so nothing takes this while it holds the store.
     offer: Mutex<Option<Vec<LostRow>>>,
     /// When a session was last added to `offer`, as epoch ms.
     lost_at: Mutex<Option<u64>>,
@@ -247,7 +248,9 @@ impl SessionLedger for HostLedger {
         let written = if self.frozen.load(Ordering::SeqCst) {
             Ok(())
         } else {
-            record_lost(&self.store(), id).map(|lost| self.offer_lost(lost.into_iter().collect()))
+            // The store is let go before the offer is taken: see `offer`.
+            let lost = record_lost(&self.store(), id);
+            lost.map(|lost| self.offer_lost(lost.into_iter().collect()))
         };
         self.notify(id);
         written
