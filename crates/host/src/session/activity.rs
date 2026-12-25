@@ -9,7 +9,8 @@
 //! whose status comes from the hook, wins wherever it says what the session
 //! is doing, and its conversation id is the session's. A hosted session with
 //! neither, or one that says nothing, takes the latest report its program
-//! wrote, as the program sent it; with none it is still listed, with no
+//! wrote, as its backend reads it
+//! ([`crate::agent::AgentBackend::read_status_report`]); with none it is still listed, with no
 //! activity: it is running, the host holds its pid, and it may simply not
 //! have registered yet. Its activity is never a stale answer: no record and
 //! no report means none, and a hook's record whose agent has gone is not
@@ -58,7 +59,8 @@ pub struct HostedView {
     /// What its tab says.
     pub label: String,
     pub started_at_ms: Option<u64>,
-    /// What its program last reported about itself (OSC 7501).
+    /// What its program last reported about itself (OSC 7501), as its backend
+    /// reads it.
     pub report: Option<ReportedStatus>,
     /// What `floti hook` last wrote into its launch folder, for a backend
     /// whose status comes from the hook, or whose hook names its

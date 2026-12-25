@@ -118,6 +118,10 @@
 // Commands typed at its prompt, as the other fakes have them:
 //   /exit, /crash [code], /busy <ms>|hold, /idle, /flood <n>, /shell <cmd>,
 //   /report <state> [text]
+//   /review [while <file>]  a turn that ends with a plan to review, at once or
+//                when the file goes: `Stop`, then `blocked`/`kind=permission`
+//                with `Approve plan`, as 1.6 was seen to, its composer open
+//                and taking the next message; counted in `reviews`
 //   /wait        a turn that asks at its own prompt
 //   /act <kind> <target>  one of its tools as its model would call it:
 //                `read <path>` (read_file), `write <path>` (write_file),
@@ -392,7 +396,8 @@ const runLog = new RunLog(state, {
   reports: process.env.AGY_CLI_OSC7501 === 'on',
   hooks: [],
   actions: [],
-  mcpCalls: []
+  mcpCalls: [],
+  reviews: 0
 })
 const log = runLog.data
 const saveLog = () => runLog.save()
@@ -920,15 +925,22 @@ function turnBegan(line) {
   runHook('PreInvocation', { initialNumSteps: 1, invocationNum: 0 })
 }
 
-/** A turn is over: Stop and `done`, or `idle` alone when it was interrupted. */
-function turnEnded({ interrupted = false } = {}) {
+/**
+ * A turn is over: Stop and `done`, or `blocked` when it left a plan to
+ * `review`, or `idle` alone when it was interrupted.
+ */
+function turnEnded({ interrupted = false, review = false } = {}) {
   if (interrupted) {
     report(['state=idle'])
   } else {
     runHook('Stop', { continuationActive: false, error: '', executionNum: 0, fullyIdle: true, terminationReason: 'NO_TOOL_CALL' })
-    report(['state=done'], brief ? 'Task complete' : 'Done.')
+    if (review) {
+      report(['state=blocked', 'kind=permission'], brief ? 'Approve plan' : 'Review the plan')
+      log.reviews += 1
+      saveLog()
+    } else report(['state=done'], brief ? 'Task complete' : 'Done.')
   }
-  done = !interrupted
+  done = !interrupted && !review
   holdWhile(join(state, 'hold-reading'))
 }
 
@@ -940,7 +952,7 @@ function endTurn(running, text, { interrupted = false } = {}) {
   runningTurns.splice(at, 1)
   if (running.timer !== null) clearTimeout(running.timer)
   recordStep('PLANNER_RESPONSE', interrupted ? 'CANCELED' : 'DONE', interrupted ? 'Working on' : text)
-  if (runningTurns.length === 0) turnEnded({ interrupted })
+  if (runningTurns.length === 0) turnEnded({ interrupted, review: running.review })
   answer(text)
   drainQueue()
 }
@@ -1151,6 +1163,18 @@ function run(line) {
     const running = runningTurns.find((candidate) => candidate.held)
     if (running === undefined) return answer('no turn is held')
     return endTurn(running, rest || 'Done.')
+  }
+  if (command === '/review') {
+    turnBegan(line)
+    recordStep('USER_INPUT', 'DONE', wrapped(line))
+    const running = { held: false, timer: null, review: true }
+    runningTurns.push(running)
+    if (arg !== 'while') return endTurn(running, 'The plan is ready.')
+    const file = rest.slice('while'.length).trim()
+    running.timer = setInterval(() => {
+      if (!existsSync(file)) endTurn(running, 'The plan is ready.')
+    }, 10)
+    return
   }
   if (command === '/wait') {
     toolTurn = true
