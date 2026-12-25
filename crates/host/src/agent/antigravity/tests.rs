@@ -12,6 +12,7 @@ use serde_json::Value;
 use super::*;
 use crate::agent::{AgentInstructions, AgentToolServer, Composition, LaunchRequest};
 use crate::platform::command_shell::{linux, windows};
+use crate::session::StatusReport;
 use crate::testkit::TestDirs;
 
 /// A backend whose state root is under `dirs`, and whose program is a bare
@@ -467,4 +468,72 @@ fn a_session_at_the_workspaces_root_gets_only_flotis_servers() {
         servers["floti-sessions"]["url"],
         "http://127.0.0.1:9/mcp/sessions"
     );
+}
+
+/// A `blocked` report of `kind` with `message`.
+fn blocked(kind: Option<BlockedKind>, message: &str) -> ReportedStatus {
+    ReportedStatus {
+        report: StatusReport {
+            state: ReportState::Blocked,
+            kind,
+            progress: None,
+            id: String::new(),
+            app: "antigravity".to_owned(),
+            title: String::new(),
+            message: message.to_owned(),
+        },
+        since_ms: 7,
+    }
+}
+
+fn hooked(state: HookState) -> HookStatus {
+    HookStatus {
+        state,
+        conversation_id: None,
+        agent_pid: None,
+        at_ms: 6,
+    }
+}
+
+#[test]
+fn a_plan_to_review_with_no_turn_going_reads_as_the_turns_end_since_it_was_reported() {
+    let dirs = TestDirs::new();
+    let agy = backend(&dirs);
+    let plan = blocked(Some(BlockedKind::Permission), "Approve plan");
+    let mut ended = plan.clone();
+    ended.report.state = ReportState::Done;
+    ended.report.kind = None;
+    let idle = hooked(HookState::Idle);
+    assert_eq!(agy.read_status_report(plan.clone(), Some(&idle)), ended);
+    // A resumed conversation has no hook's record before its first prompt.
+    assert_eq!(agy.read_status_report(plan.clone(), None), ended);
+    // Asked in a turn, it is a dialog.
+    let working = hooked(HookState::Working);
+    assert_eq!(agy.read_status_report(plan.clone(), Some(&working)), plan);
+}
+
+#[test]
+fn every_other_blocked_report_stays_a_prompt_whatever_the_hook_says() {
+    let dirs = TestDirs::new();
+    let agy = backend(&dirs);
+    let idle = hooked(HookState::Idle);
+    let working = hooked(HookState::Working);
+    for (kind, message) in [
+        (Some(BlockedKind::Permission), "Approve Bash"),
+        (Some(BlockedKind::Permission), "Trust this folder?"),
+        (Some(BlockedKind::Permission), "Approve plan?"),
+        (Some(BlockedKind::Permission), ""),
+        (Some(BlockedKind::Question), "Approve plan"),
+        (Some(BlockedKind::Auth), "Approve plan"),
+        (None, "Approve plan"),
+    ] {
+        let report = blocked(kind, message);
+        for hook in [None, Some(&idle), Some(&working)] {
+            assert_eq!(
+                agy.read_status_report(report.clone(), hook),
+                report,
+                "{kind:?} {message:?} with {hook:?}"
+            );
+        }
+    }
 }

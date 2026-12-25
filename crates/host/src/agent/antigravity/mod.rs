@@ -27,7 +27,9 @@
 //!   `AGY_CLI_OSC7501=on` tells it the terminal takes them
 //!   ([`StatusOrigin::OwnReports`]); the hook's record names its
 //!   conversation, which `SessionStart` reports at the first prompt, and its
-//!   process.
+//!   process. A turn that ends with a plan to review reports a permission
+//!   prompt named `Approve plan` right after its `Stop` hook, with the
+//!   composer open: that is read as the turn's end.
 //! - `--no-server` keeps a Shared Server from starting and outliving the
 //!   session.
 //! - A conversation reopens with `agy --conversation <id>` in the folder it
@@ -76,7 +78,7 @@ use super::rules::{LaunchRules, RULES_FILE, Rule};
 use super::workspace::{PortableLayer, launch_instructions};
 use super::{
     AgentBackend, AgentInput, AgentToolServer, AgentTools, Composition, Delivery, EventFormat,
-    ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, Launch,
+    ExecutableFixes, ExecutableSetup, HistorySource, HookBinding, HookCommand, HookStatus, Launch,
     LaunchFolder, LaunchRequest, LaunchSpec, Permissions, PictureInput, PortableDelivery,
     Registration, ResumeRequest, Resumer, SignIn, SignInCheck, StatusOrigin, TestedVersions,
     ToolRule, Transcript, Version, VersionCheck,
@@ -84,12 +86,14 @@ use super::{
 use super::{ConfigSource, LiveRecord};
 use crate::agent::ask;
 use crate::agent::commands::AgentCommands;
+use crate::agent::launch_folder::HookState;
 use crate::agent::live::{LiveConversations, RecordReader};
 use crate::agent_cli::TOKEN_VAR;
 use crate::platform::command_shell::{CommandShell, Native as NativeShell, ShellFamily};
 use crate::platform::folders::UserEnv;
 use crate::platform::launcher::{self, FileIdentity, ProgramLauncher};
 use crate::platform::private_files::{Native as PrivateNative, PrivateFiles};
+use crate::session::{BlockedKind, ReportState, ReportedStatus};
 use crate::{Error, Result};
 use floti_protocol::channels::workspace::{ConfigFile, EffectiveView};
 
@@ -102,6 +106,11 @@ pub const TESTED_VERSIONS: TestedVersions = TestedVersions {
     min: Version(1, 6, 0),
     below: Version(1, 7, 0),
 };
+
+/// The message of the report agy writes when a turn has ended with a plan or
+/// another artifact to review: fixed text, as every launch asks for brief
+/// messages (`AGY_CLI_OSC7501_MESSAGES`).
+const PLAN_TO_REVIEW: &str = "Approve plan";
 
 /// The events `floti hook` is run at: the first prompt, which names the
 /// conversation; a turn's start; each tool; and a turn's end.
@@ -519,6 +528,28 @@ impl AgentBackend for AntigravityBackend {
     /// process.
     fn status_origin(&self) -> StatusOrigin {
         StatusOrigin::OwnReports
+    }
+
+    /// A plan to review, reported with no turn going by the hook's record
+    /// (none is there after a resume), is a turn that ended: agy's composer
+    /// is open and takes the next message. Any other `blocked`, one with a
+    /// message Floti does not know included, is a dialog.
+    fn read_status_report(
+        &self,
+        mut report: ReportedStatus,
+        hook: Option<&HookStatus>,
+    ) -> ReportedStatus {
+        let said = &mut report.report;
+        let at_rest = hook.is_none_or(|hook| hook.state == HookState::Idle);
+        if at_rest
+            && said.state == ReportState::Blocked
+            && said.kind == Some(BlockedKind::Permission)
+            && said.message == PLAN_TO_REVIEW
+        {
+            said.state = ReportState::Done;
+            said.kind = None;
+        }
+        report
     }
 
     fn hook(&self) -> Option<&dyn HookBinding> {

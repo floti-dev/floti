@@ -103,9 +103,9 @@ use tokio::time::{Instant, sleep, sleep_until};
 use super::inbox::{self, EventKind, Facts};
 use super::queue::{self, Hold, Moment, Queued, Sender};
 use super::{not_found, off_runtime, pictures, rows};
-use crate::agent::{AgentInput, StatusOrigin};
+use crate::agent::{AgentBackend, AgentInput, StatusOrigin};
 use crate::platform::path_style::{Native as NativePaths, PathSpelling as _};
-use crate::server::hosted::Hosted;
+use crate::server::hosted::{Hosted, signals_of};
 use crate::session::{
     Over, ReportState, Session, SessionId, TurnSigns, activity_of_report, epoch_ms,
 };
@@ -467,12 +467,14 @@ struct Target {
     input: AgentInput,
 }
 
-/// A running child whose queue is being delivered: its terminal, how it
-/// takes a turn, whether its backend keeps records of its sessions, whether
-/// anything tells its turns yet, and whether its status is what `floti hook`
-/// writes, which tells them once its hook has run.
+/// A running child whose queue is being delivered: its terminal, its backend,
+/// which reads what its program reports, how it takes a turn, whether its
+/// backend keeps records of its sessions, whether anything tells its turns
+/// yet, and whether its status is what `floti hook` writes, which tells them
+/// once its hook has run.
 pub(super) struct Recipient {
     session: Arc<Session>,
+    backend: Arc<dyn AgentBackend>,
     input: AgentInput,
     records: bool,
     signals: bool,
@@ -782,6 +784,7 @@ impl Hosted {
         };
         let hosted = Arc::downgrade(self);
         let session = Arc::clone(&recipient.session);
+        let backend = Arc::clone(&recipient.backend);
         let input = recipient.input.clone();
         let (records, signals, hook) = (recipient.records, recipient.signals, recipient.hook);
         let deadline = Instant::now() + within;
@@ -790,6 +793,7 @@ impl Hosted {
                 if let Some(hosted) = hosted.upgrade() {
                     let recipient = Recipient {
                         session: Arc::clone(&session),
+                        backend,
                         input,
                         records,
                         signals,
@@ -920,6 +924,7 @@ impl Hosted {
         let hook = origin == StatusOrigin::Hook;
         Some(Recipient {
             session,
+            backend: Arc::clone(backend),
             input,
             records,
             signals,
@@ -936,7 +941,7 @@ impl Hosted {
         typed_until: u64,
     ) -> Moment {
         let session = &recipient.session;
-        let reported = session.reported_status();
+        let (reported, _) = signals_of(session, Some(&recipient.backend));
         // A backend's records are read by the pass, and win over a report, as
         // the pass has them. A program's own report is the session's as it
         // stands, newer than any pass, so it is read here.

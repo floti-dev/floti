@@ -74,6 +74,7 @@ use floti_protocol::{
 
 use crate::platform::command_shell::ShellFamily;
 use crate::platform::launcher::command_line::{CommandLineRules, Overrun};
+use crate::session::ReportedStatus;
 use crate::{Error, Result};
 
 pub use antigravity::AntigravityBackend;
@@ -81,7 +82,7 @@ pub use claude_code::ClaudeCodeBackend;
 pub use codex::CodexBackend;
 pub use hook::{EventFormat, HookCommand};
 pub use input::{AgentInput, PictureInput, PromptKeys};
-pub use launch_folder::{LaunchFolder, sweep_launch_folders};
+pub use launch_folder::{HookStatus, LaunchFolder, sweep_launch_folders};
 pub use plain::PlainCommandBackend;
 
 /// One agent CLI the host can run.
@@ -125,6 +126,20 @@ pub trait AgentBackend: Send + Sync {
         } else {
             StatusOrigin::Reports
         }
+    }
+
+    /// What `report`, the last one a session's program wrote (OSC 7501),
+    /// says of the session, given what `floti hook` last wrote for it. The
+    /// default is the report as sent. An agent that reports a rest in another
+    /// state's words reads it here as what it is; every reader of a session's
+    /// status in the host takes the reading, and the report itself is kept as
+    /// the program sent it.
+    fn read_status_report(
+        &self,
+        report: ReportedStatus,
+        _hook: Option<&HookStatus>,
+    ) -> ReportedStatus {
+        report
     }
 
     /// How `floti hook` is given to the agent for one launch, for an agent

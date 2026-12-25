@@ -46,7 +46,7 @@ use super::session_tools::SESSIONS_FAMILY;
 use crate::agent::availability::{Availability, Looking};
 use crate::agent::claude_code::{sanitize_session_name, unique_session_name};
 use crate::agent::hook::{HookCommand, launch_rules};
-use crate::agent::launch_folder::read_status;
+use crate::agent::launch_folder::{HookStatus, read_status};
 use crate::agent::rules::LaunchRules;
 use crate::agent::transcript::parse_instant;
 use crate::agent::{
@@ -59,8 +59,8 @@ use crate::keeper::{HeldKind, Keeper};
 use crate::platform::launcher::{self, ProgramLauncher as _};
 use crate::platform::process_tree::{self, ProcessTree};
 use crate::session::{
-    ClientId, HostedView, LAUNCH_DIR_ENV, SESSION_ENV, Session, SessionHost, SessionId,
-    SessionOrigin, StartSession, TermSize, Terminals,
+    ClientId, HostedView, LAUNCH_DIR_ENV, ReportedStatus, SESSION_ENV, Session, SessionHost,
+    SessionId, SessionOrigin, StartSession, TermSize, Terminals,
 };
 use crate::store::Store;
 use crate::workspace::discovery::git::read_git_branch;
@@ -1643,19 +1643,9 @@ impl Hosted {
                 let conversation = records::current_conversation(&store, session.id())
                     .ok()
                     .flatten();
-                let origin = self
-                    .find_backend(&record.backend)
-                    .map(|backend| backend.status_origin());
-                let hook = origin
-                    .is_some_and(StatusOrigin::reads_hook)
-                    .then(|| session.launch_folder().and_then(read_status))
-                    .flatten()
-                    // A record whose agent has gone says nothing about the
-                    // session now.
-                    .filter(|status| {
-                        let pid = status.agent_pid.unwrap_or_else(|| session.pid());
-                        process_tree::Native.is_alive(pid) != Knowable::Known(false)
-                    });
+                let backend = self.find_backend(&record.backend);
+                let origin = backend.map(|backend| backend.status_origin());
+                let (report, hook) = signals_of(session, backend);
                 Some(HostedView {
                     id: record.id,
                     backend: record.backend.clone(),
@@ -1664,7 +1654,7 @@ impl Hosted {
                     started_at_ms: parse_instant(&record.started_at),
                     label: label_of(&record),
                     cwd: record.cwd,
-                    report: session.reported_status(),
+                    report,
                     hook,
                     reports_first: origin == Some(StatusOrigin::OwnReports),
                 })
@@ -2290,6 +2280,33 @@ fn opened_by(map: &HashMap<SessionId, String>, device: &str) -> Vec<SessionId> {
         .filter(|(_, by)| by.as_str() == device)
         .map(|(id, _)| *id)
         .collect()
+}
+
+/// What `session`'s program last reported about itself, as `backend` reads
+/// it, and what `floti hook` last wrote for it, for a backend whose status
+/// reads that. Every reader of a session's status in the host comes here.
+fn signals_of(
+    session: &Session,
+    backend: Option<&Arc<dyn AgentBackend>>,
+) -> (Option<ReportedStatus>, Option<HookStatus>) {
+    // Before the hook's record: an agent runs its hook ahead of its report,
+    // so the record read here is never older than the report beside it.
+    let report = session.reported_status();
+    let Some(backend) = backend else {
+        return (report, None);
+    };
+    let hook = backend
+        .status_origin()
+        .reads_hook()
+        .then(|| session.launch_folder().and_then(read_status))
+        .flatten()
+        // A record whose agent has gone says nothing about the session now.
+        .filter(|status| {
+            let pid = status.agent_pid.unwrap_or_else(|| session.pid());
+            process_tree::Native.is_alive(pid) != Knowable::Known(false)
+        });
+    let report = report.map(|report| backend.read_status_report(report, hook.as_ref()));
+    (report, hook)
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

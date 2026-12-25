@@ -2131,6 +2131,64 @@ async fn a_session_taken_back_after_a_host_restart_takes_a_message_though_it_has
     second.stop(HostStopReason::Stop).await;
 }
 
+/// agy ends a turn that leaves a plan to review with a report that it is
+/// blocked, and nothing after it, though its composer takes the next message.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agy_with_a_plan_to_review_is_idle_and_takes_messages_one_kept_over_a_host_restart_too()
+{
+    use SessionActivity::{Busy, Idle};
+    let world = ClaudeWorld::new();
+    let agy = FakeAntigravity::install(&world.dirs);
+    let start_host = || {
+        let mut config = todays_backends(&world.dirs, &world.endpoint, &world.config);
+        config.run = HostRun {
+            keeper: floti_exe(),
+            ..HostRun::default()
+        };
+        config.backends = vec![Arc::new(agy.backend())];
+        RunningHost::start(config)
+    };
+    let took = |log: &Value, text: &str| {
+        log["prompts"]
+            .as_array()
+            .is_some_and(|prompts| prompts.iter().any(|prompt| prompt == text))
+    };
+    let first = start_host();
+    let mut client = world.client().await;
+    client.subscribe_quietly(8, "session:activity").await;
+    let turn = world.folder("turns").join("turn");
+    let plan = format!("/review while {}", turn.display());
+
+    // The turn a message gave ends with a plan: the next message goes in.
+    let session = start_on(&mut client, "antigravity", &world.folder("planning")).await;
+    std::fs::write(&turn, "").unwrap();
+    enqueue(&mut client, session, &plan, &[]).await;
+    all_do(&mut client, &[(session, Busy)]).await;
+    std::fs::remove_file(&turn).unwrap();
+    all_do(&mut client, &[(session, Idle)]).await;
+    enqueue(&mut client, session, "change the plan", &[]).await;
+    agy_log(&agy, |log| took(log, "change the plan")).await;
+
+    // One waits behind a turn that ends with a plan while no host is there.
+    let session = start_on(&mut client, "antigravity", &world.folder("left alone")).await;
+    std::fs::write(&turn, "").unwrap();
+    enqueue(&mut client, session, &plan, &[]).await;
+    all_do(&mut client, &[(session, Busy)]).await;
+    enqueue(&mut client, session, "carry on", &[]).await;
+    drop(client);
+    first.crash().await;
+    std::fs::remove_file(&turn).unwrap();
+    let log = agy_log(&agy, |log| {
+        log["reviews"] == 1 && !took(log, "change the plan")
+    })
+    .await;
+    assert!(!took(&log, "carry on"), "{log:#}");
+
+    let second = start_host();
+    agy_log(&agy, |log| took(log, "carry on")).await;
+    second.stop(HostStopReason::Stop).await;
+}
+
 /// A Codex session in `folder` that has used a tool and rests after it, so
 /// that its hook's record, which hears of no turn's end, says it works.
 async fn rested_after_a_tool(client: &mut TestClient, codex: &FakeCodex, folder: &Path) -> u64 {

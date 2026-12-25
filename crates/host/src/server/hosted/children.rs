@@ -95,7 +95,7 @@ use floti_protocol::channels::common::{LaunchedAs, PermissionMode};
 use floti_protocol::channels::sessions::Profile;
 use tokio::sync::broadcast::{self, error::RecvError};
 
-use super::{Hosted, Plan, lock};
+use super::{Hosted, Plan, lock, signals_of};
 use crate::agent::availability::{Availability, Looking};
 use crate::agent::guidance::ChildInstructions;
 use crate::agent::{AgentBackend, AgentToolServer};
@@ -1069,9 +1069,9 @@ impl Hosted {
             let Some(session) = self.sessions.get(child.id).filter(|_| child.running) else {
                 continue;
             };
-            let state = session
-                .reported_status()
-                .map_or_else(|| "running".to_owned(), |status| state_word(&status));
+            let backend = self.find_backend(&BackendId::new(&child.backend));
+            let (reported, _) = signals_of(&session, backend);
+            let state = reported.map_or_else(|| "running".to_owned(), |status| state_word(&status));
             children.push(ChildEntry {
                 name: child.name.clone(),
                 agent: child.agent.clone(),

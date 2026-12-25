@@ -1211,7 +1211,10 @@ with in [AGENT-TOOLS.md](AGENT-TOOLS.md#floti-browser).
   skills of projects its walk does not reach are linked into
   `.agents/skills/` there. Status is agy's own OSC 7501 reports, which it
   writes only once `AGY_CLI_OSC7501=on` says the terminal takes them, with
-  `AGY_CLI_OSC7501_MESSAGES=brief` so no conversation text rides in one;
+  `AGY_CLI_OSC7501_MESSAGES=brief` so no conversation text rides in one
+  (its `blocked` report `Approve plan` with no turn going is a turn that ended
+  with a plan to review, at an open composer, and reads as `done`:
+  `AgentBackend::read_status_report`);
   the hook's record names the conversation (the root one) and agy's process
   (the hook's parent, or its parent's parent past `cmd.exe` or `sh`). Its
   state root, `~/.gemini/antigravity-cli`, is read-only to Floti, and its
