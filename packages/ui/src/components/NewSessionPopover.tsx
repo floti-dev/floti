@@ -97,9 +97,9 @@ function ctrlNNote(agent: string, fields: readonly AgentField[]): string | null 
 const RECENT = 3
 
 /** The caps label (DESIGN.md "Section labels"). */
-const CAPS = 'text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase'
+const CAPS = 'text-label text-fg-subtle uppercase'
 
-const BUTTON = 'h-[28px] rounded-well border text-[12.5px] transition-colors disabled:cursor-default disabled:opacity-50'
+const BUTTON = 'h-[28px] rounded-well border text-body transition-colors disabled:cursor-default disabled:opacity-50'
 
 const key = (path: string): string => path.toLowerCase()
 
@@ -350,23 +350,23 @@ export function NewSessionPopover({
       className="fixed z-50 w-[340px] rounded-well border border-border-strong bg-surface-raised p-3.5 text-fg outline-none"
     >
       <div className="mb-3 flex items-center">
-        <span className="text-[13px] font-medium">New session</span>
+        <span className="text-control">New session</span>
         {hostName !== undefined && (
-          <span data-popover-host className="ml-1.5 truncate text-[12px] text-fg-subtle">
+          <span data-popover-host className="ml-1.5 truncate text-secondary text-fg-subtle">
             on <span className="font-mono">{hostName}</span>
           </span>
         )}
         <span className="flex-1" />
         <span
           title="Open New session"
-          className="rounded-xs border border-border px-[5px] font-mono text-[10.5px] leading-4 text-fg-subtle"
+          className="rounded-xs border border-border px-[5px] font-mono text-meta leading-4 text-fg-subtle"
         >
           {shortcutLabel('N', { separator: ' ' })}
         </span>
       </div>
 
       {selected === null ? (
-        <p className="mb-3 text-[12px] text-fg-muted">No folders yet. Add one to scan from the sidebar.</p>
+        <p className="mb-3 text-secondary text-fg-muted">No folders yet. Add one to scan from the sidebar.</p>
       ) : (
         <>
           <label htmlFor={`${ids}-folder`} className={cn(CAPS, 'mb-[5px] block')}>
@@ -439,28 +439,28 @@ export function NewSessionPopover({
           <div className="mb-3 flex flex-col gap-2">
             {sentence !== null && <LaunchSentence parts={sentence} />}
             {refused !== null && (
-              <p data-launch-refused role="alert" className="text-[11.5px] leading-[1.55] text-danger">
+              <p data-launch-refused role="alert" className="text-secondary text-danger">
                 {refused}
               </p>
             )}
             {sandboxLine !== null && (
-              <p data-sandbox-note className="-mt-1 text-[10.5px] leading-[1.5] text-fg-subtle">
+              <p data-sandbox-note className="-mt-1 text-meta leading-[1.5] text-fg-subtle">
                 {sandboxLine}
               </p>
             )}
             {launch.command !== null && agent !== null && (
-              <p data-plain-tab className="-mt-1 text-[10.5px] leading-[1.5] text-fg-subtle">
+              <p data-plain-tab className="-mt-1 text-meta leading-[1.5] text-fg-subtle">
                 {PLAIN_TAB_NOTE}
               </p>
             )}
             {note !== null && refused === null && (
-              <p data-agent-note className="-mt-1 text-[10.5px] leading-[1.5] text-fg-subtle">
+              <p data-agent-note className="-mt-1 text-meta leading-[1.5] text-fg-subtle">
                 {note}
               </p>
             )}
             <RunningHere sessions={liveSessionsIn(live, selected.path)} />
             {error !== null && (
-              <p role="alert" className="text-[11.5px] leading-[1.55] text-danger">
+              <p role="alert" className="text-secondary text-danger">
                 {error}
               </p>
             )}
@@ -537,14 +537,14 @@ export function NewSessionPopover({
                     disabled={busy}
                     title={sentenceText}
                     onClick={() => startRecent(project)}
-                    className="flex h-7 w-full items-center gap-2 rounded-raised px-1.5 text-left text-[12.5px] transition-colors hover:bg-hover disabled:cursor-default disabled:opacity-50"
+                    className="flex h-7 w-full items-center gap-2 rounded-raised px-1.5 text-left text-body transition-colors hover:bg-hover disabled:cursor-default disabled:opacity-50"
                   >
                     <span className="min-w-0 truncate text-fg">{project.name}</span>
                     {its !== null && (
-                      <span className="min-w-0 truncate text-[11.5px] text-fg-subtle">{its.name}</span>
+                      <span className="min-w-0 truncate text-meta text-fg-subtle">{its.name}</span>
                     )}
                     <span className="flex-1" />
-                    <span className="shrink-0 text-[11px] text-fg-subtle tabular-nums">
+                    <span className="shrink-0 text-meta text-fg-subtle tabular-nums">
                       {formatAge(recency.get(key(project.path)) ?? now, now)}
                     </span>
                   </button>

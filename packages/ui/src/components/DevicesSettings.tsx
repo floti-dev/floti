@@ -90,7 +90,7 @@ export function DevicesSettings({ hosts, ...actions }: DevicesSettingsProps): JS
   return (
     <Group name="devices" title="Devices">
       {hosts.length === 0 && (
-        <p data-settings-devices-none className="py-1.5 text-[12px] text-fg-muted">
+        <p data-settings-devices-none className="py-1.5 text-secondary text-fg-muted">
           No host is connected.
         </p>
       )}
@@ -118,7 +118,7 @@ function HostDevices({
   return (
     <section data-settings-devices-host={host.id} aria-label={host.name} className="py-2">
       <div className="flex min-w-0 items-center justify-between gap-2.5">
-        <h3 className="min-w-0 truncate font-mono text-[12.5px] text-fg">{host.name}</h3>
+        <h3 className="min-w-0 truncate font-mono text-code text-fg">{host.name}</h3>
         {host.phones !== null && (
           <Action data-settings-add-phone={host.id} onClick={() => setAdding(true)}>
             Add a phone
@@ -127,11 +127,11 @@ function HostDevices({
       </div>
       {adding && renderAddPhone(host.id, () => setAdding(false))}
       {host.error !== null ? (
-        <p data-settings-devices-error className="mt-1 text-[12px] text-fg-muted">
+        <p data-settings-devices-error className="mt-1 text-secondary text-fg-muted">
           {host.error}
         </p>
       ) : host.attached === null ? (
-        <p className="mt-1 text-[12px] text-fg-muted">Looking…</p>
+        <p className="mt-1 text-secondary text-fg-muted">Looking…</p>
       ) : (
         <ul data-settings-attached-list={host.id} className="mt-1 flex flex-col">
           {attached.map((device) => {
@@ -205,10 +205,10 @@ function DeviceRow({
       className="py-1.5"
     >
       <div className="flex min-w-0 items-center gap-2.5">
-        <span className="min-w-0 truncate text-[12.5px] text-fg">{name}</span>
+        <span className="min-w-0 truncate text-body text-fg">{name}</span>
         {mine && <Chip tone="accent">This device</Chip>}
         <span className="flex-1" />
-        <span data-settings-attached-since className="text-[11.5px] text-fg-subtle">
+        <span data-settings-attached-since className="text-meta text-fg-subtle">
           {since}
         </span>
         {onDisconnect !== null && (
@@ -222,14 +222,14 @@ function DeviceRow({
           </Action>
         )}
       </div>
-      <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-[11px] text-fg-subtle">
+      <p className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 text-meta text-fg-subtle">
         {where !== null && <span data-settings-attached-where>{where}</span>}
         <span data-settings-attached-fingerprint className="font-mono select-text">
           {fingerprint}
         </span>
       </p>
       {error !== null && (
-        <p role="alert" data-settings-attached-error className="mt-1 text-[12px] text-danger">
+        <p role="alert" data-settings-attached-error className="mt-1 text-secondary text-danger">
           {error}
         </p>
       )}

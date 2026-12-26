@@ -93,24 +93,24 @@ export function PluginSessionDialog({
       <DialogHeader icon={<TerminalIcon width={13} height={13} />} title={title} onClose={dismiss} />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-4">
-        <p className="text-[11px] leading-[1.55] text-fg-muted">
+        <p className="text-meta leading-[1.5] text-fg-muted">
           {pluginName} cannot read the session or send it more messages.
         </p>
 
         <dl className="mt-4 flex flex-col gap-[14px]">
           <Field label="Folder" data="folder">
-            <span className="font-mono text-[12px] break-all text-fg">{cwd}</span>
+            <span className="font-mono text-code break-all text-fg">{cwd}</span>
           </Field>
           <Field label="Name" data="name">
-            <span className="text-[12.5px] break-words text-fg">{name}</span>
+            <span className="text-body break-words text-fg">{name}</span>
           </Field>
           <Field label="First message" data="prompt">
-            <span className="block max-h-[120px] overflow-y-auto rounded-well border border-border bg-surface-sunken px-2.5 py-[7px] font-mono text-[12px] leading-[1.5] break-words whitespace-pre-wrap text-fg">
+            <span className="block max-h-[120px] overflow-y-auto rounded-well border border-border bg-surface-sunken px-2.5 py-[7px] font-mono text-code break-words whitespace-pre-wrap text-fg">
               {prompt}
             </span>
           </Field>
           <Field label="Program" data="command">
-            <span className="font-mono text-[11.5px] break-all text-fg-muted">{pluginSessionCommand(name, prompt, agent)}</span>
+            <span className="font-mono text-meta break-all text-fg-muted">{pluginSessionCommand(name, prompt, agent)}</span>
           </Field>
         </dl>
 

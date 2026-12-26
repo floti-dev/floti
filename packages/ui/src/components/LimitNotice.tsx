@@ -36,7 +36,7 @@ export function LimitNotice({
       data-limit-notice
       title={detail}
       style={{ marginLeft: indent }}
-      className="mt-0.5 mr-1.5 mb-1 rounded-well border border-border bg-surface-sunken px-[9px] py-[7px] text-[11.5px] leading-[1.45] text-fg-muted"
+      className="mt-0.5 mr-1.5 mb-1 rounded-well border border-border bg-surface-sunken px-[9px] py-[7px] text-secondary text-fg-muted"
     >
       <b className="font-medium text-fg">Limit reached.</b> {text}
       <div className="mt-1.5 flex flex-wrap gap-1.5">

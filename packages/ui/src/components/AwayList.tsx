@@ -41,7 +41,7 @@ export function AwayList({ host, rows, onClose }: AwayListProps): JSX.Element {
       data-away-list
       className="pointer-events-auto flex w-[372px] max-w-full flex-col rounded-well border border-border-strong bg-surface-raised"
     >
-      <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 text-[12.5px] font-medium text-fg">
+      <div className="flex items-center gap-2 px-3 pt-2.5 pb-2 text-control text-fg">
         <span className="min-w-0 truncate">While you were away on {host}</span>
         <button
           type="button"
@@ -60,8 +60,8 @@ export function AwayList({ host, rows, onClose }: AwayListProps): JSX.Element {
         >
           <span aria-hidden className={cn('mt-[5px] size-1.5 rounded-full', DOT[row.tone])} />
           <div>
-            <div className="text-[12.5px] text-fg">{row.title}</div>
-            <div className="text-[11.5px] leading-[1.45] text-fg-muted">{row.detail}</div>
+            <div className="text-body text-fg">{row.title}</div>
+            <div className="text-secondary text-fg-muted">{row.detail}</div>
             <div className="mt-[7px] flex gap-1.5">
               {row.actions.map((action) => (
                 <button

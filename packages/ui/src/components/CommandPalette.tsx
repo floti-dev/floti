@@ -151,13 +151,13 @@ export function CommandPalette({ commands, onRun, onDismiss }: CommandPalettePro
             >
               {chosen && <span aria-hidden className="absolute top-[8px] bottom-[8px] left-0 w-[2px] rounded-full bg-accent" />}
               <span className="grid size-[14px] shrink-0 place-items-center text-fg-muted">{command.icon}</span>
-              <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{command.title}</span>
-              <span className="max-w-[40%] shrink-0 truncate text-[11px] text-fg-subtle">{command.source}</span>
+              <span className="min-w-0 flex-1 truncate text-body text-fg">{command.title}</span>
+              <span className="max-w-[40%] shrink-0 truncate text-meta text-fg-subtle">{command.source}</span>
             </div>
           )
         })}
         {rows.length === 0 && (
-          <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">
+          <p className="px-2.5 pt-1 pb-3 text-secondary text-fg-muted">
             {commands.length === 0
               ? 'No commands. Plugins add them.'
               : `No command matches “${query.trim()}”.`}
@@ -165,7 +165,7 @@ export function CommandPalette({ commands, onRun, onDismiss }: CommandPalettePro
         )}
       </div>
 
-      <footer className="flex h-[34px] shrink-0 items-center gap-3 border-t border-border bg-surface px-4 text-[11px] text-fg-subtle">
+      <footer className="flex h-[34px] shrink-0 items-center gap-3 border-t border-border bg-surface px-4 text-meta text-fg-subtle">
         <span>
           <span className="font-mono text-fg-muted">↵</span> Run
         </span>

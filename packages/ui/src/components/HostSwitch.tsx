@@ -109,8 +109,8 @@ export function HostSwitch({
           onClick={live ? () => pick(each.id) : undefined}
           className={cn(
             'rounded-raised whitespace-nowrap transition-colors',
-            small ? 'px-[7px] text-[10.5px] leading-[18px]' : 'px-2 py-0.5 text-[11px]',
-            each.remote && (small ? 'font-mono' : 'font-mono text-[10.5px]'),
+            small ? 'px-[7px] text-meta' : 'px-2 py-0.5 text-meta',
+            each.remote && (small ? 'font-mono' : 'font-mono text-meta'),
             each.id === host ? SEGMENT_ON : 'text-fg-muted hover:text-fg'
           )}
         >
@@ -180,7 +180,7 @@ export function HostSwitch({
           }}
           className={cn(
             'flex max-w-[150px] min-w-0 items-center gap-1.5 rounded-well border bg-surface-sunken pr-1.5 pl-[7px] text-fg transition-colors',
-            small ? 'h-5 text-[10.5px]' : 'h-6 text-[11px]',
+            small ? 'h-5 text-meta' : 'h-6 text-meta',
             open !== null ? 'border-border-strong bg-hover' : 'border-border hover:bg-hover'
           )}
         >

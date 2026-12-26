@@ -116,8 +116,8 @@ export const pluginSection = (path: string): SettingsSectionId => `plugin:${path
 
 const THIS_PC: SettingsHostPick = { name: 'This PC' }
 
-/** A group's caps label, in the sidebar's recipe. */
-const GROUP_LABEL = 'shrink-0 text-[10px] leading-[1.4] font-semibold tracking-[.07em] text-fg-subtle uppercase'
+/** A group's label. */
+const GROUP_LABEL = 'shrink-0 text-label text-fg-subtle'
 
 /** The sidebar's list of sections, in its two groups, with the sidebar's own selected-row recipe. */
 export function SettingsSections({
@@ -137,11 +137,10 @@ export function SettingsSections({
         aria-current={selected ? 'page' : undefined}
         onClick={() => onSelect(section.id)}
         className={cn(
-          'relative flex h-line w-full items-center rounded-raised px-2.5 text-left text-[12.5px] transition-colors',
-          selected ? cn(ROW_SELECTED, 'font-medium text-fg') : 'text-fg-muted hover:bg-hover hover:text-fg'
+          'flex h-line w-full items-center rounded-raised px-2.5 text-left text-body transition-colors',
+          selected ? cn(ROW_SELECTED, 'text-fg') : 'text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill'
         )}
       >
-        {selected && <span aria-hidden className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full bg-accent" />}
         {section.label}
       </button>
     )
@@ -162,17 +161,14 @@ export function SettingsSections({
               title={plugin.path}
               onClick={() => onSelect(id)}
               className={cn(
-                'relative flex h-line w-full items-center gap-2 rounded-raised pr-2.5 pl-6 text-left text-[12.5px] transition-colors',
-                chosen ? cn(ROW_SELECTED, 'font-medium text-fg') : 'text-fg-muted hover:bg-hover hover:text-fg'
+                'flex h-line w-full items-center gap-2 rounded-raised pr-2.5 pl-6 text-left text-body transition-colors',
+                chosen ? cn(ROW_SELECTED, 'text-fg') : 'text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill'
               )}
             >
-              {chosen && (
-                <span aria-hidden className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full bg-accent" />
-              )}
               <span className="min-w-0 flex-1 truncate">{plugin.name}</span>
-              {plugin.state === 'off' && <span className="shrink-0 text-[11px] font-normal text-fg-subtle">Off</span>}
+              {plugin.state === 'off' && <span className="shrink-0 text-meta font-normal text-fg-subtle">Off</span>}
               {plugin.state === 'error' && (
-                <span className="shrink-0 text-[11px] font-normal text-danger">Not loaded</span>
+                <span className="shrink-0 text-meta font-normal text-danger">Not loaded</span>
               )}
             </button>
           )
@@ -186,21 +182,20 @@ export function SettingsSections({
   return (
     <nav aria-label="Settings sections" className="flex flex-col gap-px px-1.5 pb-1.5">
       <div role="group" aria-labelledby={`${ids}-desktop`} data-settings-group-list="desktop" className="contents">
-        <div className="flex items-center gap-2 px-2 pt-3 pb-[5px]">
+        <div className="flex items-center gap-2 px-2.5 pt-3 pb-1.5">
           <span id={`${ids}-desktop`} className={GROUP_LABEL}>
             Floti desktop
           </span>
         </div>
         {desktop.map(row)}
       </div>
-      <div aria-hidden className="mx-2 mt-2 h-px bg-border" />
       <div role="group" aria-labelledby={`${ids}-host`} data-settings-group-list="host" className="contents">
-        <div data-settings-host-label className="flex min-w-0 items-center gap-2 px-2 pt-3 pb-[5px]">
+        <div data-settings-host-label className="flex min-w-0 items-center gap-2 px-2.5 pt-3 pb-1.5">
           <span id={`${ids}-host`} className={GROUP_LABEL}>
             Floti host
           </span>
           {host.choice === undefined ? (
-            <span data-settings-host-name className="min-w-0 truncate font-mono text-[10.5px] text-fg-muted" title={host.name}>
+            <span data-settings-host-name className="min-w-0 truncate font-mono text-meta text-fg-muted" title={host.name}>
               {host.name}
             </span>
           ) : (

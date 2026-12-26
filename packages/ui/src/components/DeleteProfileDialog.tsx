@@ -43,7 +43,7 @@ export function DeleteProfileDialog({ name, onConfirm, onCancel }: DeleteProfile
     >
       <div className="flex flex-col gap-[10px] px-[18px] pt-4 pb-[14px]">
         <h2 className="text-[14px] leading-[1.4] font-medium text-fg">{message}</h2>
-        <p className="text-[12.5px] leading-[1.5] text-fg-muted">{DELETE_PROFILE_DETAIL}</p>
+        <p className="text-body text-fg-muted">{DELETE_PROFILE_DETAIL}</p>
         <footer className="mt-1 flex shrink-0 items-center justify-end gap-[6px]">
           <button
             ref={cancelRef}
@@ -51,7 +51,7 @@ export function DeleteProfileDialog({ name, onConfirm, onCancel }: DeleteProfile
             data-delete-profile-cancel
             onClick={onCancel}
             className={cn(
-              'rounded-well border border-border-strong px-3 py-1 text-[12px] font-medium text-fg',
+              'rounded-well border border-border-strong px-3 py-1 text-label text-fg',
               'transition-colors hover:bg-hover',
               // `:focus`, as ConfirmSessionDialog's Cancel: focus placed by
               // script is not visible focus to Chromium, and the button Enter
@@ -66,7 +66,7 @@ export function DeleteProfileDialog({ name, onConfirm, onCancel }: DeleteProfile
             data-delete-profile-confirm
             onClick={onConfirm}
             // Danger in the text and the hover wash, never a solid fill (DESIGN.md).
-            className="rounded-well border border-danger/50 px-3 py-1 text-[12px] font-medium text-danger transition-colors hover:bg-danger/10"
+            className="rounded-well border border-danger/50 px-3 py-1 text-label text-danger transition-colors hover:bg-danger/10"
           >
             Delete profile
           </button>

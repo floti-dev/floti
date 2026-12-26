@@ -66,7 +66,7 @@ function DetailText({ detail, folder }: { detail: string; folder: string | undef
   return (
     <>
       {detail.slice(0, at)}
-      <span data-confirm-folder className="font-mono text-[11.5px] text-fg [overflow-wrap:anywhere]">
+      <span data-confirm-folder className="font-mono text-meta text-fg [overflow-wrap:anywhere]">
         {folder}
       </span>
       {detail.slice(at + folder.length)}
@@ -95,7 +95,7 @@ function ChildList({ kind, items }: { kind: 'ends'; items: readonly ConfirmChild
         <li
           key={id}
           data-confirm-child={id}
-          className="flex h-[26px] items-center gap-2 rounded-raised bg-surface-raised px-2 text-[12.5px] text-fg"
+          className="flex h-[26px] items-center gap-2 rounded-raised bg-surface-raised px-2 text-body text-fg"
         >
           <ChildMarkIcon mark={mark} />
           <span className="max-w-[45%] shrink-0 truncate" title={name}>
@@ -107,14 +107,14 @@ function ChildList({ kind, items }: { kind: 'ends'; items: readonly ConfirmChild
           <span
             data-confirm-child-meta
             title={meta}
-            className="ml-auto min-w-0 truncate text-right font-mono text-[11px] text-fg-subtle"
+            className="ml-auto min-w-0 truncate text-right font-mono text-meta text-fg-subtle"
           >
             {meta}
           </span>
         </li>
       ))}
       {rest > 0 && (
-        <li className="px-2 text-[11px] text-fg-subtle">
+        <li className="px-2 text-meta text-fg-subtle">
           and {rest} more session{rest === 1 ? '' : 's'}
         </li>
       )}
@@ -186,14 +186,14 @@ export function ConfirmSessionDialog({
         <h2 className="text-[14px] leading-[1.4] font-medium text-fg">{message}</h2>
 
         {detail !== null && (
-          <p className="text-[12.5px] leading-[1.5] text-fg-muted">
+          <p className="text-body text-fg-muted">
             <DetailText detail={detail} folder={folder} />
           </p>
         )}
 
         {ends.length > 0 && <ChildList kind="ends" items={ends} />}
         {outlives.length > 0 && (
-          <p data-confirm-outlives className="text-[12px] leading-[1.5] text-fg-muted">
+          <p data-confirm-outlives className="text-secondary text-fg-muted">
             {outlivesSentence(outlives)}
           </p>
         )}
@@ -201,12 +201,12 @@ export function ConfirmSessionDialog({
         {list && (
           <ul className="space-y-0.5 rounded-raised border border-border bg-surface-raised px-3 py-2">
             {listed.map((name) => (
-              <li key={name} className="truncate font-mono text-[11px] text-fg-muted" title={name}>
+              <li key={name} className="truncate font-mono text-meta text-fg-muted" title={name}>
                 {name}
               </li>
             ))}
             {rest > 0 && (
-              <li className="text-[11px] text-fg-subtle">
+              <li className="text-meta text-fg-subtle">
                 and {rest} more session{rest === 1 ? '' : 's'}
               </li>
             )}
@@ -220,7 +220,7 @@ export function ConfirmSessionDialog({
             data-confirm-cancel
             onClick={onCancel}
             className={cn(
-              'rounded-well border border-border-strong px-3 py-1 text-[12px] font-medium text-fg',
+              'rounded-well border border-border-strong px-3 py-1 text-label text-fg',
               'transition-colors hover:bg-hover',
               // `:focus`, not the global `:focus-visible`. Focus is placed here
               // by script when the dialog opens, and Chromium does not count
@@ -241,7 +241,7 @@ export function ConfirmSessionDialog({
               type="button"
               data-confirm-keep
               onClick={onKeep}
-              className="rounded-well border border-border-strong px-3 py-1 text-[12px] font-medium text-fg transition-colors hover:bg-hover"
+              className="rounded-well border border-border-strong px-3 py-1 text-label text-fg transition-colors hover:bg-hover"
             >
               {keepLabel}
             </button>
@@ -251,7 +251,7 @@ export function ConfirmSessionDialog({
             data-confirm-accept={confirmTone}
             onClick={onConfirm}
             className={cn(
-              'rounded-well border px-3 py-1 text-[12px] font-medium transition-colors',
+              'rounded-well border px-3 py-1 text-label transition-colors',
               // Danger is carried by the text and the hover wash, not by a
               // solid fill: the accent never solid-fills anything and neither
               // does this (DESIGN.md). An answer that ends nothing is the

@@ -17,7 +17,7 @@ import { WarnIcon } from './icons'
  */
 export function LaunchSentence({ parts }: { parts: readonly SentencePart[] }): JSX.Element {
   return (
-    <p data-launch-sentence className="text-[11.5px] leading-[1.55] text-fg-subtle [overflow-wrap:anywhere]">
+    <p data-launch-sentence className="text-secondary text-fg-subtle [overflow-wrap:anywhere]">
       {parts.map((part, index) =>
         part.mono ? (
           <span key={index} className="font-mono text-fg-muted">
@@ -47,7 +47,7 @@ export function LaunchSentence({ parts }: { parts: readonly SentencePart[] }): J
 export function RunningHere({ sessions }: { sessions: readonly LiveSession[] }): JSX.Element | null {
   if (sessions.length === 0) return null
   return (
-    <p role="note" className="flex items-start gap-1.5 text-[11.5px] leading-[1.55] text-warn">
+    <p role="note" className="flex items-start gap-1.5 text-secondary text-warn">
       <WarnIcon width={12} height={12} className="mt-[3px] shrink-0" />
       <span className="min-w-0">
         Already running here:{' '}

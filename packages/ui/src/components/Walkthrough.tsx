@@ -36,7 +36,7 @@ import {
 /** How many steps there are. */
 export const WALKTHROUGH_STEP_COUNT = 5
 
-const ghostButton = 'rounded-well px-2 py-1.5 text-[12px] text-fg-muted transition-colors hover:text-fg'
+const ghostButton = 'rounded-well px-2 py-1.5 text-secondary text-fg-muted transition-colors hover:text-fg'
 
 /** The column every step is drawn in, with its step label, progress and foot. */
 function StepFrame({
@@ -83,7 +83,7 @@ function StepFrame({
       >
         {title}
       </h1>
-      {lead !== undefined && <p className="mb-4 text-[13px] text-fg-muted">{lead}</p>}
+      {lead !== undefined && <p className="mb-4 text-body text-fg-muted">{lead}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
       <div className="mt-auto flex items-center gap-2 pt-4">{foot}</div>
     </section>
@@ -161,8 +161,8 @@ function Row({
       <div className="flex items-center gap-2.5">
         <span className="shrink-0 text-fg-subtle">{icon}</span>
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[12.5px] font-medium text-fg">{name}</span>
-          {detail !== null && <span className="truncate font-mono text-[11px] text-fg-subtle">{detail}</span>}
+          <span className="truncate text-control text-fg">{name}</span>
+          {detail !== null && <span className="truncate font-mono text-meta text-fg-subtle">{detail}</span>}
         </span>
         <span className="flex shrink-0 items-center gap-1.5">{end}</span>
       </div>
@@ -212,11 +212,11 @@ function Option({
         {on && <span className="size-[7px] rounded-full bg-accent" />}
       </span>
       <span className="flex min-w-0 flex-col">
-        <span className="text-[12.5px] font-medium text-fg">
+        <span className="text-control text-fg">
           {title}
-          {marker !== undefined && <span className="ml-1.5 text-[10.5px] font-normal text-fg-subtle">{marker}</span>}
+          {marker !== undefined && <span className="ml-1.5 text-meta font-normal text-fg-subtle">{marker}</span>}
         </span>
-        {detail !== undefined && <span className="text-[12px] leading-[1.45] text-fg-muted">{detail}</span>}
+        {detail !== undefined && <span className="text-secondary text-fg-muted">{detail}</span>}
       </span>
     </button>
   )
@@ -228,7 +228,7 @@ function Problems({ problems }: { problems: readonly string[] }): JSX.Element | 
     <ul
       role="alert"
       data-walkthrough-problems
-      className="rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger"
+      className="rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-secondary text-danger"
     >
       {problems.map((problem) => (
         <li key={problem}>{problem}</li>
@@ -257,7 +257,7 @@ export function WelcomeStep({ onSkipSetup, onGetStarted }: WelcomeStepProps): JS
       }
       foot={<Foot skip="Skip setup" onSkip={onSkipSetup} primary="Get started" onPrimary={onGetStarted} />}
     >
-      <p className="text-[13px] text-fg-muted">
+      <p className="text-body text-fg-muted">
         Run coding sessions side by side, on this PC or another.
       </p>
     </StepFrame>
@@ -326,7 +326,7 @@ function CommandLine({
     <div className="mt-2 ml-[24px] flex items-center gap-1.5">
       <code
         data-walkthrough-command
-        className="min-w-0 flex-1 truncate rounded-well border border-border bg-surface-sunken px-2.5 py-1.5 font-mono text-[11.5px] text-fg select-text"
+        className="min-w-0 flex-1 truncate rounded-well border border-border bg-surface-sunken px-2.5 py-1.5 font-mono text-meta text-fg select-text"
         title={text}
       >
         {text}
@@ -410,7 +410,7 @@ export function AgentsStep({
       foot={<Foot onSkip={onSkip} onBack={onBack} primary="Continue" onPrimary={onContinue} extra={checkAgain} />}
     >
       {agents === null ? (
-        <p data-walkthrough-agents-pending className="text-[12px] text-fg-subtle">
+        <p data-walkthrough-agents-pending className="text-secondary text-fg-subtle">
           {error === null ? 'Looking…' : `Unknown: ${error}`}
         </p>
       ) : (
@@ -442,7 +442,7 @@ export function AgentsStep({
             ))}
           </Rows>
           {locateProblem !== null && (
-            <p role="alert" data-walkthrough-locate-problem className="mt-2 text-[12px] text-warn">
+            <p role="alert" data-walkthrough-locate-problem className="mt-2 text-secondary text-warn">
               {locateProblem}
             </p>
           )}
@@ -542,7 +542,7 @@ export function HostStep({
           </Rows>
         )}
         <div className="flex items-center gap-1.5">
-          <span className="flex-1 text-[11.5px] text-fg-subtle">Run sessions on a server or another PC.</span>
+          <span className="flex-1 text-meta text-fg-subtle">Run sessions on a server or another PC.</span>
           <button
             type="button"
             data-walkthrough-add-host
@@ -628,7 +628,7 @@ function PathField({
           value={path}
           title={path}
           aria-label={label}
-          className={cn(dialogInput, 'min-w-0 flex-1 font-mono text-[11px] text-fg-muted')}
+          className={cn(dialogInput, 'min-w-0 flex-1 font-mono text-meta text-fg-muted')}
         />
         <button type="button" onClick={onChoose} className={cn(secondaryButton, 'shrink-0')}>
           Choose…
@@ -706,7 +706,7 @@ export function WorkspaceStep(props: WorkspaceStepProps): JSX.Element {
                     className="flex items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
                   >
                     <FolderIcon width={13} height={13} className="shrink-0 text-fg-subtle" />
-                    <span className="min-w-0 truncate font-mono text-[11px] text-fg-muted">{path}</span>
+                    <span className="min-w-0 truncate font-mono text-meta text-fg-muted">{path}</span>
                   </div>
                 ))}
               </Rows>
@@ -769,13 +769,13 @@ export function TourStep({ onSkip, onBack, onContinue }: TourStepProps): JSX.Ele
           <li key={place.key} data-walkthrough-tour={place.key} className="flex items-start gap-2.5 py-[7px]">
             <span className="mt-[2px] shrink-0 text-fg-subtle">{place.icon}</span>
             <span className="flex min-w-0 flex-col">
-              <span className="text-[12.5px] font-medium text-fg">
+              <span className="text-control text-fg">
                 {place.name}
                 {place.keys !== undefined && (
-                  <span className="ml-1.5 font-mono text-[11px] font-normal text-fg-subtle">{place.keys}</span>
+                  <span className="ml-1.5 font-mono text-meta font-normal text-fg-subtle">{place.keys}</span>
                 )}
               </span>
-              <span className="text-[11.5px] leading-[1.45] text-fg-muted">{place.what}</span>
+              <span className="text-secondary text-fg-muted">{place.what}</span>
             </span>
           </li>
         ))}

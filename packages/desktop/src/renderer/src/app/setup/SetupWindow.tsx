@@ -109,7 +109,7 @@ export function SetupWindow({ bridge, hostStep }: SetupWindowProps): JSX.Element
 
   const body =
     step === null ? (
-      <p data-walkthrough-loading className="text-[12px] text-fg-subtle">
+      <p data-walkthrough-loading className="text-secondary text-fg-subtle">
         {readError === null ? 'Looking…' : `Unknown: ${readError}`}
       </p>
     ) : step === 1 ? (

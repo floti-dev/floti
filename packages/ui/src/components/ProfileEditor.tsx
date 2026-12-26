@@ -386,7 +386,7 @@ export function ProfileEditor({
         {problems.length > 0 && (
           <ul
             role="alert"
-            className="mb-4 rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger"
+            className="mb-4 rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-secondary text-danger"
           >
             {problems.map((problem) => (
               <li key={problem}>{problem}</li>
@@ -411,7 +411,7 @@ export function ProfileEditor({
               aria-label="Folder"
               onChange={(e) => setRoot(e.target.value)}
               spellCheck={false}
-              className={cn(inputClass, 'font-mono text-[11px] text-fg-muted')}
+              className={cn(inputClass, 'font-mono text-meta text-fg-muted')}
             />
           </Field>
         </div>
@@ -424,7 +424,7 @@ export function ProfileEditor({
             at 1280x820. Both fieldsets here take it. */}
         <fieldset className="mt-4 min-w-0">
           <legend className={labelClass}>Projects</legend>
-          <p className="mt-1.5 mb-2 text-[11px] leading-[1.55] text-fg-muted">
+          <p className="mt-1.5 mb-2 text-meta leading-[1.5] text-fg-muted">
             <strong className="font-medium text-fg">Tools</strong> adds a project&rsquo;s
             skills, commands and roles.{' '}
             <strong className="font-medium text-fg">Files</strong> lets the session read
@@ -437,18 +437,18 @@ export function ProfileEditor({
             placeholder="Filter projects"
             spellCheck={false}
             aria-label="Filter projects"
-            className={cn(inputClass, 'h-[26px] text-[11.5px]')}
+            className={cn(inputClass, 'h-[26px] text-meta')}
           />
 
           <div className="mt-2 overflow-hidden rounded-raised border border-border">
             <div className="flex items-center bg-surface-raised px-3 py-1.5">
-              <span className={cn(labelClass, 'flex-1 text-[9px]')}>Project</span>
-              <span className={cn(labelClass, 'w-[70px] text-center text-[9px]')}>Tools</span>
-              <span className={cn(labelClass, 'w-[70px] text-center text-[9px]')}>Files</span>
+              <span className={cn(labelClass, 'flex-1 text-meta')}>Project</span>
+              <span className={cn(labelClass, 'w-[70px] text-center text-meta')}>Tools</span>
+              <span className={cn(labelClass, 'w-[70px] text-center text-meta')}>Files</span>
             </div>
             <div className="max-h-56 overflow-y-auto">
               {visible.length === 0 ? (
-                <p className="border-t border-border px-3 py-6 text-center text-[12px] text-fg-subtle">
+                <p className="border-t border-border px-3 py-6 text-center text-secondary text-fg-subtle">
                   No projects match.
                 </p>
               ) : (
@@ -459,16 +459,16 @@ export function ProfileEditor({
                   >
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-[7px]">
-                        <span className="min-w-0 truncate text-[12px] text-fg">
+                        <span className="min-w-0 truncate text-secondary text-fg">
                           {project.name}
                         </span>
                         {project.kind === 'workspace' && (
-                          <span className="shrink-0 rounded-full bg-accent-soft px-[7px] py-px text-[8.5px] tracking-[.05em] text-accent-text uppercase">
+                          <span className="shrink-0 rounded-full bg-accent-soft px-[7px] py-px text-meta text-accent-text uppercase">
                             workspace root
                           </span>
                         )}
                       </span>
-                      <span className="block truncate font-mono text-[9.5px] text-fg-subtle">
+                      <span className="block truncate font-mono text-meta text-fg-subtle">
                         {project.path}
                       </span>
                     </span>
@@ -593,8 +593,8 @@ export function ProfileEditor({
             />
           </span>
           <span className="min-w-0">
-            <span className="block text-[12px] text-fg">Let sessions start other agents</span>
-            <span className="mt-[3px] block text-[10px] text-fg-subtle">
+            <span className="block text-secondary text-fg">Let sessions start other agents</span>
+            <span className="mt-[3px] block text-meta text-fg-subtle">
               Only while it is on in Settings › Tools.
             </span>
           </span>
@@ -609,8 +609,8 @@ export function ProfileEditor({
             />
           </span>
           <span className="min-w-0">
-            <span className="block text-[12px] text-fg">Remote Control</span>
-            <span className="mt-[3px] block text-[10px] text-fg-subtle">
+            <span className="block text-secondary text-fg">Remote Control</span>
+            <span className="mt-[3px] block text-meta text-fg-subtle">
               The agents they start get it too.
             </span>
           </span>
@@ -631,7 +631,7 @@ export function ProfileEditor({
         {claude && (
           <fieldset className="mt-4 min-w-0">
             <legend className={labelClass}>MCP servers</legend>
-            <p className="mt-1.5 mb-2 text-[11px] leading-[1.55] text-fg-muted">
+            <p className="mt-1.5 mb-2 text-meta leading-[1.5] text-fg-muted">
               Saved with the profile. It does not change which servers start.
             </p>
 
@@ -639,7 +639,7 @@ export function ProfileEditor({
               {serversUnlisted.length + predictedServers.length === 0 ? (
                 <p
                   data-mcp-empty
-                  className="px-3 py-5 text-center text-[11.5px] text-fg-subtle"
+                  className="px-3 py-5 text-center text-meta text-fg-subtle"
                 >
                   {settled
                     ? 'No MCP servers are configured for this folder.'
@@ -657,7 +657,7 @@ export function ProfileEditor({
                       {settled && (
                         <span
                           data-mcp-unresolved={server}
-                          className="shrink-0 rounded-sm border border-warn/40 px-1 text-[8.5px] tracking-[.05em] text-warn uppercase"
+                          className="shrink-0 rounded-sm border border-warn/40 px-1 text-meta text-warn uppercase"
                         >
                           not found
                         </span>
@@ -671,7 +671,7 @@ export function ProfileEditor({
                       checked={mcp.includes(server.name)}
                       onToggle={() => toggleServer(server.name)}
                     >
-                      <span className="shrink-0 rounded-full bg-accent-soft px-[7px] py-px text-[8.5px] tracking-[.05em] text-accent-text uppercase">
+                      <span className="shrink-0 rounded-full bg-accent-soft px-[7px] py-px text-meta text-accent-text uppercase">
                         {server.scope}
                       </span>
                     </ServerRow>
@@ -682,7 +682,7 @@ export function ProfileEditor({
             {/* Only where the box has rows in it - the empty box carries the
                 same sentence itself, and two of them is one too many. */}
             {serverNote !== null && serversUnlisted.length + predictedServers.length > 0 && (
-              <p className={cn('mt-[5px] text-[10px]', serverNote.tone)}>{serverNote.text}</p>
+              <p className={cn('mt-[5px] text-meta', serverNote.tone)}>{serverNote.text}</p>
             )}
           </fieldset>
         )}
@@ -693,7 +693,7 @@ export function ProfileEditor({
           <button
             type="button"
             onClick={onDelete}
-            className="rounded-well border border-danger/45 px-3 py-1.5 text-[12px] text-danger transition-colors hover:bg-danger/10"
+            className="rounded-well border border-danger/45 px-3 py-1.5 text-secondary text-danger transition-colors hover:bg-danger/10"
           >
             Delete profile
           </button>
@@ -702,7 +702,7 @@ export function ProfileEditor({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-well border border-border-strong px-3.5 py-1.5 text-[12px] text-fg transition-colors hover:bg-hover"
+          className="rounded-well border border-border-strong px-3.5 py-1.5 text-secondary text-fg transition-colors hover:bg-hover"
         >
           Cancel
         </button>
@@ -711,7 +711,7 @@ export function ProfileEditor({
           onClick={submit}
           disabled={saving}
           className={cn(
-            'rounded-well border border-accent px-3.5 py-1.5 text-[12px] font-medium text-accent-text transition-colors',
+            'rounded-well border border-accent px-3.5 py-1.5 text-label text-accent-text transition-colors',
             saving ? 'cursor-default opacity-60' : 'hover:bg-accent-soft active:bg-active'
           )}
         >
@@ -725,13 +725,13 @@ export function ProfileEditor({
 }
 
 const inputClass = cn(
-  'h-[30px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-[12.5px]',
+  'h-[30px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-body',
   'text-fg placeholder:text-fg-subtle select-text',
   'transition-colors hover:border-border-strong focus:border-accent focus:outline-none'
 )
 
 const labelClass =
-  'block text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
+  'block text-label text-fg-subtle uppercase'
 
 /**
  * Why a picker is empty, when the reason is not "nothing resolves here".
@@ -773,7 +773,7 @@ function ServerRow({
   return (
     <label className="flex items-center gap-[9px] border-b border-border px-3 py-[7px] transition-colors last:border-b-0 hover:bg-hover">
       <Checkbox checked={checked} onChange={onToggle} label={`MCP server ${name}`} />
-      <span className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-fg">{name}</span>
+      <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg">{name}</span>
       {children}
     </label>
   )
@@ -795,7 +795,7 @@ function Field({
       <span className={cn(labelClass, 'mb-1.5')}>{label}</span>
       {children}
       {hint !== undefined && (
-        <span className="mt-[5px] block text-[10px] text-fg-subtle">{hint}</span>
+        <span className="mt-[5px] block text-meta text-fg-subtle">{hint}</span>
       )}
     </label>
   )

@@ -420,7 +420,7 @@ export function NewSessionDialog({
           className="min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-fg-subtle focus:outline-none"
         />
         {hosts !== undefined && hosts.length > 1 ? (
-          <span className="flex shrink-0 items-center gap-2 text-[11.5px] text-fg-subtle">
+          <span className="flex shrink-0 items-center gap-2 text-meta text-fg-subtle">
             Start a session on
             <span
               role="radiogroup"
@@ -438,8 +438,8 @@ export function NewSessionDialog({
                     if (each.id !== host) onHostChange?.(each.id)
                   }}
                   className={cn(
-                    'rounded-raised px-2 py-0.5 text-[11.5px] transition-colors',
-                    each.remote && 'font-mono text-[11px]',
+                    'rounded-raised px-2 py-0.5 text-meta transition-colors',
+                    each.remote && 'font-mono text-meta',
                     each.id === host ? SEGMENT_ON : 'text-fg-muted hover:text-fg'
                   )}
                 >
@@ -449,7 +449,7 @@ export function NewSessionDialog({
             </span>
           </span>
         ) : (
-          <span className="shrink-0 text-[11.5px] text-fg-subtle">Start a session in…</span>
+          <span className="shrink-0 text-meta text-fg-subtle">Start a session in…</span>
         )}
       </header>
 
@@ -488,14 +488,14 @@ export function NewSessionDialog({
           )
         )}
         {rows.length === 0 && (
-          <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">
+          <p className="px-2.5 pt-1 pb-3 text-secondary text-fg-muted">
             {projects.length === 0
               ? 'No folders yet. Add one to scan from the sidebar.'
               : `No folders match “${query.trim()}”.`}
           </p>
         )}
         {matches.length > shown.length && (
-          <p className="px-2.5 pt-1 pb-2 text-[11px] text-fg-subtle">
+          <p className="px-2.5 pt-1 pb-2 text-meta text-fg-subtle">
             {matches.length - shown.length} more
           </p>
         )}
@@ -503,7 +503,7 @@ export function NewSessionDialog({
 
       <div className="flex shrink-0 flex-col gap-2.5 border-t border-border bg-surface px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`${ids}-agent`} className="w-[52px] text-[12px] text-fg-subtle">
+          <label htmlFor={`${ids}-agent`} className="w-[52px] text-secondary text-fg-subtle">
             Role
           </label>
           <AgentPicker
@@ -515,7 +515,7 @@ export function NewSessionDialog({
           />
           {!plain && (
             <>
-              <label htmlFor={`${ids}-profile`} className="ml-2.5 text-[12px] text-fg-subtle">
+              <label htmlFor={`${ids}-profile`} className="ml-2.5 text-secondary text-fg-subtle">
                 Profile
               </label>
               <Picker
@@ -538,7 +538,7 @@ export function NewSessionDialog({
           )}
         </div>
         {dropped !== null && (
-          <p data-agent-dropped className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-muted">
+          <p data-agent-dropped className="-mt-1 pl-[60px] text-meta leading-[1.5] text-fg-muted">
             {hostName} has no role called {dropped}.
           </p>
         )}
@@ -546,7 +546,7 @@ export function NewSessionDialog({
             Profile it outgrows the dialog and wraps apart from its label. */}
         {launch.backends.length > 1 && (
           <div className="flex items-center gap-2">
-            <label htmlFor={`${ids}-backend`} className="w-[52px] text-[12px] text-fg-subtle">
+            <label htmlFor={`${ids}-backend`} className="w-[52px] text-secondary text-fg-subtle">
               Program
             </label>
             <BackendPicker
@@ -559,12 +559,12 @@ export function NewSessionDialog({
           </div>
         )}
         {plain ? (
-          <p data-plain-tab className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-subtle">
+          <p data-plain-tab className="-mt-1 pl-[60px] text-meta leading-[1.5] text-fg-subtle">
             {PLAIN_TAB_NOTE}
           </p>
         ) : (
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor={`${ids}-model`} className="w-[52px] text-[12px] text-fg-subtle">
+          <label htmlFor={`${ids}-model`} className="w-[52px] text-secondary text-fg-subtle">
             Model
           </label>
           <Picker
@@ -582,7 +582,7 @@ export function NewSessionDialog({
               </option>
             ))}
           </Picker>
-          <label htmlFor={`${ids}-effort`} className="ml-2.5 text-[12px] text-fg-subtle">
+          <label htmlFor={`${ids}-effort`} className="ml-2.5 text-secondary text-fg-subtle">
             Effort
           </label>
           <Picker
@@ -603,7 +603,7 @@ export function NewSessionDialog({
               </option>
             ))}
           </Picker>
-          <label htmlFor={`${ids}-mode`} className="ml-2.5 text-[12px] text-fg-subtle">
+          <label htmlFor={`${ids}-mode`} className="ml-2.5 text-secondary text-fg-subtle">
             Permissions
           </label>
           <Picker
@@ -624,19 +624,19 @@ export function NewSessionDialog({
         </div>
         )}
         {note !== null && (
-          <p data-agent-note className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-subtle">
+          <p data-agent-note className="-mt-1 pl-[60px] text-meta leading-[1.5] text-fg-subtle">
             {note}
           </p>
         )}
         {sandboxLine !== null && (
-          <p data-sandbox-note className="-mt-1 pl-[60px] text-[10.5px] leading-[1.5] text-fg-subtle">
+          <p data-sandbox-note className="-mt-1 pl-[60px] text-meta leading-[1.5] text-fg-subtle">
             {sandboxLine}
           </p>
         )}
 
         {sentence !== null && <LaunchSentence parts={sentence} />}
         {refused !== null && (
-          <p data-launch-refused role="alert" className="text-[11.5px] leading-[1.55] text-danger">
+          <p data-launch-refused role="alert" className="text-secondary text-danger">
             {refused}
           </p>
         )}
@@ -644,13 +644,13 @@ export function NewSessionDialog({
         <RunningHere sessions={here} />
 
         {error !== null && (
-          <p role="alert" className="text-[11.5px] leading-[1.55] text-danger">
+          <p role="alert" className="text-secondary text-danger">
             {error}
           </p>
         )}
       </div>
 
-      <footer className="flex h-[34px] shrink-0 items-center gap-1 border-t border-border bg-surface px-2.5 text-[11px] text-fg-subtle">
+      <footer className="flex h-[34px] shrink-0 items-center gap-1 border-t border-border bg-surface px-2.5 text-meta text-fg-subtle">
         <KeyButton keys="↵" onClick={() => start(false)} disabled={busy || selected === null || refused !== null}>
           {busy ? 'Starting…' : 'Start'}
         </KeyButton>
@@ -714,7 +714,7 @@ export function BackendPicker({
 }
 
 /** The caps label (DESIGN.md "Section labels"). */
-const CAPS = 'text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase'
+const CAPS = 'text-label text-fg-subtle uppercase'
 
 /**
  * A row is chosen with the pointer without taking focus from the field, so the
@@ -760,7 +760,7 @@ function ProjectOption({
         <span aria-hidden className="absolute top-[9px] bottom-[9px] left-0 w-[2px] rounded-full bg-accent" />
       )}
       <Icon width={15} height={15} className="shrink-0 text-fg-muted" />
-      <span className="min-w-[150px] shrink-0 truncate text-[13px] text-fg">
+      <span className="min-w-[150px] shrink-0 truncate text-body text-fg">
         {hit === null ? (
           project.name
         ) : (
@@ -771,11 +771,11 @@ function ProjectOption({
           </>
         )}
       </span>
-      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-subtle">
+      <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg-subtle">
         {homePath(project.path, home)}
       </span>
       {running > 0 && (
-        <span className="shrink-0 text-[11.5px] text-accent-text">{running} running</span>
+        <span className="shrink-0 text-meta text-accent-text">{running} running</span>
       )}
     </div>
   )
@@ -816,10 +816,10 @@ function ResumeOption({
         <span aria-hidden className="absolute top-[8px] bottom-[8px] left-0 w-[2px] rounded-full bg-accent" />
       )}
       <HistoryIcon width={14} height={14} className="shrink-0 text-fg-subtle" />
-      <span className={cn('min-w-0 flex-1 truncate text-[12.5px]', highlighted ? 'text-fg' : 'text-fg-muted')}>
+      <span className={cn('min-w-0 flex-1 truncate text-body', highlighted ? 'text-fg' : 'text-fg-muted')}>
         {title}
       </span>
-      <span className="shrink-0 text-[11.5px] text-fg-subtle" title={formatMoment(session.lastAt)}>
+      <span className="shrink-0 text-meta text-fg-subtle" title={formatMoment(session.lastAt)}>
         {formatAge(session.lastAt, now)}
       </span>
     </div>

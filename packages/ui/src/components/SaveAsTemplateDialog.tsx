@@ -131,7 +131,7 @@ export function SaveAsTemplateDialog({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
-        <p className="text-[11px] leading-[1.55] text-fg-muted">
+        <p className="text-meta leading-[1.5] text-fg-muted">
           Copies what you tick into a new template.
         </p>
 
@@ -148,14 +148,14 @@ export function SaveAsTemplateDialog({
               data-save-template-dir
               aria-label="Folder"
               placeholder="Choose a folder…"
-              className={cn(INPUT, 'min-w-0 flex-1 font-mono text-[11px] text-fg-muted')}
+              className={cn(INPUT, 'min-w-0 flex-1 font-mono text-meta text-fg-muted')}
             />
             {onChooseDir !== undefined && (
               <button
                 type="button"
                 data-save-template-choose
                 onClick={onChooseDir}
-                className="h-[30px] shrink-0 rounded-well border border-border-strong px-2.5 text-[12px] text-fg transition-colors hover:bg-hover"
+                className="h-[30px] shrink-0 rounded-well border border-border-strong px-2.5 text-secondary text-fg transition-colors hover:bg-hover"
               >
                 Choose…
               </button>
@@ -172,7 +172,7 @@ export function SaveAsTemplateDialog({
             data-save-template-name
             aria-label="Template folder name"
             placeholder="e.g. client-work"
-            className={cn(INPUT, 'font-mono text-[11.5px]')}
+            className={cn(INPUT, 'font-mono text-meta')}
           />
         </label>
 
@@ -203,7 +203,7 @@ export function SaveAsTemplateDialog({
         <div className="mt-4">
           <div className="mb-1.5 flex items-baseline gap-2">
             <span className={LABEL}>What gets copied</span>
-            <p data-save-template-total className="text-[10.5px] text-fg-muted tabular-nums">
+            <p data-save-template-total className="text-meta text-fg-muted tabular-nums">
               {preview === null
                 ? 'reading…'
                 : `${truncated ? 'more than ' : ''}${fileCount} ${fileCount === 1 ? 'file' : 'files'} · ${formatBytes(totalBytes)}`}
@@ -212,9 +212,9 @@ export function SaveAsTemplateDialog({
 
           <div className="rounded-raised border border-border bg-surface-sunken px-1.5 py-1.5">
             {preview === null ? (
-              <p className="px-1.5 py-1 text-[11.5px] text-fg-subtle">Reading the folder…</p>
+              <p className="px-1.5 py-1 text-meta text-fg-subtle">Reading the folder…</p>
             ) : entries.length === 0 ? (
-              <p className="px-1.5 py-1 text-[11.5px] text-fg-subtle">This folder is empty.</p>
+              <p className="px-1.5 py-1 text-meta text-fg-subtle">This folder is empty.</p>
             ) : (
               <ul data-save-template-entries>
                 {entries.map((entry) => {
@@ -248,7 +248,7 @@ export function SaveAsTemplateDialog({
                         )}
                         <span
                           className={cn(
-                            'min-w-0 flex-1 truncate font-mono text-[11px]',
+                            'min-w-0 flex-1 truncate font-mono text-meta',
                             locked ? 'text-fg-subtle' : 'text-fg'
                           )}
                         >
@@ -256,11 +256,11 @@ export function SaveAsTemplateDialog({
                           {entry.directory && '/'}
                         </span>
                         {locked ? (
-                          <span className="shrink-0 truncate text-[10px] text-fg-subtle">
+                          <span className="shrink-0 truncate text-meta text-fg-subtle">
                             not copied: {entry.link ? 'a link' : entry.refused}
                           </span>
                         ) : (
-                          <span className="shrink-0 font-mono text-[10px] text-fg-subtle tabular-nums">
+                          <span className="shrink-0 font-mono text-meta text-fg-subtle tabular-nums">
                             {entry.truncated ? '50,000+' : entry.fileCount}
                             {entry.fileCount === 1 ? ' file' : ' files'} ·{' '}
                             {formatBytes(entry.bytes)}
@@ -275,10 +275,10 @@ export function SaveAsTemplateDialog({
           </div>
 
           {preview !== null && preview.note !== '' && (
-            <p className="mt-2 text-[11px] leading-[1.55] text-fg-subtle">{preview.note}</p>
+            <p className="mt-2 text-meta leading-[1.5] text-fg-subtle">{preview.note}</p>
           )}
           {(preview?.problems ?? []).length > 0 && (
-            <ul data-save-template-warnings className="mt-1.5 space-y-0.5 text-[10.5px] text-warn">
+            <ul data-save-template-warnings className="mt-1.5 space-y-0.5 text-meta text-warn">
               {preview?.problems.map((problem) => (
                 <li key={problem}>{problem}</li>
               ))}
@@ -290,7 +290,7 @@ export function SaveAsTemplateDialog({
           <ul
             role="alert"
             data-save-template-problems
-            className="mt-4 rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger"
+            className="mt-4 rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-secondary text-danger"
           >
             {problems.map((problem) => (
               <li key={problem}>{problem}</li>
@@ -304,7 +304,7 @@ export function SaveAsTemplateDialog({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-well border border-border-strong px-3.5 py-1.5 text-[12px] text-fg transition-colors hover:bg-hover"
+          className="rounded-well border border-border-strong px-3.5 py-1.5 text-secondary text-fg transition-colors hover:bg-hover"
         >
           Cancel
         </button>
@@ -316,7 +316,7 @@ export function SaveAsTemplateDialog({
             onSave({ name: name.trim(), label, description, include: chosen })
           }
           className={cn(
-            'rounded-well border px-3.5 py-1.5 text-[12px] font-medium transition-colors',
+            'rounded-well border px-3.5 py-1.5 text-label transition-colors',
             ready
               ? 'border-accent text-accent-text hover:bg-accent-soft'
               : 'cursor-default border-border text-fg-subtle opacity-60'
@@ -331,9 +331,9 @@ export function SaveAsTemplateDialog({
 
 /** The sunken-well field, matching `ProfileEditor`'s `inputClass`. */
 const INPUT = cn(
-  'h-[30px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-[12.5px]',
+  'h-[30px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-body',
   'text-fg placeholder:text-fg-subtle select-text',
   'transition-colors hover:border-border-strong focus:border-accent focus:outline-none'
 )
 
-const LABEL = 'block text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
+const LABEL = 'block text-label text-fg-subtle uppercase'

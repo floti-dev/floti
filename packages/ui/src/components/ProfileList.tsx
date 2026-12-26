@@ -121,13 +121,13 @@ export function ProfileList({
       {host !== undefined && (
         <div
           data-profile-host-header={host.id}
-          className="group/host mx-1.5 mt-1.5 flex h-6 items-center gap-1.5 rounded-raised pr-1 pl-1.5 text-[11px] font-medium text-fg-muted"
+          className="group/host mx-1.5 mt-1.5 flex h-6 items-center gap-1.5 rounded-raised pr-1 pl-1.5 text-meta font-medium text-fg-muted"
         >
           <span
             aria-hidden
             className={cn('size-1.5 shrink-0 rounded-full border-[1.5px]', host.connected ? 'border-success' : 'border-warn')}
           />
-          <span className={cn('min-w-0 truncate', host.remote && 'font-mono text-[10.5px]')}>{host.name}</span>
+          <span className={cn('min-w-0 truncate', host.remote && 'font-mono text-meta')}>{host.name}</span>
           {!host.connected && <span className="shrink-0 font-normal text-warn">reconnecting</span>}
           <span className="flex-1" />
           <button
@@ -240,8 +240,8 @@ export function ProfileList({
                       className={cn('shrink-0', launching ? 'text-fg-subtle' : 'text-accent')}
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[12px] text-fg">{profile.name}</span>
-                      <span className="block truncate text-[9.5px] text-fg-subtle">
+                      <span className="block truncate text-secondary text-fg">{profile.name}</span>
+                      <span className="block truncate text-meta text-fg-subtle">
                         {launching ? 'Starting…' : summarise(profile)}
                       </span>
                     </span>
@@ -256,7 +256,7 @@ export function ProfileList({
                         It answers "which workspace does this launch into" -
                         the question a row of otherwise similar names raises. */}
                     {workspaceOf(profile, workspaces) !== null && (
-                      <span className="shrink-0 truncate rounded-full border border-border-strong px-[7px] py-px text-[8.5px] tracking-[.04em] text-fg-muted group-hover:opacity-0">
+                      <span className="shrink-0 truncate rounded-full border border-border-strong px-[7px] py-px text-meta text-fg-muted group-hover:opacity-0">
                         {workspaceOf(profile, workspaces)}
                       </span>
                     )}

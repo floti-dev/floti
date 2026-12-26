@@ -141,7 +141,7 @@ export function NewWorkspaceDialog({
           {host !== undefined && (
             <>
               {' on '}
-              <span data-workspace-host className="font-mono text-[13px]">
+              <span data-workspace-host className="font-mono text-code">
                 {host}
               </span>
             </>
@@ -160,7 +160,7 @@ export function NewWorkspaceDialog({
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
-        <p className="text-[11px] leading-[1.55] text-fg-muted">
+        <p className="text-meta leading-[1.5] text-fg-muted">
           {host === undefined
             ? 'A workspace groups your projects, settings and sessions in one folder.'
             : `The folder is on ${host}, and its sessions run there.`}
@@ -180,7 +180,7 @@ export function NewWorkspaceDialog({
               data-workspace-mode={candidate}
               onClick={() => chooseMode(candidate)}
               className={cn(
-                'flex-1 rounded-raised px-2.5 py-1 text-[12px] transition-colors',
+                'flex-1 rounded-raised px-2.5 py-1 text-secondary transition-colors',
                 mode === candidate
                   ? SEGMENT_ON
                   : 'text-fg-muted hover:text-fg'
@@ -195,7 +195,7 @@ export function NewWorkspaceDialog({
           <ul
             role="alert"
             data-workspace-problems
-            className="mt-4 rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger"
+            className="mt-4 rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-secondary text-danger"
           >
             {problems.map((problem) => (
               <li key={problem}>{problem}</li>
@@ -232,13 +232,13 @@ export function NewWorkspaceDialog({
                   aria-label={mode === 'new' ? 'Parent folder' : 'Folder'}
                   data-workspace-dir
                   placeholder="Choose a folder…"
-                  className={cn(inputClass, 'min-w-0 flex-1 font-mono text-[11px] text-fg-muted')}
+                  className={cn(inputClass, 'min-w-0 flex-1 font-mono text-meta text-fg-muted')}
                 />
                 <button
                   type="button"
                   data-workspace-choose
                   onClick={onChooseDir}
-                  className="h-[30px] shrink-0 rounded-well border border-border-strong px-2.5 text-[12px] text-fg transition-colors hover:bg-hover"
+                  className="h-[30px] shrink-0 rounded-well border border-border-strong px-2.5 text-secondary text-fg transition-colors hover:bg-hover"
                 >
                   Choose…
                 </button>
@@ -252,12 +252,12 @@ export function NewWorkspaceDialog({
                 aria-label={mode === 'new' ? `Parent folder on ${host}` : `Folder on ${host}`}
                 data-workspace-dir
                 placeholder={`A folder on ${host}`}
-                className={cn(inputClass, 'min-w-0 flex-1 font-mono text-[11px]')}
+                className={cn(inputClass, 'min-w-0 flex-1 font-mono text-meta')}
               />
             )}
           </span>
           {mode !== 'new' && (
-            <span className="mt-[5px] block text-[10px] text-fg-subtle">Nothing is moved or renamed.</span>
+            <span className="mt-[5px] block text-meta text-fg-subtle">Nothing is moved or renamed.</span>
           )}
         </label>
 
@@ -275,7 +275,7 @@ export function NewWorkspaceDialog({
                     type="button"
                     data-workspace-manage-templates
                     onClick={onManageTemplates}
-                    className="text-[11px] text-fg-muted transition-colors hover:text-accent-text"
+                    className="text-meta text-fg-muted transition-colors hover:text-accent-text"
                   >
                     Manage templates…
                   </button>
@@ -321,12 +321,12 @@ export function NewWorkspaceDialog({
                     <span className="min-w-0 flex-1">
                       <span
                         data-workspace-template-label
-                        className="block truncate text-[12px] leading-[15px] text-fg"
+                        className="block truncate text-secondary text-fg"
                       >
                         {choice.label}
                       </span>
                       {choice.description !== null && (
-                        <span className="mt-px block text-[11px] leading-[1.45] text-fg-muted">
+                        <span className="mt-px block text-meta leading-[1.5] text-fg-muted">
                           {choice.description}
                         </span>
                       )}
@@ -337,7 +337,7 @@ export function NewWorkspaceDialog({
             </div>
             {templatesDir !== undefined && templatesDir !== '' && (
               <span
-                className="mt-[5px] block truncate font-mono text-[10px] text-fg-subtle"
+                className="mt-[5px] block truncate font-mono text-meta text-fg-subtle"
                 title={templatesDir}
                 data-workspace-templates-dir
               >
@@ -345,7 +345,7 @@ export function NewWorkspaceDialog({
               </span>
             )}
             {templateProblems.length > 0 && (
-              <ul data-workspace-template-problems className="mt-1.5 space-y-0.5 text-[10.5px] text-warn">
+              <ul data-workspace-template-problems className="mt-1.5 space-y-0.5 text-meta text-warn">
                 {templateProblems.map((problem) => (
                   <li key={problem}>{problem}</li>
                 ))}
@@ -358,7 +358,7 @@ export function NewWorkspaceDialog({
           <span className={cn(labelClass, 'mb-1.5')}>Files Floti will create</span>
           <div className="rounded-raised border border-border bg-surface-sunken px-3 py-2.5">
             <p
-              className="truncate font-mono text-[11px] text-fg-muted"
+              className="truncate font-mono text-meta text-fg-muted"
               title={target}
               data-workspace-target
             >
@@ -368,16 +368,16 @@ export function NewWorkspaceDialog({
                 Before it answers the list is simply absent - a placeholder
                 three-line scaffold would be this component describing a layout
                 it does not know it is getting. */}
-            <ul data-workspace-written className="mt-2 space-y-0.5 font-mono text-[11px] text-fg-subtle">
+            <ul data-workspace-written className="mt-2 space-y-0.5 font-mono text-meta text-fg-subtle">
               {(preview?.entries ?? []).map((entry) => (
                 <li key={entry}>{entry}</li>
               ))}
             </ul>
             {preview !== null && preview.note !== '' && (
-              <p className="mt-2 text-[11px] leading-[1.55] text-fg-subtle">{preview.note}</p>
+              <p className="mt-2 text-meta leading-[1.5] text-fg-subtle">{preview.note}</p>
             )}
             {(preview?.problems ?? []).length > 0 && (
-              <ul className="mt-2 space-y-0.5 text-[11px] text-warn">
+              <ul className="mt-2 space-y-0.5 text-meta text-warn">
                 {preview?.problems.map((problem) => (
                   <li key={problem}>{problem}</li>
                 ))}
@@ -391,7 +391,7 @@ export function NewWorkspaceDialog({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-well border border-border-strong px-3.5 py-1.5 text-[12px] text-fg transition-colors hover:bg-hover"
+          className="rounded-well border border-border-strong px-3.5 py-1.5 text-secondary text-fg transition-colors hover:bg-hover"
         >
           Cancel
         </button>
@@ -403,7 +403,7 @@ export function NewWorkspaceDialog({
             onCreate({ mode, dir, name: trimmed, template })
           }
           className={cn(
-            'rounded-well border px-3.5 py-1.5 text-[12px] font-medium transition-colors',
+            'rounded-well border px-3.5 py-1.5 text-label transition-colors',
             ready && !busy
               ? 'border-accent text-accent-text hover:bg-accent-soft'
               : 'cursor-default border-border text-fg-subtle opacity-60'
@@ -417,9 +417,9 @@ export function NewWorkspaceDialog({
 }
 
 const inputClass = cn(
-  'h-[30px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-[12.5px]',
+  'h-[30px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-body',
   'text-fg placeholder:text-fg-subtle select-text',
   'focus:border-accent focus:outline-none'
 )
 
-const labelClass = 'block text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
+const labelClass = 'block text-label text-fg-subtle uppercase'

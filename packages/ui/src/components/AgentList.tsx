@@ -23,7 +23,7 @@ export interface AgentListProps {
   onNew?: (() => void) | undefined
 }
 
-const SECTION = 'flex items-center gap-1.5 px-2 pt-3 pb-1 text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
+const SECTION = 'flex items-center gap-1.5 px-2 pt-3 pb-1 text-label text-fg-subtle uppercase'
 const ROW = 'flex w-full min-w-0 flex-col gap-px rounded-raised px-2 py-row text-left transition-colors hover:bg-hover'
 
 /**
@@ -36,7 +36,7 @@ const ROW = 'flex w-full min-w-0 flex-col gap-px rounded-raised px-2 py-row text
 export function AgentList({ listing, error, hostName, remote, selected, onOpen, onAdd, onNew }: AgentListProps): JSX.Element {
   if (listing === null) {
     return (
-      <p data-agents-state className="px-3.5 py-2 text-[12px] leading-relaxed text-fg-subtle">
+      <p data-agents-state className="px-3.5 py-2 text-secondary leading-relaxed text-fg-subtle">
         {error ?? 'Reading the roles…'}
       </p>
     )
@@ -44,7 +44,7 @@ export function AgentList({ listing, error, hostName, remote, selected, onOpen, 
   return (
     <div data-agent-list className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
-        {error !== null && <p className="px-2 py-1.5 text-[11.5px] text-danger">{error}</p>}
+        {error !== null && <p className="px-2 py-1.5 text-meta text-danger">{error}</p>}
         {listing.agents.length === 0 && (
           <EmptyState
             size="list"
@@ -68,15 +68,15 @@ export function AgentList({ listing, error, hostName, remote, selected, onOpen, 
                 className={cn(ROW, selected === agent.name && 'bg-active hover:bg-active')}
               >
                 <span className="flex min-w-0 items-baseline gap-2">
-                  <span className="min-w-0 flex-1 truncate text-[12px] text-fg">{agent.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-secondary text-fg">{agent.name}</span>
                   {(agent.listedBackends[0] ?? agent.backends[0]) !== undefined && (
-                    <span className="shrink-0 font-mono text-[10px] text-fg-subtle">
+                    <span className="shrink-0 font-mono text-meta text-fg-subtle">
                       {agent.listedBackends[0] ?? agent.backends[0]}
                     </span>
                   )}
                 </span>
                 {agent.description !== '' && (
-                  <span className="block truncate text-[10.5px] text-fg-muted">{agent.description}</span>
+                  <span className="block truncate text-meta text-fg-muted">{agent.description}</span>
                 )}
               </button>
             </li>
@@ -93,8 +93,8 @@ export function AgentList({ listing, error, hostName, remote, selected, onOpen, 
                   onClick={() => onOpen(bad.name)}
                   className={cn(ROW, selected === bad.name && 'bg-active hover:bg-active')}
                 >
-                  <span className="block truncate font-mono text-[11px] text-fg">{bad.file}</span>
-                  <span className="line-clamp-2 text-[10.5px] leading-snug text-danger">
+                  <span className="block truncate font-mono text-meta text-fg">{bad.file}</span>
+                  <span className="line-clamp-2 text-meta leading-snug text-danger">
                     {bad.problems[0]?.message ?? bad.problem}
                   </span>
                 </button>
@@ -111,25 +111,25 @@ export function AgentList({ listing, error, hostName, remote, selected, onOpen, 
                 className="group flex min-w-0 flex-col gap-px rounded-raised px-2 py-row focus-within:bg-hover hover:bg-hover"
               >
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-[12px] text-fg-muted">{shipped.name}</span>
+                  <span className="min-w-0 flex-1 truncate text-secondary text-fg-muted">{shipped.name}</span>
                   {listing.readOnly === null && (
                     <button
                       type="button"
                       data-add-shipped={shipped.name}
                       onClick={() => onAdd(shipped.name)}
-                      className="shrink-0 rounded-well border border-border-strong px-[7px] py-px text-[10.5px] text-fg opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-hover"
+                      className="shrink-0 rounded-well border border-border-strong px-[7px] py-px text-meta text-fg opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-hover"
                     >
                       Add
                     </button>
                   )}
                 </span>
-                <span className="block truncate text-[10.5px] text-fg-subtle">{shipped.description}</span>
+                <span className="block truncate text-meta text-fg-subtle">{shipped.description}</span>
               </li>
             ))}
           </Section>
         )}
       </div>
-      <p data-agents-folder className="m-0 border-t border-border px-3.5 py-2 text-[10.5px] leading-relaxed text-fg-subtle">
+      <p data-agents-folder className="m-0 border-t border-border px-3.5 py-2 text-meta leading-relaxed text-fg-subtle">
         Files in <span className="font-mono">{listing.folder}</span> on{' '}
         <span className={cn(remote && 'font-mono')}>{hostName}</span>.
         {listing.readOnly !== null && <span className="mt-1 block text-warn">{listing.readOnly}</span>}

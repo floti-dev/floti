@@ -29,12 +29,12 @@ export const FORM_FIELDS = [
 ] as const
 
 export const INPUT = cn(
-  'h-[28px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-[12.5px]',
+  'h-[28px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-body',
   'text-fg placeholder:text-fg-subtle select-text',
   'transition-colors hover:border-border-strong focus:border-accent focus:outline-none'
 )
-const LABEL = 'block text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
-const HINT = 'mt-[5px] block text-[10.5px] leading-snug text-fg-subtle'
+const LABEL = 'block text-label text-fg-subtle uppercase'
+const HINT = 'mt-[5px] block text-meta leading-snug text-fg-subtle'
 
 export interface AgentFormProps {
   draft: string
@@ -107,7 +107,7 @@ export function AgentForm(props: AgentFormProps): JSX.Element {
           autoFocus={props.autoFocusName}
           spellCheck={false}
           onChange={(e) => name.onChange(e.target.value)}
-          className={cn(INPUT, 'font-mono text-[12px]', name.warn && 'border-warn')}
+          className={cn(INPUT, 'font-mono text-code', name.warn && 'border-warn')}
         />
       </Field>
       <Field
@@ -259,7 +259,7 @@ function Field({
       <span className={cn(LABEL, 'mb-1.5')}>{label}</span>
       {children}
       {problems.map((p) => (
-        <span key={`${p.line ?? ''}${p.message}`} data-field-problem className="mt-[5px] block text-[10.5px] text-danger">
+        <span key={`${p.line ?? ''}${p.message}`} data-field-problem className="mt-[5px] block text-meta text-danger">
           {p.message}
         </span>
       ))}
@@ -320,10 +320,10 @@ function Flag({
     <label data-agent-field={field} className="flex items-start gap-[9px]">
       <Checkbox checked={checked} onChange={() => !readOnly && onChange(!checked)} label={label} />
       <span className="min-w-0">
-        <span className="block text-[12.5px] text-fg">{label}</span>
-        <span className="block text-[10.5px] leading-snug text-fg-subtle">{hint}</span>
+        <span className="block text-body text-fg">{label}</span>
+        <span className="block text-meta leading-snug text-fg-subtle">{hint}</span>
         {problems.map((p) => (
-          <span key={p.message} data-field-problem className="block text-[10.5px] text-danger">
+          <span key={p.message} data-field-problem className="block text-meta text-danger">
             {p.message}
           </span>
         ))}
@@ -396,7 +396,7 @@ function BackendTable({
       data-agent-backends
       className={cn('overflow-hidden rounded-well border border-border', danger.backend && 'border-danger')}
     >
-      <div className="grid grid-cols-[18px_18px_minmax(0,1fr)_140px_120px] items-center gap-2 border-b border-border bg-surface-sunken px-2 py-1 text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase">
+      <div className="grid grid-cols-[18px_18px_minmax(0,1fr)_140px_120px] items-center gap-2 border-b border-border bg-surface-sunken px-2 py-1 text-label text-fg-subtle uppercase">
         <span />
         <span />
         <span>Program</span>
@@ -441,9 +441,9 @@ function BackendTable({
               onChange={() => !readOnly && onTicked(on ? ticked.filter((id) => id !== row.id) : [...ticked, row.id])}
             />
             <span className="flex min-w-0 items-baseline gap-2">
-              <span className="truncate text-[12px] text-fg">{row.name}</span>
-              <span className="shrink-0 font-mono text-[10px] text-fg-subtle">{row.id}</span>
-              {!row.installed && <span className="truncate text-[10.5px] text-fg-subtle">not installed on {hostName}</span>}
+              <span className="truncate text-secondary text-fg">{row.name}</span>
+              <span className="shrink-0 font-mono text-meta text-fg-subtle">{row.id}</span>
+              {!row.installed && <span className="truncate text-meta text-fg-subtle">not installed on {hostName}</span>}
             </span>
             <input
               data-agent-model={row.id}
@@ -453,7 +453,7 @@ function BackendTable({
               readOnly={readOnly}
               spellCheck={false}
               onChange={(e) => onModels({ ...models, [row.id]: e.target.value.trim() })}
-              className={cn(INPUT, 'h-[24px] font-mono text-[11px]', danger.model(row.id) && 'border-danger')}
+              className={cn(INPUT, 'h-[24px] font-mono text-meta', danger.model(row.id) && 'border-danger')}
             />
             <select
               data-agent-effort={row.id}
@@ -461,7 +461,7 @@ function BackendTable({
               value={effort}
               disabled={readOnly}
               onChange={(e) => onEfforts({ ...efforts, [row.id]: e.target.value })}
-              className={cn(INPUT, 'h-[24px] text-[11.5px]', (danger.effort(row.id) || !effortKnown) && 'border-danger')}
+              className={cn(INPUT, 'h-[24px] text-meta', (danger.effort(row.id) || !effortKnown) && 'border-danger')}
             >
               <option value="">Default</option>
               {levels.map((level) => (
@@ -511,7 +511,7 @@ function RuleWell({
         <span
           key={rule}
           data-rule={rule}
-          className="flex items-center gap-1 rounded-raised border border-border bg-surface px-1.5 py-px font-mono text-[11px] text-fg"
+          className="flex items-center gap-1 rounded-raised border border-border bg-surface px-1.5 py-px font-mono text-meta text-fg"
         >
           {rule}
           {!readOnly && (
@@ -542,7 +542,7 @@ function RuleWell({
               onChange(rules.slice(0, -1))
             }
           }}
-          className="min-w-[90px] flex-1 bg-transparent px-1 font-mono text-[11px] text-fg placeholder:font-sans placeholder:text-fg-subtle focus:outline-none"
+          className="min-w-[90px] flex-1 bg-transparent px-1 font-mono text-meta text-fg placeholder:font-sans placeholder:text-fg-subtle focus:outline-none"
         />
       )}
     </div>

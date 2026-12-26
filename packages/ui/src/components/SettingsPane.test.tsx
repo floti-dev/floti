@@ -241,7 +241,7 @@ describe('SettingsPane', () => {
         ['radiogroup', 'Density'],
         ['radiogroup', 'Accent']
       ],
-      Files: [['checkbox', 'Wrap long lines in files']],
+      Files: [['switch', 'Wrap long lines in files']],
       Browser: [
         ['combobox', 'Allowed sites'],
         ['combobox', 'Search from the address bar']
@@ -251,8 +251,8 @@ describe('SettingsPane', () => {
         ['button', 'Floti host › Tools']
       ],
       Sessions: [
-        ['checkbox', 'Resume sessions after a crash without asking'],
-        ['checkbox', 'Show agents in the tab of the session that started them'],
+        ['switch', 'Resume sessions after a crash without asking'],
+        ['switch', 'Show agents in the tab of the session that started them'],
         ['combobox', 'When you quit Floti'],
         ['button', 'Stop host']
       ],
@@ -275,13 +275,13 @@ describe('SettingsPane', () => {
         ['textbox', 'Total agent starts per session']
       ],
       Updates: [
-        ['checkbox', 'Look for a newer floti once a day and install it'],
+        ['switch', 'Look for a newer floti once a day and install it'],
         ['button', 'Check now'],
         ['button', 'Release notes']
       ],
       Terminal: [
         ['radiogroup', 'Cursor style'],
-        ['checkbox', 'Blink the terminal cursor']
+        ['switch', 'Blink the terminal cursor']
       ],
       'Transcript archive': [['combobox', 'How much of the database the archive may use']]
     }
@@ -557,7 +557,7 @@ describe('SettingsPane', () => {
     it('writes wrapping from its checkbox', async () => {
       const user = userEvent.setup()
       const { props } = renderPane({ section: 'files', filesWrap: false })
-      await user.click(screen.getByRole('checkbox', { name: 'Wrap long lines in files' }))
+      await user.click(screen.getByRole('switch', { name: 'Wrap long lines in files' }))
       expect(props.onFilesWrapChange).toHaveBeenCalledWith(true)
     })
   })
@@ -705,7 +705,7 @@ describe('SettingsPane', () => {
 
     it('turns the automatic check off, and on again', async () => {
       const { props, rerender } = renderPane({ section: 'updates', updateCheck: true })
-      const tick = (): HTMLElement => screen.getByRole('checkbox', { name: 'Look for a newer floti once a day and install it' })
+      const tick = (): HTMLElement => screen.getByRole('switch', { name: 'Look for a newer floti once a day and install it' })
 
       await userEvent.click(tick())
       expect(props.onUpdateCheckChange).toHaveBeenLastCalledWith(false)
@@ -728,7 +728,7 @@ describe('SettingsPane', () => {
   it('turns resuming after a crash without asking on, and says what each answer does', async () => {
     const { props, rerender } = renderPane({ section: 'sessions', restoreWithoutAsking: false })
     const sessions = group('Sessions')
-    const tick = within(sessions).getByRole('checkbox', { name: 'Resume sessions after a crash without asking' })
+    const tick = within(sessions).getByRole('switch', { name: 'Resume sessions after a crash without asking' })
 
     await userEvent.click(tick)
     expect(props.onRestoreWithoutAskingChange).toHaveBeenLastCalledWith(true)

@@ -141,7 +141,7 @@ export function TemplateManager({
         </button>
       </header>
 
-      <p className="shrink-0 px-[22px] pt-2 text-[11px] leading-[1.55] text-fg-muted">
+      <p className="shrink-0 px-[22px] pt-2 text-meta leading-[1.5] text-fg-muted">
         A new workspace starts as a copy of one of these folders.
       </p>
       <button
@@ -149,7 +149,7 @@ export function TemplateManager({
         data-template-dir
         onClick={() => onReveal(templatesDir)}
         title={`${showInFileManager()}: ${templatesDir}`}
-        className="mx-[22px] mt-1 shrink-0 truncate text-left font-mono text-[10.5px] text-fg-subtle transition-colors hover:text-accent-text"
+        className="mx-[22px] mt-1 shrink-0 truncate text-left font-mono text-meta text-fg-subtle transition-colors hover:text-accent-text"
       >
         {templatesDir}
       </button>
@@ -163,7 +163,7 @@ export function TemplateManager({
             className="min-h-0 flex-1 overflow-y-auto rounded-well border border-border bg-surface-sunken p-1"
           >
             {authored.length === 0 && !creating && (
-              <p className="px-2 py-3 text-[11.5px] leading-[1.55] text-fg-subtle">
+              <p className="px-2 py-3 text-secondary text-fg-subtle">
                 No templates yet. New workspaces use the built-in Starter.
               </p>
             )}
@@ -240,7 +240,7 @@ export function TemplateManager({
         {/* Right: the chosen template. */}
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
           {chosen === null ? (
-            <p className="px-1 py-2 text-[12px] text-fg-subtle">
+            <p className="px-1 py-2 text-secondary text-fg-subtle">
               Pick a template.
             </p>
           ) : (
@@ -271,7 +271,7 @@ export function TemplateManager({
           {notice !== null && (
             <p
               data-template-notice
-              className="rounded-raised border border-border bg-surface-sunken px-3 py-1.5 text-[11.5px] text-fg-muted"
+              className="rounded-raised border border-border bg-surface-sunken px-3 py-1.5 text-meta text-fg-muted"
             >
               {notice}
             </p>
@@ -280,7 +280,7 @@ export function TemplateManager({
             <ul
               role="alert"
               data-template-problems
-              className="rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-[11.5px] leading-[1.5] text-danger"
+              className="rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-secondary text-danger"
             >
               {problems.map((problem) => (
                 <li key={problem}>{problem}</li>
@@ -288,7 +288,7 @@ export function TemplateManager({
             </ul>
           )}
           {listProblems.length > 0 && (
-            <ul data-template-list-problems className="space-y-0.5 text-[10.5px] text-warn">
+            <ul data-template-list-problems className="space-y-0.5 text-meta text-warn">
               {listProblems.map((problem) => (
                 <li key={problem}>{problem}</li>
               ))}
@@ -302,7 +302,7 @@ export function TemplateManager({
           type="button"
           data-template-close
           onClick={onClose}
-          className="rounded-well border border-border-strong px-3.5 py-1.5 text-[12px] text-fg transition-colors hover:bg-hover"
+          className="rounded-well border border-border-strong px-3.5 py-1.5 text-secondary text-fg transition-colors hover:bg-hover"
         >
           Done
         </button>
@@ -341,17 +341,17 @@ function TemplateRow({
           className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full bg-accent"
         />
       )}
-      <span data-template-row-label className="block truncate text-[12px] leading-[15px] text-fg">
+      <span data-template-row-label className="block truncate text-secondary text-fg">
         {choice.label}
       </span>
-      <span className="mt-px block truncate font-mono text-[10px] text-fg-subtle">{choice.id}</span>
+      <span className="mt-px block truncate font-mono text-meta text-fg-subtle">{choice.id}</span>
       {choice.description !== null && (
-        <span className="mt-0.5 block text-[11px] leading-[1.45] text-fg-muted">
+        <span className="mt-0.5 block text-meta leading-[1.5] text-fg-muted">
           {choice.description}
         </span>
       )}
       {detail !== undefined && (
-        <span data-template-row-meta className="mt-1 block text-[10px] text-fg-subtle">
+        <span data-template-row-meta className="mt-1 block text-meta text-fg-subtle">
           {detail.fileCount} {detail.fileCount === 1 ? 'file' : 'files'}
           {detail.totalBytes > 0 && ` · ${formatBytes(detail.totalBytes)}`}
           {detail.modifiedAtMs > 0 && ` · ${formatAge(detail.modifiedAtMs)}`}
@@ -412,7 +412,7 @@ function TemplateDetailPane({
               spellCheck={false}
               data-template-name
               aria-label="Template folder name"
-              className={cn(INPUT, 'font-mono text-[11.5px]')}
+              className={cn(INPUT, 'font-mono text-meta')}
             />
           </Field>
           <Field label="Label" hint="Shown when choosing a template.">
@@ -454,7 +454,7 @@ function TemplateDetailPane({
           <span className="flex-1" />
           {confirmingDelete ? (
             <span className="flex items-center gap-2">
-              <span className="text-[11px] text-danger">Delete {choice.id} and everything in it?</span>
+              <span className="text-meta text-danger">Delete {choice.id} and everything in it?</span>
               <SmallButton onClick={() => setConfirmingDelete(false)}>Keep it</SmallButton>
               <SmallButton
                 danger
@@ -526,7 +526,7 @@ function FileList({
             and an empty template has nothing to count, which the sentence below
             says better than "0 files" beside a heading reading FILES. */}
         {detail !== null && detail.fileCount > 0 && (
-          <p className="text-[10.5px] text-fg-muted">
+          <p className="text-meta text-fg-muted">
             {detail.fileCount}
             {detail.totalBytes > 0 && ` · ${formatBytes(detail.totalBytes)}`}
           </p>
@@ -534,9 +534,9 @@ function FileList({
       </div>
 
       {detail === null ? (
-        <p className="text-[11.5px] text-fg-subtle">Reading…</p>
+        <p className="text-meta text-fg-subtle">Reading…</p>
       ) : detail.files.length === 0 ? (
-        <p className="text-[11.5px] leading-[1.55] text-fg-subtle">
+        <p className="text-secondary text-fg-subtle">
           This template is empty. Copy a skill below or add files to the folder.
         </p>
       ) : (
@@ -548,29 +548,29 @@ function FileList({
               data-template-file-tpl={String(file.substituted)}
               className="group flex items-center gap-2 rounded-raised px-1.5 py-1 transition-colors hover:bg-hover"
             >
-              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg" title={file.relPath}>
+              <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg" title={file.relPath}>
                 {file.relPath}
               </span>
               {file.substituted && (
                 <span
                   data-template-file-badge
                   title="Filled in with the variables below, and written without the .tpl"
-                  className="shrink-0 rounded-full border border-accent/45 px-1.5 py-px font-mono text-[9px] text-accent-text"
+                  className="shrink-0 rounded-full border border-accent/45 px-1.5 py-px font-mono text-meta text-accent-text"
                 >
                   tpl
                 </span>
               )}
               {file.link && (
-                <span className="shrink-0 rounded-full border border-warn/40 px-1.5 py-px text-[9px] text-warn">
+                <span className="shrink-0 rounded-full border border-warn/40 px-1.5 py-px text-meta text-warn">
                   link · not written
                 </span>
               )}
               {file.target !== '' && file.target !== file.relPath && (
-                <span className="shrink-0 truncate font-mono text-[10px] text-fg-subtle">
+                <span className="shrink-0 truncate font-mono text-meta text-fg-subtle">
                   → {file.target}
                 </span>
               )}
-              <span className="w-14 shrink-0 text-right font-mono text-[10px] text-fg-subtle tabular-nums">
+              <span className="w-14 shrink-0 text-right font-mono text-meta text-fg-subtle tabular-nums">
                 {formatBytes(file.size)}
               </span>
               {!file.substituted && !file.link && (
@@ -581,7 +581,7 @@ function FileList({
                   onClick={() => onMakeSubstitutable(file.relPath)}
                   title={`Rename to ${file.relPath}.tpl, so its variables are filled in`}
                   className={cn(
-                    'shrink-0 rounded border border-border-strong px-1.5 py-px text-[10px] text-fg-muted',
+                    'shrink-0 rounded border border-border-strong px-1.5 py-px text-meta text-fg-muted',
                     'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100',
                     'hover:bg-hover hover:text-fg'
                   )}
@@ -597,14 +597,14 @@ function FileList({
       {/* The four variables, named where the badge is. There are no others, and
           no conditionals or loops - a template language is a thing that grows,
           and the moment it can branch it needs a debugger. */}
-      <p data-template-variables className="mt-2.5 text-[11px] leading-[1.6] text-fg-subtle">
-        In a file named <code className="font-mono text-[10.5px] text-fg-muted">x.tpl</code>,{' '}
-        <code className="font-mono text-[10.5px] text-accent-text">{'{{NAME}}'}</code>,{' '}
-        <code className="font-mono text-[10.5px] text-accent-text">{'{{CREATED_AT}}'}</code>,{' '}
-        <code className="font-mono text-[10.5px] text-accent-text">{'{{TEMPLATE}}'}</code> and{' '}
-        <code className="font-mono text-[10.5px] text-accent-text">{'{{PATH}}'}</code> are
+      <p data-template-variables className="mt-2.5 text-meta leading-[1.5] text-fg-subtle">
+        In a file named <code className="font-mono text-meta text-fg-muted">x.tpl</code>,{' '}
+        <code className="font-mono text-meta text-accent-text">{'{{NAME}}'}</code>,{' '}
+        <code className="font-mono text-meta text-accent-text">{'{{CREATED_AT}}'}</code>,{' '}
+        <code className="font-mono text-meta text-accent-text">{'{{TEMPLATE}}'}</code> and{' '}
+        <code className="font-mono text-meta text-accent-text">{'{{PATH}}'}</code> are
         filled in. The new workspace gets it as{' '}
-        <code className="font-mono text-[10.5px] text-fg-muted">x</code>.
+        <code className="font-mono text-meta text-fg-muted">x</code>.
       </p>
     </section>
   )
@@ -694,9 +694,9 @@ function ImportPicker({
       {scopePath !== null && (
         <>
           {tree === null ? (
-            <p className="mt-2 text-[11.5px] text-fg-subtle">Reading…</p>
+            <p className="mt-2 text-meta text-fg-subtle">Reading…</p>
           ) : importable.length === 0 ? (
-            <p className="mt-2 text-[11.5px] text-fg-subtle">
+            <p className="mt-2 text-meta text-fg-subtle">
               No skills, commands, roles or settings to copy from this location.
             </p>
           ) : (
@@ -721,11 +721,11 @@ function ImportPicker({
                       onChange={() => toggle(file.path)}
                       label={`Copy ${file.name}`}
                     />
-                    <span className="shrink-0 rounded-full border border-border-strong px-1.5 py-px text-[9px] text-fg-subtle">
+                    <span className="shrink-0 rounded-full border border-border-strong px-1.5 py-px text-meta text-fg-subtle">
                       {KIND_LABEL[file.kind] ?? file.kind}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-[11.5px] text-fg">{file.name}</span>
-                    <span className="shrink-0 truncate font-mono text-[10px] text-fg-subtle">
+                    <span className="min-w-0 flex-1 truncate text-meta text-fg">{file.name}</span>
+                    <span className="shrink-0 truncate font-mono text-meta text-fg-subtle">
                       {file.relPath}
                     </span>
                   </label>
@@ -746,7 +746,7 @@ function ImportPicker({
             >
               {ticked.length === 0 ? 'Copy selected items' : `Copy ${ticked.length} selected ${ticked.length === 1 ? 'item' : 'items'}`}
             </SmallButton>
-            <p className="text-[10.5px] leading-[1.5] text-fg-subtle">
+            <p className="text-meta leading-[1.5] text-fg-subtle">
               Files with the same name in the template are replaced.
             </p>
           </div>
@@ -804,7 +804,7 @@ function Field({
     <label className="block">
       <span className={cn(LABEL, 'mb-1 block')}>{label}</span>
       {children}
-      {hint !== undefined && <span className="mt-[3px] block text-[10px] leading-[1.45] text-fg-subtle">{hint}</span>}
+      {hint !== undefined && <span className="mt-[3px] block text-meta leading-[1.5] text-fg-subtle">{hint}</span>}
     </label>
   )
 }
@@ -834,7 +834,7 @@ function SmallButton({
       disabled={disabled}
       {...marks}
       className={cn(
-        'flex shrink-0 items-center gap-1.5 rounded-well border px-2.5 py-1 text-[11.5px] transition-colors',
+        'flex shrink-0 items-center gap-1.5 rounded-well border px-2.5 py-1 text-meta transition-colors',
         // The accent outlines, never fills (DESIGN.md "no solid accent fills") -
         // the tint arrives on hover.
         primary
@@ -860,9 +860,9 @@ function SmallButton({
  * in the app.
  */
 const INPUT = cn(
-  'h-[28px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-[12px]',
+  'h-[28px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-secondary',
   'text-fg placeholder:text-fg-subtle select-text',
   'transition-colors hover:border-border-strong focus:border-accent focus:outline-none'
 )
 
-const LABEL = 'text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
+const LABEL = 'text-label text-fg-subtle uppercase'

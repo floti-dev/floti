@@ -54,7 +54,7 @@ const SHOWN = 60
 /** Long enough that a word typed at speed is one search, short enough to feel live. */
 const SEARCH_DEBOUNCE_MS = 120
 
-const CAPS = 'text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase'
+const CAPS = 'text-label text-fg-subtle uppercase'
 
 /**
  * A row is chosen with the pointer without taking focus from the field, so the
@@ -247,7 +247,7 @@ export function QuickOpenDialog({
               onMouseDown={keepFocus}
               onClick={() => switchTo(id)}
               className={cn(
-                'rounded-raised px-2 py-0.5 text-[11.5px] transition-colors',
+                'rounded-raised px-2 py-0.5 text-meta transition-colors',
                 mode === id ? SEGMENT_ON : 'text-fg-subtle hover:text-fg'
               )}
             >
@@ -299,30 +299,30 @@ export function QuickOpenDialog({
         })}
         {mode === 'files' ? (
           listing === null ? (
-            <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-subtle">Listing {rootLabel}&hellip;</p>
+            <p className="px-2.5 pt-1 pb-3 text-secondary text-fg-subtle">Listing {rootLabel}&hellip;</p>
           ) : typed && rows.length === 0 ? (
-            <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">No file in {rootLabel} matches “{query.trim()}”.</p>
+            <p className="px-2.5 pt-1 pb-3 text-secondary text-fg-muted">No file in {rootLabel} matches “{query.trim()}”.</p>
           ) : !typed && rows.length === 0 ? (
-            <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">
+            <p className="px-2.5 pt-1 pb-3 text-secondary text-fg-muted">
               Type part of a file’s name.
             </p>
           ) : null
         ) : !typed ? (
-          <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">
+          <p className="px-2.5 pt-1 pb-3 text-secondary text-fg-muted">
             Searches file names and contents.
           </p>
         ) : failed ? (
-          <p role="alert" className="px-2.5 pt-1 pb-3 text-[12px] text-danger">
+          <p role="alert" className="px-2.5 pt-1 pb-3 text-secondary text-danger">
             The search could not run in {rootLabel}.
           </p>
         ) : searching && rows.length === 0 ? (
-          <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-subtle">Searching {rootLabel}&hellip;</p>
+          <p className="px-2.5 pt-1 pb-3 text-secondary text-fg-subtle">Searching {rootLabel}&hellip;</p>
         ) : rows.length === 0 ? (
-          <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">Nothing in {rootLabel} says “{query.trim()}”.</p>
+          <p className="px-2.5 pt-1 pb-3 text-secondary text-fg-muted">Nothing in {rootLabel} says “{query.trim()}”.</p>
         ) : null}
       </div>
 
-      <footer className="flex h-[34px] shrink-0 items-center gap-3 border-t border-border bg-surface px-4 text-[11px] text-fg-subtle">
+      <footer className="flex h-[34px] shrink-0 items-center gap-3 border-t border-border bg-surface px-4 text-meta text-fg-subtle">
         <span>
           <span className="font-mono text-fg-muted">↵</span> Open
         </span>
@@ -385,10 +385,10 @@ function FileOption({
     >
       {highlighted && <span aria-hidden className="absolute top-[8px] bottom-[8px] left-0 w-[2px] rounded-full bg-accent" />}
       <FileIcon name={name} size={14} />
-      <span className="max-w-[55%] shrink-0 truncate text-[13px] text-fg">
+      <span className="max-w-[55%] shrink-0 truncate text-body text-fg">
         <Marked text={name} offset={cut} hits={hit} />
       </span>
-      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-subtle">
+      <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg-subtle">
         <Marked text={path.slice(0, Math.max(0, cut - 1))} offset={0} hits={hit} />
       </span>
     </div>
@@ -402,8 +402,8 @@ function FileHeading({ relPath }: { relPath: string }): JSX.Element {
   return (
     <div role="presentation" className="flex h-[28px] items-center gap-2 px-2.5 pt-1" title={relPath}>
       <FileIcon name={name} size={13} />
-      <span className="shrink-0 text-[12.5px] text-fg">{name}</span>
-      <span className="min-w-0 truncate font-mono text-[11px] text-fg-subtle">{relPath.slice(0, Math.max(0, cut - 1))}</span>
+      <span className="shrink-0 text-body text-fg">{name}</span>
+      <span className="min-w-0 truncate font-mono text-meta text-fg-subtle">{relPath.slice(0, Math.max(0, cut - 1))}</span>
     </div>
   )
 }
@@ -439,10 +439,10 @@ function LineOption({
       )}
     >
       {highlighted && <span aria-hidden className="absolute top-[6px] bottom-[6px] left-0 w-[2px] rounded-full bg-accent" />}
-      <span className="w-8 shrink-0 text-right font-mono text-[11px] text-fg-subtle tabular-nums">
+      <span className="w-8 shrink-0 text-right font-mono text-meta text-fg-subtle tabular-nums">
         {row.term === '' ? '' : row.line}
       </span>
-      <span className="min-w-0 flex-1 truncate text-[12px] text-fg-muted">
+      <span className="min-w-0 flex-1 truncate text-secondary text-fg-muted">
         {row.term === '' ? (
           // Found by its name, not its text: there is no line to show.
           <span className="text-fg-subtle">Its name matches</span>

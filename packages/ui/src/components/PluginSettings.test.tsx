@@ -262,7 +262,7 @@ describe('PluginPage: its tools for sessions', () => {
       'list_itemsread-onlyLists the items.',
       'create_itemAdds an item.'
     ])
-    expect(within(tools).getByRole<HTMLInputElement>('checkbox', { name: 'Allow sessions to use these tools' }).checked).toBe(true)
+    expect(within(tools).getByRole('switch', { name: 'Allow sessions to use these tools' }).getAttribute('aria-checked')).toBe('true')
   })
 
   it('marks the read-only tools, and says they run without asking while the others ask', () => {
@@ -281,15 +281,15 @@ describe('PluginPage: its tools for sessions', () => {
 
   it('turns them off and on from its switch', () => {
     const props = renderPage({ plugin: plugin({ agent }) })
-    fireEvent.click(within(group('plugin-tools')).getByRole('checkbox', { name: 'Allow sessions to use these tools' }))
+    fireEvent.click(within(group('plugin-tools')).getByRole('switch', { name: 'Allow sessions to use these tools' }))
     expect(props.onSetTools).toHaveBeenCalledWith(false)
   })
 
   it('shows its switch off when the tools are off', () => {
     renderPage({ plugin: plugin({ agent: { ...agent, enabled: false } }) })
     expect(
-      within(group('plugin-tools')).getByRole<HTMLInputElement>('checkbox', { name: 'Allow sessions to use these tools' }).checked
-    ).toBe(false)
+      within(group('plugin-tools')).getByRole('switch', { name: 'Allow sessions to use these tools' }).getAttribute('aria-checked')
+    ).toBe('false')
   })
 
   it('has no tools group for a plugin that offers none, or one that did not load', () => {
@@ -360,7 +360,7 @@ describe('PluginPage: its settings', () => {
 
   it('writes a toggle and a choice at once', () => {
     const props = renderPage({ plugin: withSettings })
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Unread only' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Unread only' }))
     expect(props.onSetSetting).toHaveBeenCalledWith('unreadOnly', true)
     fireEvent.change(screen.getByRole('combobox', { name: 'Order' }), { target: { value: 'old' } })
     expect(props.onSetSetting).toHaveBeenCalledWith('order', 'old')
@@ -369,7 +369,7 @@ describe('PluginPage: its settings', () => {
   it('shows what main refused', async () => {
     const props = renderPage({ plugin: withSettings })
     vi.mocked(props.onSetSetting).mockResolvedValueOnce('Items shown is at most 100')
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Unread only' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Unread only' }))
     expect((await screen.findByRole('alert')).textContent).toBe('Items shown is at most 100')
   })
 

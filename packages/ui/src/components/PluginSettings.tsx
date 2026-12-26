@@ -10,13 +10,16 @@ import type {
 import { cn } from '../lib/cn'
 import { formatBytes } from '../lib/time'
 import { Checkbox } from './Checkbox'
-import { DialogFooter, DialogHeader, secondaryButton } from './DialogParts'
+import { Button, buttonClass } from './Button'
+import { DialogFooter, DialogHeader, dangerButton } from './DialogParts'
 import { EmptyState } from './EmptyState'
+import { FIELD } from './Field'
 import { PlugIcon, PlusIcon, RefreshIcon, TrashIcon } from './icons'
 import { Overlay } from './Overlay'
 import { PluginIcon } from './PluginIcon'
 import { SecretDialog, type SecretPluginChoice } from './SecretsSettings'
 import { Action, Divider, Fact, Group, HostLine, Row, Select, SettingsPage, Verdict, useDraft } from './SettingsKit'
+import { Switch } from './Switch'
 
 /**
  * Settings > Plugins, and a page for each plugin.
@@ -126,16 +129,12 @@ export function PluginsPage({
               onKeyDown={(event) => {
                 if (event.key === 'Escape') setTyping(null)
               }}
-              className={cn(
-                'h-[30px] min-w-0 flex-1 rounded-well border border-border bg-surface-sunken px-2.5',
-                'font-mono text-[11.5px] text-fg select-text placeholder:font-sans placeholder:text-fg-subtle',
-                'focus:border-accent focus:outline-none'
-              )}
+              className={cn(FIELD, 'h-[30px] flex-1 font-mono text-code placeholder:font-sans')}
             />
             <Action primary onClick={addTyped} disabled={typing.trim() === ''} data-plugin-add-confirm>
               Add
             </Action>
-            <Action onClick={() => setTyping(null)}>Cancel</Action>
+            <Button kind="quiet" onClick={() => setTyping(null)}>Cancel</Button>
           </form>
         )}
         {addError !== null && (
@@ -171,19 +170,19 @@ export function PluginsPage({
                 type="button"
                 data-plugin-row={plugin.id ?? plugin.path}
                 onClick={() => onOpen(plugin.path)}
-                className="flex w-full items-center gap-3 rounded-well px-2.5 py-row text-left transition-colors hover:bg-hover"
+                className="flex w-full items-center gap-3 rounded-field px-2.5 py-row text-left transition-colors hover:bg-fill-faint active:bg-fill"
               >
                 <span className={cn('shrink-0', plugin.enabled && plugin.error === null ? 'text-fg-muted' : 'text-fg-subtle')}>
                   <PluginIcon url={plugin.icon} size={15} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-2">
-                    <span className="truncate text-[12.5px] text-fg">{plugin.name}</span>
+                    <span className="truncate text-body text-fg">{plugin.name}</span>
                     {plugin.version !== null && (
-                      <span className="shrink-0 font-mono text-[11px] text-fg-subtle">{plugin.version}</span>
+                      <span className="shrink-0 font-mono text-meta text-fg-subtle">{plugin.version}</span>
                     )}
                   </span>
-                  <span className="block truncate font-mono text-[11px] text-fg-subtle">{plugin.path}</span>
+                  <span className="block truncate font-mono text-meta text-fg-subtle">{plugin.path}</span>
                 </span>
                 <PluginState plugin={plugin} />
               </button>
@@ -199,14 +198,14 @@ export function PluginsPage({
 function PluginState({ plugin }: { plugin: PluginInfo }): JSX.Element | null {
   if (plugin.error !== null && plugin.enabled) {
     return (
-      <span data-plugin-state="error" className="shrink-0 rounded-full border border-danger/40 px-[7px] text-[11px] leading-[15px] text-danger">
+      <span data-plugin-state="error" className="shrink-0 text-meta text-danger">
         Not loaded
       </span>
     )
   }
   if (!plugin.enabled) {
     return (
-      <span data-plugin-state="off" className="shrink-0 rounded-full border border-border-strong px-[7px] text-[11px] leading-[15px] text-fg-muted">
+      <span data-plugin-state="off" className="shrink-0 text-meta text-fg-subtle">
         Off
       </span>
     )
@@ -316,7 +315,7 @@ export function PluginPage({
           </div>
         )}
         {plugin.warnings.length > 0 && (
-          <ul className="mb-2 list-none pl-6 text-[11.5px] leading-[1.55] text-warn" data-plugin-warnings>
+          <ul className="mb-2 list-none pl-6 text-secondary text-warn" data-plugin-warnings>
             {plugin.warnings.map((warning) => (
               <li key={warning}>{warning}</li>
             ))}
@@ -332,7 +331,7 @@ export function PluginPage({
           <p
             data-plugin-background={plugin.background.state}
             className={cn(
-              'pt-2 pl-6 text-[11.5px] leading-[1.5]',
+              'pt-2 pl-6 text-secondary',
               plugin.background.state === 'crashed' ? 'text-warn' : 'text-fg-muted'
             )}
           >
@@ -356,7 +355,7 @@ export function PluginPage({
             </div>
           ))}
           {settingProblem !== null && (
-            <p role="alert" className="pt-2 text-[11.5px] text-danger" data-plugin-setting-problem>
+            <p role="alert" className="pt-2 text-meta text-danger" data-plugin-setting-problem>
               {settingProblem}
             </p>
           )}
@@ -386,11 +385,11 @@ export function PluginPage({
           hint="The plugin can contact only these addresses."
         >
           {plugin.network.length === 0 ? (
-            <p className="text-[12px] text-fg-muted">None</p>
+            <p className="text-secondary text-fg-muted">None</p>
           ) : (
             <ul className="flex flex-col gap-1" data-plugin-network>
               {plugin.network.map((origin) => (
-                <li key={origin} className="font-mono text-[11.5px] text-fg select-text">
+                <li key={origin} className="font-mono text-meta text-fg select-text">
                   {origin}
                 </li>
               ))}
@@ -406,7 +405,7 @@ export function PluginPage({
           </div>
           <ul className="flex flex-col gap-1.5 pl-6" data-plugin-exec>
             {plugin.exec.map((program) => (
-              <li key={program.name} className="flex min-w-0 items-baseline gap-3 font-mono text-[11px] select-text">
+              <li key={program.name} className="flex min-w-0 items-baseline gap-3 font-mono text-meta select-text">
                 <span className="shrink-0 text-fg">{program.name}</span>
                 <span className="min-w-0 flex-1 truncate text-fg-muted" title={[program.command, ...program.args].join(' ')}>
                   {[program.command, ...program.args].join(' ')}
@@ -416,9 +415,9 @@ export function PluginPage({
           </ul>
           {plugin.service !== null && (
             <div className={cn('pl-6', plugin.exec.length > 0 && 'mt-3')} data-plugin-service={plugin.service.state}>
-              <p className="text-[12.5px] text-fg">
+              <p className="text-body text-fg">
                 Service{' '}
-                <span className={cn('text-[11.5px]', serviceTone(plugin.service.state))}>{plugin.service.state}</span>
+                <span className={cn('text-meta', serviceTone(plugin.service.state))}>{plugin.service.state}</span>
               </p>
               <dl className="mt-1.5 flex flex-col gap-1.5">
                 <Fact label="Runs">{plugin.service.command}</Fact>
@@ -428,7 +427,7 @@ export function PluginPage({
                 {plugin.service.restarts > 0 && <Fact label="Crashes">{plugin.service.restarts}</Fact>}
               </dl>
               {plugin.service.error !== null && (
-                <p className="mt-1.5 text-[11.5px] text-danger">{plugin.service.error}</p>
+                <p className="mt-1.5 text-meta text-danger">{plugin.service.error}</p>
               )}
             </div>
           )}
@@ -466,7 +465,7 @@ export function PluginPage({
 
       <Group name="plugin-remove" title="Remove">
         <Row label="Remove this plugin">
-          <button type="button" data-plugin-remove onClick={openRemove} className={cn(secondaryButton, 'border-danger/45 text-danger hover:bg-danger/10')}>
+          <button type="button" data-plugin-remove onClick={openRemove} className={dangerButton}>
             <span className="flex items-center gap-1.5">
               <TrashIcon width={11} height={11} />
               Remove
@@ -517,17 +516,17 @@ function SessionTools({
     <Group name="plugin-tools" title="Tools for sessions" hint={hint}>
       <label className="flex items-center justify-between gap-4 py-1.5" data-plugin-tools-switch>
         <span className="min-w-[220px] flex-1">
-          <span className="block text-[12.5px] text-fg">Allow sessions to use these tools</span>
+          <span className="block text-body text-fg">Allow sessions to use these tools</span>
         </span>
-        <Checkbox checked={agent.enabled} onChange={() => onSetTools(!agent.enabled)} label="Allow sessions to use these tools" />
+        <Switch on={agent.enabled} onChange={onSetTools} label="Allow sessions to use these tools" />
       </label>
       <ul className="mt-2 flex flex-col gap-1.5 pl-6" data-plugin-tools>
         {agent.tools.map((tool) => (
-          <li key={tool.name} className="flex min-w-0 items-baseline gap-3 text-[11px] select-text" data-plugin-tool={tool.name}>
+          <li key={tool.name} className="flex min-w-0 items-baseline gap-3 text-meta select-text" data-plugin-tool={tool.name}>
             <span className="shrink-0 font-mono text-fg">{tool.name}</span>
             {tool.readOnly && (
               <span
-                className="shrink-0 rounded-full border border-border-strong px-[7px] text-[10.5px] leading-[14px] text-fg-muted"
+                className="shrink-0 text-meta text-fg-subtle"
                 title="Sessions call it without asking"
                 data-plugin-tool-read-only
               >
@@ -606,10 +605,10 @@ function SettingRow({
       return (
         <label className="flex items-center justify-between gap-4 py-1.5" data-plugin-setting={spec.key}>
           <span className="min-w-[220px] flex-1">
-            <span className="block text-[12.5px] text-fg">{spec.label}</span>
-            {hint !== undefined && <span className="mt-0.5 block text-[11px] leading-[1.5] text-fg-subtle">{hint}</span>}
+            <span className="block text-body text-fg">{spec.label}</span>
+            {hint !== undefined && <span className="mt-0.5 block text-meta leading-[1.5] text-fg-subtle">{hint}</span>}
           </span>
-          <Checkbox checked={value === true} onChange={() => onChange(value !== true)} label={spec.label} />
+          <Switch on={value === true} onChange={onChange} label={spec.label} />
         </label>
       )
     case 'select':
@@ -678,8 +677,8 @@ function SecretRow({
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1.5" data-plugin-secret={label}>
       <div className="min-w-[220px] flex-1">
-        <p className={cn('text-[12.5px] text-fg', mono && 'font-mono text-[12px]')}>{label}</p>
-        <p className={cn('mt-0.5 text-[11px] leading-[1.5]', state === 'ready' ? 'text-fg-subtle' : 'text-warn')}>
+        <p className={cn('text-body text-fg', mono && 'font-mono text-code')}>{label}</p>
+        <p className={cn('mt-0.5 text-meta leading-[1.5]', state === 'ready' ? 'text-fg-subtle' : 'text-warn')}>
           {hint === undefined ? said : `${said}. ${hint}`}
         </p>
       </div>
@@ -690,10 +689,7 @@ function SecretRow({
   )
 }
 
-const fieldClass = cn(
-  'h-[30px] rounded-well border border-border bg-surface-sunken px-2.5 text-[12px] text-fg select-text',
-  'placeholder:text-fg-subtle transition-colors hover:border-border-strong focus:border-accent focus:outline-none'
-)
+const fieldClass = cn(FIELD, 'h-[30px]')
 
 /** Text committed on blur or Enter: one write per edit, not per keystroke. */
 function TextField({
@@ -775,7 +771,7 @@ function NumberSetting({
         if (event.key === 'Enter') commit()
         if (event.key === 'Escape') reset()
       }}
-      className={cn(fieldClass, 'w-[120px] text-right font-mono text-[11.5px] tabular-nums')}
+      className={cn(fieldClass, 'w-[120px] text-right font-mono text-meta tabular-nums')}
     />
   )
 }
@@ -788,8 +784,8 @@ function PluginLog({ log }: { log: PluginLogLine[] | null }): JSX.Element {
     const element = box.current
     if (element !== null && pinned.current) element.scrollTop = element.scrollHeight
   }, [log])
-  if (log === null) return <p className="text-[12px] text-fg-subtle">Reading…</p>
-  if (log.length === 0) return <p className="text-[12px] text-fg-muted">Nothing yet.</p>
+  if (log === null) return <p className="text-secondary text-fg-subtle">Reading…</p>
+  if (log.length === 0) return <p className="text-secondary text-fg-muted">Nothing yet.</p>
   return (
     <div
       ref={box}
@@ -798,7 +794,7 @@ function PluginLog({ log }: { log: PluginLogLine[] | null }): JSX.Element {
         const element = event.currentTarget
         pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 8
       }}
-      className="max-h-[280px] overflow-y-auto rounded-raised border border-border bg-surface-sunken px-3 py-2 font-mono text-[11px] leading-[1.6] select-text"
+      className="max-h-[280px] overflow-y-auto rounded-field bg-field px-3 py-2 font-mono text-meta select-text"
     >
       {log.map((line, index) => (
         <div key={`${line.at}:${String(index)}`} className="flex gap-3 whitespace-pre-wrap break-words">
@@ -846,12 +842,12 @@ function RemovePluginDialog({
     <Overlay role="alertdialog" aria-label={`Remove ${name}`} data-plugin-remove-dialog className="max-w-[440px]" onDismiss={onCancel}>
       <DialogHeader icon={<TrashIcon width={13} height={13} />} title={`Remove ${name}?`} onClose={onCancel} />
       <div className="px-[22px] pt-2 pb-1">
-        <p className="text-[12px] leading-[1.55] text-fg-muted">
+        <p className="text-secondary text-fg-muted">
           Its tabs close. The folder stays on disk.
         </p>
         {ownSecrets.length > 0 && (
           <fieldset className="mt-4">
-            <legend className="mb-1.5 text-[11.5px] text-fg">Also delete secrets used only by this plugin</legend>
+            <legend className="mb-1.5 text-meta text-fg">Also delete secrets used only by this plugin</legend>
             <div className="flex flex-col gap-1">
               {ownSecrets.map((key) => (
                 <label key={key} className="flex items-center gap-2.5 py-0.5">
@@ -863,7 +859,7 @@ function RemovePluginDialog({
                     label={key}
                     mark="data-plugin-remove-secret"
                   />
-                  <span className="font-mono text-[11.5px] text-fg">{key}</span>
+                  <span className="font-mono text-meta text-fg">{key}</span>
                 </label>
               ))}
             </div>
@@ -875,7 +871,7 @@ function RemovePluginDialog({
           ref={cancelRef}
           type="button"
           onClick={onCancel}
-          className={cn(secondaryButton, 'focus:border-accent focus:outline-none')}
+          className={buttonClass('quiet')}
         >
           Cancel
         </button>
@@ -883,7 +879,7 @@ function RemovePluginDialog({
           type="button"
           data-plugin-remove-confirm
           onClick={() => onConfirm(chosen)}
-          className="rounded-well border border-danger/50 px-3.5 py-1.5 text-[12px] font-medium text-danger transition-colors hover:bg-danger/10"
+          className={dangerButton}
         >
           Remove
         </button>
