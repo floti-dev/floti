@@ -28,6 +28,7 @@ pub struct ClaudeCode {
 impl Subject for ClaudeCode {
     const ID: &'static str = "claude-code";
     const BEGINS_ANOTHER: Option<&'static str> = Some("/clear");
+    const RECORDS_TASKS: &'static [&'static str] = &["command", "monitor", "agent"];
 
     fn new(dirs: &TestDirs) -> Self {
         Self {
@@ -423,6 +424,8 @@ impl Subject for Antigravity {
     /// agy runs SessionStart, which names its conversation, at its first
     /// prompt (1.6.0).
     const STARTS_AT_FIRST_PROMPT: bool = true;
+
+    const RECORDS_TASKS: &'static [&'static str] = &["command"];
 
     /// agy was seen to load its walk's files and the launch folder's, in an
     /// order nobody measured.

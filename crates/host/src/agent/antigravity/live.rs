@@ -17,18 +17,24 @@
 //! conversation and names after the request ([`super::history::prompt`]), and
 //! one the agent read is the file its call was given.
 
+//!
+//! **A command in the background** has a result that is `RUNNING` and gives
+//! its task's id. It ended once a `SYSTEM_MESSAGE` says that id finished, or
+//! `manage_task` was asked to kill it. A subagent's start is recorded and its
+//! end is not, so none is told.
+
 use std::collections::VecDeque;
 
 use floti_protocol::channels::sessions::{
-    BlockBody, ConversationBlock, EditChange, FileEdit, TodoItem,
+    BackgroundTaskKind, BlockBody, ConversationBlock, EditChange, FileEdit, TodoItem,
 };
 use serde_json::Value;
 
 use super::history::{self, tool_name};
 use crate::agent::edits;
 use crate::agent::live::{
-    BlockChange, LineAt, RecordReader, block, parse_line, prompt, tell, todo_list, tool_call,
-    tool_result, tool_subject, with_edits, with_todos,
+    Background, BackgroundLog, BlockChange, Called, LineAt, RecordReader, block, parse_line,
+    prompt, tell, todo_list, tool_call, tool_result, tool_subject, with_edits, with_todos,
 };
 use crate::agent::pictures::{self, Picture};
 use crate::agent::transcript::parse_instant;
@@ -50,6 +56,7 @@ pub(super) struct Reader {
     id: String,
     /// The last answer's calls that have no result yet, in order.
     running: VecDeque<Call>,
+    background: BackgroundLog,
 }
 
 /// A call with no result yet.
@@ -59,6 +66,10 @@ struct Call {
     todos: Vec<TodoItem>,
     /// The picture it reads.
     picture: Option<Picture>,
+    /// What it goes by if it runs in the background.
+    called: Called,
+    /// The background task it kills.
+    kills: Option<String>,
 }
 
 impl Reader {
@@ -66,6 +77,7 @@ impl Reader {
         Self {
             id: id.to_lowercase(),
             running: VecDeque::new(),
+            background: BackgroundLog::default(),
         }
     }
 
@@ -135,12 +147,32 @@ impl RecordReader for Reader {
                             .get("Path")
                             .filter(|_| name == "read_file")
                             .and_then(|path| pictures::named(path.as_str()?)),
+                        called: Called::of(args, "toolSummary", "CommandLine"),
+                        kills: args
+                            .get("TaskId")
+                            .filter(|_| {
+                                name == "manage_task"
+                                    && args.get("Action").and_then(Value::as_str) == Some("kill")
+                            })
+                            .and_then(|id| Some(id.as_str()?.to_owned())),
                     });
                     changes.push(BlockChange::New(block));
                 }
             }
             Some("GENERIC") => {
                 if let Some(call) = self.running.pop_front() {
+                    if field("status") == Some("RUNNING")
+                        && let Some(task) = begun(past_times(content))
+                    {
+                        let command = BackgroundTaskKind::Command;
+                        self.background
+                            .started(task, command, &call.called, when, None);
+                    }
+                    if field("status") == Some("DONE")
+                        && let Some(task) = &call.kills
+                    {
+                        self.background.ended(task);
+                    }
                     let code = step.get("exit_code").and_then(Value::as_i64);
                     let failed = matches!(field("status"), Some("ERROR" | "CANCELED"))
                         || code.is_some_and(|code| code != 0);
@@ -158,9 +190,35 @@ impl RecordReader for Reader {
                     tell(BlockChange::Changed, block, pictures, changes);
                 }
             }
+            Some("SYSTEM_MESSAGE") => {
+                for task in finished(content) {
+                    self.background.ended(task);
+                }
+            }
             _ => {}
         }
     }
+
+    fn background(&self) -> Option<Vec<Background>> {
+        Some(self.background.running())
+    }
+}
+
+/// The id of the task a result says it went on as.
+fn begun(output: &str) -> Option<&str> {
+    let (_, rest) = output
+        .lines()
+        .next()?
+        .split_once("running as a background task with task id:")?;
+    rest.split_whitespace().next()
+}
+
+/// The ids of the tasks agy's message `text` says have finished.
+fn finished(text: &str) -> impl Iterator<Item = &str> {
+    text.split("Task id \"").skip(1).filter_map(|rest| {
+        let (id, says) = rest.split_once('"')?;
+        says.starts_with(" finished").then_some(id)
+    })
 }
 
 /// What a call of the tool `name` changes, from its arguments. `None` for a
@@ -583,5 +641,69 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_command_in_the_background_runs_until_it_finished_or_was_killed() {
+        let mut reader = Reader::new("C");
+        let mut at = 0;
+        let mut ids = |steps: &[Value]| -> Vec<(String, String, bool)> {
+            for step in steps {
+                let line = LineAt {
+                    number: at,
+                    start: 0,
+                };
+                at += 1;
+                reader.line(line, step.to_string().as_bytes(), &mut Vec::new());
+            }
+            let running = reader.background().unwrap().into_iter();
+            running
+                .map(|each| (each.task.id, each.task.name, each.task.name_is_command_line))
+                .collect()
+        };
+        let calls = |calls: Value| step("PLANNER_RESPONSE", json!({ "tool_calls": calls }));
+        let went_on = |id: &str| {
+            let content = format!(
+                "Created At: 1\nTool is running as a background task with task id: {id}\nTask Description: x"
+            );
+            step(
+                "GENERIC",
+                json!({ "status": "RUNNING", "content": content }),
+            )
+        };
+        let run = |args: Value| json!({ "name": "run_command", "args": args });
+        let named = |id: &str, name: &str| (id.to_owned(), name.to_owned(), false);
+        let line = |id: &str, name: &str| (id.to_owned(), name.to_owned(), true);
+        let running = ids(&[
+            calls(json!([
+                run(json!({ "CommandLine": "cargo build", "toolSummary": "Build" })),
+                run(json!({ "CommandLine": "pnpm dev" })),
+                run(json!({ "CommandLine": "cat notes" })),
+            ])),
+            went_on("c/task-1"),
+            went_on("c/task-2"),
+            step(
+                "GENERIC",
+                json!({ "content": "Tool is running as a background task with task id: c/task-9" }),
+            ),
+        ]);
+        assert_eq!(
+            running,
+            [named("c/task-1", "Build"), line("c/task-2", "pnpm dev")]
+        );
+        let finished =
+            "From c/task-1 content=Task id \"c/task-1\" finished with result:\nDuration: 2s";
+        let manage = |action: &str| {
+            calls(json!([
+                { "name": "manage_task", "args": { "Action": action, "TaskId": "c/task-2" } },
+            ]))
+        };
+        let running = ids(&[
+            step("SYSTEM_MESSAGE", json!({ "content": finished })),
+            manage("status"),
+            step("GENERIC", json!({ "content": "Status: RUNNING" })),
+        ]);
+        assert_eq!(running, [line("c/task-2", "pnpm dev")]);
+        assert_eq!(ids(&[manage("kill"), step("GENERIC", json!({}))]), []);
     }
 }

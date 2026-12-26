@@ -69,6 +69,9 @@ pub(crate) struct ConversationSource {
     pub backend: Option<Arc<dyn AgentBackend>>,
     /// The conversation the session is in now, where it has one.
     pub conversation: Option<String>,
+    /// When its program started, in epoch milliseconds, while it runs. A
+    /// session outlives its host, and this with it.
+    pub runs_since: Option<u64>,
 }
 
 impl Hosted {
@@ -95,6 +98,9 @@ impl Hosted {
         Ok(ConversationSource {
             backend: self.find_backend(&record.backend).cloned(),
             conversation,
+            runs_since: (record.status == SessionStatus::Running)
+                .then(|| parse_instant(&record.started_at))
+                .flatten(),
         })
     }
 

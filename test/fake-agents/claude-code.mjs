@@ -183,6 +183,14 @@
 //   /behind      hand back with a background task that runs for as long as the
 //                session does: from then on its status at rest is `shell`,
 //                where it would be `idle`
+//   /task <command|monitor|agent> <name>  record that a background shell, a
+//                monitor or a subagent of that name was started, as the real
+//                CLI's transcript does; nothing runs. Its status at rest is
+//                `shell` until each has ended.
+//   /task line <command line>  the same for a background shell the agent
+//                called nothing; it goes by its command line
+//   /task <end|stop> <name>  record that it ended by itself, or that the
+//                session stopped it
 //   /clear       move to a new conversation id under the same process, and
 //                register under it, as the real CLI does
 //   /links       ask for mouse and focus reports, as the real CLI's fullscreen
@@ -1031,10 +1039,12 @@ function findTranscript(id) {
 
 /** Whether a background task runs, which the real CLI's status at rest says. */
 let taskBehind = false
+/** The tasks `/task` started that have not ended: their ids by name. */
+const tasks = new Map()
 
 /** The registry record. The first one carries no status, as the real CLI's does. */
 function setStatus(asked, waitingFor) {
-  const status = asked === 'idle' && taskBehind ? 'shell' : asked
+  const status = asked === 'idle' && (taskBehind || tasks.size > 0) ? 'shell' : asked
   const record = {
     pid: process.pid,
     sessionId,
@@ -1093,6 +1103,67 @@ function recordRow(role, content, toolUseResult) {
   }
   mkdirSync(dirname(transcriptFile), { recursive: true })
   appendFileSync(transcriptFile, JSON.stringify(row) + '\n')
+}
+
+/** `/task`: a background task starts or ends, in the transcript alone. */
+function task(line, verb, name) {
+  const usage = () => answer('usage: /task <command|line|monitor|agent|end|stop> <name>')
+  if (name === '') return usage()
+  const call = (tool, input, result) => {
+    const id = `toolu_${randomUUID()}`
+    recordRow('assistant', [{ type: 'tool_use', id, name: tool, input }])
+    recordRow('user', [{ type: 'tool_result', tool_use_id: id, content: 'Done.' }], result)
+  }
+  const id = randomUUID().slice(0, 8)
+  const starts = {
+    command: () =>
+      call(
+        'Bash',
+        { command: `run ${name}`, description: name, run_in_background: true },
+        { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id }
+      ),
+    line: () =>
+      call(
+        'Bash',
+        { command: name, run_in_background: true },
+        { stdout: '', stderr: '', interrupted: false, backgroundTaskId: id }
+      ),
+    monitor: () =>
+      call(
+        'Monitor',
+        { command: `watch ${name}`, description: name, timeout_ms: 3_600_000 },
+        { taskId: id, timeoutMs: 3_600_000, persistent: false }
+      ),
+    agent: () =>
+      call(
+        'Agent',
+        { description: name, prompt: name, run_in_background: true },
+        { isAsync: true, status: 'async_launched', agentId: id, description: name, prompt: name }
+      )
+  }
+  const ends = {
+    end: (ended) => {
+      const content =
+        `<task-notification>\n<task-id>${ended}</task-id>\n<status>completed</status>\n` +
+        `<summary>${name} completed</summary>\n</task-notification>`
+      const row = { type: 'queue-operation', operation: 'enqueue', timestamp: new Date().toISOString(), sessionId, content }
+      appendFileSync(transcriptFile, JSON.stringify(row) + '\n')
+    },
+    stop: (ended) => call('TaskStop', { task_id: ended }, { message: 'Stopped', task_id: ended, task_type: 'local_bash' })
+  }
+  const known = tasks.get(name)
+  if (!Object.hasOwn(starts, verb) && !(Object.hasOwn(ends, verb) && known !== undefined)) return usage()
+  setStatus('busy')
+  recordRow('user', line)
+  if (known !== undefined && Object.hasOwn(ends, verb)) {
+    ends[verb](known)
+    tasks.delete(name)
+  } else {
+    starts[verb]()
+    tasks.set(name, id)
+  }
+  setStatus('idle')
+  answer('Done.')
 }
 
 /** The to-dos `/todo` made: the id of each is its place, from 1. */
@@ -1581,6 +1652,10 @@ function run(line) {
   }
   if (command === '/act') return act(line.trim().slice('/act'.length).trim())
   if (command === '/todo') return todo(line.trim(), line.trim().slice('/todo'.length).trim())
+  if (command === '/task') {
+    const [, verb, ...words] = line.trim().split(/\s+/)
+    return task(line.trim(), verb, words.join(' '))
+  }
   if (command === '/busy') {
     working += 1
     setStatus('busy')

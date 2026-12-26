@@ -1825,15 +1825,20 @@ control is written; a component gets them through `makeStyles`.
   another is made.
 - **A session's agents** are one line of 46 on the top edge of the sheet at its
   foot, over the keys in its terminal and over the message box in its chat. It is
-  there only while someone runs beside the session: who started it, who it
-  started, their agents and commands. Folded it is about the one that matters
-  most: who needs the user and for how long, then who has an error, then how many
-  there are and how many work. A tap unfolds it, where the keys give way, up to
+  there only while something runs beside the session: who started it, who it
+  started, their agents and commands, and what its own agent runs in the
+  background: a command, or a subagent, counted in the same two words. Folded it
+  is about the one that matters most: who needs the user and for how long, then
+  who has an error, then how many there are and how many work. A tap unfolds it, where the keys give way, up to
   55% of the screen. Those that ask are first and open: a command that a session's
   row could show whole is answered there with Allow once and Deny, and anything
   else in its session. The others have a line of 44 each: mark, name, state, what
-  it does and since when, the parent before the rest. Two or more that are
-  idle fold into one line, but never the parent. While the host is away it is at
+  it does and since when, the parent before the rest. What the agent runs itself
+  comes after them, with the terminal glyph or the agent's mark, the name the
+  agent gave it in the text font or else its command line in mono, running or
+  working, and since when; its line opens nothing, so a press does not fill it, and
+  it goes when the work ends. Two or more that are idle fold into one line, but
+  never the parent. While the host is away it is at
   half strength and says no state. The terminal slides up under the unfolded lines,
   and no program is resized for them.
   Back folds it. The chat of an ended session has it on a sheet of its own.

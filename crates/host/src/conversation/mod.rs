@@ -45,7 +45,7 @@ use floti_protocol::channels::sessions::{
 
 use crate::agent::AgentBackend;
 use crate::agent::codex::lines::{self, Encoding};
-use crate::agent::live::{BlockChange, LineAt, LiveConversations, RecordReader};
+use crate::agent::live::{Background, BlockChange, LineAt, LiveConversations, RecordReader};
 use crate::agent::pictures::PictureAt;
 use crate::{Error, Result};
 
@@ -307,6 +307,12 @@ impl Tail {
                 )
             },
         )
+    }
+
+    /// What the record says runs in the background, as far as it was read.
+    /// `None` where it does not say.
+    pub fn background(&self) -> Option<Vec<Background>> {
+        self.place.as_ref()?.reader.background()
     }
 
     /// Where picture `index` of block `block` is, and the record it is in or
