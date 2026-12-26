@@ -456,6 +456,27 @@ impl TestClient {
         }
     }
 
+    /// The state of the channel `name`, followed as `subscription`, once
+    /// `wanted` accepts it: as it is when the subscription starts, or by the
+    /// first event after that. What was just done may be told only by the
+    /// next event. Panics as [`event_on`](Self::event_on) does.
+    pub async fn state_on<T: serde::de::DeserializeOwned>(
+        &mut self,
+        subscription: u64,
+        name: &str,
+        what: &str,
+        wanted: impl Fn(&T) -> bool,
+    ) -> T {
+        let now: T = match self.subscribe_on(subscription, name).await {
+            Message::Snapshot(snapshot) => from_payload(&snapshot.state).expect("the state"),
+            other => panic!("{name} starts with a snapshot, not {other:?}"),
+        };
+        if wanted(&now) {
+            return now;
+        }
+        self.event_on(subscription, what, wanted).await
+    }
+
     /// The first event on `subscription` that `wanted` accepts, decoded,
     /// leaving every other message for later; panics naming `what` when none
     /// comes within [`PATIENCE`].

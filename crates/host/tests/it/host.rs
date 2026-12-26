@@ -1331,10 +1331,11 @@ async fn a_deliberate_quit_that_keeps_its_sessions_keeps_its_terminals() {
         .request::<HostQuit>(&HostQuitRequest { end: false })
         .await
         .unwrap();
-    let open: Vec<PlainTerminal> = match client.subscribe_on(1, PtermList::NAME).await {
-        Message::Snapshot(snapshot) => from_payload(&snapshot.state).unwrap(),
-        other => panic!("the list has a snapshot: {other:?}"),
-    };
+    let open: Vec<PlainTerminal> = client
+        .state_on(1, PtermList::NAME, "the terminal", |open: &Vec<_>| {
+            !open.is_empty()
+        })
+        .await;
     assert_eq!(open.iter().map(|t| t.id).collect::<Vec<_>>(), [terminal.id]);
 
     let listed = client.request::<SessionList>(&()).await.unwrap();
