@@ -117,17 +117,20 @@ test('after a reconnect, sessions are as last known until the new connection has
   expect(host.sessions.get()).toMatchObject({ current: true, list: [{ id: 2 }] })
 })
 
-test('a session whose turn is over is idle, while what it left running goes on', async () => {
+test('a session whose turn is over waits while its background task or one it started goes on, and is idle after', async () => {
   const world = new World()
   saved(world)
   const { host } = await open(world)
   await world.link.succeed()
-  await say(world.link, [record(1), record(2)])
-  const at = (id: number, activity: 'busy' | 'shell') => ({ id, activity, waitingFor: null, message: null })
-  world.link.subscriber('session:activity').snapshot([at(1, 'busy'), at(2, 'shell')])
+  await say(world.link, [record(1), record(2), { ...record(3), parentId: 1 }])
+  const at = (id: number, activity: 'busy' | 'shell' | 'idle') => ({ id, activity, waitingFor: null, message: null })
+  world.link.subscriber('session:activity').snapshot([at(1, 'idle'), at(2, 'shell'), at(3, 'busy')])
   await settle()
-  const [first, second] = host.sessions.get().list
-  expect([first?.state, first?.behind, second?.state, second?.behind]).toEqual(['working', undefined, 'idle', true])
+  const states = () => host.sessions.get().list.map(({ id, state }) => [id, state])
+  expect(states()).toEqual([[1, 'pending'], [3, 'working'], [2, 'pending']])
+  world.link.subscriber('session:activity').snapshot([at(1, 'idle'), at(2, 'idle'), at(3, 'idle')])
+  await settle()
+  expect(states()).toEqual([[1, 'idle'], [3, 'idle'], [2, 'idle']])
 })
 
 test('a list that is refused leaves the sessions as last known, and is asked for again', async () => {

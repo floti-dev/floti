@@ -115,7 +115,7 @@ describe('SessionTree: sessions that started sessions', () => {
     const [parent, docs] = tree.get(FLOTI.toLowerCase()) ?? []
     renderTree(new Map([[FLOTI.toLowerCase(), [{ ...parent!, label: 'orbit-api', agent: 'lead', note: '4m' }, docs!]]]))
 
-    const lead = screen.getByRole('button', { name: /^orbit-api, ready, started as the lead role, / })
+    const lead = screen.getByRole('button', { name: /^orbit-api, idle, started as the lead role, / })
     const tag = lead.querySelector<HTMLElement>('[data-agent-tag]')
     expect(tag?.textContent).toBe('lead')
     // Right after the name.
@@ -359,7 +359,7 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
     expect(pill?.textContent).toBe('1')
     expect(pill?.getAttribute('data-session-needs')).toBe('1')
     expect(pill?.className).toContain('text-warn')
-    expect(rowOf(1).getAttribute('aria-label')).toBe('api-refactor, ready, 1 of its sessions waiting for you')
+    expect(rowOf(1).getAttribute('aria-label')).toBe('api-refactor, idle, 1 of its sessions needs you')
     // Only a parent counts, and only its own children.
     expect(rowOf(4).querySelector('[data-session-needs]')).toBeNull()
     expect(rowOf(5).querySelector('[data-session-needs]')).toBeNull()
@@ -444,7 +444,7 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
     expect(mark(2)?.getAttribute('data-backend-mark')).toBe('codex')
     expect(rowOf(2).getAttribute('aria-label')).toBe('porting, working, on Codex')
     expect(mark(3)?.getAttribute('data-backend-mark')).toBe('claude-code')
-    expect(rowOf(3).getAttribute('aria-label')).toBe('shop, ready, on Claude Code')
+    expect(rowOf(3).getAttribute('aria-label')).toBe('shop, idle, on Claude Code')
     expect(rowOf(3).parentElement?.getAttribute('title')).toContain('Runs on Claude Code')
     // A backend with no mark draws the generic agent icon; a row that does not say draws none.
     expect(mark(4)?.getAttribute('data-backend-mark')).toBe('generic')
@@ -543,18 +543,32 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
       new Map([
         [
           FLOTI.toLowerCase(),
-          [row(1, 'api-refactor', 'shell', { nested: [row(2, 'worker', 'shell')] })]
+          [row(1, 'api-refactor', 'pending', { nested: [row(2, 'worker', 'pending')] })]
         ]
       ])
     )
     const ring = dotOf(1)
-    expect(ring.getAttribute('data-session-dot')).toBe('shell')
-    expect(ring.querySelector('[data-state-mark="shell"]')).not.toBeNull()
+    expect(ring.getAttribute('data-session-dot')).toBe('pending')
+    expect(ring.querySelector('[data-state-mark="pending"]')).not.toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: 'Fold the sessions started by api-refactor' }))
     const summary = rowOf(1).querySelector('[data-family-summary]')
-    expect(summary?.getAttribute('data-family-summary')).toBe('shell')
-    expect(summary?.querySelector('[data-state-mark="shell"]')).not.toBeNull()
+    expect(summary?.getAttribute('data-family-summary')).toBe('pending')
+    expect(summary?.querySelector('[data-state-mark="pending"]')).not.toBeNull()
+  })
+})
+
+describe('SessionTree: a session that waits on its own work', () => {
+  it('says for how long after its word, and in its label for a screen reader', () => {
+    renderTree(
+      new Map([
+        [FLOTI.toLowerCase(), [row(1, 'api', 'pending', { note: 'waiting', waited: '10m' }), row(2, 'web', 'pending', { note: 'waiting' })]]
+      ])
+    )
+    expect(rowOf(1).getAttribute('aria-label')).toBe('api, waiting 10m')
+    expect(rowOf(1).querySelector('[data-session-waited]')?.textContent).toBe('10m')
+    expect(rowOf(2).getAttribute('aria-label')).toBe('web, waiting')
+    expect(rowOf(2).querySelector('[data-session-waited]')).toBeNull()
   })
 })
 

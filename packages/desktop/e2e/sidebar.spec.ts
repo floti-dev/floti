@@ -51,7 +51,7 @@ test('clicking a tab points an open sidebar at it and leaves a closed one closed
   // Put away from the rail, the sidebar stays away through tab clicks...
   await rail('files').click()
   await expect(files).toHaveCount(0)
-  await window.getByRole('tab', { name: 'alpha, ready' }).click()
+  await window.getByRole('tab', { name: 'alpha, idle' }).click()
   await window.getByRole('tab', { name: 'app.ts' }).click()
   await expect(files).toHaveCount(0)
   await expect(sessions).toHaveCount(0)
@@ -59,8 +59,8 @@ test('clicking a tab points an open sidebar at it and leaves a closed one closed
 
   // ...until the rail opens it.
   await rail('sessions').click()
-  await window.getByRole('tab', { name: 'alpha, ready' }).click()
-  await expect(sessions.getByRole('button', { name: 'alpha, ready' })).toHaveAttribute('aria-current', 'true')
+  await window.getByRole('tab', { name: 'alpha, idle' }).click()
+  await expect(sessions.getByRole('button', { name: 'alpha, idle' })).toHaveAttribute('aria-current', 'true')
 
   // A tab with no list of its own leaves the sidebar where it was.
   await rail('browser').click()

@@ -328,6 +328,7 @@ export function record(id: number, more: Partial<SessionRecord> = {}): SessionRe
     cwd: '/work/storefront',
     branch: 'main',
     backend: 'claude-code',
+    status: 'running',
     ...more
   } as SessionRecord
 }

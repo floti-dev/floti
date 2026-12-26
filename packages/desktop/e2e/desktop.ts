@@ -159,8 +159,8 @@ export async function startSession(window: Page, project: string): Promise<numbe
   const start = window.getByRole('button', { name: `Start a session in ${project}` })
   await start.hover()
   await start.click()
-  await expect(window.getByRole('tab', { name: `${project}, ready` })).toBeVisible()
-  return sessionIdOf(window, `${project}, ready`)
+  await expect(window.getByRole('tab', { name: `${project}, idle` })).toBeVisible()
+  return sessionIdOf(window, `${project}, idle`)
 }
 
 /**

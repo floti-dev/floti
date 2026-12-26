@@ -156,7 +156,8 @@ plugin's project colour is one of them; a note's tag is one of them.
 - **Never status, selection or emphasis.** Status is `success`, `warn` and
   `danger`; selection and emphasis are the accent. A green project is not a
   healthy one, and a red tag is not an error. If the colour would mean
-  something, it is not a palette colour.
+  something, it is not a palette colour. The one exception is the ring of a
+  session that waits on work of its own (§5, "The session's state").
 - **Named, never a value.** A thing stores the name (`"blue"`) and is drawn
   through the token - `text-hue-blue` in a component, `data-hue="blue"` or
   `var(--floti-hue-blue)` in a plugin - so it is the right shade in every theme
@@ -568,7 +569,7 @@ screen. What agents read is written for them and is not held to this.
 - **The crumb row**: under a session's tab, 28px of mono `fg-subtle` naming
   where it is - project `›` branch `·` profile - and, at the right in Inter,
   what it is doing and for how long, in its state's tone ("Working · 4m" in
-  `success`, "Needs you · 2m" in `warn`, "Idle · 1m" in `fg-subtle`). It is the branch's home now that
+  `success`, "Needs you · 2m" in `warn`, "Waiting · 5m" and "Idle · 1m" in `fg-subtle`). It is the branch's home now that
   tabs are one line: two sessions on one project are told apart here, with the
   room to say the branch in full. A page's tab has no crumb - the page's own
   header names what it is about. A child's own tab (started by another
@@ -592,18 +593,26 @@ screen. What agents read is written for them and is not held to this.
   `idle`, blocked is `waiting` (its hint naming a permission prompt, a question
   or a sign-in), and error is `error`.
 
-  | state | mark | tone | what it is |
-  | --- | --- | --- | --- |
-  | `busy` | open ring | `success` | the model is working |
-  | `waiting` | filled disc | `warn` | blocked on you - a permission prompt, a dialog |
-  | `shell` | open ring | `fg-subtle` | handed back, a background task still running |
-  | `idle` | thin ring | `fg-subtle` | handed back, nothing running |
-  | `running` | thin ring | `fg-subtle` | alive, and not saying anything |
-  | `ended` | tick | `fg-muted` | exited cleanly |
-  | `failed` | cross | `danger` | exited with a code |
-  | `error` | cross | `danger` | running, and its program reports an error |
-  | `lost` | thin ring | `warn` | its host cannot be reached |
-  | not known | dotted ring | `fg-subtle` | the window cannot tell |
+  | state | called | mark | tone | what it is |
+  | --- | --- | --- | --- | --- |
+  | `busy` | Working | open ring | `success` | the model is working |
+  | `waiting` | Needs you | filled disc | `warn` | blocked on you - a permission prompt, a dialog |
+  | `pending` | Waiting | open ring | `hue-blue` | handed back, and something it started still runs |
+  | `idle` | Idle | thin ring | `fg-subtle` | done: handed back, nothing running |
+  | `running` | Running | thin ring | `fg-subtle` | alive, and not saying anything |
+  | `ended` | Ended | tick | `fg-muted` | exited cleanly |
+  | `failed` | Exited, with its code | cross | `danger` | exited with a code |
+  | `error` | Error | cross | `danger` | running, and its program reports an error |
+  | `lost` | Lost | thin ring | `warn` | its host cannot be reached |
+  | not known | Unknown | dotted ring | `fg-subtle` | the window cannot tell |
+
+  **`pending` is a session that goes on by itself.** Its agent says a background
+  task runs (`shell`), or a session or command it started, at any depth, runs,
+  works, is pending itself or needs you. An idle child keeps nobody waiting.
+  Working, needing you and an error win over it. The rule is `pendingSessions`
+  in core, by who started whom in the host's list, whatever is open here, and
+  the phone uses the same one. It says "Waiting" and for how long, in the tone
+  idle's words have, and never on what; only its ring is blue.
 
   The marks differ in shape as well as in colour, so that colour is never all
   that says it, and they do not move. `SESSION_STATE_DOT` is as much of a mark as
@@ -623,9 +632,9 @@ screen. What agents read is written for them and is not held to this.
   outranked by nothing - a session either is blocked on you or is not.
 
   **An open ring says something runs**: the session itself in `success`, or in
-  `fg-subtle` only what it left running. "Done" and "done but something is still
-  running" are two answers to one question - can I close this tab - so `shell`
-  has the tone of rest and must never read as more urgent than `waiting`.
+  `hue-blue` only what it started. "Done" and "something of it still runs" are two
+  answers to one question - can I close this tab - so `pending` has a colour of
+  its own and not another grey, and must never read as more urgent than `waiting`.
 
   **`running` and `idle` paint identically, on purpose.** `running` is the state
   for a session that is alive and is saying nothing - the first second of every
@@ -791,7 +800,7 @@ screen. What agents read is written for them and is not held to this.
   leads because it is what the bar is read for when something is off. Then your
   sessions, each count with its state's mark ("2 working", "1 needs you", "1
   in error", "1 running" with the command glyph for a command child whose
-  command still runs, "2 idle"), or "No sessions running", then each host
+  command still runs, "1 waiting" on work of its own, "2 idle"), or "No sessions running", then each host
   sessions run in. On the right, each plugin's item. What can be pressed is
   only its words, with `fill-faint` under the pointer. The bar names nothing
   that belongs to one agent: which CLI a session runs, and its version, are in
@@ -1517,8 +1526,10 @@ screen. What agents read is written for them and is not held to this.
 - **Session rows in the tree**: one line each, `h-line` high, indented under
   their project to start beneath its name - the state's mark, the program's, the
   session's name in `text-body`, and one short word at the right in
-  `text-meta`: "needs you" in `warn`, how long it has been working ("4m"), "idle",
-  "ended". The name is in `text-soft`, and in `fg` on hover, for the session in
+  `text-meta`: "needs you" in `warn`, how long it has been working ("4m"),
+  how long it has waited on work of its own ("waiting 10m", and "waiting" under a
+  minute), "idle", "ended". Where "waiting 10m" would cut the name the time goes,
+  and the word always stays; the row's label for a screen reader keeps the time. The name is in `text-soft`, and in `fg` on hover, for the session in
   front of the focused pane and for one that needs you; the word is in
   `fg-subtle` unless it is "needs you" or a failure in `danger`. The session in
   front of the focused pane has the chosen fill, the ones in front of the other
@@ -1544,11 +1555,11 @@ screen. What agents read is written for them and is not held to this.
 
   **A parent folds its children the way a project folds its sessions.** The
   caret stands in the column before the mark, which it does not move. A parent
-  counts the children waiting for you after its name, the waiting mark and the
+  counts the children that need you after its name, their mark and the
   number in `warn`, and says nothing when none is. A fold is absent-means-open,
   and while the children are folded away the most pressing child's mark stands
   beside the parent's name, in the same order a folded project reads
-  (waiting, error, working, failed, then the rest) - so a folded family still
+  (needs you, error, working, failed, running, waiting, then the rest) - so a folded family still
   says one of its children needs you. A filter that matches a child keeps its
   parent's project and opens the family.
 
@@ -1742,8 +1753,10 @@ control is written; a component gets them through `makeStyles`.
   rounds of 26 with a ring around the chosen one. A choice shows at once, in an
   open plugin page and the phone's own bars too, so the sheet stays.
 - **A session's state** is a mark of its own shape: a warn disc needs the user, an
-  open success ring is working, a danger cross is an error, and a closed
-  `fg-subtle` ring is idle.
+  open success ring is working, an open `hue-blue` ring waits on work of its own, a
+  danger cross is an error, and a closed `fg-subtle` ring is idle. Which one waits is
+  the desktop's rule (§5, "The session's state"). In words they are Needs you,
+  Working, Waiting, Error and Idle, the word for Waiting in the tone of Idle's.
 - **A host is added** by the code its computer shows. The camera opens at once in
   a frame with corners of 22 that fills the page, with one line under it for what
   it read that is not a code, then Paste code and Advanced options, which is the
@@ -1760,8 +1773,8 @@ control is written; a component gets them through `makeStyles`.
   is for and the whole command, over Allow once and Deny; a longer one, an edit
   and any other question are answered in the session, where all of it can be read.
   Only the first Allow once is the main button. A press within 500 ms of the row
-  coming or being moved is not taken. One whose turn is over while a background
-  task runs is idle, its ring open, wherever its state shows. A row whose host is
+  coming or being moved is not taken. One that waits on
+  work of its own says `waiting 10m` where an idle one says `idle 10m`. A row whose host is
   away is at half strength and says no state: what is not live never looks live.
 - **A plain terminal's row** stands after its computer's sessions, under the terminal
   glyph, with no state: what runs in it, by the title that gave or else its name,
@@ -1791,8 +1804,8 @@ control is written; a component gets them through `makeStyles`.
   55% of the screen. Those that ask are first and open: a command that a session's
   row could show whole is answered there with Allow once and Deny, and anything
   else in its session. The others have a line of 44 each: mark, name, state, what
-  it does and since when, the parent before the rest. Two or more whose turn is
-  over fold into one line, but never the parent. While the host is away it is at
+  it does and since when, the parent before the rest. Two or more that are
+  idle fold into one line, but never the parent. While the host is away it is at
   half strength and says no state. The terminal slides up under the unfolded lines,
   and no program is resized for them.
   Back folds it. The chat of an ended session has it on a sheet of its own.

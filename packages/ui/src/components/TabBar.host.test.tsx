@@ -55,6 +55,6 @@ describe('TabBar host', () => {
     // A tab whose host is connected keeps its own state's dot.
     const local = container.querySelector('[data-tab="session:3"]')!
     expect(local.querySelector('[data-tab-away]')).toBeNull()
-    expect(local.getAttribute('aria-label')).toBe('my-work, ready')
+    expect(local.getAttribute('aria-label')).toBe('my-work, idle')
   })
 })

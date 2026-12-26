@@ -205,11 +205,29 @@ describe("SessionsPane", () => {
     expect(
       shop?.querySelector('[data-session-dot] [data-state-mark="error"]'),
     ).not.toBeNull();
-    expect(within(docs as HTMLElement).getByTitle("Waiting: question")).toBeDefined();
+    expect(within(docs as HTMLElement).getByTitle("Needs you: question")).toBeDefined();
 
     const chip = document.querySelector('[data-session-state-chip="error"]');
     expect(chip?.textContent).toBe("reports an error");
     expect(chip?.getAttribute("title")).toBe("Error: build failed: 3 errors");
+  });
+
+  it("says waiting of one that waits on its own work, and idle of one that is done", () => {
+    const idle = (hostSessionId: number, name: string) =>
+      live({ hostSessionId, pid: 4000 + hostSessionId, cwd: `C:\\work\\${name}`, name, activity: "idle" });
+    const lead = idle(1, "lead");
+    renderPane({
+      sessions: [lead, idle(2, "docs")],
+      pending: new Set([1]),
+      selectedId: liveSessionId(lead),
+    });
+    const inDesktop = screen.getByRole("region", { name: "In Floti" });
+    expect(
+      within(inDesktop).getAllByRole("button").map((row) => row.getAttribute("data-session-state")),
+    ).toEqual(["pending", "idle"]);
+    expect(
+      document.querySelector("[data-session-state-chip]")?.textContent,
+    ).toBe("waiting");
   });
 
   it("lists Floti’s sessions and everything else on the machine apart, each with its own folder", async () => {

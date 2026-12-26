@@ -58,7 +58,7 @@ describe('TabBar session tabs', () => {
     expect(screen.getByRole('tab', { name: 'tests, running, started by api-refactor' })).toBeTruthy()
     expect(screen.getByRole('tab', { name: 'reviewer, working, started by api-refactor' })).toBeTruthy()
     // A session nobody started keeps its name and state alone.
-    expect(screen.getByRole('tab', { name: 'api-refactor, ready' })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: 'api-refactor, idle' })).toBeTruthy()
   })
 
   it('A23: a session a person started as an agent carries its agent tag after the title, and says so in its accessible name', () => {
@@ -97,7 +97,7 @@ describe('TabBar session tabs', () => {
       { menuFor, onMenu, onClose }
     )
 
-    fireEvent.contextMenu(screen.getByRole('tab', { name: 'alpha, ready' }), { clientX: 40, clientY: 12 })
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'alpha, idle' }), { clientX: 40, clientY: 12 })
     expect(screen.getByRole('menu', { name: 'alpha tab' })).toBeTruthy()
     await user.click(screen.getByRole('menuitem', { name: 'Close tab, keep running' }))
     expect(onMenu).toHaveBeenCalledWith('session:7', 'keep-running')
@@ -117,17 +117,17 @@ describe('TabBar session tabs', () => {
 
   it('offers no menu on a session tab when the strip is given none, as with sessions in Floti itself', () => {
     renderBar([{ id: 'session:7', title: 'alpha', indicator: 'idle' }])
-    fireEvent.contextMenu(screen.getByRole('tab', { name: 'alpha, ready' }), { clientX: 40, clientY: 12 })
+    fireEvent.contextMenu(screen.getByRole('tab', { name: 'alpha, idle' }), { clientX: 40, clientY: 12 })
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
   it('draws each session state with its own mark', () => {
     const states: [SessionState, string][] = [
       ['busy', 'working'],
-      ['waiting', 'waiting for you'],
-      ['idle', 'ready'],
+      ['waiting', 'needs you'],
+      ['idle', 'idle'],
       ['running', 'running'],
-      ['shell', 'finished, background task still running'],
+      ['pending', 'waiting'],
       ['ended', 'ended'],
       ['failed', 'exited with an error']
     ]
@@ -154,7 +154,7 @@ describe('TabBar session tabs', () => {
     ])
     const user = userEvent.setup()
 
-    await user.dblClick(screen.getByRole('tab', { name: 'alpha, ready' }))
+    await user.dblClick(screen.getByRole('tab', { name: 'alpha, idle' }))
     const field = screen.getByRole<HTMLInputElement>('textbox', { name: 'Rename this tab' })
     expect(document.activeElement).toBe(field)
     expect([field.selectionStart, field.selectionEnd]).toEqual([0, 'alpha'.length])
@@ -181,9 +181,9 @@ describe('TabBar session tabs', () => {
     ])
     const user = userEvent.setup()
 
-    await user.dblClick(screen.getByRole('tab', { name: 'alpha, ready' }))
+    await user.dblClick(screen.getByRole('tab', { name: 'alpha, idle' }))
     await user.keyboard('review')
-    await user.click(screen.getByRole('tab', { name: 'beta, ready' }))
+    await user.click(screen.getByRole('tab', { name: 'beta, idle' }))
     expect(props.onRename).toHaveBeenCalledWith('session:1', 'review')
   })
 })

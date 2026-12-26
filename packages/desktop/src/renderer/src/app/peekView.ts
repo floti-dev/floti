@@ -32,8 +32,9 @@ export function peekState(
       return { label: 'working', tone: 'working' }
     case 'waiting':
       return { label: 'needs you', tone: 'needs' }
+    case 'pending':
+      return { label: 'waiting', tone: 'idle' }
     case 'idle':
-    case 'shell':
       return { label: 'idle', tone: 'idle' }
     case 'running':
       return { label: 'running', tone: 'idle' }
