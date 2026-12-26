@@ -16,8 +16,14 @@
 //! host to another key is closed without a byte, and the log names no key.
 //! The host's own key is its shell, served the session list and `host:stop`
 //! only.
+//!
+//! The end: what a client sent before it went is taken though a write to it
+//! failed first.
 
-use std::sync::Arc;
+use std::io;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker, ready};
 use std::time::Duration;
 
 use floti_protocol::channel::{RequestChannel, from_payload, to_payload};
@@ -29,20 +35,27 @@ use floti_protocol::noise::{Initiator, InitiatorStep, KeyPair, Opener, PublicKey
 use floti_protocol::{
     FrameDecoder, HostIdentity, Message, PROTOCOL_VERSION, Payload, encode_frame,
 };
-use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
+use tokio::io::{
+    AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, ReadBuf, duplex,
+};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::{
-    Admission, Entry, Refusal, Sealed, ShellControl, admit_within_deadline, device_name,
-    hello_within_deadline, serve_shell, updates_local_desktop,
+    Admission, Came, ConnectionContext, Entry, Refusal, Sealed, ShellControl,
+    admit_within_deadline, device_name, hello_within_deadline, serve, serve_shell,
+    updates_local_desktop,
 };
+use crate::agent::AgentBackend;
+use crate::server::features::Features;
+use crate::server::hosted::Hosted;
 use crate::server::{
-    HANDSHAKE_DEADLINE, HELLO_DEADLINE, Stopper, TEST_HANDSHAKE_DEADLINE_MARKER,
+    HANDSHAKE_DEADLINE, HELLO_DEADLINE, HostRun, Identity, Stopper, TEST_HANDSHAKE_DEADLINE_MARKER,
     handshake_deadline, hello_deadline,
 };
 use crate::session::ClientId;
-use crate::testkit::TestDirs;
+use crate::store::Store;
+use crate::testkit::{FakeAgent, TestDirs};
 
 /// Room for both handshake messages and more.
 const PIPE: usize = 64 * 1024;
@@ -639,6 +652,137 @@ async fn the_shell_lists_the_sessions_and_stops_the_host_for_an_update_once_answ
     assert_eq!(*fx.stop_asked.borrow(), Some(HostStopReason::Update));
     drop(shell.client);
     shell.serving.await.unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// A client that goes
+// ---------------------------------------------------------------------------
+
+/// Where a client stands, as its socket shows the host.
+enum Going {
+    Here,
+    /// It has sent its last and gone. The host has read all but this much of
+    /// what it reads before it next writes, and is woken here to read on.
+    Gone(usize, Option<Waker>),
+    /// A write to it has failed.
+    Found,
+}
+
+/// The host's end of a client that goes: the host reads the first of what it
+/// sent, and the rest only after a write to it has failed, as when both came
+/// while the host was busy and the write is tried first.
+struct Leaving {
+    stream: DuplexStream,
+    going: Arc<Mutex<Going>>,
+}
+
+impl AsyncRead for Leaving {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let mut going = this.going.lock().unwrap();
+        match &mut *going {
+            Going::Gone(0, waker) => {
+                *waker = Some(cx.waker().clone());
+                Poll::Pending
+            }
+            Going::Gone(left, _) => {
+                let mut part = vec![0; buf.remaining().min(*left)];
+                let mut first = ReadBuf::new(&mut part);
+                ready!(Pin::new(&mut this.stream).poll_read(cx, &mut first))?;
+                *left -= first.filled().len();
+                buf.put_slice(first.filled());
+                Poll::Ready(Ok(()))
+            }
+            Going::Here | Going::Found => Pin::new(&mut this.stream).poll_read(cx, buf),
+        }
+    }
+}
+
+impl AsyncWrite for Leaving {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let this = self.get_mut();
+        let mut going = this.going.lock().unwrap();
+        if matches!(*going, Going::Here) {
+            return Pin::new(&mut this.stream).poll_write(cx, buf);
+        }
+        if let Going::Gone(_, Some(waker)) = std::mem::replace(&mut *going, Going::Found) {
+            waker.wake();
+        }
+        Poll::Ready(Err(io::ErrorKind::BrokenPipe.into()))
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().stream).poll_shutdown(cx)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_client_sent_before_it_went_is_taken_though_a_write_to_it_failed_first() {
+    let fx = fixture();
+    let dirs = TestDirs::new();
+    let agent = FakeAgent::new("fake agent", &dirs);
+    let backends = vec![Arc::new(agent.backend(Vec::<String>::new())) as Arc<dyn AgentBackend>];
+    let store = Arc::new(Mutex::new(Store::open(&dirs.data).unwrap()));
+    let hosted =
+        Arc::new(Hosted::new(store, dirs.data.clone(), backends, Vec::new(), None).unwrap());
+    let features = Features::new(Arc::clone(&hosted), dirs.folders(), HostRun::default()).unwrap();
+    let context = ConnectionContext {
+        features: Arc::new(features),
+        hosted,
+        admission: fx.admission.clone(),
+        identity: Arc::new(Identity {
+            protocol: PROTOCOL_VERSION,
+            host_version: "0.0.0".to_owned(),
+            backends: Vec::new(),
+        }),
+        stopper: fx.stopper.clone(),
+        shutdown: fx.shutdown.subscribe(),
+    };
+    let (mut client, stream) = duplex(PIPE);
+    let going = Arc::new(Mutex::new(Going::Here));
+    let leaving = Leaving {
+        stream,
+        going: Arc::clone(&going),
+    };
+    let serving = tokio::spawn(serve(Box::pin(leaving), ClientId(1), Came::Here, context));
+    let (initiator, first) = Initiator::start(&fx.device, &fx.host()).unwrap();
+    client.write_all(&first).await.unwrap();
+    let mut transport = finish_handshake(&mut client, initiator).await;
+    client
+        .write_all(&sealed_hello(&mut transport))
+        .await
+        .unwrap();
+    let welcome = next_from_host(&mut client, &mut transport, &mut FrameDecoder::new()).await;
+    assert!(matches!(welcome, Some(Message::Welcome(_))), "{welcome:?}");
+
+    // The host answers the first, which is the write that fails.
+    let stop = HostStopRequest {
+        reason: HostStopReason::Stop,
+    };
+    let [asks, last] = [
+        request(1, SessionList::NAME, to_payload(&()).unwrap()),
+        request(2, HostStop::NAME, to_payload(&stop).unwrap()),
+    ]
+    .map(|message| transport.seal(&encode_frame(&message).unwrap()).unwrap());
+    *going.lock().unwrap() = Going::Gone(asks.len(), None);
+    client.write_all(&[asks, last].concat()).await.unwrap();
+    drop(client);
+    serving.await.unwrap();
+
+    assert!(matches!(*going.lock().unwrap(), Going::Found));
+    assert_eq!(*fx.stop_asked.borrow(), Some(HostStopReason::Stop));
 }
 
 fn refused(update: floti_protocol::UpdateSide) -> floti_protocol::message::Refused {

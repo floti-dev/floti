@@ -2136,11 +2136,7 @@ async fn a_session_taken_back_after_a_host_restart_takes_a_message_though_it_has
     for session in [on_codex, on_agy] {
         enqueue(&mut client, session, "carry on", &[]).await;
     }
-    let took = |log: &Value| {
-        log["prompts"]
-            .as_array()
-            .is_some_and(|prompts| prompts.iter().any(|prompt| prompt == "carry on"))
-    };
+    let took = |log: &Value| took(log, "carry on");
     eventually("both to take their message", || {
         (codex.logs().iter().any(took) && agy.logs().iter().any(took)).then_some(())
     })
@@ -2164,11 +2160,6 @@ async fn an_agy_with_a_plan_to_review_is_idle_and_takes_messages_one_kept_over_a
         };
         config.backends = vec![Arc::new(agy.backend())];
         RunningHost::start(config)
-    };
-    let took = |log: &Value, text: &str| {
-        log["prompts"]
-            .as_array()
-            .is_some_and(|prompts| prompts.iter().any(|prompt| prompt == text))
     };
     let first = start_host();
     let mut client = world.client().await;
@@ -2204,6 +2195,18 @@ async fn an_agy_with_a_plan_to_review_is_idle_and_takes_messages_one_kept_over_a
     let second = start_host();
     agy_log(&agy, |log| took(log, "carry on")).await;
     second.stop(HostStopReason::Stop).await;
+}
+
+/// Whether the agent whose run log is `log` took `text` as a turn. An agent
+/// that reads a paste together with the submit key after it takes the key for
+/// a line break at the end of the text, and the host's second press submits it.
+fn took(log: &Value, text: &str) -> bool {
+    log["prompts"].as_array().is_some_and(|prompts| {
+        prompts
+            .iter()
+            .filter_map(Value::as_str)
+            .any(|prompt| prompt.trim_end() == text)
+    })
 }
 
 /// A Codex session in `folder` that has used a tool and rests after it, so
@@ -2242,12 +2245,7 @@ async fn each_takes_a_message(
 ) {
     for (session, folder) in sessions {
         enqueue(client, *session, "carry on", &[]).await;
-        codex_in(codex, folder, |log| {
-            log["prompts"]
-                .as_array()
-                .is_some_and(|prompts| prompts.iter().any(|prompt| prompt == "carry on"))
-        })
-        .await;
+        codex_in(codex, folder, |log| took(log, "carry on")).await;
     }
 }
 
