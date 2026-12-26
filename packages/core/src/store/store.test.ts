@@ -679,8 +679,8 @@ describe('settings validation', () => {
     },
     {
       key: 'paneGap',
-      good: [2, 6, 12],
-      bad: [1, 13, 6.5, '6', null]
+      good: [0, 6, 12],
+      bad: [-1, 13, 6.5, '6', null]
     },
     {
       key: 'cornerRadius',

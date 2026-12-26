@@ -64,11 +64,11 @@ const summary = (): string | null =>
   document.querySelector('[data-project-summary]')?.getAttribute('data-project-summary') ?? null
 
 describe('SessionTree: what a session reports', () => {
-  it('names a plain tab that reports an error as such, in the danger tone', () => {
+  it('names a plain tab that reports an error as such', () => {
     renderTree([session(1, 'error', 'error')])
     const row = screen.getByRole('button', { name: 'tab 1, reports an error' })
     expect(row.textContent).toContain('error')
-    expect([...(row.querySelector('[aria-hidden]')?.classList ?? [])]).toContain('bg-danger')
+    expect(row.querySelector('[data-state-mark="error"]')).not.toBeNull()
   })
 
   it('folds a project to its most urgent state: waiting, then a reported error, then working', async () => {

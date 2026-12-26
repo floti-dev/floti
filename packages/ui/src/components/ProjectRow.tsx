@@ -4,10 +4,13 @@ import type { InstalledBackend } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import type { PopupAnchor } from '../lib/popup'
 import { PROJECT_KIND_ICON } from '../lib/projectIcons'
-import { ROW_SELECTED, ROW_SELECTED_GROUP } from '../lib/rows'
-import { SESSION_STATE_DOT, SESSION_STATE_LABEL, commandTone, type SessionState } from '../lib/sessionstate'
+import { ROW_SELECTED_GROUP } from '../lib/rows'
+import { SESSION_STATE_LABEL, commandTone, type SessionState } from '../lib/sessionstate'
 import { AgentTag } from './AgentTag'
+import { IconButton } from './IconButton'
+import { rowClass } from './ListRow'
 import { Menu, type MenuEntry } from './Menu'
+import { StateMark } from './StateMark'
 import { agentCliName, BackendIcon, CaretIcon, CommandChildIcon, FolderIcon, PinIcon, TerminalIcon } from './icons'
 
 /** The caret's column: 16px, so a row with nothing to expand keeps its icon in line. */
@@ -106,42 +109,20 @@ export function ProjectRow({
           // not the button: the caret, the terminal button and the star sit outside it,
           // and a row that went flat while the pointer was on one of them
           // would read as several controls rather than one row.
-          selected ? ROW_SELECTED_GROUP : 'group-hover:bg-hover'
+          selected ? ROW_SELECTED_GROUP : 'group-hover:bg-fill-faint group-active:bg-fill'
         )}
       >
-        {selected && (
-          <span
-            aria-hidden
-            className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full bg-accent"
-          />
-        )}
-        <KindIcon
-          width={13}
-          height={13}
-          className={cn(
-            'shrink-0',
-            selected ? 'text-accent' : 'text-fg-muted'
-          )}
-        />
-        <span
-          className={cn(
-            'min-w-0 flex-1 truncate text-[12.5px] leading-[15px] text-fg',
-            selected && 'font-medium'
-          )}
-        >
-          {project.name}
-        </span>
+        <KindIcon width={14} height={14} className={cn('shrink-0', selected ? 'text-fg' : 'text-fg-muted')} />
+        <span className="min-w-0 flex-1 truncate text-body text-fg">{project.name}</span>
         {expanded === false && summary !== null && summary !== undefined && (
-          <span
-            aria-hidden
-            data-project-summary={summary}
-            className={cn('size-1.5 shrink-0 rounded-full', SESSION_STATE_DOT[summary])}
-          />
+          <span aria-hidden data-project-summary={summary} className="grid shrink-0 place-items-center">
+            <StateMark state={summary} />
+          </span>
         )}
         {(branch !== null || launching) && (
           <span
             className={cn(
-              'max-w-[45%] min-w-0 shrink truncate font-mono text-[10.5px] leading-[15px] text-fg-subtle',
+              'max-w-[45%] min-w-0 shrink truncate font-mono text-[11px] text-fg-subtle',
               hasActions && 'group-hover:invisible group-focus-within:invisible'
             )}
           >
@@ -157,7 +138,7 @@ export function ProjectRow({
           aria-expanded={expanded}
           aria-label={`${expanded ? 'Fold' : 'Unfold'} the sessions in ${project.name}`}
           style={{ left: indent }}
-          className="absolute top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-xs text-fg-subtle transition-colors hover:text-fg"
+          className="absolute top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-mark text-fg-subtle transition-colors hover:text-fg"
         >
           <CaretIcon
             width={10}
@@ -175,10 +156,12 @@ export function ProjectRow({
           )}
         >
           {onLaunch !== undefined && (
-            <button
-              type="button"
+            <IconButton
+              size="xs"
               data-launch-project={project.path}
-              aria-label={`Start a session in ${project.name}`}
+              label={`Start a session in ${project.name}`}
+              // Only the project's own button has a hover text in the tree.
+              title={null}
               aria-haspopup={choosing ? 'menu' : undefined}
               disabled={launching}
               onClick={() => onLaunch(project)}
@@ -189,13 +172,9 @@ export function ProjectRow({
                 event.stopPropagation()
                 setLaunchMenu({ x: event.clientX, y: event.clientY })
               }}
-              className={cn(
-                'grid size-5 place-items-center rounded-well bg-active text-fg transition-colors',
-                'hover:bg-accent-soft hover:text-accent-text disabled:opacity-50'
-              )}
             >
-              <TerminalIcon width={12} height={12} />
-            </button>
+              <TerminalIcon width={13} height={13} />
+            </IconButton>
           )}
           {launchMenu !== null && choosing && (
             <Menu
@@ -259,11 +238,11 @@ export function MissingProjectRow({
       style={{ paddingLeft: indent + CARET_PX + 2 }}
       title={path}
     >
-      <FolderIcon width={13} height={13} className="shrink-0 text-fg-subtle opacity-50" />
-      <span className="min-w-0 truncate text-[12.5px] leading-[15px] text-fg-muted">
+      <FolderIcon width={14} height={14} className="shrink-0 text-off" />
+      <span className="min-w-0 truncate text-body text-fg-muted">
         {baseName(path)}
       </span>
-      <span className="shrink-0 rounded-sm border border-border px-1 text-[9px] tracking-wide text-fg-subtle uppercase">
+      <span className="shrink-0 text-meta text-fg-subtle">
         folder gone
       </span>
 
@@ -300,8 +279,6 @@ export interface SessionRowProps {
   shown: 'focused' | 'visible' | null
   indent: number
   onOpen: (id: string) => void
-  /** Present on a session another session started, drawn under it: where its guide runs. */
-  guide?: SessionGuide | undefined
   /**
    * The name of the session that started this one, on a child drawn at the top
    * level because that session has ended. Said beside the name.
@@ -360,58 +337,26 @@ export interface SessionRowProps {
   peeks?: boolean | undefined
 }
 
-/**
- * The hairline that joins a child's row to the row above it: a vertical rule
- * down the parent's dot, and an elbow into the child's. One step is `FAMILY_STEP_PX`.
- */
-export interface SessionGuide {
-  /** The last of its parent's children: the rule stops at the elbow. */
-  last: boolean
-  /**
-   * For each ancestor further out than its parent, outermost first: whether
-   * that ancestor has more children below this branch, so its rule runs on
-   * through this row.
-   */
-  through: readonly boolean[]
-}
-
-/** How far a child's dot sits in from its parent's: one step. */
+/** How far a child's mark sits in from its parent's: one step. */
 export const FAMILY_STEP_PX = 16
 
-/** The rule sits a little right of the parent's dot's left edge, as the design draws it. */
-const GUIDE_OFFSET_PX = 11
-/** The elbow reaches from the rule to just short of the child's dot. */
-const ELBOW_PX = 7
-/** The room a fold caret takes out of a rule that runs through its row. */
-const CARET_GAP_PX = 7
-/**
- * A fold caret's 16px target starts this far left of the dot's column, which
- * centres the design's 10px triangle 14px to 4px before it.
- */
+/** A fold caret's 16px target ends a pixel before the mark's column. */
 const CARET_LEFT_PX = 17
-/**
- * What the caret's column costs the dot beside it. The design lays the caret
- * out in the row, 14px back from the padding with a 10px box and the row's 7px
- * gap after it, so a parent's dot sits this far in from where the dot of a
- * session with nothing to fold keeps its own.
- */
-const CARET_DOT_SHIFT_PX = 3
 
 /**
  * A live session, under the project it is running in.
  *
- * The dot is the tab's dot - the same seven tones from `lib/sessionstate.ts` -
- * and the session in front of the focused pane wears the selected-row recipe
- * with its accent edge, so the tree and the pane agree about which session
- * you are looking at. The one in front of the *other* pane gets the hover
- * tone, the same split the two panes' tab strips make.
+ * The mark is the tab's (`StateMark`), and the session in front of the focused
+ * pane has the chosen fill, so the tree and the pane agree about which session
+ * you are looking at. The one in front of the *other* pane gets the plain
+ * fill, the same split the two panes' tab strips make.
  *
  * A session Floti did not start is listed too, muted and saying so, because it
  * holds a working tree exactly as hard as one of Floti's does - the reason the
  * sessions pane is machine-wide. It has no tab, so it opens that pane instead.
  *
  * A session another session started is drawn under that one, a step in, whatever
- * folder it runs in, joined to it by a hairline guide. A session that started
+ * folder it runs in: the step says whose it is, with no line drawn. A session that started
  * others has a triangle caret before its dot to fold them away, as a project
  * has for its sessions; the most pressing state among them shows beside its
  * name while they are folded, and a count says how many are waiting for you. A
@@ -428,7 +373,6 @@ export function SessionRow({
   shown,
   indent,
   onOpen,
-  guide,
   parentName,
   agent,
   expanded = null,
@@ -445,10 +389,6 @@ export function SessionRow({
   // Only a child with nowhere on screen here opens a peek when pressed.
   const peekable = peeks && shown === null && !outside
   const folds = expanded !== null && onToggle !== undefined
-  const guideLeft = indent - GUIDE_OFFSET_PX
-  const rule = 'absolute border-l border-border-strong'
-  // A row with a caret has the caret's column before its mark.
-  const lead = folds ? { marginLeft: CARET_DOT_SHIFT_PX } : undefined
   const runsOn = backend === undefined ? undefined : agentCliName(backend)
   return (
     // The hover text sits on a wrapper because this button is inside the
@@ -468,79 +408,18 @@ Runs on ${runsOn}`} className="relative">
         onClick={() => onOpen(id)}
         style={{ paddingLeft: indent }}
         className={cn(
-          'group/row relative flex h-line w-full items-center gap-[7px] rounded-raised pr-2 text-left transition-colors',
-          shown === 'focused'
-            ? ROW_SELECTED
-            : shown === 'visible'
-              ? 'bg-hover hover:bg-active'
-              : peeking
-                ? 'bg-hover'
-                : 'hover:bg-hover'
+          rowClass('line', shown === 'focused'),
+          'group/row',
+          (shown === 'visible' || peeking) && 'bg-fill-faint hover:bg-fill'
         )}
       >
-        {shown === 'focused' && (
-          <span
-            aria-hidden
-            className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full bg-accent"
-          />
-        )}
-        {guide !== undefined && (
-          <>
-            {/* The rules of the ancestors further out, which run on through
-                this row while they have children below it. */}
-            {guide.through.map(
-              (runs, at) =>
-                runs && (
-                  <span
-                    key={`through-${String(at)}`}
-                    aria-hidden
-                    data-session-guide="through"
-                    className={cn(rule, 'inset-y-0')}
-                    style={{ left: guideLeft - FAMILY_STEP_PX * (guide.through.length - at) }}
-                  />
-                )
-            )}
-            {/* The parent's own rule: the whole row while more children follow,
-                down to the elbow for the last. A row with a caret of its own
-                leaves the caret's room clear, as the elbow's place. */}
-            <span
-              aria-hidden
-              data-session-guide={guide.last ? 'last' : 'more'}
-              className={cn(rule, 'top-0')}
-              style={{
-                left: guideLeft,
-                height: folds ? `calc(50% - ${String(CARET_GAP_PX)}px)` : guide.last ? '50%' : '100%'
-              }}
-            />
-            {folds && !guide.last && (
-              <span
-                aria-hidden
-                data-session-guide="more"
-                className={cn(rule, 'bottom-0')}
-                style={{ left: guideLeft, top: `calc(50% + ${String(CARET_GAP_PX)}px)` }}
-              />
-            )}
-            {!folds && (
-              <span
-                aria-hidden
-                data-session-guide="elbow"
-                className="absolute top-1/2 border-t border-border-strong"
-                style={{ left: guideLeft, width: ELBOW_PX }}
-              />
-            )}
-          </>
-        )}
         {command || plain ? (
           <span
             aria-hidden
             data-session-command={state ?? 'unknown'}
             data-session-plain={plain ? 'true' : undefined}
-            style={lead}
-            className={cn(
-              'grid size-3 shrink-0 place-items-center',
-              commandTone(state),
-              outside && 'opacity-70'
-            )}
+            // It stands where a session's program does, so its name starts where theirs do.
+            className={cn('mr-px ml-5 grid size-3 shrink-0 place-items-center', commandTone(state), outside && 'opacity-70')}
           >
             <CommandChildIcon />
           </span>
@@ -548,29 +427,24 @@ Runs on ${runsOn}`} className="relative">
           <span
             aria-hidden
             data-session-dot={state ?? 'unknown'}
-            style={lead}
-            className={cn(
-              'size-1.5 shrink-0 rounded-full',
-              state === null ? 'border-[1.5px] border-fg-subtle' : SESSION_STATE_DOT[state],
-              outside && 'opacity-70'
-            )}
-          />
+            className={cn('grid shrink-0 place-items-center', outside && 'opacity-70')}
+          >
+            <StateMark state={state} />
+          </span>
         )}
         {backend !== undefined && (
           <BackendIcon
             backend={backend}
-            width={12}
-            height={12}
+            width={13}
+            height={13}
             data-session-backend={backend}
-            className={cn('shrink-0', shown === 'focused' || waiting ? 'text-fg' : 'text-fg-subtle', outside && 'opacity-70')}
+            className={cn('shrink-0', shown === 'focused' || waiting ? 'text-fg' : 'text-fg-muted', outside && 'opacity-70')}
           />
         )}
         <span
           className={cn(
-            'min-w-0 truncate text-[12.5px] leading-[15px]',
-            shown === 'focused' || waiting
-              ? 'text-fg'
-              : 'text-fg-muted group-hover/row:text-fg'
+            'min-w-0 truncate',
+            shown === 'focused' || waiting ? 'text-fg' : outside ? 'text-fg-muted' : 'text-soft group-hover/row:text-fg'
           )}
         >
           {label}
@@ -582,32 +456,25 @@ Runs on ${runsOn}`} className="relative">
         </span>
         {agent !== undefined && <AgentTag name={agent} className="max-w-[96px]" />}
         {expanded === false && summary !== null && summary !== undefined && (
-          <span
-            aria-hidden
-            data-family-summary={summary}
-            className={cn('size-1.5 shrink-0 rounded-full', SESSION_STATE_DOT[summary])}
-          />
+          <span aria-hidden data-family-summary={summary} className="grid shrink-0 place-items-center">
+            <StateMark state={summary} />
+          </span>
         )}
         {needs > 0 && (
           <span
             aria-hidden
             data-session-needs={needs}
-            className="grid h-4 min-w-4 shrink-0 place-items-center rounded-full border border-warn/45 px-1 text-[10px] leading-[14px] font-medium text-warn tabular-nums"
+            className="flex shrink-0 items-center gap-1 text-meta text-warn tabular-nums"
           >
+            <StateMark state="waiting" />
             {needs}
           </span>
         )}
         {note !== '' && (
           <span
             className={cn(
-              'ml-auto shrink-0 text-[11px] leading-[15px] tabular-nums',
-              waiting
-                ? 'text-warn'
-                : state === 'failed'
-                  ? 'text-danger'
-                  : state === 'busy' && shown === 'focused'
-                    ? 'text-accent-text'
-                    : 'text-fg-subtle'
+              'ml-auto shrink-0 text-meta tabular-nums',
+              waiting ? 'text-warn' : state === 'failed' ? 'text-danger' : shown === 'focused' ? 'text-fg-muted' : 'text-fg-subtle'
             )}
           >
             {note}
@@ -623,10 +490,9 @@ Runs on ${runsOn}`} className="relative">
           aria-expanded={expanded}
           aria-label={`${expanded ? 'Fold' : 'Unfold'} the sessions started by ${label}`}
           style={{ left: indent - CARET_LEFT_PX }}
-          className="absolute top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-xs text-[9px] leading-none text-fg-subtle transition-colors hover:text-fg"
+          className="absolute top-1/2 grid size-4 -translate-y-1/2 place-items-center rounded-mark text-fg-subtle transition-colors hover:text-fg"
         >
-          {/* The design's glyphs: a triangle down while the children show, right while they are folded away. */}
-          <span aria-hidden>{expanded ? '▾' : '▸'}</span>
+          <CaretIcon width={10} height={10} className={cn('transition-transform', expanded === true && 'rotate-90')} />
         </button>
       )}
     </div>
@@ -660,11 +526,11 @@ function PinButton({
       aria-label={pinned ? `Unpin ${name}` : `Pin ${name}`}
       onClick={onToggle}
       className={cn(
-        'grid size-5 place-items-center rounded-well transition',
-        pinned ? 'text-accent hover:bg-accent-soft' : 'text-fg-subtle hover:bg-active hover:text-fg'
+        'grid size-5 place-items-center rounded-small transition-colors hover:bg-fill hover:text-fg active:bg-fill-strong',
+        pinned ? 'text-fg' : 'text-fg-subtle'
       )}
     >
-      <PinIcon width={12} height={12} />
+      <PinIcon width={13} height={13} />
     </button>
   )
 }

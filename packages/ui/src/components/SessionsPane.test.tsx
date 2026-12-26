@@ -203,8 +203,8 @@ describe("SessionsPane", () => {
       within(shop as HTMLElement).getByTitle("Error: build failed: 3 errors"),
     ).toBeDefined();
     expect(
-      shop?.querySelector("[data-session-dot]")?.classList.contains("bg-danger"),
-    ).toBe(true);
+      shop?.querySelector('[data-session-dot] [data-state-mark="error"]'),
+    ).not.toBeNull();
     expect(within(docs as HTMLElement).getByTitle("Waiting: question")).toBeDefined();
 
     const chip = document.querySelector('[data-session-state-chip="error"]');
@@ -556,8 +556,6 @@ describe("SessionsPane: the agent tag (A23, M15)", () => {
     const [shop, docs] = within(inDesktop).getAllByRole("button");
     const tag = shop?.querySelector<HTMLElement>("[data-agent-tag]");
     expect(tag?.textContent).toBe("lead");
-    expect(tag?.className).toContain("bg-accent-soft");
-    expect(tag?.className).toContain("text-accent-text");
     expect(tag?.previousElementSibling?.textContent).toBe("shop");
     expect(docs?.querySelector("[data-agent-tag]")).toBeNull();
   });
@@ -724,9 +722,9 @@ describe("SessionsPane sessions not open here", () => {
     expect(notHere.textContent).toContain("docs");
     expect(notHere.textContent).toContain("C:\\work\\docs");
     // Its dot is the registry's word on it, as on every other row.
-    expect(notHere.querySelector("[data-session-dot]")?.className).toContain(
-      "bg-accent",
-    );
+    expect(
+      notHere.querySelector('[data-session-dot] [data-state-mark="busy"]'),
+    ).not.toBeNull();
 
     const inDesktop = screen.getByRole("region", { name: "In Floti" });
     expect(

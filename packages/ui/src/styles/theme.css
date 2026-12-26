@@ -51,71 +51,130 @@
  */
 @custom-variant hover (&:hover);
 
+/*
+ * `joined:` where the panes stand on one plane, parted by one line, and
+ * `apart:` where the user has put canvas between them. `applyShape` stamps
+ * which on `<html>` from the pane-gap setting.
+ */
+@custom-variant joined (&:where([data-panes='joined'], [data-panes='joined'] *));
+@custom-variant apart (&:where([data-panes='apart'], [data-panes='apart'] *));
+
+/*
+ * Geist and Geist Mono, bundled: one variable file each. Their licence is in
+ * `third-party/geist.txt`, which the app's notices carry.
+ */
+@font-face {
+  font-family: 'Geist';
+  font-weight: 100 900;
+  font-display: block;
+  src: url('../fonts/Geist-Variable.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  font-weight: 100 900;
+  font-display: block;
+  src: url('../fonts/GeistMono-Variable.woff2') format('woff2');
+}
+
 /* --------------------------------------------------------------------------
- * Tokens - "Nocturne Islands" v2 (docs/DESIGN.md)
+ * Tokens - "Quiet" (docs/DESIGN.md)
  *
- * **No palette is declared here.** Colours are data: every theme - the three
+ * **No palette is declared here.** Colours are data: every theme - the
  * built-ins and any the user writes - is a set of twenty-seven values in
  * `core/theme/themes.ts` or a JSON file, and the renderer paints the one on
  * screen onto `<html>` as `--floti-*` custom properties before React's first
- * frame (`renderer/app/theme.ts`). A second copy of Nocturne in this file would
- * be a second source of truth for the default look, and the one that drifts.
+ * frame (`renderer/app/theme.ts`). A second copy of the default in this file
+ * would be a second source of truth for the default look, and the one that drifts.
  *
- * Two rules every theme's values encode (DESIGN.md "Themes"):
+ * Two rules hold in every theme:
  *
- * - Borders are alpha hairlines, not opaque greys, so they sit on any surface
- *   without picking a parent to match.
- * - The accent never floods. Fills come from accent-soft; accent itself is for
- *   2px marks, outlines and checkboxes, and accent-text is the readable tint.
+ * - **At rest a control is only its label or icon.** A fill says main, chosen,
+ *   held or under the pointer, and is a share of `fg`, so it is seen on every
+ *   ground. The shares are written here and nowhere else.
+ * - **The accent marks.** It fills no area but a control that is on, and never
+ *   carries a word; a link is `accent-text`.
  * ------------------------------------------------------------------------ */
 :root {
-  /* Not themed, and deliberately so: this is the terminal's own background,
-   * fixed by Spike C's 24-bit theme, and the pane has to match it exactly or a
-   * seam appears around the grid. A theme that could move it would mean
-   * re-proving every colour check in that spike against another palette. */
+  /* What a terminal stands on and writes in where the theme has no dark ground
+   * for it. `applyTheme` paints both from core's `terminalLook` otherwise. */
   --floti-terminal: #11121a;
-  /* Not themed either: a phone's camera reads a QR code dark on white. */
+  --floti-terminal-fg: #c9d1d9;
+  /* What Floti draws on that ground itself: quiet words, a field, a line. */
+  --floti-terminal-muted: color-mix(in srgb, var(--floti-terminal-fg) 66%, var(--floti-terminal));
+  --floti-terminal-field: color-mix(in srgb, var(--floti-terminal-fg) 8.5%, var(--floti-terminal));
+  --floti-terminal-line: color-mix(in srgb, var(--floti-terminal-fg) 12%, var(--floti-terminal));
+  /* Not themed: a phone's camera reads a QR code dark on white. */
   --floti-qr-ground: #ffffff;
   --floti-qr-ink: #000000;
 
+  /* What a thing stands on, and a field on it. The window is one plane; a
+   * `sheet` and a `popup` set these again for whatever is inside them, so a
+   * view is written the same for both. */
+  --floti-ground: var(--floti-bg);
+  --floti-field: color-mix(in srgb, var(--floti-fg) 5.5%, var(--floti-bg));
+  --floti-field-hint: var(--floti-fg-muted);
+
   /* Shape (DESIGN.md "Shape"). Overwritten from settings by `applyShape`;
-   * these are the defaults, and what stands in until settings arrive. Every
-   * corner in the app derives from the one radius - panels at it, controls and
-   * popups one pixel rounder - so the setting is one knob, not five. */
-  --floti-gap: 6px;
-  --floti-radius: 3px;
+   * these are the defaults, and what stands in until settings arrive. */
+  --floti-gap: 0px;
+  --floti-radius: 8px;
 
   /* Density: how tightly the repeated things pack - list rows, the sidebar
    * tree's lines and each pane's tab strip. Text size and every control's own
    * padding are untouched by it. */
   --floti-row-y: 6px;
-  --floti-line: 26px;
-  --floti-strip: 36px;
+  --floti-line: 30px;
+  --floti-strip: 44px;
 }
 
 :root[data-density='compact'] {
   --floti-row-y: 3px;
-  --floti-line: 22px;
-  --floti-strip: 32px;
+  --floti-line: 26px;
+  --floti-strip: 36px;
 }
 
 /* `inline` resolves the var at utility-generation time, so `bg-surface`
- * emits `background-color: var(--floti-surface)` and follows a theme change
- * without a second set of utilities at every call site. */
+ * emits its value and follows a theme change without a second set of utilities
+ * at every call site. */
 @theme inline {
   --color-bg: var(--floti-bg);
-  --color-surface: var(--floti-surface);
+  /* The ground of whatever this is in: the plane, or the sheet or popup. */
+  --color-surface: var(--floti-ground);
   --color-surface-raised: var(--floti-surface-raised);
-  --color-surface-sunken: var(--floti-surface-sunken);
-  --color-hover: var(--floti-hover);
-  --color-active: var(--floti-active);
+  /* A field or a well on that ground. */
+  --color-surface-sunken: var(--floti-field);
+  --color-field: var(--floti-field);
 
+  /* The fills (DESIGN.md "Fills"). `bg-hover` is what is under the pointer and
+   * `bg-active` a step over it: the theme's own `hover` and `active` are made
+   * for an island and vanish on the plane, so only plugin pages take those. */
+  --color-fill-faint: color-mix(in srgb, var(--floti-fg) 5.5%, transparent);
+  --color-fill: color-mix(in srgb, var(--floti-fg) 8.5%, transparent);
+  --color-fill-strong: color-mix(in srgb, var(--floti-fg) 15%, transparent);
+  --color-fill-pressed: color-mix(in srgb, var(--floti-fg) 22%, transparent);
+  --color-chosen: var(--floti-accent-soft);
+  --color-chosen-hover: var(--floti-accent-soft-hover);
+  --color-main: var(--floti-fg);
+  --color-main-pressed: color-mix(in srgb, var(--floti-fg) 82%, transparent);
+  --color-on-main: var(--floti-bg);
+  /* A line of a diff. */
+  --color-diff-added: color-mix(in srgb, var(--floti-success) 11%, transparent);
+  --color-diff-removed: color-mix(in srgb, var(--floti-danger) 11%, transparent);
+  --color-hover: var(--color-fill-faint);
+  --color-active: var(--color-fill);
+
+  /* One line, whatever it parts or goes round. */
   --color-border: var(--floti-border);
-  --color-border-strong: var(--floti-border-strong);
+  --color-border-strong: var(--floti-border);
 
   --color-fg: var(--floti-fg);
   --color-fg-muted: var(--floti-fg-muted);
   --color-fg-subtle: var(--floti-fg-subtle);
+  /* Code and a title not in use; what is disabled; a field's placeholder. */
+  --color-soft: color-mix(in srgb, var(--floti-fg) 82%, transparent);
+  --color-off: color-mix(in srgb, var(--floti-fg) 38%, transparent);
+  --color-hint: var(--floti-field-hint);
 
   --color-accent: var(--floti-accent);
   --color-accent-fg: var(--floti-accent-fg);
@@ -127,6 +186,10 @@
   --color-warn: var(--floti-warn);
   --color-danger: var(--floti-danger);
   --color-terminal: var(--floti-terminal);
+  --color-terminal-fg: var(--floti-terminal-fg);
+  --color-terminal-muted: var(--floti-terminal-muted);
+  --color-terminal-field: var(--floti-terminal-field);
+  --color-terminal-line: var(--floti-terminal-line);
   --color-qr-ground: var(--floti-qr-ground);
   --color-qr-ink: var(--floti-qr-ink);
 
@@ -145,36 +208,81 @@
 
   --shadow-panel: var(--floti-shadow);
 
-  /* The corner scale (DESIGN.md "Shape"): rounded-island for panes on the
-   * canvas, rounded-raised for cards, rows and segments inside one - both at
-   * the radius - and rounded-well for inputs, buttons and popups, one pixel
-   * rounder, so a control reads as a separate thing from the panel it sits in. */
-  --radius-island: var(--floti-radius);
+  /* The corner scale (DESIGN.md "Shape"): every step is a share of the one
+   * radius, so 0 is square everywhere. At the default 8: a mark 4, a small
+   * control 6, a row or a segment 8, a button 9, a field 10, a popup 14, a
+   * sheet 18. A pane has corners only where canvas shows round it. */
+  --radius-mark: calc(var(--floti-radius) * 0.5);
+  --radius-small: calc(var(--floti-radius) * 0.75);
   --radius-raised: var(--floti-radius);
-  --radius-well: calc(var(--floti-radius) + 1px);
+  --radius-well: calc(var(--floti-radius) * 1.125);
+  --radius-field: calc(var(--floti-radius) * 1.25);
+  --radius-popup: calc(var(--floti-radius) * 1.75);
+  --radius-sheet: calc(var(--floti-radius) * 2.25);
+  --radius-island: min(var(--radius-field), calc(var(--floti-gap) * 99));
 
   /* Tailwind's own scale, folded onto the same knob so a `rounded-md` written
-   * tomorrow follows the setting rather than escaping it. Bare `rounded` and
-   * every named step are control-sized; `xs` is for marks smaller than a
-   * control, where a full control radius would make a pill. */
-  --radius: calc(var(--floti-radius) + 1px);
-  --radius-xs: max(0px, calc(var(--floti-radius) - 1px));
-  --radius-sm: calc(var(--floti-radius) + 1px);
-  --radius-md: calc(var(--floti-radius) + 1px);
-  --radius-lg: calc(var(--floti-radius) + 1px);
-  --radius-xl: calc(var(--floti-radius) + 1px);
+   * tomorrow follows the setting rather than escaping it. */
+  --radius: var(--radius-small);
+  --radius-xs: var(--radius-mark);
+  --radius-sm: var(--radius-small);
+  --radius-md: var(--radius-raised);
+  --radius-lg: var(--radius-field);
+  --radius-xl: var(--radius-popup);
 
   /* `gap-gutter`, `px-gutter`, `w-gutter`: the canvas between islands.
    * `py-row`: a list row's vertical padding. `h-line`: one line of the
-   * sidebar tree. `h-strip`: a pane's tab strip. */
+   * sidebar tree. `h-strip`: a pane's header, with its tabs
+   * in it. */
   --spacing-gutter: var(--floti-gap);
   --spacing-row: var(--floti-row-y);
   --spacing-line: var(--floti-line);
   --spacing-strip: var(--floti-strip);
 
+  /* Type (DESIGN.md "Type"): size, line, weight and spacing together. */
+  --text-page: 17px;
+  --text-page--line-height: 24px;
+  --text-page--font-weight: 600;
+  --text-page--letter-spacing: -0.014em;
+  --text-title: 15px;
+  --text-title--line-height: 20px;
+  --text-title--font-weight: 600;
+  --text-title--letter-spacing: -0.012em;
+  --text-heading: 13.5px;
+  --text-heading--line-height: 18px;
+  --text-heading--font-weight: 600;
+  --text-heading--letter-spacing: -0.008em;
+  --text-strong: 13.5px;
+  --text-strong--line-height: 18px;
+  --text-strong--font-weight: 500;
+  --text-strong--letter-spacing: -0.008em;
+  --text-body: 13px;
+  --text-body--line-height: 20px;
+  --text-body--font-weight: 400;
+  --text-body--letter-spacing: -0.004em;
+  --text-control: 13px;
+  --text-control--line-height: 18px;
+  --text-control--font-weight: 500;
+  --text-control--letter-spacing: -0.006em;
+  --text-secondary: 12.5px;
+  --text-secondary--line-height: 18px;
+  --text-secondary--font-weight: 400;
+  --text-secondary--letter-spacing: -0.003em;
+  --text-label: 12.5px;
+  --text-label--line-height: 18px;
+  --text-label--font-weight: 500;
+  --text-label--letter-spacing: -0.003em;
+  --text-meta: 12px;
+  --text-meta--line-height: 16px;
+  --text-meta--font-weight: 400;
+  --text-code: 12.5px;
+  --text-code--line-height: 20px;
+  --text-code--font-weight: 400;
+
   --font-sans:
-    'Inter var', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace;
+    'Geist', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono:
+    'Geist Mono', 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace;
 }
 
 /* `animate-load`: the browser's loading line (DESIGN.md "Browser pane"). A
@@ -190,6 +298,75 @@
     to {
       transform: translateX(300%);
     }
+  }
+}
+
+/* --------------------------------------------------------------------------
+ * What floats, and what is written in
+ * ------------------------------------------------------------------------ */
+
+/* A dialog or a palette: a sheet over the dimmed window. */
+@utility sheet {
+  --floti-ground: var(--floti-surface);
+  --floti-field: var(--floti-surface-sunken);
+  --floti-field-hint: var(--floti-fg-subtle);
+  border: 1px solid var(--floti-border);
+  border-radius: var(--radius-sheet);
+  background-color: var(--floti-surface);
+  box-shadow: var(--floti-shadow);
+}
+
+/* A menu, a tooltip, a toast. */
+@utility popup {
+  --floti-ground: var(--floti-surface-raised);
+  --floti-field: var(--floti-surface-sunken);
+  --floti-field-hint: var(--floti-fg-subtle);
+  border: 1px solid var(--floti-border);
+  border-radius: var(--radius-popup);
+  background-color: var(--floti-surface-raised);
+  box-shadow: var(--floti-shadow);
+}
+
+/* What is written in or chosen from: a fill and no outline, until it has the
+ * keyboard or is refused. On the control itself, or on a box round it and its
+ * icon, whose own input is then `field-bare`. */
+@utility field {
+  border-radius: var(--radius-field);
+  background-color: var(--floti-field);
+  color: var(--floti-fg);
+  transition: box-shadow 120ms;
+
+  &::placeholder {
+    color: var(--floti-field-hint);
+  }
+
+  &:hover:not(:disabled) {
+    box-shadow: inset 0 0 0 1px var(--floti-border);
+  }
+
+  &:focus-visible,
+  &:has(> input:focus-visible) {
+    box-shadow: inset 0 0 0 1.5px var(--floti-accent);
+  }
+
+  &[aria-invalid='true'],
+  &:has(> input[aria-invalid='true']) {
+    box-shadow: inset 0 0 0 1.5px var(--floti-danger);
+  }
+
+  &:disabled {
+    color: color-mix(in srgb, var(--floti-fg) 38%, transparent);
+  }
+}
+
+@utility field-bare {
+  min-width: 0;
+  border: 0;
+  background-color: transparent;
+  color: inherit;
+
+  &::placeholder {
+    color: var(--floti-field-hint);
   }
 }
 
@@ -263,18 +440,17 @@ body {
 }
 
 ::selection {
-  background: var(--floti-accent-soft);
+  background: var(--floti-accent-soft-hover);
 }
 
 :focus-visible {
   outline: 2px solid var(--floti-accent);
   outline-offset: 2px;
-  border-radius: 3px;
 }
 
-/* A field already states its focus with the accent border (DESIGN.md §4), so
- * the offset ring on top of it reads as two rings around one input. The border
- * is set here rather than left to each component, so a field that forgets the
+/* A field already states its focus with its accent line (DESIGN.md §4), so
+ * the offset ring on top of it reads as two rings around one input. The colour
+ * of a field that has a border is set here rather than left to each component, so a field that forgets the
  * utility still says it has focus instead of saying nothing.
  *
  * Checkboxes and radios keep the ring: they have no border to move, and the
@@ -284,6 +460,7 @@ textarea:focus-visible,
 select:focus-visible {
   outline: none;
   border-color: var(--floti-accent);
+  caret-color: var(--floti-accent);
 }
 
 /* A menu (`Menu`) holds the focus only so its keys reach it; the row the keys
@@ -346,27 +523,27 @@ select::picker-icon {
 
 ::picker(select) {
   margin-block: 4px;
-  padding: 4px;
-  border: 1px solid var(--floti-border-strong);
-  border-radius: calc(var(--floti-radius) + 1px);
+  padding: 6px;
+  border: 1px solid var(--floti-border);
+  border-radius: calc(var(--floti-radius) * 1.75);
   background: var(--floti-surface-raised);
   color: var(--floti-fg);
-  box-shadow: none;
+  box-shadow: var(--floti-shadow);
   max-block-size: min(360px, 60vh);
 }
 
 select option {
-  min-block-size: 28px;
+  min-block-size: 30px;
   padding: 0 8px;
   border-radius: var(--floti-radius);
   background: transparent;
   color: var(--floti-fg);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 select option:hover,
 select option:focus-visible {
-  background: var(--floti-hover);
+  background: color-mix(in srgb, var(--floti-fg) 8.5%, transparent);
   outline: none;
 }
 
@@ -384,7 +561,7 @@ select option::checkmark {
 }
 
 select option:disabled {
-  color: var(--floti-fg-subtle);
+  color: color-mix(in srgb, var(--floti-fg) 38%, transparent);
 }
 
 /* A two-line option (the Agent picker's agents): its text is its name, which
@@ -405,27 +582,20 @@ select option[data-detail]::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10.5px;
+  font-size: 12px;
   line-height: 1.35;
-  color: var(--floti-fg-subtle);
+  color: var(--floti-fg-muted);
 }
 
 select option[data-agent-bad]::after {
   color: var(--floti-danger);
 }
 
-/* A divider inside an island fades to transparent at its ends, so it reads as
- * a crease in the surface rather than a wall across it (DESIGN.md). */
+/* A line between the sections of a page. */
 .island-rule {
   height: 1px;
   flex-shrink: 0;
-  background: linear-gradient(
-    90deg,
-    transparent,
-    var(--floti-border-strong) 20%,
-    var(--floti-border-strong) 80%,
-    transparent
-  );
+  background: var(--floti-border);
 }
 
 /* A pane's body: the page's focus ring (2px at 2px offset) is drawn whole past
@@ -435,7 +605,7 @@ select option[data-agent-bad]::after {
  * corners with the margin, a curve outside the island's. The notch where the
  * extra room ends sits one corner radius above the bottom. */
 .pane-body {
-  --pane-body-corner: max(0px, calc(var(--floti-radius) - 1px));
+  --pane-body-corner: max(0px, calc(min(var(--floti-radius) * 1.25, var(--floti-gap) * 99) - 1px));
   clip-path: shape(
     from -4px -4px,
     line to calc(100% + 4px) -4px,
@@ -488,7 +658,7 @@ select option[data-agent-bad]::after {
  * tabs invisible and unreachable.
  *
  * So it stays - but not at the `thin` every other scroll container uses. On
- * Windows `thin` still paints arrow buttons and takes 10px of a 36px strip,
+ * Windows `thin` still paints arrow buttons and takes 10px of the strip,
  * which lifted every tab off the strip's centre and ran the arrows into the
  * first and last tab (seen in the overhaul's last visual pass). Here the
  * standard properties are put back to `auto`, which is what hands the bar to
@@ -499,7 +669,7 @@ select option[data-agent-bad]::after {
  * there are more tabs than fit, and the wheel handler in `TabBar.tsx` does the
  * scrolling. It only appears when the tabs actually overflow.
  *
- * The next person to find a bar in a 36px strip inconvenient should find this
+ * The next person to find a bar in the strip inconvenient should find this
  * note before they hide it again.
  */
 .tab-scroll {

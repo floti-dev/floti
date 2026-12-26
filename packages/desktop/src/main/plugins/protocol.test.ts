@@ -15,6 +15,7 @@ const { protocol } = await import('electron')
 const runtime: PluginRuntime = {
   bridge: () => 'window.__bridge = 1',
   css: () => ':root { --floti: 1 }',
+  face: (name) => (name === 'a.woff2' ? Buffer.from('face') : null),
   boot: (plugin) => JSON.stringify({ theme: { kind: 'dark' }, plugin, quote: "it's <b>&" })
 }
 
@@ -112,6 +113,10 @@ describe('servePluginRequestFrom: pages from the local host’s files', () => {
     const source = host()
     const bridge = await servePluginRequestFrom('floti-plugin://sample/__floti/bridge.js', source, runtime)
     expect(await bridge.text()).toBe('window.__bridge = 1')
+    const face = await servePluginRequestFrom('floti-plugin://sample/__floti/a.woff2', source, runtime)
+    expect(face.headers.get('content-type')).toBe('font/woff2')
+    expect(await face.text()).toBe('face')
+    expect((await servePluginRequestFrom('floti-plugin://sample/__floti/b.woff2', source, runtime)).status).toBe(404)
     expect(bridge.headers.get('content-security-policy')).toBe(PLUGIN_CSP)
     expect((await servePluginRequestFrom('floti-plugin://other/__floti/bridge.js', source, runtime)).status).toBe(404)
     expect(source.asked).toEqual([])

@@ -1,7 +1,8 @@
 import type { JSX } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cn } from '../lib/cn'
-import { SEGMENT_ON } from '../lib/segmented'
+import { FOOT_BUTTON } from '../lib/paneFoot'
+import { IconButton } from './IconButton'
 import { CloseIcon, ConsoleIcon } from './icons'
 
 /**
@@ -133,19 +134,16 @@ export function ConsolePanel({
       data-console-warnings={counts.warnings}
       className="flex min-h-0 shrink-0 flex-col border-t border-border bg-surface"
     >
-      <div className="flex h-8 shrink-0 items-center gap-2 px-3">
+      <div className="flex h-8 shrink-0 items-center gap-2 pr-2 pl-1.5">
         <button
           type="button"
           data-console-toggle={name}
           onClick={onToggle}
           aria-expanded={open}
           title={open ? 'Hide the console' : 'Show the console'}
-          className={cn(
-            'flex items-center gap-1.5 rounded-well px-1.5 py-0.5 text-[11px] transition-colors',
-            'text-fg-subtle hover:bg-hover hover:text-fg'
-          )}
+          className={cn(FOOT_BUTTON, 'aria-expanded:bg-transparent aria-expanded:hover:bg-fill-faint')}
         >
-          <ConsoleIcon width={12} height={12} className="shrink-0" />
+          <ConsoleIcon width={14} height={14} className="shrink-0" />
           <span>Console</span>
           <span data-console-chip={name} className="tabular-nums text-fg-subtle">
             {counts.errors > 0 || counts.warnings > 0 ? (
@@ -173,10 +171,7 @@ export function ConsolePanel({
                 data-console-filter={value}
                 aria-pressed={filter === value}
                 onClick={() => setFilter(value)}
-                className={cn(
-                  'rounded-well px-1.5 py-0.5 text-[11px] transition-colors',
-                  filter === value ? SEGMENT_ON : 'text-fg-muted hover:bg-hover hover:text-fg'
-                )}
+                className={FOOT_BUTTON}
               >
                 {label}
               </button>
@@ -185,29 +180,23 @@ export function ConsolePanel({
         )}
 
         {open && (
-          <button
-            type="button"
-            data-console-close={name}
-            onClick={onToggle}
-            aria-label="Hide the console"
-            className="grid size-5 place-items-center rounded-well text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-          >
-            <CloseIcon width={11} height={11} />
-          </button>
+          <IconButton size="xs" data-console-close={name} onClick={onToggle} label="Hide the console">
+            <CloseIcon width={12} height={12} />
+          </IconButton>
         )}
       </div>
 
       {open && (
         <>
           {note !== undefined && (
-            <p className="shrink-0 border-t border-border px-3 py-1 text-[11px] text-fg-subtle">
+            <p className="shrink-0 px-3 pb-1 text-meta text-fg-subtle">
               {note}
             </p>
           )}
           <div
             ref={scrollRef}
             data-console-scroll={name}
-            className="min-h-0 flex-1 overflow-auto border-t border-border font-mono text-[11px] leading-[17px]"
+            className="min-h-0 flex-1 overflow-auto pb-1 font-mono text-[12px] leading-[18px]"
           >
             {shown.length === 0 && evaluated.length === 0 ? (
               <p className="px-3 py-2 font-sans text-fg-subtle">
@@ -222,7 +211,7 @@ export function ConsolePanel({
                     key={`${String(at)}-${String(entry.at ?? 0)}`}
                     data-console-entry={LEVEL[entry.level] ?? 'log'}
                     className={cn(
-                      'flex gap-2 border-b border-border/50 px-3 py-1',
+                      'flex gap-2 px-3 py-0.5',
                       LEVEL[entry.level] === 'error'
                         ? 'text-danger'
                         : LEVEL[entry.level] === 'warning'
@@ -249,8 +238,8 @@ export function ConsolePanel({
                   </div>
                 ))}
                 {evaluated.map((answer, at) => (
-                  <div key={`eval-${String(at)}`} data-console-eval className="border-b border-border/50">
-                    <div className="flex gap-2 px-3 py-1 text-fg-subtle">
+                  <div key={`eval-${String(at)}`} data-console-eval>
+                    <div className="flex gap-2 px-3 py-0.5 text-fg-subtle">
                       <span aria-hidden>›</span>
                       <span className="min-w-0 flex-1 break-words whitespace-pre-wrap">
                         {answer.source}
@@ -259,7 +248,7 @@ export function ConsolePanel({
                     <div
                       data-console-eval-result
                       className={cn(
-                        'flex gap-2 px-3 py-1',
+                        'flex gap-2 px-3 py-0.5',
                         answer.error === null ? 'text-fg' : 'text-danger'
                       )}
                     >
@@ -275,8 +264,8 @@ export function ConsolePanel({
           </div>
 
           {onEvaluate !== undefined && (
-            <div className="flex shrink-0 items-center gap-2 border-t border-border px-3 py-1.5">
-              <span aria-hidden className="text-[11px] text-fg-subtle">
+            <div className="flex h-8 shrink-0 items-center gap-2 border-t border-border px-3">
+              <span aria-hidden className="text-meta text-fg-subtle">
                 ›
               </span>
               <input
@@ -291,12 +280,9 @@ export function ConsolePanel({
                 placeholder="Evaluate in the page"
                 aria-label="Evaluate JavaScript in the page"
                 spellCheck={false}
-                className={cn(
-                  'min-w-0 flex-1 bg-transparent font-mono text-[11px] text-fg outline-none',
-                  'placeholder:text-fg-subtle'
-                )}
+                className="field-bare flex-1 font-mono text-[12px] outline-none"
               />
-              {running && <span className="text-[11px] text-fg-subtle">…</span>}
+              {running && <span className="text-meta text-fg-subtle">…</span>}
             </div>
           )}
         </>

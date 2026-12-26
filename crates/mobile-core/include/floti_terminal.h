@@ -1,6 +1,7 @@
 #ifndef FLOTI_TERMINAL_H
 #define FLOTI_TERMINAL_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -54,7 +55,10 @@ floti_terminal_view *floti_terminal_open(const char *host, uint32_t kind, uint64
 /// 104  f64 part, 112 u32 from, 116 u32 to, 120 u32 scrolls, 124 i32 steps,
 /// 128  u32 first_from, first_to, last_from, last_to: 0 but in the frames of
 ///      floti_terminal_scrolled
-/// 144  rows of 16 bytes: u64 hash, u32 flags (1 no such line, 2 wrapped), u32 0
+/// 144  u32 selected      1 when there is a selection, whose cells have its colour
+/// 148  u32 from_col, u32 to_col, 160 i64 from_line, i64 to_line
+///                       its first and its last cell
+/// 176  rows of 16 bytes: u64 hash, u32 flags (1 no such line, 2 wrapped), u32 0
 ///      cells of 20 bytes, cols for each row:
 ///        u32 code        a character, or where its text starts, in units
 ///        u32 front, u32 back, u32 line
@@ -103,12 +107,41 @@ void floti_terminal_leave(floti_terminal_view *view);
 /// 128  u32 first_from, first_to, last_from, last_to
 ///                        the cells of the screen's own rows `from` and `to` - 1
 ///                        that are drawn over these
+/// 144  the selection, as floti_terminal_read has it, by the numbers of `top`
 size_t floti_terminal_scrolled(floti_terminal_view *view, uint8_t *into, size_t room);
 
+/// Selects the word at `row` and `col`, both from 0. `row` is a line's number on
+/// the main screen, and a row of the screen for a full-screen program. The text
+/// of such a program stands still from here on, whatever that draws, until
+/// floti_terminal_unselect. False where there is nothing.
+bool floti_terminal_select(floti_terminal_view *view, double row, uint32_t col);
+
+/// A finger takes the first end of the selection, or the last one. Without it,
+/// the word stays selected and a finger goes on from there.
+void floti_terminal_grab(floti_terminal_view *view, bool first);
+
+/// Has the end that is moved at `row` and `col`, as floti_terminal_select takes
+/// them.
+void floti_terminal_drag(floti_terminal_view *view, double row, uint32_t col);
+
+/// Selects all the text there is here, once something is selected.
+void floti_terminal_select_all(floti_terminal_view *view);
+
+void floti_terminal_unselect(floti_terminal_view *view);
+
+/// Copies what is selected to `into`, as UTF-8, and answers how many bytes that
+/// takes, as floti_terminal_read does. 0 when it is nothing but blanks.
+size_t floti_terminal_selected(floti_terminal_view *view, uint8_t *into, size_t room);
+
+/// Copies the web address the link at `row` and `col` leads to, in the same
+/// way. 0 where there is none.
+size_t floti_terminal_link(floti_terminal_view *view, double row, uint32_t col, uint8_t *into, size_t room);
+
 /// Says what nobody coloured looks like, in every terminal: the ground, the
-/// text and the cursor, as ARGB. What programs colour stays as they have it. It
+/// text, the cursor and what lies under selected text, as ARGB. What programs colour stays as they have it. It
 /// is said before the first view is opened, and again when the theme changes.
-void floti_terminal_look(uint32_t ground, uint32_t text, uint32_t cursor);
+void floti_terminal_look(uint32_t ground, uint32_t text, uint32_t cursor,
+                         uint32_t selection);
 
 /// Closes a view. It is not used again.
 void floti_terminal_close(floti_terminal_view *view);

@@ -60,6 +60,17 @@ function renderGrid(root: PaneNode, onResize = vi.fn(), maximized: number | null
   }
 }
 
+describe('PaneGrid with no gap', () => {
+  it('gives the line between two panes a pixel of its own, so nothing painted over a pane covers it', () => {
+    const { container } = render(
+      <PaneGrid root={ROW} maximized={null} gap={0} panes={panesFor(ROW)} onResize={vi.fn()} onResizing={vi.fn()} />
+    )
+    expect(screen.getByRole('separator').style.width).toBe('1px')
+    const [left, right] = [...container.querySelectorAll<HTMLElement>('[data-pane-slot]')]
+    expect(parseFloat(right!.style.left) - parseFloat(left!.style.left) - parseFloat(left!.style.width)).toBeCloseTo(1)
+  })
+})
+
 describe('PaneGrid', () => {
   it('places every pane and a divider in each gutter, in pixels, and says it has', () => {
     const moved = vi.fn()

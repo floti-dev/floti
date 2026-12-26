@@ -91,9 +91,6 @@ const rowOf = (id: number): HTMLElement => {
 
 const indentOf = (id: number): number => Number.parseFloat(rowOf(id).style.paddingLeft)
 
-const guides = (id: number): string[] =>
-  [...rowOf(id).querySelectorAll('[data-session-guide]')].map((each) => each.getAttribute('data-session-guide') ?? '')
-
 /** api-refactor in floti, with a reviewer and two workers it started in other folders. */
 const family = (): ReadonlyMap<string, readonly TreeSession[]> =>
   new Map([
@@ -113,7 +110,7 @@ const family = (): ReadonlyMap<string, readonly TreeSession[]> =>
   ])
 
 describe('SessionTree: sessions that started sessions', () => {
-  it('A23: a session a person started as an agent has its agent tag after its name, and its children only their guide', () => {
+  it('A23: a session a person started as an agent has its agent tag after its name, and its children none', () => {
     const tree = family()
     const [parent, docs] = tree.get(FLOTI.toLowerCase()) ?? []
     renderTree(new Map([[FLOTI.toLowerCase(), [{ ...parent!, label: 'orbit-api', agent: 'lead', note: '4m' }, docs!]]]))
@@ -121,8 +118,6 @@ describe('SessionTree: sessions that started sessions', () => {
     const lead = screen.getByRole('button', { name: /^orbit-api, ready, started as the lead role, / })
     const tag = lead.querySelector<HTMLElement>('[data-agent-tag]')
     expect(tag?.textContent).toBe('lead')
-    expect(tag?.className).toContain('bg-accent-soft')
-    expect(tag?.className).toContain('text-accent-text')
     // Right after the name.
     expect(tag?.previousElementSibling?.textContent).toBe('orbit-api')
     // Its children and a session started as no agent carry no tag.
@@ -130,7 +125,7 @@ describe('SessionTree: sessions that started sessions', () => {
     expect(rowOf(2).getAttribute('aria-label')).not.toContain('started as')
   })
 
-  it('S18: draws each child under its parent, one step in with a hairline guide, whatever folder it runs in', () => {
+  it('S18: draws each child under its parent, one step in, whatever folder it runs in', () => {
     renderTree(family())
 
     // The parent's row, its three children, then the next session of the folder.
@@ -146,18 +141,6 @@ describe('SessionTree: sessions that started sessions', () => {
     expect(indentOf(2)).toBe(indentOf(1) + 16)
     expect(indentOf(3)).toBe(indentOf(1) + 16)
     expect(indentOf(5)).toBe(indentOf(1))
-
-    // Each child has a hairline guide and an elbow into its row; the last
-    // child's guide stops at the elbow and the others run on to the next.
-    expect(guides(2)).toEqual(['more', 'elbow'])
-    expect(guides(3)).toEqual(['more', 'elbow'])
-    expect(guides(4)).toEqual(['last', 'elbow'])
-    expect(guides(1)).toEqual([])
-    expect(guides(5)).toEqual([])
-
-    // The guide is a hairline in the border token, not a raw colour.
-    const guide = rowOf(2).querySelector('[data-session-guide="more"]')
-    expect(guide?.className).toContain('border-border-strong')
 
     // They run in trackr, but trackr's project lists none of them.
     expect(screen.queryByRole('button', { name: 'Fold the sessions in trackr' })).toBeNull()
@@ -178,9 +161,8 @@ describe('SessionTree: sessions that started sessions', () => {
       ])
     )
 
-    // Level with the sessions around it, with no guide to a parent that is not there.
+    // Level with the sessions around it.
     expect(indentOf(2)).toBe(indentOf(1))
-    expect(guides(2)).toEqual([])
     const mark = rowOf(2).querySelector('[data-session-parent]')
     expect(mark?.getAttribute('data-session-parent')).toBe('api-refactor')
     expect(mark?.textContent).toContain('api-refactor')
@@ -195,10 +177,9 @@ describe('SessionTree: sessions that started sessions', () => {
     ])
     expect(sessionRows().map((each) => each.getAttribute('data-session-row'))).toEqual(['session:1', 'session:2'])
     expect(indentOf(2)).toBe(indentOf(1) + 16)
-    expect(guides(2)).toEqual(['last', 'elbow'])
   })
 
-  it('S18: a grandchild is another step in, and the rule of a child with more below it runs on through its rows', () => {
+  it('S18: a grandchild is another step in', () => {
     renderTree(
       new Map([
         [
@@ -215,13 +196,6 @@ describe('SessionTree: sessions that started sessions', () => {
       ])
     )
     expect(indentOf(3)).toBe(indentOf(2) + 16)
-    // `lead` has a sibling after it, so the rule down its dot continues past `helper`.
-    expect(guides(3)).toContain('through')
-    expect(guides(3)).toContain('last')
-    // A last child's rows below it carry no rule of that child's.
-    expect(guides(4)).toEqual(['last', 'elbow'])
-    // A row with children of its own has a caret where its elbow would be.
-    expect(guides(2)).toEqual(['more', 'more'])
     expect(within(rowOf(2).parentElement as HTMLElement).getByRole('button', { name: /Fold the sessions started by lead/ })).toBeTruthy()
   })
 
@@ -351,27 +325,19 @@ const dotOf = (id: number): HTMLElement => {
 }
 
 /**
- * What the design draws on a parent's row and a child's: the caret and where
- * the parent's dot sits beside it, the count of children that need you, a
- * command's terminal glyph in place of a dot, and a shell's hollow ring.
+ * What the design draws on a parent's row and a child's: the caret, the count of children that need you, a
+ * command's terminal glyph in place of a dot, and a shell's mark.
  */
 describe('SessionTree: a parent’s row and a child’s as the design draws them', () => {
-  it('draws the fold caret as the triangle glyph in the column before the parent’s dot, and that dot three pixels in from where a plain session’s sits', async () => {
+  it('draws the fold caret in the column before the parent’s mark, whose mark stays where a plain session’s sits', async () => {
     renderTree(family())
     const fold = screen.getByRole('button', { name: 'Fold the sessions started by api-refactor' })
-    expect(fold.textContent).toBe('▾')
-    // A 16px target centred on the 10px glyph, which sits 14px to 4px before the dot.
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+    // A 16px target that ends a pixel before the mark.
     expect(fold.style.left).toBe(`${String(indentOf(1) - 17)}px`)
-    expect(fold.className).toContain('size-4')
-
-    // The caret's column pushes the parent's dot in by three pixels; a session
-    // with no children, and a child, keep theirs where the row's padding puts it.
-    expect(dotOf(1).style.marginLeft).toBe('3px')
-    expect(dotOf(5).style.marginLeft).toBe('')
-    expect(dotOf(2).style.marginLeft).toBe('')
 
     await userEvent.click(fold)
-    expect(screen.getByRole('button', { name: 'Unfold the sessions started by api-refactor' }).textContent).toBe('▸')
+    expect(screen.getByRole('button', { name: 'Unfold the sessions started by api-refactor' }).getAttribute('aria-expanded')).toBe('false')
   })
 
   it('draws the same caret on a child that started children of its own', () => {
@@ -384,9 +350,7 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
       ])
     )
     const fold = screen.getByRole('button', { name: 'Fold the sessions started by lead' })
-    expect(fold.textContent).toBe('▾')
     expect(fold.style.left).toBe(`${String(indentOf(2) - 17)}px`)
-    expect(dotOf(2).style.marginLeft).toBe('3px')
   })
 
   it('counts on the parent’s row the children that need you, and says nothing when none does', async () => {
@@ -453,9 +417,8 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
     expect(glyph(3)?.className).toContain('text-success')
     expect(glyph(4)?.className).toContain('text-fg-subtle')
     expect(glyph(5)?.className).toContain('text-danger')
-    // It is still a child of its parent: a step in, with the guide.
+    // It is still a child of its parent: a step in.
     expect(indentOf(3)).toBe(indentOf(1) + 16)
-    expect(guides(3)).toEqual(['more', 'elbow'])
   })
 
   it('draws a plain tab with the terminal glyph and says it is one, and leads every agent row with its backend’s mark', () => {
@@ -575,7 +538,7 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
     ])
   })
 
-  it('draws a hollow ring for a session whose agent is back at the shell, and on a folded parent for a child that is', async () => {
+  it('draws the shell’s mark for a session whose agent is back at it, and on a folded parent for a child that is', async () => {
     renderTree(
       new Map([
         [
@@ -584,24 +547,22 @@ describe('SessionTree: a parent’s row and a child’s as the design draws them
         ]
       ])
     )
-    // A ring is an outline with no fill.
     const ring = dotOf(1)
     expect(ring.getAttribute('data-session-dot')).toBe('shell')
-    expect(ring.className).toContain('border-success')
-    expect(ring.className).not.toContain('bg-success')
+    expect(ring.querySelector('[data-state-mark="shell"]')).not.toBeNull()
 
     await userEvent.click(screen.getByRole('button', { name: 'Fold the sessions started by api-refactor' }))
     const summary = rowOf(1).querySelector('[data-family-summary]')
     expect(summary?.getAttribute('data-family-summary')).toBe('shell')
-    expect(summary?.className).toContain('border-success')
+    expect(summary?.querySelector('[data-state-mark="shell"]')).not.toBeNull()
   })
 })
 
 describe('SessionTree: a child that needs you', () => {
-  it('S8: says needs you in warn on its row beside a warn dot, and its parent’s row counts it', () => {
+  it('S8: says needs you in warn on its row beside its mark, and its parent’s row counts it', () => {
     renderTree(family())
     const child = rowOf(4)
-    expect(child.querySelector('[data-session-dot="waiting"]')?.className).toContain('bg-warn')
+    expect(child.querySelector('[data-session-dot="waiting"] [data-state-mark="waiting"]')).not.toBeNull()
     const word = [...child.querySelectorAll('span')].find((each) => each.textContent === 'needs you')
     expect(word?.className).toContain('text-warn')
     expect(rowOf(1).querySelector('[data-session-needs]')?.textContent).toBe('1')
@@ -609,16 +570,16 @@ describe('SessionTree: a child that needs you', () => {
 })
 
 describe('SessionTree: a child whose peek is open', () => {
-  it('S1: keeps the hover fill and says it has a popup open while its peek is open, and not before', () => {
+  it('S1: keeps a fill and says it has a popup open while its peek is open, and not before', () => {
     const view = renderTree(family())
     const child = rowOf(4)
     expect(child.getAttribute('aria-haspopup')).toBe('dialog')
     expect(child.getAttribute('aria-expanded')).toBe('false')
-    expect(child.className).not.toMatch(/(^|\s)bg-hover/)
+    expect(child.className).not.toMatch(/(^|\s)bg-fill-faint/)
 
     view.rerender({ peekingRow: 'session:4' })
     expect(rowOf(4).getAttribute('aria-expanded')).toBe('true')
-    expect(rowOf(4).className).toMatch(/(^|\s)bg-hover/)
+    expect(rowOf(4).className).toMatch(/(^|\s)bg-fill-faint/)
     expect(rowOf(3).getAttribute('aria-expanded')).toBe('false')
   })
 

@@ -12,6 +12,16 @@ export {
 export { BrowserOff, type BrowserOffProps } from './components/BrowserOff'
 export { BrowserSuggestions, type BrowserSuggestionsProps } from './components/BrowserSuggestions'
 export { Chip, type ChipProps, type ChipTone } from './components/Chip'
+export { Button, buttonClass, type ButtonKind, type ButtonProps, type ButtonSize } from './components/Button'
+export { Field, FIELD, FIELD_LABEL, Search, TextInput, type FieldProps, type SearchProps, type TextInputProps } from './components/Field'
+export { IconButton, iconButtonClass, type IconButtonProps, type IconButtonSize } from './components/IconButton'
+export { ListRow, rowClass, rowFill, type ListRowProps, type RowSize, type RowState } from './components/ListRow'
+export { NoticeBar, type NoticeBarProps } from './components/NoticeBar'
+export { SectionLabel, type SectionLabelProps } from './components/SectionLabel'
+export { Segmented, type SegmentedOption, type SegmentedProps } from './components/Segmented'
+export { HostMark, StateMark } from './components/StateMark'
+export { Switch, type SwitchProps } from './components/Switch'
+export { Tooltip } from './components/Tooltip'
 export { EmptyState, type EmptyStateAction, type EmptyStateProps } from './components/EmptyState'
 export { CommandPalette, commandScore, type CommandPaletteProps, type PaletteCommand } from './components/CommandPalette'
 export { PluginIcon } from './components/PluginIcon'
@@ -77,6 +87,7 @@ export { TemplateManager, type TemplateManagerProps } from './components/Templat
 export { Overlay, type OverlayProps } from './components/Overlay'
 export {
   Menu,
+  LAYER_FRAME,
   MENU_FRAME,
   MenuList,
   layerEntries,

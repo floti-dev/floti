@@ -25,6 +25,8 @@ import {
   type WslDistroList
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
+import { ROW_SELECTED } from '../lib/rows'
+import { Button } from './Button'
 import { Chip, type ChipTone } from './Chip'
 import {
   DialogFooter,
@@ -507,7 +509,7 @@ export function AddHostDialog({
           type="button"
           data-add-host-retry={retry.step}
           onClick={() => tryAgain(subject, retry)}
-          className={cn(primaryButton(true), 'flex items-center gap-1.5')}
+          className={primaryButton(true)}
         >
           <RefreshIcon width={12} height={12} />
           Try again
@@ -541,14 +543,9 @@ function GhostButton({
   ...rest
 }: { children: ReactNode; onClick: () => void } & Record<`data-${string}`, unknown>): JSX.Element {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="rounded-well px-2.5 py-1.5 text-[12px] text-fg-muted transition-colors hover:bg-hover hover:text-fg"
-      {...rest}
-    >
+    <Button kind="quiet" onClick={onClick} className="-ml-2" {...rest}>
       {children}
-    </button>
+    </Button>
   )
 }
 
@@ -587,7 +584,7 @@ function PickScreen({
         onSubmit()
       }}
     >
-      <p className="text-[11.5px] leading-[1.55] text-fg-muted">
+      <p className="text-secondary text-fg-muted">
         {ssh ? 'Pick a computer you reach with ssh.' : 'Enter the command that connects to the computer.'}
       </p>
       {ssh ? (
@@ -620,7 +617,7 @@ function PickScreen({
                 spellCheck={false}
                 value={draft.target}
                 onChange={(event) => onEdit({ via: 'ssh', distro: null, target: event.target.value })}
-                className={cn(dialogInput, 'font-mono text-[11.5px]')}
+                className={cn(dialogInput, 'font-mono text-meta')}
               />
             </label>
             <NameField draft={draft} onEdit={onEdit} />
@@ -638,19 +635,19 @@ function PickScreen({
               spellCheck={false}
               value={draft.command}
               onChange={(event) => onEdit({ command: event.target.value })}
-              className={cn(dialogInput, 'font-mono text-[11.5px]')}
+              className={cn(dialogInput, 'font-mono text-meta')}
             />
           </label>
           <NameField draft={draft} onEdit={onEdit} />
         </div>
       )}
-      {draft.via === 'command' && <p className="text-[11px] leading-[1.5] text-fg-subtle">{COMMAND_HINT}</p>}
+      {draft.via === 'command' && <p className="text-meta leading-[1.5] text-fg-subtle">{COMMAND_HINT}</p>}
       {ssh && <WhatItNeeds target={targetOf(draft) === '' ? 'build-box' : targetOf(draft)} />}
       <button
         type="button"
         data-add-host-via={ssh ? 'command' : 'ssh'}
         onClick={() => onEdit({ via: ssh ? 'command' : 'ssh', distro: null })}
-        className="w-fit text-[11px] text-fg-subtle underline-offset-2 transition-colors hover:text-fg hover:underline"
+        className="w-fit text-meta text-fg-muted underline-offset-2 transition-colors hover:text-fg hover:underline"
       >
         {ssh ? 'Use a command instead' : 'Use ssh instead'}
       </button>
@@ -674,12 +671,12 @@ function WhatItNeeds({ target }: { target: string }): JSX.Element {
         data-add-host-needs-toggle
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="w-fit text-[11.5px] text-accent-text underline-offset-2 hover:underline"
+        className="w-fit text-meta text-accent-text underline-offset-2 hover:underline"
       >
         What does the other computer need?
       </button>
       {open && (
-        <div data-add-host-needs className="flex flex-col gap-1 text-[11.5px] leading-[1.55] text-fg-muted">
+        <div data-add-host-needs className="flex flex-col gap-1 text-secondary text-fg-muted">
           <p>
             <span className="font-mono">ssh {target}</span> must work in a terminal without asking anything.
           </p>
@@ -743,13 +740,13 @@ function WslDistroPicks({
       {list.distros.length === 0 ? (
         <p
           data-add-host-wsl-none
-          className="rounded-well border border-border bg-surface-sunken px-3 py-2 text-[11.5px] leading-[1.5] text-fg-muted"
+          className="text-secondary text-fg-muted"
         >
           {list.through === null ? 'This PC has no WSL distros to add.' : `${list.pcName} has no WSL distros to add.`}
           {list.said !== null && (
             <span
               data-add-host-wsl-said
-              className="mt-1 block font-mono text-[11px] break-words text-fg-subtle select-text"
+              className="mt-1 block font-mono text-meta break-words text-fg-subtle select-text"
             >
               {list.said}
             </span>
@@ -759,7 +756,7 @@ function WslDistroPicks({
         <div
           role="radiogroup"
           aria-label={title}
-          className="flex max-h-[148px] flex-col overflow-y-auto rounded-well border border-border bg-surface-sunken p-0.5"
+          className="-mx-2 flex max-h-[152px] flex-col gap-px overflow-y-auto"
         >
           {list.distros.map((distro) => {
             const isAdded = added(distro)
@@ -775,15 +772,15 @@ function WslDistroPicks({
                 data-add-host-wsl-added={isAdded ? '' : undefined}
                 onClick={() => onPick({ distro, through: list.through, pcName: list.pcName })}
                 className={cn(
-                  'flex h-7 shrink-0 items-center gap-2 rounded-raised px-2 text-left font-mono text-[12px] transition-colors',
+                  'flex h-[30px] shrink-0 items-center gap-2 rounded-raised px-2 text-left font-mono text-code transition-colors',
                   isAdded
-                    ? 'cursor-default text-fg-subtle'
+                    ? 'cursor-default text-off'
                     : on
-                      ? 'bg-active text-fg'
-                      : 'text-fg-muted hover:bg-hover hover:text-fg'
+                      ? cn(ROW_SELECTED, 'text-fg')
+                      : 'text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill'
                 )}
               >
-                <ServerIcon width={13} height={13} className={cn('shrink-0', on ? 'text-accent' : 'text-fg-subtle')} />
+                <ServerIcon width={13} height={13} className={cn('shrink-0', on ? 'text-fg' : 'text-fg-subtle')} />
                 <span className="min-w-0 flex-1 truncate">{distro}</span>
                 {isAdded && <Chip tone="neutral">Added</Chip>}
               </button>
@@ -806,7 +803,7 @@ function SshHostList({
 }): JSX.Element {
   if (list === null) {
     return (
-      <p data-add-host-ssh-reading className="text-[11.5px] text-fg-subtle">
+      <p data-add-host-ssh-reading className="text-meta text-fg-subtle">
         Reading ~/.ssh/config…
       </p>
     )
@@ -815,7 +812,7 @@ function SshHostList({
     return (
       <p
         data-add-host-ssh-empty={list.found ? 'wildcards' : 'none'}
-        className="rounded-well border border-border bg-surface-sunken px-3 py-2 text-[11.5px] leading-[1.5] text-fg-muted"
+        className="text-secondary text-fg-muted"
       >
         {list.found
           ? 'Your SSH config names no computers. Type a target below.'
@@ -828,7 +825,7 @@ function SshHostList({
       role="radiogroup"
       aria-label="From your SSH config"
       data-add-host-ssh-list
-      className="flex max-h-[148px] flex-col overflow-y-auto rounded-well border border-border bg-surface-sunken p-0.5"
+      className="-mx-2 flex max-h-[152px] flex-col gap-px overflow-y-auto"
     >
       {list.hosts.map((host) => (
         <button
@@ -839,11 +836,11 @@ function SshHostList({
           data-add-host-ssh-host={host}
           onClick={() => onPick(host)}
           className={cn(
-            'flex h-7 shrink-0 items-center gap-2 rounded-raised px-2 text-left font-mono text-[12px] transition-colors',
-            picked === host ? 'bg-active text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg'
+            'flex h-[30px] shrink-0 items-center gap-2 rounded-raised px-2 text-left font-mono text-code transition-colors',
+            picked === host ? cn(ROW_SELECTED, 'text-fg') : 'text-fg-muted hover:bg-fill-faint hover:text-fg active:bg-fill'
           )}
         >
-          <ServerIcon width={13} height={13} className={cn('shrink-0', picked === host ? 'text-accent' : 'text-fg-subtle')} />
+          <ServerIcon width={13} height={13} className={cn('shrink-0', picked === host ? 'text-fg' : 'text-fg-subtle')} />
           <span className="min-w-0 truncate">{host}</span>
         </button>
       ))}
@@ -889,13 +886,13 @@ function Step({ state, step, title }: { state: StepState; step: string; title: s
         className={cn(
           'mt-[1px] grid size-4 shrink-0 place-items-center rounded-full border-[1.5px]',
           state === 'done' && 'border-success text-success',
-          state === 'now' && 'animate-pulse border-accent',
-          state === 'wait' && 'border-border-strong'
+          state === 'now' && 'animate-pulse border-success',
+          state === 'wait' && 'border-off'
         )}
       >
         {state === 'done' && <CheckIcon width={9} height={9} />}
       </span>
-      <span className={cn('text-[12px]', state === 'wait' ? 'text-fg-subtle' : 'text-fg')}>{title}</span>
+      <span className={cn('text-secondary', state === 'wait' ? 'text-fg-subtle' : 'text-fg')}>{title}</span>
     </li>
   )
 }
@@ -916,11 +913,11 @@ function HostLine({
   chip: { tone: ChipTone; label: string }
 }): JSX.Element {
   return (
-    <div className="flex items-center gap-2.5 rounded-well border border-border bg-surface-sunken px-3 py-2">
+    <div className="flex items-center gap-2.5 rounded-field bg-field px-3 py-2">
       <ServerIcon width={14} height={14} className="shrink-0 text-fg-subtle" />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate font-mono text-[12.5px] text-fg">{name}</span>
-        <span data-add-host-detail className={cn('truncate text-[11px] text-fg-subtle', mono && 'font-mono')}>
+        <span className="truncate font-mono text-code text-fg">{name}</span>
+        <span data-add-host-detail className={cn('truncate text-meta text-fg-subtle', mono && 'font-mono')}>
           {detail}
         </span>
       </span>
@@ -949,12 +946,12 @@ function InstallScreen({ name, offer }: { name: string; offer: InstallOffer }): 
         : `${name} runs host ${found?.version ?? ''}, which is too old to connect.`
   return (
     <div data-add-host-install={action} className="flex flex-col gap-3.5">
-      <p className="text-[11.5px] leading-[1.55] text-fg-muted">{lead}</p>
-      <div className="flex items-center gap-2.5 rounded-well border border-border bg-surface-sunken px-3 py-2">
+      <p className="text-secondary text-fg-muted">{lead}</p>
+      <div className="flex items-center gap-2.5 rounded-field bg-field px-3 py-2">
         <ServerIcon width={14} height={14} className="shrink-0 text-fg-subtle" />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate font-mono text-[12.5px] text-fg">{name}</span>
-          <span data-settings-host-offer-system className="truncate text-[11px] text-fg-subtle">
+          <span className="truncate font-mono text-code text-fg">{name}</span>
+          <span data-settings-host-offer-system className="truncate text-meta text-fg-subtle">
             {system.label}
           </span>
         </span>
@@ -988,7 +985,7 @@ function AddedScreen({
       <Agents name={host.name} rows={agents} error={agentsError} />
       <div className="flex flex-col gap-1.5">
         <span className={dialogLabel}>When you quit Floti, on {host.name}</span>
-        <div role="radiogroup" aria-label={`When you quit Floti, on ${host.name}`} className="flex flex-col gap-1">
+        <div role="radiogroup" aria-label={`When you quit Floti, on ${host.name}`} className="-mx-2.5 flex flex-col gap-px">
           {QUIT_OPTIONS.map((option) => (
             <button
               key={option.value}
@@ -998,22 +995,13 @@ function AddedScreen({
               data-add-host-quit={option.value}
               onClick={() => onQuit(option.value)}
               className={cn(
-                'flex items-start gap-2.5 rounded-well border px-3 py-2 text-left transition-colors',
-                quit === option.value ? 'border-border-strong bg-surface-sunken' : 'border-border hover:bg-hover'
+                'flex min-h-[34px] items-center rounded-field px-2.5 text-left transition-colors',
+                quit === option.value ? ROW_SELECTED : 'hover:bg-fill-faint active:bg-fill'
               )}
             >
-              <span
-                aria-hidden
-                className={cn(
-                  'mt-[2px] grid size-3.5 shrink-0 place-items-center rounded-full border-[1.5px]',
-                  quit === option.value ? 'border-accent' : 'border-border-strong'
-                )}
-              >
-                {quit === option.value && <span className="size-1.5 rounded-full bg-accent" />}
-              </span>
-              <span className="flex items-center gap-2 text-[12px] text-fg">
+              <span className="flex items-center gap-2 text-body text-fg">
                 {option.title}
-                {option.value === 'keep' && <span className="text-[10.5px] text-fg-subtle">Default</span>}
+                {option.value === 'keep' && <span className="text-meta text-fg-subtle">Default</span>}
               </span>
             </button>
           ))}
@@ -1035,7 +1023,7 @@ function Agents({ name, rows, error }: { name: string; rows: AgentRow[] | null; 
     <div data-add-host-agents className="flex flex-col gap-1.5">
       <span className={dialogLabel}>Programs on {name}</span>
       {rows === null || rows.length === 0 ? (
-        <p data-add-host-agents-unknown className="text-[11.5px] leading-[1.5] text-fg-muted">
+        <p data-add-host-agents-unknown className="text-secondary text-fg-muted">
           {rows === null
             ? `Floti could not check the programs on ${name}${error === null ? '.' : `: ${error}`}`
             : `No programs on ${name}.`}
@@ -1047,9 +1035,9 @@ function Agents({ name, rows, error }: { name: string; rows: AgentRow[] | null; 
             return (
               <li key={row.id} data-add-host-agent={row.id} className="flex flex-col gap-0.5">
                 <span className="flex flex-wrap items-center gap-2">
-                  <span className="text-[12px] text-fg">{row.name}</span>
+                  <span className="text-secondary text-fg">{row.name}</span>
                   {row.version !== null && (
-                    <span data-add-host-agent-version className="font-mono text-[11px] text-fg-subtle">
+                    <span data-add-host-agent-version className="font-mono text-meta text-fg-subtle">
                       {row.version}
                     </span>
                   )}
@@ -1058,7 +1046,7 @@ function Agents({ name, rows, error }: { name: string; rows: AgentRow[] | null; 
                   {signIn !== null && <Chip tone={signIn.tone}>{signIn.label}</Chip>}
                 </span>
                 {row.fix !== null && (
-                  <span data-add-host-agent-fix className="text-[11px] leading-[1.5] text-fg-muted select-text">
+                  <span data-add-host-agent-fix className="text-meta leading-[1.5] text-fg-muted select-text">
                     {row.fix}
                   </span>
                 )}
@@ -1079,14 +1067,14 @@ function FailedScreen({ subject, failure }: { subject: Subject; failure: HostFai
         <span className={dialogLabel}>{failure.saidBy}</span>
         <p
           data-add-host-line
-          className="rounded-well border border-border bg-surface-sunken px-3 py-2 font-mono text-[11px] break-words text-fg select-text"
+          className="rounded-field bg-field px-3 py-2 font-mono text-meta break-words text-fg select-text"
         >
           {failure.line}
         </p>
       </div>
       <div className="flex flex-col gap-1.5">
         <span className={dialogLabel}>To fix it</span>
-        <p data-add-host-fix className="text-[11.5px] leading-[1.55] text-fg-muted select-text">
+        <p data-add-host-fix className="text-secondary text-fg-muted select-text">
           {failure.fix}
         </p>
       </div>

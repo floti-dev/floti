@@ -1,7 +1,10 @@
 package dev.floti.terminal
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -9,6 +12,7 @@ import android.graphics.Rect
 import android.graphics.RenderNode
 import android.os.Build
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -18,12 +22,15 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.widget.EdgeEffect
 import android.widget.OverScroller
+import android.widget.Toast
 import androidx.annotation.RequiresApi
+import androidx.core.view.ViewCompat
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import java.lang.ref.WeakReference
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
@@ -58,7 +65,8 @@ private const val PLACES = 32
  * and draws one again only when it looks different, so that a scroll moves what
  * is there. The text of a full-screen program is moved in the core, which has
  * the program follow. What is typed goes to the app, which knows the session.
- * Selecting text is to come.
+ * What is selected of it is the core's too, and the ends of that are moved here.
+ * It turns with the phone while it is looked at, which the rest of the app does not.
  */
 @SuppressLint("ViewConstructor")
 class TerminalView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
@@ -67,6 +75,8 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   private val onTyped by EventDispatcher()
   private val onPaste by EventDispatcher<Unit>()
   private val onWheel by EventDispatcher()
+  private val onSelects by EventDispatcher()
+  private val onLink by EventDispatcher()
 
   private val density = resources.displayMetrics.density
   private val edge = (EDGE * density).roundToInt()
@@ -76,6 +86,8 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   private val place = Place()
   private val drawn: Drawn? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Drawn(painter) else null
   private val cursor = Paint()
+  private val marks = Marks(this, { types }, ::chosen)
+  private val reader = Reader(this, ::said)
 
   internal val keyboard = Keyboard(this, ::typed) { onPaste(Unit) }
 
@@ -95,11 +107,13 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   var showing = false
     set(value) {
       field = value
+      turns(value)
       if (value) {
         invalidate()
         if (types) keyboard.ready()
       } else {
         stop()
+        unselect()
         keyboard.close()
       }
     }
@@ -138,6 +152,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     // Its own cursor says that it is typed in.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) defaultFocusHighlightEnabled = false
     contentDescription = "Terminal"
+    ViewCompat.setAccessibilityDelegate(this, reader)
     place.cells(cell.width.toDouble(), cell.height.toDouble(), 0.0, 0.0)
   }
 
@@ -164,6 +179,8 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   /** The app let go of it. */
   fun end() {
+    unselect()
+    turns(false)
     keep()
     val open = view
     view = 0L
@@ -247,7 +264,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       frame.read(view, from, (to - from).toInt())
       val lines = frame.lines ?: return
       val cols = lines.cols
-      place.show(lines, isHeld)
+      place.show(lines, isHeld || selects)
       if (lines.alternate != wasAlternate) {
         wasAlternate = lines.alternate
         tellRoom()
@@ -279,9 +296,10 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   override fun onDraw(canvas: Canvas) {
     super.onDraw(canvas)
     // Before the screen, which may be newer than where its text is then, and never older.
-    if (showing && view != 0L && frame.wheels) scrolled.read(view, frame.ground) else scrolled.clear()
+    if (showing && view != 0L && frame.lines?.alternate == true) scrolled.read(view, frame.ground) else scrolled.clear()
     if (scrolled.steps != 0) wheeled(scrolled.steps)
     if (scrolled.moves) postInvalidateOnAnimation()
+    pull()
     if (showing || frame.lines == null) readFrame()
     // React Native lets a view draw outside itself.
     canvas.clipRect(0, 0, width, height)
@@ -306,6 +324,8 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
     canvas.restore()
     drawn?.trim()
     drawEdges(canvas)
+    if (selects) drawMarks(canvas)
+    reader.drawn()
   }
 
   /** The text of a full-screen program, in the rows of its screen that scroll, and what the program lays over it. */
@@ -417,6 +437,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   /** Whoever types looks at what comes of it. */
   private fun toEnd() {
+    unselect()
     if (view != 0L) Core.leave(view)
     if (place.follows) return
     stop()
@@ -453,14 +474,18 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
         return true
       }
 
+      override fun onLongPress(e: MotionEvent) {
+        if (axis == Axis.NONE && !pinching) select(e.x, e.y)
+      }
+
       // A second tap would show the whole width, where there is more of it than fits. Nothing waits for one elsewhere.
       override fun onSingleTapUp(e: MotionEvent): Boolean {
-        if (!canTurn()) tapped()
+        if (!canTurn()) tapped(e.x, e.y)
         return true
       }
 
       override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-        if (canTurn()) tapped()
+        if (canTurn()) tapped(e.x, e.y)
         return true
       }
     }
@@ -509,8 +534,227 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   private fun canTurn() = !fits && (isWhole || leastSize() != LEAST)
 
-  private fun tapped() {
-    if (!stopped && types && showing) keyboard.open()
+  private fun tapped(x: Float, y: Float) {
+    if (stopped || !showing) return
+    if (selects) {
+      unselect()
+      return
+    }
+    val link = if (view != 0L && frame.lines != null) Core.link(view, rowAt(y), colAt(x)) else ""
+    if (link != "") onLink(mapOf("url" to link))
+    else if (types) keyboard.open()
+  }
+
+  // ---- selecting
+
+  /** Whether something is selected. */
+  private var selects = false
+
+  /** A finger moves an end of it: how far that is from the finger, once it has moved at all. */
+  private var pulls = false
+  private var pulled = false
+  private var pullFrom = 0f to 0f
+  private var pullAt = 0f to 0f
+  private var offset = 0f to 0f
+
+  /** When it was last pulled past an edge, or 0. */
+  private var pulledPast = 0L
+
+  /** The row at `y`: a line's number, or on a full-screen program's screen the row of that. */
+  private fun rowAt(y: Float): Double {
+    val row = (y - edge + place.y) / cell.height
+    val lines = frame.lines ?: return row
+    return if (lines.alternate) row - lines.screen else row
+  }
+
+  private fun colAt(x: Float): Int {
+    val last = (frame.lines?.cols ?: 1) - 1
+    return floor((x - edge + place.x) / cell.width).toInt().coerceIn(0, last)
+  }
+
+  /** Selects the word there, which the finger goes on from. */
+  private fun select(x: Float, y: Float) {
+    if (view == 0L || !showing || !Core.select(view, rowAt(y), colAt(x))) return
+    marks.hideBar()
+    if (!selects) {
+      place.stay()
+      onSelects(mapOf("on" to true))
+    }
+    selects = true
+    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+    startPull(x, y, 0f to 0f)
+  }
+
+  private fun startPull(x: Float, y: Float, offset: Pair<Float, Float>) {
+    pulls = true
+    pulled = false
+    pullFrom = x to y
+    pullAt = pullFrom
+    this.offset = offset
+    pulledPast = 0L
+    isStale = true
+    invalidate()
+  }
+
+  /** The finger that has an end of it is there now. */
+  private fun pullTo(x: Float, y: Float) {
+    pullAt = x to y
+    val slop = touch.scaledTouchSlop
+    if (!pulled && abs(x - pullFrom.first) <= slop && abs(y - pullFrom.second) <= slop) return
+    pulled = true
+    dragEnd()
+    invalidate()
+  }
+
+  private fun dragEnd() {
+    val (top, foot) = edge.toFloat() to (height - covered - edge).toFloat()
+    val y = (pullAt.second + offset.second).coerceIn(top, max(top, foot - 1))
+    Core.drag(view, rowAt(y), colAt(pullAt.first + offset.first))
+  }
+
+  /** Scrolls under a finger that has an end of it at the top or at the foot, the faster the further it is there. */
+  private fun pull() {
+    if (!pulls || !pulled) return
+    val y = pullAt.second + offset.second
+    val near = cell.height * NEAR
+    val foot = height - covered - edge
+    val past = when {
+      y < edge + near -> max(-MOST_PAST, (y - edge - near) / near)
+      y > foot - near -> min(MOST_PAST, (y - foot + near) / near)
+      else -> 0f
+    }
+    if (past == 0f) {
+      if (pulledPast != 0L) holdStill()
+      pulledPast = 0L
+      return
+    }
+    val now = System.nanoTime()
+    if (pulledPast != 0L) {
+      val passed = min(now - pulledPast, 50_000_000L) / 1e9
+      scroll(past * abs(past) * PULLS * cell.height * passed, 0.0)
+      dragEnd()
+    }
+    pulledPast = now
+    postInvalidateOnAnimation()
+  }
+
+  /** The program is not kept ahead of a text that stands. */
+  private fun holdStill() {
+    if (view != 0L) Core.hold(view, wheelAt.first, wheelAt.second)
+  }
+
+  private fun endPull() {
+    pulls = false
+    pulledPast = 0L
+    holdStill()
+    settle()
+    marks.showBar()
+  }
+
+  private fun chosen(item: Int) {
+    if (view == 0L) return
+    when (item) {
+      android.R.id.copy -> if (copy()) unselect()
+      android.R.id.selectAll -> {
+        Core.selectAll(view)
+        isStale = true
+        invalidate()
+      }
+      android.R.id.paste -> {
+        unselect()
+        onPaste(Unit)
+      }
+    }
+  }
+
+  /** Copies what is selected. Blanks alone leave what was copied before. */
+  private fun copy(): Boolean {
+    val text = Core.selected(view)
+    if (text == "") return true
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+    return try {
+      clipboard.setPrimaryClip(ClipData.newPlainText("Terminal", text))
+      true
+    } catch (_: RuntimeException) {
+      // Android hands it over in one piece, which has a most.
+      Toast.makeText(context, "Too much to copy", Toast.LENGTH_SHORT).show()
+      false
+    }
+  }
+
+  fun unselect() {
+    if (!selects) return
+    selects = false
+    pulls = false
+    marks.hideBar()
+    if (view != 0L) Core.unselect(view)
+    place.goOn()
+    onSelects(mapOf("on" to false))
+    isStale = true
+    invalidate()
+  }
+
+  private fun drawMarks(canvas: Canvas) {
+    val lines = frame.lines ?: return
+    val region = scrolled.region
+    val selected = if (region != null) scrolled.selected else frame.selected
+    if (selected == null) {
+      // The core let go of it, as its lines are no more.
+      post { unselect() }
+      return
+    }
+    val high = cell.height
+    val top = edge - place.y.roundToLong()
+    // Where line 0 of what it is in is, and the room that has.
+    val zero: Double
+    val room: ClosedFloatingPointRange<Float>
+    if (region == null) {
+      zero = top.toDouble()
+      room = edge.toFloat()..(height - covered).toFloat()
+    } else {
+      val first = (top + (lines.screen + region.first) * high).toFloat()
+      val last = (top + (lines.screen + region.last + 1) * high).toFloat()
+      zero = first - (scrolled.part + scrolled.top) * high
+      room = max(first, edge.toFloat())..max(first, min(last, (height - covered).toFloat()))
+    }
+    val left = edge - place.x.roundToInt()
+    fun end(line: Long, col: Int): End? {
+      val at = (zero + line * high).toFloat()
+      return End((left + cell.left(col)).toFloat(), at, at + high).takeIf { it.foot > room.start + 1 && it.top < room.endInclusive - 1 }
+    }
+    val ends = end(selected.from, selected.fromCol) to end(selected.to, selected.toCol + 1)
+    marks.draw(canvas, ends, frame.cursorColour, room.start, (height - covered).toFloat())
+  }
+
+  // ---- for whoever has it read to them
+
+  private fun said(): List<Said> {
+    val lines = frame.lines ?: return emptyList()
+    val region = scrolled.region?.takeIf { lines.alternate }
+    val top = edge - place.y.roundToLong()
+    val foot = height - covered
+    return (place.from() until place.to()).mapNotNull { line ->
+      val at = (top + line * cell.height).toInt()
+      if (at + cell.height <= 0 || at >= foot) return@mapNotNull null
+      val row = (line - lines.screen).toInt()
+      val text = when {
+        region != null && row in region -> scrolled.said(scrolled.top + row - region.first)
+        frame.has(line, line + 1) -> frame.said(line)
+        else -> ""
+      }
+      if (text == "") null else Said(text, Rect(0, max(0, at), width, min(foot, at + cell.height)))
+    }
+  }
+
+  override fun dispatchHoverEvent(event: MotionEvent) = reader.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
+
+  /** Whether the app turns with the phone. One that is left says nothing where the next is shown by then. */
+  private fun turns(on: Boolean) {
+    if (on) turning = WeakReference(this)
+    else if (turning?.get() === this) turning = null
+    else return
+    appContext.currentActivity?.requestedOrientation =
+      if (on) ActivityInfo.SCREEN_ORIENTATION_USER else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
   }
 
   /** From the size to read at to the whole width, or back. */
@@ -532,6 +776,29 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
       axis = Axis.NONE
       velocity = VelocityTracker.obtain()
       follow(event)
+      val first = if (selects) marks.at(event.x, event.y) else null
+      if (first != null) {
+        Core.grab(view, first)
+        startPull(event.x, event.y, marks.offset(first, event.x, event.y))
+      }
+      if (selects) marks.hideBar()
+    }
+    if (pulls) {
+      // It is the one finger's until that is up.
+      when (event.actionMasked) {
+        MotionEvent.ACTION_MOVE -> pullTo(event.x, event.y)
+        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+          val called = MotionEvent.obtain(event)
+          called.action = MotionEvent.ACTION_CANCEL
+          taps.onTouchEvent(called)
+          called.recycle()
+          isHeld = false
+          velocity?.recycle()
+          velocity = null
+          endPull()
+        }
+      }
+      return true
     }
     taps.onTouchEvent(event)
     pinches.onTouchEvent(event)
@@ -612,6 +879,7 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
 
   private fun letGo(flings: Boolean) {
     isHeld = false
+    if (selects) marks.showBar()
     older.onRelease()
     newer.onRelease()
     val tracker = velocity
@@ -677,6 +945,16 @@ class TerminalView(context: Context, appContext: AppContext) : ExpoView(context,
   private companion object {
     /** Further than any fling. */
     const val FAR = 1 shl 28
+
+    /** The one the app turns with. */
+    var turning: WeakReference<TerminalView>? = null
+
+    /** How near the top or the foot a finger with a selection's end scrolls, in rows, and how far past that it goes faster. */
+    const val NEAR = 1.5f
+    const val MOST_PAST = 3f
+
+    /** The rows a second it scrolls right at the edge. */
+    const val PULLS = 12.0
 
     /** The size to read at until the user chose one, in dp. */
     const val READ = 12.5f

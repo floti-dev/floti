@@ -1,6 +1,6 @@
 import type { JSX } from 'react'
-import { cn } from '../lib/cn'
 import { shortcutLabel } from '../lib/platform'
+import { Button } from './Button'
 import { FlotiMarkIcon, TerminalIcon } from './icons'
 
 export interface WelcomePaneProps {
@@ -25,9 +25,9 @@ export function WelcomePane({
   return (
     <div
       data-welcome-pane
-      // An island of its own, unlike every other page: it stands in for the
-      // pane itself when there is none, rather than sitting inside one.
-      className="grid h-full place-items-center rounded-island border border-border bg-surface px-8"
+      // It stands in for the pane itself when there is none, so apart from
+      // what is beside it, it has a pane's edge.
+      className="grid h-full place-items-center rounded-island bg-surface px-8 apart:border apart:border-border"
     >
       <div className="max-w-md text-center">
         {/* The mark at watermark scale, standing in for the wordmark that used
@@ -63,7 +63,7 @@ export function WelcomePane({
           aria-hidden={false}
           className="mx-auto text-fg-subtle opacity-35"
         />
-        <p className="mt-8 text-[13px] text-fg-muted">
+        <p className="mt-8 text-body text-fg-muted">
           {projectCount === 0
             ? 'Point Floti at a folder to get started.'
             : onNewSession
@@ -71,33 +71,27 @@ export function WelcomePane({
               : 'Pick a project on the left.'}
         </p>
         {projectCount > 0 && onNewSession && (
-          <button
-            type="button"
+          <Button
+            kind="main"
+            icon={<TerminalIcon width={16} height={16} />}
             onClick={onNewSession}
-            className={cn(
-              'mt-4 inline-flex items-center gap-2 rounded-well border border-accent px-3.5 py-1.5',
-              'text-[12px] font-medium text-accent-text transition-colors hover:bg-accent-soft active:bg-active'
-            )}
+            className="mt-4"
           >
-            <TerminalIcon width={14} height={14} />
             New session
-            <span className="font-mono text-[11px] font-normal text-fg-subtle">{shortcutLabel('N')}</span>
-          </button>
+            <span className="font-mono text-[11.5px] font-normal opacity-60">{shortcutLabel('N')}</span>
+          </Button>
         )}
 
         {roots.length > 0 && (
           <div className="mt-6 text-left">
-            <p className="mb-1.5 text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase">
+            <p className="mb-1 text-label text-fg-subtle">
               Scanning
             </p>
-            <ul className="rounded-raised border border-border bg-surface-raised">
+            <ul>
               {roots.map((root) => (
                 <li
                   key={root}
-                  className={cn(
-                    'truncate border-b border-border px-3 py-2 font-mono text-[11px] text-fg-muted',
-                    'last:border-b-0'
-                  )}
+                  className="truncate py-1 font-mono text-code text-fg-muted"
                   title={root}
                 >
                   {root}
@@ -108,22 +102,11 @@ export function WelcomePane({
         )}
 
         <div className="mt-5 flex flex-wrap justify-center gap-2">
-          <button
-            type="button"
-            onClick={onAddRoot}
-            className="rounded-well border border-border-strong px-3 py-1.5 text-[12px] text-fg transition-colors hover:bg-hover"
-          >
-            Add a folder
-          </button>
+          <Button onClick={onAddRoot}>Add a folder</Button>
           {onCreateWorkspace && (
-            <button
-              type="button"
-              data-welcome-create-workspace
-              onClick={onCreateWorkspace}
-              className="rounded-well border border-border-strong px-3 py-1.5 text-[12px] text-fg transition-colors hover:bg-hover"
-            >
+            <Button data-welcome-create-workspace onClick={onCreateWorkspace}>
               Create a workspace
-            </button>
+            </Button>
           )}
         </div>
       </div>

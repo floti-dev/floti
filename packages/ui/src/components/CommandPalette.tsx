@@ -98,12 +98,12 @@ export function CommandPalette({ commands, onRun, onDismiss }: CommandPalettePro
       aria-label="Run a command"
       data-command-palette
       align="top"
-      className="max-w-[560px] bg-surface-raised"
+      className="max-w-[560px]"
       onDismiss={onDismiss}
       onKeyDown={onKeyDown}
     >
       <header className="flex h-[50px] shrink-0 items-center gap-2.5 border-b border-border px-4">
-        <CommandIcon width={15} height={15} className="shrink-0 text-accent" />
+        <CommandIcon width={15} height={15} className="shrink-0 text-fg-muted" />
         <input
           autoFocus
           value={query}
@@ -119,7 +119,7 @@ export function CommandPalette({ commands, onRun, onDismiss }: CommandPalettePro
           aria-autocomplete="list"
           spellCheck={false}
           placeholder="Run a command"
-          className="min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-fg-subtle focus:outline-none"
+          className="min-w-0 flex-1 field-bare text-title font-normal focus:outline-none"
         />
       </header>
 
@@ -145,19 +145,18 @@ export function CommandPalette({ commands, onRun, onDismiss }: CommandPalettePro
               onMouseMove={chosen ? undefined : () => setCursor(index)}
               onClick={() => onRun(command.key)}
               className={cn(
-                'relative flex h-[34px] cursor-default items-center gap-2.5 rounded-raised px-2.5 transition-colors',
-                chosen ? ROW_SELECTED : 'hover:bg-hover'
+                'flex h-[34px] cursor-default items-center gap-2.5 rounded-raised px-2.5 transition-colors',
+                chosen ? ROW_SELECTED : 'hover:bg-fill-faint'
               )}
             >
-              {chosen && <span aria-hidden className="absolute top-[8px] bottom-[8px] left-0 w-[2px] rounded-full bg-accent" />}
               <span className="grid size-[14px] shrink-0 place-items-center text-fg-muted">{command.icon}</span>
-              <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{command.title}</span>
-              <span className="max-w-[40%] shrink-0 truncate text-[11px] text-fg-subtle">{command.source}</span>
+              <span className="min-w-0 flex-1 truncate text-body text-fg">{command.title}</span>
+              <span className="max-w-[40%] shrink-0 truncate text-meta text-fg-muted">{command.source}</span>
             </div>
           )
         })}
         {rows.length === 0 && (
-          <p className="px-2.5 pt-1 pb-3 text-[12px] text-fg-muted">
+          <p className="px-2.5 pt-1 pb-3 text-secondary text-fg-muted">
             {commands.length === 0
               ? 'No commands. Plugins add them.'
               : `No command matches “${query.trim()}”.`}
@@ -165,7 +164,7 @@ export function CommandPalette({ commands, onRun, onDismiss }: CommandPalettePro
         )}
       </div>
 
-      <footer className="flex h-[34px] shrink-0 items-center gap-3 border-t border-border bg-surface px-4 text-[11px] text-fg-subtle">
+      <footer className="flex h-9 shrink-0 items-center gap-3 px-4 text-meta text-fg-subtle">
         <span>
           <span className="font-mono text-fg-muted">↵</span> Run
         </span>

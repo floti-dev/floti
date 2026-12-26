@@ -21,9 +21,9 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
 use super::engine::Engine;
 use super::scroll::Shown;
-use super::strip::Strip;
+use super::select::Selection;
 
-pub(super) const HEAD: usize = 144;
+pub(super) const HEAD: usize = 176;
 pub(super) const ROW: usize = 16;
 pub(super) const CELL: usize = 20;
 
@@ -61,13 +61,15 @@ const MOUSE: u32 = 1 << 2;
 const APPLICATION_ARROWS: u32 = 1 << 3;
 const BRACKETED_PASTE: u32 = 1 << 4;
 
-/// What nobody coloured: the terminal's ground, its text and its cursor. The
-/// app says it once for every terminal, from its theme.
+/// What nobody coloured: the terminal's ground, its text and its cursor, and
+/// what lies under selected text, which may let the ground through. The app says
+/// it once for every terminal, from its theme.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Look {
     pub ground: u32,
     pub text: u32,
     pub cursor: u32,
+    pub selection: u32,
 }
 
 /// The desktop's terminal (`packages/desktop/src/renderer/src/terminal.ts`),
@@ -76,6 +78,7 @@ static LOOK: RwLock<Look> = RwLock::new(Look {
     ground: 0xff11_121a,
     text: 0xffc9_d1d9,
     cursor: 0xfff0_c674,
+    selection: 0xff2b_4a6f,
 });
 
 impl Look {
@@ -116,13 +119,14 @@ pub(super) const NOWHERE: i64 = i64::MIN;
 
 /// Writes `rows` rows of `engine` from line `top` on. `None` is a terminal with
 /// no screen yet, whose frame is a head alone. `stood` is the line the view
-/// stood at, as it is numbered now.
+/// stood at, as it is numbered now, and `selection` is of these lines.
 pub(super) fn write(
     engine: Option<&Engine>,
     change: u64,
     top: i64,
     rows: u32,
     stood: Option<i64>,
+    selection: Option<&Selection>,
     into: &mut Vec<u8>,
 ) {
     into.clear();
@@ -156,10 +160,18 @@ pub(super) fn write(
         }
         let row = &grid[Line(i32::try_from(line).unwrap_or(0))];
         let mut hash = Hash::default();
+        let cells_at = cell_at;
         for cell in &row[..] {
             let drawn = colours.cell(cell, &mut text, &mut hash);
             into[cell_at..cell_at + CELL].copy_from_slice(&drawn);
             cell_at += CELL;
+        }
+        let is_spacer =
+            |col: usize| col < cols && row[Column(col)].flags.contains(Flags::WIDE_CHAR_SPACER);
+        let selected =
+            selection.and_then(|selection| selection.cells(line + above, cols, is_spacer));
+        if let Some(selected) = selected {
+            select(&mut into[cells_at..cell_at], selected, &mut hash);
         }
         put(into, row_at, &hash.0.to_ne_bytes());
         if row[Column(cols - 1)].flags.contains(Flags::WRAPLINE) {
@@ -184,6 +196,7 @@ pub(super) fn write(
     put(into, 40, &(above + written).to_ne_bytes());
     put(into, 48, &engine.epoch().to_ne_bytes());
     put(into, 96, &stood.unwrap_or(NOWHERE).to_ne_bytes());
+    put_selection(into, selection);
     let mode = *term.mode();
     let shape = if mode.contains(TermMode::SHOW_CURSOR) {
         match term.cursor_style().shape {
@@ -216,6 +229,10 @@ pub(super) struct Row {
     pub hash: u64,
     /// Nothing is on it, and nothing behind.
     pub blank: bool,
+    /// Its line goes on in the next one.
+    pub wraps: bool,
+    /// The cells the program marked as links, and where those lead.
+    links: Vec<(Range<usize>, String)>,
     cells: Vec<u8>,
     text: Vec<u16>,
 }
@@ -223,6 +240,44 @@ pub(super) struct Row {
 impl Row {
     pub fn cols(&self) -> usize {
         self.cells.len() / CELL
+    }
+
+    /// Whether `col` is the second half of a wide character.
+    pub fn is_spacer(&self, col: usize) -> bool {
+        let is_wide = |col: usize| self.flags(col) & WIDE != 0;
+        self.flags(col) & SPACER != 0 && col > 0 && is_wide(col - 1)
+    }
+
+    fn flags(&self, col: usize) -> u16 {
+        let cell = self.cells.get(col * CELL + 16..col * CELL + 18);
+        cell.map_or(0, |flags| u16::from_ne_bytes([flags[0], flags[1]]))
+    }
+
+    /// The character at `col`, without its marks, or `None` where there is no
+    /// character of its own.
+    pub fn char(&self, col: usize) -> Option<char> {
+        if self.flags(col) & SPACER != 0 {
+            return None;
+        }
+        let (text, cell) = self.look(col)?;
+        if !text.is_empty() {
+            return char::decode_utf16(text.iter().copied()).next()?.ok();
+        }
+        char::from_u32(u32::from_ne_bytes([cell[0], cell[1], cell[2], cell[3]]))
+    }
+
+    /// Writes all that is at `col`.
+    pub fn write(&self, col: usize, into: &mut String) {
+        match self.look(col) {
+            Some((text, _)) if !text.is_empty() => into.push_str(&String::from_utf16_lossy(text)),
+            _ => into.extend(self.char(col)),
+        }
+    }
+
+    /// Where the link leads that the program marked at `col`.
+    pub fn link(&self, col: usize) -> Option<&str> {
+        let marked = self.links.iter().find(|(cols, _)| cols.contains(&col));
+        marked.map(|(_, link)| link.as_str())
     }
 
     /// Whether `col` looks as it does in `other`.
@@ -247,41 +302,96 @@ impl Row {
 /// The rows of a program's screen.
 pub(super) fn screen(engine: &Engine) -> Vec<Arc<Row>> {
     let term = engine.term();
-    let grid = term.grid();
     let colours = Palette::of_now(term.colors());
+    (0..term.grid().screen_lines())
+        .map(|line| Arc::new(row_of(engine, &colours, line_at(line))))
+        .collect()
+}
+
+/// The row numbered `line`, or `None` when there is none.
+pub(super) fn row(engine: &Engine, line: i64) -> Option<Row> {
+    let grid = engine.term().grid();
+    let line = line.checked_sub(engine.above())?;
+    if line < -as_i64(grid.history_size()) || line >= as_i64(grid.screen_lines()) {
+        return None;
+    }
+    let colours = Palette::of_now(engine.term().colors());
+    Some(row_of(engine, &colours, Line(i32::try_from(line).ok()?)))
+}
+
+fn row_of(engine: &Engine, colours: &Palette, line: Line) -> Row {
+    let grid = engine.term().grid();
     let ground = colours.of(Color::Named(NamedColor::Background));
     let nothing = u32::from(' ');
-    (0..grid.screen_lines())
-        .map(|line| {
-            let row = &grid[line_at(line)];
-            let mut hash = Hash::default();
-            let mut text = Vec::new();
-            let mut cells = Vec::with_capacity(grid.columns() * CELL);
-            let mut blank = true;
-            for cell in &row[..] {
-                let drawn = colours.cell(cell, &mut text, &mut hash);
-                blank &= drawn[0..4] == nothing.to_ne_bytes()
-                    && drawn[8..12] == ground.to_ne_bytes()
-                    && !cell
-                        .flags
-                        .intersects(Flags::ALL_UNDERLINES | Flags::STRIKEOUT);
-                cells.extend_from_slice(&drawn);
+    let row = &grid[line];
+    let mut hash = Hash::default();
+    let mut text = Vec::new();
+    let mut cells = Vec::with_capacity(grid.columns() * CELL);
+    let mut links: Vec<(Range<usize>, String)> = Vec::new();
+    let mut blank = true;
+    for (col, cell) in row[..].iter().enumerate() {
+        let drawn = colours.cell(cell, &mut text, &mut hash);
+        blank &= drawn[0..4] == nothing.to_ne_bytes()
+            && drawn[8..12] == ground.to_ne_bytes()
+            && !cell
+                .flags
+                .intersects(Flags::ALL_UNDERLINES | Flags::STRIKEOUT);
+        cells.extend_from_slice(&drawn);
+        if let Some(link) = cell.hyperlink() {
+            match links.last_mut() {
+                Some((cols, last)) if cols.end == col && last == link.uri() => cols.end += 1,
+                _ => links.push((col..col + 1, link.uri().to_owned())),
             }
-            Arc::new(Row {
-                hash: hash.0,
-                blank,
-                cells,
-                text,
-            })
-        })
-        .collect()
+        }
+    }
+    Row {
+        hash: hash.0,
+        blank,
+        wraps: row[Column(grid.columns() - 1)]
+            .flags
+            .contains(Flags::WRAPLINE),
+        links,
+        cells,
+        text,
+    }
+}
+
+/// Has `cols` of a row's cells lie on the selection's colour.
+fn select(cells: &mut [u8], cols: Range<usize>, hash: &mut Hash) {
+    let colour = Look::now().selection;
+    hash.add(u64::from(colour));
+    hash.add(as_u64(cols.start) << 32 | as_u64(cols.end));
+    for col in cols {
+        let at = col * CELL + 8;
+        let back = [cells[at], cells[at + 1], cells[at + 2], cells[at + 3]];
+        let back = over(colour, u32::from_ne_bytes(back));
+        put(cells, at, &back.to_ne_bytes());
+    }
+}
+
+/// The head's words on what is selected.
+fn put_selection(into: &mut [u8], selection: Option<&Selection>) {
+    let Some((from, to)) = selection.map(Selection::ends) else {
+        return;
+    };
+    put(into, 144, &1_u32.to_ne_bytes());
+    put(into, 148, &as_u32(from.col).to_ne_bytes());
+    put(into, 152, &as_u32(to.col).to_ne_bytes());
+    put(into, 160, &from.line.to_ne_bytes());
+    put(into, 168, &to.line.to_ne_bytes());
 }
 
 /// What moves over a full-screen program's screen, for a view to draw there.
 pub(super) struct Scrolled<'a> {
-    /// The rows that are shown in place of the program's own, or `None` at
-    /// rest.
-    pub shown: Option<(Shown, &'a Strip)>,
+    /// Where the rows are that are shown in place of the program's own, or
+    /// `None` at rest.
+    pub shown: Option<Shown>,
+    /// Those rows, and one more.
+    pub rows: Vec<Option<Arc<Row>>>,
+    /// The cells of the first and of the last one that the program lays over
+    /// them.
+    pub over: [Range<usize>; 2],
+    pub selection: Option<&'a Selection>,
     /// Whether there is more to come of it by itself.
     pub moves: bool,
     /// Steps of the wheel for the app to send, more than 0 for what is older.
@@ -296,7 +406,7 @@ pub(super) fn write_scrolled(scrolled: &Scrolled, cols: usize, into: &mut Vec<u8
     put(into, 96, &NOWHERE.to_ne_bytes());
     put(into, 120, &(u32::from(scrolled.moves) << 1).to_ne_bytes());
     put(into, 124, &scrolled.steps.to_ne_bytes());
-    let Some((shown, strip)) = &scrolled.shown else {
+    let Some(shown) = &scrolled.shown else {
         return;
     };
     let count = shown.region.len() + 1;
@@ -305,16 +415,22 @@ pub(super) fn write_scrolled(scrolled: &Scrolled, cols: usize, into: &mut Vec<u8
     let mut text: Vec<u16> = Vec::new();
     for index in 0..count {
         let row_at = HEAD + index * ROW;
-        let Some(row) = strip
-            .row(top + as_i64(index))
-            .filter(|row| row.cols() == cols)
-        else {
+        let there = scrolled.rows.get(index).and_then(Option::as_ref);
+        let Some(row) = there.filter(|row| row.cols() == cols) else {
             put(into, row_at + 8, &EMPTY.to_ne_bytes());
             continue;
         };
-        put(into, row_at, &row.hash.to_ne_bytes());
+        let mut hash = Hash(row.hash);
         let cells_at = HEAD + count * ROW + index * cols * CELL;
         put(into, cells_at, &row.cells);
+        let selected = scrolled.selection.and_then(|selection| {
+            selection.cells(top + as_i64(index), cols, |col| row.is_spacer(col))
+        });
+        if let Some(selected) = selected {
+            let cells = &mut into[cells_at..cells_at + cols * CELL];
+            select(cells, selected, &mut hash);
+        }
+        put(into, row_at, &hash.0.to_ne_bytes());
         if !row.text.is_empty() {
             let before = as_u32(text.len());
             for at in (cells_at..cells_at + cols * CELL).step_by(CELL) {
@@ -331,8 +447,8 @@ pub(super) fn write_scrolled(scrolled: &Scrolled, cols: usize, into: &mut Vec<u8
     for unit in &text {
         into.extend_from_slice(&unit.to_ne_bytes());
     }
-    let over = |row: usize| -> Range<usize> { strip.over(row).unwrap_or(0..0) };
-    let (first, last) = (over(shown.region.start), over(shown.region.end - 1));
+    let [first, last] = &scrolled.over;
+    put_selection(into, scrolled.selection);
     put(into, 8, &top.to_ne_bytes());
     put(into, 104, &shown.part.to_ne_bytes());
     for (at, value) in [
@@ -363,6 +479,10 @@ fn as_i64(count: usize) -> i64 {
 
 fn as_u32(count: usize) -> u32 {
     u32::try_from(count).unwrap_or(u32::MAX)
+}
+
+fn as_u64(count: usize) -> u64 {
+    u64::try_from(count).unwrap_or(u64::MAX)
 }
 
 fn line_at(line: usize) -> Line {
@@ -548,6 +668,14 @@ fn half_way(front: u32, back: u32) -> u32 {
     ])
 }
 
+/// `colour` over an opaque one, as far as it lets that through.
+fn over(colour: u32, under: u32) -> u32 {
+    let [part, colour @ ..] = colour.to_be_bytes().map(u32::from);
+    let [_, under @ ..] = under.to_be_bytes().map(u32::from);
+    let mixed = |at: usize| (colour[at] * part + under[at] * (255 - part) + 127) / 255;
+    0xff00_0000 | mixed(0) << 16 | mixed(1) << 8 | mixed(2)
+}
+
 /// What a row looks like, or a line says, in a number. Every frame hashes each of its cells,
 /// so it is a quick one.
 #[derive(Default)]
@@ -613,6 +741,21 @@ pub(super) mod tests {
             self.row_flags(row) & EMPTY == 0
         }
 
+        /// The line and the column of the first and of the last cell that is
+        /// selected.
+        pub fn selected(&self) -> Option<((i64, u32), (i64, u32))> {
+            let ends = (
+                (self.i64(160), self.u32(148)),
+                (self.i64(168), self.u32(152)),
+            );
+            (self.u32(144) == 1).then_some(ends)
+        }
+
+        /// What is behind a cell.
+        pub fn ground(&self, row: usize, col: usize) -> u32 {
+            self.cell(row, col).1[1]
+        }
+
         pub fn stood(&self) -> Option<i64> {
             Some(self.i64(96)).filter(|&line| line != NOWHERE)
         }
@@ -667,7 +810,7 @@ pub(super) mod tests {
 
     fn frame(engine: &Engine, top: i64, rows: u32) -> Vec<u8> {
         let mut bytes = Vec::new();
-        write(Some(engine), 5, top, rows, None, &mut bytes);
+        write(Some(engine), 5, top, rows, None, None, &mut bytes);
         bytes
     }
 
@@ -714,6 +857,7 @@ pub(super) mod tests {
             ground: 1,
             text: 2,
             cursor: 3,
+            ..Look::now()
         };
         let named = [
             NamedColor::Background,

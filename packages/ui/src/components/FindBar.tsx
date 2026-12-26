@@ -1,5 +1,6 @@
 import type { JSX, RefObject } from 'react'
 import { useState } from 'react'
+import { IconButton } from './IconButton'
 import { CaretIcon, CloseIcon, SearchIcon } from './icons'
 
 /**
@@ -44,7 +45,7 @@ export function FindBar({
   return (
     <div
       data-editor-find-bar={mode}
-      className="floti-editor-find"
+      className="popup floti-editor-find"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault()
@@ -63,7 +64,7 @@ export function FindBar({
     >
       {mode === 'find' ? (
         <>
-          <SearchIcon width={11} height={11} className="shrink-0 text-fg-subtle" />
+          <SearchIcon width={14} height={14} className="shrink-0 text-fg-muted" />
           <input
             ref={inputRef}
             data-editor-find
@@ -74,34 +75,32 @@ export function FindBar({
           />
           <span
             data-editor-find-count={count}
-            className="shrink-0 tabular-nums text-[10.5px] text-fg-subtle"
+            className="shrink-0 text-meta text-fg-subtle tabular-nums"
           >
             {query === '' ? '' : count === 0 ? 'No results' : `${String(at + 1)} of ${String(count)}`}
           </span>
-          <button
-            type="button"
+          <IconButton
+            size="xs"
             data-editor-find-prev
-            aria-label="Previous match"
+            label="Previous match"
             title={`Previous match (${keyOf(-1)})`}
             onClick={() => onStep(-1)}
-            className="grid size-5 place-items-center rounded text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
           >
-            <CaretIcon width={11} height={11} className="-rotate-90" />
-          </button>
-          <button
-            type="button"
+            <CaretIcon width={12} height={12} className="-rotate-90" />
+          </IconButton>
+          <IconButton
+            size="xs"
             data-editor-find-next
-            aria-label="Next match"
+            label="Next match"
             title={`Next match (${keyOf(1)})`}
             onClick={() => onStep(1)}
-            className="grid size-5 place-items-center rounded text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
           >
-            <CaretIcon width={11} height={11} className="rotate-90" />
-          </button>
+            <CaretIcon width={12} height={12} className="rotate-90" />
+          </IconButton>
         </>
       ) : (
         <>
-          <span className="shrink-0 text-[10.5px] text-fg-subtle">Go to line</span>
+          <span className="shrink-0 text-meta text-fg-muted">Go to line</span>
           <input
             ref={inputRef}
             data-editor-goto
@@ -112,16 +111,9 @@ export function FindBar({
           />
         </>
       )}
-      <button
-        type="button"
-        data-editor-find-close
-        aria-label="Close"
-        title="Close (Escape)"
-        onClick={onClose}
-        className="grid size-5 place-items-center rounded text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-      >
-        <CloseIcon width={11} height={11} />
-      </button>
+      <IconButton size="xs" data-editor-find-close label="Close" title="Close (Escape)" onClick={onClose}>
+        <CloseIcon width={12} height={12} />
+      </IconButton>
     </div>
   )
 }

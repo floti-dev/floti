@@ -159,7 +159,7 @@ export function MarkdownBody({
   if (rendered === null) {
     return (
       <div className="min-w-0 flex-1 px-8 py-6">
-        <p className="text-[12px] text-fg-subtle">Rendering&hellip;</p>
+        <p className="text-secondary text-fg-subtle">Rendering&hellip;</p>
       </div>
     )
   }
@@ -196,11 +196,11 @@ export function MarkdownBody({
             // its viewport stops being sticky.
             className="sticky top-6 hidden h-fit max-h-[calc(100vh-11rem)] w-52 shrink-0 overflow-y-auto overscroll-contain xl:block"
           >
-            <p className="flex items-center gap-1.5 bg-surface pb-1.5 text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase">
-              <ListIcon width={10} height={10} />
+            <p className="flex items-center gap-1.5 px-2 pb-1.5 text-label text-fg-muted">
+              <ListIcon width={14} height={14} />
               Contents
             </p>
-            <ol className="space-y-0.5 border-l border-border">
+            <ol>
               {toc.map((heading) => (
                 <li key={heading.slug}>
                   <button
@@ -211,9 +211,9 @@ export function MarkdownBody({
                         ?.scrollIntoView({ block: 'start' })
                     }
                     className={cn(
-                      '-ml-px block w-full truncate border-l border-transparent py-0.5 text-left',
-                      'text-[11px] text-fg-subtle transition-colors hover:border-accent hover:text-fg',
-                      heading.depth === 2 ? 'pl-2.5' : 'pl-5'
+                      'block w-full truncate rounded-small py-1 pr-2 text-left text-meta text-fg-subtle',
+                      'transition-colors hover:bg-fill-faint hover:text-fg active:bg-fill',
+                      heading.depth === 2 ? 'pl-2' : 'pl-5'
                     )}
                     title={heading.text}
                   >
@@ -254,7 +254,7 @@ export function FrontmatterChips({
   return (
     <div
       data-frontmatter-chips={count ?? fields.length}
-      className="flex flex-wrap items-center gap-1.5"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1.5"
     >
       {fields.map((chip) =>
         chip.key === 'tags' ? (
@@ -265,7 +265,7 @@ export function FrontmatterChips({
                 key={`tag-${value}`}
                 data-chip="tags"
                 data-hue={hue}
-                className={cn('rounded-full px-2 py-0.5 text-[10.5px]', className)}
+                className={cn('rounded-full px-2 py-px text-meta', className)}
               >
                 #{value}
               </span>
@@ -276,12 +276,12 @@ export function FrontmatterChips({
             key={chip.key}
             data-chip={chip.key}
             title={`${chip.key}: ${chip.value}`}
-            className="flex max-w-[22rem] items-baseline gap-1.5 rounded-full border border-border px-2 py-0.5"
+            className="flex max-w-[22rem] items-baseline gap-1.5 text-meta"
           >
-            <span className="shrink-0 text-[9.5px] tracking-wide text-fg-subtle uppercase">
+            <span className="shrink-0 text-fg-subtle">
               {chip.key}
             </span>
-            <span className="min-w-0 truncate text-[10.5px] text-fg-muted">{chip.value}</span>
+            <span className="min-w-0 truncate text-fg-muted">{chip.value}</span>
           </span>
         )
       )}

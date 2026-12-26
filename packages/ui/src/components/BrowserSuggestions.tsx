@@ -2,6 +2,7 @@ import type { JSX } from 'react'
 import type { BrowserSuggestion } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { GlobeIcon, SearchIcon } from './icons'
+import { LAYER_FRAME } from './Menu'
 
 export interface BrowserSuggestionsProps {
   /** What to offer, best first: `suggestBrowserAddresses`' rows. */
@@ -28,9 +29,8 @@ export interface BrowserSuggestionsProps {
  * outside itself, so it can be drawn away from the bar - in a layer of its
  * own over the page - as well as under it.
  *
- * The popup recipe from DESIGN.md (`Menu`): `surface-raised` behind a
- * `border-strong` edge, `rounded-well`, 4px of padding, 28px rows at 12px,
- * `hover` under the pointer or the keys, no shadow.
+ * The frame of a menu in the browser's layer (`LAYER_FRAME`), with a menu's
+ * rows.
  */
 export function BrowserSuggestions({ rows, highlighted, onPick, onHover, id }: BrowserSuggestionsProps): JSX.Element | null {
   if (rows.length === 0) return null
@@ -40,7 +40,7 @@ export function BrowserSuggestions({ rows, highlighted, onPick, onHover, id }: B
       role="listbox"
       aria-label="Suggestions"
       data-browser-suggestions
-      className="w-full rounded-well border border-border-strong bg-surface-raised p-1 text-fg"
+      className={cn('w-full', LAYER_FRAME)}
     >
       {rows.map((row, index) => {
         const on = index === highlighted
@@ -62,12 +62,12 @@ export function BrowserSuggestions({ rows, highlighted, onPick, onHover, id }: B
             }}
             onMouseMove={on ? undefined : () => onHover(index)}
             className={cn(
-              'flex h-7 cursor-default items-center gap-2 rounded-raised px-2 text-[12px]',
-              on ? 'bg-hover text-fg' : 'text-fg'
+              'flex h-8 cursor-default items-center gap-2.5 rounded-raised px-2.5 text-body',
+              on && 'bg-fill'
             )}
           >
             <span aria-hidden className="grid shrink-0 place-items-center text-fg-muted">
-              {row.kind === 'search' ? <SearchIcon width={13} height={13} /> : <GlobeIcon width={13} height={13} />}
+              {row.kind === 'search' ? <SearchIcon width={16} height={16} /> : <GlobeIcon width={16} height={16} />}
             </span>
             {row.kind === 'search' ? (
               <span className="flex min-w-0 flex-1 gap-1">
@@ -75,11 +75,11 @@ export function BrowserSuggestions({ rows, highlighted, onPick, onHover, id }: B
                 <span className="truncate">{row.text}</span>
               </span>
             ) : row.title === '' ? (
-              <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{row.url}</span>
+              <span className="min-w-0 flex-1 truncate font-mono text-meta">{row.url}</span>
             ) : (
               <span className="flex min-w-0 flex-1 items-baseline gap-2">
                 <span className="min-w-0 max-w-[60%] shrink-0 truncate">{row.title}</span>
-                <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-subtle">{row.url}</span>
+                <span className={cn('min-w-0 flex-1 truncate font-mono text-meta', on ? 'text-fg-muted' : 'text-fg-subtle')}>{row.url}</span>
               </span>
             )}
           </li>

@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import type { SecretInfo, SecretInput, SecretsState } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { formatAge } from '../lib/time'
+import { buttonClass } from './Button'
 import { Checkbox } from './Checkbox'
 import {
   DialogFooter,
@@ -161,7 +162,7 @@ export function SecretDialog({
       <DialogHeader icon={<KeyIcon width={13} height={13} />} title={title} onClose={onClose} />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
-        <p className="text-[11px] leading-[1.55] text-fg-muted">
+        <p className="text-meta leading-[1.5] text-fg-muted">
           Stored encrypted where the plugin runs. The plugins you pick can use it in requests to the addresses you
           allow and in programs they run.
         </p>
@@ -181,7 +182,7 @@ export function SecretDialog({
             aria-label="Key"
             data-secret-key
             placeholder="e.g. github-token"
-            className={cn(dialogInput, 'font-mono text-[12px]', fixedKey !== null && 'text-fg-muted')}
+            className={cn(dialogInput, 'font-mono text-code', fixedKey !== null && 'text-fg-muted')}
           />
         </label>
 
@@ -200,20 +201,20 @@ export function SecretDialog({
             aria-label="Value"
             data-secret-value
             placeholder={existing === null ? 'Paste the value' : 'Leave empty to keep the stored value'}
-            className={cn(dialogInput, 'font-mono text-[12px]')}
+            className={cn(dialogInput, 'font-mono text-code')}
           />
         </label>
 
         <fieldset className="mt-[14px]">
           <legend className={cn(dialogLabel, 'mb-1.5')}>Plugins that may use it</legend>
           {pluginChoices.length === 0 ? (
-            <p className="text-[11px] text-fg-subtle">No plugin is loaded.</p>
+            <p className="text-meta text-fg-subtle">No plugin is loaded.</p>
           ) : (
             <div className="flex flex-col gap-1">
               {pluginChoices.map((plugin) => {
                 const fixed = plugin.id === requester?.id
                 return (
-                  <label key={plugin.id} className="flex items-center gap-2.5 py-0.5 text-[12px] text-fg">
+                  <label key={plugin.id} className="flex items-center gap-2.5 py-0.5 text-secondary text-fg">
                     <Checkbox
                       checked={chosenPlugins.includes(plugin.id)}
                       disabled={fixed}
@@ -223,7 +224,7 @@ export function SecretDialog({
                     />
                     <span className="min-w-0 truncate">{plugin.name}</span>
                     {plugin.secrets.includes(trimmedKey) && (
-                      <span className="shrink-0 text-[10.5px] text-fg-subtle">declares it</span>
+                      <span className="shrink-0 text-meta text-fg-subtle">declares it</span>
                     )}
                   </label>
                 )
@@ -235,7 +236,7 @@ export function SecretDialog({
         <fieldset className="mt-[14px]">
           <legend className={cn(dialogLabel, 'mb-1.5')}>Allowed destinations for requests</legend>
           {hostChoices.length === 0 ? (
-            <p className="text-[11px] text-fg-subtle">No addresses selected. Allowed plugins can still use this secret in programs they run.</p>
+            <p className="text-meta text-fg-subtle">No addresses selected. Allowed plugins can still use this secret in programs they run.</p>
           ) : (
             <div className="flex flex-col gap-1">
               {hostChoices.map((host) => (
@@ -246,7 +247,7 @@ export function SecretDialog({
                     label={host}
                     mark="data-secret-host"
                   />
-                  <span className="min-w-0 truncate font-mono text-[11.5px] text-fg">{host}</span>
+                  <span className="min-w-0 truncate font-mono text-meta text-fg">{host}</span>
                 </label>
               ))}
             </div>
@@ -264,9 +265,9 @@ export function SecretDialog({
               spellCheck={false}
               aria-label="Another address"
               placeholder="https://api.example.com"
-              className={cn(dialogInput, 'font-mono text-[12px]')}
+              className={cn(dialogInput, 'font-mono text-code')}
             />
-            <button type="button" onClick={addHost} className={cn(secondaryButton, 'shrink-0')}>
+            <button type="button" onClick={addHost} className={cn(secondaryButton, 'h-[34px]')}>
               Add address
             </button>
           </div>
@@ -280,7 +281,7 @@ export function SecretDialog({
           <>
             {confirmRemove ? (
               <span className="flex items-center gap-2">
-                <span className="text-[11.5px] text-fg-muted">Plugins that use it stop working.</span>
+                <span className="text-meta text-fg-muted">Plugins that use it stop working.</span>
                 <button type="button" data-secret-remove-confirm onClick={() => void remove()} className={dangerButton}>
                   Remove
                 </button>
@@ -293,7 +294,7 @@ export function SecretDialog({
             <span className="flex-1" />
           </>
         )}
-        <button type="button" onClick={onClose} className={secondaryButton}>
+        <button type="button" onClick={onClose} className={buttonClass('quiet')}>
           Cancel
         </button>
         <button
@@ -403,22 +404,22 @@ export function SecretsPage({
                 type="button"
                 data-secret-row={secret.key}
                 onClick={() => setEditing(secret)}
-                className="flex w-full items-center gap-3 rounded-well px-2.5 py-row text-left transition-colors hover:bg-hover"
+                className="flex w-full items-center gap-3 rounded-field px-2.5 py-row text-left transition-colors hover:bg-fill-faint active:bg-fill"
               >
                 <KeyIcon width={13} height={13} className="shrink-0 text-fg-subtle" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-mono text-[12px] text-fg">{secret.key}</span>
-                  <span className="block truncate font-mono text-[11px] text-fg-subtle">
+                  <span className="block truncate font-mono text-code text-fg">{secret.key}</span>
+                  <span className="block truncate font-mono text-meta text-fg-subtle">
                     {secret.hosts.length === 0 ? 'Programs only · no addresses selected' : secret.hosts.join(', ')}
                   </span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end">
-                  <span className="max-w-[200px] truncate text-[11.5px] text-fg-muted">
+                  <span className="max-w-[200px] truncate text-meta text-fg-muted">
                     {secret.plugins.length === 0
                       ? 'No plugin'
                       : secret.plugins.map((id) => names.get(id) ?? id).join(', ')}
                   </span>
-                  <span className="text-[11px] text-fg-subtle tabular-nums">
+                  <span className="text-meta text-fg-subtle tabular-nums">
                     {formatAge(Date.parse(secret.updatedAt))}
                   </span>
                 </span>

@@ -15,8 +15,8 @@ import { MIME } from '../content'
  * it storage of its own, and stamps its `postMessage`s with an origin it
  * cannot forge. That origin is the plugin's identity everywhere.
  *
- * Under `/__floti/` on every origin Floti serves its runtime - the bridge and
- * the primitives stylesheet - so a plugin never ships a copy of either and
+ * Under `/__floti/` on every origin Floti serves its runtime - the bridge, the
+ * primitives stylesheet and the typefaces it names - so a plugin never ships a copy of either and
  * never runs a stale one. Every HTML page the plugin serves gets the two
  * injected at the top of its `<head>`, before its own styles and scripts:
  * the bridge exists before the plugin's first line runs, and the plugin's
@@ -54,6 +54,8 @@ export interface PluginRuntime {
   boot(plugin: string): string
   /** The primitives stylesheet. */
   css(): string
+  /** A typeface the stylesheet names, by its file name under `/__floti/`, or null for any other. */
+  face(name: string): Buffer | null
 }
 
 const RUNTIME_PATH = `/${RESERVED_PREFIX}`
@@ -124,6 +126,10 @@ function parse(requestUrl: string): Parsed {
 function runtimeAsset(name: string, runtime: PluginRuntime): Response {
   if (name === 'bridge.js') return asset(runtime.bridge(), 'text/javascript; charset=utf-8')
   if (name === 'floti.css') return asset(runtime.css(), 'text/css; charset=utf-8')
+  const face = runtime.face(name)
+  if (face !== null) {
+    return new Response(new Uint8Array(face), { status: 200, headers: { ...HEADERS, 'content-type': 'font/woff2' } })
+  }
   return new Response('Not found', { status: 404 })
 }
 

@@ -50,7 +50,7 @@ export function Checkbox({
         aria-label={label}
         {...marker}
         className={cn(
-          'peer size-4 cursor-pointer appearance-none rounded-raised border-[1.5px] border-fg-subtle',
+          'peer size-4 cursor-pointer appearance-none rounded-mark border-[1.5px] border-fg-subtle',
           'transition-colors checked:border-accent checked:bg-accent hover:border-fg-muted',
           'disabled:cursor-default disabled:opacity-40 disabled:hover:border-fg-subtle'
         )}

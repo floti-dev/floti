@@ -4,13 +4,21 @@ import { BACKEND_MARKS } from './backendMarks'
 import { FLOTI_MARK_PATH, FLOTI_MARK_VIEWBOX } from './flotiMark'
 
 /**
- * Hand-rolled rather than an icon package: the shell needs eight glyphs, and
- * they are drawn on a 16-unit grid with a 1.5 stroke so they sit on the same
- * optical weight as 13px Segoe UI text. An icon font or a 300-icon dependency
- * would be more code shipped than drawn.
+ * Hand-rolled rather than an icon package: an icon font or a 300-icon
+ * dependency would be more code shipped than drawn. They are drawn on a
+ * 16-unit grid, and their line is 1.5px at whatever size they are drawn, so a
+ * 14px icon and a 20px one are of one weight. Under 14px it thins with the
+ * icon, which would otherwise close up.
  */
 
 type IconProps = SVGProps<SVGSVGElement>
+
+/** The line of an icon in units of its grid: 1.5px on screen, unless one is given. */
+function lineOf({ strokeWidth, width, viewBox }: IconProps): number {
+  if (strokeWidth !== undefined) return Number(strokeWidth)
+  const grid = Number(viewBox?.split(' ')[2] ?? 16)
+  return (1.5 * grid) / Math.max(Number(width ?? 14), 14)
+}
 
 function Icon({ children, ...props }: IconProps): JSX.Element {
   return (
@@ -20,12 +28,12 @@ function Icon({ children, ...props }: IconProps): JSX.Element {
       height="14"
       fill="none"
       stroke="currentColor"
-      strokeWidth="1.5"
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
       focusable="false"
       {...props}
+      strokeWidth={lineOf(props)}
     >
       {children}
     </svg>
@@ -342,7 +350,7 @@ export function GearIcon(props: IconProps): JSX.Element {
           same weight as every other glyph here, the rail's thinner one
           included. The ring-and-spokes it replaces read as a blob at rail
           size: spokes off a circle are a sun, not a gear. */}
-      <g transform="scale(0.6667)" strokeWidth={Number(props.strokeWidth ?? 1.5) * 1.5}>
+      <g transform="scale(0.6667)" strokeWidth={lineOf(props) * 1.5}>
         <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
         <circle cx="12" cy="12" r="3" />
       </g>

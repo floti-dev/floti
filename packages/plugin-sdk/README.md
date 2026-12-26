@@ -898,8 +898,9 @@ before the plugin's own styles, and writes the theme onto `<html>`:
   `color-scheme`, so native controls match.
 
 All of it changes in place when the user changes the theme, with no reload;
-the `theme` event follows. A page sits inside one of Floti's panels, and its
-`body` is already the panel's surface. `floti.theme.tokens` lists the same
+the `theme` event follows. A page's `body` already has the ground of the place
+it is in: `bg` on a computer, `surface` on a phone. `--floti-ground` is that
+colour, for a header or a bar the page's content scrolls under. `floti.theme.tokens` lists the same
 colours by the same names (`ThemeTokenName`).
 
 **The categorical palette** is for telling apart things of one kind that have

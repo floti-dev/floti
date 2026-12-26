@@ -3,9 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { TemplateChoice, TemplatePreview } from '@floti/core'
 import { cn } from '../lib/cn'
 import { ROW_SELECTED } from '../lib/rows'
-import { SEGMENT_ON } from '../lib/segmented'
-import { CloseIcon, FlotiMarkIcon } from './icons'
+import { Button } from './Button'
+import { DialogFooter, DialogHeader } from './DialogParts'
+import { FIELD, FIELD_LABEL } from './Field'
+import { FlotiMarkIcon } from './icons'
 import { Overlay } from './Overlay'
+import { Segmented } from './Segmented'
 
 export interface NewWorkspaceDialogProps {
   /**
@@ -114,6 +117,8 @@ export function NewWorkspaceDialog({
     onModeChange?.(next)
   }
 
+  const title =
+    (mode === 'new' ? 'New workspace' : 'Turn a folder into a workspace') + (host === undefined ? '' : ` on ${host}`)
   const trimmed = name.trim()
   const ready = dir !== '' && (mode === 'convert' || trimmed !== '')
   // Joined with whichever separator the chosen path already uses, so the
@@ -134,68 +139,29 @@ export function NewWorkspaceDialog({
       className="max-w-[520px]"
       onDismiss={onCancel}
     >
-      <header className="flex shrink-0 items-center gap-[9px] px-[22px] pt-[18px]">
-        <FlotiMarkIcon width={16} height={16} className="shrink-0 text-accent" />
-        <h2 className="text-[15px] font-medium tracking-tight text-fg">
-          {mode === 'new' ? 'New workspace' : 'Turn a folder into a workspace'}
-          {host !== undefined && (
-            <>
-              {' on '}
-              <span data-workspace-host className="font-mono text-[13px]">
-                {host}
-              </span>
-            </>
-          )}
-        </h2>
-        <span className="flex-1" />
-        <button
-          type="button"
-          onClick={onCancel}
-          aria-label="Close"
-          title="Close"
-          className="grid size-6 shrink-0 place-items-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-        >
-          <CloseIcon width={12} height={12} />
-        </button>
-      </header>
+      <DialogHeader icon={<FlotiMarkIcon width={16} height={16} />} title={title} onClose={onCancel} />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-1">
-        <p className="text-[11px] leading-[1.55] text-fg-muted">
+        <p className="text-meta leading-[1.5] text-fg-muted">
           {host === undefined
             ? 'A workspace groups your projects, settings and sessions in one folder.'
             : `The folder is on ${host}, and its sessions run there.`}
         </p>
 
-        <div
-          role="radiogroup"
-          aria-label="What to create"
-          className="mt-4 flex gap-1 rounded-well border border-border bg-surface-sunken p-0.5"
-        >
-          {(['new', 'convert'] as const).map((candidate) => (
-            <button
-              key={candidate}
-              type="button"
-              role="radio"
-              aria-checked={mode === candidate}
-              data-workspace-mode={candidate}
-              onClick={() => chooseMode(candidate)}
-              className={cn(
-                'flex-1 rounded-raised px-2.5 py-1 text-[12px] transition-colors',
-                mode === candidate
-                  ? SEGMENT_ON
-                  : 'text-fg-muted hover:text-fg'
-              )}
-            >
-              {candidate === 'new' ? 'New' : 'Use a folder I have'}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="What to create"
+          mark="data-workspace-mode"
+          options={MODES}
+          chosen={mode}
+          onChoose={chooseMode}
+          className="-ml-2.5 pt-3.5 pb-1"
+        />
 
         {problems.length > 0 && (
           <ul
             role="alert"
             data-workspace-problems
-            className="mt-4 rounded-raised border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-danger"
+            className="mt-4 rounded-field bg-danger/11 px-3 py-2 text-secondary text-danger"
           >
             {problems.map((problem) => (
               <li key={problem}>{problem}</li>
@@ -232,16 +198,13 @@ export function NewWorkspaceDialog({
                   aria-label={mode === 'new' ? 'Parent folder' : 'Folder'}
                   data-workspace-dir
                   placeholder="Choose a folder…"
-                  className={cn(inputClass, 'min-w-0 flex-1 font-mono text-[11px] text-fg-muted')}
+                  className={cn(inputClass, 'min-w-0 flex-1 font-mono text-meta text-fg-muted')}
                 />
-                <button
-                  type="button"
+                <Button
                   data-workspace-choose
-                  onClick={onChooseDir}
-                  className="h-[30px] shrink-0 rounded-well border border-border-strong px-2.5 text-[12px] text-fg transition-colors hover:bg-hover"
-                >
+                  onClick={onChooseDir} className="h-[34px]">
                   Choose…
-                </button>
+                </Button>
               </>
             ) : (
               // A path on that host, typed in its own form: the picker would browse this PC.
@@ -252,12 +215,12 @@ export function NewWorkspaceDialog({
                 aria-label={mode === 'new' ? `Parent folder on ${host}` : `Folder on ${host}`}
                 data-workspace-dir
                 placeholder={`A folder on ${host}`}
-                className={cn(inputClass, 'min-w-0 flex-1 font-mono text-[11px]')}
+                className={cn(inputClass, 'min-w-0 flex-1 font-mono text-meta')}
               />
             )}
           </span>
           {mode !== 'new' && (
-            <span className="mt-[5px] block text-[10px] text-fg-subtle">Nothing is moved or renamed.</span>
+            <span className="mt-[5px] block text-meta text-fg-subtle">Nothing is moved or renamed.</span>
           )}
         </label>
 
@@ -275,7 +238,7 @@ export function NewWorkspaceDialog({
                     type="button"
                     data-workspace-manage-templates
                     onClick={onManageTemplates}
-                    className="text-[11px] text-fg-muted transition-colors hover:text-accent-text"
+                    className="-my-1 rounded-small px-1.5 py-0.5 text-meta text-fg-muted transition-colors hover:bg-fill-faint hover:text-fg active:bg-fill"
                   >
                     Manage templates…
                   </button>
@@ -286,7 +249,7 @@ export function NewWorkspaceDialog({
               role="radiogroup"
               aria-label="Template"
               data-workspace-templates
-              className="flex flex-col gap-0.5 rounded-well border border-border bg-surface-sunken p-1"
+              className="-mx-2.5 flex flex-col gap-0.5"
             >
               {templates.map((choice) => {
                 const on = choice.id === template
@@ -299,34 +262,19 @@ export function NewWorkspaceDialog({
                     data-workspace-template={choice.id}
                     onClick={() => onTemplateChange?.(choice.id)}
                     className={cn(
-                      'relative flex w-full items-start gap-2 rounded-raised py-1.5 pr-2.5 pl-2.5 text-left transition-colors',
-                      on ? ROW_SELECTED : 'hover:bg-hover'
+                      'flex w-full items-start rounded-field px-2.5 py-1.5 text-left transition-colors',
+                      on ? ROW_SELECTED : 'hover:bg-fill-faint active:bg-fill'
                     )}
                   >
-                    {on && (
-                      <span
-                        aria-hidden
-                        className="absolute top-1.5 bottom-1.5 left-0 w-[2px] rounded-full bg-accent"
-                      />
-                    )}
-                    <span
-                      aria-hidden
-                      className={cn(
-                        'mt-[3px] grid size-[11px] shrink-0 place-items-center rounded-full border',
-                        on ? 'border-accent' : 'border-fg-subtle'
-                      )}
-                    >
-                      {on && <span className="size-[5px] rounded-full bg-accent" />}
-                    </span>
                     <span className="min-w-0 flex-1">
                       <span
                         data-workspace-template-label
-                        className="block truncate text-[12px] leading-[15px] text-fg"
+                        className="block truncate text-body text-fg"
                       >
                         {choice.label}
                       </span>
                       {choice.description !== null && (
-                        <span className="mt-px block text-[11px] leading-[1.45] text-fg-muted">
+                        <span className="mt-px block text-meta leading-[1.5] text-fg-muted">
                           {choice.description}
                         </span>
                       )}
@@ -337,7 +285,7 @@ export function NewWorkspaceDialog({
             </div>
             {templatesDir !== undefined && templatesDir !== '' && (
               <span
-                className="mt-[5px] block truncate font-mono text-[10px] text-fg-subtle"
+                className="mt-[5px] block truncate font-mono text-meta text-fg-subtle"
                 title={templatesDir}
                 data-workspace-templates-dir
               >
@@ -345,7 +293,7 @@ export function NewWorkspaceDialog({
               </span>
             )}
             {templateProblems.length > 0 && (
-              <ul data-workspace-template-problems className="mt-1.5 space-y-0.5 text-[10.5px] text-warn">
+              <ul data-workspace-template-problems className="mt-1.5 space-y-0.5 text-meta text-warn">
                 {templateProblems.map((problem) => (
                   <li key={problem}>{problem}</li>
                 ))}
@@ -356,9 +304,9 @@ export function NewWorkspaceDialog({
 
         <div className="mt-4">
           <span className={cn(labelClass, 'mb-1.5')}>Files Floti will create</span>
-          <div className="rounded-raised border border-border bg-surface-sunken px-3 py-2.5">
+          <div className="rounded-field bg-field px-3 py-2.5">
             <p
-              className="truncate font-mono text-[11px] text-fg-muted"
+              className="truncate font-mono text-meta text-fg-muted"
               title={target}
               data-workspace-target
             >
@@ -368,16 +316,16 @@ export function NewWorkspaceDialog({
                 Before it answers the list is simply absent - a placeholder
                 three-line scaffold would be this component describing a layout
                 it does not know it is getting. */}
-            <ul data-workspace-written className="mt-2 space-y-0.5 font-mono text-[11px] text-fg-subtle">
+            <ul data-workspace-written className="mt-2 space-y-0.5 font-mono text-meta text-fg-subtle">
               {(preview?.entries ?? []).map((entry) => (
                 <li key={entry}>{entry}</li>
               ))}
             </ul>
             {preview !== null && preview.note !== '' && (
-              <p className="mt-2 text-[11px] leading-[1.55] text-fg-subtle">{preview.note}</p>
+              <p className="mt-2 text-meta leading-[1.5] text-fg-subtle">{preview.note}</p>
             )}
             {(preview?.problems ?? []).length > 0 && (
-              <ul className="mt-2 space-y-0.5 text-[11px] text-warn">
+              <ul className="mt-2 space-y-0.5 text-meta text-warn">
                 {preview?.problems.map((problem) => (
                   <li key={problem}>{problem}</li>
                 ))}
@@ -387,39 +335,28 @@ export function NewWorkspaceDialog({
         </div>
       </div>
 
-      <footer className="mx-[22px] flex shrink-0 items-center justify-end gap-2 border-t border-border py-3.5">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-well border border-border-strong px-3.5 py-1.5 text-[12px] text-fg transition-colors hover:bg-hover"
-        >
+      <DialogFooter>
+        <Button kind="quiet" onClick={onCancel}>
           Cancel
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          kind="main"
           data-workspace-create
           disabled={!ready || busy}
-          onClick={() =>
-            onCreate({ mode, dir, name: trimmed, template })
-          }
-          className={cn(
-            'rounded-well border px-3.5 py-1.5 text-[12px] font-medium transition-colors',
-            ready && !busy
-              ? 'border-accent text-accent-text hover:bg-accent-soft'
-              : 'cursor-default border-border text-fg-subtle opacity-60'
-          )}
+          onClick={() => onCreate({ mode, dir, name: trimmed, template })}
         >
           {busy ? 'Creating…' : mode === 'new' ? 'Create workspace' : 'Use as workspace'}
-        </button>
-      </footer>
+        </Button>
+      </DialogFooter>
     </Overlay>
   )
 }
 
-const inputClass = cn(
-  'h-[30px] w-full rounded-well border border-border bg-surface-sunken px-2.5 text-[12.5px]',
-  'text-fg placeholder:text-fg-subtle select-text',
-  'focus:border-accent focus:outline-none'
-)
+const inputClass = FIELD
 
-const labelClass = 'block text-[9.5px] font-semibold tracking-[.08em] text-fg-subtle uppercase'
+const labelClass = FIELD_LABEL
+
+const MODES = [
+  { id: 'new', name: 'New' },
+  { id: 'convert', name: 'Use a folder I have' }
+] as const

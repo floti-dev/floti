@@ -9,10 +9,12 @@ import {
   type InstalledBackend
 } from '@floti/core/types'
 import { cn } from '../lib/cn'
-import { SEGMENT_ON } from '../lib/segmented'
+import { PAGE_BAR } from '../lib/page'
 import { AgentForm, FORM_FIELDS } from './AgentForm'
+import { Button } from './Button'
 import { CodeEditor } from './CodeEditor'
 import { CopyIcon, SaveIcon, TrashIcon } from './icons'
+import { Segmented } from './Segmented'
 
 /** The file as it is on disk now, when it changed after the page read it. */
 export interface AgentExternalChange {
@@ -70,9 +72,10 @@ export interface AgentPageProps {
   onSaveMine: () => void
 }
 
-const BAR_BUTTON =
-  'flex h-6 items-center gap-1.5 rounded-raised px-2 text-[11.5px] text-fg-muted transition-colors hover:bg-hover hover:text-fg disabled:opacity-50'
-const STRIP_BUTTON = 'rounded-well border px-[9px] py-[3px] text-[11.5px] font-medium whitespace-nowrap transition-colors'
+const VIEWS = [
+  { id: 'form', name: 'Form' },
+  { id: 'source', name: 'Source' }
+] as const
 /** What Source draws after a retired line (the design's M3). */
 const RETIRED_NOTE = 'no longer used · saving removes it'
 
@@ -138,7 +141,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
 
   // The instructions as their markdown source, in the Files view's editor (the design's A7).
   const instructions = (
-    <div data-agent-instructions className="flex h-[300px] min-h-0 flex-col overflow-hidden rounded-well border border-border">
+    <div data-agent-instructions className="flex h-[300px] min-h-0 flex-col overflow-hidden rounded-field border border-border">
       <CodeEditor
         surface="content"
         path={file}
@@ -164,71 +167,65 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
         }
       }}
     >
-      <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-1.5">
-        <span role="radiogroup" aria-label="View" className="flex shrink-0 gap-0.5 rounded-well border border-border bg-surface-sunken p-0.5">
-          {(['form', 'source'] as const).map((each) => (
-            <button
-              key={each}
-              type="button"
-              role="radio"
-              aria-checked={view === each}
-              data-agent-view={each}
-              onClick={() => {
-                setView(each)
-                setComparing(false)
-              }}
-              className={cn('rounded-raised px-2.5 py-0.5 text-[11.5px] transition-colors', view === each ? SEGMENT_ON : 'text-fg-muted hover:text-fg')}
-            >
-              {each === 'form' ? 'Form' : 'Source'}
-            </button>
-          ))}
-        </span>
-        <span data-agent-path className="min-w-0 truncate font-mono text-[11px] text-fg-subtle">
+      <header className={cn(PAGE_BAR, 'gap-1.5')}>
+        <Segmented
+          label="View"
+          mark="data-agent-view"
+          size="sm"
+          options={VIEWS}
+          chosen={view}
+          onChoose={(next) => {
+            setView(next)
+            setComparing(false)
+          }}
+          className="shrink-0"
+        />
+        <span data-agent-path className="ml-1.5 min-w-0 truncate font-mono text-meta text-fg-subtle">
           {isNew ? (props.copyOf === null ? 'Blank role · not saved' : `Copy of ${props.copyOf} · not saved`) : props.remote ? `${props.hostName} · ${path}` : path}
         </span>
         <span className="flex-1" />
         {!isNew && props.onStartSession !== null && (
-          <button type="button" data-agent-start className={BAR_BUTTON} onClick={props.onStartSession}>
+          <Button kind="quiet" size="xs" data-agent-start onClick={props.onStartSession}>
             Start a session…
-          </button>
+          </Button>
         )}
         {!isNew && (
-          <button type="button" data-agent-copy className={BAR_BUTTON} onClick={props.onCopy}>
+          <Button kind="quiet" size="xs" data-agent-copy onClick={props.onCopy}>
             <CopyIcon width={12} height={12} />
             Copy
-          </button>
+          </Button>
         )}
         {!isNew && (
-          <button type="button" data-agent-delete className={BAR_BUTTON} disabled={readOnly !== null} onClick={props.onDelete}>
+          <Button kind="quiet" size="xs" data-agent-delete disabled={readOnly !== null} onClick={props.onDelete}>
             <TrashIcon width={12} height={12} />
             Delete
-          </button>
+          </Button>
         )}
       </header>
 
       {external !== null && (
-        <div data-agent-external className="flex shrink-0 flex-col gap-1.5 border-b border-warn/30 bg-warn/10 px-4 py-2.5">
-          <span className="text-[12.5px] font-medium text-warn">
+        <div data-agent-external className="flex shrink-0 flex-col mx-3 mt-1 gap-1.5 rounded-field bg-warn/11 px-3 py-2.5">
+          <span className="text-control text-warn">
             {savedName}.md {external.text === null ? 'was removed from disk after you opened it' : 'changed on disk after you opened it'}
           </span>
-          <span className="text-[12px] text-fg-muted">
+          <span className="text-secondary text-fg-muted">
             Your edit is not saved.
             {external.text === null && ' Save to recreate the file, or close this page.'}
           </span>
           <span className="flex gap-1.5">
             {external.text !== null && (
-              <button type="button" data-agent-compare className={cn(STRIP_BUTTON, 'border-border-strong text-fg hover:bg-hover')} onClick={() => setComparing((on) => !on)}>
+              <Button size="sm" data-agent-compare onClick={() => setComparing((on) => !on)}>
                 {comparing ? 'Hide the comparison' : 'Compare'}
-              </button>
+              </Button>
             )}
             {external.text !== null && (
-              <button type="button" data-agent-reload className={cn(STRIP_BUTTON, 'border-border-strong text-fg hover:bg-hover')} onClick={() => { setComparing(false); props.onReload() }}>
+              <Button size="sm" data-agent-reload onClick={() => { setComparing(false); props.onReload() }}>
                 Reload from disk
-              </button>
+              </Button>
             )}
-            <button type="button" data-agent-save-mine className={cn(STRIP_BUTTON, 'border-accent text-accent-text hover:bg-accent-soft')} disabled={readOnly !== null} onClick={() => { setComparing(false); props.onSaveMine() }}>
+            <Button kind="main" size="sm" data-agent-save-mine disabled={readOnly !== null} onClick={() => { setComparing(false); props.onSaveMine() }}>
               Overwrite file
-            </button>
+            </Button>
           </span>
         </div>
       )}
@@ -240,8 +237,8 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
           // Source's editor fills the page: its height is the column's, so the column is the page's.
           <div className={cn('flex flex-col gap-3 px-6 py-4', view === 'form' ? 'mx-auto w-full max-w-[760px]' : 'h-full')}>
             {(props.bad || refused || props.refusal !== null) && (
-              <div data-agent-problems role="alert" className="rounded-well border border-danger/30 bg-danger/10 px-3 py-2 text-[12px] text-fg-muted">
-                <span className="block text-[12.5px] font-medium text-danger">
+              <div data-agent-problems role="alert" className="rounded-field bg-danger/11 px-3 py-2 text-secondary text-fg-muted">
+                <span className="block text-control text-danger">
                   {props.bad ? `Floti cannot load ${savedName ?? name}.md` : 'Not saved'}
                 </span>
                 {props.refusal !== null && <span className="block">{props.refusal}</span>}
@@ -266,15 +263,15 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
                 ))}
               </div>
             )}
-            {readOnly !== null && <p className="m-0 text-[12px] text-warn">{readOnly}</p>}
+            {readOnly !== null && <p className="m-0 text-secondary text-warn">{readOnly}</p>}
             {props.readError !== null && (
-              <p data-agent-read-error className="m-0 text-[12px] text-warn">
+              <p data-agent-read-error className="m-0 text-secondary text-warn">
                 Floti could not read {savedName}.md again, so this is the file as last read: {props.readError}
               </p>
             )}
             {view === 'form' &&
               fields.retired.map((line) => (
-                <p key={line.line} data-agent-retired={line.field} className="m-0 text-[12px] text-fg-muted">
+                <p key={line.line} data-agent-retired={line.field} className="m-0 text-secondary text-fg-muted">
                   Floti no longer uses{' '}
                   <span className="font-mono">
                     {line.field}: {line.value}
@@ -283,7 +280,7 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
                 </p>
               ))}
             {view === 'form' && fields.sourceOnly.length > 0 && (
-              <p data-agent-source-only className="m-0 text-[12px] text-fg-muted">
+              <p data-agent-source-only className="m-0 text-secondary text-fg-muted">
                 Edit <span className="font-mono">{fields.sourceOnly.join(', ')}</span> in Source.
               </p>
             )}
@@ -320,14 +317,14 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
         )}
       </div>
 
-      <footer className="flex shrink-0 items-center gap-3 border-t border-border px-3 py-1.5">
-        <span data-agent-facts className="min-w-0 truncate font-mono text-[10.5px] text-fg-subtle">
+      <footer className="flex shrink-0 items-center gap-2 px-3 py-2">
+        <span data-agent-facts className="min-w-0 truncate font-mono text-meta text-fg-subtle">
           {facts.join(' · ')}
         </span>
         <span className="flex-1" />
         <span
           data-agent-state
-          className={cn('text-[11px]', isNew ? 'text-fg-subtle' : props.dirty || renaming ? 'text-warn' : props.bad ? 'text-danger' : 'text-fg-subtle')}
+          className={cn('text-meta', isNew ? 'text-fg-subtle' : props.dirty || renaming ? 'text-warn' : props.bad ? 'text-danger' : 'text-fg-subtle')}
         >
           {props.saving
             ? 'Saving…'
@@ -342,31 +339,28 @@ export function AgentPage(props: AgentPageProps): JSX.Element {
                     : 'Saved'}
         </span>
         {isNew ? (
-          <button type="button" data-agent-discard className={BAR_BUTTON} onClick={props.onDiscard}>
+          <Button kind="quiet" size="sm" data-agent-discard onClick={props.onDiscard}>
             Discard
-          </button>
+          </Button>
         ) : (
           (props.dirty || renaming) && (
-            <button type="button" data-agent-revert className={BAR_BUTTON} onClick={props.onRevert}>
+            <Button kind="quiet" size="sm" data-agent-revert onClick={props.onRevert}>
               Revert
-            </button>
+            </Button>
           )
         )}
-        <button
-          type="button"
+        <Button
+          kind="main"
+          size="sm"
           data-agent-save
           disabled={!canSave}
           onClick={props.onSave}
           title={external !== null ? 'Choose which version to keep before saving.' : 'Ctrl+S'}
-          className={cn(
-            'flex h-6 items-center gap-1.5 rounded-raised px-2 text-[11.5px] transition-colors',
-            canSave ? 'text-accent-text hover:bg-accent-soft' : 'cursor-default text-fg-subtle opacity-60'
-          )}
         >
           <SaveIcon width={11} height={11} />
           {isNew ? 'Save role' : 'Save'}
-          <kbd className="font-mono text-[10px] text-fg-subtle">Ctrl S</kbd>
-        </button>
+          <kbd className="font-mono text-meta opacity-60">Ctrl S</kbd>
+        </Button>
       </footer>
     </div>
   )
@@ -386,8 +380,8 @@ function Compare({ onDisk, mine, at }: { onDisk: string; mine: string; at: strin
 function Side({ title, text, marked, side }: { title: string; text: string; marked: Set<number>; side: string }): JSX.Element {
   return (
     <div data-compare-side={side} className="min-w-0">
-      <div className="sticky top-0 border-b border-border bg-surface px-3 py-1.5 text-[11px] font-medium text-fg-muted">{title}</div>
-      <pre className="m-0 font-mono text-[11.5px] leading-[1.6]">
+      <div className="sticky top-0 bg-surface px-3 py-1.5 text-label text-fg-muted">{title}</div>
+      <pre className="m-0 font-mono text-meta">
         {text.split(/\r?\n/).map((line, index) => {
           const n = index + 1
           const on = marked.has(n)
@@ -395,9 +389,9 @@ function Side({ title, text, marked, side }: { title: string; text: string; mark
             <div
               key={n}
               data-compare-line={on ? 'changed' : undefined}
-              className={cn('flex border-l-2 border-transparent pr-3', on && 'border-accent bg-accent-soft')}
+              className={cn('flex pr-3', on && 'bg-fill')}
             >
-              <span className={cn('w-10 shrink-0 pr-3 text-right text-fg-subtle select-none', on && 'text-accent-text')}>{n}</span>
+              <span className={cn('w-10 shrink-0 pr-3 text-right text-fg-subtle select-none', on && 'text-fg')}>{n}</span>
               <span className="min-w-0 whitespace-pre-wrap text-fg">{line}</span>
             </div>
           )

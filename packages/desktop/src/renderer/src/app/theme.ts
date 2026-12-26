@@ -1,4 +1,4 @@
-import { THEME_TOKENS, type AppSettings, type ThemeState } from '@floti/core/types'
+import { terminalLook, THEME_TOKENS, type AppSettings, type ThemeState } from '@floti/core/types'
 import type { BrowserLayerLook } from '../../../shared/ipc'
 
 /**
@@ -20,14 +20,24 @@ export function applyTheme(state: ThemeState): void {
     root.style.setProperty(`--floti-${token}`, state.applied.tokens[token])
   }
   root.style.setProperty('--floti-shadow', state.applied.shadow)
+  // The page round a terminal's grid is the grid's own ground, so there is no seam.
+  const look = terminalLook(state.applied.tokens, state.applied.kind)
+  for (const [name, value] of [
+    ['--floti-terminal', look?.ground],
+    ['--floti-terminal-fg', look?.fg]
+  ] as const) {
+    if (value === undefined) root.style.removeProperty(name)
+    else root.style.setProperty(name, value)
+  }
   root.classList.toggle('dark', state.applied.kind === 'dark')
   root.style.colorScheme = state.applied.kind
   root.dataset['theme'] = state.applied.id
 }
 
 /**
- * The shape settings, as the three custom properties every gutter, corner and
- * dense row in the app reads (`theme.css`, "Shape"). Separate from the theme
+ * The shape settings, as what every gutter, corner and dense row in the app
+ * reads (`theme.css`, "Shape"), and whether the panes stand on one plane
+ * (`joined:`) or apart on the canvas (`apart:`). Separate from the theme
  * because they are not part of one: a person's corners survive a change of
  * colours.
  */
@@ -38,6 +48,7 @@ export function applyShape(
   root.style.setProperty('--floti-gap', `${String(settings.paneGap)}px`)
   root.style.setProperty('--floti-radius', `${String(settings.cornerRadius)}px`)
   root.dataset['density'] = settings.density
+  root.dataset['panes'] = settings.paneGap === 0 ? 'joined' : 'apart'
 }
 
 /**

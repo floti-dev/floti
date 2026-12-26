@@ -22,7 +22,7 @@ it('off, it is one switch and says what a relay sees', async () => {
   const reach = show({ anywhere: false, joined: false })
   expect(screen.getByText(/The relay cannot read the traffic/)).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'New address' })).toBeNull()
-  await userEvent.click(screen.getByRole('checkbox', { name: 'Reach this computer from anywhere, on build-box' }))
+  await userEvent.click(screen.getByRole('switch', { name: 'Reach this computer from anywhere, on build-box' }))
   expect(reach.onChange).toHaveBeenCalledWith({ reachAnywhere: true })
 })
 

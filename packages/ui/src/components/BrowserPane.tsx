@@ -1,14 +1,18 @@
-import type { JSX, RefObject } from 'react'
+import type { JSX } from 'react'
 import { useCallback, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { BrowserSuggestion, BrowserSuggestions as Suggestions } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { PANES_MOVED_EVENT } from '../lib/paneGeometry'
 import { isMac, shortcutLabel } from '../lib/platform'
 import { SEGMENT_ON } from '../lib/segmented'
+import { PAGE_BAR } from '../lib/page'
 import type { MenuLayerPort, SuggestionsLayerHandle } from '../lib/menuLayer'
 import { BrowserSuggestionsLayer } from './BrowserSuggestionsLayer'
+import { Button, buttonClass } from './Button'
 import { ConsolePanel, type ConsoleEntry } from './ConsolePanel'
 import { EmptyState } from './EmptyState'
+import { Search } from './Field'
+import { IconButton } from './IconButton'
 import {
   AgentIcon,
   BackIcon,
@@ -22,6 +26,7 @@ import {
   ShareIcon
 } from './icons'
 import { Menu, type MenuEntry } from './Menu'
+import { NoticeBar } from './NoticeBar'
 
 /** Everything the pane knows about the view behind it. Mirrors `BrowserState`. */
 export interface BrowserPaneState {
@@ -607,36 +612,38 @@ export function BrowserPane({
       <div
         data-browser-bar
         data-browser-suggestion-count={showingList ? rows.length : 0}
-        className="flex min-h-strip shrink-0 items-center gap-2 border-b border-border px-2 py-1"
+        className={cn(PAGE_BAR, 'gap-2 px-2 py-1')}
       >
         <div className="flex shrink-0 items-center gap-0.5">
-          <BarButton label="Back" disabled={!state.canGoBack} onClick={onBack} data-browser="back">
-            <BackIcon width={14} height={14} />
-          </BarButton>
-          <BarButton
+          <IconButton size="sm" label="Back" disabled={!state.canGoBack} onClick={onBack} data-browser="back">
+            <BackIcon width={16} height={16} />
+          </IconButton>
+          <IconButton
+            size="sm"
             label="Forward"
             disabled={!state.canGoForward}
             onClick={onForward}
             data-browser="forward"
           >
-            <ForwardIcon width={14} height={14} />
-          </BarButton>
+            <ForwardIcon width={16} height={16} />
+          </IconButton>
           {/* Stop while the page loads, reload once it has, in one place, as
               every browser has it. Shift-click is the hard reload, which is the
               binding every browser already has - and the title says so, because
               a modifier nobody is told about is a feature nobody has. */}
           {state.loading ? (
-            <BarButton label="Stop loading" onClick={onStop} data-browser="stop">
-              <CloseIcon width={14} height={14} />
-            </BarButton>
+            <IconButton size="sm" label="Stop loading" onClick={onStop} data-browser="stop">
+              <CloseIcon width={16} height={16} />
+            </IconButton>
           ) : (
-            <BarButton
+            <IconButton
+              size="sm"
               label="Reload (hold Shift to ignore the cache)"
               onClick={(event) => onReload(event.shiftKey)}
               data-browser="reload"
             >
-              <RefreshIcon width={14} height={14} />
-            </BarButton>
+              <RefreshIcon width={16} height={16} />
+            </IconButton>
           )}
         </div>
 
@@ -720,11 +727,8 @@ export function BrowserPane({
               go(completion !== null ? completion.url : typed)
             }}
             className={cn(
-              'min-w-0 flex-1 rounded-well border border-border bg-surface-sunken py-1 pl-2',
-              zoomed ? 'pr-14' : 'pr-2',
-              'font-mono text-[12px] text-fg outline-none transition-colors',
-              'placeholder:font-sans placeholder:text-fg-subtle',
-              'focus:border-border-strong'
+              'field h-7 min-w-0 flex-1 rounded-well pl-2.5 font-mono text-code outline-none placeholder:font-sans',
+              zoomed ? 'pr-14' : 'pr-2.5'
             )}
           />
           {/* The zoom, said where a browser says it - in the address bar, only
@@ -737,7 +741,7 @@ export function BrowserPane({
               title={`Actual size (${shortcutLabel('0', { separator: ' ' })})`}
               aria-label={`Zoom ${zoomPercent(state.zoomLevel)}, back to actual size`}
               onClick={() => onZoom(0)}
-              className="absolute top-1/2 right-1 -translate-y-1/2 rounded-raised px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-fg-muted transition-colors hover:bg-hover hover:text-fg"
+              className="absolute top-1/2 right-1 h-5 -translate-y-1/2 rounded-small px-1.5 text-meta text-fg-muted tabular-nums transition-colors hover:bg-fill-faint hover:text-fg active:bg-fill"
             >
               {zoomPercent(state.zoomLevel)}
             </button>
@@ -775,16 +779,14 @@ export function BrowserPane({
               aria-haspopup="menu"
               aria-expanded={shareMenu !== null}
               onClick={openShare}
+              // On while the page is shared, held while its menu is open.
               className={cn(
-                'mr-0.5 flex h-7 shrink-0 items-center gap-1.5 rounded-well px-2 text-[12px] transition-colors',
-                shareMenu !== null
-                  ? cn(SEGMENT_ON, shared === null ? 'text-fg' : 'text-accent-text')
-                  : shared === null
-                    ? 'text-fg-muted hover:bg-hover hover:text-fg'
-                    : 'text-accent-text hover:bg-hover'
+                buttonClass('quiet', 'sm'),
+                'mr-0.5',
+                shared === null ? 'aria-expanded:bg-fill aria-expanded:text-fg' : SEGMENT_ON
               )}
             >
-              <ShareIcon width={13} height={13} />
+              <ShareIcon width={16} height={16} />
               {/* As wide as its longer word either way, so sharing does not
                   nudge the address bar. */}
               <span className="grid">
@@ -795,7 +797,8 @@ export function BrowserPane({
               </span>
             </button>
           )}
-          <BarButton
+          <IconButton
+            size="sm"
             label="Find in page"
             onClick={() => {
               setFinding((current) => {
@@ -805,31 +808,32 @@ export function BrowserPane({
             }}
             data-browser="find"
           >
-            <SearchIcon width={14} height={14} />
-          </BarButton>
-          <BarButton
+            <SearchIcon width={16} height={16} />
+          </IconButton>
+          <IconButton
+            size="sm"
             label="Open in default browser"
             disabled={address === ''}
             onClick={() => onOpenExternal(address)}
             data-browser="external"
           >
-            <ExternalIcon width={14} height={14} />
-          </BarButton>
-          <BarButton
+            <ExternalIcon width={16} height={16} />
+          </IconButton>
+          <IconButton
+            size="sm"
             label="More"
-            buttonRef={moreRef}
-            on={menuAt !== null}
+            ref={moreRef}
             onClick={() => setMenuAt((open) => (open === null ? (moreRef.current?.getBoundingClientRect() ?? null) : null))}
             data-browser="more"
             aria-haspopup="menu"
             aria-expanded={menuAt !== null}
           >
-            <MoreIcon width={14} height={14} />
-          </BarButton>
+            <MoreIcon width={16} height={16} />
+          </IconButton>
         </div>
       </div>
 
-      {/* The loading line: 2px of accent over the bar's bottom edge, a mark
+      {/* The loading line: 2px of accent along the bar's bottom edge, a mark
           and not a fill (DESIGN.md "Browser pane"). Indeterminate, because
           Electron says a page is loading and not how far it has got. It takes
           no height, so the page below never moves when a load starts or ends. */}
@@ -873,19 +877,18 @@ export function BrowserPane({
       {finding && (
         <div
           data-browser-find
-          className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1.5"
+          className="shrink-0 px-2 pb-1"
         >
-          <input
+          <Search
             ref={findRef}
             data-browser-find-input
             autoFocus
+            label="Find in page"
             value={findQuery}
-            aria-label="Find in page"
-            placeholder="Find in page"
             spellCheck={false}
-            onChange={(event) => {
-              setFindQuery(event.target.value)
-              onFind(event.target.value, true)
+            onChange={(query) => {
+              setFindQuery(query)
+              onFind(query, true)
             }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
@@ -898,42 +901,37 @@ export function BrowserPane({
                 onStopFind()
               }
             }}
-            className={cn(
-              'min-w-0 flex-1 rounded-well border border-border bg-surface-sunken px-2 py-1',
-              'text-[12px] text-fg outline-none focus:border-border-strong'
-            )}
+            size="sm"
+            trailing={
+              <span data-browser-find-count className="shrink-0 pr-1 text-meta text-fg-muted tabular-nums">
+                {state.find === null || state.find.matches === 0
+                  ? findQuery === ''
+                    ? ''
+                    : 'no matches'
+                  : `${String(state.find.active)} / ${String(state.find.matches)}`}
+              </span>
+            }
           />
-          <span data-browser-find-count className="shrink-0 text-[11px] tabular-nums text-fg-subtle">
-            {state.find === null || state.find.matches === 0
-              ? findQuery === ''
-                ? ''
-                : 'no matches'
-              : `${String(state.find.active)} / ${String(state.find.matches)}`}
-          </span>
         </div>
       )}
 
       {/* A page a session can drive says so, above the page, for as long as
           it can: shared by the user, or opened by a session still running. */}
       {driver !== null && (
-        <div
+        <NoticeBar
           data-browser-driver
           role="note"
-          className="flex shrink-0 items-center gap-2 border-b border-border bg-accent-soft py-1 pr-1.5 pl-3 text-[12px] text-accent-text"
+          mark={<AgentIcon width={16} height={16} />}
+          action={
+            driver.stop ? (
+              <Button size="xs" data-browser="share-stop" onClick={() => onShare(null)}>
+                Stop sharing
+              </Button>
+            ) : undefined
+          }
         >
-          <AgentIcon width={13} height={13} className="shrink-0" />
-          <span className="min-w-0 flex-1 truncate leading-[22px]">{driver.text}</span>
-          {driver.stop && (
-            <button
-              type="button"
-              data-browser="share-stop"
-              onClick={() => onShare(null)}
-              className="h-[22px] shrink-0 rounded-well border border-border-strong px-2 text-[11.5px] text-fg transition-colors hover:bg-hover"
-            >
-              Stop sharing
-            </button>
-          )}
-        </div>
+          {driver.text}
+        </NoticeBar>
       )}
 
       {(state.problem !== null || retrying) && (
@@ -941,10 +939,8 @@ export function BrowserPane({
           data-browser-problem
           role="status"
           className={cn(
-            'shrink-0 border-b px-3 py-2 text-[12px]',
-            retrying
-              ? 'border-border text-fg-muted'
-              : 'border-danger/30 bg-danger/10 text-danger'
+            'shrink-0 border-b border-border px-3 py-2 text-secondary',
+            retrying ? 'text-fg-muted' : 'text-danger'
           )}
         >
           {state.problem}
@@ -991,48 +987,6 @@ export function BrowserPane({
         <ConsolePanel name="browser" entries={entries} open onToggle={onToggleConsole} onEvaluate={onEvaluate} />
       )}
     </div>
-  )
-}
-
-/** A ghost icon button in the address-bar island, at the size the strip wants. */
-function BarButton({
-  label,
-  disabled = false,
-  on = false,
-  onClick,
-  buttonRef,
-  children,
-  ...hooks
-}: {
-  label: string
-  disabled?: boolean
-  on?: boolean
-  onClick: (event: { shiftKey: boolean }) => void
-  buttonRef?: RefObject<HTMLButtonElement | null>
-  children: JSX.Element
-  'aria-haspopup'?: 'menu'
-  'aria-expanded'?: boolean
-} & Record<`data-${string}`, string>): JSX.Element {
-  return (
-    <button
-      type="button"
-      ref={buttonRef}
-      {...hooks}
-      title={label}
-      aria-label={label}
-      disabled={disabled}
-      onClick={(event) => onClick(event)}
-      className={cn(
-        'grid size-7 shrink-0 place-items-center rounded-well transition-colors',
-        disabled
-          ? 'cursor-default text-fg-subtle/40'
-          : on
-            ? cn(SEGMENT_ON, 'text-fg')
-            : 'text-fg-subtle hover:bg-hover hover:text-fg'
-      )}
-    >
-      {children}
-    </button>
   )
 }
 

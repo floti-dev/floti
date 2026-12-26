@@ -21,9 +21,8 @@ import type {
  *
  * Drawn by Floti rather than left to the platform, which is what the native
  * `<select>` it replaces did - Chromium painted that list white, with the
- * app's light text on it, in every theme. This one is the popup recipe
- * (DESIGN.md "Menus"): `surface-raised` behind a `border-strong` edge, the
- * well's corner, no shadow, rows that answer the pointer.
+ * app's light text on it, in every theme. This one is the `popup` of
+ * `theme.css` (DESIGN.md "Menus"), with rows that answer the pointer.
  *
  * **It counts as an overlay while it is open.** A browser tab is a native view
  * that paints over every bit of renderer DOM, and a menu opened from the rail
@@ -98,8 +97,10 @@ export interface MenuProps {
 /** Letters typed within this of each other are one prefix. */
 const TYPEAHEAD_MS = 600
 
-/** The popup recipe's frame, wherever the list is drawn: the window, or the menu layer's page. */
-export const MENU_FRAME = 'rounded-well border border-border-strong bg-surface-raised p-1 text-fg outline-none'
+/** The frame of a menu in the window. */
+export const MENU_FRAME = 'popup p-1.5 text-fg outline-none'
+/** And of what the menu layer draws: it fills the layer, which would cut a shadow off. */
+export const LAYER_FRAME = `${MENU_FRAME} shadow-none`
 /** As tall and wide as a menu in the window may be. */
 const POPUP_LIMITS = 'max-h-[min(420px,calc(100vh-16px))] max-w-[360px] overflow-y-auto'
 
@@ -501,14 +502,14 @@ export function MenuList({
     >
       {entries.map((entry) => {
         if (entry.kind === 'separator') {
-          return <div key={entry.id} role="separator" className="mx-1 my-1 h-px bg-border" />
+          return <div key={entry.id} role="separator" className="mx-2.5 my-1.5 h-px bg-border" />
         }
         if (entry.kind === 'heading') {
           return (
             <div
               key={entry.id}
               role="presentation"
-              className="px-2 pt-1.5 pb-1 text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase"
+              className="px-2.5 pt-1.5 pb-1 text-label text-fg-muted"
             >
               {entry.label}
             </div>
@@ -536,9 +537,9 @@ export function MenuList({
             onMouseMove={entry.disabled === true || on ? undefined : () => setActive(at)}
             onClick={() => choose(entry)}
             className={cn(
-              'flex cursor-default items-center gap-2 rounded-raised px-2 text-[12px] whitespace-nowrap',
-              entry.detail === undefined ? 'h-7' : 'py-[5px]',
-              entry.disabled === true ? 'text-fg-subtle' : on ? 'bg-hover text-fg' : 'text-fg'
+              'flex cursor-default items-center gap-2.5 rounded-raised px-2.5 text-body whitespace-nowrap',
+              entry.detail === undefined ? 'h-8' : 'py-1.5',
+              entry.disabled === true ? 'text-off' : on ? 'bg-fill text-fg' : 'text-fg'
             )}
           >
             {ticks && (
@@ -552,13 +553,13 @@ export function MenuList({
               </span>
             )}
             {entry.detail === undefined ? (
-              <span className={cn('min-w-0 flex-1 truncate', entry.mono === true && 'font-mono text-[11.5px]')}>
+              <span className={cn('min-w-0 flex-1 truncate', entry.mono === true && 'font-mono text-[12px]')}>
                 {entry.label}
               </span>
             ) : (
               <span className="flex min-w-0 flex-1 flex-col gap-px">
-                <span className={cn('truncate', entry.mono === true && 'font-mono text-[11.5px]')}>{entry.label}</span>
-                <span data-menu-detail className="truncate text-[10.5px] leading-[1.35] text-fg-subtle">
+                <span className={cn('truncate', entry.mono === true && 'font-mono text-[12px]')}>{entry.label}</span>
+                <span data-menu-detail className="truncate text-meta text-fg-muted">
                   {entry.detail}
                 </span>
               </span>
@@ -567,7 +568,7 @@ export function MenuList({
               <span
                 className={cn(
                   'ml-3 shrink-0',
-                  entry.hintSans === true ? 'text-[10.5px]' : 'font-mono text-[11px]',
+                  entry.hintSans === true ? 'text-meta' : 'font-mono text-[11.5px]',
                   entry.hintTone === 'danger' ? 'text-danger' : 'text-fg-subtle'
                 )}
               >

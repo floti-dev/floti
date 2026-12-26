@@ -380,7 +380,7 @@ describe('host sections on a host on another computer', () => {
       />
     )
     expect(screen.queryByRole('button', { name: 'Check now' })).toBeNull()
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Look for a newer floti once a day and install it' }))
+    await userEvent.click(screen.getByRole('switch', { name: 'Look for a newer floti once a day and install it' }))
     expect(onUpdateCheckChange).toHaveBeenCalledWith(true)
     await userEvent.click(screen.getByRole('button', { name: 'Settings › Hosts' }))
     expect(onShowSection).toHaveBeenCalledWith('hosts')

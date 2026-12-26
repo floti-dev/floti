@@ -1,5 +1,6 @@
 import type { JSX } from 'react'
 import { cn } from '../lib/cn'
+import { iconButtonClass } from './IconButton'
 import { CloseIcon } from './icons'
 import { NOTICE_BUTTON, NOTICE_PLAIN } from './NeedsYouToast'
 
@@ -27,28 +28,23 @@ export function UndoToast({ title, detail, undoing, error, onUndo, onClose }: Un
     <div
       role="status"
       data-undo-toast={title}
-      className="pointer-events-auto flex w-[330px] max-w-full flex-col gap-1.5 rounded-well border border-border-strong bg-surface-raised px-3 py-[11px]"
+      className="pointer-events-auto flex w-[330px] max-w-full flex-col gap-1.5 popup px-3.5 py-3"
     >
-      <div className="flex items-center gap-2 text-[12.5px] font-medium text-fg">
+      <div className="flex items-center gap-2 text-strong text-fg">
         <span className="min-w-0 truncate">{title}</span>
-        <button
-          type="button"
-          aria-label="Close notification"
-          onClick={onClose}
-          className="ml-auto grid size-[22px] shrink-0 place-items-center rounded-well text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-        >
-          <CloseIcon width={11} height={11} />
+        <button type="button" aria-label="Close notification" onClick={onClose} className={cn(iconButtonClass('sm'), '-my-1 -mr-1.5 ml-auto')}>
+          <CloseIcon width={12} height={12} />
         </button>
       </div>
-      {detail !== null && <p className="m-0 text-[12px] leading-[1.45] text-fg-muted">{detail}</p>}
-      {error !== null && <p className="m-0 text-[12px] leading-[1.45] text-danger">{error}</p>}
-      <div className="flex gap-1.5">
+      {detail !== null && <p className="m-0 text-secondary text-fg-muted">{detail}</p>}
+      {error !== null && <p className="m-0 text-secondary text-danger">{error}</p>}
+      <div className="mt-1 flex gap-1.5">
         <button
           type="button"
           data-toast-undo
           disabled={undoing}
           onClick={onUndo}
-          className={cn(NOTICE_BUTTON, NOTICE_PLAIN, undoing && 'opacity-60')}
+          className={cn(NOTICE_BUTTON, NOTICE_PLAIN)}
         >
           {undoing ? 'Undoing…' : 'Undo'}
         </button>

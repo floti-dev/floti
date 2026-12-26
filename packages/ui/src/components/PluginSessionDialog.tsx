@@ -2,7 +2,8 @@ import type { JSX, ReactNode } from 'react'
 import { CLAUDE_CODE_BACKEND } from '@floti/core/types'
 import { useEffect, useRef } from 'react'
 import { cn } from '../lib/cn'
-import { DialogFooter, DialogHeader, DialogProblem, dialogLabel, primaryButton, secondaryButton } from './DialogParts'
+import { buttonClass } from './Button'
+import { DialogFooter, DialogHeader, DialogProblem, dialogLabel, primaryButton } from './DialogParts'
 import { TerminalIcon } from './icons'
 import { Overlay } from './Overlay'
 
@@ -93,24 +94,24 @@ export function PluginSessionDialog({
       <DialogHeader icon={<TerminalIcon width={13} height={13} />} title={title} onClose={dismiss} />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-[22px] pt-2 pb-4">
-        <p className="text-[11px] leading-[1.55] text-fg-muted">
+        <p className="text-meta leading-[1.5] text-fg-muted">
           {pluginName} cannot read the session or send it more messages.
         </p>
 
         <dl className="mt-4 flex flex-col gap-[14px]">
           <Field label="Folder" data="folder">
-            <span className="font-mono text-[12px] break-all text-fg">{cwd}</span>
+            <span className="font-mono text-code break-all text-fg">{cwd}</span>
           </Field>
           <Field label="Name" data="name">
-            <span className="text-[12.5px] break-words text-fg">{name}</span>
+            <span className="text-body break-words text-fg">{name}</span>
           </Field>
           <Field label="First message" data="prompt">
-            <span className="block max-h-[120px] overflow-y-auto rounded-well border border-border bg-surface-sunken px-2.5 py-[7px] font-mono text-[12px] leading-[1.5] break-words whitespace-pre-wrap text-fg">
+            <span className="block max-h-[120px] overflow-y-auto rounded-field bg-field px-2.5 py-2 font-mono text-code break-words whitespace-pre-wrap text-fg">
               {prompt}
             </span>
           </Field>
           <Field label="Program" data="command">
-            <span className="font-mono text-[11.5px] break-all text-fg-muted">{pluginSessionCommand(name, prompt, agent)}</span>
+            <span className="font-mono text-meta break-all text-fg-muted">{pluginSessionCommand(name, prompt, agent)}</span>
           </Field>
         </dl>
 
@@ -126,9 +127,7 @@ export function PluginSessionDialog({
           onClick={onCancel}
           // `:focus` rather than the global `:focus-visible`, for the reason
           // `ConfirmSessionDialog` gives: focus placed by script paints no ring.
-          // The hover wash rather than that dialog's accent border: beside an
-          // accent-outlined Start, an accent Cancel would read as a second Start.
-          className={cn(secondaryButton, 'focus:bg-hover focus:outline-none', busy && 'opacity-60')}
+          className={cn(buttonClass('quiet'), 'focus:outline-2 focus:outline-offset-2 focus:outline-accent')}
         >
           {spent ? 'Close' : 'Cancel'}
         </button>

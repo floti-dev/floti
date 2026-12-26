@@ -46,7 +46,6 @@ import {
 import { cn } from '../lib/cn'
 import { isMac, showInFileManager } from '../lib/platform'
 import { SETTINGS_SECTIONS, type SettingsSectionId } from './SettingsSections'
-import { SEGMENT_ON } from '../lib/segmented'
 import { formatAge, formatBytes } from '../lib/time'
 import { Checkbox } from './Checkbox'
 import {
@@ -68,6 +67,10 @@ import {
   Verdict,
   useDraft
 } from './SettingsKit'
+import { IconButton } from './IconButton'
+import { Segmented } from './Segmented'
+import { Switch } from './Switch'
+import { TextInput } from './Field'
 import { CheckIcon, CloseIcon, PlusIcon, RefreshIcon } from './icons'
 import { HostsSettings, type HostInstallActions, type HostsSettingsProps, type SettingsHost } from './HostsSettings'
 import { DevicesSettings, type DevicesSettingsProps } from './DevicesSettings'
@@ -81,7 +84,7 @@ import { DevicesSettings, type DevicesSettingsProps } from './DevicesSettings'
  * permanent home for it - every setting a later feature adds lands here as
  * another row in an existing group or another group at the end.
  *
- * One scrolling page of grouped cards rather than sub-views. Six groups and
+ * One scrolling page of groups rather than sub-views. Six groups and
  * two dozen controls; a segmented navigator over that many rows is furniture
  * standing in for content. When a group outgrows the page, it earns its own
  * view then.
@@ -790,13 +793,13 @@ function AgentProgramsGroup({
         ))
       )}
       {shown !== null && statusError !== null && (
-        <p data-settings-status-error className="mt-2 text-[11.5px] text-warn">
+        <p data-settings-status-error className="mt-2 text-meta text-warn">
           Could not check again: {statusError}
         </p>
       )}
       <Actions>
         <Action data-settings-recheck onClick={onRecheck} disabled={checking || unknown}>
-          <RefreshIcon className={cn('mr-1.5 inline', checking && 'animate-spin')} />
+          <RefreshIcon className={cn(checking && 'animate-spin')} />
           Check again
         </Action>
       </Actions>
@@ -822,8 +825,8 @@ function AgentBlock({
   const overridden = agent.source === 'setting'
   const untested = found && agentHasTestedRange(agent) && !agent.tested
   return (
-    <div data-settings-agent={agent.id} className="pb-1">
-      <h4 data-settings-agent-name className="mb-1.5 text-[12.5px] font-medium text-fg">
+    <div data-settings-agent={agent.id} className="pb-1 not-first:mt-6">
+      <h4 data-settings-agent-name className="mb-1.5 text-strong text-fg">
         {agent.name}
       </h4>
       <Verdict
@@ -857,7 +860,7 @@ function AgentBlock({
       {untested && (
         <p
           data-settings-version-warning
-          className="mt-3 rounded-well border border-warn/30 bg-warn/10 px-3 py-2 text-[11.5px] leading-[1.55] text-warn"
+          className="mt-3 rounded-field bg-warn/11 px-3 py-2 text-secondary text-warn"
         >
           Floti is tested with {agent.name} {agent.testedRange.min} up to {agent.testedRange.max}. Some options may not
           work with this version.
@@ -1087,37 +1090,33 @@ function WorkspaceGroup({
             : `${count(roots.length, 'folder')} · ${count(projectCount, 'project')}`
       }
     >
-      <p className="text-[12.5px] text-fg">{labelOf('scanRoots')}</p>
+      <p className="text-body text-fg">{labelOf('scanRoots')}</p>
       {unknown ? (
         <p className="mt-1 pb-1">
           <UnknownValue />
         </p>
       ) : roots.length === 0 ? (
-        <p className="mt-1 pb-1 text-[12px] text-fg-subtle">Add a folder to find projects and workspaces.</p>
+        <p className="mt-1 pb-1 text-secondary text-fg-subtle">Add a folder to find projects and workspaces.</p>
       ) : (
-        <ul className="mt-2 overflow-hidden rounded-well border border-border bg-surface-sunken">
+        <ul className="mt-1">
           {roots.map((root) => (
             <li
               key={root}
               data-settings-root={root}
-              className="flex items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
+              className="flex min-h-[30px] items-center gap-2"
             >
-              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-muted" title={root}>
+              <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg-muted" title={root}>
                 {root}
               </span>
-              <button
-                type="button"
+              <IconButton
+                size="sm"
+                label={`Stop scanning ${root}`}
                 data-settings-remove-root={root}
                 onClick={() => onRemoveRoot(root)}
-                aria-label={`Stop scanning ${root}`}
-                title={`Stop scanning ${root}`}
-                className={cn(
-                  'grid size-5 shrink-0 place-items-center rounded text-fg-subtle',
-                  'transition-colors hover:bg-hover hover:text-danger'
-                )}
+                className="hover:text-danger"
               >
-                <CloseIcon width={11} height={11} />
-              </button>
+                <CloseIcon width={12} height={12} />
+              </IconButton>
             </li>
           ))}
         </ul>
@@ -1152,40 +1151,30 @@ function WorkspaceGroup({
           sidebar cannot be: its Pinned section shows a vanished folder as
           one row saying so, and a list of the paths is what says *which*
           path, in a form that can be compared with what is on disk. */}
-      <p className="mb-2 text-[12.5px] text-fg">{labelOf('pinnedProjects')}</p>
+      <p className="mt-5 mb-2 text-body text-fg">{labelOf('pinnedProjects')}</p>
 
       {unknown ? (
         <UnknownValue />
       ) : pinnedProjects.length === 0 ? (
-        <p className="text-[12px] text-fg-subtle">Star a project in the sidebar to pin it.</p>
+        <p className="text-secondary text-fg-subtle">Star a project in the sidebar to pin it.</p>
       ) : (
-        <ul className="overflow-hidden rounded-well border border-border bg-surface-sunken">
+        <ul>
           {pinnedProjects.map((path) => (
             <li
               key={path}
               data-settings-pinned={path}
-              className="flex items-center gap-2 border-b border-border px-3 py-1.5 last:border-b-0"
+              className="flex min-h-[30px] items-center gap-2"
             >
-              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-muted" title={path}>
+              <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg-muted" title={path}>
                 {path}
               </span>
               {/* The roots list above wears the same shape with a danger
                   hover on its ×, and this one deliberately does not:
                   un-scanning a folder takes projects out of the tree, and
                   un-pinning one moves a row back into its workspace. */}
-              <button
-                type="button"
-                data-settings-unpin={path}
-                onClick={() => onUnpinProject(path)}
-                aria-label={`Unpin ${path}`}
-                title={`Unpin ${path}`}
-                className={cn(
-                  'grid size-5 shrink-0 place-items-center rounded text-fg-subtle',
-                  'transition-colors hover:bg-hover hover:text-fg'
-                )}
-              >
-                <CloseIcon width={11} height={11} />
-              </button>
+              <IconButton size="sm" label={`Unpin ${path}`} data-settings-unpin={path} onClick={() => onUnpinProject(path)}>
+                <CloseIcon width={12} height={12} />
+              </IconButton>
             </li>
           ))}
         </ul>
@@ -1284,7 +1273,7 @@ function AppearanceGroup({
         ))}
       </div>
 
-      <label className="mt-3 flex items-center gap-2.5 text-[12.5px] text-fg-muted">
+      <label className="mt-3 flex items-center gap-2.5 text-body text-fg-muted">
         <Checkbox
           checked={follow}
           // Turning it off pins whatever is showing now, so the click changes
@@ -1301,21 +1290,21 @@ function AppearanceGroup({
       {problems.length > 0 && (
         <ul
           data-settings-theme-problems={problems.length}
-          className="mt-3 space-y-1 rounded-raised border border-warn/30 bg-warn/10 px-3 py-2 text-[11.5px] leading-[1.5]"
+          className="mt-3 space-y-1 rounded-field bg-warn/11 px-3 py-2 text-secondary"
         >
           {problems.map((problem, index) => (
             <li key={`${problem.file}:${String(index)}`} className="flex gap-2">
-              <span className="shrink-0 font-mono text-[11px] text-warn">{problem.file}</span>
+              <span className="shrink-0 font-mono text-meta text-warn">{problem.file}</span>
               <span className="min-w-0 text-fg-muted">{problem.message}</span>
             </li>
           ))}
         </ul>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-raised border border-border bg-surface px-3.5 py-3">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 py-1.5">
         <div className="min-w-[220px] flex-1">
-          <p className="text-[12.5px] text-fg">Your own themes</p>
-          <p className="mt-0.5 text-[11px] leading-[1.5] text-fg-subtle">
+          <p className="text-body text-fg">Your own themes</p>
+          <p className="mt-0.5 text-meta leading-[1.5] text-fg-subtle">
             Each is a JSON file in this folder.
           </p>
           {/* Its own line, truncated from the left of nothing: a path wrapped
@@ -1323,7 +1312,7 @@ function AppearanceGroup({
           <p
             data-settings-themes-dir
             title={themes?.dir}
-            className="mt-1 truncate font-mono text-[10.5px] text-fg-muted select-text"
+            className="mt-1 truncate font-mono text-meta text-fg-muted select-text"
           >
             {themes?.dir ?? NOTHING}
           </p>
@@ -1372,28 +1361,13 @@ function AppearanceGroup({
         <Divider />
 
         <Row label={labelOf('density')} hint={hintOf('density')}>
-          <div
-            role="radiogroup"
-            aria-label={labelOf('density')}
-            className="flex items-center gap-0.5 rounded-well border border-border bg-surface-sunken p-0.5"
-          >
-            {DENSITY_MODES.map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                role="radio"
-                data-settings-density={mode}
-                aria-checked={settings.density === mode}
-                onClick={() => onChange({ density: mode })}
-                className={cn(
-                  'rounded-raised px-2.5 py-1 text-[11.5px] transition-colors',
-                  settings.density === mode ? SEGMENT_ON : 'text-fg-subtle hover:text-fg'
-                )}
-              >
-                {DENSITY_LABEL[mode]}
-              </button>
-            ))}
-          </div>
+          <Segmented
+            label={labelOf('density')}
+            mark="data-settings-density"
+            options={DENSITY_MODES.map((mode) => ({ id: mode, name: DENSITY_LABEL[mode] }))}
+            chosen={settings.density}
+            onChoose={(density) => onChange({ density })}
+          />
         </Row>
 
         <Divider />
@@ -1463,7 +1437,7 @@ function AccentSwatch({
       // process parsed and re-spelled, never a literal in this file.
       style={color === null ? undefined : { backgroundColor: color }}
       className={cn(
-        'size-5 shrink-0 rounded-full ring-offset-2 ring-offset-surface-raised transition-shadow',
+        'size-5 shrink-0 rounded-full ring-offset-2 ring-offset-surface transition-shadow',
         selected ? 'ring-[1.5px] ring-fg' : 'ring-1 ring-transparent hover:ring-border-strong'
       )}
     />
@@ -1494,28 +1468,26 @@ function ThemeCard({
       title={theme.file === null ? `${theme.name}, built in` : `${theme.name}, from ${theme.file}`}
       onClick={onPick}
       className={cn(
-        'min-w-0 rounded-raised border bg-surface p-1.5 text-left transition-colors',
-        showing
-          ? 'border-accent ring-1 ring-accent'
-          : 'border-border hover:border-border-strong hover:bg-hover'
+        'min-w-0 rounded-field p-1.5 text-left transition-colors',
+        showing ? 'bg-chosen hover:bg-chosen-hover' : 'hover:bg-fill-faint active:bg-fill'
       )}
     >
       <ThemeSwatch tokens={theme.tokens} />
       <span className="flex min-w-0 items-center gap-1.5 px-1 pt-2 pb-0.5">
-        <span className="truncate text-[12.5px] font-medium text-fg">{theme.name}</span>
-        <span className="shrink-0 text-[11px] text-fg-subtle">
+        <span className="truncate text-control text-fg">{theme.name}</span>
+        <span className="shrink-0 text-meta text-fg-subtle">
           {theme.kind === 'dark' ? 'Dark' : 'Light'}
         </span>
         <span className="flex-1" />
         {slot !== null && (
           <span
             data-settings-theme-slot={slot}
-            className="shrink-0 rounded-raised border border-border px-1 text-[10px] leading-[15px] text-fg-muted"
+            className="shrink-0 text-meta text-fg-muted"
           >
             when {slot}
           </span>
         )}
-        {showing && <CheckIcon width={12} height={12} className="shrink-0 text-accent-text" />}
+        {showing && <CheckIcon width={12} height={12} className="shrink-0 text-accent" />}
       </span>
     </button>
   )
@@ -1535,7 +1507,7 @@ function ThemeSwatch({ tokens }: { tokens: ThemeTokens }): JSX.Element {
   return (
     <span
       aria-hidden
-      className="flex h-[78px] gap-[3px] overflow-hidden rounded-raised p-[5px]"
+      className="flex h-[78px] gap-[3px] overflow-hidden rounded-small p-[5px] ring-1 ring-border"
       style={{ backgroundColor: tokens.bg }}
     >
       <span className="flex w-[6px] shrink-0 flex-col gap-[3px] pt-px">
@@ -1605,7 +1577,7 @@ function TemplatesGroup({
       title="Workspace templates"
       hint={total === 0 ? 'none yet' : count(total, 'template')}
     >
-      <p className="pb-1 text-[12px] leading-[1.55] text-fg-muted">
+      <p className="pb-1 text-secondary text-fg-muted">
         A new workspace starts as a copy of one of these folders.
       </p>
 
@@ -1614,7 +1586,7 @@ function TemplatesGroup({
         data-settings-templates-dir
         onClick={onReveal}
         title={`${showInFileManager()}: ${dir}`}
-        className="mt-1.5 block w-full truncate rounded-well border border-border bg-surface-sunken px-3 py-1.5 text-left font-mono text-[11px] text-fg-muted transition-colors hover:bg-hover hover:text-fg"
+        className="-mx-2 mt-1 block max-w-[calc(100%+16px)] truncate rounded-raised px-2 py-1 text-left font-mono text-meta text-fg-muted transition-colors hover:bg-fill-faint hover:text-fg active:bg-fill"
       >
         {dir === '' ? NOTHING : dir}
       </button>
@@ -1870,7 +1842,7 @@ function FilesGroup({ wrap, onWrapChange }: { wrap: boolean; onWrapChange: (wrap
     <Group name="files" title="Files">
       <Row label={labelOf('filesWrap')} hint={hintOf('filesWrap')}>
         <span data-settings-files-wrap={String(wrap)}>
-          <Checkbox checked={wrap} onChange={() => onWrapChange(!wrap)} label="Wrap long lines in files" />
+          <Switch on={wrap} onChange={onWrapChange} label="Wrap long lines in files" />
         </span>
       </Row>
     </Group>
@@ -1964,7 +1936,7 @@ function BrowserGroup({
         </CheckRow>
         <p
           data-settings-browser-tools-pointer
-          className="mt-2 border-t border-border pt-2 text-[11.5px] leading-[1.5] text-fg-muted"
+          className="mt-2 text-secondary text-fg-muted"
         >
           To turn the browser tools off, see{' '}
           {onShowTools === undefined ? (
@@ -2068,27 +2040,27 @@ function SessionsGroup({
       </Row>
       <Row label={labelOf('notifyFromComputer')} hint={hintOf('notifyFromComputer')}>
         <span data-settings-notify-from-computer={String(notifyFromComputer)}>
-          <Checkbox
-            checked={notifyFromComputer}
-            onChange={() => onNotifyFromComputerChange(!notifyFromComputer)}
+          <Switch
+            on={notifyFromComputer}
+            onChange={onNotifyFromComputerChange}
             label={labelOf('notifyFromComputer')}
           />
         </span>
       </Row>
       <Row label={labelOf('restoreWithoutAsking')} hint={hintOf('restoreWithoutAsking', restore)}>
         <span data-settings-restore-without-asking={String(restore)}>
-          <Checkbox
-            checked={restore}
-            onChange={() => onRestoreChange(!restore)}
+          <Switch
+            on={restore}
+            onChange={onRestoreChange}
             label={labelOf('restoreWithoutAsking')}
           />
         </span>
       </Row>
       <Row label={labelOf('showChildrenInParentTab')} hint={hintOf('showChildrenInParentTab')}>
         <span data-settings-children-in-parent-tab={String(inParentTab)}>
-          <Checkbox
-            checked={inParentTab}
-            onChange={() => onInParentTabChange(!inParentTab)}
+          <Switch
+            on={inParentTab}
+            onChange={onInParentTabChange}
             label={labelOf('showChildrenInParentTab')}
           />
         </span>
@@ -2117,7 +2089,7 @@ function SessionsGroup({
         >
           <span
             data-settings-host-log
-            className="block max-w-[22rem] truncate font-mono text-[11px] text-fg-muted select-text"
+            className="block max-w-[22rem] truncate font-mono text-meta text-fg-muted select-text"
             title={hostLogFile}
           >
             {hostLogFile}
@@ -2262,9 +2234,9 @@ function UpdatesGroup({
         <UnknownValue />
       ) : (
         <span data-settings-update-check={String(updateCheck)}>
-          <Checkbox
-            checked={updateCheck}
-            onChange={() => onUpdateCheckChange(!updateCheck)}
+          <Switch
+            on={updateCheck}
+            onChange={onUpdateCheckChange}
             label="Look for a newer floti once a day and install it"
           />
         </span>
@@ -2276,7 +2248,7 @@ function UpdatesGroup({
     return (
       <Group name="updates" title="Updates">
         {tick}
-        <p data-settings-update-elsewhere className="mt-2 text-[11.5px] leading-[1.5] text-fg-muted">
+        <p data-settings-update-elsewhere className="mt-2 text-secondary text-fg-muted">
           Update {host.name} in{' '}
           {onShowHosts === undefined ? (
             'Settings › Hosts'
@@ -2328,7 +2300,7 @@ function UpdatesGroup({
             a host that does not update - never because the tick above is
             off. */}
         <Action data-settings-update-now onClick={onCheckNow} disabled={checking || installing || !updates}>
-          <RefreshIcon className={cn('mr-1.5 inline', checking && 'animate-spin')} />
+          <RefreshIcon className={cn(checking && 'animate-spin')} />
           Check now
         </Action>
         <Action
@@ -2416,30 +2388,13 @@ function TerminalGroup({
       {!isMac() && (
         <>
           <Row label={labelOf('terminalTextSmoothing')} hint={hintOf('terminalTextSmoothing')}>
-            <div
-              role="radiogroup"
-              aria-label={labelOf('terminalTextSmoothing')}
-              className="flex items-center gap-0.5 rounded-well border border-border bg-surface-sunken p-0.5"
-            >
-              {TERMINAL_TEXT_SMOOTHINGS.map((smoothing) => (
-                <button
-                  key={smoothing}
-                  type="button"
-                  role="radio"
-                  data-settings-terminal-smoothing={smoothing}
-                  aria-checked={terminal.terminalTextSmoothing === smoothing}
-                  onClick={() => onChange({ terminalTextSmoothing: smoothing })}
-                  className={cn(
-                    'rounded-raised px-2.5 py-1 text-[11.5px] transition-colors',
-                    terminal.terminalTextSmoothing === smoothing
-                      ? SEGMENT_ON
-                      : 'text-fg-subtle hover:text-fg'
-                  )}
-                >
-                  {SMOOTHING_LABEL[smoothing]}
-                </button>
-              ))}
-            </div>
+            <Segmented
+              label={labelOf('terminalTextSmoothing')}
+              mark="data-settings-terminal-smoothing"
+              options={TERMINAL_TEXT_SMOOTHINGS.map((smoothing) => ({ id: smoothing, name: SMOOTHING_LABEL[smoothing] }))}
+              chosen={terminal.terminalTextSmoothing}
+              onChoose={(terminalTextSmoothing) => onChange({ terminalTextSmoothing })}
+            />
           </Row>
 
           <Divider />
@@ -2447,39 +2402,22 @@ function TerminalGroup({
       )}
 
       <Row label={labelOf('terminalCursorStyle')} hint={hintOf('terminalCursorStyle')}>
-        <div
-          role="radiogroup"
-          aria-label="Cursor style"
-          className="flex items-center gap-0.5 rounded-well border border-border bg-surface-sunken p-0.5"
-        >
-          {TERMINAL_CURSOR_STYLES.map((style) => (
-            <button
-              key={style}
-              type="button"
-              role="radio"
-              data-settings-terminal-cursor={style}
-              aria-checked={terminal.terminalCursorStyle === style}
-              onClick={() => onChange({ terminalCursorStyle: style })}
-              className={cn(
-                'rounded-raised px-2.5 py-1 text-[11.5px] transition-colors',
-                terminal.terminalCursorStyle === style
-                  ? SEGMENT_ON
-                  : 'text-fg-subtle hover:text-fg'
-              )}
-            >
-              {CURSOR_LABEL[style]}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Cursor style"
+          mark="data-settings-terminal-cursor"
+          options={TERMINAL_CURSOR_STYLES.map((style) => ({ id: style, name: CURSOR_LABEL[style] }))}
+          chosen={terminal.terminalCursorStyle}
+          onChoose={(terminalCursorStyle) => onChange({ terminalCursorStyle })}
+        />
       </Row>
 
       <Divider />
 
       <Row label={labelOf('terminalCursorBlink')} hint={hintOf('terminalCursorBlink')}>
         <span data-settings-terminal-blink={String(terminal.terminalCursorBlink)}>
-          <Checkbox
-            checked={terminal.terminalCursorBlink}
-            onChange={() => onChange({ terminalCursorBlink: !terminal.terminalCursorBlink })}
+          <Switch
+            on={terminal.terminalCursorBlink}
+            onChange={(terminalCursorBlink) => onChange({ terminalCursorBlink })}
             label="Blink the terminal cursor"
           />
         </span>
@@ -2534,7 +2472,7 @@ function TerminalGroup({
           fontSize: `${String(terminal.terminalFontSize)}px`,
           lineHeight: 'normal'
         }}
-        className="mt-3 overflow-x-auto rounded-well border border-border bg-terminal px-3 py-2.5 text-[#c9d1d9] select-text"
+        className="mt-3 overflow-x-auto rounded-field bg-terminal px-3 py-2.5 text-terminal-fg select-text ring-1 ring-border ring-inset"
       >
         {/* On a layer with no ground of its own Chromium smooths text in gray. */}
         <div className={cn(terminal.terminalTextSmoothing === 'gray' && 'will-change-transform')}>
@@ -2545,7 +2483,7 @@ function TerminalGroup({
           ))}
         </div>
       </div>
-      <p className="mt-1.5 text-[11px] leading-[1.5] text-fg-subtle">
+      <p className="mt-1.5 text-meta leading-[1.5] text-fg-subtle">
         Terminals use these colors in every theme.
       </p>
     </Group>
@@ -2581,8 +2519,8 @@ function FontRow({
     <Row label={labelOf('terminalFontFamily')} hint={hintOf('terminalFontFamily')}>
       <div className="flex flex-col items-end gap-1.5">
         <div className="flex items-center gap-2">
-          <input
-            type="text"
+          <TextInput
+            mono
             data-settings-terminal-font={saved}
             aria-label="Terminal font family"
             placeholder="Default fonts"
@@ -2594,11 +2532,7 @@ function FontRow({
               if (e.key === 'Enter') commit()
               if (e.key === 'Escape') reset()
             }}
-            className={cn(
-              'h-[30px] w-[190px] rounded-well border border-border bg-surface-sunken px-2.5',
-              'font-mono text-[11.5px] text-fg placeholder:text-fg-subtle select-text',
-              'focus:border-accent focus:outline-none'
-            )}
+            className="h-[30px] w-[190px]"
           />
           <Action
             data-settings-terminal-font-clear
@@ -2616,7 +2550,7 @@ function FontRow({
         {terminal.terminalFontFamily !== null && !fontInstalled(terminal.terminalFontFamily) && (
           <p
             data-settings-terminal-font-missing={terminal.terminalFontFamily}
-            className="max-w-[280px] text-right text-[11px] leading-[1.5] text-warn"
+            className="max-w-[280px] text-right text-meta leading-[1.5] text-warn"
           >
             {terminal.terminalFontFamily} is not installed on this PC. Terminals use the default
             fonts.
@@ -2710,8 +2644,8 @@ function TypedPathField({
   return (
     <>
       <div className="flex items-center gap-2">
-        <input
-          type="text"
+        <TextInput
+          mono
           {...dataHook(`${mark}-path`)}
           aria-label={label}
           aria-invalid={problem !== null}
@@ -2729,12 +2663,7 @@ function TypedPathField({
               setProblem(null)
             }
           }}
-          className={cn(
-            'h-[30px] min-w-0 flex-1 rounded-well border bg-surface-sunken px-2.5',
-            'font-mono text-[11.5px] text-fg placeholder:font-sans placeholder:text-fg-subtle select-text',
-            'focus:outline-none',
-            problem === null ? 'border-border focus:border-accent' : 'border-danger/50'
-          )}
+          className="h-[30px] flex-1 placeholder:font-sans"
         />
         <Action {...dataHook(`${mark}-use`)} onClick={submit} disabled={path === '' || checking}>
           {action}
@@ -2744,7 +2673,7 @@ function TypedPathField({
         <p
           role="alert"
           {...dataHook(`${mark}-problem`)}
-          className="text-right text-[11px] leading-[1.5] break-words text-danger select-text"
+          className="mt-1.5 text-meta leading-[1.5] break-words text-danger select-text"
         >
           {problem}
         </p>

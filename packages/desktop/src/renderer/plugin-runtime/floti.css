@@ -28,6 +28,9 @@
 
 @layer floti {
   :root {
+    /* What the page stands on: the window's one plane, or on a phone the sheet
+     * it is in. A part that covers what scrolls under it takes the same. */
+    --floti-ground: var(--floti-bg);
     --floti-font-sans: 'Inter var', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, sans-serif;
     --floti-font-mono: 'Cascadia Mono', 'SF Mono', Menlo, Consolas, ui-monospace, monospace;
     /* The corner scale (DESIGN.md "Shape"): rows and cards at the radius,
@@ -65,6 +68,7 @@
   /* After the density, which a finger has no use for. A field's text is 16px,
    * under which iOS zooms the page into it. */
   :root[data-touch] {
+    --floti-ground: var(--floti-surface);
     --floti-row-y: 10px;
     --floti-line: 48px;
     --floti-text-body: 15px;
@@ -84,11 +88,11 @@
     height: 100%;
   }
 
-  /* A plugin surface sits inside one of Floti's islands, so its ground is the
-   * island's surface, edge to edge, and it draws no island of its own. */
+  /* A page is drawn on the ground of the place it is in, edge to edge, and
+   * brings no box of its own. One that paints its own body keeps it. */
   :where(body) {
     margin: 0;
-    background: var(--floti-surface);
+    background: var(--floti-ground);
     color: var(--floti-fg);
     font-family: var(--floti-font-sans);
     font-size: var(--floti-text-body);

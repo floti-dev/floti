@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ThemeListing, ThemeState } from '@floti/core/types'
 import { desktop } from './bridge'
-import { applyTheme } from './theme'
+import { paintTheme } from './themePaint'
 
 export interface ThemesState {
   /** Built-in and user themes. Null until the first read lands. */
@@ -26,7 +26,7 @@ export function useThemes(): ThemesState {
 
   useEffect(() => {
     const adopt = (next: ThemeState): void => {
-      applyTheme(next)
+      paintTheme(next)
       setState(next)
     }
     const offs = [desktop.on('theme:changed', adopt), desktop.on('themes:changed', setListing)]

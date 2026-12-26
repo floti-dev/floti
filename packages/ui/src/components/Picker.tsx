@@ -3,7 +3,7 @@ import { cn } from '../lib/cn'
 import { CaretIcon } from './icons'
 
 /**
- * A native select in the sunken well (DESIGN.md 4, "Select"), with a mark
+ * A native select in a field (DESIGN.md 4, "Select"), with a mark
  * beside its value. Native, so a driver can set it and the keyboard and
  * type-ahead are the platform's; its open list is drawn by `base-select`.
  */
@@ -32,8 +32,7 @@ export function Picker({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className={cn(
-          'h-[28px] w-full appearance-none rounded-well border border-border bg-surface-sunken pr-7 text-[12.5px] text-fg',
-          'transition-colors hover:border-border-strong focus:border-accent focus:outline-none',
+          'field h-[30px] w-full appearance-none pr-7 text-[13px] focus:outline-none',
           icon === undefined ? 'pl-[9px]' : 'pl-[29px]'
         )}
       >
@@ -42,7 +41,7 @@ export function Picker({
       <CaretIcon
         width={9}
         height={9}
-        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rotate-90 text-fg-subtle"
+        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rotate-90 text-fg-muted"
       />
     </span>
   )

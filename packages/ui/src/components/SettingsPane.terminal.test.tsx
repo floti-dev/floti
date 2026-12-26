@@ -224,7 +224,7 @@ describe('the Terminal group', () => {
 
     await user.click(terminal.getByRole('button', { name: 'Increase terminal font size' }))
     await user.click(terminal.getByRole('radio', { name: 'Bar' }))
-    await user.click(terminal.getByRole('checkbox', { name: 'Blink the terminal cursor' }))
+    await user.click(terminal.getByRole('switch', { name: 'Blink the terminal cursor' }))
     const scrollback = terminal.getByRole('textbox', { name: 'Scrollback lines' })
     await user.clear(scrollback)
     await user.type(scrollback, '100{Enter}')

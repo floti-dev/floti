@@ -26,7 +26,7 @@
  * exist: an unselected row's resting tone belongs to the site, and every one of
  * them already answers with `hover:bg-hover`.
  */
-export const ROW_SELECTED = 'bg-accent-soft hover:bg-accent-soft-hover'
+export const ROW_SELECTED = 'bg-chosen hover:bg-chosen-hover'
 
 /**
  * `ROW_SELECTED` for a row whose hover is driven by a `group` on its wrapper.
@@ -37,4 +37,4 @@ export const ROW_SELECTED = 'bg-accent-soft hover:bg-accent-soft-hover'
  * has to as well - a plain `hover:` here would leave the row dead exactly while
  * someone is reaching for the star.
  */
-export const ROW_SELECTED_GROUP = 'bg-accent-soft group-hover:bg-accent-soft-hover'
+export const ROW_SELECTED_GROUP = 'bg-chosen group-hover:bg-chosen-hover'

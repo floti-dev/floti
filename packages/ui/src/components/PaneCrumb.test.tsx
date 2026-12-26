@@ -27,7 +27,7 @@ describe('PaneCrumb status', () => {
 
   it('the place and branch keep their room while the status takes what is left', () => {
     const { container } = render(
-      <PaneCrumb place="reporter" branch="main" status={{ text: 'Working · 3s', tone: 'accent' }} />
+      <PaneCrumb place="reporter" branch="main" status={{ text: 'Working · 3s', tone: 'success' }} />
     )
     const place = container.querySelector<HTMLElement>('[data-crumb="place"]')
     expect(place?.className).toContain('shrink-0')
@@ -125,7 +125,7 @@ describe('PaneCrumb chips', () => {
 
   it('the chips are pushed to the end of the row and the status follows them', () => {
     const { container } = render(
-      <PaneCrumb place="floti" chips={[chip()]} status={{ text: 'Working · 3s', tone: 'accent' }} />
+      <PaneCrumb place="floti" chips={[chip()]} status={{ text: 'Working · 3s', tone: 'success' }} />
     )
     const chips = container.querySelector<HTMLElement>('[data-crumb="chips"]')
     const status = container.querySelector<HTMLElement>('[data-crumb="status"]')
@@ -137,41 +137,27 @@ describe('PaneCrumb chips', () => {
 })
 
 describe('PaneCrumb child tag and parent link', () => {
-  it('spaces the row 8px apart, with the for <parent> link 3px nearer its tag', () => {
-    const { container } = render(
-      <PaneCrumb tag={{ kind: 'agent', text: 'reviewer' }} parent={{ name: 'api-refactor', onOpen: () => {} }} place='floti' />
-    )
-    expect(container.querySelector('[data-pane-crumb]')?.className).toContain(' gap-2 ')
-    expect(container.querySelector('[data-crumb="parent"]')?.className).toContain('-ml-[3px]')
-  })
-
   const tagOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-crumb="tag"]')
   const parentOf = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-crumb="parent"]')
 
-  it('S32: a command child begins with a command tag, fg-muted on an inset border-strong ring with no fill and no layout', () => {
+  it('S32: a command child begins with a quiet command tag, with no pill', () => {
     const { container } = render(
       <PaneCrumb tag={{ kind: 'command', text: 'command' }} parent={{ name: 'api-refactor' }} place="floti" />
     )
     const tag = tagOf(container)
     expect(tag?.textContent).toBe('command')
-    expect(tag?.className).toContain('text-fg-muted')
-    // The ring is an inset shadow, so the pill is its 16px line tall and takes no border.
-    expect(tag?.className).toContain('ring-border-strong')
-    expect(tag?.className).toContain('ring-inset')
-    expect(tag?.className).toContain('leading-4')
-    expect(tag?.className).not.toMatch(/(^| )border( |$)/)
-    expect(tag?.className).not.toContain('bg-')
+    expect(tag?.className).toContain('text-fg-subtle')
+    expect(tag?.className).not.toMatch(/(^| )(border|ring|bg)-/)
     // It comes before the parent link and the place.
     const order = [...container.querySelectorAll('[data-crumb]')].map((el) => el.getAttribute('data-crumb'))
     expect(order).toEqual(['tag', 'parent', 'place'])
   })
 
-  it('S32: an agent child begins with its agent in accent-text on accent-soft', () => {
+  it('S32: an agent child begins with its agent', () => {
     const { container } = render(<PaneCrumb tag={{ kind: 'agent', text: 'reviewer' }} place="floti" />)
     const tag = tagOf(container)
     expect(tag?.textContent).toBe('reviewer')
-    expect(tag?.className).toContain('text-accent-text')
-    expect(tag?.className).toContain('bg-accent-soft')
+    expect(tag?.className).toContain('text-fg-subtle')
   })
 
   it('A23: a session a person started as an agent leads with its agent tag, then the place, with no for link', () => {
@@ -181,8 +167,6 @@ describe('PaneCrumb child tag and parent link', () => {
     const tag = tagOf(container)
     expect(tag?.textContent).toBe('lead')
     expect(tag?.getAttribute('data-agent-tag')).toBe('lead')
-    expect(tag?.className).toContain('bg-accent-soft')
-    expect(tag?.className).toContain('leading-4')
     expect(parentOf(container)).toBeNull()
     const order = [...container.querySelectorAll('[data-crumb]')].map((el) => el.getAttribute('data-crumb'))
     expect(order).toEqual(['tag', 'place', 'branch'])

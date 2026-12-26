@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { HistorySession, LaunchAgents, RestorableSession } from '@floti/core'
@@ -305,10 +305,9 @@ describe('the states', () => {
     const { unmount } = render(<HistoryPalette {...renderPropsOnly({ recent: null, total: null })} />)
     expect(screen.getAllByText('Reading the history file…')).toHaveLength(1)
     unmount()
-    document.body.innerHTML = ''
     render(<HistoryPalette {...renderPropsOnly({ recent: answer([]), total: 0 })} />)
     expect(document.body.textContent).toContain('No history yet')
-    document.body.innerHTML = ''
+    cleanup()
     const props = renderPropsOnly({
       recent: answer([]),
       total: null,
@@ -525,7 +524,7 @@ describe('could not look', () => {
     render(<HistoryPalette {...renderPropsOnly({ recent: answer([]), total: null })} />)
     expect(document.body.textContent).not.toContain('No history yet')
     expect(document.querySelector('[data-history-state]')?.getAttribute('data-history-state')).toBe('reading')
-    document.body.innerHTML = ''
+    cleanup()
     const props = renderPropsOnly({ recent: answer([]), total: null, totalError: 'The host did not answer.' })
     render(<HistoryPalette {...props} />)
     expect(document.querySelector('[data-empty-state="history-unknown"]')?.textContent).toContain('The host did not answer.')

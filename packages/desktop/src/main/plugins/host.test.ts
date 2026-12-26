@@ -30,7 +30,7 @@ const fakeWindow = {
 
 beforeEach(() => {
   sent = []
-  host = createPluginHost({ window: () => fakeWindow, theme: () => THEME, bridge: 'bridge', stylesheet: 'css' })
+  host = createPluginHost({ window: () => fakeWindow, theme: () => THEME, bridge: 'bridge', stylesheet: 'css', faces: { 'a.woff2': () => Buffer.from('face') } })
 })
 
 describe('the page that frames plugins', () => {
@@ -40,7 +40,7 @@ describe('the page that frames plugins', () => {
   })
 
   it('is not one once the window is gone', () => {
-    const gone = createPluginHost({ window: () => null, theme: () => THEME, bridge: 'bridge', stylesheet: 'css' })
+    const gone = createPluginHost({ window: () => null, theme: () => THEME, bridge: 'bridge', stylesheet: 'css', faces: { 'a.woff2': () => Buffer.from('face') } })
     expect(gone.framesPlugins(1)).toBe(false)
     gone.pushTheme(THEME)
     expect(sent).toEqual([])
@@ -49,6 +49,8 @@ describe('the page that frames plugins', () => {
   it('is served the runtime, with the theme a page paints first', () => {
     expect(host.runtime.bridge()).toBe('bridge')
     expect(host.runtime.css()).toBe('css')
+    expect(host.runtime.face('a.woff2')?.toString()).toBe('face')
+    expect(host.runtime.face('constructor')).toBeNull()
     expect(JSON.parse(host.runtime.boot('tracker'))).toEqual({ theme: THEME })
   })
 

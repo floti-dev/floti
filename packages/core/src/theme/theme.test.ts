@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { colorDistance, contrastRatio, formatColor, mix, parseColor } from './color'
+import { DEFAULT_SETTINGS } from '../types'
 import { readUserThemes, seedThemesDir, THEMES_README, writeThemeCopy } from './load'
 import {
   ACCENT_SWATCHES,
   BUILTIN_THEMES,
-  DEFAULT_THEME_ID,
   deriveAccent,
   fitMark,
   fitWords,
@@ -129,7 +129,7 @@ describe('built-in themes', () => {
     expect(new Set(palettes).size).toBe(BUILTIN_THEMES.length)
   })
 
-  it('keeps Nocturne on the v1 dark values, so the default look does not move', () => {
+  it('keeps Nocturne on the v1 dark values', () => {
     const nocturne = must(BUILTIN_THEMES.find((t) => t.id === 'nocturne'))
     expect(nocturne.tokens).toMatchObject({
       bg: '#12131f',
@@ -141,10 +141,12 @@ describe('built-in themes', () => {
     })
   })
 
-  it('leaves the defaults where they were with Black there to choose', () => {
-    expect(DEFAULT_THEME_ID).toEqual({ dark: 'nocturne', light: 'daylight' })
-    const choice = { preference: 'dark', systemDark: true, themeDark: 'floti-black', themeLight: 'daylight', accentColor: null } as const
-    expect(resolveTheme(choice, [])).toMatchObject({ id: 'floti-black', kind: 'dark', fallback: false })
+  it('opens in Black where nobody has chosen, whatever the system is in', () => {
+    const { theme: preference, themeDark, themeLight, accentColor } = DEFAULT_SETTINGS
+    for (const systemDark of [true, false]) {
+      const applied = resolveTheme({ preference, systemDark, themeDark, themeLight, accentColor }, [])
+      expect(applied).toMatchObject({ id: 'floti-black', kind: 'dark', fallback: false })
+    }
   })
 })
 
@@ -401,7 +403,14 @@ describe('resolveTheme', () => {
 
   it('falls back to the built-in of the slot, not to the other slot, when a theme is gone', () => {
     const applied = resolveTheme(choice({ themeDark: 'ink' }), [])
-    expect(applied).toMatchObject({ id: 'nocturne', kind: 'dark', fallback: true })
+    expect(applied).toMatchObject({ id: 'floti-black', kind: 'dark', fallback: true })
+  })
+
+  it('moves the words of a theme file that cannot be read on its canvas, and nothing else', () => {
+    const dim: ThemeDefinition = { ...user(), tokens: { ...user().tokens, 'fg-subtle': '#555555' } }
+    const { tokens } = resolveTheme(choice({ themeDark: 'ink' }), [dim])
+    expect(tokens['fg-subtle']).not.toBe('#555555')
+    expect(tokens).toEqual(fitWords(dim.tokens))
   })
 
   it('folds a chosen accent in, and only the accent', () => {

@@ -168,10 +168,10 @@ export function StartupWaiting({ hostName }: StartupWaitingProps): JSX.Element {
   return (
     <div
       data-startup-waiting-pane
-      className="grid h-full place-items-center rounded-island border border-border bg-surface px-8"
+      className="grid h-full place-items-center rounded-island border border-border bg-surface joined:border-0 px-8"
     >
       <div role="status" className="max-w-xs text-center">
-        <p className="text-[13px] text-fg-muted">Waiting for {hostName}&hellip;</p>
+        <p className="text-body text-fg-muted">Waiting for {hostName}&hellip;</p>
       </div>
     </div>
   )
@@ -204,10 +204,10 @@ export function StartupSteps({ step }: StartupStepsProps): JSX.Element {
   return (
     <div
       data-startup-steps={step?.step ?? 'none'}
-      className="grid h-full place-items-center rounded-island border border-border bg-surface px-8"
+      className="grid h-full place-items-center rounded-island border border-border bg-surface joined:border-0 px-8"
     >
       <div role="status" aria-label="Starting Floti" className="w-full max-w-xs">
-        <p className="mb-3 text-[10px] font-semibold tracking-[.07em] text-fg-subtle uppercase">Starting Floti</p>
+        <p className="mb-3 text-label text-fg-muted">Starting Floti</p>
         <ol className="flex flex-col gap-2.5">
           {rows.map((row) => (
             <li
@@ -234,19 +234,19 @@ export function StartupSteps({ step }: StartupStepsProps): JSX.Element {
               <span className="min-w-0 flex-1">
                 <span
                   className={cn(
-                    'block text-[13px] leading-[1.5]',
+                    'block text-body',
                     row.state === 'current' ? 'text-fg' : row.state === 'done' ? 'text-fg-muted' : 'text-fg-subtle'
                   )}
                 >
                   {row.label}
                 </span>
                 {row.state === 'current' && long && (
-                  <span data-startup-waiting className="block text-[12px] text-fg-subtle">
+                  <span data-startup-waiting className="block text-secondary text-fg-subtle">
                     {WAITING_ON[row.key]}
                     {/* The seconds tick; a screen reader hears what it waits on, not every second. */}
                     <span aria-hidden="true">
                       {' · '}
-                      <span className="font-mono text-[11px] tabular-nums">{Math.floor(elapsed / 1000)} s</span>
+                      <span className="font-mono text-meta tabular-nums">{Math.floor(elapsed / 1000)} s</span>
                     </span>
                   </span>
                 )}

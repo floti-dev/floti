@@ -84,6 +84,27 @@ pub(super) struct Shown {
     pub region: Range<usize>,
 }
 
+impl Shown {
+    /// The rows of `region` that are there, with the text at `text`.
+    pub fn at(text: f64, region: Range<usize>, is_there: impl Fn(i64) -> bool) -> Self {
+        let floor = text.floor();
+        let top = to_i64(floor);
+        let Range { mut start, mut end } = region;
+        while start + 1 < end && !is_there(top + index(start)) {
+            start += 1;
+        }
+        let more = usize::from(text > floor);
+        while start + 1 < end && !is_there(top + index(end - 1 + more)) {
+            end -= 1;
+        }
+        Self {
+            top,
+            part: text - floor,
+            region: start..end,
+        }
+    }
+}
+
 struct Batch {
     /// Up when they are less than 0.
     steps: i64,
@@ -227,6 +248,8 @@ pub(super) struct Scroll {
     /// An end is tried once more by each touch.
     doubts: bool,
     tries: u32,
+    /// Where the text stands that a selection holds, wherever the program goes.
+    kept: Option<f64>,
 }
 
 impl Default for Scroll {
@@ -257,6 +280,7 @@ impl Default for Scroll {
             bottom: None,
             doubts: false,
             tries: 0,
+            kept: None,
         }
     }
 }
@@ -311,7 +335,7 @@ impl Scroll {
         }
         if self.hand == Hand::Off {
             self.settle(now);
-            self.text = self.at();
+            self.text = self.kept.unwrap_or_else(|| self.at());
             self.owes = 0.0;
             self.eased = now;
             self.pace = 0.0;
@@ -357,7 +381,7 @@ impl Scroll {
 
     /// The program's own screen is to be seen, wherever it stands.
     pub fn leave(&mut self) {
-        self.hand = Hand::Off;
+        self.rest_there();
         self.keys = 0.0;
         self.owes = 0.0;
         self.rest = 0.0;
@@ -365,6 +389,46 @@ impl Scroll {
         self.before = None;
         self.top = None;
         self.bottom = None;
+    }
+
+    /// The text is where the program is, or where it is kept.
+    fn rest_there(&mut self) {
+        if self.hand != Hand::Off && self.kept.is_some() {
+            self.kept = Some(self.text.round());
+        }
+        self.hand = Hand::Off;
+    }
+
+    /// Has the text stand where it is seen now, whatever the program does, and
+    /// a finger move it from there. Answers where that is, or `None` for a
+    /// program whose text is not known.
+    pub fn keep(&mut self, now: Instant) -> Option<f64> {
+        if self.by_arrows {
+            return None;
+        }
+        self.settle(now);
+        self.kept = Some(if self.hand == Hand::Off {
+            self.at()
+        } else {
+            self.text
+        });
+        self.kept
+    }
+
+    /// Where the text is kept, or `None` once nobody knows its rows any more.
+    pub fn kept(&self) -> Option<f64> {
+        self.kept.map(|kept| {
+            if self.hand == Hand::Off {
+                kept
+            } else {
+                self.text
+            }
+        })
+    }
+
+    /// The program's own screen is seen again once it rests.
+    pub fn keep_no_more(&mut self) {
+        self.kept = None;
     }
 
     /// Moves the text by what of `by` there is text for, and answers that.
@@ -427,6 +491,10 @@ impl Scroll {
         let Some(strip) = &mut self.strip else {
             let Some(heading) = heading else {
                 self.odd = None;
+                // Text that is kept is still known once more came under it.
+                if self.kept.is_some() {
+                    self.strip = Strip::begin(&self.screen, &screen, 1);
+                }
                 self.screen = screen;
                 return;
             };
@@ -742,7 +810,7 @@ impl Scroll {
             && self.owes == 0.0
             && (self.text - self.at()).abs() < NOTHING
         {
-            self.hand = Hand::Off;
+            self.rest_there();
         }
     }
 
@@ -895,23 +963,10 @@ impl Scroll {
     /// Where the text is, or `None` for the program's own screen.
     pub fn shown(&self) -> Option<Shown> {
         let strip = self.strip().filter(|_| self.hand != Hand::Off)?;
-        let floor = self.text.floor();
-        let top = to_i64(floor);
         // The program may have come to scroll a row more than the strip has here.
-        let Range { mut start, mut end } = strip.region();
-        let is_there = |row: usize| strip.row(top + index(row)).is_some();
-        while start + 1 < end && !is_there(start) {
-            start += 1;
-        }
-        let more = usize::from(self.text > floor);
-        while start + 1 < end && !is_there(end - 1 + more) {
-            end -= 1;
-        }
-        Some(Shown {
-            top,
-            part: self.text - floor,
-            region: start..end,
-        })
+        Some(Shown::at(self.text, strip.region(), |number| {
+            strip.row(number).is_some()
+        }))
     }
 
     /// Rows the text still owes the finger.

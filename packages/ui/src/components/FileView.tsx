@@ -5,19 +5,21 @@ import { changedLineSet, describeFileChanges } from '@floti/core/types'
 import { cn } from '../lib/cn'
 import { COPY_REFUSED, copyPathLabel, useCopyFeedback } from '../lib/copyFeedback'
 import { languageName } from '../lib/languages'
+import { FOOT_BUTTON, PANE_FOOT } from '../lib/paneFoot'
 import { showInFileManager } from '../lib/platform'
 import { formatBytes } from '../lib/time'
+import { Button } from './Button'
 import { CodeEditor, type CodeEditorHandle, type EditorLineMarks, type EditorStatus } from './CodeEditor'
+import { IconButton } from './IconButton'
 import { CheckIcon, CodeIcon, CopyIcon, DocIcon, FolderIcon, WarnIcon, WrapIcon } from './icons'
 
 /**
  * A file, read beside the session changing it.
  *
  * Read-only on purpose: this is the place to watch a file change, and VS Code
- * is one click away to change it. The code sits on the pane itself - no well
- * inside the island - with the lines that differ from the last commit marked
- * in the accent, and a status line along the bottom saying where the caret is
- * and what the file is.
+ * is one click away to change it. The code sits on the pane itself, with the
+ * lines that differ from the last commit on the tint of an added line, and a
+ * status line along the bottom saying where the caret is and what the file is.
  *
  * Three pieces, exported separately because they live in three places: the
  * body is the pane's contents, the crumb is the row under the tab strip, and
@@ -105,7 +107,7 @@ export function FileView({
     )
   }
   if (view === null) {
-    return <p className="px-5 py-4 text-[12px] text-fg-subtle">Reading&hellip;</p>
+    return <p className="px-5 py-4 text-secondary text-fg-subtle">Reading&hellip;</p>
   }
   if (view.error !== null) {
     return (
@@ -118,16 +120,14 @@ export function FileView({
   const handOff = (
     <div className="mt-4 flex items-center justify-center gap-2">
       {onOpenInEditor !== null && view.exists && (
-        <HandOff onClick={onOpenInEditor}>
-          <CodeIcon width={13} height={13} />
+        <Button size="sm" icon={<CodeIcon width={16} height={16} />} onClick={onOpenInEditor}>
           Open in VS Code
-        </HandOff>
+        </Button>
       )}
       {onReveal !== undefined && (
-        <HandOff onClick={() => onReveal(view.path)}>
-          <FolderIcon width={13} height={13} />
+        <Button size="sm" icon={<FolderIcon width={16} height={16} />} onClick={() => onReveal(view.path)}>
           {showInFileManager()}
-        </HandOff>
+        </Button>
       )}
     </div>
   )
@@ -175,7 +175,7 @@ export function FileView({
           ref={editorRef}
         />
       </div>
-      <footer className="flex h-6 shrink-0 items-center gap-3.5 border-t border-border px-3 text-[11px] text-fg-subtle tabular-nums">
+      <footer className={cn(PANE_FOOT, 'gap-3.5')}>
         <span data-file-caret>
           Ln {caret.line}, Col {caret.column}
         </span>
@@ -187,12 +187,9 @@ export function FileView({
           aria-pressed={wrap}
           onClick={() => onWrapChange(!wrap)}
           title={wrap ? 'Turn off line wrapping' : 'Wrap long lines'}
-          className={cn(
-            'flex h-5 items-center gap-1 rounded-xs px-1 transition-colors hover:bg-hover hover:text-fg',
-            wrap && 'text-accent-text'
-          )}
+          className={FOOT_BUTTON}
         >
-          <WrapIcon width={11} height={11} />
+          <WrapIcon width={12} height={12} />
           Wrap
         </button>
         <span>Read only</span>
@@ -209,22 +206,10 @@ function Notice({ icon, title, children }: { icon: ReactNode; title: string; chi
     <div role="status" className="flex h-full items-start justify-center px-6 pt-20">
       <div className="max-w-[440px] text-center">
         <div className="flex justify-center">{icon}</div>
-        <p className="mt-2 text-[13px] font-medium text-fg">{title}</p>
-        <div className="mt-1 text-[12px] leading-relaxed text-fg-muted">{children}</div>
+        <p className="mt-2.5 text-strong text-fg">{title}</p>
+        <div className="mt-1 text-secondary text-fg-muted">{children}</div>
       </div>
     </div>
-  )
-}
-
-function HandOff({ onClick, children }: { onClick: () => void; children: ReactNode }): JSX.Element {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex h-7 items-center gap-1.5 rounded-well border border-border-strong px-2.5 text-[12px] text-fg transition-colors hover:bg-hover"
-    >
-      {children}
-    </button>
   )
 }
 
@@ -253,7 +238,7 @@ export function FileCrumb({
     <div
       data-pane-crumb
       data-file-crumb
-      className="@container flex h-[26px] shrink-0 items-center border-b border-border px-3 text-[11px] text-fg-subtle"
+      className="@container flex h-8 shrink-0 items-center px-3 text-meta text-fg-subtle"
     >
       <div className="flex w-full min-w-0 items-center gap-3">
         <span className="flex min-w-0 items-center gap-1 font-mono" title={relPath}>
@@ -274,10 +259,10 @@ export function FileCrumb({
             title={changes?.kind === 'unknown' ? `${said.text}: ${changes.reason}` : said.text}
             className={cn(
               'flex min-w-0 shrink-0 items-center gap-1.5 whitespace-nowrap',
-              said.marked ? 'text-accent-text' : 'text-fg-subtle'
+              said.marked ? 'text-fg-muted' : 'text-fg-subtle'
             )}
           >
-            {said.marked && <span aria-hidden className="h-[11px] w-[2px] shrink-0 rounded-[1px] bg-accent" />}
+            {said.marked && <span aria-hidden className="h-[11px] w-[2px] shrink-0 bg-success" />}
             <span className="hidden @[520px]:inline">{said.text}</span>
             <span className="@[520px]:hidden">{said.short}</span>
           </span>
@@ -312,51 +297,34 @@ export function FileActions({
   return (
     <div className="mr-1 flex items-center gap-0.5" data-file-actions>
       {copy === 'refused' && (
-        <span role="status" className="mr-1 truncate text-[12px] text-danger" title={COPY_REFUSED}>
+        <span role="status" className="mr-1 truncate text-secondary text-danger" title={COPY_REFUSED}>
           Not copied
         </span>
       )}
-      <button
-        type="button"
+      <Button
+        kind="quiet"
+        size="sm"
+        icon={<CodeIcon width={16} height={16} />}
         onClick={onOpenInEditor ?? undefined}
         disabled={onOpenInEditor === null}
         title={onOpenInEditor === null ? 'VS Code is not installed on this PC' : 'Open in VS Code at the current line'}
-        className={cn(
-          'flex h-[26px] items-center gap-1.5 rounded-well border border-border-strong px-2 text-[12px] text-fg transition-colors',
-          'hover:bg-hover disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent'
-        )}
       >
-        <CodeIcon width={13} height={13} />
         Open in VS Code
-      </button>
+      </Button>
       {onReveal !== undefined && (
-        <IconAction label={showInFileManager()} onClick={() => onReveal(path)}>
-          <FolderIcon width={14} height={14} />
-        </IconAction>
+        <IconButton size="sm" label={showInFileManager()} onClick={() => onReveal(path)}>
+          <FolderIcon width={16} height={16} />
+        </IconButton>
       )}
-      <IconAction label={copyPathLabel(copy)} onClick={pressCopy}>
+      <IconButton size="sm" label={copyPathLabel(copy)} onClick={pressCopy}>
         {copy === 'copied' ? (
-          <CheckIcon width={14} height={14} className="text-success" />
+          <CheckIcon width={16} height={16} className="text-success" />
         ) : copy === 'refused' ? (
-          <WarnIcon width={14} height={14} className="text-danger" />
+          <WarnIcon width={16} height={16} className="text-danger" />
         ) : (
-          <CopyIcon width={14} height={14} />
+          <CopyIcon width={16} height={16} />
         )}
-      </IconAction>
+      </IconButton>
     </div>
-  )
-}
-
-function IconAction({ label, onClick, children }: { label: string; onClick: () => void; children: ReactNode }): JSX.Element {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
-      className="grid size-[26px] place-items-center rounded-well text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-    >
-      {children}
-    </button>
   )
 }

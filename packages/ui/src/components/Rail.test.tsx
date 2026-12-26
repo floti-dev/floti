@@ -44,13 +44,13 @@ const buttons = (): string[] =>
     .getAllByRole('button')
     .map((button) => button.getAttribute('data-rail') ?? '')
 
-const rules = (): number => screen.getByRole('navigation', { name: 'Destinations' }).querySelectorAll('span.h-px').length
+const spaces = (): number => screen.getByRole('navigation', { name: 'Destinations' }).querySelectorAll('span.h-3').length
 
 describe('Rail', () => {
-  it('draws the destinations in the order given, with a rule between groups and Settings at the foot', () => {
+  it('draws the destinations in the order given, with a space between groups and Settings at the foot', () => {
     render(<Workspace />)
     expect(buttons()).toEqual(['sessions', 'profiles', 'files', 'agents', 'browser', 'settings'])
-    expect(rules()).toBe(1)
+    expect(spaces()).toBe(1)
   })
 
   it('lists every destination with a tick on right-click, and an untick hides it until it is ticked again', () => {
@@ -115,7 +115,7 @@ describe('Rail', () => {
   it('drops a group’s rule along with its last destination, so two rules never touch', () => {
     render(<Workspace initial={['browser']} />)
     expect(buttons()).toEqual(['sessions', 'profiles', 'files', 'agents', 'settings'])
-    expect(rules()).toBe(0)
+    expect(spaces()).toBe(0)
   })
 
   it('closes on a press anywhere else', () => {

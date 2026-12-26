@@ -5,6 +5,13 @@ import {
   type LocalHostVersions,
 } from "@floti/core/types";
 import { cn } from "../lib/cn";
+import { commandTone } from "../lib/sessionstate";
+import { CommandChildIcon } from "./icons";
+import { StateMark } from "./StateMark";
+
+/** Something on the bar that is pressed: only its words, and a fill under the pointer. */
+const ITEM =
+  "-mx-1.5 flex h-[22px] shrink-0 items-center gap-1.5 rounded-small px-1.5 transition-colors hover:bg-fill-faint hover:text-fg active:bg-fill";
 
 export interface StatusBarProps {
   /**
@@ -135,12 +142,10 @@ export function StatusBar({
     running +
     sessions.idle;
   return (
-    // No island and no border: the status bar is the one strip that sits
-    // directly on the canvas (DESIGN.md), a caption under the islands rather
-    // than a panel of its own.
-    <footer className="flex h-[26px] shrink-0 items-center gap-3 px-3.5 text-[11px] text-fg-subtle tabular-nums">
+    // A caption under the panes: no line over it and none in it.
+    <footer className="flex h-7 shrink-0 items-center gap-4 px-3.5 text-meta text-fg-muted tabular-nums">
       {version !== null && (
-        <span data-status-version className="shrink-0">
+        <span data-status-version className="shrink-0 text-fg-subtle">
           Floti {version}
         </span>
       )}
@@ -148,7 +153,7 @@ export function StatusBar({
       {mode !== null && (
         <span
           data-status-mode={mode}
-          className="shrink-0 rounded-sm border border-border-strong px-1.5 leading-[16px] text-fg-muted"
+          className="shrink-0 text-fg-subtle"
         >
           {mode}
         </span>
@@ -165,17 +170,13 @@ export function StatusBar({
           title="Opens Settings › Updates"
           onClick={() => onOpenUpdate()}
           className={cn(
-            "-mx-1 shrink-0 rounded px-1 text-accent underline decoration-dotted",
-            "underline-offset-[3px] transition-colors hover:bg-hover",
+            ITEM,
+            "text-accent-text hover:text-accent-text",
           )}
         >
           {update.latest} available
         </button>
       )}
-
-      {/* The rule closes the version group, so it is drawn only while that
-          group has something in it. */}
-      {(version !== null || mode !== null || update !== null) && <Divider />}
 
       {total === 0 ? (
         <span data-status-sessions="none">No sessions running</span>
@@ -186,7 +187,7 @@ export function StatusBar({
               data-status-sessions="working"
               className="flex shrink-0 items-center gap-1.5"
             >
-              <span aria-hidden className="size-1.5 rounded-full bg-accent" />
+              <StateMark state="busy" />
               {sessions.working} working
             </span>
           )}
@@ -199,18 +200,18 @@ export function StatusBar({
               data-status-sessions="waiting"
               onClick={onShowWaiting}
               title="Show the session that needs you"
-              className="-mx-1 flex shrink-0 items-center gap-1.5 rounded px-1 text-warn transition-colors hover:bg-hover"
+              className={cn(ITEM, "text-fg")}
             >
-              <span aria-hidden className="size-1.5 rounded-full bg-warn" />
+              <StateMark state="waiting" />
               {sessions.waiting} needs you
             </button>
           )}
           {sessions.error > 0 && (
             <span
               data-status-sessions="error"
-              className="flex shrink-0 items-center gap-1.5 text-danger"
+              className="flex shrink-0 items-center gap-1.5"
             >
-              <span aria-hidden className="size-1.5 rounded-full bg-danger" />
+              <StateMark state="error" />
               {sessions.error} in error
             </span>
           )}
@@ -221,7 +222,9 @@ export function StatusBar({
               data-status-sessions="running"
               className="flex shrink-0 items-center gap-1.5"
             >
-              <span aria-hidden className="size-1.5 rounded-full bg-success" />
+              <span aria-hidden className={commandTone("running")}>
+                <CommandChildIcon />
+              </span>
               {running} running
             </span>
           )}
@@ -230,10 +233,7 @@ export function StatusBar({
               data-status-sessions="idle"
               className="flex shrink-0 items-center gap-1.5"
             >
-              <span
-                aria-hidden
-                className="size-1.5 rounded-full border-[1.5px] border-success"
-              />
+              <StateMark state="idle" />
               {sessions.idle} idle
             </span>
           )}
@@ -242,7 +242,7 @@ export function StatusBar({
 
       {/* Where the sessions live and what a quit does to them, said before
           anybody quits: a quit should never do what you did not expect. One
-          item per host, this PC first, each behind a rule of its own. */}
+          item per host, this PC first, each on its own. */}
       {hosts.map((host) => {
         const unreachable = host.unreachable ?? null;
         const away = host.retrying === true || unreachable !== null;
@@ -254,16 +254,12 @@ export function StatusBar({
         if (host.updating === true) {
           return (
             <Fragment key={host.id}>
-              <Divider />
               <span
                 data-status-host="updating"
                 data-status-host-id={host.id}
                 className="flex shrink-0 items-center gap-1.5"
               >
-                <span
-                  aria-hidden
-                  className="size-1.5 rounded-full border-[1.5px] border-fg-subtle"
-                />
+                <HostRing tone="border-fg-subtle" />
                 {host.name} · updating host&hellip;
               </span>
             </Fragment>
@@ -273,7 +269,6 @@ export function StatusBar({
         if (versions !== null) {
           return (
             <Fragment key={host.id}>
-              <Divider />
               <button
                 type="button"
                 data-status-host={
@@ -282,12 +277,9 @@ export function StatusBar({
                 data-status-host-id={host.id}
                 onClick={host.onOpen}
                 title={`${localHostVersionsSentence(versions)} Opens Settings.`}
-                className="-mx-1 flex shrink-0 items-center gap-1.5 rounded px-1 text-warn transition-colors hover:bg-hover"
+                className={ITEM}
               >
-                <span
-                  aria-hidden
-                  className="size-1.5 rounded-full border-[1.5px] border-warn"
-                />
+                <HostRing tone="border-warn" />
                 {host.name} ·{" "}
                 {versions.older === "desktop" ? "host is newer" : "update available"}
               </button>
@@ -296,7 +288,6 @@ export function StatusBar({
         }
         return (
           <Fragment key={host.id}>
-            <Divider />
             <button
               type="button"
               data-status-host={
@@ -317,16 +308,10 @@ export function StatusBar({
                   : (away || roundTrip === null ? "" : `Typing on ${host.name} takes ${String(roundTrip)} ms to show. `) +
                     `Quitting Floti ${host.quitEnds ? "ends" : "keeps"} the sessions started from this PC. Opens Settings.`
               }
-              className={cn(
-                "-mx-1 flex shrink-0 items-center gap-1.5 rounded px-1 transition-colors hover:bg-hover hover:text-fg",
-                away && "text-warn",
-              )}
+              className={cn(ITEM, away && "text-warn hover:text-warn")}
             >
               {away && (
-                <span
-                  aria-hidden
-                  className="size-1.5 rounded-full border-[1.5px] border-warn"
-                />
+                <HostRing tone="border-warn" />
               )}
               {host.name} ·{" "}
               {unreachable !== null
@@ -351,7 +336,8 @@ export function StatusBar({
           title={item.tooltip ?? item.name}
           onClick={item.onSelect}
           className={cn(
-            "-mx-1 max-w-[220px] shrink-0 truncate rounded px-1 transition-colors hover:bg-hover",
+            ITEM,
+            "block max-w-[220px] truncate",
             PLUGIN_TONE[item.tone],
           )}
         >
@@ -362,7 +348,12 @@ export function StatusBar({
   );
 }
 
-/** A hairline between the groups on the left. */
-function Divider(): JSX.Element {
-  return <span aria-hidden className="h-2.5 w-px shrink-0 bg-border-strong" />;
+/** A host's ring while it is not simply connected: the same as in the sidebar. */
+function HostRing({ tone }: { tone: string }): JSX.Element {
+  return (
+    <span
+      aria-hidden
+      className={cn("size-[9px] shrink-0 rounded-full border-[1.6px]", tone)}
+    />
+  );
 }
