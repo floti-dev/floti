@@ -20,13 +20,10 @@ export function headingOf({ action, tool, answers }: SessionPrompt, agent: strin
   return answers.length > 0 ? `${agent} wants to use ${tool}` : `${agent} is asking in its own menu`
 }
 
-/** What was allowed or denied in a session that works in `folder`, and whether it is machine data. */
-export function answeredWhat(
-  { action, tool, text, edits }: SessionPrompt,
-  folder: string | null
-): { text: string; mono: boolean } {
-  if (action === 'edit') return { text: `Edit ${filesOr(edits, within(text, folder))}`, mono: false }
-  return text === '' ? { text: tool, mono: false } : { text: text.trim().replaceAll(/\s+/g, ' '), mono: true }
+/** What was allowed or denied in a session that works in `folder`. */
+export function answeredWhat({ action, tool, text, edits }: SessionPrompt, folder: string | null): string {
+  if (action === 'edit') return `Edit ${filesOr(edits, within(text, folder))}`
+  return text === '' ? tool : text.trim().replaceAll(/\s+/g, ' ')
 }
 
 /** How many files an edit is of, or `one` where it is a single one. */

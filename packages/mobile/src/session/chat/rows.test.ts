@@ -6,7 +6,7 @@ import type {
   TodoState
 } from '../../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { lastOf } from './outbox'
-import { type Row, rowsOf, type ToolBlock } from './rows'
+import { gapOver, isNamed, type Row, rowsOf, type ToolBlock } from './rows'
 
 const user = (id: string): ConversationBlock => ({ id, at: 1, kind: 'user', text: id })
 const tool = (id: string, more: Partial<ToolBlock> = {}): ToolBlock => ({
@@ -107,5 +107,22 @@ describe('an answered prompt', () => {
   it('is not drawn while what it came after is not', () => {
     const answered = { prompt: prompt('p'), answer: 'deny', after: 'a' } as const
     expect(shape(rowsOf([tool('b')], [], [answered]))).toEqual([['b']])
+  })
+})
+
+describe('what stands over a row', () => {
+  const said = (id: string, kind: 'user' | 'assistant' | 'thinking'): ConversationBlock => ({ id, at: 1, kind, text: id })
+  const rows = rowsOf(
+    [said('asked', 'user'), said('thought', 'thinking'), tool('ran'), said('answer', 'assistant'), said('more', 'assistant'), list('list', 'now')],
+    []
+  )
+  const over = <T,>(of: (before: Row | undefined, row: Row) => T) => rows.map((row, index) => of(rows[index - 1], row))
+
+  it('is less room between what was done than between what was said', () => {
+    expect(over(gapOver)).toEqual(['none', 'toAct', 'none', 'fromAct', 'apart', 'apart'])
+  })
+
+  it('is the agent’s name, once over answers that go straight on', () => {
+    expect(over(isNamed)).toEqual([false, false, false, true, false, false])
   })
 })

@@ -61,7 +61,7 @@ export function LetIn({ host, fingerprint, failure, stillRefused, byCommand, onB
             disabled={!byCommand && password === ''}
             onPress={byCommand ? rest.onConnect : submit}
           />
-          <Button label="Change the address" onPress={rest.onBack} />
+          <Button kind="quiet" label="Change the address" onPress={rest.onBack} />
         </>
       }
     >

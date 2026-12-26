@@ -97,8 +97,10 @@ export interface MenuProps {
 /** Letters typed within this of each other are one prefix. */
 const TYPEAHEAD_MS = 600
 
-/** The popup recipe's frame, wherever the list is drawn: the window, or the menu layer's page. */
+/** The frame of a menu in the window. */
 export const MENU_FRAME = 'popup p-1.5 text-fg outline-none'
+/** And of what the menu layer draws: it fills the layer, which would cut a shadow off. */
+export const LAYER_FRAME = `${MENU_FRAME} shadow-none`
 /** As tall and wide as a menu in the window may be. */
 const POPUP_LIMITS = 'max-h-[min(420px,calc(100vh-16px))] max-w-[360px] overflow-y-auto'
 

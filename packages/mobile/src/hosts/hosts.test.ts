@@ -3,7 +3,8 @@ import { CODE } from '../runtime/testkit'
 import type { HostRuntime, HostSession, HostState } from '../runtime/types'
 import { nameFrom, parseTarget, targetOf } from './address'
 import { whatToDo } from './code'
-import { ago, awayOf, homeOf } from './home'
+import { commandInRow } from './asking'
+import { ago, awayOf, finding, homeOf } from './home'
 import { installWays } from './install'
 import { explain, explainKey } from './problems'
 
@@ -169,6 +170,42 @@ test('no network is said once, with the time the lists are from', () => {
   const at = (asOf: number) => ({ host: host('studio'), state: NO_NETWORK, sessions: { asOf, list: [] } })
   expect(homeOf([at(5), at(9)])).toMatchObject({ noNetwork: true, asOf: 9 })
   expect(homeOf([])).toMatchObject({ noNetwork: false, asOf: null })
+})
+
+test('a session is found by every word of its names, its folder, its branch or its host', () => {
+  const list = [
+    session(1, { name: 'tide', title: 'Chart follows the finger', folder: '/home/me/Soundings', branch: 'agent/chart' }),
+    session(2, { name: 'locker', label: 'Parcel codes', parentId: 1, parentName: 'tide' })
+  ]
+  const hosts = [
+    { host: host('studio'), state: ONLINE, sessions: { asOf: 1, current: true, list } },
+    { host: host('attic'), state: ONLINE, sessions: { asOf: 1, current: true, list: [session(3)] } }
+  ]
+  const found = (typed: string) =>
+    finding(hosts, typed).flatMap(({ host, sessions }) => sessions.list.map(({ id }) => `${host.id} ${id}`))
+  expect(found('CHART finger')).toEqual(['studio 1'])
+  expect(found('soundings studio')).toEqual(['studio 1'])
+  expect(found('parcel')).toEqual(['studio 2'])
+  expect(found('attic')).toEqual(['attic 3'])
+  expect(found('chart parcel')).toEqual([])
+  expect(finding(hosts, '  ')).toBe(hosts)
+  // Its parent is not among those found, so it says whose it is.
+  expect(homeOf(finding(hosts, 'parcel')).hosts[0]?.rows).toMatchObject([{ child: false, startedBy: 'tide' }])
+})
+
+test('a row has a command answered only where it shows all of it', () => {
+  const asks = (text: string, more: object = {}) =>
+    commandInRow({ id: 'p', action: 'run', tool: 'Bash', text, answers: ['allowOnce', 'deny'], ...more })
+  expect(asks('pnpm build')).toBe('pnpm build')
+  expect(asks('one\ntwo\nthree\nfour')).not.toBeNull()
+  expect(asks('one\ntwo\nthree\nfour\nfive')).toBeNull()
+  expect(asks('x'.repeat(200))).not.toBeNull()
+  expect(asks('x'.repeat(201))).toBeNull()
+  expect(asks(' ')).toBeNull()
+  expect(asks('src/a.ts', { action: 'edit' })).toBeNull()
+  expect(asks('a tool', { action: 'other' })).toBeNull()
+  expect(asks('pnpm build', { answers: [] })).toBeNull()
+  expect(commandInRow(undefined)).toBeNull()
 })
 
 test('a time in a state is said in its largest unit', () => {

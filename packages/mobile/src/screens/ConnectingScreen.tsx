@@ -74,12 +74,19 @@ export function ConnectingScreen({ navigation, route }: PageProps<'Connecting'>)
       ) : (
         <PageBody
           centered
-          foot={<Button label={!failed ? 'Cancel' : address ? 'Change the address' : 'Scan a new code'} onPress={() => navigation.goBack()} />}
+          foot={
+            <>
+              {failed && !needsNewCode(failed) && <Button kind="primary" label="Try again" onPress={() => runtime.retry()} />}
+              <Button
+                kind="quiet"
+                label={!failed ? 'Cancel' : address ? 'Change the address' : 'Scan a new code'}
+                onPress={() => navigation.goBack()}
+              />
+            </>
+          }
         >
           {failed ? (
-            <ProblemCard problem={failed} retries={false} host={host}>
-              {!needsNewCode(failed) && <Button small kind="primary" label="Try again" onPress={() => runtime.retry()} />}
-            </ProblemCard>
+            <ProblemCard problem={failed} retries={false} host={host} />
           ) : (
             <View style={styles.connecting} accessible accessibilityState={{ busy: true }}>
               <Spinner size={22} />

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ScrollView, useWindowDimensions, View } from 'react-native'
 import type { SecretsState } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
-import { Button } from '../components/Button'
+import { Button, Buttons } from '../components/Button'
 import { Fact, Island } from '../components/Island'
 import { PasswordField } from '../components/PasswordField'
 import { Sheet } from '../components/Sheet'
@@ -33,7 +33,9 @@ export function PluginAskSheet({ navigation, route }: PageProps<'PluginAsk'>) {
   if (!plugins || !host || !ask) {
     return (
       <Sheet title="The page no longer asks for this">
-        <Button label="Close" onPress={close} />
+        <Buttons>
+          <Button label="Close" onPress={close} />
+        </Buttons>
       </Sheet>
     )
   }
@@ -103,7 +105,7 @@ function Start(props: AskedProps<'session'> & { onStarted: (sessionId: number) =
       </Island>
       {ask.prompt !== '' && (
         <View style={styles.message}>
-          <Text size="small" tone="fgMuted">
+          <Text size="label" tone="fgMuted">
             First message
           </Text>
           <ScrollView nestedScrollEnabled style={[styles.said, { maxHeight: height * 0.3 }]}>
@@ -119,12 +121,14 @@ function Start(props: AskedProps<'session'> & { onStarted: (sessionId: number) =
         </Text>
       )}
       {refusal === null ? (
-        <View style={styles.actions}>
-          <Button wide label="Cancel" onPress={onClose} />
-          <Button wide kind="primary" label={starting ? 'Starting…' : 'Start session'} disabled={starting} onPress={start} />
-        </View>
+        <Buttons>
+          <Button kind="primary" label={starting ? 'Starting…' : 'Start session'} disabled={starting} onPress={start} />
+          <Button kind="quiet" label="Cancel" onPress={onClose} />
+        </Buttons>
       ) : (
-        <Button label="Close" onPress={onClose} />
+        <Buttons>
+          <Button label="Close" onPress={onClose} />
+        </Buttons>
       )}
     </Sheet>
   )
@@ -133,7 +137,6 @@ function Start(props: AskedProps<'session'> & { onStarted: (sessionId: number) =
 /** Takes a secret and gives it to the host. It is kept in this sheet alone, which goes as soon as it is saved. */
 function Secret(props: AskedProps<'secret'>) {
   const { ask, plugins, host, onClose } = props
-  const styles = useStyles()
   const [plugin] = useState(() => plugins.get(ask.plugin))
   const [value, setValue] = useState('')
   const [saving, setSaving] = useState(false)
@@ -192,10 +195,10 @@ function Secret(props: AskedProps<'secret'>) {
           {problem}
         </Text>
       )}
-      <View style={styles.actions}>
-        <Button wide label="Cancel" onPress={onClose} />
-        <Button wide kind="primary" label={saving ? 'Saving…' : 'Save'} disabled={off} onPress={save} />
-      </View>
+      <Buttons>
+        <Button kind="primary" label={saving ? 'Saving…' : 'Save'} disabled={off} onPress={save} />
+        <Button kind="quiet" label="Cancel" onPress={onClose} />
+      </Buttons>
     </Sheet>
   )
 }
@@ -222,14 +225,9 @@ function useSecrets(plugins: HostPlugins, host: Host): { state: SecretsState | n
   return { state, failure }
 }
 
-const useStyles = makeStyles(({ colors }) => ({
-  message: { gap: 6 },
-  said: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.well,
-    backgroundColor: colors.surfaceSunken
-  },
-  words: { paddingHorizontal: 14, paddingVertical: space.md },
-  actions: { flexDirection: 'row', gap: 10 }
+const useStyles = makeStyles(({ fills }) => ({
+  message: { gap: 7 },
+  // As a field stands, for it is what would be typed.
+  said: { marginHorizontal: space.lg - space.xl, borderRadius: radius.field, backgroundColor: fills.sunken },
+  words: { paddingHorizontal: space.lg, paddingVertical: 14 }
 }))

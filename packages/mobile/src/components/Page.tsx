@@ -2,7 +2,8 @@ import type { ReactNode } from 'react'
 import { type RefreshControlProps, ScrollView, View } from 'react-native'
 import { KeyboardAwareScrollView, KeyboardStickyView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { makeStyles, space } from '../theme'
+import { makeStyles, radius, space } from '../theme'
+import { OnSheet } from './ground'
 import { FlotiMark } from './Icon'
 import { Text } from './Text'
 
@@ -20,19 +21,24 @@ export function TabPage({ title, children, refreshControl }: TabPageProps) {
   const styles = useStyles()
   const insets = useSafeAreaInsets()
   return (
-    <ScrollView
-      style={styles.fill}
-      refreshControl={refreshControl}
-      contentContainerStyle={[styles.tab, { paddingTop: insets.top }]}
-    >
-      <View style={styles.head}>
-        <FlotiMark size={24} />
-        <Text size="large" accessibilityRole="header">
-          {title}
-        </Text>
-      </View>
-      <View style={styles.groups}>{children}</View>
-    </ScrollView>
+    // What scrolls stops under the clock.
+    <View style={[styles.fill, { paddingTop: insets.top }]}>
+      <ScrollView
+        style={styles.fill}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        refreshControl={refreshControl}
+        contentContainerStyle={styles.tab}
+      >
+        <View style={styles.head}>
+          <FlotiMark size={24} />
+          <Text size="large" accessibilityRole="header">
+            {title}
+          </Text>
+        </View>
+        <View style={styles.groups}>{children}</View>
+      </ScrollView>
+    </View>
   )
 }
 
@@ -56,10 +62,23 @@ export function PageBody({ children, foot, centered }: { children: ReactNode; fo
       </KeyboardAwareScrollView>
       {foot && (
         <KeyboardStickyView offset={{ opened: end - space.md }}>
-          <View style={[styles.foot, { paddingBottom: end }]}>{foot}</View>
+          <Foot>{foot}</Foot>
         </KeyboardStickyView>
       )}
     </>
+  )
+}
+
+/** The sheet at the foot of a page, with what the page does. */
+export function Foot({ children }: { children: ReactNode }) {
+  const styles = useStyles()
+  const { bottom } = useSafeAreaInsets()
+  return (
+    <OnSheet value={true}>
+      <View style={styles.foot}>
+        <View style={[styles.actions, { paddingBottom: Math.max(space.lg, bottom + space.sm) }]}>{children}</View>
+      </View>
+    </OnSheet>
   )
 }
 
@@ -72,6 +91,7 @@ const useStyles = makeStyles(({ colors }) => {
     groups: { paddingHorizontal: space.xl, paddingTop: 14, gap: 18 },
     body: { ...column, paddingHorizontal: space.xl, paddingTop: space.md, gap: 22 },
     centered: { flexGrow: 1, justifyContent: 'center' },
-    foot: { ...column, gap: 10, paddingHorizontal: space.lg, paddingTop: space.md, backgroundColor: colors.bg }
+    foot: { borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet, backgroundColor: colors.surface },
+    actions: { ...column, gap: 6, paddingHorizontal: space.lg, paddingTop: space.lg }
   }
 })

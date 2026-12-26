@@ -111,16 +111,14 @@ export function usePicture(host: HostRuntime, sessionId: number, { blockId, inde
 
 const GAP = space.sm
 
-const useStyles = makeStyles(({ colors }) => ({
+const useStyles = makeStyles(({ fills }) => ({
   strip: { height: THUMB },
   row: { gap: GAP, flexGrow: 1 },
   atEnd: { justifyContent: 'flex-end' },
   box: {
     height: THUMB,
-    borderWidth: 1,
-    borderColor: colors.border,
     borderRadius: radius.island,
-    backgroundColor: colors.surfaceSunken,
+    backgroundColor: fills.faint,
     overflow: 'hidden'
   },
   // Wide enough for a sentence, and as high as the picture would be.

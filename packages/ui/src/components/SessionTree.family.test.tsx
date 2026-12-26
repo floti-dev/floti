@@ -121,8 +121,6 @@ describe('SessionTree: sessions that started sessions', () => {
     const lead = screen.getByRole('button', { name: /^orbit-api, ready, started as the lead role, / })
     const tag = lead.querySelector<HTMLElement>('[data-agent-tag]')
     expect(tag?.textContent).toBe('lead')
-    expect(tag?.className).toContain('bg-accent-soft')
-    expect(tag?.className).toContain('text-accent-text')
     // Right after the name.
     expect(tag?.previousElementSibling?.textContent).toBe('orbit-api')
     // Its children and a session started as no agent carry no tag.

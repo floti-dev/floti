@@ -8,7 +8,7 @@ import type {
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { HOST } from '../runtime/testkit'
 import { type HostRuntime, type HostSession, type HostState, RequestFailed } from '../runtime/types'
-import { type Choices, lookForFolders, readChoices, searchFolders, shortPath } from './choices'
+import { type Choices, lookForFolders, readChoices, placeOf, searchFolders, shortPath } from './choices'
 import { choose, chooseOfProgram, type Draft, gridFor, hostToStartOn, planOf, requestOf } from './draft'
 import { endingOf, listed } from './ending'
 import { whyAway, whyFailed, whyNotStarted } from './reasons'
@@ -137,6 +137,14 @@ test('a path in the home folder is shown from it', () => {
   expect(shortPath('/home/devon/api', '/home/dev')).toBe('/home/devon/api')
   expect(shortPath('/home/dev', '/home/dev')).toBe('~')
   expect(shortPath('/srv', null)).toBe('/srv')
+})
+
+test('a folder is placed by the one over it, or by its whole path where that does not end in its name', () => {
+  expect(placeOf({ path: '/home/dev/code/api', name: 'api' }, '/home/dev')).toBe('~/code')
+  expect(placeOf({ path: 'C:\\Users\\dev\\api', name: 'api' }, 'C:\\Users\\dev')).toBe('~')
+  expect(placeOf({ path: '/srv', name: 'srv' }, null)).toBe('/')
+  expect(placeOf({ path: '/home/dev/api', name: 'The API' }, '/home/dev')).toBe('~/api')
+  expect(placeOf({ path: '/home/dev', name: 'dev' }, '/home/dev')).toBe('~')
 })
 
 test('with nothing chosen it is the folder worked in last, on the program the host starts on', () => {

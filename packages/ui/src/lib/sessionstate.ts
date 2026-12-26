@@ -17,13 +17,16 @@ import type { SessionActivity } from '@floti/core/types'
 export type SessionState = 'running' | 'ended' | 'failed' | SessionActivity
 
 /** The shapes a state is drawn in, so that colour is never all that says it. */
-export type StateShape = 'open' | 'ring' | 'disc' | 'cross'
+export type StateShape = 'open' | 'ring' | 'dotted' | 'disc' | 'tick' | 'cross'
 
-/** Open where something runs, a ring at rest, a disc for you, a cross for gone wrong. */
+/**
+ * Open where something runs, a ring at rest, a disc for you, a tick once
+ * finished, a cross for gone wrong, and a dotted ring where nobody can tell.
+ */
 const STATE_MARK: Record<SessionState, { shape: StateShape; tone: string }> = {
   // Alive, saying nothing: drawn as `idle`, never as a mark nobody can interpret.
   running: { shape: 'ring', tone: 'text-fg-subtle' },
-  ended: { shape: 'ring', tone: 'text-off' },
+  ended: { shape: 'tick', tone: 'text-fg-muted' },
   failed: { shape: 'cross', tone: 'text-danger' },
   busy: { shape: 'open', tone: 'text-success' },
   // Blocked on you: the only mark that is filled.
@@ -36,9 +39,14 @@ const STATE_MARK: Record<SessionState, { shape: StateShape; tone: string }> = {
   error: { shape: 'cross', tone: 'text-danger' }
 }
 
-/** The mark of a state, or of one the window cannot tell. `StateMark` draws it. */
-export function sessionStateMark(state: SessionState | null): { shape: StateShape; tone: string } {
-  return STATE_MARK[state ?? 'running']
+/**
+ * The mark of a state, of a session whose host cannot be reached (`lost`), or
+ * of one the window cannot tell (null). `StateMark` draws it.
+ */
+export function sessionStateMark(state: SessionState | 'lost' | null): { shape: StateShape; tone: string } {
+  if (state === null) return { shape: 'dotted', tone: 'text-fg-subtle' }
+  if (state === 'lost') return { shape: 'ring', tone: 'text-warn' }
+  return STATE_MARK[state]
 }
 
 /** The marks as far as one element's own box can draw them, for a dot that is not a `StateMark`. */

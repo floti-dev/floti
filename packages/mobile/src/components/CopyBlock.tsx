@@ -42,9 +42,10 @@ export function CopyBlock({ text, what, share = false, oneLine = false }: CopyBl
   )
 }
 
-export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+/** `main` is for a page that is there to copy it. */
+export function CopyButton({ text, label = 'Copy', main = false }: { text: string; label?: string; main?: boolean }) {
   const { copied, copy } = useCopy(text)
-  return <Button small icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : label} onPress={copy} />
+  return <Button small={!main} kind={main ? 'primary' : 'plain'} icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : label} onPress={copy} />
 }
 
 const useStyles = makeStyles(() => ({

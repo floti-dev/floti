@@ -6,6 +6,8 @@ import { Button } from './Button'
 import { Field, Search, TextInput } from './Field'
 import { IconButton } from './IconButton'
 import { ListRow } from './ListRow'
+import { NoticeBar } from './NoticeBar'
+import { SectionLabel } from './SectionLabel'
 import { Segmented } from './Segmented'
 import { HostMark, StateMark } from './StateMark'
 import { Switch } from './Switch'
@@ -132,31 +134,54 @@ describe('ListRow', () => {
     expect(screen.getByRole('button', { name: /First/ }).hasAttribute('aria-current')).toBe(false)
     expect(screen.getByRole('button', { name: 'Second' }).getAttribute('aria-current')).toBe('true')
   })
+
+  it('has its actions beside its own button, where the keyboard reaches them without opening the row', async () => {
+    const open = vi.fn()
+    const end = vi.fn()
+    render(<ListRow title="First" onClick={open} actions={<IconButton label="End" size="row" onClick={end} />} />)
+    const user = userEvent.setup()
+    await user.tab()
+    await user.tab()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'End' }))
+    await user.keyboard('{Enter}')
+    expect(end).toHaveBeenCalledTimes(1)
+    expect(open).not.toHaveBeenCalled()
+  })
+})
+
+describe('SectionLabel and NoticeBar', () => {
+  it('folds what is under the label, and says whether it is folded', async () => {
+    const onToggle = vi.fn()
+    render(
+      <SectionLabel count={3} fold={{ folded: true, onToggle }}>
+        Elsewhere
+      </SectionLabel>
+    )
+    await userEvent.setup().click(screen.getByRole('button', { name: /Elsewhere/, expanded: false }))
+    expect(onToggle).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers to close a notice only where it can be closed', async () => {
+    const onClose = vi.fn()
+    const { rerender } = render(<NoticeBar>Update ready</NoticeBar>)
+    expect(screen.queryByRole('button')).toBeNull()
+    rerender(<NoticeBar onClose={onClose}>Update ready</NoticeBar>)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('the state marks', () => {
-  it('tell running, at rest, waiting and gone wrong apart by shape, not only by colour', () => {
+  it('tell running, at rest, waiting, finished, gone wrong and not known apart by shape, not only by colour', () => {
     const { container } = render(
       <>
-        {(['busy', 'idle', 'waiting', 'error'] as const).map((state) => (
-          <StateMark key={state} state={state} />
+        {(['busy', 'idle', 'waiting', 'ended', 'error', null] as const).map((state) => (
+          <StateMark key={state ?? 'unknown'} state={state} />
         ))}
       </>
     )
     const shapes = [...container.querySelectorAll('svg')].map((svg) => svg.innerHTML)
-    expect(new Set(shapes).size).toBe(4)
-  })
-
-  it('draw a state nobody can tell as a session at rest', () => {
-    const { container } = render(
-      <>
-        <StateMark state={null} />
-        <StateMark state="idle" />
-      </>
-    )
-    const [unknown, idle] = container.querySelectorAll('svg')
-    expect(unknown?.innerHTML).toBe(idle?.innerHTML)
-    expect(unknown?.getAttribute('class')).toBe(idle?.getAttribute('class'))
+    expect(new Set(shapes).size).toBe(6)
   })
 
   it('say whether a host is connected', () => {
