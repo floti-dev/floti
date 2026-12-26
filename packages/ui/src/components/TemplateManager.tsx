@@ -229,7 +229,7 @@ export function TemplateManager({
         </div>
 
         {/* Right: the chosen template. */}
-        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <div className="-mx-1.5 min-h-0 min-w-0 flex-1 overflow-y-auto px-1.5">
           {chosen === null ? (
             <p className="py-2 text-secondary text-fg-subtle">
               Pick a template.
@@ -528,7 +528,7 @@ function FileList({
               key={file.relPath}
               data-template-file={file.relPath}
               data-template-file-tpl={String(file.substituted)}
-              className="group flex items-center gap-2 rounded-raised px-1.5 py-1 transition-colors hover:bg-fill-faint"
+              className="group relative flex items-center gap-2 rounded-raised px-1.5 py-1 transition-colors hover:bg-fill-faint"
             >
               <span className="min-w-0 flex-1 truncate font-mono text-meta text-fg" title={file.relPath}>
                 {file.relPath}
@@ -548,11 +548,16 @@ function FileList({
                 </span>
               )}
               {file.target !== '' && file.target !== file.relPath && (
-                <span className="shrink-0 truncate font-mono text-meta text-fg-subtle">
+                <span className={cn('shrink-0 truncate font-mono text-meta text-fg-subtle', !file.substituted && !file.link && UNDER_ACTION)}>
                   → {file.target}
                 </span>
               )}
-              <span className="w-14 shrink-0 text-right font-mono text-meta text-fg-subtle tabular-nums">
+              <span
+                className={cn(
+                  'w-14 shrink-0 text-right font-mono text-meta text-fg-subtle tabular-nums',
+                  !file.substituted && !file.link && UNDER_ACTION
+                )}
+              >
                 {formatBytes(file.size)}
               </span>
               {!file.substituted && !file.link && (
@@ -563,7 +568,7 @@ function FileList({
                   onClick={() => onMakeSubstitutable(file.relPath)}
                   title={`Rename to ${file.relPath}.tpl, so its variables are filled in`}
                   className={cn(
-                    'shrink-0 rounded-small bg-fill px-1.5 py-px text-meta text-fg',
+                    'absolute right-1.5 rounded-small bg-fill px-1.5 py-px text-meta text-fg',
                     'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100',
                     'hover:bg-fill-strong active:bg-fill-pressed'
                   )}
@@ -790,5 +795,8 @@ function Field({
 }
 
 const INPUT = FIELD
+
+/** What a file's row says where its action is drawn, while the action is. */
+const UNDER_ACTION = 'group-focus-within:invisible group-hover:invisible'
 
 const LABEL = FIELD_LABEL

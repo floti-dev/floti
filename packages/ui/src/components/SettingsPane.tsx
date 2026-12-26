@@ -825,7 +825,7 @@ function AgentBlock({
   const overridden = agent.source === 'setting'
   const untested = found && agentHasTestedRange(agent) && !agent.tested
   return (
-    <div data-settings-agent={agent.id} className="pb-1">
+    <div data-settings-agent={agent.id} className="pb-1 not-first:mt-6">
       <h4 data-settings-agent-name className="mb-1.5 text-strong text-fg">
         {agent.name}
       </h4>
@@ -1151,7 +1151,7 @@ function WorkspaceGroup({
           sidebar cannot be: its Pinned section shows a vanished folder as
           one row saying so, and a list of the paths is what says *which*
           path, in a form that can be compared with what is on disk. */}
-      <p className="mb-2 text-body text-fg">{labelOf('pinnedProjects')}</p>
+      <p className="mt-5 mb-2 text-body text-fg">{labelOf('pinnedProjects')}</p>
 
       {unknown ? (
         <UnknownValue />

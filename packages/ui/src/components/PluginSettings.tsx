@@ -92,7 +92,7 @@ export function PluginsPage({
       onHost={hostName === undefined ? undefined : <HostLine name={hostName} />}
       sole
       aside={
-        <Action primary onClick={startAdding} data-plugin-add>
+        <Action primary={plugins === null || plugins.length > 0} onClick={startAdding} data-plugin-add>
           <span className="flex items-center gap-1.5">
             <PlusIcon width={11} height={11} />
             Add folder

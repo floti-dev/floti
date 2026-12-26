@@ -154,7 +154,7 @@ export function NewWorkspaceDialog({
           options={MODES}
           chosen={mode}
           onChoose={chooseMode}
-          className="-ml-2.5 pt-3"
+          className="-ml-2.5 pt-3.5 pb-1"
         />
 
         {problems.length > 0 && (

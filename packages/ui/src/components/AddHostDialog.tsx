@@ -543,7 +543,7 @@ function GhostButton({
   ...rest
 }: { children: ReactNode; onClick: () => void } & Record<`data-${string}`, unknown>): JSX.Element {
   return (
-    <Button kind="quiet" onClick={onClick} {...rest}>
+    <Button kind="quiet" onClick={onClick} className="-ml-2" {...rest}>
       {children}
     </Button>
   )
@@ -740,7 +740,7 @@ function WslDistroPicks({
       {list.distros.length === 0 ? (
         <p
           data-add-host-wsl-none
-          className="rounded-field bg-field px-3 py-2 text-secondary text-fg-muted"
+          className="text-secondary text-fg-muted"
         >
           {list.through === null ? 'This PC has no WSL distros to add.' : `${list.pcName} has no WSL distros to add.`}
           {list.said !== null && (
@@ -812,7 +812,7 @@ function SshHostList({
     return (
       <p
         data-add-host-ssh-empty={list.found ? 'wildcards' : 'none'}
-        className="rounded-field bg-field px-3 py-2 text-secondary text-fg-muted"
+        className="text-secondary text-fg-muted"
       >
         {list.found
           ? 'Your SSH config names no computers. Type a target below.'

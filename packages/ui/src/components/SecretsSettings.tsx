@@ -267,7 +267,7 @@ export function SecretDialog({
               placeholder="https://api.example.com"
               className={cn(dialogInput, 'font-mono text-code')}
             />
-            <button type="button" onClick={addHost} className={cn(secondaryButton, 'shrink-0')}>
+            <button type="button" onClick={addHost} className={cn(secondaryButton, 'h-[34px]')}>
               Add address
             </button>
           </div>

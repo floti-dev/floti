@@ -132,7 +132,7 @@ export function AgentList({ listing, error, hostName, remote, selected, onOpen, 
         )}
       </div>
       <p data-agents-folder className="m-0 px-4 py-2.5 text-meta leading-relaxed text-fg-subtle">
-        Files in <span className="font-mono">{listing.folder}</span> on{' '}
+        Files in <span className="font-mono break-all">{listing.folder}</span> on{' '}
         <span className={cn(remote && 'font-mono')}>{hostName}</span>.
         {listing.readOnly !== null && <span className="mt-1 block text-warn">{listing.readOnly}</span>}
       </p>

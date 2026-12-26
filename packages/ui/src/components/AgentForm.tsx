@@ -12,7 +12,7 @@ import { cn } from '../lib/cn'
 import { effortsOf } from '../lib/launchAgent'
 import { Checkbox } from './Checkbox'
 import { FIELD, FIELD_LABEL } from './Field'
-import { CloseIcon, GripIcon } from './icons'
+import { CaretIcon, CloseIcon, GripIcon } from './icons'
 
 /** The form's fields, by the field the host names in a problem. */
 export const FORM_FIELDS = [
@@ -285,17 +285,24 @@ function Select({
   children: ReactNode
 }): JSX.Element {
   return (
-    <select
-      data-agent-field={field}
-      aria-label={label}
-      value={value}
-      disabled={disabled}
-      onChange={(e) => onChange(e.target.value)}
-      aria-invalid={danger || undefined}
-      className={cn(INPUT, 'pr-6')}
-    >
-      {children}
-    </select>
+    <span className="relative block">
+      <select
+        data-agent-field={field}
+        aria-label={label}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        aria-invalid={danger || undefined}
+        className={cn(INPUT, 'appearance-none pr-7')}
+      >
+        {children}
+      </select>
+      <CaretIcon
+        width={9}
+        height={9}
+        className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rotate-90 text-fg-muted"
+      />
+    </span>
   )
 }
 
@@ -457,23 +464,30 @@ function BackendTable({
               aria-invalid={danger.model(row.id) || undefined}
               className={cn(INPUT, 'h-7 px-2 font-mono text-meta')}
             />
-            <select
-              data-agent-effort={row.id}
-              aria-label={`Effort for ${row.name}`}
-              value={effort}
-              disabled={readOnly}
-              onChange={(e) => onEfforts({ ...efforts, [row.id]: e.target.value })}
-              aria-invalid={danger.effort(row.id) || !effortKnown || undefined}
-              className={cn(INPUT, 'h-7 px-2 text-meta')}
-            >
-              <option value="">Default</option>
-              {levels.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-              {!effortKnown && <option value={effort}>{effort}</option>}
-            </select>
+            <span className="relative block">
+              <select
+                data-agent-effort={row.id}
+                aria-label={`Effort for ${row.name}`}
+                value={effort}
+                disabled={readOnly}
+                onChange={(e) => onEfforts({ ...efforts, [row.id]: e.target.value })}
+                aria-invalid={danger.effort(row.id) || !effortKnown || undefined}
+                className={cn(INPUT, 'h-7 appearance-none pr-6 pl-2 text-meta')}
+              >
+                <option value="">Default</option>
+                {levels.map((level) => (
+                  <option key={level} value={level}>
+                    {level}
+                  </option>
+                ))}
+                {!effortKnown && <option value={effort}>{effort}</option>}
+              </select>
+              <CaretIcon
+                width={9}
+                height={9}
+                className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rotate-90 text-fg-muted"
+              />
+            </span>
           </div>
         )
       })}
