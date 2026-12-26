@@ -16,6 +16,7 @@ private const val HEAD = 96
 private const val ROW = 16
 private const val CELL = 20
 private const val EMPTY = 1
+private const val ALTERNATE = 1
 
 /** The rows the core last gave, laid out as `crates/mobile-core/include/floti_terminal.h` says. */
 internal class Frame {
@@ -62,7 +63,8 @@ internal class Frame {
       end = bytes.getLong(40),
       epoch = bytes.getLong(48),
       cols = bytes.getInt(56),
-      rows = bytes.getInt(60)
+      rows = bytes.getInt(60),
+      alternate = bytes.getInt(76) and ALTERNATE != 0
     )
   }
 

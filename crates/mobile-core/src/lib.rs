@@ -86,6 +86,7 @@ pub use ssh::SshSigner;
 pub use steps::StepTimes;
 pub use terminal::{
     TerminalKey, TerminalKind, TerminalListener, TerminalStream, terminal_arrows, terminal_held,
+    terminals_let_go,
 };
 
 uniffi::setup_scaffolding!();

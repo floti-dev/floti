@@ -54,11 +54,12 @@ enum Start {
 }
 
 /// A stream whose bytes go into a terminal. It lasts until it is closed,
-/// whether or not this is dropped.
+/// whether or not this is dropped, and this keeps no terminal in memory: the
+/// app may hold it long after the stream ended.
 #[derive(uniffi::Object)]
 pub struct TerminalStream {
     stream: Stream,
-    terminal: Arc<Terminal>,
+    terminal: Weak<Terminal>,
     /// What the terminal knows the stream by.
     feeder: u64,
     start: Mutex<watch::Sender<Start>>,
@@ -73,12 +74,15 @@ impl TerminalStream {
         let size = Size::new(cols, rows);
         let start = self.start.lock().unwrap_or_else(PoisonError::into_inner);
         let state = *start.borrow();
+        let Some(terminal) = self.terminal.upgrade() else {
+            return;
+        };
         match state {
             Start::Waits => {
-                self.terminal.begin(self.feeder, size);
+                terminal.begin(self.feeder, size);
                 start.send_replace(Start::Sized);
             }
-            Start::Sized => self.terminal.resize(self.feeder, size),
+            Start::Sized => terminal.resize(self.feeder, size),
             Start::Closed => {}
         }
     }
@@ -93,7 +97,9 @@ impl TerminalStream {
     pub fn close(&self) {
         let start = self.start.lock().unwrap_or_else(PoisonError::into_inner);
         start.send_replace(Start::Closed);
-        self.terminal.finish(self.feeder, Ending::BrokeOff);
+        if let Some(terminal) = self.terminal.upgrade() {
+            terminal.finish(self.feeder, Ending::BrokeOff);
+        }
         self.stream.close();
     }
 }
@@ -107,12 +113,21 @@ pub(crate) fn follow(
     listener: Arc<dyn TerminalListener>,
     connection: Weak<Shared>,
 ) -> Arc<TerminalStream> {
+    follow_into(&HELD.of(key), number, incoming, listener, connection)
+}
+
+fn follow_into(
+    terminal: &Arc<Terminal>,
+    number: u64,
+    incoming: Receiver<Incoming>,
+    listener: Arc<dyn TerminalListener>,
+    connection: Weak<Shared>,
+) -> Arc<TerminalStream> {
     static LAST: AtomicU64 = AtomicU64::new(0);
-    let terminal = HELD.of(key);
     let feeder = LAST.fetch_add(1, Ordering::Relaxed) + 1;
     let (start, started) = watch::channel(Start::Waits);
     let feed = Feed {
-        terminal: Arc::clone(&terminal),
+        terminal: Arc::clone(terminal),
         feeder,
         number,
         tell: Teller::new(listener),
@@ -121,7 +136,7 @@ pub(crate) fn follow(
     RUNTIME.spawn(feed.serve(incoming, started));
     Arc::new(TerminalStream {
         stream: Stream::of(number, connection),
-        terminal,
+        terminal: Arc::downgrade(terminal),
         feeder,
         start: Mutex::new(start),
     })
@@ -236,5 +251,52 @@ impl Teller {
 impl Drop for Teller {
     fn drop(&mut self) {
         self.telling.abort();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    struct Deaf;
+
+    #[async_trait::async_trait]
+    impl TerminalListener for Deaf {
+        async fn shown(&self) -> Result<(), ListenerError> {
+            Ok(())
+        }
+
+        async fn wrote(&self) -> Result<(), ListenerError> {
+            Ok(())
+        }
+
+        async fn ended(&self, _reason: StreamEnd) -> Result<(), ListenerError> {
+            Ok(())
+        }
+
+        async fn let_go(&self) -> Result<(), ListenerError> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_ended_keeps_no_terminal() {
+        let terminal = Arc::new(Terminal::new());
+        let mut gone = terminal.gone();
+        let (sender, incoming) = mailbox();
+        let stream = follow_into(&terminal, 1, incoming, Arc::new(Deaf), Weak::new());
+        stream.resize(20, 4);
+        sender.put(Incoming::Data(b"\x1bclast\x1b7".to_vec()));
+        sender.put(Incoming::Ended(StreamEnd::ConnectionClosed));
+        drop(terminal);
+        // It fails once the terminal is dropped, and never comes true before.
+        let dropped = gone.wait_for(|gone| *gone);
+        let dropped = tokio::time::timeout(Duration::from_secs(30), dropped).await;
+        assert!(dropped.expect("the terminal is still held").is_err());
+        // What the app does with it still is nothing.
+        stream.resize(30, 4);
+        stream.close();
     }
 }

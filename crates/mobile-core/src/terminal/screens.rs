@@ -9,7 +9,7 @@
 //! as a program that reset its own terminal, is shown once it goes quiet.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use alacritty_terminal::sync::FairMutex;
@@ -31,7 +31,8 @@ const LONGEST_AGAIN: Duration = Duration::from_secs(3);
 
 const ESC: u8 = 0x1b;
 
-/// Tells a view there is something new to read. Called on any thread.
+/// Tells a view there is something new to read. Called on any thread. It may
+/// read at once, and opens and closes no view.
 pub(super) type Wake = Box<dyn Fn() + Send + Sync>;
 
 pub(super) struct Terminal {
@@ -89,8 +90,9 @@ impl Coming {
 
 struct Watching {
     id: u64,
-    /// Whether it has read since it was last woken.
-    armed: AtomicBool,
+    /// Whether it has read since it was last woken. The view sets it by itself,
+    /// as it may be read while it is woken.
+    armed: Arc<AtomicBool>,
     wake: Wake,
 }
 
@@ -233,8 +235,15 @@ impl Terminal {
             screens.show();
         }
         screens.coming = None;
+        // Nobody waits for the rest of an update any more, and what came of it
+        // is the last there is.
+        let unfinished = screens
+            .shown
+            .as_mut()
+            .filter(|shown| shown.update_due().is_some());
+        let updated = unfinished.map(Engine::end_update).is_some();
         drop(screens);
-        if shows {
+        if shows || updated {
             self.changed();
         }
         shows
@@ -252,25 +261,23 @@ impl Terminal {
         shown.is_some_and(|shown| shown.term().mode().contains(TermMode::APP_CURSOR))
     }
 
-    /// Writes `rows` rows from line `top` as a [`frame`], for view `view`,
-    /// which is woken once there is another to read.
-    pub fn read(&self, view: u64, top: i64, rows: u32, into: &mut Vec<u8>) {
-        for watching in &*self.views() {
-            if watching.id == view {
-                watching.armed.store(true, Ordering::Release);
-            }
-        }
+    /// Writes `rows` rows from line `top` as a [`frame`].
+    pub fn read(&self, top: i64, rows: u32, into: &mut Vec<u8>) {
         let screens = self.screens.lock();
         let change = self.changes.load(Ordering::Acquire);
         frame::write(screens.shown.as_ref(), change, top, rows, into);
     }
 
-    pub fn watch(&self, view: u64, wake: Wake) {
+    /// Wakes `view` for what is new, once for each time it sets what this
+    /// answers, which it does before it reads.
+    pub fn watch(&self, view: u64, wake: Wake) -> Arc<AtomicBool> {
+        let armed = Arc::new(AtomicBool::new(true));
         self.views().push(Watching {
             id: view,
-            armed: AtomicBool::new(true),
+            armed: Arc::clone(&armed),
             wake,
         });
+        armed
     }
 
     pub fn unwatch(&self, view: u64) {
@@ -360,7 +367,6 @@ fn next_mark(escape: bool, bytes: &[u8]) -> (usize, Option<Mark>) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
     use std::sync::atomic::AtomicUsize;
 
     use super::super::frame::tests::Frame;
@@ -382,7 +388,7 @@ mod tests {
 
     fn top_line(terminal: &Terminal) -> Option<String> {
         let mut bytes = Vec::new();
-        terminal.read(0, 0, 1, &mut bytes);
+        terminal.read(0, 1, &mut bytes);
         let frame = Frame::of(&bytes);
         frame.is_shown().then(|| frame.text(0))
     }
@@ -460,11 +466,21 @@ mod tests {
     }
 
     #[test]
+    fn an_update_a_closed_stream_left_unfinished_is_shown() {
+        let terminal = begun();
+        terminal.feed(STREAM, &redraw("old"), false);
+        terminal.feed(STREAM, b"\x1b[?2026h\x1b[1;1Hnew", false);
+        assert_eq!(top_line(&terminal).as_deref(), Some("old"));
+        assert!(!terminal.finish(STREAM, Ending::BrokeOff));
+        assert_eq!(top_line(&terminal).as_deref(), Some("new"));
+    }
+
+    #[test]
     fn a_view_is_woken_once_for_each_time_it_reads() {
         let terminal = begun();
         let woken = Arc::new(AtomicUsize::new(0));
         let count = Arc::clone(&woken);
-        terminal.watch(
+        let armed = terminal.watch(
             7,
             Box::new(move || {
                 count.fetch_add(1, Ordering::Relaxed);
@@ -475,7 +491,7 @@ mod tests {
         terminal.feed(STREAM, b"\x1b7", false);
         terminal.feed(STREAM, b"more", false);
         assert_eq!(woken.load(Ordering::Relaxed), 1);
-        terminal.read(7, 0, 4, &mut Vec::new());
+        armed.store(true, Ordering::Release);
         terminal.feed(STREAM, b"more", false);
         assert_eq!(woken.load(Ordering::Relaxed), 2);
         terminal.unwatch(7);

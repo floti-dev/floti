@@ -13,7 +13,8 @@ extern "C" {
 typedef struct floti_terminal_view floti_terminal_view;
 
 /// Called on any thread, once for each time the view was read, when there is
-/// something new.
+/// something new. It may read the view, if no other thread does, but opens and
+/// closes none: that would wait for this call to end.
 typedef void (*floti_terminal_wake)(void *context);
 
 /// Opens the terminal `id` of `host`, the app's own id for it. `kind` is 0 for
@@ -24,7 +25,8 @@ floti_terminal_view *floti_terminal_open(const char *host, uint32_t kind, uint64
 
 /// Copies `rows` rows from line `top` on to `into`, which has room for `room`
 /// bytes, and answers how many bytes the frame takes. One there is no room for
-/// is not copied: ask again with more. A view is used by one thread at a time.
+/// is not copied: ask again with more. 0 when it could not be read. A view is
+/// used by one thread at a time.
 ///
 /// A line is known by a number it keeps as it scrolls. A frame is, in this
 /// machine's byte order:

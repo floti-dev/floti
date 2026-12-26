@@ -79,7 +79,7 @@ export class Channels {
           wrote: () => (current() ? listener.wrote() : undefined),
           letGo: () => {
             if (!current()) return
-            this.#reading.delete(reading)
+            this.#finish(reading)
             listener.letGo()
           },
           ended
@@ -139,7 +139,7 @@ export class Channels {
     const { listener } = reading
     const current = () => this.#link === link && this.#reading.has(reading)
     const end = (reason: string | null) => {
-      this.#reading.delete(reading)
+      this.#finish(reading)
       listener.ended(reason)
     }
     listener.opened()
@@ -153,6 +153,12 @@ export class Channels {
     } catch (error) {
       if (current() && !wentOffline(error)) end(reasonOf(error))
     }
+  }
+
+  /** It is over by itself. Whoever still has it holds nothing of the core's by it. */
+  #finish(reading: Reading): void {
+    this.#reading.delete(reading)
+    reading.stream = null
   }
 }
 

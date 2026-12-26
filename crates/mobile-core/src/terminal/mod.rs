@@ -24,6 +24,6 @@ mod screens;
 pub mod view;
 
 pub use feed::{TerminalListener, TerminalStream};
-pub use held::{TerminalKey, TerminalKind, terminal_arrows, terminal_held};
+pub use held::{TerminalKey, TerminalKind, terminal_arrows, terminal_held, terminals_let_go};
 
 pub(crate) use feed::follow;

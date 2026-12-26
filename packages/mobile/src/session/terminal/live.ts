@@ -28,6 +28,12 @@ interface Asked {
   standing: 'asking' | 'taken' | 'lost'
 }
 
+/** A key's bytes, and the connection it was pressed for. */
+interface Pressed {
+  readonly bytes: Uint8Array
+  readonly on: object | null
+}
+
 /** Those that are looked at or followed, which the app leaves together. */
 const followed = new Set<LiveTerminal>()
 let left: LiveTerminal[] = []
@@ -73,7 +79,9 @@ export class LiveTerminal {
   #grid: Grid | null = null
   /** Whether keys went by this stream, whose size the session keeps until it is closed. */
   #typed = false
-  #keys: Uint8Array[] = []
+  #keys: Pressed[] = []
+  /** The host ended it: it is not followed again before the app comes back to the front. */
+  #over = false
   #waiting: (() => void) | null = null
   /** Counts the times it was left, so that what was to follow is not done after. */
   #leavings = 0
@@ -138,8 +146,8 @@ export class LiveTerminal {
 
   /** Types a key. The session is laid out for the phone first, as whoever typed last has its size. */
   press(key: KeyId): void {
-    if (!this.#showing) return
-    this.#keys.push(bytesOf(key, this.#core.wantsArrows()))
+    if (!this.#showing || this.#over) return
+    this.#keys.push({ bytes: bytesOf(key, this.#core.wantsArrows()), on: this.#connection() })
     if (!this.#canFit.get()) {
       this.#type()
       return
@@ -152,6 +160,7 @@ export class LiveTerminal {
   /** Follows it no more, with the app in the background. Its screen stays. */
   leave(): void {
     this.#leavings++
+    this.#over = false
     this.#keys = []
     this.#stop()
     void this.#give()
@@ -169,6 +178,7 @@ export class LiveTerminal {
   }
 
   #begin(): void {
+    if (this.#over) return
     if (this.#fits.get()) this.#lay()
     else if (!this.#stream) this.#listen()
   }
@@ -225,9 +235,11 @@ export class LiveTerminal {
     if (this.#asked?.standing === 'taken') this.#type()
   }
 
+  /** Types what waits. A key goes out on the connection it was pressed for or not at all: a prompt on the next may be another. */
   #type(): void {
-    for (const keys of this.#keys.splice(0)) {
-      if (this.#stream?.write(keys)) this.#typed = true
+    const now = this.#connection()
+    for (const { bytes, on } of this.#keys.splice(0)) {
+      if (on !== null && on === now && this.#stream?.write(bytes)) this.#typed = true
     }
   }
 
@@ -252,6 +264,7 @@ export class LiveTerminal {
 
   /** Follows the session. The screen there is stays until the next is whole. */
   #listen(): void {
+    if (this.#over) return
     this.#stop()
     const listener = this.#newListener()
     this.#listener = listener
@@ -331,7 +344,11 @@ export class LiveTerminal {
         if (this.#wasTakenBack(grid) || !same(grid, this.#grid)) this.#listen()
       },
       ended: () => {
-        if (this.#listener === listener) this.#ended.set(true)
+        if (this.#listener !== listener) return
+        this.#over = true
+        this.#keys = []
+        this.#ended.set(true)
+        this.#forget()
       },
       letGo: () => {
         if (this.#listener !== listener) return

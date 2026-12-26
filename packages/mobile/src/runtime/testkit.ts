@@ -263,6 +263,9 @@ export class World {
     return link
   }
 
+  /** The hosts whose terminals the core let go. */
+  readonly letGo: string[] = []
+
   /** What a host is told of notifications. Null is a phone without. */
   push: Ports['push'] = null
 
@@ -300,6 +303,7 @@ export class World {
       clock: this.clock,
       dial: this.dial,
       addKey: this.addKey,
+      letGoTerminals: (host) => this.letGo.push(host),
       push: this.push,
       book,
       cache,

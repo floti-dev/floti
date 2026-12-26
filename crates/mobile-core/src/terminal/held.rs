@@ -39,6 +39,12 @@ pub fn terminal_arrows(key: &TerminalKey) -> bool {
         .is_some_and(|terminal| terminal.application_arrows())
 }
 
+/// Lets go of every terminal of `host`, which the user removed.
+#[uniffi::export]
+pub fn terminals_let_go(host: &str) {
+    HELD.let_go(host);
+}
+
 /// The process's terminals.
 pub(super) static HELD: LazyLock<Held> = LazyLock::new(Held::default);
 
@@ -68,6 +74,17 @@ impl Held {
             terminals.remove(at).1.let_go();
         }
         terminal
+    }
+
+    /// Ends those of `host` and forgets them. One a view shows is gone with it.
+    fn let_go(&self, host: &str) {
+        self.lock().retain(|(key, terminal)| {
+            let stays = key.host != host;
+            if !stays {
+                terminal.let_go();
+            }
+            stays
+        });
     }
 
     fn find(&self, key: &TerminalKey) -> Option<Arc<Terminal>> {
@@ -114,6 +131,22 @@ mod tests {
         held.of(session(6));
         assert!(held.find(&session(1)).is_none());
         assert!(*first.gone().borrow() && !*second.gone().borrow());
+    }
+
+    #[test]
+    fn a_removed_hosts_go_and_no_others() {
+        let held = Held::default();
+        let removed = held.of(key(TerminalKind::Session, 1));
+        removed.watch(1, Box::new(|| {}));
+        let other = TerminalKey {
+            host: "laptop".to_owned(),
+            ..key(TerminalKind::Session, 1)
+        };
+        let stays = held.of(other.clone());
+        held.let_go("studio");
+        assert!(held.find(&key(TerminalKind::Session, 1)).is_none());
+        assert!(*removed.gone().borrow());
+        assert!(Arc::ptr_eq(&held.find(&other).unwrap(), &stays));
     }
 
     #[test]

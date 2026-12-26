@@ -161,6 +161,8 @@ export interface Ports {
   readonly clock: Clock
   readonly dial: Dial
   readonly addKey: AddKey
+  /** Has the core let go of the terminals it keeps of a host. */
+  readonly letGoTerminals: (host: HostId) => void
   /** Null on a phone that has none. */
   readonly push: PushSide | null
   readonly book: HostBook

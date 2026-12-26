@@ -96,6 +96,18 @@ test('a stream opens again after a reconnect, before its first bytes', () => {
   expect(told).toEqual(['opened', [1], 'opened', [2], ['ended', null]])
 })
 
+test('one that ended writes nowhere, and holds nothing of the core’s', () => {
+  const channels = new Channels()
+  const listener = { opened: () => {}, shown: () => {}, wrote: () => {}, ended: () => {}, letGo: () => {} }
+  const terminal = channels.readTerminal({ kind: 'session', id: 4 }, 'session:data', { id: 4 }, listener)
+  const only = link()
+  channels.carryOver(only)
+  only.terminals[0]?.reader.ended({ by: 'host', reason: null })
+  terminal.resize({ cols: 80, rows: 24 })
+  expect(terminal.write(new Uint8Array([13]))).toBe(false)
+  expect([only.terminals[0]?.sizes, only.terminals[0]?.written]).toEqual([[], []])
+})
+
 test('a terminal is read by the core on each connection, until it is let go', () => {
   const channels = new Channels()
   const told: unknown[] = []

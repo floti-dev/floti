@@ -12,8 +12,8 @@ class PlaceTest {
     room(100, 200)
   }
 
-  private fun lines(screen: Long, end: Long = screen + 9, first: Long = 0, epoch: Long = 1, cols: Int = 30, rows: Int = 10) =
-    Lines(first, screen, end, epoch, cols, rows)
+  private fun lines(screen: Long, end: Long = screen + 9, first: Long = 0, epoch: Long = 1, cols: Int = 30, rows: Int = 10, alternate: Boolean = false) =
+    Lines(first, screen, end, epoch, cols, rows, alternate)
 
   private val line get() = place.y / 20
 
@@ -86,6 +86,37 @@ class PlaceTest {
     place.cells(20.0, 40.0, 40.0, 60.0)
     assertEquals(9.0 * 20 - 40, place.x, 0.0)
     assertEquals(93.0 * 40 - 60, place.y, 0.0)
+  }
+
+  @Test
+  fun `a full-screen program comes and goes over the place in the history`() {
+    val program = lines(110, first = 110, alternate = true)
+    place.show(lines(100), false)
+    place.move(20.0, -200.0)
+    place.settle()
+    place.show(program, false)
+    assertEquals(110.0, line, 0.0)
+    assertEquals(0.0, place.x, 0.0)
+    val kept = place.kept(false)!!
+    place.show(lines(112), false)
+    assertEquals(90.0, line, 0.0)
+    assertEquals(20.0, place.x, 0.0)
+    assertFalse(place.follows)
+    // The same for a view made while the program was there, whether or not it still is.
+    val next = { Place().apply { cells(10.0, 20.0, 0.0, 0.0); room(100, 200); resume(kept) } }
+    val after = next().apply { show(lines(112), false) }
+    assertEquals(90.0, after.y / 20, 0.0)
+    val during = next().apply { show(program, false); show(lines(112), false) }
+    assertEquals(90.0, during.y / 20, 0.0)
+  }
+
+  @Test
+  fun `one left at the end is there after a full-screen program`() {
+    place.show(lines(100), false)
+    place.show(lines(110, first = 110, alternate = true), false)
+    place.show(lines(112), false)
+    assertEquals(112.0, line, 0.0)
+    assertTrue(place.follows)
   }
 
   @Test

@@ -15,11 +15,23 @@ internal data class Lines(
   val end: Long,
   val epoch: Long,
   val cols: Int,
-  val rows: Int
+  val rows: Int,
+  /** The screen of a full-screen program, which has no history. The numbers go on under it. */
+  val alternate: Boolean = false
 )
 
 /** Where a view was left, in lines and columns, so that it holds at any text size. */
-internal data class Kept(val epoch: Long, val line: Double, val back: Double, val col: Double, val follows: Boolean, val whole: Boolean)
+internal data class Kept(
+  val epoch: Long,
+  val line: Double,
+  val back: Double,
+  val col: Double,
+  val follows: Boolean,
+  val whole: Boolean,
+  val alternate: Boolean,
+  /** On a full-screen program's screen: where the one under it was left. */
+  val under: Kept?
+)
 
 /**
  * What of a terminal is in view: `x` and `y` are the pixels before the view's
@@ -45,6 +57,9 @@ internal class Place {
   /** Where to begin once there are lines. */
   private var resumes: Kept? = null
 
+  /** Where the history was left, while a full-screen program is there instead. */
+  private var under: Kept? = null
+
   val scrollsSideways get() = maxX > 0
 
   fun resume(kept: Kept) {
@@ -53,27 +68,32 @@ internal class Place {
 
   fun kept(whole: Boolean): Kept? {
     val lines = lines ?: return resumes
-    return Kept(lines.epoch, y / cellHeight, (maxY - y) / cellHeight, x / cellWidth, follows, whole)
+    return Kept(lines.epoch, y / cellHeight, (maxY - y) / cellHeight, x / cellWidth, follows, whole, lines.alternate, under)
   }
 
   /** `held`: a finger is on it, so it goes nowhere by itself. */
   fun show(next: Lines, held: Boolean) {
     val before = lines
     val back = maxY - y
+    val from = if (before == null) resumes else kept(false).takeIf { before.alternate != next.alternate }
     lines = next
     bound()
-    val from = resumes
     resumes = null
     when {
-      before == null && from != null -> {
-        x = from.col * cellWidth
-        y = if (from.epoch == next.epoch) from.line * cellHeight else maxY - from.back * cellHeight
-        follows = from.follows
-      }
+      from != null -> begin(from, next)
       // The lines were wrapped anew: the end is the one place they share.
       before != null && before.epoch != next.epoch -> y = maxY - back
     }
     hold(held)
+  }
+
+  /** Goes to where `from` was left, or, on another screen than that, to where this one was. */
+  private fun begin(from: Kept, next: Lines) {
+    val here = if (from.alternate == next.alternate) from else from.under
+    under = if (!next.alternate) null else if (from.alternate) from.under else from
+    follows = here?.follows ?: true
+    x = (here?.col ?: 0.0) * cellWidth
+    if (here != null) y = if (here.epoch == next.epoch) here.line * cellHeight else maxY - here.back * cellHeight
   }
 
   fun room(width: Int, height: Int) {

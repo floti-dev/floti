@@ -3,8 +3,9 @@
 //! engine is behind it.
 
 use std::ffi::{CStr, c_char, c_void};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use super::held::{HELD, TerminalKey, TerminalKind};
 use super::screens::{Terminal, Wake};
@@ -13,6 +14,8 @@ use super::screens::{Terminal, Wake};
 pub struct View {
     terminal: Arc<Terminal>,
     id: u64,
+    /// Set to be woken for what comes after a read.
+    armed: Arc<AtomicBool>,
     frame: Vec<u8>,
 }
 
@@ -23,17 +26,19 @@ impl View {
         static LAST: AtomicU64 = AtomicU64::new(0);
         let id = LAST.fetch_add(1, Ordering::Relaxed) + 1;
         let terminal = HELD.of(key);
-        terminal.watch(id, wake);
+        let armed = terminal.watch(id, wake);
         Self {
             terminal,
             id,
+            armed,
             frame: Vec::new(),
         }
     }
 
     /// `rows` rows from line `top` on, laid out as the header says.
     pub(super) fn read(&mut self, top: i64, rows: u32) -> &[u8] {
-        self.terminal.read(self.id, top, rows, &mut self.frame);
+        self.armed.store(true, Ordering::Release);
+        self.terminal.read(top, rows, &mut self.frame);
         &self.frame
     }
 
@@ -88,6 +93,13 @@ impl Waking {
     }
 }
 
+/// What `run` answers, or `failed` when it panics: that would end the app at
+/// the C boundary. It leaves nothing half done that is read again: a frame is
+/// written from its beginning each time.
+fn guarded<T>(failed: T, run: impl FnOnce() -> T) -> T {
+    catch_unwind(AssertUnwindSafe(run)).unwrap_or(failed)
+}
+
 /// # Safety
 /// As the header says: `host` is a C string, and `wake` may be called with
 /// `context` on any thread until the view is closed.
@@ -102,16 +114,18 @@ pub unsafe extern "C" fn floti_terminal_open(
     let Some(wake) = wake.filter(|_| !host.is_null()) else {
         return std::ptr::null_mut();
     };
-    // SAFETY: the caller's promise.
-    let host = unsafe { CStr::from_ptr(host) };
-    let key = TerminalKey {
-        host: host.to_string_lossy().into_owned(),
-        kind: kind_of(kind),
-        id,
-    };
     let waking = Waking(wake, context);
-    let view = View::open(key, Box::new(move || waking.wake()));
-    Box::into_raw(Box::new(view))
+    guarded(std::ptr::null_mut(), || {
+        // SAFETY: the caller's promise.
+        let host = unsafe { CStr::from_ptr(host) };
+        let key = TerminalKey {
+            host: host.to_string_lossy().into_owned(),
+            kind: kind_of(kind),
+            id,
+        };
+        let view = View::open(key, Box::new(move || waking.wake()));
+        Box::into_raw(Box::new(view))
+    })
 }
 
 /// # Safety
@@ -126,10 +140,10 @@ pub unsafe extern "C" fn floti_terminal_read(
     room: usize,
 ) -> usize {
     // SAFETY: the caller's promise.
-    unsafe {
+    guarded(0, || unsafe {
         view.as_mut()
             .map_or(0, |view| view.read_to(top, rows, into, room))
-    }
+    })
 }
 
 /// # Safety
@@ -138,13 +152,13 @@ pub unsafe extern "C" fn floti_terminal_read(
 pub unsafe extern "C" fn floti_terminal_close(view: *mut View) {
     if !view.is_null() {
         // SAFETY: it came from `floti_terminal_open`, and this is its end.
-        drop(unsafe { Box::from_raw(view) });
+        guarded((), || drop(unsafe { Box::from_raw(view) }));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicPtr, AtomicUsize};
 
     use super::super::engine::Size;
     use super::super::frame::HEAD;
@@ -189,5 +203,50 @@ mod tests {
             floti_terminal_close(view);
             assert!(!terminal.is_watched());
         }
+    }
+
+    /// What a wake needs to read: the view, and how often it did.
+    #[derive(Default)]
+    struct Reader {
+        view: AtomicPtr<View>,
+        reads: AtomicUsize,
+    }
+
+    unsafe extern "C" fn read_at_once(context: *mut c_void) {
+        // SAFETY: the test gives it a reader that outlives the view.
+        let reader = unsafe { &*context.cast::<Reader>() };
+        let view = reader.view.load(Ordering::Relaxed);
+        let mut frame = [0; 4096];
+        // SAFETY: the view is open, and nothing else reads it.
+        let took =
+            unsafe { floti_terminal_read(view, i64::MAX, 2, frame.as_mut_ptr(), frame.len()) };
+        assert!(took > HEAD);
+        reader.reads.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[test]
+    fn a_wake_may_read_at_once() {
+        let reader = Reader::default();
+        let context = (&raw const reader).cast_mut().cast::<c_void>();
+        let host = c"a wake that reads";
+        // SAFETY: what the header asks for holds throughout.
+        let view = unsafe { floti_terminal_open(host.as_ptr(), 0, 1, context, Some(read_at_once)) };
+        reader.view.store(view, Ordering::Relaxed);
+        let terminal = HELD.of(TerminalKey {
+            host: host.to_string_lossy().into_owned(),
+            kind: TerminalKind::Session,
+            id: 1,
+        });
+        terminal.begin(1, Size::new(10, 2));
+        terminal.feed(1, b"\x1bchello\x1b7", false);
+        terminal.feed(1, b"more", false);
+        assert_eq!(reader.reads.load(Ordering::Relaxed), 2);
+        // SAFETY: it is open, and not used again.
+        unsafe { floti_terminal_close(view) };
+    }
+
+    #[test]
+    fn a_panic_stays_on_this_side() {
+        assert_eq!(guarded(7, || panic!("caught")), 7);
     }
 }

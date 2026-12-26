@@ -25,6 +25,10 @@ pub(super) const CELL: usize = 20;
 /// The most rows a view may read at once.
 const MOST_ROWS: u32 = 1024;
 
+/// The most marks a cell is given with its character. No text has as many, but
+/// a program may write any number.
+const MOST_MARKS: usize = 16;
+
 /// A row's flags. `EMPTY`: there is no such line.
 const EMPTY: u32 = 1;
 const WRAPPED: u32 = 1 << 1;
@@ -99,7 +103,8 @@ pub(super) fn write(engine: Option<&Engine>, change: u64, top: i64, rows: u32, i
     let mut text: Vec<u16> = Vec::new();
     let mut cell_at = HEAD + count * ROW;
     for index in 0..count {
-        let line = top + as_i64(index) - above;
+        // A view may ask for any line at all.
+        let line = top.saturating_add(as_i64(index)).saturating_sub(above);
         let row_at = HEAD + index * ROW;
         if line < -as_i64(history) || line >= as_i64(screen) {
             put(into, row_at + 8, &EMPTY.to_ne_bytes());
@@ -282,7 +287,7 @@ impl Palette<'_> {
         {
             let from = text.len();
             let mut units = [0; 2];
-            for c in std::iter::once(&cell.c).chain(marks) {
+            for c in std::iter::once(&cell.c).chain(marks.iter().take(MOST_MARKS)) {
                 text.extend_from_slice(c.encode_utf16(&mut units));
                 hash.add(u64::from(u32::from(*c)));
             }
@@ -477,6 +482,27 @@ pub(super) mod tests {
         assert_eq!([flags(2), flags(3)], [WIDE, SPACER]);
         assert_eq!(flags(4), JOINED);
         assert_eq!(frame.text(0), "ab中e\u{301}");
+    }
+
+    #[test]
+    fn a_cell_with_marks_without_end_is_given_a_few() {
+        let text = format!("e{}x", "\u{301}".repeat(70_000));
+        let bytes = frame(&engine(20, 2, &text), 0, 1);
+        let frame = Frame::of(&bytes);
+        assert_eq!(usize::from(frame.cell(0, 0).3), 1 + MOST_MARKS);
+        assert_eq!(frame.text(0), format!("e{}x", "\u{301}".repeat(MOST_MARKS)));
+    }
+
+    #[test]
+    fn a_window_past_every_line_is_empty() {
+        for lines in [0, 10] {
+            let engine = engine(20, 4, &"\r\n".repeat(lines));
+            for top in [i64::MIN, i64::MAX - 1, i64::MAX] {
+                let bytes = frame(&engine, top, 3);
+                let frame = Frame::of(&bytes);
+                assert_eq!([0, 1, 2].map(|row| frame.row_flags(row)), [EMPTY; 3]);
+            }
+        }
     }
 
     #[test]

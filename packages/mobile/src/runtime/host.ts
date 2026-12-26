@@ -206,6 +206,7 @@ export class OneHost implements HostRuntime {
     this.#callOffLimit()
     this.#opening = null
     this.#connector.stop()
+    this.#ports.letGoTerminals(this.id)
   }
 
   /**

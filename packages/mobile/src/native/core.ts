@@ -33,7 +33,7 @@ import { deviceKey, KEY_COMMENT, publicPoint } from './keys'
 import { keyOf } from './terminals'
 import { buffer, pack, unpack } from '../runtime/packed'
 
-export { networkChanged } from '../../modules/mobile-core/src'
+export { networkChanged, terminalsLetGo as letGoTerminals } from '../../modules/mobile-core/src'
 
 /** What the app draws, by the protocol's names. */
 export const CAPABILITIES = ['terminal', 'pluginPages']

@@ -15,12 +15,15 @@ function open() {
   const told: string[] = []
   const core = { isHeld: vi.fn(() => true), wantsArrows: () => false }
   const session = { size: { cols: 100, rows: 30 } as Grid, refuses: null as Error | null }
+  /** While it is there, sizes are asked for and not answered. */
+  let holding: Promise<void> | null = null
   let connection: object | null = {}
   const host = {
     state: { get: () => (connection ? { state: 'online', welcome: connection } : { state: 'offline' }) },
     request: async (channel: string, payload: Grid) => {
       if (channel === 'session:size') return session.size
       told.push(channel)
+      if (holding) await holding
       if (session.refuses) throw session.refuses
       session.size = channel === 'session:takeSize' ? { cols: payload.cols, rows: payload.rows } : { cols: 100, rows: 30 }
       return null
@@ -57,6 +60,15 @@ function open() {
     stream,
     terminal,
     told,
+    /** Leaves what is asked from here on without an answer, until what it answers is called. */
+    hold: () => {
+      const { promise, resolve } = Promise.withResolvers<void>()
+      holding = promise
+      return () => {
+        holding = null
+        resolve()
+      }
+    },
     disconnect: () => {
       connection = null
     },
@@ -212,6 +224,18 @@ describe('a session’s terminal', () => {
     expect(stream().written).toEqual([])
   })
 
+  it('sends no key on another connection than it was pressed for', async () => {
+    const { connect, disconnect, hold, streams, terminal } = await shown()
+    const answer = hold()
+    terminal.press('enter')
+    disconnect()
+    connect()
+    terminal.press('escape')
+    answer()
+    await settle()
+    expect(streams.flatMap(({ written }) => written)).toEqual([27])
+  })
+
   it('has no screen once the core let go of it', async () => {
     const { core, stream, streams, terminal } = await shown()
     terminal.look(false)
@@ -236,6 +260,17 @@ describe('a session’s terminal', () => {
     await settle()
     expect(terminal.ended.get()).toBe(true)
     expect(terminal.held.get()).not.toBeNull()
+    terminal.press('enter')
+    terminal.fit(true)
+    await settle()
     expect(streams).toHaveLength(1)
+    expect(stream().written).toEqual([])
+    // It may have been started again meanwhile.
+    leaveTerminals()
+    returnToTerminals()
+    await settle()
+    expect(streams).toHaveLength(2)
+    terminal.look(false)
+    leaveTerminals()
   })
 })

@@ -4,9 +4,11 @@
 //! The engine does not say how many lines have scrolled off, only how many it
 //! holds, which stands still once its history is full. A view that is scrolled
 //! up has to know, or the text would move under it, so they are counted here:
-//! the engine keeps a scrolled-up display on its lines by moving its offset,
-//! and nothing here uses that display, so it is parked one line up and read
-//! after each step. That way of counting is Okena's (`third-party/okena.txt`).
+//! the history has room for more than is kept, and is cut back after each step,
+//! so that it always grows by what scrolled off. Only a history that was cleared
+//! tells nothing by its length. The engine puts a scrolled-up display back to
+//! the end for that, and nothing here uses the display, so it is parked one line
+//! up and looked at after each step, as Okena does (`third-party/okena.txt`).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
@@ -20,9 +22,13 @@ use alacritty_terminal::vte::ansi::Processor;
 const HISTORY: usize = 10_000;
 
 /// The most bytes to feed at once. Each can scroll one line at most, but for a
-/// few sequences no program writes in a row, so what a step scrolls is less
-/// than the history and can be counted.
+/// few sequences no program writes in a row.
 pub(super) const STEP: usize = 4 * 1024;
+
+/// The room for what scrolls before it is counted: in two steps, as the main
+/// screen may give way to the alternate one in the first and be back in the
+/// second.
+const ROOM: usize = 2 * STEP;
 
 /// A size in cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,7 +77,7 @@ pub(super) struct Engine {
 impl Engine {
     pub fn new(size: Size) -> Self {
         let config = Config {
-            scrolling_history: HISTORY,
+            scrolling_history: HISTORY + ROOM,
             ..Config::default()
         };
         Self {
@@ -131,6 +137,7 @@ impl Engine {
         self.size = size;
         self.term.resize(size);
         self.parked = None;
+        self.cut_back();
         self.epoch = next_epoch();
     }
 
@@ -156,17 +163,29 @@ impl Engine {
             return;
         };
         let grid = self.term.grid_mut();
-        let (now, offset) = (grid.history_size(), grid.display_offset());
-        let scrolled = if before > 0 && offset == 0 {
+        let now = grid.history_size();
+        let scrolled = if before > 0 && grid.display_offset() == 0 {
             // The history was cleared, and these came after.
             now
-        } else if now < HISTORY {
-            now.saturating_sub(before)
         } else {
-            (now - before).max(offset.saturating_sub(1))
+            now.saturating_sub(before)
         };
         grid.scroll_display(Scroll::Bottom);
         self.above += i64::try_from(scrolled).unwrap_or(0);
+        self.cut_back();
+    }
+
+    /// Keeps [`HISTORY`] lines, and the room for more.
+    fn cut_back(&mut self) {
+        // The alternate screen has no history, and is to get none.
+        if self.alternate() {
+            return;
+        }
+        let grid = self.term.grid_mut();
+        if grid.history_size() > HISTORY {
+            grid.update_history(HISTORY);
+            grid.update_history(HISTORY + ROOM);
+        }
     }
 }
 
@@ -234,6 +253,20 @@ mod tests {
         fed(&mut engine, &lines(0..5));
         assert_eq!(engine.above(), cleared + 2);
         assert_eq!(said(&engine, cleared), "line 0");
+    }
+
+    #[test]
+    fn a_region_that_scrolls_by_itself_counts_for_nothing_once_the_history_is_full() {
+        let mut engine = Engine::new(Size::new(20, 4));
+        fed(&mut engine, &lines(0..HISTORY + 100));
+        let above = engine.above();
+        fed(&mut engine, "\x1b[2;4r\x1b[4;1H\n\n\n\x1b[r");
+        assert_eq!(engine.above(), above);
+        assert_eq!(said(&engine, 9_000), "line 9000");
+        // One from the top on scrolls its lines off, whatever stays under it.
+        fed(&mut engine, "\x1b[1;3r\x1b[3;1H\n\n\x1b[r");
+        assert_eq!(engine.above(), above + 2);
+        assert_eq!(said(&engine, 9_000), "line 9000");
     }
 
     #[test]
