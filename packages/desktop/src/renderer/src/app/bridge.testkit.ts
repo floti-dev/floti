@@ -1,3 +1,4 @@
+import type { TerminalChannel, TerminalGrid } from '../../../shared/host/streams'
 import { LOCAL_HOST_KEY } from '@floti/core/types'
 import type { ConnectedHosts } from './host/hostBridges'
 import type { HostState, HostStateStore } from './host/hostState'
@@ -208,16 +209,26 @@ export const hostSessionTabs = {
   }
 }
 
-type GridListener = (host: string, id: number, grid: { cols: number; rows: number }) => void
-const gridListeners = new Set<GridListener>()
+type GridListener = (host: string, id: number, grid: TerminalGrid) => void
+const gridListeners = { 'session:data': new Set<GridListener>(), 'pterm:data': new Set<GridListener>() }
 
-export const eachSessionGrid = (listener: GridListener): void => {
-  gridListeners.add(listener)
+export const eachTerminalGrid = (channel: TerminalChannel, listener: GridListener): void => {
+  gridListeners[channel].add(listener)
 }
 
-/** A host saying the size a session's terminal has there, as it does ahead of each redraw. */
+/** A host saying the size a terminal has there, in order with its output. */
+export const tellGrid = (
+  channel: TerminalChannel,
+  id: number,
+  grid: TerminalGrid,
+  host: string = LOCAL_HOST_KEY
+): void => {
+  for (const listener of gridListeners[channel]) listener(host, id, grid)
+}
+
+/** A host before protocol 4.23 saying the size a session's terminal has there, ahead of each redraw. */
 export const tellSessionGrid = (id: number, cols: number, rows: number, host: string = LOCAL_HOST_KEY): void => {
-  for (const listener of gridListeners) listener(host, id, { cols, rows })
+  tellGrid('session:data', id, { cols, rows }, host)
 }
 
 const CONNECTED: HostState = { lost: null, restarting: false, reconnects: 0 }

@@ -112,8 +112,9 @@ describe('paneId', () => {
     expect(paneId({ kind: 'terminal', id: 4, path: ALPHA_DIR })).toBe('terminal:4')
   })
 
-  it('writes down no terminal tab: its shell dies with it', () => {
+  it('writes down a terminal tab once it shows a terminal of its host’s', () => {
     expect(isPersistable({ kind: 'terminal', id: 4, path: ALPHA_DIR })).toBe(false)
+    expect(isPersistable({ kind: 'terminal', id: 4, path: ALPHA_DIR, pterm: 9 })).toBe(true)
     expect(isPersistable(session(12))).toBe(true)
   })
 

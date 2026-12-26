@@ -152,8 +152,25 @@ export class Terminal {
   disposed = false
   readonly written: string[] = []
   readonly unicode = { activeVersion: '6' }
+  private readonly bufferListeners = new Set<Listener<{ type: string }>>()
   readonly buffer = {
-    active: { viewportY: 0, getLine: (): undefined => undefined }
+    active: { type: 'normal', viewportY: 0, getLine: (): undefined => undefined },
+    onBufferChange: (listener: Listener<{ type: string }>): { dispose: () => void } => {
+      this.bufferListeners.add(listener)
+      return { dispose: () => this.bufferListeners.delete(listener) }
+    }
+  }
+
+  /** The program going to the alternate screen, or back to the main one. */
+  screen(type: 'normal' | 'alternate'): void {
+    this.buffer.active.type = type
+    for (const listener of this.bufferListeners) listener(this.buffer.active)
+  }
+
+  /** How often it was emptied. */
+  resets = 0
+  reset(): void {
+    this.resets++
   }
   private readonly dataListeners = new Set<Listener<string>>()
 
@@ -217,14 +234,18 @@ export class Terminal {
     return this.keyHandler(new KeyboardEvent('keydown', { cancelable: true, ...init }))
   }
 
-  write(data: string): void {
-    this.written.push(data)
+  /** Read at once, where xterm reads what it is given a moment later. */
+  write(data: string, read?: () => void): void {
+    if (data !== '') this.written.push(data)
+    read?.()
   }
 
   private readonly oscHandlers = new Map<number, Set<(body: string) => boolean | Promise<boolean>>>()
 
   /** xterm's parser, as far as an OSC handler goes. */
   readonly parser = {
+    registerCsiHandler: () => ({ dispose: () => undefined }),
+    registerDcsHandler: () => ({ dispose: () => undefined }),
     registerOscHandler: (
       ident: number,
       handler: (body: string) => boolean | Promise<boolean>
@@ -349,16 +370,19 @@ export class FitAddon implements Addon {
     this.terminal = terminal
   }
 
-  fit(): void {
+  proposeDimensions(): { cols: number; rows: number } | undefined {
     const terminal = this.terminal
-    if (terminal === null || terminal.parent === null) return
-    this.fits++
+    if (terminal === null || terminal.parent === null) return undefined
     const box = terminal.parent.getBoundingClientRect()
     const cell = fakeCell(Number(terminal.options['fontSize']))
-    terminal.resize(
-      Math.max(2, Math.floor(box.width / cell.width)),
-      Math.max(1, Math.floor(box.height / cell.height))
-    )
+    return { cols: Math.max(2, Math.floor(box.width / cell.width)), rows: Math.max(1, Math.floor(box.height / cell.height)) }
+  }
+
+  fit(): void {
+    const size = this.proposeDimensions()
+    if (size === undefined) return
+    this.fits++
+    this.terminal?.resize(size.cols, size.rows)
   }
 
   dispose(): void {}

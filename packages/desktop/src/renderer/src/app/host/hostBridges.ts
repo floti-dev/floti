@@ -51,7 +51,7 @@ export interface HostBridge {
   /** The window's own connection to this host. */
   readonly link: PageLink
   /** Which of this host's sessions have a tab in this window, for its connection to carry. */
-  readonly sessions: Pick<SessionsAdapters, 'show' | 'release' | 'adopt' | 'onGrid' | 'peek'>
+  readonly sessions: Pick<SessionsAdapters, 'show' | 'release' | 'adopt' | 'onGrid' | 'peek' | 'terminals' | 'onTerminals'>
   /** The notices standing on this host, and what stood when the window's connection opened. */
   readonly notices: NoticesStore
   readonly workspace: WorkspaceAdapter

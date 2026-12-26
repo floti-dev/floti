@@ -514,7 +514,7 @@ describe('fitting a terminal to its pane', () => {
     expect(h.onResize.mock.calls).toEqual([[100, 20]])
 
     layout.set(box, { width: 0, height: 0 })
-    host.drawnAt(180, 50)
+    host.drawnAt({ cols: 180, rows: 50 })
     expect([host.term.cols, host.term.rows]).toEqual([180, 50])
     expect(h.onResize).toHaveBeenCalledTimes(1)
 
@@ -527,8 +527,110 @@ describe('fitting a terminal to its pane', () => {
     const box = container()
     layout.set(box, { width: 700, height: 350 })
     const host = createTerminal(box, { cols: 100, rows: 30, fit: true }, hooks())
-    host.drawnAt(180, 50)
+    host.drawnAt({ cols: 180, rows: 50 })
     expect([host.term.cols, host.term.rows]).toEqual([100, 20])
+  })
+
+  describe('on a host that says the size in order with the output', () => {
+    const told = (cols: number, rows: number, fresh = false) => ({ cols, rows, follow: { answers: true, fresh } })
+    beforeEach(() => vi.useFakeTimers())
+    afterEach(() => vi.useRealTimers())
+
+    /** A terminal on screen in a pane that fits 100 by 20, which its host has given it. */
+    function shown() {
+      const box = container()
+      layout.set(box, { width: 700, height: 350 })
+      const h = { ...hooks(), onTakeSize: vi.fn() }
+      const host = createTerminal(box, { cols: 100, rows: 30, fit: true }, h)
+      host.drawnAt(told(100, 20, true))
+      const size = () => [host.term.cols, host.term.rows]
+      return { box, h, host, size }
+    }
+
+    it('has a phone’s size as it is, in letters that fit it in the pane, and its own again when the host says so', () => {
+      const { host, h, size } = shown()
+      const heard = vi.fn()
+      host.onElsewhere(heard)
+      host.drawnAt(told(45, 50))
+      expect(size()).toEqual([45, 50])
+      expect(host.elsewhere()).toBe(true)
+      // 50 rows in 350px: 7px a row, which 5px letters give and 6px do not.
+      expect(host.term.options.fontSize).toBe(5)
+
+      host.drawnAt(told(100, 20))
+      expect(size()).toEqual([100, 20])
+      expect(host.elsewhere()).toBe(false)
+      expect(host.term.options.fontSize).toBe(14)
+      expect(heard).toHaveBeenCalledTimes(2)
+      expect(h.onResize).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps its letters where the other device’s size fits the pane as it is', () => {
+      const { host } = shown()
+      host.drawnAt(told(45, 20))
+      expect(host.elsewhere()).toBe(true)
+      expect(host.term.options.fontSize).toBe(14)
+    })
+
+    it('says what fits its pane while another device has the size, and draws that only once the host does', () => {
+      const { box, host, h, size } = shown()
+      host.drawnAt(told(45, 20))
+      layout.set(box, { width: 1400, height: 350 })
+      FakeResizeObserver.notifyAll()
+      expect(h.onResize).toHaveBeenLastCalledWith(200, 20)
+      expect(size()).toEqual([45, 20])
+    })
+
+    it('does not take its own size on its way to the host for another device’s', () => {
+      const { box, host, size } = shown()
+      layout.set(box, { width: 1400, height: 350 })
+      FakeResizeObserver.notifyAll()
+      expect(size()).toEqual([100, 20])
+      expect(host.elsewhere()).toBe(false)
+      host.drawnAt(told(200, 20))
+      vi.runAllTimers()
+      expect(host.elsewhere()).toBe(false)
+      expect(size()).toEqual([200, 20])
+    })
+
+    it('takes a size it was refused for another device’s once the host has had its time', () => {
+      const { box, host } = shown()
+      layout.set(box, { width: 1400, height: 350 })
+      FakeResizeObserver.notifyAll()
+      vi.runAllTimers()
+      expect(host.elsewhere()).toBe(true)
+    })
+
+    it('asks for the size of its pane back', () => {
+      const { host, h } = shown()
+      host.drawnAt(told(45, 20))
+      host.takeSize()
+      expect(h.onTakeSize).toHaveBeenCalledWith(100, 20)
+      expect(host.elsewhere()).toBe(false)
+      host.drawnAt(told(100, 20))
+      vi.runAllTimers()
+      expect(host.elsewhere()).toBe(false)
+    })
+
+    it('follows the host behind another tab, and says its own size again when it comes to the front', () => {
+      const { box, host, h, size } = shown()
+      layout.set(box, { width: 0, height: 0 })
+      FakeResizeObserver.notifyAll()
+      host.drawnAt(told(45, 50))
+      expect(size()).toEqual([45, 50])
+      expect(h.onResize).toHaveBeenCalledTimes(1)
+
+      layout.set(box, { width: 700, height: 350 })
+      host.refit()
+      expect(h.onResize.mock.calls).toEqual([[100, 20], [100, 20]])
+    })
+
+    it('is emptied before a screen drawn afresh, and not for a change of size', () => {
+      const { host } = shown()
+      expect(latest().resets).toBe(1)
+      host.drawnAt(told(45, 50))
+      expect(latest().resets).toBe(1)
+    })
   })
 
   it('stops observing the pane when it is disposed', () => {

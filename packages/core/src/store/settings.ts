@@ -167,8 +167,16 @@ const themeId = (value: unknown): string | null =>
  */
 const ACCENT_HEX = /^#[0-9a-f]{6}$/
 
-/** The tab kinds that belong to one host, and name it when it is not this PC (`WorkspaceTab`, `SessionRef`). */
-const HOSTED_TAB_KINDS: ReadonlySet<string> = new Set(['session', 'project', 'file', 'plugin', 'plugin-pages', 'agent'])
+/** The tab kinds that belong to one host, and name it when it is not this PC (`SavedPane`). */
+const HOSTED_TAB_KINDS: ReadonlySet<string> = new Set([
+  'session',
+  'terminal',
+  'project',
+  'file',
+  'plugin',
+  'plugin-pages',
+  'agent'
+])
 
 /**
  * Why a tab's `host` is not a host another than this PC, or null when it is
@@ -196,7 +204,7 @@ function paneProblem(pane: unknown): string | null {
   if (typeof pane !== 'object' || pane === null || Array.isArray(pane)) {
     return `expected a pane, got ${describe(pane)}`
   }
-  const { kind, path, id, host } = pane as Record<string, unknown>
+  const { kind, path, id, host, pterm } = pane as Record<string, unknown>
   // A tab of another host's names it; this PC's tabs, and every tab of a
   // layout written before there were other hosts, carry none.
   if (host !== undefined && !HOSTED_TAB_KINDS.has(kind as string)) {
@@ -210,6 +218,13 @@ function paneProblem(pane: unknown): string | null {
     if (!isFiniteNumber(id) || !Number.isInteger(id) || id <= 0) {
       return `expected a session id, got ${describe(id)}`
     }
+    return null
+  }
+  if (kind === 'terminal') {
+    if (!isFiniteNumber(id) || !Number.isInteger(id) || id <= 0) return `expected a terminal tab's id, got ${describe(id)}`
+    if (typeof path !== 'string' || path.trim() === '') return `expected a terminal's folder, got ${describe(path)}`
+    // The host's own id of the terminal, which is looked for there at the next start.
+    if (!isFiniteNumber(pterm) || !Number.isInteger(pterm) || pterm < 0) return `expected a terminal's id, got ${describe(pterm)}`
     return null
   }
   if (kind === 'settings' || kind === 'sessions') return null

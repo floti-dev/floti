@@ -6,7 +6,8 @@ import {
   type TerminalReport
 } from '../terminal'
 import { LOCAL_HOST_KEY } from '@floti/core/types'
-import { bridgeFor } from './bridge'
+import type { TerminalGrid } from '../../../shared/host/streams'
+import { bridgeFor, eachTerminalGrid } from './bridge'
 import { onTerminalPrefs, terminalPrefs } from './termprefs'
 
 /**
@@ -45,6 +46,8 @@ interface ShellPane {
   detachExit: () => void
   /** Whether the shell went with the host it ran in, rather than exiting. */
   lost: boolean
+  /** Whether its shell has exited or is lost: there is nothing left to end or to keep. */
+  ended: boolean
 }
 
 const panes = new Map<string, ShellPane>()
@@ -82,26 +85,29 @@ export function shellLost(key: string, host: string = LOCAL_HOST_KEY): boolean {
   return panes.get(registryKey(key, host))?.lost === true
 }
 
-/** Output that arrived between `pterm:open` resolving and the sink attaching. */
-const pending = new Map<string, string[]>()
-const sinks = new Map<string, (data: string) => void>()
+/** What a shell's terminal takes, in the order it came: its output, and the size it has from there on. */
+type Arrival = string | TerminalGrid
+/** What arrived between `pterm:open` resolving and the sink attaching. */
+const pending = new Map<string, Arrival[]>()
+const sinks = new Map<string, (arrival: Arrival) => void>()
+const arrived = (at: string, arrival: Arrival): void => {
+  const sink = sinks.get(at)
+  if (sink) {
+    sink(arrival)
+    return
+  }
+  const buffered = pending.get(at)
+  if (buffered) buffered.push(arrival)
+  else pending.set(at, [arrival])
+}
+eachTerminalGrid('pterm:data', (host, id, grid) => arrived(streamKey(host, id), grid))
 
 /** The hosts whose shells' output is heard: this PC's from the start, any other from its first shell. */
 const heard = new Set<string>()
 function hear(host: string): void {
   if (heard.has(host)) return
   heard.add(host)
-  bridgeFor(host).on('pterm:data', ({ id, data }) => {
-    const at = streamKey(host, id)
-    const sink = sinks.get(at)
-    if (sink) {
-      sink(data)
-      return
-    }
-    const buffered = pending.get(at)
-    if (buffered) buffered.push(data)
-    else pending.set(at, [data])
-  })
+  bridgeFor(host).on('pterm:data', ({ id, data }) => arrived(streamKey(host, id), data))
 }
 hear(LOCAL_HOST_KEY)
 
@@ -126,6 +132,8 @@ export interface MountShellOptions {
    * tab's (`terminalShellKey`). Absent means the path, and the project shell.
    */
   key?: string
+  /** The host's id of a terminal that is open there already, to join rather than open another. */
+  join?: number
   /** The host the folder is on; this PC's when absent. */
   host?: string
 }
@@ -133,6 +141,8 @@ export interface MountShellOptions {
 /** What a mounted shell turned out to be, for the pane header to caption. */
 export interface MountedShell {
   host: TerminalHost
+  /** The host's own id of the terminal. */
+  id: number
   shell: string
   requested: string | null
   problem: string | null
@@ -140,6 +150,7 @@ export interface MountedShell {
 
 const described = (pane: ShellPane): MountedShell => ({
   host: pane.host,
+  id: pane.id,
   shell: pane.shell,
   requested: pane.requested,
   problem: pane.problem
@@ -191,7 +202,8 @@ export async function mountShell(
     cols: opts.cols,
     rows: opts.rows,
     ...(opts.shell != null && opts.shell !== '' ? { shell: opts.shell } : {}),
-    ...(opts.key === undefined ? {} : { separate: true })
+    ...(opts.key === undefined ? {} : { separate: true }),
+    ...(opts.join === undefined ? {} : { join: opts.join })
   })
   // The pane that asked may be gone by now - a tab closed, or a project
   // switched away from while the pty was opening. Parking into a box React has
@@ -221,6 +233,7 @@ export async function mountShell(
     {
       onInput: (data) => bridge.send('pterm:input', { id, data }),
       onResize: (cols, rows) => bridge.send('pterm:resize', { id, cols, rows }),
+      onTakeSize: (cols, rows) => bridge.send('pterm:takeSize', { id, cols, rows }),
       // The clipboard and the browser are this PC's whichever host the shell runs on.
       readClipboard: () => bridgeFor(LOCAL_HOST_KEY).invoke('clipboard:read'),
       writeClipboard: async (text) => (await bridgeFor(LOCAL_HOST_KEY).invoke('clipboard:write', text)).outcome,
@@ -229,18 +242,20 @@ export async function mountShell(
     terminalPrefs()
   )
 
-  const sink = (data: string): void => {
-    host.term.write(data)
+  const sink = (arrival: Arrival): void => {
+    if (typeof arrival === 'string') host.term.write(arrival)
+    else host.drawnAt(arrival)
   }
   sinks.set(stream, sink)
   const buffered = pending.get(stream)
   if (buffered) {
     pending.delete(stream)
-    for (const chunk of buffered) sink(chunk)
+    for (const arrival of buffered) sink(arrival)
   }
 
   const detachExit = bridge.on('pterm:exit', (payload) => {
     if (payload.id !== id) return
+    pane.ended = true
     host.term.options.cursorBlink = false
     host.term.options.disableStdin = true
     host.term.blur()
@@ -263,7 +278,8 @@ export async function mountShell(
       pending.delete(stream)
     },
     detachExit,
-    lost: false
+    lost: false,
+    ended: false
   }
   panes.set(key, pane)
   shellsChanged()
@@ -275,8 +291,16 @@ export function getShell(key: string, host: string = LOCAL_HOST_KEY): TerminalHo
   return panes.get(registryKey(key, host))?.host
 }
 
-/** Kills the shell for good, on the host it runs on. Called when its project's tab, or its own, closes. */
-export function disposeShell(key: string, host: string = LOCAL_HOST_KEY): Promise<void> {
+/** Whether the shell under `key` is drawn here and still runs. */
+export function shellRuns(key: string, host: string = LOCAL_HOST_KEY): boolean {
+  return panes.get(registryKey(key, host))?.ended === false
+}
+
+/**
+ * Lets go of the shell when its project's tab, or its own, closes, and ends it
+ * on the host it runs on, unless `keep` leaves it running there.
+ */
+export function disposeShell(key: string, host: string = LOCAL_HOST_KEY, keep = false): Promise<void> {
   const at = registryKey(key, host)
   const pane = panes.get(at)
   if (!pane) return Promise.resolve()
@@ -286,7 +310,7 @@ export function disposeShell(key: string, host: string = LOCAL_HOST_KEY): Promis
   pane.host.dispose()
   pane.element.remove()
   shellsChanged()
-  return bridgeFor(pane.on).invoke('pterm:close', { id: pane.id })
+  return bridgeFor(pane.on).invoke('pterm:close', { id: pane.id, ...(keep ? { keep } : {}) })
 }
 
 /**

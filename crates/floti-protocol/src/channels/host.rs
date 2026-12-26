@@ -45,11 +45,11 @@ request_channel! {
 request_channel! {
     /// The caller's device is quitting on purpose. With `end`, the running
     /// sessions it started end as a plain stop ends one: each row recorded
-    /// as exited and its whole process tree ended. Either way the plain
-    /// terminals it opened end, since a terminal has no row to come back to.
-    /// Sessions other devices started are left as they are. Answered once
-    /// the endings are under way; the host exits by itself once nothing
-    /// runs and no client is attached, when a desktop started it.
+    /// as exited and its whole process tree ended. So do the plain terminals
+    /// it opened, unless it is a phone. Without it both run on, for the device
+    /// to find when it is back. What other devices started is left as it is.
+    /// Answered once the endings are under way; the host exits by itself once
+    /// nothing runs and no client is attached, when a desktop started it.
     HostQuit = "host:quit", HostQuitRequest => ()
 }
 

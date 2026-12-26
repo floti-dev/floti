@@ -100,12 +100,18 @@ tools are in [AGENT-TOOLS.md](AGENT-TOOLS.md), plugins in
   what it holds, and the host offers those sessions back. Only a deliberate
   stop ends the keeper. Quitting a client ends the sessions it started only
   where its setting for that host says so; a crash ends nothing; stopping the
-  host ends every session. The plain terminals a computer opened end when its
-  Floti quits; one a phone opened runs until it is closed or its shell exits.
+  host ends every session. The plain terminals a computer opened go the way of
+  its sessions when its Floti quits: ended with them, or kept with them. One a
+  phone opened runs until it is closed or its shell exits.
   Every client can list, join and close every plain terminal (`pterm:list`,
   `server/features/terminals.rs`): its folder, shell, title, start, the device
   that opened it and the programs its shell runs, read from the process table
-  only while a client is subscribed. Floti's setting is `quitSessions`, kept in `desktop.db` keyed by host
+  only while a client is subscribed. The desktop lists them in the sessions
+  tree and names a terminal's tab by what runs in it (`app/plainTerminals.ts`).
+  A tab is saved with the host's id of its terminal and joins it again at the
+  next start, or goes when the host no longer has it. Closing a tab ends a
+  terminal this device opened and leaves one another device did running.
+  Floti's setting is `quitSessions`, kept in `desktop.db` keyed by host
   (this PC's is `local`, End when absent; a remote host's is its id, Keep when
   absent). Quitting with sessions it would end asks first: End sessions and quit, Quit and
   keep sessions running (this quit only, never written to the setting), or Cancel.
@@ -671,14 +677,19 @@ came to, through a relay (`pushRelay`) and the phone's push service.
   another client, and what other terminals report meanwhile is kept for when
   the session returns to them.
 - A client that opens a session's or plain terminal's stream with `follow`
-  (protocol 4.23; the desktop does not) is told where the terminal stands, in
+  (protocol 4.23; the desktop does) is told where the terminal stands, in
   order with its bytes: its size, its position in the output and whether this
   client answers the program's queries (`terminalState`). It may ask for the
   visible screen before the history, and may name the position it had: the host
   sends only what it missed when it still holds all of that, and a full redraw
   otherwise. It holds the last 256 KB of a followed terminal's output, in
   memory, and lets go of it when the size changes (`session/track.rs`); a
-  position means nothing to the host's next process.
+  position means nothing to the host's next process. The desktop's terminal has
+  the size it is told and no other, taken in order with the output: what fits
+  its pane is only reported (`drawnAt` in the renderer's `terminal.ts`). Another
+  device's size is drawn as it is, smaller where the pane has no room, with
+  "Fit here" to take it back (`session:takeSize`, given back when the tab
+  closes).
 - One client answers a program's queries (`answerer` in `session/live.rs`), as
   a second answer would be read as keys typed: a computer attached to type,
   else a phone attached to type. Computers that do not follow the terminal each

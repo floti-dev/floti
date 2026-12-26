@@ -1,8 +1,9 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bridge } from './bridge.testkit'
+import { bridge, tellGrid } from './bridge.testkit'
 import { FakeResizeObserver, layout, Terminal } from './terminal.testkit'
+import { findInFocusedTerminal } from '../terminal'
 import { TerminalTabPane } from './TerminalTabPane'
 import { disposeShell, getShell, terminalShellKey } from './pterms'
 
@@ -40,6 +41,51 @@ afterEach(async () => {
 })
 
 describe('TerminalTabPane', () => {
+  it('joins the terminal it names, and tells which it shows', async () => {
+    bridge.answer('pterm:open', ({ join }) => ({ id: join ?? 0, shell: 'bash', requested: null, problem: null }))
+    const opened = vi.fn()
+    render(<TerminalTabPane id={1} path={ALPHA} pterm={7} onOpened={opened} active windowsBuild={null} />)
+    await waitFor(() => expect(opened).toHaveBeenCalledWith(1, 7))
+    expect(bridge.invoked('pterm:open')).toEqual([expect.objectContaining({ join: 7, separate: true })])
+  })
+
+  it('says when another device has its size, and takes it back on Fit here', async () => {
+    const user = userEvent.setup()
+    const pane = document.body.appendChild(document.createElement('div'))
+    layout.set(pane, { width: 700, height: 350 })
+    const { container } = render(<TerminalTabPane id={1} path={ALPHA} active windowsBuild={null} />, { container: pane })
+    await waitFor(() => expect(getShell(terminalShellKey(1))).toBeDefined())
+    const id = nextId - 1
+    const told = (cols: number, rows: number) =>
+      act(() => tellGrid('pterm:data', id, { cols, rows, follow: { answers: true, fresh: false } }))
+    told(100, 20)
+    expect(container.querySelector('[data-terminal-elsewhere]')).toBeNull()
+    told(45, 20)
+    expect((await screen.findByRole('status')).textContent).toContain('Sized for another device')
+    await user.click(screen.getByRole('button', { name: 'Fit here' }))
+    expect(bridge.sent('pterm:takeSize')).toEqual([{ id, cols: 100, rows: 20 }])
+    expect(container.querySelector('[data-terminal-elsewhere]')).toBeNull()
+  })
+
+  it('opens the find bar on its terminal, and gives the keyboard back when it closes', async () => {
+    const user = userEvent.setup()
+    render(<TerminalTabPane id={1} path={ALPHA} active windowsBuild={null} />)
+    await waitFor(() => expect(getShell(terminalShellKey(1))).toBeDefined())
+    const term = getShell(terminalShellKey(1))!.term as unknown as Terminal
+    await waitFor(() => expect(document.activeElement).toBe(term.textarea))
+
+    act(() => expect(findInFocusedTerminal()).toBe(true))
+    expect(document.activeElement).toBe(screen.getByPlaceholderText('Find'))
+    // The keyboard is in the bar now: the key is the window's again.
+    expect(findInFocusedTerminal()).toBe(false)
+    await user.keyboard('{Escape}')
+    expect(screen.queryByPlaceholderText('Find')).toBeNull()
+    expect(document.activeElement).toBe(term.textarea)
+
+    term.screen('alternate')
+    expect(findInFocusedTerminal()).toBe(false)
+  })
+
   it('opens a separate shell in its folder and takes the caret when it is in front', async () => {
     const focus = vi.spyOn(Terminal.prototype, 'focus')
     render(<TerminalTabPane id={1} path={ALPHA} active windowsBuild={null} />)

@@ -40,6 +40,7 @@ export {
   type ConsoleFilter,
   type ConsolePanelProps
 } from './components/ConsolePanel'
+export { FindBar } from './components/FindBar'
 export {
   CodeEditor,
   type CodeEditorHandle,

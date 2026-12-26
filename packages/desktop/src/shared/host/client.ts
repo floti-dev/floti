@@ -12,6 +12,7 @@ import {
   type ProtocolVersion,
   type RestartState,
   type StreamChannels,
+  type TerminalState,
   type UpdateSide,
   type Welcome
 } from './protocol'
@@ -130,6 +131,12 @@ export interface HostSubscription {
 export interface StreamHandlers {
   /** Bytes from the host, in order and unread. */
   data: (bytes: Uint8Array) => void
+  /**
+   * Where a followed terminal stands, in order with its bytes: it holds for
+   * the bytes after it. Only a stream opened with `follow` hears it, from a
+   * host on protocol 4.23 or later.
+   */
+  state?: (state: TerminalState) => void
   /**
    * The host closed the stream (with its reason when it did not end normally,
    * such as refusing to open it), or the connection ended (`connectionEnded`,
@@ -524,6 +531,9 @@ class Connection implements HostConnection {
       }
       case 'streamData':
         return this.streamData(message.stream, message.data)
+      case 'terminalState':
+        this.streams.get(message.stream)?.handlers.state?.(message)
+        return
       case 'streamCredit': {
         const open = this.streams.get(message.stream)
         if (open === undefined) return

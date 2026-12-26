@@ -39,11 +39,11 @@ use floti_protocol::channels::plugins::{
     PluginAddRequest, PluginServiceState, PluginsAdd, PluginsList, SecretInput, SecretsSave,
 };
 use floti_protocol::channels::sessions::{
-    CloseSessionRequest, HistoryRefresh, LaunchSessionRequest, ProfileDelete, ProfileExport,
-    ProfileImport, ProfileList, ProfilePin, ProfileSave, ProfilesChanged, PtermExit, PtermExited,
-    PtermOpen, PtermOpenRequest, PtermStreamOpen, RestoreSessionsRequest, SessionClose,
-    SessionExit, SessionLaunch, SessionList, SessionRestorable, SessionRestore, SessionStart,
-    SessionToRestore, StartSessionRequest,
+    CloseSessionRequest, HistoryRefresh, LaunchSessionRequest, PlainTerminal, ProfileDelete,
+    ProfileExport, ProfileImport, ProfileList, ProfilePin, ProfileSave, ProfilesChanged, PtermExit,
+    PtermExited, PtermList, PtermOpen, PtermOpenRequest, PtermStreamOpen, RestoreSessionsRequest,
+    SessionClose, SessionExit, SessionLaunch, SessionList, SessionRestorable, SessionRestore,
+    SessionStart, SessionToRestore, StartSessionRequest,
 };
 use floti_protocol::channels::workspace;
 use floti_protocol::message::ErrorCode;
@@ -1306,7 +1306,7 @@ async fn a_deliberate_quit_ends_only_what_the_quitting_device_started() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_deliberate_quit_that_keeps_its_sessions_ends_only_its_terminals() {
+async fn a_deliberate_quit_that_keeps_its_sessions_keeps_its_terminals() {
     let dirs = TestDirs::new();
     let agent = fake_agent!(&dirs);
     let endpoint = dirs.endpoint();
@@ -1327,14 +1327,15 @@ async fn a_deliberate_quit_that_keeps_its_sessions_ends_only_its_terminals() {
         })
         .await
         .unwrap();
-    client.subscribe_quietly(1, PtermExit::NAME).await;
     client
         .request::<HostQuit>(&HostQuitRequest { end: false })
         .await
         .unwrap();
-    client
-        .event_on::<PtermExited>(1, "the terminal ending", |exited| exited.id == terminal.id)
-        .await;
+    let open: Vec<PlainTerminal> = match client.subscribe_on(1, PtermList::NAME).await {
+        Message::Snapshot(snapshot) => from_payload(&snapshot.state).unwrap(),
+        other => panic!("the list has a snapshot: {other:?}"),
+    };
+    assert_eq!(open.iter().map(|t| t.id).collect::<Vec<_>>(), [terminal.id]);
 
     let listed = client.request::<SessionList>(&()).await.unwrap();
     assert_eq!(listed.iter().map(id_of).collect::<Vec<_>>(), [session.id]);

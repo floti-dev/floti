@@ -516,6 +516,8 @@ describe('settings', () => {
           panes: [
             { kind: 'session', id: 5 },
             { kind: 'session', id: 5, host: 'h-build' },
+            { kind: 'terminal', id: 1, path: 'C:\\a', pterm: 3 },
+            { kind: 'terminal', id: 2, path: '/a', pterm: 3, host: 'h-build' },
             { kind: 'project', path: '/srv/app', host: 'h-build' },
             { kind: 'file', root: '/srv/app', path: '/srv/app/README.md', host: 'h-build' },
             { kind: 'plugin', plugin: 'sample', tab: 'detail', params: {}, title: null, host: 'h-build' }
@@ -903,7 +905,10 @@ describe('settings validation', () => {
         { root: { activeId: null }, focused: 0 },
         // A kind this build does not have, which is the shape a renamed pane
         // would arrive in.
-        { root: { panes: [{ kind: 'terminal' }], activeId: null }, focused: 0 },
+        { root: { panes: [{ kind: 'renamed' }], activeId: null }, focused: 0 },
+        // A terminal is written down with its folder and its host's id for it.
+        { root: { panes: [{ kind: 'terminal', id: 1, path: 'C:\\a' }], activeId: null }, focused: 0 },
+        { root: { panes: [{ kind: 'terminal', id: 1, pterm: 2 }], activeId: null }, focused: 0 },
         // A session is written down by its row id, and only by one; browser
         // tabs and the restore offer never are. See `SavedPane`.
         { root: { panes: [{ kind: 'session' }], activeId: null }, focused: 0 },

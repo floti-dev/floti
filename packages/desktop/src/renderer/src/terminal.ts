@@ -5,11 +5,14 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import { SerializeAddon } from '@xterm/addon-serialize'
 import '@xterm/xterm/css/xterm.css'
 import { isMac } from '@floti/ui'
+import type { TerminalGrid } from '../../shared/host/streams'
 import type { ClipboardRead, ClipboardWriteOutcome } from '../../shared/ipc'
 import type { TermCreateOptions } from '../../shared/protocol'
 import { copyToClipboard, readForPaste } from './clipboardNotice'
 import { attachProgramClipboard } from './programClipboard'
 import { attachLinks } from './terminalLinks'
+import { answerNothingWhile } from './terminalAnswers'
+import { createTerminalFind, type TerminalFind } from './terminalFind'
 import './terminalText.css'
 
 /**
@@ -111,7 +114,7 @@ export function terminalFontStack(family: string | null): string {
 export function applyPrefs(host: TerminalHost, prefs: TerminalPrefs): void {
   const options = host.term.options
   options.fontFamily = prefs.fontFamily
-  options.fontSize = prefs.fontSize
+  host.setFontSize(prefs.fontSize)
   options.cursorStyle = prefs.cursorStyle
   // A terminal whose process has ended had its cursor stopped and its input
   // disabled deliberately (TerminalPane, pterms.ts). A settings change must not
@@ -205,6 +208,20 @@ function visibleLines(term: Terminal): string[] {
   return lines
 }
 
+/** A terminal's size in cells. */
+type Grid = Pick<TerminalGrid, 'cols' | 'rows'>
+const sameGrid = (a: Grid, b: Grid): boolean => a.cols === b.cols && a.rows === b.rows
+
+/**
+ * How long the host has to give a terminal the size it reported before the
+ * size it has is taken for another device's. Until then the difference is the
+ * report on its way.
+ */
+const ANSWER_MS = 600
+
+/** The smallest letters another device's size is drawn in, in px. */
+const SMALLEST_LETTERS = 5
+
 export interface WheelRecord {
   deltaY: number
   deltaMode: number
@@ -225,14 +242,31 @@ export interface TerminalHost {
   /** Re-measure against the container. Call after the pane becomes visible. */
   refit: () => void
   /**
-   * What is written next was drawn for a terminal of `cols` by `rows`. A pane
-   * that is hidden cannot be measured, so it takes that size until it is shown
-   * and fitted: a TUI places its rows by the size it was told, and read at any
-   * other they wrap and land on each other, and nothing draws them again when
-   * the pane turns out to be the size the program had all along. A pane that
-   * is on screen keeps its own size, which its program is told.
+   * What is written next was drawn for a terminal of this size. A TUI places
+   * its rows by the size it was told, and read at any other they wrap and land
+   * on each other.
+   *
+   * Where the host says the size in order with the output (`grid.follow`), the
+   * terminal has that size and no other, on screen or not: what fits its pane
+   * is only reported, and drawn once the host says so. A size another device
+   * asked for is drawn as it is, in smaller letters where the pane has no room
+   * for it (`elsewhere`).
+   *
+   * An older host says it once, ahead of the redraw. Then a pane that is
+   * hidden, and so cannot be measured, takes it until it is shown and fitted;
+   * one on screen keeps its own size, which its program is told.
    */
-  drawnAt: (cols: number, rows: number) => void
+  drawnAt: (grid: TerminalGrid) => void
+  /** Whether the terminal has another device's size rather than the one that fits its pane. */
+  elsewhere: () => boolean
+  /** Calls `listener` whenever `elsewhere` changes; returns the stop. */
+  onElsewhere: (listener: () => void) => () => void
+  /** Finding text in what the terminal keeps. */
+  find: TerminalFind
+  /** Asks for the size that fits the pane, whoever has it now. */
+  takeSize: () => void
+  /** The size the letters are drawn at where they need not be smaller. Fit again after it. */
+  setFontSize: (size: number) => void
   /**
    * Throws away the WebGL glyph atlas and draws the whole screen again from
    * the buffer. Nothing on the DOM renderer, which keeps no atlas. See
@@ -315,6 +349,8 @@ export interface TerminalHooks {
   /** Host -> pty. Everything the user types funnels through here. */
   onInput: (data: string) => void
   onResize: (cols: number, rows: number) => void
+  /** The user takes the size back from another device (`takeSize`). */
+  onTakeSize?: (cols: number, rows: number) => void
   /** `clipboard:read` and `clipboard:write`: a refusal is said in the pane. */
   readClipboard: () => Promise<ClipboardRead>
   writeClipboard: (text: string) => Promise<ClipboardWriteOutcome>
@@ -521,15 +557,110 @@ export function createTerminal(
    * problem - every pixel of a window drag would be a SIGWINCH, and Claude
    * Code repaints on each one.
    */
-  let reported: { cols: number; rows: number } | null = null
+  let reported: Grid | null = null
+  /** The size the host says the terminal has, from one that says it in order with the output. */
+  let told: Grid | null = null
+  /** The size that fits the pane, as it was last measured on screen. */
+  let own: Grid | null = null
+  let fontSize = prefs.fontSize
+  /** Set while the host may still answer the size reported last. */
+  let answering: ReturnType<typeof setTimeout> | null = null
+  /** Whether the pane has been off screen since it was last fitted. */
+  let behind = false
+  let away = false
+  const awayListeners = new Set<() => void>()
+
+  const drawLettersAt = (size: number): void => {
+    if (term.options.fontSize !== size) term.options.fontSize = size
+  }
+  /** The largest letters at which the size the terminal has fits the pane. */
+  const lettersToFit = (has: Grid, fits: Grid): void => {
+    let size = Math.floor(fontSize * Math.min(1, fits.cols / has.cols, fits.rows / has.rows))
+    for (; size > SMALLEST_LETTERS; size--) {
+      drawLettersAt(size)
+      const room = fit?.proposeDimensions()
+      if (room === undefined || (room.cols >= has.cols && room.rows >= has.rows)) return
+    }
+    drawLettersAt(SMALLEST_LETTERS)
+  }
+  /** Settles whose size the terminal has, and how large its letters are for it. */
+  const settle = (): void => {
+    if (told === null || own === null) return
+    const now = answering === null && !sameGrid(told, own)
+    if (shown()) {
+      if (now) lettersToFit(told, own)
+      else drawLettersAt(fontSize)
+    }
+    if (now === away) return
+    away = now
+    for (const listener of [...awayListeners]) listener()
+  }
+  const awaitAnswer = (): void => {
+    if (answering !== null) clearTimeout(answering)
+    answering = setTimeout(() => {
+      answering = null
+      settle()
+    }, ANSWER_MS)
+  }
+
   const applyFit = (): void => {
-    if (!fit || !shown()) return
+    if (!fit) return
+    if (!shown()) {
+      behind = true
+      return
+    }
     // The renderer first: the cell it draws is what the fit divides by.
     drawWithWebgl()
-    fit.fit()
-    if (reported?.cols === term.cols && reported.rows === term.rows) return
-    reported = { cols: term.cols, rows: term.rows }
-    hooks.onResize(term.cols, term.rows)
+    if (told === null) {
+      fit.fit()
+      own = { cols: term.cols, rows: term.rows }
+    } else {
+      // Measured at the letters' own size, whatever they are drawn at.
+      drawLettersAt(fontSize)
+      own = fit.proposeDimensions() ?? own
+    }
+    if (own === null) return
+    // Brought back on screen, the pane says its size again if the terminal has another.
+    const again = behind && told !== null && !sameGrid(told, own)
+    behind = false
+    if (again || reported === null || !sameGrid(reported, own)) {
+      reported = own
+      if (told !== null && !sameGrid(told, own)) awaitAnswer()
+      hooks.onResize(own.cols, own.rows)
+    }
+    settle()
+  }
+
+  const find = createTerminalFind(term)
+  let disposed = false
+  /** Whether the host has another terminal answer what the program asks. */
+  let mute = false
+  const answers = answerNothingWhile(term, () => mute)
+  const drawnAt = ({ cols, rows, follow }: TerminalGrid): void => {
+    if (follow === undefined) {
+      if (shown()) return
+      term.resize(cols, rows)
+      // Shown again, the pane says its own size, whether or not it had said it before.
+      reported = null
+      return
+    }
+    // xterm reads what it is given later than it is given it, so the size
+    // changes once it has read all that came before.
+    term.write('', () => {
+      if (disposed) return
+      mute = !follow.answers
+      // Emptied first, so that nothing about to be drawn over is laid out again.
+      if (follow.fresh) term.reset()
+      if (term.cols !== cols || term.rows !== rows) term.resize(cols, rows)
+      // The size said here may still be on its way: the terminal said it before the host could hear.
+      if (told === null && own !== null && !sameGrid(own, { cols, rows })) awaitAnswer()
+      told = { cols, rows }
+      if (own !== null && sameGrid(told, own) && answering !== null) {
+        clearTimeout(answering)
+        answering = null
+      }
+      settle()
+    })
   }
 
   let observer: ResizeObserver | null = null
@@ -579,11 +710,23 @@ export function createTerminal(
     element: container,
     lastWheel: () => wheel,
     refit: applyFit,
-    drawnAt: (cols, rows) => {
-      if (shown()) return
-      term.resize(cols, rows)
-      // Shown again, the pane says its own size, whether or not it had said it before.
-      reported = null
+    drawnAt,
+    elsewhere: () => away,
+    onElsewhere: (listener) => {
+      awayListeners.add(listener)
+      return () => awayListeners.delete(listener)
+    },
+    find,
+    takeSize: () => {
+      if (own === null) return
+      reported = own
+      awaitAnswer()
+      hooks.onTakeSize?.(own.cols, own.rows)
+      settle()
+    },
+    setFontSize: (size) => {
+      fontSize = size
+      drawLettersAt(size)
     },
     repaint: () => {
       if (renderer.webgl === null) return
@@ -591,6 +734,11 @@ export function createTerminal(
       term.refresh(0, term.rows - 1)
     },
     dispose: () => {
+      disposed = true
+      if (answering !== null) clearTimeout(answering)
+      awayListeners.clear()
+      answers.dispose()
+      find.dispose()
       liveTerminals.delete(host)
       webglHolders.delete(webglHolder)
       observer?.disconnect()
@@ -639,6 +787,17 @@ function isKey(e: KeyboardEvent, code: keyof typeof VIRTUAL_KEY): boolean {
  * keystroke drops a stale selection - otherwise a selection made minutes ago
  * would silently swallow the next Ctrl-C.
  */
+/**
+ * Opens the find bar of the terminal that has the keyboard. False when none
+ * has, or the one that has it keeps no history to search (`TerminalFind.open`).
+ */
+export function findInFocusedTerminal(): boolean {
+  for (const host of liveTerminals) {
+    if (host.term.textarea !== undefined && host.term.textarea === document.activeElement) return host.find.open()
+  }
+  return false
+}
+
 function attachKeyBindings(term: Terminal, container: HTMLElement, hooks: TerminalHooks): void {
   const mac = isMac()
   // The selection is read before the first await: the Ctrl+C branch clears it

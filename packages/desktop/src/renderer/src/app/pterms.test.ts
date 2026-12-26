@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bridge } from './bridge.testkit'
+import { bridge, tellGrid } from './bridge.testkit'
 import { FakeResizeObserver, layout, type Terminal } from './terminal.testkit'
 import { disposeShell, getShell, mountShell, terminalShellKey } from './pterms'
 
@@ -97,6 +97,30 @@ describe('project shells', () => {
 })
 
 describe('terminal tabs', () => {
+  it('take the size their host says in its place among the output, from before they were drawn', async () => {
+    const drawn: string[] = []
+    const { Terminal: Fake } = await import('./terminal.testkit')
+    const write = Fake.prototype.write
+    vi.spyOn(Fake.prototype, 'write').mockImplementation(function (this: Terminal, data: string, read?: () => void) {
+      if (data !== '') drawn.push(`${data} at ${String(this.cols)}x${String(this.rows)}`)
+      write.call(this, data, read)
+    })
+    const told = (cols: number, rows: number) =>
+      tellGrid('pterm:data', 31, { cols, rows, follow: { answers: true, fresh: false } })
+    bridge.answer('pterm:open', () => {
+      told(45, 50)
+      bridge.emit('pterm:data', { id: 31, data: 'phone' })
+      return { id: 31, shell: 'bash', requested: null, problem: null }
+    })
+    await mountShell(ALPHA, box(), { ...OPTS, key: terminalShellKey(3), join: 31 })
+    told(100, 20)
+    bridge.emit('pterm:data', { id: 31, data: 'here' })
+    expect(drawn).toEqual(['phone at 45x50', 'here at 100x20'])
+
+    await disposeShell(terminalShellKey(3), undefined, true)
+    expect(bridge.invoked('pterm:close')).toEqual([{ id: 31, keep: true }])
+  })
+
   it('get a shell each, separate from the project’s, and end with their tab alone', async () => {
     let next = 20
     bridge.answer('pterm:open', () => ({ id: next++, shell: 'C:\\Shells\\pwsh.exe', requested: null, problem: null }))

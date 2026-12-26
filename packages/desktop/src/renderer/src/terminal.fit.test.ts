@@ -23,6 +23,12 @@ vi.mock('@xterm/xterm', () => {
     rows: number
     options: Record<string, unknown>
     unicode = { activeVersion: '' }
+    buffer = { active: { type: 'normal' }, onBufferChange: () => ({ dispose: () => undefined }) }
+    parser = {
+      registerCsiHandler: () => ({ dispose: () => undefined }),
+      registerDcsHandler: () => ({ dispose: () => undefined }),
+      registerOscHandler: () => ({ dispose: () => undefined })
+    }
     constructor(options: { cols: number; rows: number }) {
       this.cols = options.cols
       this.rows = options.rows

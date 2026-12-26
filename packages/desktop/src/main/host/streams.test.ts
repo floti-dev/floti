@@ -85,3 +85,55 @@ describe('terminal streams to the local host', () => {
     expect(w.connection.streamsFor('session:data', 1)[0]?.closed).toBe(true)
   })
 })
+
+describe('a terminal whose host says its size in order', () => {
+  function following(minor = 23) {
+    const connection = new FakeConnection(['terminal'], { major: 4, minor })
+    const heard: string[] = []
+    const asked: number[] = []
+    const streams = createTerminalStreams({
+      connection: () => connection.asConnection(),
+      deliver: (_channel, _id, data) => heard.push(data),
+      sized: (_channel, _id, { cols, rows, follow }) =>
+        heard.push(`${String(cols)}x${String(rows)}${follow?.fresh === true ? ' fresh' : ''}${follow?.answers === true ? ' answers' : ''}`),
+      grid: (_connection, _channel, id) => {
+        asked.push(id)
+        return Promise.resolve({ cols: 1, rows: 1 })
+      },
+      closed: () => undefined,
+      log: () => undefined
+    })
+    streams.open('session:data', 1)
+    return { heard, asked, stream: connection.streamsFor('session:data', 1)[0]! }
+  }
+
+  it('is told each size where it changes among the output, and answers nothing in a redraw', () => {
+    const { heard, asked, stream } = following()
+    expect(stream.params).toEqual({ id: 1, follow: {} })
+    stream.state({ cols: 100, rows: 30, fill: { kind: 'whole', bytes: 6 } })
+    stream.send('red')
+    // The redraw ends inside a chunk that goes on with what the program wrote since.
+    stream.send('rawlive')
+    stream.state({ cols: 45, rows: 50 })
+    stream.send('narrow')
+    stream.state({ cols: 45, rows: 50, answers: false })
+    expect(heard).toEqual(['100x30 fresh', 'red', 'raw', '100x30 answers', 'live', '45x50 answers', 'narrow', '45x50'])
+    expect(asked).toEqual([])
+  })
+
+  it('begins a character anew with a redraw that cuts one short', () => {
+    const { heard, stream } = following()
+    stream.state({ cols: 100, rows: 30 })
+    stream.send(new Uint8Array([0xe2, 0x82]))
+    stream.state({ cols: 100, rows: 30, fill: { kind: 'whole', bytes: 2 } })
+    stream.send('ok')
+    expect(heard.join('|')).not.toContain('\ufffd')
+  })
+
+  it('is asked its size once by a host that says none', async () => {
+    const { asked, stream } = following(22)
+    expect(stream.params).toEqual({ id: 1 })
+    expect(asked).toEqual([1])
+    await Promise.resolve()
+  })
+})

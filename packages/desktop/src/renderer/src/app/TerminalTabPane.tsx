@@ -1,6 +1,8 @@
 import type { JSX } from 'react'
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ShellLostBar } from '@floti/ui'
+import type { TerminalHost } from '../terminal'
+import { TerminalBars } from './TerminalBars'
 import { estimateGrid } from './terminals'
 import { getShell, mountShell, onShellsChange, reopenShell, shellLost, terminalShellKey } from './pterms'
 import { LOCAL_HOST_KEY } from '@floti/core/types'
@@ -11,6 +13,10 @@ export interface TerminalTabPaneProps {
   id: number
   /** The folder the shell opens in. */
   path: string
+  /** The host's id of the terminal the tab shows, once it has one: joined rather than opened. */
+  pterm?: number | undefined
+  /** The tab shows this terminal of the host's from now on. */
+  onOpened?: (id: number, pterm: number) => void
   /** Whether this is the tab the user is looking at. */
   active: boolean
   windowsBuild: number | null
@@ -21,12 +27,13 @@ export interface TerminalTabPaneProps {
 }
 
 /**
- * A terminal tab: a plain shell in a folder, with no `claude` in it.
+ * A terminal tab: a plain shell in a folder, with no `claude` in it: a new
+ * one, or one that is open on the host already, from this device or another.
  *
  * The shell is a project shell's sibling rather than a session - no row, no
  * history, no notification (see main/pterm.ts) - opened `separate` so a second
  * terminal tab on one folder is a second shell. It lives in pterms.ts and
- * outlives this component; closing the tab is what ends it (`App.tsx`).
+ * outlives this component; what closing the tab does to it is `App.tsx`'s.
  *
  * Drawn the way a session's terminal is (`TerminalPane`): edge to edge in its
  * pane's body, on the terminal's own fixed ground, with no chrome of its own.
@@ -36,12 +43,20 @@ export interface TerminalTabPaneProps {
 export function TerminalTabPane({
   id,
   path,
+  pterm,
+  onOpened,
   active,
   windowsBuild,
   host = LOCAL_HOST_KEY,
   hostName = LOCAL_HOST_NAME
 }: TerminalTabPaneProps): JSX.Element {
   const boxRef = useRef<HTMLDivElement>(null)
+  const [mounted, setMounted] = useState<TerminalHost | null>(null)
+  // Read as the shell mounts: a tab is told its terminal's id once, by its own opening.
+  const latest = useRef({ pterm, onOpened })
+  useLayoutEffect(() => {
+    latest.current = { pterm, onOpened }
+  })
   const key = terminalShellKey(id)
   const lost = useSyncExternalStore(onShellsChange, () => shellLost(key, host))
 
@@ -49,13 +64,28 @@ export function TerminalTabPane({
     const box = boxRef.current
     if (!box) return
     const grid = estimateGrid(box)
-    void mountShell(path, box, {
+    let shown = true
+    const { pterm: join } = latest.current
+    mountShell(path, box, {
+      ...(join === undefined ? {} : { join }),
       windowsBuild,
       cols: grid.cols,
       rows: grid.rows,
       key: terminalShellKey(id),
       host
-    })
+    }).then(
+      (opened) => {
+        if (opened === null || !shown) return
+        setMounted(opened.host)
+        latest.current.onOpened?.(id, opened.id)
+      },
+      // A terminal that is gone has its tab closed by the host's list, and one
+      // that could not open says why in the log.
+      (error: unknown) => console.warn(`terminal: ${(error as Error).message}`)
+    )
+    return () => {
+      shown = false
+    }
   }, [id, path, windowsBuild, host])
 
   // Hidden, its box was 0x0 and every resize in the meantime was skipped.
@@ -72,9 +102,12 @@ export function TerminalTabPane({
     if (!box) return
     const grid = estimateGrid(box)
     void reopenShell(path, box, { windowsBuild, cols: grid.cols, rows: grid.rows, key, host }).then((opened) => {
-      if (opened !== null && active) opened.host.term.focus()
+      if (opened === null) return
+      setMounted(opened.host)
+      latest.current.onOpened?.(id, opened.id)
+      if (active) opened.host.term.focus()
     })
-  }, [path, windowsBuild, key, active, host])
+  }, [id, path, windowsBuild, key, active, host])
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-terminal" data-terminal-tab={id}>
@@ -83,9 +116,10 @@ export function TerminalTabPane({
           reason `TerminalPane` gives: xterm measures that container's box. */}
       <div
         data-terminal-lost={lost ? true : undefined}
-        className={lost ? 'min-h-0 flex-1 p-2.5 opacity-60' : 'min-h-0 flex-1 p-2.5'}
+        className={lost ? 'relative min-h-0 flex-1 p-2.5 opacity-60' : 'relative min-h-0 flex-1 p-2.5'}
       >
         <div ref={boxRef} className="h-full w-full" />
+        <TerminalBars host={mounted} />
       </div>
     </div>
   )
