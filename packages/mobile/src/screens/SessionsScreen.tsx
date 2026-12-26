@@ -9,6 +9,7 @@ import { Search } from '../components/Search'
 import { ScanCode } from '../components/ScanCode'
 import { SessionRow } from '../components/SessionRow'
 import { Text } from '../components/Text'
+import { TerminalRow } from '../terminals/TerminalRow'
 import { TryAgain } from '../components/TryAgain'
 import { useHosts, useHostsNow, useNow } from '../hosts'
 import { awayOf, clockTime, finding, homeOf, isLive, type HomeRow, type HomeSection } from '../hosts/home'
@@ -22,7 +23,7 @@ import { useAppNavigation } from '../navigation/types'
 /** How often the times on the page move. */
 const TICK = 15_000
 
-/** The home: every session on every host, those that need the user first. */
+/** The home: every session and plain terminal on every host, the sessions that need the user first. */
 export function SessionsScreen() {
   const styles = useStyles()
   const { colors } = useTheme()
@@ -34,8 +35,8 @@ export function SessionsScreen() {
   const all = useMemo(() => homeOf(hostsNow), [hostsNow])
   const home = useMemo(() => (searching ? homeOf(finding(hostsNow, typed)) : all), [hostsNow, typed, searching, all])
   // One whose only find is among those that need the user has nothing more to show.
-  const shown = searching ? home.hosts.filter((section) => section.rows.length > 0) : home.hosts
-  const any = hostsNow.some(({ sessions }) => sessions.list.length > 0)
+  const shown = searching ? home.hosts.filter((section) => section.rows.length + section.terminals.length > 0) : home.hosts
+  const any = hostsNow.some(({ sessions, terminals }) => sessions.list.length + terminals.list.length > 0)
   const [pulled, setPulled] = useState(false)
   const connecting = hostsNow.some(({ state }) => state.state === 'connecting')
   const names = useMemo(() => backendNames(hostsNow.map(({ state }) => state)), [hostsNow])
@@ -106,16 +107,21 @@ export function SessionsScreen() {
           mark={<HostRing state={section.now.state} />}
         >
           {!all.noNetwork && <Away section={section} now={now} />}
-          <Sessions section={section}>{rows(section.rows, false)}</Sessions>
+          <Sessions section={section}>
+            {rows(section.rows, false)}
+            {section.terminals.map((row) => (
+              <TerminalRow key={`${row.terminal.id}/${row.terminal.startedAtMs}`} row={row} />
+            ))}
+          </Sessions>
         </Section>
       ))}
     </TabPage>
   )
 }
 
-function Sessions({ section: { now, rows }, children }: { section: HomeSection; children: React.ReactNode }) {
+function Sessions({ section: { now, rows, terminals }, children }: { section: HomeSection; children: React.ReactNode }) {
   const styles = useStyles()
-  if (rows.length > 0) return <Island>{children}</Island>
+  if (rows.length + terminals.length > 0) return <Island>{children}</Island>
   // Not told on this connection: there may be some.
   if (!isLive(now)) return null
   const waiting = now.sessions.list.length > 0
@@ -133,11 +139,11 @@ function Away({ section: { now: host }, now }: { section: HomeSection; now: numb
   const styles = useStyles()
   const navigation = useAppNavigation()
   const runtime = useHosts().get(host.host.id)
-  const { state, sessions } = host
+  const { state, sessions, terminals } = host
   if (isLive(host)) return null
   const known = sessions.asOf !== null
   // An empty list has nothing under it to date.
-  const from = sessions.asOf === null || sessions.list.length === 0 ? '' : ` Last updated ${clockTime(sessions.asOf, now)}.`
+  const from = sessions.asOf === null || sessions.list.length + terminals.list.length === 0 ? '' : ` Last updated ${clockTime(sessions.asOf, now)}.`
   const away = awayOf(state)
   if (!away) {
     const online = state.state === 'online'

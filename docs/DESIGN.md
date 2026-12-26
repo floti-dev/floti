@@ -1723,14 +1723,25 @@ control is written; a component gets them through `makeStyles`.
   coming or being moved is not taken. One whose turn is over while a background
   task runs is idle, its ring open, wherever its state shows. A row whose host is
   away is at half strength and says no state: what is not live never looks live.
-- **Find session** stands over the list while there is a session. It keeps the rows
-  whose name, title, folder, branch or computer holds every word typed.
+- **A plain terminal's row** stands after its computer's sessions, under the terminal
+  glyph, with no state: what runs in it, by the title that gave or else its name,
+  or its shell at the prompt, over its folder. One that was opened on the phone and
+  exited since says `exited` at the right until it has been looked at.
+- **Find session** stands over the list while there is a session or a terminal. It
+  keeps the rows whose name, title, folder, branch or computer holds every word
+  typed.
 - **A host that is away** reads Reconnecting… with a turning ring while it is
   tried, and has Try again in the ring's place once nothing has been under way
   for a second. What says so keeps its height between the two.
 - **A session's header** is one row: Back, its title over its state, program and
   computer, Chat and Terminal as two glyphs, and its menu. A command has no chat
   and no such choice.
+- **A plain terminal's page** is a session's terminal with its name over its folder
+  and computer, and no chat, agents or message box. Its menu has Close terminal,
+  which asks first only while something runs in it.
+- **New session** has Session and Terminal side by side at its top. A terminal has
+  the computer, the folder and the shell, which is the computer's own choice until
+  another is made.
 - **A session's agents** are one line of 46 on the top edge of the sheet at its
   foot, over the keys in its terminal and over the message box in its chat. It is
   there only while someone runs beside the session: who started it, who it

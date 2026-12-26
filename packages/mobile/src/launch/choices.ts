@@ -3,10 +3,12 @@ import type {
   AgentsListing,
   BackendDescriptor,
   CachedProject,
+  DetectedShell,
   Profile,
   Project,
   Welcome
 } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
+import { programName } from '../../../core/src/terminalTitle'
 import { folderName } from '../hosts/home'
 import type { HostRuntime } from '../runtime/types'
 
@@ -25,7 +27,9 @@ export interface Role {
   readonly runs: AgentSummary | null
 }
 
-/** What a host offers a new session. */
+export type Shell = Pick<DetectedShell, 'path' | 'label'>
+
+/** What a host offers a new session or terminal. */
 export interface Choices {
   /** Those worked in last come first. */
   readonly folders: readonly Folder[]
@@ -35,6 +39,10 @@ export interface Choices {
   readonly programs: readonly BackendDescriptor[]
   /** The one a start that names none runs on, or null where the host does not say. */
   readonly startsOn: string | null
+  /** The shells a plain terminal can run there. */
+  readonly shells: readonly Shell[]
+  /** The one it runs where none is named, or null where the host did not say. */
+  readonly shell: string | null
   /** The user's home folder there, or null where it could not be read. */
   readonly home: string | null
 }
@@ -43,11 +51,12 @@ type Asked = Pick<HostRuntime, 'request'>
 
 /** Asks a host for what it offers. Rejects with `RequestFailed`. */
 export async function readChoices(host: Asked, welcome: Welcome): Promise<Choices> {
-  const [listing, profiles, projects, worked, home] = await Promise.all([
+  const [listing, profiles, projects, worked, shells, home] = await Promise.all([
     host.request('agents:list', null),
     host.request('profile:list', null),
     host.request('discovery:cached', null),
     readWorked(host),
+    readShells(host),
     // Without it paths are shown whole.
     host.request('app:info', null).then(
       (info) => info.home,
@@ -60,8 +69,24 @@ export async function readChoices(host: Asked, welcome: Welcome): Promise<Choice
     profiles: inOrder(profiles),
     programs: programsOf(listing, welcome),
     startsOn: listing.startsOn ?? null,
+    ...shells,
     home
   }
+}
+
+/** The shells a host found, with the one its settings choose, which it may not have looked for. A session starts without them. */
+async function readShells(host: Asked): Promise<Pick<Choices, 'shells' | 'shell'>> {
+  const [found, chosen] = await Promise.all([
+    host.request('pterm:shells', null).catch(() => []),
+    host.request('settings:read', null).then(
+      ({ terminalShell }) => terminalShell,
+      () => null
+    )
+  ])
+  if (chosen === null) return { shells: found, shell: found[0]?.path ?? null }
+  const listed = found.find(({ path }) => sameCase(path) === sameCase(chosen))
+  if (listed) return { shells: found, shell: listed.path }
+  return { shells: [{ path: chosen, label: programName(chosen) }, ...found], shell: chosen }
 }
 
 /** Has a host look for its projects again: what it answers at first is from its last look. */

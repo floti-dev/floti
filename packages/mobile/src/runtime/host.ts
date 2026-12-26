@@ -1,6 +1,7 @@
 import type {
   LiveSession,
   NotifyLevel,
+  PlainTerminal,
   RouteAddress,
   RouteState,
   SessionActivityState,
@@ -15,6 +16,7 @@ import { waitAfter } from './retries'
 import { clockAhead, sessionsOf } from './sessions'
 import { inFull, type StepTimes, type Tried } from './steps'
 import { Cell } from './store'
+import { TerminalList } from './terminals'
 import {
   type ChannelListener,
   type EventChannel,
@@ -24,6 +26,7 @@ import {
   type HostRuntime,
   type HostSessions,
   type HostState,
+  type HostTerminals,
   type KeyFailure,
   type KeyOf,
   RequestFailed,
@@ -59,6 +62,7 @@ export class OneHost implements HostRuntime {
   readonly sessions: Cell<HostSessions>
   readonly tried = new Cell<Tried | null>(null)
   readonly route = new Cell<RouteState | null>(null)
+  readonly #terminals = new TerminalList()
   readonly #ports: Ports
   readonly #channels = new Channels()
   readonly #connector: Connector
@@ -144,6 +148,7 @@ export class OneHost implements HostRuntime {
         this.#opening = { link, steps: link.steps(), since: ports.clock.now(), listed: null }
         this.#limit()
         this.#followSessions()
+        this.#followTerminals()
         this.#followRoute()
         this.#list()
         this.register()
@@ -154,6 +159,10 @@ export class OneHost implements HostRuntime {
 
   get state(): Store<HostState> {
     return this.#connector.state
+  }
+
+  get terminals(): Store<HostTerminals> {
+    return this.#terminals.shown
   }
 
   get saved(): SavedHost {
@@ -190,6 +199,7 @@ export class OneHost implements HostRuntime {
     if (this.#known) this.#known = { ...this.#known, route: null }
     this.#connector.startOver()
     // Another computer's screens are not this one's.
+    this.#terminals.startOver()
     this.#ports.letGoTerminals(this.id)
   }
 
@@ -199,6 +209,7 @@ export class OneHost implements HostRuntime {
     this.host.set({ id, name, door: code.door })
     this.#code = code
     this.#connector.startOver()
+    this.#terminals.startOver()
     this.#ports.letGoTerminals(this.id)
   }
 
@@ -296,6 +307,15 @@ export class OneHost implements HostRuntime {
     return this.#change('session:setNotify', { session: sessionId, level })
   }
 
+  holdTerminal(terminal: PlainTerminal): () => void {
+    return this.#terminals.hold(terminal)
+  }
+
+  async closeTerminal(terminal: PlainTerminal): Promise<void> {
+    await this.request('pterm:close', { id: terminal.id })
+    this.#terminals.closed(terminal)
+  }
+
   /** Changes a session, which shows at once, and lists them again. */
   async #change<C extends 'session:rename' | 'session:setNotify'>(channel: C, change: RequestOf<C>): Promise<void> {
     const { link } = this.#connector
@@ -353,6 +373,14 @@ export class OneHost implements HostRuntime {
       }),
       this.subscribe('session:exit', null, { event: () => this.#list(), missed: () => this.#list() })
     ]
+  }
+
+  #followTerminals(): void {
+    const told = (list: PlainTerminal[]) => this.#terminals.told(list)
+    this.#followed.push(
+      // An older host lists none.
+      this.subscribe('pterm:list', null, { snapshot: told, event: told, refused: () => told([]) })
+    )
   }
 
   /** Follows how the host is reached from anywhere, and keeps its address. */
@@ -464,6 +492,7 @@ export class OneHost implements HostRuntime {
     this.#listed = false
     this.#stood = false
     this.#failures = 0
+    this.#terminals.lost()
     // What is shown was so for as long as that connection was good.
     const { list, asOf, current } = this.sessions.get()
     if (current) this.sessions.set({ list, asOf: Math.max(asOf ?? 0, this.#connector.goodAt), current: false })

@@ -13,9 +13,9 @@ export function whyAway(state: HostState, host: Host): string | null {
 }
 
 /** Why a start came to nothing. One whose answer was lost may have started all the same. */
-export function whyNotStarted(error: unknown, host: Host): string {
+export function whyNotStarted(error: unknown, host: Host, what: 'session' | 'terminal' = 'session'): string {
   const why = whyFailed(error, host)
-  return error instanceof RequestFailed && error.kind === 'offline' ? `${why} The session may have started.` : why
+  return error instanceof RequestFailed && error.kind === 'offline' ? `${why} The ${what} may have started.` : why
 }
 
 /** Why a request came to nothing: in the host's words when it refused. */

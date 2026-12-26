@@ -9,7 +9,7 @@ import { TryAgain } from '../components/TryAgain'
 import { awayOf, isLive } from '../hosts/home'
 import { needsNewCode } from '../runtime/retries'
 import { placeOf, sameCase, shortPath } from '../launch/choices'
-import { choose, chooseOfProgram, type Draft, gridFor, MODE_NAMES, type Plan, requestOf } from '../launch/draft'
+import { choose, chooseOfProgram, type Draft, gridFor, MODE_NAMES, type Plan, requestOf, shellOf, terminalRequestOf } from '../launch/draft'
 import { Folders, type Option, Options } from '../launch/Options'
 import { Pick, PickHere } from '../launch/Picks'
 import { whyAway, whyNotStarted } from '../launch/reasons'
@@ -18,7 +18,15 @@ import type { PageProps } from '../navigation/types'
 import type { PermissionMode } from '../../../../crates/floti-protocol/generated/floti-protocol.generated'
 import { makeStyles, space } from '../theme'
 
-type Picking = 'host' | 'folder' | 'role' | 'profile' | 'program' | 'model' | 'effort' | 'mode'
+type Picking = 'host' | 'folder' | 'role' | 'profile' | 'program' | 'model' | 'effort' | 'mode' | 'shell'
+
+/** What the sheet starts. */
+type Kind = 'session' | 'terminal'
+
+const KINDS: readonly { readonly id: Kind; readonly name: string }[] = [
+  { id: 'session', name: 'Session' },
+  { id: 'terminal', name: 'Terminal' }
+]
 
 const TITLES: Record<Picking, string> = {
   host: 'Host',
@@ -28,22 +36,24 @@ const TITLES: Record<Picking, string> = {
   program: 'Program',
   model: 'Model',
   effort: 'Effort',
-  mode: 'Permissions'
+  mode: 'Permissions',
+  shell: 'Shell'
 }
 
 /** More hosts than this are chosen from a list. */
 const SIDE_BY_SIDE = 3
 
-/** Starts a session: filled in as the last one was, with each choice a tap away. */
+/** Starts a session or a plain terminal: filled in as the last one was, with each choice a tap away. */
 export function NewSessionSheet({ navigation }: PageProps<'NewSession'>) {
   const session = useNewSession()
+  const [kind, setKind] = useState<Kind>('session')
   const [picking, setPicking] = useState<Picking | null>(null)
   const [more, setMore] = useState(false)
   const [starting, setStarting] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
-  const [started, setStarted] = useState<{ hostId: string; sessionId: number; warnings: readonly string[] } | null>(null)
+  const [started, setStarted] = useState<{ warnings: readonly string[]; open: () => void } | null>(null)
   const { width, height } = useWindowDimensions()
-  const { on, plan, keep } = session
+  const { on, plan, keep, draft, choices } = session
 
   // The phone's own back leaves a list before it leaves the sheet.
   useEffect(() => {
@@ -57,14 +67,14 @@ export function NewSessionSheet({ navigation }: PageProps<'NewSession'>) {
 
   if (started) {
     return (
-      <Sheet title="Session started">
+      <Sheet title={kind === 'session' ? 'Session started' : 'Terminal started'}>
         {started.warnings.map((warning) => (
           <Text key={warning} size="secondary" tone="warn">
             {warning}
           </Text>
         ))}
         <Buttons>
-          <Button kind="primary" label="Open session" onPress={() => navigation.replace('Session', started)} />
+          <Button kind="primary" label={kind === 'session' ? 'Open session' : 'Open terminal'} onPress={started.open} />
         </Buttons>
       </Sheet>
     )
@@ -91,23 +101,38 @@ export function NewSessionSheet({ navigation }: PageProps<'NewSession'>) {
     const { host } = on.now
     setStarting(true)
     setRefusal(null)
-    on.runtime.request('session:launch', requestOf(plan, folder, gridFor(width, height))).then(
-      ({ session: { id }, warnings }) => {
-        keep(folder)
-        // Closed meanwhile: it is on the home like any other.
-        if (!navigation.isFocused()) return
-        const opened = { hostId: host.id, sessionId: id }
-        if (warnings.length > 0) setStarted({ ...opened, warnings })
-        else navigation.replace('Session', opened)
-      },
-      (error: unknown) => {
-        setStarting(false)
-        setRefusal(whyNotStarted(error, host))
-      }
-    )
+    const grid = gridFor(width, height)
+    const answered = (warnings: readonly string[], open: () => void) => {
+      keep(folder)
+      // Closed meanwhile: it is on the home like any other.
+      if (!navigation.isFocused()) return
+      if (warnings.length > 0) setStarted({ warnings, open })
+      else open()
+    }
+    const asked =
+      kind === 'session'
+        ? on.runtime
+            .request('session:launch', requestOf(plan, folder, grid))
+            .then(({ session: { id }, warnings }) =>
+              answered(warnings, () => navigation.replace('Session', { hostId: host.id, sessionId: id }))
+            )
+        : on.runtime
+            .request('pterm:open', terminalRequestOf(folder, choices && shellOf(draft, choices), grid))
+            .then(({ id, problem }) =>
+              answered(problem === null ? [] : [problem], () => navigation.replace('Terminal', { hostId: host.id, terminalId: id }))
+            )
+    asked.catch((error: unknown) => {
+      setStarting(false)
+      setRefusal(whyNotStarted(error, host, kind))
+    })
   }
   return (
     <Form
+      kind={kind}
+      onKind={(next) => {
+        setKind(next)
+        setRefusal(null)
+      }}
       session={session}
       more={more}
       onMore={() => setMore(!more)}
@@ -128,6 +153,8 @@ export function NewSessionSheet({ navigation }: PageProps<'NewSession'>) {
 }
 
 interface FormProps {
+  kind: Kind
+  onKind: (kind: Kind) => void
   session: NewSession
   more: boolean
   onMore: () => void
@@ -139,15 +166,24 @@ interface FormProps {
   onCancel: () => void
 }
 
-function Form({ session, more, onMore, onPick, onHost, starting, refusal, onStart, onCancel }: FormProps) {
+function Form({ kind, onKind, session, more, onMore, onPick, onHost, starting, refusal, onStart, onCancel }: FormProps) {
   const styles = useStyles()
   const { height } = useWindowDimensions()
-  const { hosts, on, choices, plan, failure } = session
+  const { hosts, on, choices, plan, failure, draft } = session
   const away = on ? whyAway(on.now.state, on.now.host) : null
   const known = choices !== null
   const problem = away ?? refusal ?? failure
   return (
-    <Sheet title="New session">
+    <Sheet title={kind === 'session' ? 'New session' : 'New terminal'}>
+      <View style={styles.kinds}>
+        <Segments
+          label="What to start"
+          options={KINDS}
+          chosen={kind}
+          disabled={starting}
+          onChoose={(id) => onKind(id === 'terminal' ? 'terminal' : 'session')}
+        />
+      </View>
       <ScrollView
         nestedScrollEnabled
         style={[styles.form, { maxHeight: height * 0.62 }]}
@@ -166,8 +202,11 @@ function Form({ session, more, onMore, onPick, onHost, starting, refusal, onStar
         {(known || away === null) && (
           <>
             <FolderRow session={session} onPress={() => onPick('folder')} />
-            <Pick label="Role" value={known ? (plan.role?.name ?? 'No role') : null} onPress={() => onPick('role')} />
-            {plan.command === null && (
+            {kind === 'terminal' && (
+              <Pick label="Shell" value={choices && (shellOf(draft, choices)?.label ?? 'Default')} onPress={() => onPick('shell')} />
+            )}
+            {kind === 'session' && <Pick label="Role" value={known ? (plan.role?.name ?? 'No role') : null} onPress={() => onPick('role')} />}
+            {kind === 'session' && plan.command === null && (
               <>
                 <Pick label="Profile" value={known ? (plan.profile?.name ?? 'No profile') : null} onPress={() => onPick('profile')} />
                 {(!known || plan.programs.length > 1) && (
@@ -208,12 +247,12 @@ function Form({ session, more, onMore, onPick, onHost, starting, refusal, onStar
       {problem !== null ? (
         <Problem session={session} away={away !== null} problem={problem} />
       ) : (
-        <AlreadyThere session={session} />
+        kind === 'session' && <AlreadyThere session={session} />
       )}
       <Buttons>
         <Button
           kind="primary"
-          label={starting ? 'Starting…' : 'Start session'}
+          label={starting ? 'Starting…' : kind === 'session' ? 'Start session' : 'Start terminal'}
           disabled={starting || away !== null || !known || plan.folder === null}
           onPress={onStart}
         />
@@ -348,6 +387,14 @@ function Picker({ picking, session, onDone }: PickerProps) {
           onChoose={(effort) => set(chooseOfProgram(draft, plan, { effort }))}
         />
       )
+    case 'shell':
+      return (
+        <Options
+          options={choices.shells.map(({ path, label }) => ({ value: path, name: label, detail: path }))}
+          chosen={shellOf(draft, choices)?.path ?? ''}
+          onChoose={(shell) => set(choose(draft, 'shell', shell))}
+        />
+      )
     case 'mode':
       return (
         <Options<PermissionMode | null>
@@ -367,5 +414,7 @@ function orDefault<T extends string>(options: readonly Option<T>[]): readonly Op
 const useStyles = makeStyles(() => ({
   // Its rows run from edge to edge of the sheet.
   form: { marginHorizontal: -space.xl },
+  // The word of the first begins where the title does.
+  kinds: { marginLeft: -13, marginVertical: -space.sm },
   problem: { gap: 10 }
 }))

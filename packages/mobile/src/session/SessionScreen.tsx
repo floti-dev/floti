@@ -27,6 +27,7 @@ import { lastOf, type Outbox, outboxOf, pending } from './chat/outbox'
 import { Pending } from './chat/Pending'
 import { StatusLine } from './chat/StatusLine'
 import { clock } from './clock'
+import { screenSince, useAwaySince, useLatest } from './since'
 import { SessionMenuButton } from './SessionMenuButton'
 import type { Held } from './terminal/size'
 import { Terminal } from './terminal/Terminal'
@@ -278,28 +279,6 @@ function useOutbox(host: HostRuntime, sessionId: number, conversation: Conversat
   const outbox = outboxOf(host, sessionId)
   useEffect(() => outbox.follow(() => lastOf(conversation.view.get().rows)), [outbox, conversation])
   return outbox
-}
-
-/** What was last known of a session, which its host stops listing when it ends. */
-function useLatest(now: HostSession | null): HostSession | null {
-  const [latest, setLatest] = useState(now)
-  if (now !== null && now !== latest) setLatest(now)
-  return now ?? latest
-}
-
-/** When the host went away, epoch ms, or null while it is here. */
-function useAwaySince(state: HostState): number | null {
-  const online = state.state === 'online'
-  const [since, setSince] = useState<number | null>(null)
-  if (online && since !== null) setSince(null)
-  if (!online && since === null) setSince(clock.now())
-  return since
-}
-
-/** From when the terminal's screen is while its host is away: it may have been left before that. */
-function screenSince(screen: Held | null, awaySince: number | null): number | null {
-  if (screen === null || awaySince === null) return null
-  return Math.min(screen.until ?? awaySince, awaySince)
 }
 
 /** What the session's program is called, as its host last said. */

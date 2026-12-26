@@ -6,6 +6,7 @@
 import type {
   BackendId,
   EventChannels,
+  PlainTerminal,
   RequestChannels,
   NotifyLevel,
   RouteState,
@@ -164,6 +165,19 @@ export interface HostSessions {
   readonly current?: boolean
 }
 
+/** One plain terminal of a host. */
+export interface HostTerminal extends PlainTerminal {
+  /** Its shell is gone. Only one that was opened here is still told of, until it is looked at again. */
+  readonly exited: boolean
+}
+
+/** A host's plain terminals, whichever device opened them, oldest first and those that exited last. */
+export interface HostTerminals {
+  readonly list: readonly HostTerminal[]
+  /** The connection there is has given this list. */
+  readonly current: boolean
+}
+
 export type RequestChannel = keyof RequestChannels
 export type EventChannel = keyof EventChannels
 export type StreamChannel = keyof StreamChannels
@@ -270,6 +284,7 @@ export interface HostRuntime {
   /** Null until it has once been connected. */
   readonly facts: Store<HostFacts | null>
   readonly sessions: Store<HostSessions>
+  readonly terminals: Store<HostTerminals>
   /** How the last connection went, or null until one was made or failed. */
   readonly tried: Store<Tried | null>
   /** Whether the host is reached from anywhere, as it last said; null for one that did not. */
@@ -282,6 +297,10 @@ export interface HostRuntime {
   rename(sessionId: number, name: string): Promise<void>
   /** Chooses how much of a session the user's phones are told; null follows the host's default. Rejects with `RequestFailed`. */
   setNotify(sessionId: number, level: NotifyLevel | null): Promise<void>
+  /** A page shows a plain terminal, which is told of as exited from here on. Answers what the page says as it goes. */
+  holdTerminal(terminal: PlainTerminal): () => void
+  /** Ends a plain terminal's shell and all that runs in it. Rejects with `RequestFailed`. */
+  closeTerminal(terminal: PlainTerminal): Promise<void>
   /** Asks once, on the connection there is. Never sent again by itself. Rejects with `RequestFailed`. */
   request<C extends RequestChannel>(channel: C, payload: RequestOf<C>): Promise<ResponseOf<C>>
   subscribe<C extends EventChannel>(channel: C, key: KeyOf<C>, listener: ChannelListener<C>): Subscription
